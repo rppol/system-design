@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: apis-frameworks -->
 
-The 503 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 610 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **APIs & app frameworks** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -189,6 +189,24 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/aop-middleware-and-scheduling @2
 
+### @Fallback
+**Short:** Spring annotation that marks a default bean that any other candidate overrides.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+
+### @FilterRegistration
+**Short:** Spring Boot annotation that registers a servlet Filter on a bean method or class.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/aop-middleware-and-scheduling @1, apis-frameworks/web-framework-and-http-client @3
+
+### @hey-api/openapi-ts
+**Short:** Generates TypeScript clients and types from OpenAPI specs.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, devtools/compiler-toolchain-and-codegen @2
+
 ### @HttpExchange
 **Short:** Spring annotation declaring an HTTP endpoint on an interface method so a client proxy can be generated for it.
 **Kind:** api
@@ -279,6 +297,12 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/aop-middleware-and-scheduling @2
 
+### @RSocketExchange
+**Short:** Spring annotation for declarative RSocket interface clients.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
 ### @Scheduled
 **Short:** Spring annotation running a method on a fixed delay, fixed rate or cron expression.
 **Kind:** api
@@ -296,6 +320,12 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1
+
+### @ServletRegistration
+**Short:** Spring Boot annotation that registers a servlet on a bean method or class.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/aop-middleware-and-scheduling @1, apis-frameworks/web-framework-and-http-client @3
 
 ### @SpringBootApplication
 **Short:** Composite Spring Boot annotation enabling component scanning and auto-configuration on the main class.
@@ -413,6 +443,13 @@ family is easy, adding a new product type means editing every concrete factory a
 interface itself. With only one family, a Factory Method or a plain map of suppliers carries
 the same intent with far less scaffolding.
 
+### Actix Web
+**Short:** Rust web framework built on the actix actor runtime and Tokio.
+**Kind:** tech
+**Lang:** rust
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://actix.rs/
+
 ### actix-web
 **Short:** Mature Rust web framework that runs one single-threaded Tokio runtime per worker thread.
 **Kind:** tech
@@ -443,6 +480,12 @@ converted, an explicit anti-corruption layer is the honest name for it.
 **Lang:** python
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/aop-middleware-and-scheduling @2
 
+### adrf
+**Short:** Async views and viewsets for Django REST Framework.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### AdvisedSupport
 **Short:** Spring AOP config holder for a proxy's advisors; caches the resolved interceptor chain per method.
 **Kind:** api
@@ -464,6 +507,19 @@ converted, an explicit anti-corruption layer is the honest name for it.
 aiohttp implements HTTP on top of `asyncio`: a `ClientSession` for outbound calls and a small server framework with its own router. The client half is what most projects want, because one session pools connections and keeps sockets alive, so thousands of concurrent requests share a single thread while each awaits its own socket rather than occupying a worker.
 
 Reach for it when a service fans out to many slow upstreams and you are already inside an event loop; a blocking call made from a coroutine still stalls every other request on that loop. Its server half is rarely chosen over an ASGI framework today, and `httpx` is the usual alternative on the client side.
+
+### alecthomas/kong
+**Short:** Go CLI parser that builds commands from struct tags, a small alternative to cobra.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+
+### Amazon SNS Mobile Push
+**Short:** Amazon SNS feature that fans a message out to mobile push services such as APNs and Firebase Cloud Messaging.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+**Link:** https://docs.aws.amazon.com/sns/latest/dg/sns-mobile-application-as-subscriber.html
 
 ### annotated-types
 **Short:** Tiny Python package of standard constraint metadata (Gt, Lt, Len) that validators like Pydantic read from Annotated.
@@ -532,6 +588,12 @@ in-memory representation, so row-at-a-time access and single-record updates are 
 shape for it, and that a full Arrow dependency is heavy for a service that only moves a few
 records.
 
+### Apache Arrow Flight SQL
+**Short:** Arrow-native RPC protocol for SQL queries and result transfer that avoids row-oriented ODBC and JDBC serialization.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/data-formats-and-api-contracts @2
+
 ### Apache Commons JEXL 3
 **Short:** Embeddable Java expression engine with a JexlPermissions sandbox for user-supplied expressions.
 **Kind:** tech
@@ -550,6 +612,12 @@ objects you place in the context — exposing one rich domain object can hand ba
 the permissions were meant to withhold — and that it is another expression dialect for the
 team to learn. Inside Spring, SpEL is already available; CEL is the choice when
 non-Turing-complete evaluation with predictable cost is a requirement.
+
+### ApiVersionConfigurer
+**Short:** Spring Framework 7 class that sets how API versions are resolved, defaulted and required.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Apollo Client
 **Short:** JavaScript/TypeScript GraphQL client with a normalized in-memory cache, query hooks and subscription support.
@@ -641,6 +709,12 @@ Reach for it when the GraphQL layer itself is Node; if your services are Java or
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/aop-middleware-and-scheduling @3
 
+### Arazzo
+**Short:** OpenAPI Initiative spec that describes multi-step API workflows across operations.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, data-movement/workflow-and-durable-execution @3
+
 ### Architecture fitness functions
 **Short:** Automated tests that assert architectural rules (layering, dependency direction) so drift fails the build.
 **Kind:** concept
@@ -658,6 +732,13 @@ Reach for one as soon as a rule exists that people keep breaking. The cost is ma
 rule written too tightly produces constant false failures and gets `@Disabled`, so record a
 frozen baseline for existing violations and require a written reason for each exception. For
 coarse boundaries, a real module system enforces the same thing with no test code.
+
+### ASP.NET Core
+**Short:** Microsoft web framework for .NET with routing, middleware, minimal APIs and Kestrel as the server.
+**Kind:** tech
+**Lang:** csharp
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://dotnet.microsoft.com/apps/aspnet
 
 ### AspectJAdviceParameterNameDiscoverer
 **Short:** Spring's last-resort discoverer deducing advice parameter names from a pointcut when javac -parameters is absent.
@@ -695,6 +776,12 @@ differs silently between them, class loading slows measurably, and the resulting
 not match the source, which makes debugging harder and can confuse other agents doing their
 own instrumentation. Weave the narrowest scope you can and prefer compile-time weaving where
 the build allows it.
+
+### AsyncAPI
+**Short:** Specification for describing event-driven APIs, in a form like OpenAPI.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, data-movement/event-streaming-and-processing @2
 
 ### AsyncAPI for event-driven
 **Short:** Specification for documenting event-driven APIs: channels, messages and schemas, the AsyncAPI analogue of OpenAPI.
@@ -790,6 +877,13 @@ default credentials provider chain walks several sources and its failure message
 and that the module granularity is a feature you must use — depend on the individual service
 artifacts rather than the aggregate, or the jar and the cold start both balloon.
 
+### Axios
+**Short:** Promise-based HTTP client for the browser and Node.js with interceptors and request cancellation.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://axios-http.com/
+
 ### axum
 **Short:** Rust web framework from the Tokio project, built on hyper and tower, where handlers are plain async functions with typed extractors.
 **Kind:** tech
@@ -813,6 +907,12 @@ artifacts rather than the aggregate, or the jar and the cold start both balloon.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/rpc-graphql-and-streaming @1, data-access/orm-and-data-mapping @3
+
+### BlackSheep
+**Short:** Cython-optimized ASGI web framework with built-in dependency injection and OpenAPI.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Bridge
 **Short:** GoF structural pattern that splits an abstraction from its implementation so both can vary independently (JDBC, SLF4J).
@@ -861,6 +961,24 @@ Buf replaces the raw `protoc` invocation with a configured toolchain: `buf lint`
 
 Reach for it in any repo where more than one team consumes the same protos — the breaking-change gate is the reason, since renumbering a field or changing a type is silent at compile time and corrupt at runtime.
 
+### buf CLI
+**Short:** Protobuf CLI that lints schemas, detects breaking changes and generates code.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, devtools/compiler-toolchain-and-codegen @2
+
+### buf curl
+**Short:** buf subcommand that calls gRPC, gRPC-Web and Connect endpoints like curl, with no local .proto.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
+### Buf Schema Registry
+**Short:** Hosted registry from Buf for Protobuf modules, with dependency management and generated SDKs.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, apis-frameworks/rpc-graphql-and-streaming @2
+
 ### buf.build
 **Short:** Protobuf toolchain and schema registry: linting, breaking-change detection and remote code generation.
 **Kind:** tech
@@ -898,6 +1016,31 @@ a required field was set — the failure moves to `build()`, at runtime. A stage
 each step returns a different interface, buys the compile-time check back at the price of an
 interface per stage. With few parameters, a record or plain constructor is better.
 
+### bytedance/sonic
+**Short:** Fast JSON library for Go from ByteDance that uses JIT and SIMD instead of reflection.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### Cadwyn
+**Short:** Stripe-style API versioning layer for FastAPI with version bundles and changes.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### cattrs
+**Short:** Python library that converts attrs classes and dataclasses to and from plain data.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### CBOR
+**Short:** Concise Binary Object Representation (RFC 8949): a compact binary data format based on the JSON data model.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+**Link:** https://cbor.io/
+
 ### Chain of Responsibility
 **Short:** GoF behavioral pattern passing a request along a chain of handlers until one handles it; the shape behind filter chains.
 **Kind:** concept
@@ -915,6 +1058,12 @@ removable per deployment. The costs are that a request can fall off the end unha
 the last link is a terminal handler, that ordering bugs are subtle because every element looks
 locally correct, and that debugging means walking the whole chain. If exactly one handler
 always applies, a keyed lookup is clearer and faster.
+
+### chi
+**Short:** Small Go HTTP router built on net/http with sub-routers and middleware.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### ClassFilter
 **Short:** Spring AOP pointcut component that rejects whole classes before any method matching is attempted.
@@ -951,6 +1100,12 @@ always applies, a keyed lookup is clearer and faster.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/aop-middleware-and-scheduling @2, observability/tracing-apm-and-llm-observability @3
+
+### CloudEvents
+**Short:** CNCF specification for a vendor-neutral event envelope with id, source, type and data.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, data-movement/event-streaming-and-processing @2
 
 ### CollectionModel
 **Short:** Spring HATEOAS wrapper representing a collection of resources together with hypermedia links.
@@ -1096,6 +1251,30 @@ it is a newer stack with fewer third-party interceptors and integrations than `g
 `grpc-java`, and streaming over the Connect protocol has the same buffering-proxy caveats as
 gRPC-Web. When both ends are internal services you control, plain gRPC remains the default.
 
+### connect-es
+**Short:** TypeScript and JavaScript client for the Connect RPC protocol, for Node and browsers.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
+### connect-go
+**Short:** Go library that serves Connect, gRPC and gRPC-Web from one handler.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
+### connect-kotlin
+**Short:** Kotlin client for the Connect RPC protocol on Android and the JVM.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
+### connect-swift
+**Short:** Swift client for the Connect RPC protocol on iOS and macOS.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
 ### Consul KV
 **Short:** HashiCorp Consul's distributed key-value store used for dynamic service configuration alongside its service registry.
 **Kind:** tech
@@ -1228,11 +1407,31 @@ compiler to startup, or with lazy beans to first use, and reflective containers 
 startup time and a proxying layer that distorts stack traces. For a small program, wiring by
 hand in `main` is fully compiler-checked and faster.
 
+### dependency-injector
+**Short:** Dependency injection framework for Python with containers, providers and wiring.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+**Link:** https://python-dependency-injector.ets-labs.org/
+
 ### DispatcherServlet
 **Short:** Spring MVC's front controller: receives every request and delegates to handler mapping, adapter and view.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/design-patterns-and-principles @2
+
+### Django
+**Short:** Full-stack Python web framework with an ORM, an admin site and a template engine.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://www.djangoproject.com/
+
+### Django Ninja
+**Short:** FastAPI-style framework on Django, independent of FastAPI and DRF.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Django REST Framework
 **Short:** REST toolkit for Django: serializers, ViewSets and routers over Django models.
@@ -1320,6 +1519,13 @@ The costs are that the resolution order is powerful enough to be hard to reason 
 gives no static typing. For a straightforward twelve-factor service, `pydantic-settings` is
 simpler and typed.
 
+### Echo
+**Short:** HTTP web framework for Go with an optimized router, middleware and data binding.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://echo.labstack.com/
+
 ### EIP-3009
 **Short:** Ethereum token standard for signed transfer authorizations, enabling sign-now settle-later agent payment flows.
 **Kind:** spec
@@ -1339,6 +1545,12 @@ broadcast. The costs are that only tokens implementing it work, so it is not uni
 signed authorization is bearer-like until it expires or is used, which makes its handling a
 security problem; and that the validity window must be short or a stale authorization can be
 replayed into a very different context.
+
+### encoding/json
+**Short:** Go standard package encoding/json: reflection-based JSON encoder and decoder.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
 
 ### EntityModel
 **Short:** Spring HATEOAS wrapper that attaches hypermedia links to a domain object in a REST response.
@@ -1540,6 +1752,12 @@ injected.
 **Lang:** python
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/design-patterns-and-principles @3, apis-frameworks/web-framework-and-http-client @3
 
+### FastAPI Mount
+**Short:** Starlette and FastAPI call that mounts a sub-application at a path prefix.
+**Kind:** api
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### FastAPI StreamingResponse
 **Short:** FastAPI response class streaming an iterator body; the usual way to serve SSE token streams from an LLM.
 **Kind:** api
@@ -1588,6 +1806,12 @@ everything the UI and the workers do.
 **Lang:** python
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/data-formats-and-api-contracts @3
 
+### fastapi.sse
+**Short:** FastAPI helpers for Server-Sent Events: EventSourceResponse and ServerSentEvent.
+**Kind:** api
+**Lang:** python
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
 ### fastapi.status
 **Short:** Module of named HTTP status-code constants re-exported from Starlette for readable FastAPI responses.
 **Kind:** api
@@ -1611,6 +1835,12 @@ gateway. The costs are mostly operational: entity resolvers receive representati
 than typed arguments, so they must be defensive; they are called in batches and are the
 natural home of an N+1 problem unless you add a dataloader; and the subgraph SDL must now pass
 composition in CI, which makes a schema change a cross-team event rather than a local one.
+
+### fiber
+**Short:** Go web framework built on fasthttp, for allocation-bound workloads.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Flask
 **Short:** Minimal synchronous Python web framework; common for quick REST endpoints and model-serving prototypes.
@@ -1669,6 +1899,73 @@ clearer.
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1, devtools/compiler-toolchain-and-codegen @2, devtools/static-analysis-and-linting @3
 
+### Gin
+**Short:** HTTP web framework for Go with a fast router, middleware and JSON binding.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://gin-gonic.com/
+
+### github.com/fxamacker/cbor/v2
+**Short:** Go CBOR (RFC 8949) encoder and decoder.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### github.com/google/wire
+**Short:** Go compile-time dependency injection that generates wiring code with no reflection.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+
+### github.com/mailru/easyjson
+**Short:** Go generator of fast, reflection-free JSON marshal code.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### github.com/rs/cors
+**Short:** Go net/http middleware that handles CORS.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/aop-middleware-and-scheduling @1, apis-frameworks/web-framework-and-http-client @3
+
+### github.com/tidwall/gjson
+**Short:** Go library that reads values from JSON by path without a full decode.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### github.com/vmihailenco/msgpack/v5
+**Short:** Go MessagePack encoder and decoder.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### go-playground/validator
+**Short:** Go struct-tag validation library.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### goccy/go-json
+**Short:** Go JSON library that replaces encoding/json with a faster one.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### golang.org/x/net/http2
+**Short:** Go package golang.org/x/net/http2: HTTP/2 transport and server with direct configuration.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### golang.org/x/net/http2/h2c
+**Short:** Go package x/net/http2/h2c: wraps a handler to serve HTTP/2 over cleartext.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### Google Guice
 **Short:** Google's lightweight JVM dependency-injection container: bindings are written explicitly in Module classes rather than scanned.
 **Kind:** tech
@@ -1694,6 +1991,18 @@ Dagger, which Google maintains for exactly that reason.
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/design-patterns-and-principles @2
 
+### google.golang.org/protobuf
+**Short:** Go implementation of Protocol Buffers: schema-first binary encoding.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### Granian
+**Short:** Rust ASGI, WSGI and RSGI server built on Hyper and Tokio.
+**Kind:** tech
+**Lang:** rust
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### GraphQL Federation spec
 **Short:** Specification for composing many GraphQL subgraphs into one supergraph schema served by a federated gateway.
 **Kind:** spec
@@ -1713,6 +2022,19 @@ at build time rather than discovered in production. The costs are a query planne
 request path, entity resolution turning one client query into several sequential subgraph
 fetches, and a composition step that becomes a shared release gate. For a single team, one
 schema is far simpler.
+
+### GraphQL over HTTP
+**Short:** Specification of the HTTP transport for GraphQL: media types, status codes, GET and POST.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
+### GraphQL Yoga
+**Short:** GraphQL server from The Guild that runs on Node.js, Deno, Bun and edge runtimes through the Fetch API.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+**Link:** https://the-guild.dev/graphql/yoga-server
 
 ### graphql-java
 **Short:** The reference GraphQL execution engine for the JVM; parses, validates and executes queries against a schema.
@@ -1966,6 +2288,12 @@ supported at all, that server streaming works but buffering proxies can break it
 CORS plus the exposure of `grpc-status` and `grpc-message` headers is a recurring source of
 silent failures. Connect's protocol is the modern alternative that avoids the proxy.
 
+### GrpcChannelBuilderCustomizer
+**Short:** Spring gRPC interface that customises the ManagedChannelBuilder of a named channel.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/dependency-injection-and-config @2
+
 ### grpcio
 **Short:** The Python gRPC runtime: generated stubs, channels, interceptors and streaming over HTTP/2.
 **Kind:** tech
@@ -2146,6 +2474,12 @@ costs are that the API mirrors your schema, so the database becomes the public c
 refactoring it becomes a breaking change; that permission rules become an intricate second
 system to review; and that subscription polling has a real cost at high connection counts.
 
+### HealthStatusManager
+**Short:** gRPC class that holds the serving status of each service for health checks.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
 ### Helmet.js
 **Short:** Express middleware that sets defensive HTTP headers - CSP, HSTS, X-Frame-Options - on every response.
 **Kind:** tech
@@ -2276,6 +2610,19 @@ process — across many workers, each refreshes independently.
 **Lang:** python
 **Roles:** apis-frameworks/web-framework-and-http-client @1, devtools/testing-and-mocking @2
 
+### httpx2
+**Short:** HTTP client for Python with sync and async APIs; Pydantic-maintained successor to httpx.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### Hydra
+**Short:** Python configuration framework from Meta that composes YAML files and overrides them from the command line.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+**Link:** https://hydra.cc/
+
 ### hyper
 **Short:** Low-level HTTP/1 and HTTP/2 client and server library for Rust; axum, tonic and reqwest are built on it.
 **Kind:** tech
@@ -2297,6 +2644,12 @@ process — across many workers, each refreshes independently.
 It implements ASGI (and WSGI) and can run its workers on asyncio, uvloop or trio, and it terminates HTTP/2 and HTTP/3 over QUIC directly, with TLS configured at the server. That is the reason to pick it: those protocols end to end, or a trio-based application that uvicorn will not host.
 
 Reach for it in those two cases. For an ordinary HTTP/1.1 service behind nginx, an ingress or a cloud load balancer -- which already terminates HTTP/2 for you -- uvicorn is the more common default and usually a little faster.
+
+### If-Match
+**Short:** HTTP request header that makes a write conditional on a matching ETag.
+**Kind:** api
+**Lang:** *
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### InitDestroyAnnotationBeanPostProcessor
 **Short:** Spring bean post-processor that invokes JSR-250 @PostConstruct and @PreDestroy callbacks.
@@ -2357,6 +2710,13 @@ class per production, and re-walking the tree on every evaluation is slow enough
 a hot loop. Past a page of grammar, a parser generator such as ANTLR, or an existing
 expression engine like SpEL, MVEL, JEXL or CEL, is a better trade.
 
+### InversifyJS
+**Short:** Inversion of control container for TypeScript that injects dependencies through decorators.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+**Link:** https://inversify.io/
+
 ### InvocationHandler
 **Short:** JDK interface behind dynamic proxies: one method receives every interface call for interception or delegation.
 **Kind:** api
@@ -2380,6 +2740,12 @@ starters pull in; choose the unshaded one when you deliberately share a Netty ve
 event loop with the rest of the process, for example alongside Reactor Netty, and are prepared
 to manage the version yourself. The third option is `grpc-okhttp`, a lighter client-side
 transport used on Android where Netty is too heavy.
+
+### io.grpc:grpc-services
+**Short:** gRPC Java artifact with the standard grpc.health.v1 Health service.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
 
 ### io.rsocket:rsocket-core
 **Short:** The Java implementation of RSocket, a bidirectional reactive protocol with request-stream and channel modes.
@@ -2490,6 +2856,12 @@ on untrusted input, and prefer explicit `@JsonSubTypes` over a class name on the
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1, apis-frameworks/web-framework-and-http-client @2
+
+### Jakarta Bean Validation
+**Short:** Jakarta specification for validating objects with constraint annotations.
+**Kind:** spec
+**Lang:** java
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
 
 ### Jakarta CDI
 **Short:** The Jakarta EE dependency-injection standard: type-plus-qualifier resolution with scopes, interceptors, decorators and events.
@@ -2649,6 +3021,12 @@ framework.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1, apis-frameworks/web-framework-and-http-client @2
+
+### java.net.http.WebSocket
+**Short:** JDK HTTP client WebSocket API with request(n) flow control.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
 
 ### java.nio.file.FileVisitor
 **Short:** JDK visitor over a directory tree with pre/post-directory hooks and a FileVisitResult to prune or terminate the walk.
@@ -2899,6 +3277,13 @@ object.
 **Lang:** java
 **Roles:** apis-frameworks/aop-middleware-and-scheduling @1, data-movement/event-streaming-and-processing @2
 
+### Koin
+**Short:** Dependency injection framework for Kotlin that uses a DSL and no code generation.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+**Link:** https://insert-koin.io/
+
 ### Kryo
 **Short:** Fast JVM binary serializer used for deep copies and cache payloads without requiring Serializable.
 **Kind:** tech
@@ -2925,11 +3310,25 @@ boundary, use protobuf or Avro.
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1, apis-frameworks/data-formats-and-api-contracts @2
 
+### Ktor
+**Short:** Kotlin framework for asynchronous HTTP servers and clients, built on coroutines.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://ktor.io/
+
 ### Kubernetes ConfigMap/Secret
 **Short:** Kubernetes objects that inject configuration and credentials into pods as env vars or mounted files.
 **Kind:** api
 **Lang:** *
 **Roles:** apis-frameworks/dependency-injection-and-config @1, security/secrets-and-cryptography @2, platform-delivery/kubernetes-and-orchestration @2
+
+### Laravel
+**Short:** Full-stack PHP web framework with routing, an ORM, queues and a template engine.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://laravel.com/
 
 ### Litestar
 **Short:** ASGI web framework with type-hint routing, layered DI and attrs or Pydantic models; a FastAPI alternative.
@@ -3068,6 +3467,24 @@ Micronaut resolves injection points, AOP advice and configuration binding at com
 
 It fits serverless functions and fleets of small services where cold start and memory per instance dominate the bill. The ecosystem is much smaller than Spring's, which is usually what decides the question.
 
+### mitchellh/mapstructure
+**Short:** Go library that decodes maps into structs with reflection.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### MJML
+**Short:** Markup language that compiles to responsive, email-safe HTML.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### mod_wsgi
+**Short:** Apache module that embeds Python WSGI apps, with per-app sub-interpreters.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### msgpack
 **Short:** Compact binary serialization format with a JSON-like data model, used where JSON is too slow or too large.
 **Kind:** spec
@@ -3126,6 +3543,24 @@ and the project has been quiet for a long time with a small community. For new w
 sandboxed user expressions, CEL or JEXL with an explicit permission model are better-supported
 choices; inside Spring, SpEL is already present.
 
+### net/http
+**Short:** Go standard package net/http: HTTP client and server with context-aware requests.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### net/http/httptrace
+**Short:** Go package net/http/httptrace: hooks for DNS, connect, TLS and first byte of a request.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1, observability/profiling-and-performance @2
+
+### net/http/httputil
+**Short:** Go package net/http/httputil: ReverseProxy and request and response dumps.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### Netflix DGS
 **Short:** Netflix's Spring Boot GraphQL framework: annotation-driven data fetchers, codegen and federation support.
 **Kind:** tech
@@ -3135,6 +3570,13 @@ choices; inside Spring, SpEL is already present.
 DGS layers annotation-driven GraphQL onto Spring Boot: `@DgsComponent` classes expose `@DgsQuery` and `@DgsData` fetchers bound to schema fields, a codegen plugin turns the SDL into Java types so schema and code cannot drift apart, and data loader support keeps nested fields from becoming N+1 queries. It runs on graphql-java underneath and supports Apollo Federation for serving a subgraph of a larger supergraph.
 
 It is a reasonable choice in a Spring estate that values its codegen and federation ergonomics. Spring for GraphQL is the framework-native option covering much of the same ground, so a new project should compare the two rather than assume it needs a second GraphQL stack.
+
+### Novu
+**Short:** Open-source notification service that sends in-app, email, SMS and push messages from one workflow.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+**Link:** https://novu.co/
 
 ### now, Instant.now
 **Short:** Static factory methods as a creation point: a named call that may cache, return a subtype, or hide the implementation.
@@ -3203,6 +3645,19 @@ correct but surprises people expecting isolation.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/aop-middleware-and-scheduling @2, apis-frameworks/design-patterns-and-principles @2
+
+### OneSignal
+**Short:** Messaging service that sends push notifications, email, SMS and in-app messages through one API.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+**Link:** https://onesignal.com/
+
+### Open Data Contract Standard
+**Short:** Bitol YAML data contract format with kind: DataContract.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, data-movement/data-quality-and-lineage @2
 
 ### openai
 **Short:** Official Python SDK for the OpenAI API: chat, embeddings, structured output, tools and streaming.
@@ -3440,6 +3895,18 @@ through it, so a service that generates code straight from a local file bypasses
 entirely, and that imports between `.proto` files make the registered unit a dependency graph
 rather than a single file.
 
+### protoc-gen-go
+**Short:** protoc plugin that generates Go message types from .proto files.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, devtools/compiler-toolchain-and-codegen @2
+
+### protoc-gen-go-grpc
+**Short:** protoc plugin that generates Go gRPC client and server stubs.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/compiler-toolchain-and-codegen @2
+
 ### Protocol Buffers generated builders
 **Short:** protoc-generated builder per message, with field-presence tracking, mergeFrom and an immutable build() result.
 **Kind:** api
@@ -3463,6 +3930,12 @@ scoped bean, a pre-configured request builder, a test fixture. The real cost is 
 shallow copy shares every mutable referent, so two "independent" copies mutate each other, and
 hand-written deep copies rot as fields are added. Prefer a copy constructor or a record with
 `with`-style methods, both of which the compiler helps you keep complete.
+
+### protovalidate
+**Short:** Validation rules written in .proto files with CEL, enforced at run time by language libraries.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
 
 ### Proxy
 **Short:** GoF structural pattern: a stand-in with the same interface that adds lazy loading, remoting, caching or access control.
@@ -3500,6 +3973,13 @@ with AspectJ is the alternative.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/aop-middleware-and-scheduling @1, apis-frameworks/design-patterns-and-principles @2
+
+### Pusher
+**Short:** Hosted realtime service that pushes messages to browsers and apps over WebSocket channels.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+**Link:** https://pusher.com/
 
 ### Pydantic v2
 **Short:** Python validation and serialization library with a Rust core; typed models define API contracts and structured output.
@@ -3595,6 +4075,12 @@ platform's secret store instead.
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/dependency-injection-and-config @2, devtools/compiler-toolchain-and-codegen @3, platform-delivery/container-and-image @3
 
 Quarkus moves work that traditional Java frameworks do at startup -- classpath scanning, annotation processing, proxy generation, configuration binding -- into build-time augmentation performed by extensions, so the running application does less and starts faster on the JVM, and can be compiled ahead of time by GraalVM into a native binary that starts in milliseconds with a fraction of the memory. It is built on Vert.x with a reactive core, supports both imperative and reactive styles, and its extensions cover the usual set (Jakarta REST, Hibernate with Panache, Kafka, gRPC, security) with the constraint that a library needs an extension to behave under native compilation. Its dev mode, which recompiles on the next request, is the day-to-day reason developers like it. Reach for it for many small Kubernetes services or serverless functions where startup time and memory per instance drive cost; Spring Boot has a far larger ecosystem, and native compilation brings its own costs in build time, reflection configuration and harder profiling.
+
+### Quart
+**Short:** Flask-compatible ASGI web framework for Python, maintained under Pallets.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Quartz
 **Short:** Java job scheduler with cron triggers, JDBC job persistence and clustered execution with misfire handling.
@@ -3704,6 +4190,13 @@ Redoc turns an OpenAPI document into a three-panel reference page: navigation on
 
 The contrast with Swagger UI is what decides it: Swagger UI centres on an interactive "try it" console, Redoc centres on readability and deep schema rendering. Publish Redoc when the spec is your public contract; keep Swagger UI when developers mostly want to fire requests at a dev environment.
 
+### Redocly
+**Short:** OpenAPI tooling that lints, bundles and renders API reference docs.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+**Link:** https://redocly.com/
+
 ### ReflectiveMethodInvocation
 **Short:** Spring AOP's invocation object that walks the interceptor chain in proceed() before reflectively calling the target.
 **Kind:** api
@@ -3806,6 +4299,13 @@ identical API with an async client, or `aiohttp`.
 **Lang:** rust
 **Roles:** apis-frameworks/web-framework-and-http-client @1
 
+### Resend
+**Short:** Developer email API that sends transactional email and builds templates with React Email.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+**Link:** https://resend.com/
+
 ### ResourceBundleMessageSource
 **Short:** Spring MessageSource resolving i18n messages from classpath resource bundles, cached for the JVM's lifetime.
 **Kind:** api
@@ -3862,6 +4362,18 @@ is cheaper.
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1
 
+### RFC 8594
+**Short:** HTTP Sunset header that announces when a resource will go away.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### RFC 9745
+**Short:** HTTP Deprecation header with a structured date.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### rkyv
 **Short:** Zero-copy deserialization framework for Rust: archived data is read in place from a byte buffer without a parse step.
 **Kind:** tech
@@ -3873,6 +4385,12 @@ is cheaper.
 **Kind:** tech
 **Lang:** rust
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### Robyn
+**Short:** Python web framework with a Rust runtime core.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### routers
 **Short:** Enterprise-integration routers: named channels plus routing rules making a mediator's topology explicit.
@@ -3922,17 +4440,49 @@ and buffering quirk that proxies apply to long-lived upgrades.
 **Lang:** java
 **Roles:** apis-frameworks/rpc-graphql-and-streaming @1
 
+### RSocketServiceProxyFactory
+**Short:** Spring factory that builds RSocket service proxies from interfaces.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
 ### RSocketStrategies
 **Short:** Spring configuration holder for RSocket encoders/decoders (CBOR, Protobuf, JSON), route matching and metadata.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/data-formats-and-api-contracts @2
 
+### Ruby on Rails
+**Short:** Full-stack Ruby web framework with an ORM, routing and conventions for database-backed apps.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+**Link:** https://rubyonrails.org/
+
+### Sanic
+**Short:** Async-native Python web framework with its own built-in HTTP server.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### SanitizingFunction
+**Short:** Spring Boot Actuator bean that decides which property values are masked.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/dependency-injection-and-config @1, security/secrets-and-cryptography @2
+
 ### SAXParserFactory
 **Short:** The JDK's textbook Abstract Factory: newInstance() picks an XML implementation that produces matched parsers.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1, apis-frameworks/data-formats-and-api-contracts @2
+
+### Scalar
+**Short:** OpenAPI tooling that renders API reference docs and includes an API client for sending requests.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+**Link:** https://scalar.com/
 
 ### schema introspection
 **Short:** GraphQL's ability to query its own type system, which is what powers client codegen, playgrounds and docs.
@@ -4141,6 +4691,13 @@ instance while injection keeps the dependency visible and replaceable.
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/aop-middleware-and-scheduling @3
 
+### Smithy
+**Short:** AWS interface definition language that describes services and generates SDKs and server stubs.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+**Link:** https://smithy.io/
+
 ### Socket.IO
 **Short:** Node and browser realtime messaging library over WebSocket with automatic fallback, rooms and reconnection.
 **Kind:** tech
@@ -4183,6 +4740,12 @@ handle failure with reconnection and a polling path only if measurement shows yo
 **Kind:** tech
 **Lang:** rust
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### spf13/cobra
+**Short:** Go CLI framework with command trees, used by kubectl, docker and helm.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/dependency-injection-and-config @1
 
 ### Spring @Bean methods
 **Short:** A factory method the Spring container calls once per scope, with dependencies supplied as method parameters.
@@ -4274,6 +4837,12 @@ running Data Flow for a handful of jobs.
 Auto-configuration inspects what is on the classpath and what beans you have not defined, then wires sensible defaults, so adding a starter dependency is usually the whole setup step. Starters bundle a coherent set of dependencies at compatible versions, an embedded server makes the application a runnable jar, and externalized configuration plus profiles keep environment differences out of code.
 
 It exists to remove the configuration boilerplate that plain Spring required. Reach for it for essentially any JVM service; the price is a large opinionated dependency graph, and debugging means learning to read the condition evaluation report to find out why a bean you expected was or was not created.
+
+### Spring Boot graceful shutdown
+**Short:** Spring Boot feature that stops the server after in-flight requests finish.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/dependency-injection-and-config @1, runtime-systems/concurrency-and-async @3
 
 ### Spring Boot JsonMapperBuilderCustomizer
 **Short:** The supported hook for adjusting Spring Boot's auto-configured Jackson JsonMapper, since the built mapper is immutable.
@@ -4368,6 +4937,12 @@ Boot's auto-configuration rather than by assembling a context themselves.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1, apis-frameworks/aop-middleware-and-scheduling @2, data-movement/message-broker @3
+
+### Spring Modulith
+**Short:** Spring Boot support for modular monoliths: module verification, module tests and event publication.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/design-patterns-and-principles @1, devtools/testing-and-mocking @3
 
 ### Spring MVC HandlerInterceptor
 **Short:** Spring MVC hook with preHandle/postHandle/afterCompletion running inside DispatcherServlet after handler mapping.
@@ -4532,6 +5107,12 @@ Lombok the processor ordering matters — if Lombok has not generated the access
 processor runs, the metadata comes out empty and the only symptom is that completion silently
 stops working.
 
+### spring-boot-properties-migrator
+**Short:** Spring Boot module that finds and temporarily maps renamed properties.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+
 ### spring-boot-starter-batch
 **Short:** Spring Boot starter pulling in Spring Batch core and infrastructure for chunk-oriented batch jobs.
 **Kind:** tech
@@ -4569,6 +5150,12 @@ creating its own; the failure mode when they do is connection churn and blown fi
 limits. Set a default deadline in configuration, because a gRPC call without one has no
 timeout at all.
 
+### spring-boot-starter-grpc-client-test
+**Short:** Spring Boot 4.1 test starter for gRPC clients.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/testing-and-mocking @2
+
 ### spring-boot-starter-grpc-server
 **Short:** Spring Boot 4.1 starter that auto-configures a gRPC server bound to spring.grpc.server.* properties.
 **Kind:** tech
@@ -4586,6 +5173,12 @@ process that has no use for them, which matters for startup time and native imag
 operational notes are the usual ones: run gRPC on its own port and remember it in probes and
 network policy, translate exceptions centrally so clients see real status codes, and decide
 explicitly whether reflection stays enabled outside development.
+
+### spring-boot-starter-grpc-server-test
+**Short:** Spring Boot 4.1 test starter for gRPC servers.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/testing-and-mocking @2
 
 ### spring-boot-starter-hateoas
 **Short:** Spring Boot starter pulling in Spring HATEOAS and HAL rendering for hypermedia-driven REST responses.
@@ -4823,6 +5416,12 @@ that otherwise looks like magic, notably how a property string becomes a `Durati
 resolved. Registering a custom `Converter` is the supported way to extend that, and it is
 usually the right fix when a configuration value will not bind.
 
+### spring-integration-grpc
+**Short:** Spring Integration module for gRPC channels.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
 ### spring-messaging
 **Short:** Spring's messaging abstraction: @MessageMapping, channels and SimpMessagingTemplate behind STOMP/WebSocket.
 **Kind:** tech
@@ -4899,6 +5498,12 @@ docs toolchain.
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/dependency-injection-and-config @2
 
+### spring.mvc.apiversion
+**Short:** Spring Boot property group for API versioning of MVC endpoints.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### spring.mvc.problemdetails.enabled=true
 **Short:** Spring Boot property making built-in MVC exceptions render as RFC 9457 ProblemDetail bodies.
 **Kind:** api
@@ -4951,6 +5556,18 @@ and cap how long any one stream lives.
 Return an `EventSourceResponse` wrapping an async generator that yields dicts or `ServerSentEvent` objects and it handles the `text/event-stream` wire format - the `event:`, `data:`, `id:` and `retry:` framing, periodic keepalive comments so an idle connection is not reaped by a proxy, and client-disconnect detection so the generator stops producing work nobody will read.
 
 It is the low-ceremony way to stream LLM tokens or long-running task progress out of FastAPI. SSE is one-way server-to-client over ordinary HTTP, so it passes through proxies and load balancers with no protocol upgrade and the browser's `EventSource` reconnects on its own - a much smaller commitment than WebSockets when the client only needs to listen. The one thing to remember at deploy time is to disable proxy response buffering, or every chunk arrives at once when the stream ends.
+
+### Standard Webhooks
+**Short:** Specification for webhook payload envelopes and HMAC-SHA256 signature headers.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, security/secrets-and-cryptography @3
+
+### StandardApiVersionDeprecationHandler
+**Short:** Spring class that adds Deprecation, Sunset and Link headers for old API versions.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Starlette
 **Short:** Lightweight ASGI toolkit FastAPI is built on: routing, request/response lifecycle, WebSockets and streaming responses.
@@ -5279,6 +5896,32 @@ three requests where a known URL is one, and that the loose typing means a renam
 fails at runtime. For a stable internal API, a typed HTTP interface client is faster and
 safer.
 
+### tus
+**Short:** Resumable upload protocol with HEAD for offset and PATCH to append.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### TypeSpec
+**Short:** Microsoft language for describing APIs that emits OpenAPI, JSON Schema and Protobuf from one source.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+**Link:** https://typespec.io/
+
+### Uber Fx
+**Short:** Dependency injection application framework for Go, built on dig, that manages startup and shutdown hooks.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+**Link:** https://uber-go.github.io/fx/
+
+### uber-go/dig
+**Short:** Uber Go dependency injection toolkit built on reflection.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+
 ### ujson
 **Short:** C-backed JSON serializer, a near drop-in replacement for the stdlib json module at roughly 2-3x the speed.
 **Kind:** tech
@@ -5302,6 +5945,12 @@ change.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1
+
+### urfave/cli
+**Short:** Small Go CLI framework.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/dependency-injection-and-config @1
 
 ### urql
 **Short:** Lightweight, extensible GraphQL client for JavaScript front-ends with a document-cache and exchange-based plugin model.
@@ -5348,6 +5997,13 @@ delivery is at-most-once with no persistence, so a message sent while no handler
 is dropped silently and a restart loses everything in flight. Anything that must survive a
 crash belongs on Kafka or a real broker.
 
+### Viper
+**Short:** Go configuration library that reads files, environment variables and flags into one lookup.
+**Kind:** tech
+**Lang:** go
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+**Link:** https://github.com/spf13/viper
+
 ### Visitor
 **Short:** GoF behavioural pattern: move an operation out of a closed type hierarchy into a visitor with a method per type.
 **Kind:** concept
@@ -5365,6 +6021,13 @@ ASTs are the canonical case. The trade is exactly inverted from ordinary polymor
 a type forces an edit to every visitor, so it is the wrong pattern for a hierarchy that grows.
 In modern Java, sealed interfaces with a pattern-matching `switch` give the same
 exhaustiveness guarantee with none of the accept-and-callback ceremony.
+
+### Vonage
+**Short:** Communications API platform for SMS, voice and video.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+**Link:** https://www.vonage.com/communications-apis/
 
 ### WebClient
 **Short:** Spring's reactive non-blocking HTTP client returning Reactor Mono/Flux; the streaming counterpart to RestClient.
@@ -5448,6 +6111,12 @@ and note that Starlette uses it under the hood so a FastAPI endpoint is already 
 The costs are that it is deliberately low level — no rooms, no reconnection, no message
 routing, all of which you write — and that per-message compression, while supported, costs CPU
 and memory per connection and is worth disabling for many small messages.
+
+### WebSocketStream
+**Short:** Browser streams API for WebSocket with backpressure, available in Chromium only.
+**Kind:** api
+**Lang:** js
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
 
 ### wrapt
 **Short:** Python decorator and proxy library that wraps functions transparently, preserving the descriptor protocol for methods.

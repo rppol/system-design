@@ -2,12 +2,30 @@
 
 <!-- tech-bank tier: traffic-edge -->
 
-The 101 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 165 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Traffic & resilience** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
 
 Record format and the full rules: [tech_bank.md](tech_bank.md).
+
+### @ConcurrencyLimit
+**Short:** Spring Framework 7 annotation that caps concurrent calls to a method.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1, runtime-systems/concurrency-and-async @2
+
+### @EnableResilientMethods
+**Short:** Spring Framework 7 annotation that enables the core retry and concurrency limit annotations.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1, apis-frameworks/aop-middleware-and-scheduling @2
+
+### @Retryable
+**Short:** Spring Framework 7 annotation that retries a failing method call.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1, apis-frameworks/aop-middleware-and-scheduling @2
 
 ### Agent Router
 **Short:** Envoy Gateway extension, formerly Envoy AI Gateway, giving an OpenAI-compatible API across providers, token-aware rate limiting and MCP routing.
@@ -21,6 +39,12 @@ Reach for it when you already run Envoy Gateway and want one front door across s
 
 Release v1.2.0 (2026-10-07) renamed the project from Envoy AI Gateway to Agent Router, an Agentic AI Foundation project, and moved the repository to `theagentrouter/agent-router`. The `aigateway.envoyproxy.io` API group, the CRDs, the Helm charts, the container images and the `aigw` CLI kept their names.
 
+### agentgateway
+**Short:** Rust proxy for LLM, MCP and agent traffic that also runs as an Istio waypoint.
+**Kind:** tech
+**Lang:** rust
+**Roles:** traffic-edge/api-gateway @1, traffic-edge/proxy-and-load-balancer @2
+
 ### Amazon VPC Lattice
 **Short:** AWS managed application networking that connects and authorizes services across VPCs and accounts without sidecars.
 **Kind:** tech
@@ -30,6 +54,12 @@ Release v1.2.0 (2026-10-07) renamed the project from Envoy AI Gateway to Agent R
 A service network is the unit of configuration: you register services with their listeners, associate the VPCs and accounts allowed to reach them, and a client then calls a stable DNS name without VPC peering, transit-gateway routes or overlapping-CIDR gymnastics. Authorization is IAM policy on the service or the network rather than security-group ranges, so a rule saying which role may call which path becomes expressible, and routing rules support weighted targets for canaries over health-checked target groups.
 
 Reach for it when services are spread across many accounts and VPCs and the networking rather than the application is what makes them hard to connect. It is AWS-only and gives less than a full mesh, with no sidecar-level protocol control and no cross-cloud story, and is metered per service and per gigabyte. A mesh such as Istio, or a federated Consul, remains the answer where portability or fine-grained data-plane behaviour matters.
+
+### Apache APISIX
+**Short:** Apache API gateway on NGINX with etcd-backed config, a plugin system and Gateway API support.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/api-gateway @1, traffic-edge/proxy-and-load-balancer @2
 
 ### API Gateway request quotas
 **Short:** Per-client request quotas enforced at the gateway as admission control, shedding load before it reaches services.
@@ -71,6 +101,13 @@ It fronts Lambda functions, containers, or any HTTP backend and takes over the e
 
 Two flavours exist: REST APIs carry the full feature set (usage plans, request validation, WAF integration), while HTTP APIs are cheaper and lower-latency but drop some of it. Reach for it when you want managed auth and quotas without operating gateway instances; at very high request volume the per-request price is the reason teams move to an ALB or a self-run gateway instead.
 
+### AWS Cloud Map
+**Short:** AWS service discovery registry that maps names to cloud resources and returns them over API or DNS.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+**Link:** https://aws.amazon.com/cloud-map/
+
 ### AWS NLB
 **Short:** AWS Network Load Balancer: L4 TCP/UDP distribution with static IPs, ultra-low latency and millions of RPS.
 **Kind:** tech
@@ -81,11 +118,30 @@ It works at the connection level, hashing a flow's addresses and ports to pick a
 
 Reach for it for TCP and UDP services, for protocols an L7 balancer does not understand, when clients or firewalls need fixed IP addresses, and for extreme throughput. The tradeoff is that everything at layer seven disappears: no path routing, no header manipulation, no per-request logs, and shallower health checks. Idle connections are also silently dropped at the idle timeout, so keepalives matter. Combining it with an ALB behind is how you get both behaviours.
 
+### AWS Route 53 Infima
+**Short:** AWS Route 53 library that implements shuffle sharding to limit blast radius.
+**Kind:** tech
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
 ### AWS Route53 health checks
 **Short:** Route 53 endpoint probes that drive DNS failover, withdrawing records for an unhealthy region or origin.
 **Kind:** api
 **Lang:** *
 **Roles:** traffic-edge/service-mesh-and-discovery @1, traffic-edge/rate-limiting-and-resilience @2, data-access/replication-ha-and-backup @3
+
+### AWS SDK standard retry mode
+**Short:** AWS SDK retry mode with a token bucket that limits retry load, a countermeasure for metastable failure.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### AWS Shield
+**Short:** AWS managed DDoS protection for network and application layers, in Standard and Advanced tiers.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
+**Link:** https://aws.amazon.com/shield/
 
 ### AWS WAF
 **Short:** AWS web application firewall: managed and custom rules blocking common attack patterns at the edge.
@@ -136,6 +192,13 @@ Reach for it when the estate is on Azure and you want DNS under the same identit
 It is a software-defined L4 balancer implemented in the platform's own network stack rather than as an appliance in the path, distributing flows by a hash over source and destination address and port. Rules bind a frontend address and port to a backend pool with a health probe, and it does not proxy, so the backend sees the client's connection. Outbound rules with explicitly allocated SNAT ports govern whether those machines can reach the internet at all, and exhausting those ports is a classic and confusing failure.
 
 Reach for it for non-HTTP protocols, for internal balancing between tiers, and when you want the cheapest possible distribution with no per-request processing. Everything at layer seven is missing by definition, with no TLS termination, path routing, header rewriting or per-request logs, so web front ends belong behind Application Gateway or Front Door. The Standard and Basic tiers differ in zone support and default security posture, and that choice is not trivially reversible.
+
+### Azure Web Application Firewall
+**Short:** Azure WAF that filters web traffic on Front Door and Application Gateway with managed rule sets.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
+**Link:** https://azure.microsoft.com/products/web-application-firewall/
 
 ### Bucket4j
 **Short:** Java token-bucket rate limiter, in-memory or distributed over Redis/Hazelcast/JCache.
@@ -205,6 +268,13 @@ It is the control-plane half of a mesh delivered as a Google-operated service: y
 
 Reach for it on Google Cloud when you want mesh behaviour without operating a control plane, and especially when the fleet spans Kubernetes and virtual machines or when proxyless gRPC would remove a hop from a latency-sensitive path. The tradeoff is coupling: the data plane stays portable Envoy, but the configuration surface is Google's, so a move off GCP is a control-plane rewrite even though the proxy knowledge transfers.
 
+### Cloudflare DNS
+**Short:** Authoritative DNS service on the Cloudflare anycast network.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
+**Link:** https://www.cloudflare.com/application-services/products/dns/
+
 ### Cloudflare LB
 **Short:** Cloudflare's global L7 load balancer with health checks, geo-steering and failover across origins.
 **Kind:** tech
@@ -224,6 +294,32 @@ Reach for it when origins sit in several regions or several providers and traffi
 A rule matches requests with an expression over path, method, headers, country or bot score, counts them per a characteristic you choose such as client address, an API key header or a JWT claim, and then blocks, challenges or merely logs once the threshold is crossed, all at the edge before the request leaves the data centre it landed in. That placement is the entire value, because an attack is absorbed on the provider's network rather than on your bandwidth and your servers.
 
 Reach for it for volumetric abuse, credential stuffing and scraping. The counting caveat is the architecturally important one: counters are kept per data centre, so a client distributed across many locations sees an effective limit well above the configured number, and precise per-tenant quotas therefore still belong in your application or gateway on shared state. Treat this layer as coarse protection and keep an exact limiter behind it.
+
+### Cloudflare Turnstile
+**Short:** Cloudflare bot check that replaces CAPTCHA challenges with non-interactive browser verification.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
+**Link:** https://www.cloudflare.com/application-services/products/turnstile/
+
+### Cloudflare Waiting Room
+**Short:** Cloudflare edge queue that admits visitors at a set rate during traffic spikes.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### Cluster Mesh
+**Short:** Cilium feature that joins clusters for cross-cluster service discovery and load balancing.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/kubernetes-and-orchestration @2
+
+### cockatiel
+**Short:** Resilience library for JavaScript with retry, circuit breaker, timeout, bulkhead and fallback policies.
+**Kind:** tech
+**Lang:** js
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+**Link:** https://github.com/connor4312/cockatiel
 
 ### Consul
 **Short:** Raft-backed service discovery, health checking, KV config store and service mesh for polyglot services.
@@ -355,6 +451,24 @@ It embeds the proxy in the application process rather than putting one on the ne
 
 Reach for it when mobile clients are a material share of traffic and their network behaviour is invisible or inconsistent across platforms. The constraint is release cadence rather than technology: a change to server-side Envoy ships in minutes and a change to an embedded one ships with the app store review, so anything you might need to change quickly belongs in dynamic configuration. The standalone repository folded back into the main Envoy repository under a mobile directory.
 
+### Envoy overload manager
+**Short:** Envoy component that sheds load when resource use passes set thresholds.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### Envoy request_mirror_policies
+**Short:** Envoy route setting that copies live traffic to a second cluster, for shadow testing.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+
+### Envoy SDS
+**Short:** Envoy Secret Discovery Service: delivers certificates and SVIDs to a proxy over an API.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1, security/secrets-and-cryptography @2
+
 ### Envoy/Istio outlier detection
 **Short:** Mesh-level circuit breaking that ejects an upstream host from the pool after consecutive errors.
 **Kind:** api
@@ -397,6 +511,13 @@ Where external authorization is a single allow-or-deny question about headers, e
 
 Reach for it when the decision or the transformation genuinely needs the payload, which is why it underpins most model gateways: token counting, provider-specific request translation and streaming response inspection are all body problems. The costs are the ones any out-of-process hook carries, a round trip or a held stream plus buffering memory, so choose the narrowest processing mode that answers your question.
 
+### F5 BIG-IP
+**Short:** F5 application delivery controller that load balances and secures traffic at L4 to L7.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+**Link:** https://www.f5.com/products/big-ip
+
 ### Failsafe
 **Short:** Lightweight Java resilience library: retry, circuit breaker, timeout, hedge and fallback policies.
 **Kind:** tech
@@ -416,6 +537,18 @@ Reach for it in plain Java where you want composable resilience without a framew
 It is initialised once against a Redis connection and then attached as a route dependency with a permitted count and a window, and the counting is done by a Lua script on Redis so the increment and the expiry are one atomic operation and every application instance shares a single counter. The identifier defaults to client host plus path and is overridable, which is how you limit by authenticated user or API key rather than by address, necessary as soon as clients sit behind a NAT or a proxy.
 
 Reach for it when a FastAPI service needs per-route limits enforced consistently across replicas without introducing a gateway. Two consequences follow from the design: Redis becomes a hard dependency of every request on a limited route, so decide deliberately whether an outage should fail open or closed, and the whole thing is async, so it belongs in an ASGI deployment only. Fleet-wide policy across many services still belongs at the ingress.
+
+### FRRouting
+**Short:** Open-source routing suite with BGP, OSPF and IS-IS daemons.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+
+### GAMMA
+**Short:** Gateway API for Mesh Management and Administration: the Kubernetes work that lets Gateway API routes configure a service mesh.
+**Kind:** spec
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/kubernetes-and-orchestration @2
 
 ### Gateway API Inference Extension
 **Short:** Kubernetes SIG project that adds the InferencePool API so a Gateway API gateway routes requests to model-server pods by load, KV-cache state and model.
@@ -449,6 +582,36 @@ The global external tier is genuinely anycast: one address is announced from Goo
 
 Reach for it when users are worldwide and you want one address, automatic regional failover and edge TLS termination without owning any of it. The concept count is the real cost, since forwarding rules, target proxies, URL maps, backend services and health checks are five objects for one balancer, and the global tier sits outside your VPC in ways that surprise people debugging source addresses. For a single region the regional or internal variants are simpler and cheaper.
 
+### github.com/cenkalti/backoff/v5
+**Short:** Go retry library with exponential backoff and jitter.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### github.com/hashicorp/go-retryablehttp
+**Short:** HashiCorp Go HTTP client wrapper that retries requests with backoff.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/rate-limiting-and-resilience @1, apis-frameworks/web-framework-and-http-client @2
+
+### github.com/sony/gobreaker
+**Short:** Go circuit breaker with closed, open and half-open states.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### GKE Gateway
+**Short:** Google Cloud managed Kubernetes Gateway API implementation.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+
+### GKE Inference Gateway
+**Short:** Google managed InferencePool implementation, based on llm-d.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1, llm-apps/llm-gateway-and-routing @2
+
 ### Global Accelerator
 **Short:** AWS anycast edge service entering traffic at the nearest PoP over the AWS backbone, with fast regional failover.
 **Kind:** tech
@@ -469,11 +632,51 @@ It provides the server side of the discovery protocol so you supply intent and i
 
 Reach for it when routing genuinely derives from a system you already own, such as a service catalogue, a tenant database or a bespoke deployment tool, in which case a few hundred lines can be smaller to operate than a general-purpose mesh. What you sign up for is real: resource dependency ordering, cluster warming, snapshot consistency and version management are yours, and you become the only team who can debug your control plane during an incident.
 
+### golang.org/x/time/rate
+**Short:** Go package golang.org/x/time/rate: token-bucket rate limiter with Wait, Allow and Reserve calls.
+**Kind:** api
+**Lang:** go
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### Google Cloud Armor
+**Short:** Google Cloud WAF and DDoS defense that filters traffic at the load balancer with preconfigured rules.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
+**Link:** https://cloud.google.com/security/products/armor
+
+### Google Cloud Load Balancing
+**Short:** Google Cloud managed load balancers at L4 and L7, global and regional, behind one anycast IP.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+**Link:** https://cloud.google.com/load-balancing
+
+### Gravitee
+**Short:** Open-source API gateway and management platform with policies, a developer portal and analytics.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/api-gateway @1
+**Link:** https://www.gravitee.io/
+
+### gRPC retryThrottling
+**Short:** gRPC service config that limits retries with a token bucket.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
 ### Guava RateLimiter
 **Short:** Guava's in-process token-bucket limiter that smooths or blocks calls, with an optional warm-up ramp.
 **Kind:** api
 **Lang:** java
 **Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### Gubernator
+**Short:** Distributed rate limiting service for Go that shares limits across peers with no external store.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+**Link:** https://github.com/gubernator-io/gubernator
 
 ### HAProxy
 **Short:** High-performance L4/L7 TCP and HTTP load balancer with health checks, widely used in front of apps and databases.
@@ -489,11 +692,35 @@ HAProxy is an event-driven proxy whose config splits into `frontend`, `backend` 
 **Lang:** *
 **Roles:** traffic-edge/rate-limiting-and-resilience @1, traffic-edge/proxy-and-load-balancer @2
 
+### HashiCorp memberlist
+**Short:** HashiCorp Go library for gossip membership based on SWIM with Lifeguard.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+
+### HashiCorp Serf
+**Short:** HashiCorp gossip membership and event tool that uses Lamport time.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+
+### HBONE
+**Short:** Istio ambient mesh tunnel protocol: HTTP/2 CONNECT with mTLS between ztunnels and waypoints.
+**Kind:** spec
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+
 ### InferencePool
 **Short:** Gateway API Inference Extension CRD that stands in for a Service as a route backend, picking model-server pods through an endpoint picker.
 **Kind:** api
 **Lang:** *
 **Roles:** traffic-edge/proxy-and-load-balancer @1, inference/model-server @2
+
+### IPVS
+**Short:** Linux kernel L4 load balancer.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** traffic-edge/proxy-and-load-balancer @1
 
 ### Istio
 **Short:** Kubernetes service mesh: sidecar traffic routing, canary weighting, retries/circuit breaking, mTLS, all config-driven.
@@ -514,6 +741,48 @@ Reach for it when many services in several languages need the same traffic, secu
 It is a standalone Envoy deployment at the cluster edge with no application beside it, configured by the same control plane as the sidecars: a `Gateway` resource declares the ports, protocols and TLS certificates it exposes, and `VirtualService` resources bind hostnames and paths to in-mesh destinations. The traffic rules already used inside the mesh, such as weighted canaries, retries and mirroring, therefore apply identically to external traffic, and telemetry is continuous from edge to workload.
 
 Reach for it when a mesh is already in place and a separate ingress controller would mean maintaining routing rules in two systems. It is a pod like any other, so its replica count, resource requests and autoscaling are yours to size, and its configuration surface is Istio's, which is powerful and easy to get subtly wrong where `Gateway` host matching and `VirtualService` binding interact. Teams standardising on Gateway API can express much of this in that vocabulary instead.
+
+### Istio mirror
+**Short:** Istio route setting that mirrors live traffic to a second version.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+
+### Istio outlier detection
+**Short:** Istio setting that ejects slow or failing instances from the load balancing pool.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1, traffic-edge/rate-limiting-and-resilience @2
+
+### Istio waypoint
+**Short:** Istio ambient mode proxy per namespace that handles L7 routing and policy.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+
+### Istio ztunnel
+**Short:** Istio ambient mode node proxy that handles L4 mTLS, authorization and telemetry.
+**Kind:** tech
+**Lang:** rust
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+
+### istio-cni
+**Short:** Istio node agent that sets up traffic redirection for sidecar and ambient pods.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/kubernetes-and-orchestration @2
+
+### istio-csr
+**Short:** Istio agent that signs workload certificate requests through cert-manager issuers.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/service-mesh-and-discovery @1, security/secrets-and-cryptography @2
+
+### Katran
+**Short:** Meta L4 load balancer that forwards packets with XDP and consistent hashing.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** traffic-edge/proxy-and-load-balancer @1
 
 ### kgateway
 **Short:** CNCF sandbox Gateway API control plane over Envoy, the renamed donation of Solo.io's Gloo Gateway.
@@ -551,6 +820,13 @@ Reach for it when you want a self-hosted gateway with a large plugin catalogue a
 **Lang:** *
 **Roles:** traffic-edge/api-gateway @1, llm-apps/llm-gateway-and-routing @1, caching/semantic-and-llm-cache @3
 
+### KrakenD
+**Short:** Stateless API gateway that merges backend calls into one response, configured with a JSON file.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/api-gateway @1
+**Link:** https://www.krakend.io/
+
 ### Kubernetes DNS
 **Short:** In-cluster DNS (CoreDNS) resolving Service names to ClusterIPs, the default service-discovery mechanism.
 **Kind:** tech
@@ -566,6 +842,13 @@ The trap lives in the resolver configuration rather than the server. With `ndots
 **Kind:** api
 **Lang:** *
 **Roles:** traffic-edge/service-mesh-and-discovery @1, traffic-edge/proxy-and-load-balancer @2, platform-delivery/kubernetes-and-orchestration @2
+
+### Kuma
+**Short:** Envoy-based service mesh for Kubernetes and VMs, with a control plane that supports multiple zones.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+**Link:** https://kuma.io/
 
 ### Linkerd
 **Short:** Lightweight Kubernetes service mesh: Rust micro-proxy sidecars doing L7 load balancing, retries and mTLS.
@@ -603,6 +886,12 @@ Envoy does not count requests itself. It computes descriptors, key-value pairs d
 
 Reach for it when a mesh or gateway needs a globally accurate quota rather than a per-node approximation. It is another service in the request path, so decide the failure mode deliberately: failing open keeps traffic flowing when the limiter is down and removes the protection exactly when overload is most likely. Local per-proxy limits cost nothing extra and suffice when the limit is a coarse safety valve rather than a contractual quota.
 
+### Maglev
+**Short:** Google software L4 load balancer that uses consistent hashing.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+
 ### MetalLB
 **Short:** Provides Service type=LoadBalancer on bare-metal Kubernetes by advertising external IPs over ARP/NDP or BGP.
 **Kind:** tech
@@ -622,6 +911,19 @@ Reach for it in any self-hosted cluster where you want the standard Service type
 The engine parses an HTTP transaction into phases covering request headers, request body, response headers, response body and logging, and evaluates `SecRule` directives against variables at each phase, applying transformations before matching so an attack cannot hide behind URL encoding or case. In practice nobody writes the rules: the OWASP Core Rule Set is what gets deployed, scoring each match into an anomaly total and blocking only when the total crosses a threshold, with paranoia levels trading detection against false positives.
 
 Reach for it when you terminate TLS on your own nginx or Apache and want rule-based filtering without a cloud WAF. Start in detection-only mode and tune exclusions against real traffic, because the Core Rule Set at default paranoia will block legitimate requests carrying JSON, base64 or free text. The project is now maintained under OWASP after its original vendor stepped back, body inspection costs memory and latency, and none of it substitutes for parameterised queries and output encoding.
+
+### Nacos
+**Short:** Alibaba service discovery and dynamic configuration service for cloud-native apps.
+**Kind:** tech
+**Lang:** java
+**Roles:** traffic-edge/service-mesh-and-discovery @1
+**Link:** https://nacos.io/
+
+### Netflix concurrency-limits
+**Short:** Netflix Java library that adapts concurrency limits from observed latency, based on TCP congestion control ideas.
+**Kind:** tech
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
 
 ### Netflix Hystrix
 **Short:** Legacy JVM resilience library providing circuit breakers, bulkheads and fallbacks; superseded by Resilience4j.
@@ -643,6 +945,12 @@ Nginx runs a master process and a small fixed number of worker processes, each h
 
 Two defaults cause most of the mystery incidents. `proxy_buffering` is on, so a streaming response — Server-Sent Events, a chunked LLM token stream — is held until a buffer fills and the client sees nothing for seconds; you turn it off for those locations. And a plain `proxy_pass` speaks HTTP/1.0 upstream unless you set `proxy_http_version 1.1` and clear the `Connection` header, which silently disables keep-alive to your backend and adds a TCP handshake to every request.
 
+### NGINX Gateway Fabric
+**Short:** F5 NGINX-based Gateway API implementation.
+**Kind:** tech
+**Lang:** go
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+
 ### Nginx limit_req
 **Short:** NGINX leaky-bucket rate limiter (limit_req_zone, burst, nodelay) that sheds load at the edge before the app.
 **Kind:** api
@@ -659,6 +967,12 @@ The commercial build adds precisely the parts the open-source server leaves out:
 
 Reach for it when upstreams change frequently and reloading configuration for every change is unacceptable, or when a support contract is a procurement requirement. Weigh it honestly against the alternatives, because that same gap is what most teams close for free with a controller that regenerates and reloads configuration, an Envoy-based proxy fed endpoints by a control plane, or Traefik discovering backends from labels. Licensing is per instance, which makes a large horizontally scaled edge expensive.
 
+### ngrok
+**Short:** Tunnel service that exposes a local server to the internet, used to test webhooks.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1, runtime-systems/io-networking-and-syscalls @3
+
 ### NodeLocal DNSCache
 **Short:** Per-node DNS cache DaemonSet that removes conntrack pressure and tail latency from Kubernetes service lookups.
 **Kind:** tech
@@ -668,6 +982,13 @@ Reach for it when upstreams change frequently and reloading configuration for ev
 It runs a caching resolver as a DaemonSet on every node and points pods at that local listener instead of at the cluster DNS service address. Two things follow. Cache hits are answered on the node with no network hop at all, and the misses that do leave the node travel to the cluster resolver over a long-lived TCP connection rather than as fresh UDP exchanges through the service's NAT rules, which is the actual fix, because it removes the conntrack churn and UDP entry races behind sporadic five-second lookups.
 
 Reach for it in any busy cluster, and especially where those intermittent multi-second DNS timeouts appear under load. The tradeoffs are ordinary DaemonSet ones: a small resident footprint on every node and one more component to upgrade, plus a cache that can serve a briefly stale answer after an endpoint change. It complements rather than replaces tuning the resolver's `ndots` setting and scaling the cluster DNS deployment itself.
+
+### OWASP Core Rule Set
+**Short:** OWASP rule set of generic attack detection signatures for ModSecurity-compatible WAF engines.
+**Kind:** spec
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
+**Link:** https://coreruleset.org/
 
 ### Pingora
 **Short:** Cloudflare's Rust framework for building programmable HTTP proxies and load balancers.
@@ -705,6 +1026,12 @@ Wrap a call in a `CircuitBreaker` and after `fail_max` consecutive failures the 
 
 Practical details that decide whether it helps: an exclude list so expected exceptions (a 404, a validation error) do not count as failures and trip the breaker on healthy traffic; listeners to log and emit metrics on state change, because a silently open breaker looks exactly like a working system serving wrong answers; and a Redis-backed state store when you want a fleet of workers to share one breaker rather than each discovering the outage independently. Always pair it with a request timeout — a breaker never trips on calls that simply hang forever.
 
+### Queue-It
+**Short:** Hosted virtual waiting room for traffic spikes.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
 ### Resilience4j
 **Short:** JVM fault-tolerance library: circuit breaker, retry, bulkhead, time limiter and rate limiter as composable decorators.
 **Kind:** tech
@@ -714,6 +1041,18 @@ Practical details that decide whether it helps: an exclude list so expected exce
 Each concern is a standalone decorator composed functionally around a call - `CircuitBreaker`, `Retry`, `Bulkhead` and `ThreadPoolBulkhead`, `TimeLimiter`, `RateLimiter` - with a Spring Boot starter that applies them by annotation and binds their configuration to properties. The circuit breaker works over a sliding window of the last N calls or last N seconds, opening on a failure-rate or slow-call-rate threshold, then admitting a few probe calls in half-open before it closes; every transition and outcome is a Micrometer metric, which is what makes production behaviour explainable.
 
 Composition order matters and is easy to get backwards: a retry outside the breaker retries calls the breaker is rejecting, while a retry inside it feeds every attempt into the failure window. Always pair a retry with a timeout and jittered exponential backoff, cap the attempts, and never retry a non-idempotent write.
+
+### Resilience4j Bulkhead
+**Short:** Resilience4j bulkhead that limits concurrent calls with a semaphore or a thread pool.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### Resilience4j circuit breaker
+**Short:** Resilience4j circuit breaker that stops calls to a failing dependency.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
 
 ### Resilience4j RateLimiter
 **Short:** In-process rate limiter for Java services, composable with Resilience4j retry, bulkhead and circuit breaker.
@@ -725,6 +1064,36 @@ It hands out a fixed number of permits per refresh period; a thread either takes
 
 The trap is that state lives in one JVM: with N replicas the effective limit is N times what you configured, and it moves as you autoscale. Reach for it for self-imposed limits on outbound calls to a fragile downstream; a real per-client quota belongs in a gateway or a Redis-backed shared counter.
 
+### Resilience4j TimeLimiter
+**Short:** Resilience4j TimeLimiter that sets a time limit on a call.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### RetryListener
+**Short:** Spring Framework retry hook for events such as open, error and close.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### RetryPolicy
+**Short:** Spring Framework 7 builder for retry rules: includes, excludes, delay and jitter.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### RetryTemplate
+**Short:** Spring Framework 7 class that runs a callable with retry.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
+### Reverse proxy
+**Short:** Server that forwards client requests to backends, which lets two origins appear as one to the browser.
+**Kind:** concept
+**Lang:** *
+**Roles:** traffic-edge/proxy-and-load-balancer @1
+
 ### Route 53
 **Short:** AWS managed DNS with health checks and latency/weighted/failover routing policies.
 **Kind:** tech
@@ -734,6 +1103,12 @@ The trap is that state lives in one JVM: with N replicas the effective limit is 
 Route 53 is authoritative DNS with routing policies attached to record sets: weighted for canaries and gradual shifts, latency-based to send a client to the nearest healthy region, failover backed by health checks, geolocation, and multivalue answers. Health checks probe endpoints independently of the resolver path and pull failing records out of rotation.
 
 That makes it the coarse layer of global traffic management — the level above a load balancer, deciding which region a client resolves to at all. DNS is cached, though: TTLs plus resolvers that ignore them mean failover takes minutes rather than seconds, so anything needing a fast cutover belongs to anycast or a load balancer instead of a record change.
+
+### Route 53 Application Recovery Controller
+**Short:** AWS service for failover routing controls and readiness checks.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
 
 ### Sentinel
 **Short:** Name shared by two products: Alibaba's Java flow-control/circuit-breaking library and HashiCorp's policy DSL.
@@ -755,6 +1130,12 @@ The mechanism is interception. A proxy beside each workload, or a per-node compo
 
 Reach for it when many services in several languages need the same traffic and security policy, and the alternative is asking every team to adopt a resilience library correctly. The costs are routinely underestimated: an extra hop on every call, per-pod resources, a configuration surface whose failure modes look exactly like application bugs, and a control plane to operate. Under a dozen services, or in a single language, a library and a good ingress usually win.
 
+### Simian Army
+**Short:** Netflix suite of chaos engineering tools, including Chaos Monkey, that inject failures into running services.
+**Kind:** tech
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
+
 ### slowapi
 **Short:** Rate-limiting decorator and middleware for FastAPI/Starlette, backed by the limits library with Redis storage.
 **Kind:** tech
@@ -762,6 +1143,12 @@ Reach for it when many services in several languages need the same traffic and s
 **Roles:** traffic-edge/rate-limiting-and-resilience @1, apis-frameworks/aop-middleware-and-scheduling @2
 
 It wraps the `limits` library and gives you a `Limiter` attached to the app plus a `@limiter.limit("100/minute")` decorator per route, with a key function deciding what is being limited. Remote address is the default, but the authenticated user or API key is usually the right key, since IP alone punishes everyone behind one NAT. Point `storage_uri` at Redis or Memcached so counters are shared, which is the only way the limit means anything once more than one worker runs; the in-memory default silently multiplies the effective limit by the number of processes. It fits per-route limits inside one FastAPI application, while a fleet-wide policy across services belongs at the gateway or ingress. The decorated endpoint must accept a `Request` parameter, which is the usual first stumble.
+
+### smee.io
+**Short:** Webhook proxy service that forwards payloads to a local machine for testing.
+**Kind:** tech
+**Lang:** js
+**Roles:** traffic-edge/proxy-and-load-balancer @1, devtools/testing-and-mocking @3
 
 ### Spring Cloud CircuitBreaker
 **Short:** Spring abstraction over pluggable circuit breakers: Resilience4j, Spring Retry, Framework 7 native retry.
@@ -895,6 +1282,12 @@ It works purely in DNS. A client resolving your name receives an answer chosen b
 
 Reach for it for global distribution across regions, clouds or on-premises endpoints, and for protocols other than HTTP, since nothing about it is HTTP-specific. The DNS mechanism is also the limit: answers are cached for the record's TTL and by resolvers that ignore it, so failover takes minutes rather than seconds, and there is no TLS termination, caching, firewall or path-based routing. Front Door is the anycast proxy to reach for when those matter.
 
+### Trino Gateway
+**Short:** Trino proxy that routes queries and balances load across Trino clusters.
+**Kind:** tech
+**Lang:** java
+**Roles:** traffic-edge/proxy-and-load-balancer @1, data-movement/batch-and-distributed-compute @2
+
 ### Twemproxy
 **Short:** Twitter's lightweight Redis and Memcached proxy doing client-transparent sharding, from before Redis Cluster existed.
 **Kind:** tech
@@ -950,3 +1343,10 @@ You meet it as a protocol to implement rather than to configure, whether writing
 It is deliberately not an L7 proxy. Its job is to give every pod on the node a mutually authenticated, identity-aware transport without any sidecar being injected, tunnelling connections between nodes over HBONE and enforcing L4 authorization along the way. Because it does not parse HTTP it stays very small, and because it is per node rather than per pod its cost scales with cluster size rather than with workload count.
 
 The measured figures are the reason it exists: on Istio's own benchmark it runs at roughly 0.06 vCPU and 12 MB against a sidecar's 0.20 vCPU and 60 MB, and it removes the sidecar lifecycle problems entirely, including init-container ordering, job pods that never terminate and mesh upgrades that restart every pod. Anything needing request-level policy is handed to a waypoint proxy instead. It reached general availability with Istio 1.24.
+
+### Zuplo
+**Short:** Programmable API gateway that runs on the edge, with policies written in TypeScript.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/api-gateway @1
+**Link:** https://zuplo.com/
