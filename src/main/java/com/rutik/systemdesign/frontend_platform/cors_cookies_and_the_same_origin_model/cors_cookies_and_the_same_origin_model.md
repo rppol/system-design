@@ -380,6 +380,16 @@ An embedded widget on `news.example` and the same widget on `shop.example` then 
 separate cookies. This preserves the legitimate embedded-session use case while removing
 cross-site tracking. If your product ships an embed, this is the migration path.
 
+The same cookie status decides federated sign-in. An IdP iframe or one-tap prompt reads the
+IdP session cookie in a third-party context, so it fails in Safari and Firefox. FedCM, which
+Google kept along with CHIPS, moves that step into the browser. The flow and its fallback are
+in [`../auth_in_the_browser/auth_in_the_browser.md`](../auth_in_the_browser/auth_in_the_browser.md)
+§6.14.
+
+Partitioning is the right answer when the embed needs its own state in each host site. When
+the embed must see the session the user created on its own site, such as a signed-in support
+widget, use the Storage Access API (§6.9).
+
 ### 6.6 Exposing response headers
 
 ```ts
@@ -438,6 +448,78 @@ where CORS *does* apply. Server-side depth lives in
 [`../../backend/backend_security_owasp/backend_security_owasp.md`](../../backend/backend_security_owasp/backend_security_owasp.md);
 Server Function CSRF specifically is in
 [`../../react/server_components_and_server_functions/server_components_and_server_functions.md`](../../react/server_components_and_server_functions/server_components_and_server_functions.md).
+
+### 6.9 The Storage Access API: unpartitioned cookies for an embed, on request
+
+A cross-site iframe gets a blocked or partitioned cookie jar by default. The Storage Access
+API lets that frame ask for its unpartitioned cookies, the ones the user's first-party visit
+to the embed's own site created. The browser, not the server, decides whether to grant it.
+
+```js
+// Inside the iframe served from widget.example, embedded on shop.example
+async function ensureSession() {
+  if (await document.hasStorageAccess()) return true;
+  try {
+    await document.requestStorageAccess();   // must run inside a user gesture
+    return true;
+  } catch {
+    return false;                            // denied: show a "Sign in" link that opens a top-level tab
+  }
+}
+signInButton.addEventListener("click", ensureSession);
+```
+
+```html
+<!-- On shop.example: the embedder must allow the feature -->
+<iframe src="https://widget.example/chat" allow="storage-access"></iframe>
+```
+
+The rules that cause most failures:
+
+| Rule | What breaks if you ignore it |
+|------|------------------------------|
+| `requestStorageAccess()` needs transient user activation | a call on page load rejects every time |
+| the user must have visited `widget.example` as a top-level site before | the browser denies or prompts, and a never-visited embed cannot get access |
+| the embedder's Permissions Policy must allow `storage-access` | the call rejects inside a frame the host did not permit |
+| permission is per embed site and host site, but each frame activates it | a second frame must call `requestStorageAccess()` itself, which then resolves without a prompt |
+
+Chrome 133 added Storage Access Headers, so the server can take part without a script round
+trip. Chrome sends `Sec-Fetch-Storage-Access: none`, `inactive` or `active` on cross-site
+requests. `inactive` means the user already granted permission but this frame has not
+activated it. The server can then answer `Activate-Storage-Access: retry; allowed-origin="https://shop.example"`,
+and the browser retries the request with the unpartitioned cookies. Firefox and Safari ship
+the JavaScript API. Treat the headers as a Chromium optimization.
+
+Pick between the two embed mechanisms by the state you need. CHIPS gives the embed a new jar
+per host site with no prompt. Storage Access gives it the user's one real session, at the
+cost of a gesture and a possible prompt.
+
+### 6.10 Local Network Access: public pages that call private addresses
+
+The same-origin policy controls who can read a response. It does not stop a public page from
+sending a request into the visitor's own network: a router admin page on `192.168.1.1`, a
+printer, or a developer agent on `127.0.0.1`. Local Network Access closes that gap. Since
+Chrome 142 (stable 2025-10-28), a request from a public origin to a private or loopback
+address needs the user's permission.
+
+| Request | Chrome behavior |
+|---------|-----------------|
+| public page to a public address | unchanged |
+| public page to `192.168.x.x`, `10.x.x.x`, a `.local` host or `localhost` | permission prompt, request fails if the user declines |
+| the same request from a non-secure (`http:`) page | fails, because only a secure context can ask |
+| a `fetch` the page marks local | exempt from mixed-content blocking, so an `https:` page can reach an `http:` device |
+
+```js
+// https://dashboard.example talking to an agent on the user's machine
+const res = await fetch("http://127.0.0.1:4317/status", {
+  targetAddressSpace: "local",   // tells Chrome the target is local before the connection
+});
+```
+
+Local Network Access replaced Private Network Access. Chrome put the PNA preflight
+(`Access-Control-Request-Private-Network`) on hold, so a server change alone no longer fixes
+these failures. The fix is on the client: serve the page over HTTPS, annotate the local
+calls, and design the first-run screen so the user expects the prompt.
 
 ---
 

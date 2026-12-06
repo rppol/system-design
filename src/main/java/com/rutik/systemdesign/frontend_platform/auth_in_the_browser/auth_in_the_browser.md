@@ -491,6 +491,70 @@ Server Functions — see
 [`../../react/server_components_and_server_functions/server_components_and_server_functions.md`](../../react/server_components_and_server_functions/server_components_and_server_functions.md),
 where an exported async function is a public HTTP endpoint that must authorize itself.
 
+### 6.14 FedCM: federated sign-in that the browser mediates
+
+Classic "Sign in with an identity provider" buttons and one-tap prompts load an iframe or a
+popup from the IdP and read the IdP session cookie in a third-party context. That design
+breaks when the browser blocks or partitions third-party cookies. Safari blocks them, and
+Firefox partitions them. Chrome keeps them, but Google kept FedCM when it retired most
+Privacy Sandbox APIs on 2025-10-17. The cookie status per browser is in
+[`../cors_cookies_and_the_same_origin_model/cors_cookies_and_the_same_origin_model.md`](../cors_cookies_and_the_same_origin_model/cors_cookies_and_the_same_origin_model.md)
+§6.5.
+
+Federated Credential Management (FedCM) moves the cross-site step into the browser. The RP
+page does not embed the IdP. It calls one API, and the browser fetches the IdP endpoints
+itself, shows its own account chooser, and returns a token to the RP:
+
+```js
+// RP page, in a click handler: active mode needs a user gesture
+const cred = await navigator.credentials.get({
+  identity: {
+    providers: [{
+      configURL: "https://idp.example/fedcm.json",
+      clientId: "rp-1234",
+      params: { nonce: crypto.randomUUID() },   // bind the token to this request
+    }],
+    mode: "active",
+  },
+  mediation: "optional",
+});
+await fetch("/session", { method: "POST", body: cred.token });  // verify server-side
+```
+
+The IdP publishes these endpoints:
+
+| Endpoint | Request the browser sends | Purpose |
+|----------|---------------------------|---------|
+| `/.well-known/web-identity` on the IdP's eTLD+1 | `GET`, no cookies | lists the allowed config URLs |
+| config file (`configURL`) | `GET`, no cookies, no `Origin` | names the other endpoints and the branding |
+| `accounts_endpoint` | `GET` with the IdP's `SameSite=None` cookies, no RP identity | returns the signed-in accounts, or `401` |
+| `id_assertion_endpoint` | `POST` with cookies and `Origin`, form-encoded `client_id`, `account_id`, `params` | returns `{ "token": ... }` |
+
+Every FedCM request carries `Sec-Fetch-Dest: webidentity`, so the IdP can reject a forged
+request that lacks it. The accounts request reveals nothing about the RP to the IdP. The
+assertion request does carry the RP origin, and the IdP must check that `Origin` matches the
+origin registered for `client_id`. It must also answer with an explicit
+`Access-Control-Allow-Origin`, not `*`, plus `Access-Control-Allow-Credentials: true`.
+
+The IdP tells the browser whether the user is signed in with the Login Status API: a
+`Set-Login: logged-in` or `Set-Login: logged-out` response header, or
+`navigator.login.setStatus()`. When the status is `logged-out`, the browser does not call the
+accounts endpoint at all.
+
+Three facts decide whether to adopt it:
+
+- **Support is Chromium only.** Chrome and Edge ship FedCM. Safari does not, and Firefox has
+  no shipped implementation. Keep the redirect flow from §6.3 as the path for every other
+  browser, and use FedCM as an enhancement behind `"IdentityCredential" in window`.
+- **The token is not a session.** `cred.token` is whatever the IdP returns, usually an ID
+  token. Send it to your server and verify it with the checks in §6.5 before you set your
+  own `HttpOnly` session cookie.
+- **Silent re-sign-in has limits.** With `mediation: "optional"` or `"silent"`, Chrome signs
+  a returning user in without a click only if that user used one FedCM account on this
+  browser and had no automatic sign-in in the last 10 minutes. Call
+  `navigator.credentials.preventSilentAccess()` on logout, or the next page load signs the
+  user straight back in.
+
 ---
 
 ## 7. Real-World Examples
@@ -524,6 +588,7 @@ the destination. A three-line origin check would have prevented every one.
 | BFF | no token in the browser at all; central refresh and logout | a stateful server to run, scale and page for | first-party app on an OAuth issuer |
 | Short access token (5-15 min) | small blast radius | refresh machinery, stampede risk | the default, against 24 h |
 | Passkey plus fallback | phishing-resistant and adoptable | two code paths to maintain | every realistic rollout |
+| FedCM plus redirect fallback | federated sign-in that does not need third-party cookies | Chromium only, so two flows to test | an IdP that already exposes FedCM endpoints |
 
 ---
 
@@ -729,6 +794,17 @@ instantly. WebAuthn signs a server-issued challenge together with the origin and
 private key never leaves the authenticator, and the browser refuses to invoke a credential
 registered for `app.example` on `app-example.attacker.test` — structural, not vigilance.
 
+**Q: Why does an IdP iframe sign-in break without third-party cookies, and how does FedCM fix it?**
+**Short:** The iframe reads the IdP session cookie in a third-party context, and FedCM moves that step into the browser, which fetches the IdP endpoints itself.
+
+An embedded IdP iframe or one-tap prompt is a third-party document. In Safari, which blocks
+third-party cookies, and Firefox, which partitions them, the iframe does not see the IdP's
+real session, so the user looks signed out. With FedCM the RP calls
+`navigator.credentials.get({ identity: { providers: [...] } })`. The browser then requests
+the IdP's accounts and assertion endpoints with `Sec-Fetch-Dest: webidentity`, shows its own
+account chooser, and returns `cred.token`. FedCM ships in Chromium browsers only, so keep the
+authorization-code redirect as the fallback and verify the returned token on the server.
+
 **Q: How does refresh-token rotation with reuse detection work?**
 **Short:** Every refresh returns a new token and invalidates the old one, so a second use of a consumed token proves a copy leaked.
 
@@ -769,6 +845,16 @@ and syncs through the user's own account, which makes everyday adoption practica
 hardware key is portable, works on a machine you have never seen, and is provably not backed
 up to a consumer cloud. Offer platform passkeys first, hardware keys for high-privilege
 accounts.
+
+**Q: What must a FedCM identity provider check on its ID assertion endpoint?**
+**Short:** That `Origin` matches the origin registered for `client_id`, that `account_id` is a signed-in account, and that the request carries `Sec-Fetch-Dest: webidentity`.
+
+The assertion endpoint is the only FedCM request that tells the IdP which RP is asking, and
+it carries the IdP's `SameSite=None` cookies, so a missing check issues a token to the wrong
+site. Reject a request without `Sec-Fetch-Dest: webidentity`, because a page cannot set that
+header on its own `fetch`. Answer with the explicit RP origin in
+`Access-Control-Allow-Origin`, never `*`, and set `Access-Control-Allow-Credentials: true`.
+Put the RP's nonce from `params` into the token, so the RP can reject a replayed token.
 
 **Q: Why does a browser application have no client secret?**
 **Short:** Everything shipped to the browser is readable, so a value in the bundle is public whatever the build tool names the variable.
