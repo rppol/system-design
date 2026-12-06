@@ -4216,6 +4216,7 @@ body.interview-mode { background: radial-gradient(90% 55% at 50% 0%, color-mix(i
 .rk-tech .tx-desc code { color: var(--accent-text); font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
 .rk-tech .tx-ext, .rk-tech .tx-learn { margin: 8px 14px 4px 54px; }
 .rk-tech .tx-learn { color: var(--muted); font-size: var(--fs-xs); }
+.rk-tech .tx-ext a { text-decoration: none; }
 .rk-tech .tx-uses { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 4px 8px 8px 44px; list-style: none; }
 .rk-tech .tx-go {
   width: 100%; display: flex; align-items: baseline; gap: 9px; padding: 7px 10px; text-align: left; cursor: pointer;

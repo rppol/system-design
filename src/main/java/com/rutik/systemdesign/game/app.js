@@ -5381,7 +5381,7 @@ async function renderTech() {
       let tail = [];
       if (bankOn && (F.t.length || F.r.length || q)) {
         const core = [], rest = [];
-        for (const x of scoped) ((x.uses.length > 1 ? core : rest)).push(x);
+        for (const x of scoped) (x.uses.length === 1 ? rest : core).push(x);
         // ...unless the core is thin, in which case hiding the tail is the bigger sin.
         if (core.length >= 8) { tail = rest; scoped = core; }
       }
