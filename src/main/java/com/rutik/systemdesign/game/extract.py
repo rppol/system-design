@@ -1196,11 +1196,13 @@ def main():
         # renders (renderTech iterates the DERIVED index and looks the bank up by name),
         # and an uncovered tool is the designed degradation to a plain one-line row.
         if bank:
-            derived = {t["n"] for t in tech_index["tech"]}
-            orphans = sorted(set(bank["tools"]) - derived)
+            derived = {t["n"] for t in tech_index["tech"] if t["u"]}
+            catalogue = sum(1 for t in tech_index["tech"] if not t["u"])
+            orphans = sorted(set(bank["tools"]) - {t["n"] for t in tech_index["tech"]})
             uncovered = sorted(derived - set(bank["tools"]))
             print(f"bank coverage: {len(derived) - len(uncovered)} of {len(derived)} indexed "
-                  f"tools have a record; {len(orphans)} bank records no module teaches")
+                  f"tools have a record; {catalogue} catalogue records (linked, no module "
+                  f"cites them yet); {len(orphans)} bank records with no citation and no link")
             for n in orphans[:10]:
                 print(f"  tech-bank WARNING: orphan record '{n}' -- no module teaches it",
                       file=sys.stderr)

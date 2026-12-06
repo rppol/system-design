@@ -22,6 +22,7 @@ waves through. See technologies/CLAUDE.md for the full authoring contract.
 
 import os
 import re
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 from build_common import (
@@ -270,6 +271,8 @@ def build_tech_bank():
                    "l": cur.get("l", []), "s": cur.get("s", "")}
             if paras:
                 out["d"] = "\n\n".join(paras)
+            if cur.get("w"):
+                out["w"] = cur["w"]
             tools[name] = out
 
         desc = []
@@ -310,6 +313,10 @@ def build_tech_bank():
                             continue
                         rs.append([rm.group(1), int(rm.group(2))])
                     cur["r"] = rs
+                elif key == "link":
+                    if not val.startswith("https://"):
+                        errs.append(f"{fn}:{i + 1} '{cur['n']}' **Link:** must be an https:// URL")
+                    cur["w"] = val
                 else:
                     errs.append(f"{fn}:{i + 1} '{cur['n']}' unknown field **{f.group(1)}:**")
                 i += 1
@@ -1335,6 +1342,20 @@ def build_tech_index(bank=None):
         tech_out.append({"n": name, "u": uses})
     # Broadest coverage first: the tools worth learning are the ones many modules reach for.
     tech_out.sort(key=lambda t: (-len(t["u"]), t["n"].lower()))
+    # Catalogue rows: records no module cites yet but that carry a **Link:**. A record with
+    # neither stays out and is reported as an orphan, since that is usually extractor debris.
+    btools = (bank or {}).get("tools") or {}
+    cited = {t["n"] for t in tech_out}
+    role_mods = defaultdict(Counter)
+    for t in tech_out:
+        if t["n"] in btools:
+            role_mods[btools[t["n"]]["r"][0][0]].update(u[0] for u in t["u"])
+    for name in sorted(btools, key=str.lower):
+        b = btools[name]
+        if name not in cited and b.get("w"):
+            # `x`: the modules that teach this tool's primary role most.
+            tech_out.append({"n": name, "u": [],
+                             "x": [m for m, _ in role_mods[b["r"][0][0]].most_common(3)]})
 
     # `h` -- the SEARCH HAYSTACK, lowercased and pre-joined. It carries the tool name,
     # every citing module's title and that module's own blurb for it, PLUS the bank's
@@ -1344,7 +1365,6 @@ def build_tech_index(bank=None):
     # Folding the description in here is also what makes a description-only artifact
     # split pointless: a copy of the prose has to live in the haystack either way.
     # `s` -- the row's sections, in first-appearance order, for the section filter.
-    btools = (bank or {}).get("tools") or {}
     for t in tech_out:
         secs, seen_s = [], set()
         for u in t["u"]:

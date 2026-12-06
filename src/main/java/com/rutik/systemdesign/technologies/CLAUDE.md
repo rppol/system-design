@@ -479,6 +479,10 @@ Reach for it when the working set fits in memory and you want sub-millisecond re
   expanded. **Per-record opt-in**, exactly like `**Short:**` in a Q&A: a record without one
   emits no `d` key and renders as it does today, so the description pass is resumable
   shard by shard forever. Hard-wrapped lines inside a paragraph are joined with a space.
+- `**Link:**` is optional: one `https://` URL to the tool's docs, emitted as `w`. A record
+  that no module cites still renders when it has a Link: it shows as a **catalogue row**
+  with no citations, and its "learn" modules are the top modules that teach its primary
+  role. Use it for a tool every engineer should know that no module cites yet.
 - **A description with no short line is FATAL. A short line with no description is the
   normal state** (and the permanent terminal state for the 1,063 `api` symbols).
 - Descriptions are **escaped, not rendered** — no fences, lists, tables or links; that is
@@ -494,8 +498,8 @@ can never reach the check, but `##` and below can. The emoji range deliberately 
 `U+2713..U+2718`, because the repo style guide asks for `✓`/`✗` and banning the whole
 dingbats block would fail the build on content it requests.
 
-Warn-only: an **orphan** record no module teaches (it can never render) and the shard/tier
-mismatch above. `extract.py` prints coverage both ways every build.
+Warn-only: an **orphan** record that no module cites and that has no `**Link:**` (it can
+never render) and the shard/tier mismatch above. A non-`https://` Link is fatal. `extract.py` prints coverage both ways every build.
 
 **Deliberately NOT checked: whether a description merely restates its `**Short:**` line.**
 Word-overlap between the two was tried at several thresholds and does not separate — the
@@ -525,8 +529,8 @@ get two identically-named rows AND, because the bank lookup is keyed on display 
 receive the same record: a wrong answer wearing the costume of a duplicate.
 
 **After touching either table, check the coverage line both ways.** `bank coverage: N of N
-indexed tools have a record; 0 bank records no module teaches` is the only thing that
-notices a merge which left an old record stranded.
+indexed tools have a record; M catalogue records ...; 0 bank records with no citation and
+no link` is the only thing that notices a merge which left an old record stranded.
 
 **Prefer fixing the CITATION over adding an alias, and always ask the homonym question
 first.** An alias is permanent and global: it rewrites that key for every section, forever.
@@ -554,7 +558,7 @@ bare word meaning something else". If yes, fix the citation and leave the key al
    count and every per-section question count are unchanged — a change to any of those
    means the bank leaked into a walk.
 3. `bash scripts/build_banks.sh` re-runs the round-trip guard: every record must still
-   carry `k`/`r`/`l`/`s` and no key beyond those plus `d`.
+   carry `k`/`r`/`l`/`s` and no key beyond those plus `d` and `w`.
 
 Never hand-edit `game/tech_index.json` — it is overwritten on every build.
 

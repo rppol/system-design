@@ -131,12 +131,12 @@ else:
         fail.append("tech_index.json is missing its kinds/langs vocabulary")
     # The permanent regression test for the markdown migration: every field that existed
     # before the source moved into technologies/tech_bank/ must still parse out. `d` (the
-    # authored description) is the one key that is new and per-record optional, so it is
+    # authored description) and `w` (the **Link:** URL) are new and per-record optional, so they are
     # excluded — the other four must never drift, whatever a description wave touches.
     bad = [n for n, v in tools.items()
            if not (isinstance(v.get("s"), str) and 15 <= len(v["s"]) <= 220)
            or not v.get("r") or not v.get("l") or not v.get("k")
-           or set(v) - {"k", "r", "l", "s", "d"}]
+           or set(v) - {"k", "r", "l", "s", "d", "w"}]
     if bad:
         fail.append(f"{len(bad)} tech_index.json record(s) lost a migrated field "
                     f"(k/r/l/s) or grew an unknown key, e.g. {bad[:3]}")

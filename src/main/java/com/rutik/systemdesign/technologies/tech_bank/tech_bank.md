@@ -18,6 +18,8 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
   always-visible row line, and the same bound the Q&A `**Short:**` contract uses.
 - `**Kind:**` — one kind id below. `**Lang:**` — comma-separated language tokens.
 - `**Roles:**` — comma-separated `tier/role @weight`, weight 1|2|3, best first.
+- `**Link:**` — optional, one `https://` docs URL. A record that no module cites
+  renders only when it has a Link (a catalogue row); without one it is an orphan.
 - The paragraphs after the blank line are the DESCRIPTION, revealed when the row is
   expanded. Optional and per-record opt-in; a description with no short line is fatal.
   No fences, lists, tables, or links — descriptions are escaped, not rendered.
