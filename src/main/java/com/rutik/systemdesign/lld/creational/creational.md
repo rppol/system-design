@@ -30,7 +30,21 @@ Creational patterns abstract the instantiation process, decoupling client code f
 
 ---
 
-## 3. Patterns at a Glance — Full Comparison Table
+## 3. Core Principles
+
+These rules hold for all five patterns. Each pattern applies them to a different part of the creation step.
+
+- **Separate the creation decision from the code that uses the object.** The caller names an interface or a factory. It does not name the concrete class. Then a change of implementation edits one place, not every call site.
+- **One place owns each decision.** A factory, a builder or a composition root decides. If the same `if ("pdf".equals(type))` check appears in three services, the decision has no owner.
+- **Construction is where invariants are enforced.** A builder's `build()`, a record's compact constructor and a copy constructor are the last point where an invalid object can be stopped. After that point, every reader must trust the object.
+- **The number of instances is a deployment decision.** One instance per JVM, per container, per tenant or per request is a scope. Let the DI container own the scope, so a test or a second tenant can change it without an edit to the class.
+- **Copy depth is part of the contract.** A copy that shares a mutable `List` with its source is a different operation from a copy that does not. Name the depth in the method name or its Javadoc.
+
+---
+
+## 4. Types / Architectures / Strategies
+
+### Patterns at a glance
 
 | Pattern | Intent | Real Java Example | When to Use | Key Pitfall |
 |---------|--------|-------------------|-------------|-------------|
@@ -40,9 +54,21 @@ Creational patterns abstract the instantiation process, decoupling client code f
 | Builder | Construct complex object step by step | `HttpRequest.newBuilder()`, `Stream.Builder`, `Locale.Builder` | Many optional constructor parameters; immutable objects with optional fields | Builder itself becomes complex when the object has required/optional mix |
 | Prototype | Copy existing object as creation mechanism | `Object.clone()`, copy constructors, `ArrayList(Collection)` | Expensive initialization (DB query, parsing); config templates | `Cloneable` is broken (shallow copy by default); deep copy is manual |
 
+### Commonly confused patterns
+
+| Confusion | Resolution |
+|-----------|-----------|
+| Factory Method vs Abstract Factory | Factory Method creates ONE product type; subclasses decide the concrete type. Abstract Factory creates FAMILIES of related products, ensuring they're compatible (e.g., Linux Button + Linux Checkbox, not Windows Button + Linux Checkbox). |
+| Factory Method vs static factory method (Effective Java Item 1) | Static factory method is a coding idiom (e.g., `LocalDate.of()`), not the GoF Factory Method pattern. GoF Factory Method requires subclassing to vary the product type. |
+| Builder vs constructor | Use Builder when you have 4+ parameters OR optional parameters OR want immutability. A constructor is simpler and should be preferred for 3 or fewer non-optional parameters. |
+| Prototype vs copy constructor | Both copy objects. `Cloneable`/`clone()` is the GoF Prototype mechanism but is considered broken (shallow by default, checked exception, covariant return workaround needed). A copy constructor (`new Foo(Foo other)`) is the idiomatic Java alternative. |
+| Singleton vs static class | Singleton can implement interfaces, be injected, be subclassed, and be lazily initialized. A static utility class cannot. Use Singleton when the object needs to be an instance (e.g., injectable). |
+
 ---
 
-## 4. Decision Flowchart
+## 5. Architecture Diagrams
+
+### Decision flowchart
 
 ```mermaid
 flowchart TD
@@ -74,82 +100,7 @@ Each decision point resolves one axis of variation — instance count, then copy
 
 ---
 
-## 5. Commonly Confused Patterns
-
-| Confusion | Resolution |
-|-----------|-----------|
-| Factory Method vs Abstract Factory | Factory Method creates ONE product type; subclasses decide the concrete type. Abstract Factory creates FAMILIES of related products, ensuring they're compatible (e.g., Linux Button + Linux Checkbox, not Windows Button + Linux Checkbox). |
-| Factory Method vs static factory method (Effective Java Item 1) | Static factory method is a coding idiom (e.g., `LocalDate.of()`), not the GoF Factory Method pattern. GoF Factory Method requires subclassing to vary the product type. |
-| Builder vs constructor | Use Builder when you have 4+ parameters OR optional parameters OR want immutability. A constructor is simpler and should be preferred for 3 or fewer non-optional parameters. |
-| Prototype vs copy constructor | Both copy objects. `Cloneable`/`clone()` is the GoF Prototype mechanism but is considered broken (shallow by default, checked exception, covariant return workaround needed). A copy constructor (`new Foo(Foo other)`) is the idiomatic Java alternative. |
-| Singleton vs static class | Singleton can implement interfaces, be injected, be subclassed, and be lazily initialized. A static utility class cannot. Use Singleton when the object needs to be an instance (e.g., injectable). |
-
----
-
-## 6. Spring's Use of Creational Patterns
-
-| Spring Concept | Creational Pattern | Notes |
-|---------------|-------------------|-------|
-| `BeanFactory` / `ApplicationContext` | Factory Method + Registry | `getBean()` is a factory call; context is the registry |
-| `@Scope("prototype")` | Prototype (name only) | Each `getBean()` call re-runs construction from the bean definition — nothing is cloned from an existing instance |
-| `@Bean` methods | Factory Method | The method is the factory; Spring calls it to create the bean |
-| `FactoryBean<T>` | Factory Method | `getObject()` is the overridable factory method; it returns an object of a different type than the bean itself |
-| Singleton scope (default) | Singleton | Spring manages one instance per container |
-| `RestClient.builder()`, `WebClient.builder()` | Builder | Fluent API for complex HTTP client configuration |
-
----
-
-## 7. Tradeoffs — Complexity vs Flexibility
-
-```mermaid
-quadrantChart
-    title Complexity vs Flexibility Trade-offs
-    x-axis Low Flexibility --> High Flexibility
-    y-axis Low Complexity --> High Complexity
-    quadrant-1 High complexity, high flexibility
-    quadrant-2 High complexity, low flexibility
-    quadrant-3 Low complexity, low flexibility
-    quadrant-4 Low complexity, high flexibility
-    Static factory method: [0.15, 0.15]
-    Factory Method: [0.85, 0.2]
-    Builder: [0.2, 0.8]
-    Abstract Factory: [0.85, 0.85]
-    Prototype: [0.5, 0.5]
-```
-
-- **Singleton** sits outside this grid — its dimension is *instance count*, not creation complexity or runtime variation.
-- **Factory Method** is the lowest-overhead way to add runtime variation: one interface method, one subclass.
-- **Abstract Factory** adds flexibility for entire product families but multiplies the number of classes linearly with each new product type.
-- **Builder** adds complexity (extra class, fluent API) but not runtime variation — the type is known at compile time.
-- **Prototype** complexity scales with object graph depth; flat objects are trivial to copy, deeply nested graphs require manual recursive deep copy.
-
-The same trade stated as costs you can count before writing any code:
-
-| Pattern | What you gain | Structural cost | Runtime cost | What you give up |
-|---------|--------------|-----------------|--------------|------------------|
-| Singleton | Exactly one instance, and a single place to hold shared state | 1 type | None | Testability and per-tenant scoping, unless a DI container owns the instance rather than a static field |
-| Factory Method | The caller names an interface, never a concrete class | 1 creator interface + 1 concrete creator per product | One virtual call | Almost nothing — the cheapest of the five, which is why it is the usual starting point |
-| Abstract Factory | A whole family that cannot be mixed with another family by accident | 1 factory interface + N concrete factories + M product interfaces; a new **product type** edits all N factories | One virtual call | Cheap addition of product types, traded for cheap addition of families |
-| Builder | Readable construction of an object with many optional parts, and validation in one place | 1 nested type, roughly 1 method per field | One extra object per construction | Compile-time detection of a missing required field, unless the generator enforces it (Immutables does; Lombok does not) |
-| Prototype | A new object from an existing configured one, without knowing its concrete class | 1 copy method per type, applied recursively for a deep graph | Proportional to the object graph size | Safety around cycles and shared mutable references — `Object.clone()` is shallow, and a naive recursive deep copy overflows the stack on a cycle |
-
-Two decisions dominate in practice. **Records (Java 16+) removed the need for most small builders and much prototype code** — an immutable carrier of four fields or fewer usually needs neither. And **Singleton is the only pattern here whose modern answer is "do not implement it"**: let the container hold the instance, so it can be replaced in a test and rescoped later without touching the class.
-
----
-
-## 8. Cross-References
-
-| Pattern | See Also |
-|---------|---------|
-| Singleton | `../concurrency_patterns/ThreadSafeSingleton.md` — thread-safe implementations |
-| Builder | `../../java/core_language/` — records as immutable value objects (alternative to Builder) |
-| Factory Method | `../../spring/ioc_container/` — Spring `BeanFactory` as Factory Method at scale |
-| Abstract Factory | `../../spring/spring_boot_autoconfiguration/` — autoconfiguration selects factory implementations |
-| Prototype | `../../java/concurrency/` — `ThreadLocal` as per-thread prototype |
-
----
-
-## 9. Pattern Skeletons — Minimal Java Code
+## 6. How It Works — Detailed Mechanics
 
 These are the smallest correct implementations of each pattern. Compare them side by side to see what each pattern adds.
 
@@ -270,6 +221,75 @@ public final class QueryTemplate {
 
 ---
 
+## 7. Real-World Examples
+
+The §4 table names a JDK example for each pattern. Spring uses four of the five inside the container:
+
+### Spring's use of creational patterns
+
+| Spring Concept | Creational Pattern | Notes |
+|---------------|-------------------|-------|
+| `BeanFactory` / `ApplicationContext` | Factory Method + Registry | `getBean()` is a factory call; context is the registry |
+| `@Scope("prototype")` | Prototype (name only) | Each `getBean()` call re-runs construction from the bean definition — nothing is cloned from an existing instance |
+| `@Bean` methods | Factory Method | The method is the factory; Spring calls it to create the bean |
+| `FactoryBean<T>` | Factory Method | `getObject()` is the overridable factory method; it returns an object of a different type than the bean itself |
+| Singleton scope (default) | Singleton | Spring manages one instance per container |
+| `RestClient.builder()`, `WebClient.builder()` | Builder | Fluent API for complex HTTP client configuration |
+
+---
+
+## 8. Tradeoffs
+
+```mermaid
+quadrantChart
+    title Complexity vs Flexibility Trade-offs
+    x-axis Low Flexibility --> High Flexibility
+    y-axis Low Complexity --> High Complexity
+    quadrant-1 High complexity, high flexibility
+    quadrant-2 High complexity, low flexibility
+    quadrant-3 Low complexity, low flexibility
+    quadrant-4 Low complexity, high flexibility
+    Static factory method: [0.15, 0.15]
+    Factory Method: [0.85, 0.2]
+    Builder: [0.2, 0.8]
+    Abstract Factory: [0.85, 0.85]
+    Prototype: [0.5, 0.5]
+```
+
+- **Singleton** sits outside this grid — its dimension is *instance count*, not creation complexity or runtime variation.
+- **Factory Method** is the lowest-overhead way to add runtime variation: one interface method, one subclass.
+- **Abstract Factory** adds flexibility for entire product families but multiplies the number of classes linearly with each new product type.
+- **Builder** adds complexity (extra class, fluent API) but not runtime variation — the type is known at compile time.
+- **Prototype** complexity scales with object graph depth; flat objects are trivial to copy, deeply nested graphs require manual recursive deep copy.
+
+The same trade stated as costs you can count before writing any code:
+
+| Pattern | What you gain | Structural cost | Runtime cost | What you give up |
+|---------|--------------|-----------------|--------------|------------------|
+| Singleton | Exactly one instance, and a single place to hold shared state | 1 type | None | Testability and per-tenant scoping, unless a DI container owns the instance rather than a static field |
+| Factory Method | The caller names an interface, never a concrete class | 1 creator interface + 1 concrete creator per product | One virtual call | Almost nothing — the cheapest of the five, which is why it is the usual starting point |
+| Abstract Factory | A whole family that cannot be mixed with another family by accident | 1 factory interface + N concrete factories + M product interfaces; a new **product type** edits all N factories | One virtual call | Cheap addition of product types, traded for cheap addition of families |
+| Builder | Readable construction of an object with many optional parts, and validation in one place | 1 nested type, roughly 1 method per field | One extra object per construction | Compile-time detection of a missing required field: a hand-written builder checks only in `build()`, an Immutables staged builder restores the compile-time check, and Lombok checks nothing |
+| Prototype | A new object from an existing configured one, without knowing its concrete class | 1 copy method per type, applied recursively for a deep graph | Proportional to the object graph size | Safety around cycles and shared mutable references — `Object.clone()` is shallow, and a naive recursive deep copy overflows the stack on a cycle |
+
+Two decisions dominate in practice. **Records (Java 16+) removed the need for most small builders and much prototype code** — an immutable carrier of four fields or fewer usually needs neither. And **Singleton is the only pattern here whose modern answer is "do not implement it"**: let the container hold the instance, so it can be replaced in a test and rescoped later without touching the class.
+
+---
+
+## 9. When to Use / When NOT to Use
+
+| Pattern | Use it when | Do not use it when |
+|---------|-------------|--------------------|
+| Singleton | The resource is one per process by nature (a `Runtime`, a hardware handle) and no test needs a second one | A DI container is present. Use the container's singleton scope, which a test can replace |
+| Factory Method | A base class or framework must create an object whose type a subclass or plugin chooses | There is one product type. A constructor or a static factory method (`of`, `from`) is enough |
+| Abstract Factory | Several product types must come from the same family (one cloud, one UI theme, one wire format) | The products do not depend on each other, or new product types arrive more often than new families |
+| Builder | The object has four or more parameters, several are optional, or the object must be immutable and validated | The object has two or three required parameters. A constructor or a record reads better |
+| Prototype | Construction is expensive (I/O, parsing, compilation) and many copies differ in a few fields | Construction is cheap, the object is immutable, or the object owns a socket, file handle or connection |
+
+The flowchart in §5 asks the same questions in a fixed order. The table above adds the case where each answer is wrong.
+
+---
+
 ## 10. Common Pitfalls
 
 - **Prototype-scoped bean injected into a singleton.** Spring injects a `@Scope("prototype")` dependency once, when the singleton is built, so every request shares that one instance. A per-request `ShoppingCart` injected into a singleton controller leaks items between users. Fix: inject `ObjectProvider<ShoppingCart>` and call `getObject()` per use, or use a `@Lookup` method.
@@ -294,7 +314,7 @@ Two cross-cutting notes. **Records (Java 16+) removed the need for many small bu
 
 ---
 
-## 12. Interview Q&As
+## 12. Interview Questions with Answers
 
 Questions ordered by interview frequency — gotchas and traps first, then internals, then edge cases.
 
@@ -333,7 +353,7 @@ Static factory method (Item 1) is naming a static method `of()`, `from()`, `valu
 **Q: How does Spring use the Prototype pattern?**
 **Short:** Spring's @Scope(prototype) re-runs bean construction on every getBean() call rather than cloning an existing instance.
 
-Spring borrows the name but not the mechanism: `@Scope("prototype")` re-runs construction from the bean definition on every `getBean()` call rather than cloning an existing instance. Beans are singleton-scoped by default. This is used for stateful beans that must not be shared (e.g., a per-request helper with mutable state). Gotcha: injecting a prototype bean into a singleton bean breaks the prototype behavior — the singleton holds one reference, so the prototype is only created once. Fix: inject `ApplicationContext` and call `getBean()` each time, or use `@Lookup` method injection.
+Spring borrows the name but not the mechanism: `@Scope("prototype")` re-runs construction from the bean definition on every `getBean()` call rather than cloning an existing instance. Beans are singleton-scoped by default. This is used for stateful beans that must not be shared (e.g., a per-request helper with mutable state). Gotcha: injecting a prototype bean into a singleton bean breaks the prototype behavior — the singleton holds one reference, so the prototype is only created once. Fix: inject `ObjectProvider<T>` and call `getObject()` each time, or use `@Lookup` method injection. Injecting the whole `ApplicationContext` also works, but it turns the class into a service locator.
 
 **Q: Abstract Factory vs Strategy — both select an implementation at runtime. What's different?**
 **Short:** Strategy selects an algorithm to run on existing objects; Abstract Factory selects which family of object creators to use.
@@ -398,3 +418,133 @@ Abstract Factory defines the set of products it creates (e.g., `createButton()`,
 - Avoid letting **Abstract Factory** interfaces grow unbounded — each new product type breaks all existing concrete factories. Design the product set upfront or use a generic `create(Class<T>)` escape hatch.
 - In Spring applications, prefer `@Bean` factory methods and `@Profile` over hand-rolled Abstract Factory implementations — the container is already a factory registry.
 - Document the **copy depth** (shallow vs deep) on any Prototype implementation — treat it as part of the public contract.
+
+---
+
+## 14. Case Study
+
+### Payment client construction in an order service
+
+**The starting point.** An order service calls four payment providers. The client for each one is reached through a static singleton, configured by a constructor with nine positional parameters, and chosen by a string switch. The numbers below are an illustrative workload, not measured data.
+
+```java
+// BROKEN: three creation problems in one class
+public final class PaymentClients {
+    private static PaymentClient instance;          // one client per JVM, set on first call
+
+    public static synchronized PaymentClient get(String provider) {
+        if (instance == null) {
+            if ("stripe".equals(provider)) {
+                instance = new StripeClient(System.getenv("STRIPE_KEY"), "https://api.stripe.com",
+                        5_000, 30_000, 3, true, false, "EUR", 200);   // which int is which?
+            } else if ("adyen".equals(provider)) {
+                instance = new AdyenClient(/* nine more positional arguments */);
+            } // two more branches
+        }
+        return instance;                             // BUG: the second provider gets the first client
+    }
+}
+```
+
+Three defects come out of this shape:
+
+1. **Telescoping constructor.** Nine parameters, five of them `int` or `boolean`. A swap of `connectTimeoutMs` and `readTimeoutMs` compiles and ships.
+2. **Hard-coded switch.** A fifth provider edits this class and its tests. Every service that imports `PaymentClients` is rebuilt.
+3. **Static singleton with the wrong scope.** The static field holds one client, so a request for `"adyen"` after `"stripe"` returns the Stripe client. A test cannot replace the client without reflection.
+
+**Move 1: Builder for the configuration.** A record holds the values. Its builder applies defaults, and the compact constructor rejects bad combinations.
+
+```java
+public record PaymentClientConfig(String apiKey, URI baseUri, Duration connectTimeout,
+                                  Duration readTimeout, int maxRetries, String currency) {
+    public PaymentClientConfig {
+        Objects.requireNonNull(apiKey, "apiKey");
+        if (readTimeout.compareTo(connectTimeout) < 0)
+            throw new IllegalArgumentException("readTimeout must be >= connectTimeout");
+        if (maxRetries < 0 || maxRetries > 5)
+            throw new IllegalArgumentException("maxRetries must be 0-5, got " + maxRetries);
+    }
+
+    public static Builder builder(String apiKey, URI baseUri) { return new Builder(apiKey, baseUri); }
+
+    public static final class Builder {
+        private final String apiKey; private final URI baseUri;
+        private Duration connectTimeout = Duration.ofSeconds(5);
+        private Duration readTimeout = Duration.ofSeconds(30);
+        private int maxRetries = 3;
+        private String currency = "EUR";
+
+        private Builder(String apiKey, URI baseUri) { this.apiKey = apiKey; this.baseUri = baseUri; }
+        public Builder readTimeout(Duration d) { this.readTimeout = d; return this; }
+        public Builder maxRetries(int n)       { this.maxRetries = n; return this; }
+        public PaymentClientConfig build() {
+            return new PaymentClientConfig(apiKey, baseUri, connectTimeout, readTimeout, maxRetries, currency);
+        }
+    }
+}
+```
+
+**Move 2: a factory registry in place of the switch.** Each provider registers one factory. A new provider is a new class plus one registration line.
+
+```java
+public interface PaymentClientFactory {
+    String provider();                                  // "stripe", "adyen", ...
+    PaymentClient create(PaymentClientConfig config);
+}
+
+public final class PaymentClientRegistry {
+    private final Map<String, PaymentClientFactory> factories;
+
+    public PaymentClientRegistry(List<PaymentClientFactory> all) {    // Spring injects every bean
+        this.factories = all.stream()
+            .collect(Collectors.toUnmodifiableMap(PaymentClientFactory::provider, f -> f));
+    }
+
+    public PaymentClient create(String provider, PaymentClientConfig config) {
+        PaymentClientFactory f = factories.get(provider);
+        if (f == null) throw new IllegalArgumentException("Unknown payment provider: " + provider);
+        return f.create(config);
+    }
+}
+```
+
+`Collectors.toUnmodifiableMap` throws `IllegalStateException` at startup if two factories claim the same provider name. A duplicate registration fails at boot, not on the first payment.
+
+**Move 3: let the container own the instance count.** One client per provider, each a singleton-scoped bean. The order service receives the clients through its constructor.
+
+```java
+@Configuration
+class PaymentConfig {
+    @Bean PaymentClient stripeClient(PaymentClientRegistry registry, StripeProperties p) {
+        return registry.create("stripe", PaymentClientConfig.builder(p.apiKey(), p.baseUri()).build());
+    }
+}
+
+// In a unit test: no container, no static state to reset
+OrderService service = new OrderService(new FakePaymentClient());
+```
+
+**Result.**
+
+| Measure | Before | After |
+|---------|--------|-------|
+| Files edited to add a fifth provider | 1 shared class plus its tests, every importer rebuilt | 1 new `PaymentClientFactory` class |
+| Wrong-client bug (second provider gets the first client) | Present | Not possible: one bean per provider |
+| Swapped timeout arguments | Compiles | Named setters, and `build()` rejects `readTimeout < connectTimeout` |
+| Unit test of `OrderService` | Needs the provider sandbox, about 2 s per test | Fake client, under 50 ms per test |
+
+The three moves map one to one onto three patterns: Builder fixes construction, a factory registry fixes selection, and container scope replaces the hand-written Singleton. [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md) covers the third move in depth.
+
+---
+
+## Related / See Also
+
+| Pattern | See Also |
+|---------|---------|
+| Singleton | [Thread-safe singleton](../concurrency_patterns/ThreadSafeSingleton.md) for thread-safe implementations; [Java memory model](../../java/java_memory_model/java_memory_model.md) for why DCL needs `volatile` |
+| Singleton | [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md) for container-owned scope in place of `getInstance()` |
+| Builder | [Java core language](../../java/core_language/core_language.md) for records as immutable value objects (alternative to Builder) |
+| Factory Method | [Spring IoC container](../../spring/ioc_container/ioc_container.md) for Spring `BeanFactory` as Factory Method at scale |
+| Abstract Factory | [Spring Boot autoconfiguration](../../spring/spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) for how autoconfiguration selects factory implementations |
+| Prototype | [Java core language](../../java/core_language/core_language.md) for copy constructors, records and `Object.clone()` |
+| All five | [Pattern comparisons](../pattern_comparisons/pattern_comparisons.md) for side-by-side tables across GoF patterns |

@@ -63,7 +63,7 @@ public class Application {
         ServiceLocator.register(PaymentGateway.class, new StripePaymentGateway());
         ServiceLocator.register(AuditLogger.class, new DatabaseAuditLogger());
 
-        new OrderController().placeOrder(new OrderRequest());
+        new OrderService().placeOrder(new OrderRequest());
     }
 }
 
@@ -264,7 +264,7 @@ sequenceDiagram
     App->>Pay: new StripePaymentGateway()
     App->>Mail: new SmtpEmailService()
     App->>Log: new DatabaseAuditLogger()
-    App->>OS: new OrderService(repo, payment, email, logger)
+    App->>OS: new OrderService(repo, email, payment, logger)
     Note over App,OS: All four dependencies are visible in one constructor call
     App->>OS: placeOrder(request)
     OS->>Pay: charge(paymentMethod, total)
@@ -285,6 +285,7 @@ public class OrderService {
     private final PaymentGateway paymentGateway;
 
     // Spring injects these at startup — no ServiceLocator needed
+    // @Autowired is optional on a single constructor (Spring 4.3+)
     @Autowired
     public OrderService(OrderRepository orderRepository,
                         EmailService emailService,
@@ -333,7 +334,7 @@ Even in these cases, the Service Locator should be used at the **boundary** of t
 
 ## Prevention Strategies
 
-1. **Constructor injection as the default**: Always inject dependencies through constructors. This is enforced by most modern DI frameworks.
+1. **Constructor injection as the default**: Always inject dependencies through constructors. Spring's reference documentation recommends constructor injection for mandatory dependencies.
 2. **Use a DI framework**: Spring, Guice, or Dagger eliminate the need for hand-rolled registries.
 3. **Composition root discipline**: Service wiring belongs in one place — the application entry point or configuration class. Never inside domain/business logic.
 4. **Code review**: Flag any call to a global registry inside a service or repository class.
@@ -376,7 +377,7 @@ Service Locator is legitimate when building a plugin system where implementation
 
 **Q: Give two real-world Java/Android APIs that are technically Service Locator, and explain why one is more acceptable than the other.**
 **Short:** JNDI's InitialContext.lookup() and Android's getSystemService() are both Service Locator; Android's is more acceptable at its framework boundary.
-JNDI's `InitialContext.lookup("java:comp/env/jdbc/MyDS")` is the original Service Locator pattern in Java EE. Android's `getSystemService()` is technically the same pattern, but it is more acceptable because Android's framework controls the component lifecycle and the lookup happens at a well-defined system boundary rather than being scattered through arbitrary business logic. `Spring's ApplicationContext.getBean()` used inside business logic (rather than at the composition root) is the abusive case — Spring's constructor-injected `@Autowired` fields are the framework's own recommended alternative.
+JNDI's `InitialContext.lookup("java:comp/env/jdbc/MyDS")` is the original Service Locator pattern in Java EE. Android's `getSystemService()` is technically the same pattern, but it is more acceptable because Android's framework controls the component lifecycle and the lookup happens at a well-defined system boundary rather than being scattered through arbitrary business logic. Spring's `ApplicationContext.getBean()` used inside business logic (rather than at the composition root) is the abusive case — Spring's constructor injection, where the container passes every collaborator into the constructor, is the framework's own recommended alternative.
 
 **Q: How would you refactor the `OrderService` example from Service Locator to constructor injection?**
 **Short:** Declare all four dependencies as constructor parameters, remove the ServiceLocator.get() calls, and wire everything at one composition root.

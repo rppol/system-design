@@ -299,8 +299,8 @@ class MergeSort implements SortStrategy {
     public void sort(int[] data) { System.out.println("MergeSort"); }
 }
 
-class BubbleSort implements SortStrategy {
-    public void sort(int[] data) { System.out.println("BubbleSort"); }
+class InsertionSort implements SortStrategy {
+    public void sort(int[] data) { System.out.println("InsertionSort"); }
 }
 
 class Sorter {
@@ -318,7 +318,7 @@ Sorter sorter = new Sorter(new QuickSort());
 sorter.sort(new int[]{3,1,2});
 
 // Switch strategy for small datasets
-sorter.setStrategy(new BubbleSort());
+sorter.setStrategy(new InsertionSort());
 sorter.sort(new int[]{3,1});
 ```
 
@@ -329,7 +329,7 @@ sequenceDiagram
     participant C as Client
     participant S as sorter : Sorter
     participant Q as QuickSort
-    participant B as BubbleSort
+    participant B as InsertionSort
 
     C->>S: new Sorter(QuickSort)
     C->>S: sort(data)
@@ -337,13 +337,13 @@ sequenceDiagram
     Note right of Q: "QuickSort"
 
     Note over C,S: client decides to switch strategy
-    C->>S: setStrategy(BubbleSort)
+    C->>S: setStrategy(InsertionSort)
     C->>S: sort(data)
     S->>B: sort(data)
-    Note right of B: "BubbleSort"
+    Note right of B: "InsertionSort"
 ```
 
-*`QuickSort` and `BubbleSort` never call back into `Sorter` — the client calls `setStrategy()` explicitly whenever it wants a different algorithm, matching the "who decides to switch?" test from the Key Insight above.*
+*`QuickSort` and `InsertionSort` never call back into `Sorter` — the client calls `setStrategy()` explicitly whenever it wants a different algorithm, matching the "who decides to switch?" test from the Key Insight above.*
 
 ---
 
@@ -376,9 +376,9 @@ State's class diagram carries a dashed arrow from `ConcreteStateA` to `ConcreteS
 If the vending machine's current state object decides, upon receiving `insertCoin()`, to construct a `HasMoneyState` and hand it to the context via `setState()`, that's the state governing its own lifecycle progression based on an event — nobody outside the machine is choosing to "switch to HasMoney mode." Contrast this with a Strategy-based sorter, where the CLIENT explicitly calls `sorter.setStrategy(new QuickSortStrategy())` — an external decision, not an internal reaction to an event. Event-driven, self-governed transitions are State's signature; externally-chosen swaps are Strategy's.
 
 **Q: Why is the media player Play/Pause/Stop example in this file described as "wrong fit" when solved with Strategy?**
-**Short:** Because play/pause/stop naturally form a lifecycle with valid transitions, which Strategy has no mechanism to enforce.
+**Short:** Because play/pause/stop form a lifecycle, and with Strategy the client must swap the mode by hand after every event or the player's mode goes stale.
 
-A Strategy-based media player would let the client freely call any operation regardless of the player's actual condition, since Strategy has no concept of "which strategy is valid right now" — nothing stops calling `play()` twice in a row or `pause()` before anything is playing. State naturally enforces this, since each `ConcreteState` (Playing, Paused, Stopped) only exposes the transitions that are actually valid from that phase, and illegal calls can be rejected or ignored by the specific state object handling them. The file uses this contrast specifically to show why picking the "structurally similar" pattern without checking intent produces a design that silently accepts invalid operations.
+A Strategy-based media player leaves the mode switch to the client: after `pressPlay()` on `PausedStrategy`, the player stays in `PausedStrategy` until the client remembers to call `setStrategy(new PlayingStrategy())`. Forget that call and a second `pressPlay()` prints "Resuming..." again, and `pressPause()` prints "Already paused" while the music plays. Strategy has no concept of "which strategy is valid right now", so nothing ties the current mode to what actually happened. State naturally enforces this, since each `ConcreteState` (Playing, Paused, Stopped) only exposes the transitions that are actually valid from that phase, and illegal calls can be rejected or ignored by the specific state object handling them. The file uses this contrast specifically to show why picking the "structurally similar" pattern without checking intent produces a design that silently accepts invalid operations.
 
 **Q: What does "states follow a defined lifecycle/graph" mean concretely, and how does the vending machine or TCP connection illustrate it?**
 **Short:** Each state only permits transitions to specific next states, forming a directed graph rather than an arbitrary free-for-all.
@@ -400,15 +400,15 @@ A `ConcreteState` that only implements `handle()` without ever calling `context.
 
 Selecting PayPal over a credit card is an external, one-time choice made by the user (or client code) for a specific transaction — `PayPalStrategy` never decides to hand control to `CreditCardStrategy` mid-transaction, and there's no notion of "the payment method progresses through phases." This is the clean Strategy case the file references: independent, client-chosen algorithms with zero cross-awareness, contrasted directly against the vending machine's self-governing state progression.
 
-**Q: What does "mutability" mean as a distinguishing factor between Strategy and State, per the Key Differences table?**
+**Q: What does "mutability" mean as a distinguishing factor between Strategy and State, per the Common Confusion Points?**
 **Short:** A Strategy's algorithm field is set once by the client and rarely changes mid-operation; a State's field changes continuously as the system runs.
 
 `sorter.setStrategy(new QuickSortStrategy())` is typically called once, perhaps at construction or configuration time, and the same strategy instance handles every subsequent `sort()` call until explicitly reconfigured — a relatively static assignment. A vending machine's `state` field, by contrast, is expected to change on nearly every user interaction (insert coin, select item, dispense, return to idle) — continuous, ongoing mutation driven by the system's own operation is the normal case for State, not the exception.
 
 **Q: In the "Same Problem Solved Both Ways" section's Strategy version (marked wrong fit), what specifically breaks if two operations are called out of order?**
-**Short:** Nothing in a Strategy-based design prevents calling operations out of order, since Strategy has no concept of validity per current condition.
+**Short:** The mode never updates itself: if the client skips setStrategy() after pressPlay(), the player still acts paused, so a second pressPlay() prints "Resuming..." again.
 
-Because `Sorter`-style Strategy contexts hold only a reference to the currently selected strategy with no notion of "what's currently allowed," a media-player-as-Strategy design would let a client call `stop()` before ever calling `play()`, or call `play()` twice consecutively with no error — there's no structural guard against operation sequences that don't make sense. This is exactly what the file's "wrong fit" framing highlights: the code compiles and superficially works, but the pattern provides zero protection against invalid state sequences, which State would naturally enforce through each state only implementing its own legal responses.
+Because `Sorter`-style Strategy contexts hold only a reference to the currently selected strategy with no notion of "what's currently allowed," the media-player-as-Strategy design depends on the client calling `setStrategy()` after every event. In the example, `player.pressPlay()` on `PausedStrategy` prints "Resuming...", but the field still holds `PausedStrategy`, so the next `pressPlay()` resumes again and `pressPause()` reports "Already paused" — there's no structural guard against operation sequences that don't make sense. This is exactly what the file's "wrong fit" framing highlights: the code compiles and superficially works, but the pattern provides zero protection against invalid state sequences, which State would naturally enforce through each state only implementing its own legal responses.
 
 **Q: Why is "who decides to switch" a more reliable diagnostic than counting the number of concrete implementations?**
 **Short:** Both patterns can have few or many implementations; only the initiator of a switch (client vs. the pattern itself) reliably separates them.

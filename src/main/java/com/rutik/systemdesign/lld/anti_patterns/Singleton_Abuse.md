@@ -341,7 +341,7 @@ public class ApplicationLogger {
 
 ## Prevention Strategies
 
-1. **Use a DI framework**: Spring, Guice, Dagger, or CDI manage object lifecycles correctly. A `@Singleton`-scoped bean in Spring is constructed once and injected — no `getInstance()` needed.
+1. **Use a DI framework**: Spring, Guice, Dagger, or CDI manage object lifecycles correctly. A Spring bean is singleton-scoped by default, so it is constructed once and injected — no `getInstance()` needed.
 2. **Composition root**: Wire all dependencies in one place at startup. Pass dependencies down, never look them up.
 3. **Treat global state as a red flag**: Any time you reach for a static field or `getInstance()`, question whether DI would work instead.
 4. **Apply the test question**: "Can I test this class without hitting real infrastructure?" If not, you probably have a Singleton abuse.
@@ -380,7 +380,7 @@ A Singleton only guarantees uniqueness within a single JVM process. Across 10 mi
 
 **Q: List the concrete problems Singleton Abuse creates, in order of how directly they hurt testability.**
 **Short:** Untestability, hidden dependencies, global mutable state, initialization order fragility, and thread-safety bugs.
-Untestable code is the sharpest pain: you cannot substitute a mock for a Singleton because the dependency is looked up internally rather than injected. Hidden dependencies follow directly — a method's signature no longer tells you what it needs. Global mutable state means any code anywhere can mutate the Singleton, making reasoning about state difficult. Initialization order problems arise when Singleton A depends on Singleton B, which may not yet be constructed. And the naive `getInstance()` implementation itself often has a thread-safety bug in the double-checked-null check.
+Untestable code is the sharpest pain: you cannot substitute a mock for a Singleton because the dependency is looked up internally rather than injected. Hidden dependencies follow directly — a method's signature no longer tells you what it needs. Global mutable state means any code anywhere can mutate the Singleton, making reasoning about state difficult. Initialization order problems arise when Singleton A depends on Singleton B, which may not yet be constructed. And the naive `getInstance()` implementation itself often has a thread-safety bug in its unsynchronized null check.
 
 **Q: When you see `Config.getInstance()` scattered across a codebase, how would you refactor it, step by step?**
 **Short:** Remove the static instance and getInstance(), add a real constructor, then push construction to one composition root.
@@ -388,7 +388,7 @@ First, remove the private no-arg constructor and `getInstance()` method entirely
 
 **Q: What did JSR-133 change about `volatile`, and why does it matter for Singleton?**
 **Short:** JSR-133 (Java 5) strengthened volatile semantics so double-checked locking became correct when the field is volatile.
-Before JSR-133, `volatile` only guaranteed visibility ordering for the volatile variable itself, which was insufficient to prevent a thread from observing a partially-constructed object through double-checked locking. JSR-133 redefined the Java Memory Model so that a `volatile` write acts as a full memory barrier, ensuring that all writes made before the volatile write (including the constructor's field writes) are visible to any thread that subsequently reads the volatile field as non-null. This is why the double-checked-locking Singleton idiom is correct on modern Java only when the instance field is declared `volatile` — omitting it reintroduces the exact race it was meant to fix.
+Before JSR-133, `volatile` only guaranteed visibility ordering for the volatile variable itself, which was insufficient to prevent a thread from observing a partially-constructed object through double-checked locking. JSR-133 redefined the Java Memory Model so that a `volatile` write happens-before every later read of the same field (release and acquire semantics), which means all writes made before the volatile write (including the constructor's field writes) are visible to any thread that subsequently reads the volatile field as non-null. This is why the double-checked-locking Singleton idiom is correct on modern Java only when the instance field is declared `volatile` — omitting it reintroduces the exact race it was meant to fix.
 
 **Q: Is Singleton ever the right choice, and what's an example from this file?**
 **Short:** Yes — for a resource that genuinely must be unique, like a single file-backed logger.

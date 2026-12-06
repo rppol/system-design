@@ -37,7 +37,7 @@ Design a parking lot system that can:
 
 ---
 
-## ASCII Class Diagram
+## Class Diagram
 
 ```mermaid
 classDiagram
@@ -155,7 +155,7 @@ classDiagram
 | DailyPricing    | `max(1, ceil(hours/24))` × daily-rate-per-spot-type    | $15 / $25 / $40 per day        |
 | WeekendPricing  | flat fee per entry, independent of duration            | $8 / $12 / $18 flat            |
 
-The `max(1, ...)` floor is not decoration: it is why a vehicle that leaves after 40 seconds is still billed one full hour ($2.00 for a motorcycle in the sample output below), which is how real lots price. Drop it and every sub-hour stay is free.
+The `max(1, ...)` floor is not decoration: it is why a vehicle that leaves after 40 seconds is still billed one full hour ($2.00 for a motorcycle in the sample output below), which is how real lots price. Drop it and every stay under one whole minute is free: `Duration.toMinutes()` truncates 40 seconds to 0, and `ceil(0/60.0)` is 0.
 
 ---
 
@@ -276,7 +276,7 @@ Caught: Ticket TKT-1001 is not active.
 - **Slot allocation → resource reservation** — Parking spot assignment maps directly to distributed resource allocation: cloud VM slots, database connection slots, appointment booking systems. The core challenge (find available slot, reserve atomically, release on completion) is identical at both scales.
 - **Observer → real-time dashboards** — Display boards notified via Observer map to WebSocket/SSE push for real-time availability dashboards in mobile apps. At HLD scale, the display board is a notification service publishing to subscribed clients.
 - **Pricing Strategy → rate card service** — The pluggable pricing strategy becomes a dedicated pricing microservice at HLD scale. Dynamic pricing (demand-based, time-of-day, event-based) is served via API so pricing changes don't require redeploying the parking system.
-- **Thread safety → distributed locking** — The `synchronized` block on spot assignment becomes a distributed lock (Redis SETNX with TTL) at HLD scale, preventing two users at different service instances from booking the same spot simultaneously.
+- **Thread safety → distributed locking** — `ParkingLot.java` locks only `getInstance`; `parkVehicle` takes no lock, so the first fix is a `synchronized` method or a per-floor `ReentrantLock`. That in-process lock becomes a distributed lock (one atomic Redis `SET key value NX PX <ms>`) at HLD scale, preventing two users at different service instances from booking the same spot simultaneously.
 
 ---
 
@@ -316,7 +316,7 @@ The design uses two overloads — a two-arg `getInstance(name, strategy)` that i
 **Q: Why does `HourlyPricing` use `max(1, ceil(minutes/60))` instead of billing the exact fraction of an hour?**
 **Short:** the floor of 1 full hour is why a 40-second stay still costs a full hour's rate, matching real-world lot pricing.
 
-The `max(1, ...)` floor isn't decoration — it's exactly why the Sample Output shows a motorcycle that parked and exited within seconds still being billed the full $2.00 hourly rate: real parking lots price in whole-hour increments with a one-hour minimum, not by-the-second proration. Drop the `max(1, ...)` and every sub-hour stay would round down to zero cost, which is both wrong for the business model this class is meant to represent and an easy trap for a candidate who implements `ceil(minutes/60)` alone without the floor. `DailyPricing` applies the structurally identical rule at a coarser granularity — `max(1, ceil(hours/24))` — for exactly the same reason.
+The `max(1, ...)` floor isn't decoration — it's exactly why the Sample Output shows a motorcycle that parked and exited within seconds still being billed the full $2.00 hourly rate: real parking lots price in whole-hour increments with a one-hour minimum, not by-the-second proration. Drop the `max(1, ...)` and every stay shorter than one whole minute would cost zero, because `Duration.toMinutes()` truncates the 40 seconds to 0 and `ceil(0/60.0)` is 0, which is both wrong for the business model this class is meant to represent and an easy trap for a candidate who implements `ceil(minutes/60)` alone without the floor. `DailyPricing` applies the structurally identical rule at a coarser granularity — `max(1, ceil(hours/24))` — for exactly the same reason.
 
 **Q: Why Singleton for `ParkingLotSystem` but not for `VendingMachine`?**
 **Short:** every entry/exit in one lot must funnel through one coordinator; many independent vending machines can coexist in one process.
@@ -331,7 +331,7 @@ There is exactly one physical parking lot, and every entry and exit operation ac
 **Q: Why does `ParkingTicket` store a direct `ParkingSpot` reference instead of just a `spotId`?**
 **Short:** simpler for the ticket's lifetime — the spot reference stays valid for as long as the ticket does.
 
-Since a `ParkingTicket` is only ever live for the duration of one parking session (issued on entry, settled and discarded on exit), the spot object it references can't go stale within that window — there's no scenario where the referenced `ParkingSpot` is deleted or reassigned while its ticket is still active. Storing an ID instead would require a lookup back into `ParkingFloor`'s spot map on every ticket operation, adding an indirection with no corresponding benefit given the ticket's short, bounded lifetime. This tradeoff would flip if tickets needed to be persisted and reloaded across restarts (an ID survives serialization more cleanly than an object graph reference), which the Design Decisions table calls out as the reason to reconsider it.
+Since a `ParkingTicket` is only ever live for the duration of one parking session (issued on entry, settled and discarded on exit), the spot object it references can't go stale within that window — there's no scenario where the referenced `ParkingSpot` is deleted or reassigned while its ticket is still active. Storing an ID instead would require a lookup back into `ParkingFloor`'s spot map on every ticket operation, adding an indirection with no corresponding benefit given the ticket's short, bounded lifetime. This tradeoff would flip if tickets needed to be persisted and reloaded across restarts (an ID survives serialization more cleanly than an object graph reference).
 
 **Q: Why is `requiredSpotType()` defined on `Vehicle` rather than looked up in a mapping table inside the lot?**
 **Short:** encapsulation — the vehicle knows its own space requirements; the lot shouldn't hardcode a vehicle-to-type map.
@@ -368,7 +368,7 @@ Rather than writing a fourth `PricingStrategy` implementation that duplicates `H
 
 Both formulas answer the identical question — "how many whole billing units did this stay span, rounding any partial unit up, with a minimum of one" — just measured in different units (60-minute hours vs. 24-hour days). Recognizing that these are the same rule applied at two granularities, rather than two unrelated formulas that happen to look similar, is what lets you generalize the pattern instantly to a hypothetical `WeeklyPricing` or `MonthlyPricing` without re-deriving the logic from scratch: `max(1, ceil(duration/unit))` is the whole shape, parameterized only by what "unit" means.
 
-**Q: How does the `synchronized` spot-assignment block map to distributed locking at HLD scale?**
-**Short:** a Redis SETNX-with-TTL lock replaces the in-process `synchronized` block once multiple service instances exist.
+**Q: How does an in-process lock on spot assignment map to distributed locking at HLD scale?**
+**Short:** a shared Redis lock set atomically with NX and a TTL, or a compare-and-set on the spot row, replaces the in-process lock once several service instances exist.
 
-The `synchronized` keyword guarding spot assignment guarantees atomicity only within one JVM's monitor — exactly the same limitation `OnlineBookingSystem`'s `synchronized BookingService` has — so once the parking system runs behind a load balancer with multiple service instances, each instance's lock is independent and the original check-then-act race returns. At HLD scale, that local lock becomes a distributed lock (Redis `SETNX` with a TTL, or a database-level compare-and-set on the spot's status column), so that two users hitting two different service instances at the same physical moment still can't both claim the same spot — the atomicity guarantee has to live in shared state every instance actually contends over, not in a lock object private to one process.
+`ParkingLot.java` makes only `getInstance` `synchronized`; `parkVehicle` itself takes no lock, so the first fix is a `synchronized parkVehicle` or a per-floor `ReentrantLock`. Either one guarantees atomicity only within one JVM's monitor — exactly the same limitation `OnlineBookingSystem`'s `synchronized BookingService` has — so once the parking system runs behind a load balancer with multiple service instances, each instance's lock is independent and the original check-then-act race returns. At HLD scale, that local lock becomes a distributed lock (one atomic Redis `SET key value NX PX <ms>`, or a database-level compare-and-set on the spot's status column), so that two users hitting two different service instances at the same physical moment still can't both claim the same spot — the atomicity guarantee has to live in shared state every instance actually contends over, not in a lock object private to one process.

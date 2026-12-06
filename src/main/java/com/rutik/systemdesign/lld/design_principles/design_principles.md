@@ -25,7 +25,57 @@ Design principles are the building codes of software: DRY says don't wire the sa
 
 ---
 
-## 3. Principle Interaction Map
+## 3. Core Principles
+
+### The question each principle asks
+
+```
+Principle   Core Question to Ask
+----------  -------------------------------------------------------
+DRY         "If this rule changed, how many files would I touch?"
+KISS        "Is there a simpler solution that solves the current problem?"
+YAGNI       "Do I have a concrete use case for this right now?"
+LoD         "Am I reaching through an object I didn't directly receive?"
+CoI         "Am I inheriting methods I don't want callers to call?"
+PtI         "Would I ever inject a different implementation here?"
+```
+
+When two principles conflict, the tiebreaker is usually: **reversibility**. Choose whichever option is easier to change later. Simple and concrete (KISS/YAGNI) is usually more reversible than a premature abstraction — because you can always extract an abstraction when you have a second use case, but you can't easily dismantle a load-bearing wrong abstraction.
+
+### Relationship to SOLID
+
+These principles are the informal precursors to SOLID. Understanding the mapping reveals why SOLID is not arbitrary.
+
+| Design Principle | SOLID Equivalent |
+|-----------------|-----------------|
+| DRY | SRP — one place for each responsibility prevents the duplication that arises when responsibilities leak across classes |
+| Program to Interface | DIP — Dependency Inversion Principle is the formal statement of PtI: high-level modules must not depend on low-level modules; both depend on abstractions |
+| Composition over Inheritance | OCP + LSP — CoI enables extension without modification (OCP); it also sidesteps LSP violations that arise when a subclass cannot fully substitute for its parent |
+| Law of Demeter | ISP — narrow interfaces reduce the depth of coupling; if an interface is narrow, callers cannot reach through it to transitive dependencies |
+| KISS | All of SOLID — overly complex patterns (deep inheritance trees, unnecessary factories, chain-of-responsibility where a simple if-statement would do) violate KISS without producing SOLID benefits |
+
+---
+
+## 4. Types / Architectures / Strategies
+
+### Principle violations by severity
+
+Not all violations are equal. This table helps triage which violations to fix first in a code review.
+
+| Principle | Low-Severity Violation | High-Severity Violation |
+|-----------|----------------------|------------------------|
+| DRY | Two utility methods with identical formatting logic | Business rule (discount calculation) duplicated across service and DB trigger — they drift independently |
+| KISS | A factory where a simple `new` call would do | A microservice architecture for a 200-request-per-day internal tool |
+| YAGNI | An unused config flag | A full plugin framework built for a single hard-coded use case |
+| LoD | One extra `.get()` in a utility method | `controller.getService().getRepository().getDb().query()` in every controller method |
+| CoI | A small convenience subclass with no behavioral override | A 6-level inheritance hierarchy where leaf classes break LSP |
+| PtI | A concrete type used in a private method | A concrete `MySQLDatabase` reference in a public API contract |
+
+---
+
+## 5. Architecture Diagrams
+
+### Principle interaction map
 
 Understanding where principles reinforce each other — and where they create tension — is the mark of senior engineering judgment.
 
@@ -69,94 +119,7 @@ DRY + SOLID SRP — together prevent the "one class does everything" problem. SR
 
 ---
 
-## 4. Decision Guide
-
-When principles compete, use this guide to decide which one governs:
-
-```mermaid
-flowchart LR
-    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
-    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-
-    Q1{"Tempted to<br/>duplicate code?"} --> A1["DRY: extract only if both copies<br/>change together<br/>(wait for the 3rd occurrence)"]
-    Q2{"Tempted to add an<br/>abstraction for later?"} --> A2["YAGNI: wait for a real<br/>second concrete use case"]
-    Q3{"Tempted to call<br/>a.getB().getC().doSomething()?"} --> A3["LoD: ask 'a' directly;<br/>add a delegation method"]
-    Q4{"Tempted to extend a base<br/>class for code reuse?"} --> A4["CoI: use a field + interface<br/>instead of inheritance"]
-    Q5{"Tempted to hardcode<br/>a concrete type?"} --> A5["PtI: depend on an interface;<br/>inject the concrete type"]
-    Q6{"Tempted to add complexity<br/>for correctness?"} --> A6["KISS: the simplest thing<br/>that works is usually right"]
-
-    class Q1,Q2,Q3,Q4,Q5,Q6 mathOp
-    class A1,A2,A3,A4,A5,A6 train
-```
-
-Six independent temptation-to-principle lookups, not a sequential flow: each diamond names the situation, each box names the resolving principle and its concrete fix.
-
----
-
-## 5. Relationship to SOLID
-
-These principles are the informal precursors to SOLID. Understanding the mapping reveals why SOLID is not arbitrary.
-
-| Design Principle | SOLID Equivalent |
-|-----------------|-----------------|
-| DRY | SRP — one place for each responsibility prevents the duplication that arises when responsibilities leak across classes |
-| Program to Interface | DIP — Dependency Inversion Principle is the formal statement of PtI: high-level modules must not depend on low-level modules; both depend on abstractions |
-| Composition over Inheritance | OCP + LSP — CoI enables extension without modification (OCP); it also sidesteps LSP violations that arise when a subclass cannot fully substitute for its parent |
-| Law of Demeter | ISP — narrow interfaces reduce the depth of coupling; if an interface is narrow, callers cannot reach through it to transitive dependencies |
-| KISS | All of SOLID — overly complex patterns (deep inheritance trees, unnecessary factories, chain-of-responsibility where a simple if-statement would do) violate KISS without producing SOLID benefits |
-
----
-
-## 6. Principle Violations by Severity
-
-Not all violations are equal. This table helps triage which violations to fix first in a code review.
-
-| Principle | Low-Severity Violation | High-Severity Violation |
-|-----------|----------------------|------------------------|
-| DRY | Two utility methods with identical formatting logic | Business rule (discount calculation) duplicated across service and DB trigger — they drift independently |
-| KISS | A factory where a simple `new` call would do | A microservice architecture for a 200-request-per-day internal tool |
-| YAGNI | An unused config flag | A full plugin framework built for a single hard-coded use case |
-| LoD | One extra `.get()` in a utility method | `controller.getService().getRepository().getDb().query()` in every controller method |
-| CoI | A small convenience subclass with no behavioral override | A 6-level inheritance hierarchy where leaf classes break LSP |
-| PtI | A concrete type used in a private method | A concrete `MySQLDatabase` reference in a public API contract |
-
----
-
-## 7. Quick-Reference Summary
-
-```
-Principle   Core Question to Ask
-----------  -------------------------------------------------------
-DRY         "If this rule changed, how many files would I touch?"
-KISS        "Is there a simpler solution that solves the current problem?"
-YAGNI       "Do I have a concrete use case for this right now?"
-LoD         "Am I reaching through an object I didn't directly receive?"
-CoI         "Am I inheriting methods I don't want callers to call?"
-PtI         "Would I ever inject a different implementation here?"
-```
-
-When two principles conflict, the tiebreaker is usually: **reversibility**. Choose whichever option is easier to change later. Simple and concrete (KISS/YAGNI) is usually more reversible than a premature abstraction — because you can always extract an abstraction when you have a second use case, but you can't easily dismantle a load-bearing wrong abstraction.
-
----
-
-## 8. Cross-References
-
-| Principle | See Also |
-|-----------|---------|
-| DRY | `../anti_patterns/Copy_Paste_Programming.md` — DRY violation is the canonical copy-paste anti-pattern |
-| Program to Interface | `../solid_principles/solid_principles.md` — DIP is the SOLID formalization of PtI |
-| Composition over Inheritance | `../structural/decorator/` — Decorator is the canonical pattern built on CoI |
-| Law of Demeter | `../behavioral/mediator/` — Mediator addresses systemic LoD violations by centralizing cross-object communication |
-| YAGNI / KISS | `../../java/design_patterns_in_java/` — patterns applied only where they solve a real problem |
-
----
-
-## 9. Code Examples — Broken Then Fixed
+## 6. How It Works: Detailed Mechanics
 
 ### DRY Violation — Duplicated Discount Logic
 
@@ -269,7 +232,17 @@ public class FixedStack<T> {
 
 ---
 
-## 10. Tradeoffs — When Each Principle Costs More Than It Saves
+## 7. Real-World Examples
+
+- **`java.util.Stack extends Vector`** (JDK 1.0) is the standing example of inheritance used for reuse. `Stack` still exposes `add(int, E)` and `remove(int)`, which break LIFO order, and its Javadoc tells new code to use `Deque` and `ArrayDeque` instead.
+- **`java.util.Properties extends Hashtable<Object,Object>`** lets callers `put` non-string values that `getProperty()` then ignores. Effective Java cites it next to `Stack` as a composition-over-inheritance failure.
+- **Spring `JdbcTemplate`** applies DRY to resource handling: connection acquisition, exception translation and cleanup live in one class, and each DAO passes only SQL and a row mapper.
+- **JDBC and SLF4J** apply Program to an Interface at library scale. Code depends on `DataSource` or `Logger`, and the driver or logging backend is chosen at deploy time.
+- **Go** makes KISS and composition a language policy: there is no inheritance, and types gain behavior by embedding other types and by satisfying small interfaces such as `io.Reader`.
+
+---
+
+## 8. Tradeoffs
 
 Every principle here is a heuristic with a failure mode on the far side of it, and applying one hard usually violates another. Knowing where each stops paying is the difference between quoting principles and using them.
 
@@ -287,21 +260,71 @@ The direct conflicts are worth naming: **DRY versus decoupling** (deduplicating 
 
 ---
 
-## 11. Technologies and Tools
+## 9. When to Use / When NOT to Use
 
-| Tool / Technique | Principle Enforced |
-|-----------------|-------------------|
-| SonarQube duplicate code detection | DRY |
-| Dependency injection frameworks (Spring, Guice) | PtI, LoD |
-| Abstract base classes vs interfaces (Java) | PtI, CoI |
-| Checkstyle / SpotBugs | KISS (cyclomatic complexity), LoD |
-| IntelliJ IDEA "Replace inheritance with delegation" refactoring | CoI |
-| Feature flags / trunk-based development | YAGNI (ship what exists; add features when needed) |
-| Architecture fitness functions (ArchUnit) | LoD (no cross-layer train wrecks), PtI (no concrete dependencies across layers) |
+Use these principles as review questions, not as rules to apply to every class. The decision guide below maps a temptation to the principle that settles it.
+
+**Do NOT:**
+- Apply DRY to code that only looks alike; the test is whether one rule change must reach both copies.
+- Add an interface for a class with one implementation and no test seam.
+- Add delegate methods only to remove dots from a chain over plain data structures.
+- Use KISS or YAGNI as a reason to skip validation, error handling or tests for today's feature.
+
+### Decision guide
+
+When principles compete, use this guide to decide which one governs:
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    Q1{"Tempted to<br/>duplicate code?"} --> A1("DRY: extract only if both copies<br/>change together<br/>(wait for the 3rd occurrence)")
+    Q2{"Tempted to add an<br/>abstraction for later?"} --> A2("YAGNI: wait for a real<br/>second concrete use case")
+    Q3{"Tempted to call<br/>a.getB().getC().doSomething()?"} --> A3("LoD: ask 'a' directly;<br/>add a delegation method")
+    Q4{"Tempted to extend a base<br/>class for code reuse?"} --> A4("CoI: use a field + interface<br/>instead of inheritance")
+    Q5{"Tempted to hardcode<br/>a concrete type?"} --> A5("PtI: depend on an interface;<br/>inject the concrete type")
+    Q6{"Tempted to add complexity<br/>for correctness?"} --> A6("KISS: the simplest thing<br/>that works is usually right")
+
+    class Q1,Q2,Q3,Q4,Q5,Q6 mathOp
+    class A1,A2,A3,A4,A5,A6 train
+```
+
+Six independent temptation-to-principle lookups, not a sequential flow: each diamond names the situation, each box names the resolving principle and its concrete fix.
 
 ---
 
-## 12. Interview Q&As
+## 10. Common Pitfalls
+
+1. **A principle used as a veto in review.** "This violates DRY" blocked a pull request that kept two similar tax rules apart. The merged version needed a type flag within two months. Ask which change each principle protects against, not whether code looks alike.
+2. **An interface for every class, by policy.** A team rule that every service has an interface produced hundreds of single-implementation interfaces and doubled the work of every signature change (see [Program to an Interface](ProgramToInterface.md), §10).
+3. **YAGNI applied to an irreversible decision.** An API shipped sequential integer IDs "until we need something else". When the data was sharded, IDs collided across shards, and every client had to migrate to new identifiers. Public contracts and stored formats need design up front.
+4. **Law of Demeter satisfied with wrappers.** Twenty pass-through getters added to satisfy a lint rule left the coupling in place (see [Law of Demeter](LawOfDemeter.md), §10). Moving the behavior to the data removed it.
+5. **Composition where a small hierarchy was right.** A team replaced a stable three-class exception hierarchy with strategies and decorators "to follow composition over inheritance". The code doubled in size, and the hierarchy had never needed to vary.
+
+---
+
+## 11. Technologies & Tools
+
+| Tool | Principle it supports | How |
+|------|----------------------|-----|
+| SonarQube | DRY, KISS | Duplicated-lines metric (the default "Sonar way" gate fails new code above 3%) and Cognitive Complexity per method |
+| PMD | DRY, KISS, LoD | CPD finds copy-paste; the `CyclomaticComplexity` and `LawOfDemeter` rules flag complex methods and call chains |
+| Checkstyle | KISS | `CyclomaticComplexity` (default maximum 10), `NPathComplexity` and `MethodLength` checks |
+| SpotBugs | Encapsulation | `EI_EXPOSE_REP` and `EI_EXPOSE_REP2` flag methods that expose or store mutable internal state |
+| Spring Framework / Google Guice | PtI | Constructor injection of interface-typed dependencies, wired at one composition root |
+| IntelliJ IDEA | CoI, DRY | Replace Inheritance with Delegation refactoring, duplicated-code inspection, Extract Method |
+| ArchUnit | PtI, LoD | Tests that fail when a layer depends on another layer's concrete or internal classes |
+| OpenFeature | YAGNI | Vendor-neutral feature flags: ship a thin version behind a flag and grow it only if users need it |
+
+---
+
+## 12. Interview Questions with Answers
 
 Q&As ordered by interview frequency: gotchas and traps first, internals second, edge cases last.
 
@@ -331,7 +354,7 @@ Build what solves the current known requirement. Don't build generalization, con
 **Q: Composition over Inheritance: give a concrete Java example where inheritance breaks and composition fixes it.**
 **Short:** `Stack extends Vector` is the canonical failure, since `Stack` inherits mutation methods it should never expose.
 
-`Stack extends Vector` in Java is the canonical failure. `Stack` inherits all of `Vector`'s mutation methods (`add()`, `set()`, `remove()`) even though a stack should only expose `push()`/`pop()`/`peek()`. Callers can bypass the stack discipline via inherited Vector methods. Fix: `Stack` should have a `Vector` field (`has-a`) and only expose stack-appropriate operations, delegating to the field internally. Effective Java Item 18: prefer composition over inheritance when a subclass would inherit methods it shouldn't expose.
+`Stack extends Vector` in Java is the canonical failure. `Stack` inherits all of `Vector`'s mutation methods (`add()`, `set()`, `remove()`) even though a stack should only expose `push()`/`pop()`/`peek()`. Callers can bypass the stack discipline via inherited Vector methods. Fix: `Stack` should have a field (`has-a`), such as an `ArrayDeque`, and only expose stack-appropriate operations, delegating to the field internally; the `Stack` Javadoc itself points new code to `Deque` and `ArrayDeque`. Effective Java Item 18: prefer composition over inheritance when a subclass would inherit methods it shouldn't expose.
 
 ---
 
@@ -363,14 +386,14 @@ It's service-locator pattern: every class that calls `getBean()` depends on the 
 
 ---
 
-**Q: Composition over Inheritance and the "fragile base class" problem.**
+**Q: What is the fragile base class problem, and how does composition avoid it?**
 **Short:** Modifying a base class breaks subclasses that inherited implementation details it never intended to expose.
 
 When a base class is modified, subclasses break even though they didn't change — because they inherited implementation details that the base class author didn't intend to expose. `super.method()` calls mean subclasses are coupled to the order of operations in the base class. Composition avoids this: the component (the "has-a") has no access to the outer class's internals; the outer class calls the component's public API only. Changes to the component are encapsulated.
 
 ---
 
-**Q: DRY applied to configuration and data — not just code.**
+**Q: Does DRY apply to configuration and data, not just code?**
 **Short:** DRY governs knowledge, not just code, so duplicated schema fields and config values violate it exactly like duplicated logic.
 
 DRY applies to knowledge, not just code. A database schema that stores the same customer address in three tables violates DRY (update one, get inconsistency). A configuration file that hard-codes port 8080 in 12 places violates DRY. A validation rule that exists in the UI, the service layer, AND the database trigger violates DRY. The fix: single source of truth. For config: a single constants class or environment variable. For validation: server-side as the authoritative source; client-side as a UX convenience only.
@@ -418,3 +441,39 @@ At a public API boundary, program-to-interface stops being optional, because a p
 Records cannot extend any class, which makes composition the only reuse mechanism available to them, and sealed interfaces close a hierarchy to a fixed set of implementations you control. A record that composes an interface-typed component (`record Checkout(PaymentMethod payment) {}`) is the canonical CoI unit with immutability for free. Sealing eliminates the fragile-base-class risk of open-ended subclassing: `sealed interface Shape permits Circle, Square` means no unknown third party can extend the hierarchy and break assumptions, and `switch` pattern matching over the permitted types is exhaustively checked by the compiler. Model new data-carrying hierarchies as sealed interfaces plus records, and reserve class inheritance for genuine is-a frameworks.
 
 ---
+
+## 13. Best Practices
+
+- Ask the question each principle owns (§3) in code review, and name the principle in the comment.
+- When two principles conflict, choose the option that is cheaper to reverse.
+- Treat public APIs, wire formats and database schemas as the exception to YAGNI: design them with care up front.
+- Wait for the third occurrence before you extract shared code, unless you already know the copies are one rule.
+- Use interfaces at module boundaries and for I/O; use concrete classes inside a module until a second implementation or a test needs an interface.
+- Keep decisions with the data (Tell, Don't Ask), and keep chains for builders, streams and data structures.
+
+### Cross-References
+
+| Principle | See Also |
+|-----------|---------|
+| DRY | [Copy-Paste Programming](../anti_patterns/Copy_Paste_Programming.md) — DRY violation is the canonical copy-paste anti-pattern |
+| Program to Interface | [SOLID Principles](../solid_principles/solid_principles.md) — DIP is the SOLID formalization of PtI |
+| Composition over Inheritance | [Decorator](../structural/decorator/decorator.md) — Decorator is the canonical pattern built on CoI |
+| Law of Demeter | [Mediator](../behavioral/mediator/mediator.md) — Mediator addresses systemic LoD violations by centralizing cross-object communication |
+| YAGNI / KISS | [Design Patterns in Java](../../java/design_patterns_in_java/design_patterns_in_java.md) — patterns applied only where they solve a real problem |
+
+---
+
+## 14. Case Study: Refund Service Rework Using Six Principles
+
+**Context.** A refund service was one 1,800-line class. `RefundService extends BaseService` to reuse logging and retry helpers. It called `order.getPayment().getProvider().getClient().refund(...)`. The refund-window rule (30 days, or 14 days for sale items) existed in the web UI, the API and a nightly job. A `RefundStrategyFactory` had one strategy, and configuration listed five payment providers although the company used one.
+
+**Failure.** The business shortened the window for sale items to 7 days. The API and the job changed; the UI did not, so customers saw a refund button the API then rejected. Support logged about 400 complaints in two weeks.
+
+**Rework, one principle per change:**
+1. **DRY:** the refund window moved into one `RefundPolicy`. The UI asks the API whether an order is eligible instead of computing it.
+2. **Tell, Don't Ask and Law of Demeter:** callers now call `order.refund(amount, gateway)`. `Order` checks the policy and its own state, and nothing walks the payment graph.
+3. **Composition over Inheritance:** `extends BaseService` became an injected `RetryPolicy` and a logger.
+4. **Program to an Interface:** a `PaymentGateway` interface with one adapter, justified by a second provider on the roadmap and by tests that use a fake.
+5. **YAGNI and KISS:** the one-strategy factory and the four unused provider configurations were deleted.
+
+**Result.** The class shrank to about 600 lines across four focused types. The next policy change touched `RefundPolicy` and its test only. The unit tests stopped calling the provider's sandbox.

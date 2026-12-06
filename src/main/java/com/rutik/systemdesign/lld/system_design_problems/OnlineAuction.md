@@ -500,76 +500,76 @@ price <= leader's max? true
 ## Interview Questions with Answers
 
 **Q: Two bids arrive at the same time and both are higher than the current price. What can go wrong?**
-**Short:** without one atomic check-and-write, both pass the check and the later write wins, even if it is the lower bid.
+**Short:** Without one atomic check-and-write, both pass the check and the later write wins, even if it is the lower bid.
 
 Each thread reads the current highest ($100.00), sees that its bid is higher, and then writes. If bob's $110.00 write lands after alice's $120.00 write, the auction now shows bob leading at $110.00 and alice's higher offer is gone. The demo forces exactly this interleaving with two latches. The fix is to make read, compare and write one critical section: a lock per auction in one process, or a conditional update on a version column across processes.
 
 **Q: Why one lock per auction and not one global lock or a lock-free price?**
-**Short:** a global lock serialises the whole site; an atomic price cannot update leader, maximum, price, log and end time together.
+**Short:** A global lock serialises the whole site; an atomic price cannot update leader, maximum, price, log and end time together.
 
 Bids on different auctions never interact, so a global lock adds contention with no correctness benefit. A single `AtomicLong` for the price would make the price update atomic but leave the leader, the hidden maximum, the log and the end time free to tear. A per-auction `ReentrantLock` guards exactly the state that must change together and nothing more. If one auction becomes hot, only its bidders wait.
 
 **Q: How does proxy bidding decide the visible price?**
-**Short:** the price is the lower of the leader's maximum and the runner-up's maximum plus one increment.
+**Short:** The price is the lower of the leader's maximum and the runner-up's maximum plus one increment.
 
 Each bidder submits a maximum that stays hidden. When a challenger beats the leader's maximum, the challenger leads at `min(challengerMax, oldLeaderMax + inc)`. When the challenger does not beat it, the leader keeps the lead and the price rises to `min(leaderMax, challengerMax + inc)`. The result is close to a second-price auction: the winner pays about what the runner-up was willing to pay, not their own maximum. In the demo, dave leads at $51.00 with a $75.00 maximum.
 
 **Q: Two bidders enter the same maximum. Who wins?**
-**Short:** the earlier bid keeps the lead, and the price rises to that shared maximum.
+**Short:** The earlier bid keeps the lead, and the price rises to that shared maximum.
 
 The tie rule must be stated, because "higher maximum wins" does not decide it. Earlier-wins is the natural choice: the first bidder committed that amount first, and it gives the later bidder a reason to bid a little more. In the demo, carol matches alice's $50.00 maximum, alice keeps the lead and the price becomes exactly $50.00. This tie rule is also why idempotent retries matter: a retried request that became a new bid would carry a later timestamp and lose ties it had won.
 
 **Q: What happens to a bid that arrives at exactly the end time?**
-**Short:** it is rejected: the end is exclusive, so a bid is valid only while now is strictly before endTime.
+**Short:** It is rejected: the end is exclusive, so a bid is valid only while now is strictly before endTime.
 
 Whatever rule you pick, state it and test both sides of the boundary. This design closes when `now >= endTime`. The bid path calls `refreshState(now)` under the lock before validating, so the bid that arrives at the end time is the call that closes the auction, and it is then rejected as "auction is closed". Taking `now` from the server that owns the auction, never from the client, keeps the rule meaningful.
 
 **Q: Why evaluate the close on every bid if there is a scheduler anyway?**
-**Short:** a late or failed scheduler must not let bids land after the end; the lazy check makes the deadline exact.
+**Short:** A late or failed scheduler must not let bids land after the end; the lazy check makes the deadline exact.
 
 Schedulers run late: GC pauses, a backlog of millions of timers, a restart. If closing were only the scheduler's job, a bid arriving one second after the end but before the job ran would be accepted. With the check inside the lock on every call, the deadline is enforced exactly, and the scheduler's role shrinks to firing `onClosed` for auctions that nobody touched. Because the state can leave `OPEN` only once, the two paths cannot close an auction twice.
 
 **Q: How do you make closing idempotent?**
-**Short:** the transition out of OPEN happens once under the lock, so repeated close calls find nothing to do.
+**Short:** The transition out of OPEN happens once under the lock, so repeated close calls find nothing to do.
 
 `closeIfDue` returns true only when this call moved the state from `OPEN` to `SOLD` or `UNSOLD`, and it does so under the auction's lock. A second call sees a terminal state and returns false, and `onClosed` is fired only inside the transition. In the demo the auction closed lazily on a bid, and the next two scheduler passes report 0. In a database the equivalent is `UPDATE ... SET state = 'SOLD' WHERE id = ? AND state = 'OPEN'`, which only one caller can win.
 
 **Q: What is bid sniping, and how can the design respond to it?**
-**Short:** a last-second bid that leaves no time to answer; proxy bidding blunts it, and a soft close removes it.
+**Short:** A last-second bid that leaves no time to answer; proxy bidding blunts it, and a soft close removes it.
 
 Under a fixed end, proxy bidding already protects a bidder who entered their true maximum, because their proxy answers instantly. Sniping only beats bidders who planned to raise later. A soft close goes further: any bid in the last N minutes pushes the end to `now + N`, so the auction ends only after N quiet minutes. The cost is an unpredictable end time, which complicates "ending soon" pages and the close scheduler. `AuEndPolicy` makes the choice a configuration, not a fork in the bid code.
 
 **Q: How do you handle a client that retries a bid after a timeout?**
-**Short:** the client sends a request id; the server stores the first result for that id and returns it again.
+**Short:** The client sends a request id; the server stores the first result for that id and returns it again.
 
 A mobile client that times out cannot know whether the bid landed, so it retries. Without deduplication, the retry is a second bid with a later timestamp: harmless in the best case, and a lost tie or a self-outbid in the worst. The facade keys results by request id and returns the stored result for a repeat. Across servers the same idea is a table with a unique constraint on the request id, written in the same transaction as the bid, and expired after a retention window.
 
 **Q: How do reserve prices work in this design?**
-**Short:** the reserve is hidden; once the leader's maximum covers it, the price jumps to it; at close, below-reserve means UNSOLD.
+**Short:** The reserve is hidden; once the leader's maximum covers it, the price jumps to it; at close, below-reserve means UNSOLD.
 
 The reserve protects the seller from selling too cheaply without showing a high start price. While no maximum reaches the reserve, bidding proceeds normally and the auction closes `UNSOLD` if it ends there. As soon as the leader's maximum is at or above the reserve, the price is raised to the reserve, because the leader has already agreed to pay at least that much. In the demo a $150.00 maximum against a $200.00 reserve ends unsold, and a $250.00 maximum sells at exactly $200.00.
 
 **Q: Why store money as `long` cents?**
-**Short:** floating point cannot represent most decimal amounts exactly, and auction prices are built by adding many small steps.
+**Short:** Floating point cannot represent most decimal amounts exactly, and auction prices are built by adding many small steps.
 
 `0.10 + 0.20` in `double` is `0.30000000000000004`. A price built from hundreds of increments can drift by fractions of a cent, and a comparison such as `max >= minimum` can then flip the wrong way at exactly the boundary that matters. Integer cents make every addition and comparison exact. The same rule and the same bug appear in [Order Matching Engine](OrderMatchingEngine.md), which keys its book by `long` ticks.
 
 **Q: Why should listeners not be called while holding the auction lock in production?**
-**Short:** a slow listener (e-mail, HTTP) would hold the lock and stall every other bid on that auction.
+**Short:** A slow listener (e-mail, HTTP) would hold the lock and stall every other bid on that auction.
 
 The demo's console listener is instant, so calling it under the lock is fine. A real `onOutbid` sends an e-mail or a push notification, which can take hundreds of milliseconds or block on a remote service. Holding the lock during that call turns the notification latency into bid latency. Collect the events inside the lock (or write them to an outbox table in the same transaction), release the lock, then deliver. The ordering guarantee you keep is "no event for a bid that was not committed".
 
 **Q: How would you persist an auction so it survives a crash?**
-**Short:** append each accepted bid to a durable log before acknowledging it, and rebuild by replaying with recorded timestamps.
+**Short:** Append each accepted bid to a durable log before acknowledging it, and rebuild by replaying with recorded timestamps.
 
 The log entry holds request id, bidder, maximum and the server timestamp. Current state (leader, maximum, price, end time) is a fold over that log, so recovery replays it through the same `bid()` method. The timestamps must be the recorded ones: replaying with `now()` would reject every bid as late. For a long auction, snapshot the state every N bids and replay only the tail. The log also answers disputes, because it shows every maximum in order.
 
 **Q: How would you run this across several servers?**
-**Short:** give each auction a single owner by partitioning on its id, or apply each bid as a versioned conditional update in the database.
+**Short:** Give each auction a single owner by partitioning on its id, or apply each bid as a versioned conditional update in the database.
 
 With a single owner per auction, the in-memory lock stays correct, latency is low, and the database only stores the log; failover needs fencing so that an old owner cannot keep accepting bids. With stateless servers, each bid reads the row, computes the new state, and writes it with `WHERE version = ?`, retrying on conflict; that is simpler to operate but every bid is a database round trip, and a hot auction produces many conflicts. Either way, take `now` from the owner or the database.
 
 **Q: What would change for a sealed-bid (Vickrey) auction?**
-**Short:** bids stay hidden until the end; at close the highest bidder wins and pays the second-highest bid.
+**Short:** Bids stay hidden until the end; at close the highest bidder wins and pays the second-highest bid.
 
 There is no visible price and no outbid notification during the auction, so the per-bid work is just validation and an append to the log. All the resolution happens once, at close: sort the maxima, pick the highest (ties to the earliest), and charge the second-highest (or the reserve, whichever is higher). The class structure survives: the state machine, the clock, the end policy and the log stay; the proxy resolution step moves from `bid()` to the close transition.

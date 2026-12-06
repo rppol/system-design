@@ -13,7 +13,7 @@ A three-sided marketplace (customer, restaurant, delivery partner) built around 
 
 ## Problem Statement
 
-Design an online food delivery service (Swiggy / Zomato / DoorDash / UberEats-style) that supports:
+Design an online food delivery service (Swiggy / Zomato / DoorDash / Uber Eats-style) that supports:
 - A catalogue of restaurants, each with a set of cuisines, a rating, and a menu, searchable/filterable by cuisine and minimum rating
 - A cart scoped to one restaurant, checked out into an order with a computed price
 - Pricing built from a delivery-fee Strategy (standard or surge/distance-based) plus a Decorator chain for taxes and coupons
@@ -477,47 +477,47 @@ That is a real run of [`FoodDelivery.java`](FoodDelivery.java) and it is fully d
 ## Interview Questions with Answers
 
 **Q: Why is cancellation legal only from `PLACED` and `ACCEPTED`, narrower than `RideSharing`'s cancellable window?**
-**Short:** past `PREPARING` the kitchen has already spent real ingredients and labor, unlike a driver who has only spent idle time.
+**Short:** Past `PREPARING` the kitchen has already spent real ingredients and labor, unlike a driver who has only spent idle time.
 
 `RideSharing.md`'s `RideState` allows cancellation through `DRIVER_ARRIVED` because nothing physically irreversible has happened yet — the driver has spent time, not a consumable resource. A food order is different the moment `PREPARING` starts: the kitchen has pulled ingredients, started cooking, and can't "un-cook" a dish the way a driver can simply stop driving. `OrderStatus.canTransitionTo()` encodes that by omitting `PREPARING -> CANCELLED`, `READY -> CANCELLED`, and every later pair entirely — the broken alternative (cancelling a `PICKED_UP` order) is exactly what the Sample Output's caught exception demonstrates.
 
 **Q: Walk through the coupon-stacking bug — why does an unclamped `FlatDiscountCouponDecorator` produce a negative total?**
-**Short:** subtracting a flat coupon larger than the running total goes negative, and a later `TaxDecorator` multiplies that negative further.
+**Short:** Subtracting a flat coupon larger than the running total goes negative, and a later `TaxDecorator` multiplies that negative further.
 
 `Order 2`'s pre-tax total is subtotal $14.00 + surge-priced delivery $4.44 = $18.44. The broken `FlatDiscountCouponDecorator.calculate()` returns `wrapped.calculate() - flatAmount` unconditionally — against a $20.00 coupon, that's `18.44 - 20.00 = -1.56`. If a `TaxDecorator` sits outside it in the chain (as it does in Order 2's pricing), it then computes `-1.56 * 1.05 = -1.64`, and the restaurant now owes the customer money. The fix is one line: `Math.max(0.0, wrapped.calculate() - flatAmount)` — a coupon can reduce the price to zero and no further, regardless of chain position.
 
 **Q: Why does `FlatDiscountCouponDecorator` clamp inside itself rather than validating coupon size against the order total before applying it?**
-**Short:** clamping at the point of subtraction is correct no matter what the chain looks like above or below it.
+**Short:** Clamping at the point of subtraction is correct no matter what the chain looks like above or below it.
 
 Validating "is this coupon smaller than the current total" at the call site would require the caller to know the running total *before* the decorator that's about to consume it runs — which defeats the point of a decorator chain, where each layer only needs to know about the layer directly beneath it. `Math.max(0.0, ...)` needs no external knowledge and produces the correct answer regardless of whether `FlatDiscountCouponDecorator` is innermost, outermost, or sandwiched between a `TaxDecorator` and a `PercentageDiscountCouponDecorator` — the fix is local to the one class that has the bug, not a discipline every future caller has to remember.
 
 **Q: Why does `SurgeDeliveryFeeStrategy` implement `DeliveryFeeStrategy` directly instead of extending `StandardDeliveryFeeStrategy`, unlike `RideSharing`'s `SurgePricingFareStrategy`?**
-**Short:** composition avoids locking surge pricing to one specific base formula, unlike RideSharing's inheritance-based surge.
+**Short:** Composition avoids locking surge pricing to one specific base formula, unlike RideSharing's inheritance-based surge.
 
 `RideSharing.md`'s `SurgePricingFareStrategy extends StandardFareStrategy` and calls `super.calculateFare(...)` — which the page itself names as a real limitation: it can only ever surge that one specific formula, with no way to layer the same multiplier onto `PremiumFareStrategy` without duplicating logic. `SurgeDeliveryFeeStrategy` here computes `(baseFee + perKmRate * distanceKm) * surgeMultiplier` entirely on its own, implementing `DeliveryFeeStrategy` fresh — it can be swapped in anywhere a `DeliveryFeeStrategy` is expected, with zero coupling to `StandardDeliveryFeeStrategy`'s implementation, avoiding the exact tradeoff `RideSharing.md` flags as a limitation rather than fixing it.
 
 **Q: Why are `DeliveryFeeStrategy` and `DeliveryPartnerAssignmentStrategy` two separate Strategy interfaces instead of one combined "logistics" strategy?**
-**Short:** the fee a customer pays and the partner who delivers vary independently, so merging them couples unrelated changes.
+**Short:** The fee a customer pays and the partner who delivers vary independently, so merging them couples unrelated changes.
 
 A zone can be surge-priced with plenty of idle delivery partners nearby, or normally priced during a partner shortage — the two concerns don't move together. If a single interface owned both fee calculation and partner selection, a change to the surge-pricing formula would force every implementer to also decide (or re-decide) its partner-assignment behavior, and vice versa. Keeping them separate means `FoodDeliveryService` composes them independently per order — a strategy for "how much does this cost" and a strategy for "who delivers it" — exactly the same separation-of-concerns argument [`RateLimiter.md`](RateLimiter.md) makes for keeping its algorithm Strategy independent of its Factory.
 
 **Q: Why is a delivery partner assigned at `READY`, rather than matched immediately when the order is placed the way `RideSharing` matches a driver at `requestRide()`?**
-**Short:** a partner's job doesn't start until there's food to carry, so matching earlier would idle them through the entire PREPARING wait.
+**Short:** A partner's job doesn't start until there's food to carry, so matching earlier would idle them through the entire PREPARING wait.
 
 `RideSharing.requestRide()` matches a driver at the moment the ride is requested because the ride *is* the driver's job — there's nothing for the driver to do before pickup except drive there. A food order has a genuine gap between "order exists" and "there's something to hand to a partner": `PREPARING` can take anywhere from five to forty-five minutes depending on the dish, during which a partner assigned early would sit idle at the restaurant instead of serving another order. `assignDeliveryPartner()` is called explicitly after `markReady()`, so a partner is only ever committed once there's actually food ready to move — this is the concrete shape of the "prep-time wait" the Intuition section calls out as having no equivalent in ride-hailing.
 
 **Q: Why is partner assignment its own method (`announceAssignment()`) rather than folding into `markReady()`'s transition?**
-**Short:** assignment is a separate concern from the READY transition — an order can sit READY with no partner found yet.
+**Short:** Assignment is a separate concern from the READY transition — an order can sit READY with no partner found yet.
 
 `markReady()` calls `Order.requestTransition(READY)`, which is a genuine status change with its own legality check. Assigning a partner is a different kind of event: the order's status doesn't change when a partner is found (it's already `READY` and stays `READY`), so it can't be expressed as a `requestTransition()` call — there's no `READY_WITH_PARTNER` state to transition into. `Order.announceAssignment()` exists specifically to fire `notifyObservers()` for this non-status-change event, which is also exactly why `DeliveryPartnerNotifier` has to check `order.getDeliveryPartner() != null` rather than switching on status alone — the assignment and the status are two independent facts about the order.
 
 **Q: Why is `DeliveryPartnerNotifier` silent for `PLACED`/`ACCEPTED`/`PREPARING`, and how is that different from `RideSharing`'s `DriverNotifier` reacting only to `REQUESTED`?**
-**Short:** it isn't a narrow-reaction choice like DriverNotifier — there is genuinely no partner object to notify yet.
+**Short:** It isn't a narrow-reaction choice like DriverNotifier — there is genuinely no partner object to notify yet.
 
 `RideSharing`'s `DriverNotifier` reacts only to `REQUESTED` by deliberate design choice — the driver already exists and is simply choosing not to react to states it already caused. `DeliveryPartnerNotifier` here is silent for the same early states for a structurally different reason: `order.getDeliveryPartner()` is genuinely `null` until `assignDeliveryPartner()` runs, so there is no `DeliveryPartner` object to construct a notification about — `onOrderStatusChanged()`'s `if (partner == null) return;` guard isn't filtering *relevance*, it's guarding against a null field that doesn't exist yet. This is the observer-level expression of the same three-sided-handoff difference the Intuition section names.
 
 **Q: Why does `RestaurantNotifier` react to both `PLACED` and `CANCELLED`, when `RideSharing`'s `DriverNotifier` reacts to exactly one event?**
-**Short:** a restaurant that's already shopping/cooking for an order genuinely needs the cancellation signal; a driver never needs an equivalent.
+**Short:** A restaurant that's already shopping/cooking for an order genuinely needs the cancellation signal; a driver never needs an equivalent.
 
 `DriverNotifier` only needs `REQUESTED` because a driver's own subsequent actions (`acceptRide`, `arriveAtPickup`, `startRide`) are what drive every later transition — the driver already knows what happened because they caused it, and `IN_PROGRESS` can't be cancelled at all. A restaurant that accepted an order and is midway through `PREPARING` when the *customer* cancels (a legal transition from `ACCEPTED`) needs to actually stop cooking — there's no other party who could have caused that cancellation, so silence would mean wasted food. `RestaurantNotifier` reacting to two events rather than one isn't inconsistency; it's each observer's reaction set being sized to what its audience can and can't already infer.
 
@@ -527,36 +527,36 @@ A zone can be surge-priced with plenty of idle delivery partners nearby, or norm
 `main()` deliberately interleaves the two orders: Order 1 reaches `assignDeliveryPartner(NearestAvailableStrategy)` and marks Suresh unavailable *before* Order 2 reaches `READY`. When Order 2's `RoundRobinStrategy.assign()` runs, the available list is `[Farah, Om]` in `FoodDeliveryService.partners`'s insertion order (a `LinkedHashMap`, chosen specifically for this determinism) — the strategy's internal cursor starts at `0` and picks index `0`, Farah, without ever comparing distances. Om (3.61 km from Taco Fiesta) would have been the obviously better pick by proximity, and `NearestAvailableStrategy` would have chosen him — that gap is the entire point of demonstrating round-robin against a scenario where it visibly disagrees with the nearest-available answer.
 
 **Q: What would the Sample Output show if `RoundRobinStrategy` ran without the interleaving — i.e., after Order 1 fully completes and frees Suresh?**
-**Short:** it would pick Suresh, the same partner NearestAvailable would choose, and the two strategies would look indistinguishable.
+**Short:** It would pick Suresh, the same partner NearestAvailable would choose, and the two strategies would look indistinguishable.
 
 If Order 1 ran start-to-finish (through `deliverOrder`, which frees Suresh) before Order 2 ever placed, all three partners would be available when Order 2's round-robin runs — the cursor would start at `0` and pick whichever partner is first in insertion order, which happens to be Suresh, who is also genuinely the nearest to Taco Fiesta among the three. The demo would technically still exercise the `RoundRobinStrategy` code path, but it would prove nothing about how the two strategies actually differ, which is exactly why the interleaving in `main()` is deliberate rather than incidental.
 
 **Q: Why is `Cart` scoped to exactly one `Restaurant`, and what breaks if a customer wants items from two restaurants in one checkout?**
-**Short:** pricing, prep time, and partner assignment all assume a single kitchen and a single pickup point — splitting that is a bigger redesign than it looks.
+**Short:** Pricing, prep time, and partner assignment all assume a single kitchen and a single pickup point — splitting that is a bigger redesign than it looks.
 
 `Cart`'s constructor takes both a `Customer` and a `Restaurant`, and every `addItem()` call is implicitly against that restaurant's menu — there is no path in this design for a cart to hold items from two kitchens. The reason it's not a small fix: `DeliveryFeeStrategy.calculateFee()` assumes one `distanceKm` (restaurant to customer), `OrderStatus.PREPARING` assumes one kitchen's prep timeline, and `assignDeliveryPartner()` assumes one pickup location. Supporting a multi-restaurant cart (Follow-Up Extension 4) realistically means splitting it into multiple `Order`s — one per restaurant — sharing a single checkout and, ideally, a single delivery partner making two stops, which is a genuinely different `Order`-to-partner cardinality than this design's one-to-one assumption.
 
 **Q: `RestaurantCatalogue.search()` is a linear scan — why is that acceptable here, and what's the production fix?**
-**Short:** fine at demo/interview scale; production replaces it with a search index (Elasticsearch or similar) for relevance and scale.
+**Short:** Fine at demo/interview scale; production replaces it with a search index (Elasticsearch or similar) for relevance and scale.
 
 `search(cuisine, minRating)` iterates every registered restaurant and filters by two conditions — O(n) in catalogue size, which is intentionally simple because an LLD interview's point is the class structure (`RestaurantCatalogue` as the one place discovery logic lives), not a production-grade search engine. At real scale, a platform's catalogue holds tens of thousands of restaurants per city and needs relevance ranking, typo tolerance, and personalization that a linear scan can't express at all — the Cross-Perspective section names Elasticsearch as the production answer, with `RestaurantCatalogue.search()`'s signature (cuisine + rating in, restaurants out) surviving as the interface contract a real search service would fulfill instead.
 
 **Q: How does `OrderStatus.canTransitionTo()` enforced in-process map to distributed order-state coordination at HLD scale?**
-**Short:** each transition becomes an immutable event appended to a log; the "current status" any service reads becomes a derived projection.
+**Short:** Each transition becomes an immutable event appended to a log; the "current status" any service reads becomes a derived projection.
 
 In this LLD, an order's status is one mutable field on one `Order` object guarded by a switch expression, living entirely in one process's memory. At HLD scale, this becomes event sourcing: every transition (`ACCEPTED`, `PREPARING`, `READY`, ...) is appended as an immutable event to a durable log, and any service that needs "the current status" derives it by replaying or caching those events rather than reading a single shared mutable row that multiple services could race to update — the same mapping [`RideSharing.md`](RideSharing.md) draws for `RideState`. This is what makes a Saga-style compensating action possible if, say, payment capture fails after `ACCEPTED`: the compensation is itself just another event, not a rollback of shared mutable state.
 
 **Q: How does delivery-partner assignment become a real dispatch system at platform scale?**
-**Short:** the linear/round-robin scan becomes a geospatial index query against a dedicated proximity service ingesting live partner GPS.
+**Short:** The linear/round-robin scan becomes a geospatial index query against a dedicated proximity service ingesting live partner GPS.
 
 `NearestAvailableStrategy`'s O(n) scan and `RoundRobinStrategy`'s simple rotation both work when the pool of available partners is small — a handful to low hundreds. At city scale with thousands of concurrently available partners, `assign()`'s interface (available partners + restaurant location in, one `DeliveryPartner` out) survives, but its implementation becomes a query against a dedicated proximity service backed by a geospatial index (quadtree, geohash, or H3), continuously updated by a high-volume stream of live partner GPS pings — a genuinely different architecture serving the exact same contract this LLD's Strategy interface already isolates behind `DeliveryPartnerAssignmentStrategy`.
 
 **Q: What's the risk in `MenuItem.price` and `Order.finalPrice` being `double`, and why does this page use `double` anyway?**
-**Short:** binary floating point can't represent cents exactly, so repeated arithmetic on price fields can drift from the "real" cent value.
+**Short:** Binary floating point can't represent cents exactly, so repeated arithmetic on price fields can drift from the "real" cent value.
 
 The same risk [`ATM.md`](ATM.md) names for `BankAccount.balance`: `double` cannot exactly represent values like `0.10`, so a long enough chain of additions, tax multiplications, and coupon subtractions can accumulate rounding error that an equality check against an expected total would eventually fail to match. This page uses `double` anyway, consistent with `RideSharing.java`'s fares and `ATM.java`'s balances, because the LLD interview's point is the pattern structure (Strategy, Decorator, State, Observer), not currency-safe arithmetic — the honest production fix is `BigDecimal` with a fixed scale or a `long` count of cents, and naming that fix unprompted is a cheap, easy interview point.
 
 **Q: Why does `Order.requestTransition()` validate through `OrderStatus.canTransitionTo()` itself, rather than `FoodDeliveryService` checking legality before calling into `Order`?**
-**Short:** the invariant lives inside the entity that owns it, so every caller anywhere gets the same guard automatically.
+**Short:** The invariant lives inside the entity that owns it, so every caller anywhere gets the same guard automatically.
 
 If `FoodDeliveryService` were responsible for checking legality before mutating an order's status directly, every future caller — a test, an admin tool, a second orchestrating class — would need to remember to perform that same check itself, and any caller that forgot could silently corrupt the lifecycle (accepting a cancelled order, for instance). Putting the guard inside `Order.requestTransition()` means the invariant holds no matter who calls it — the identical reasoning [`RideSharing.md`](RideSharing.md) gives for `Ride.requestTransition()` and [`LibraryManagement.md`](LibraryManagement.md) gives for keeping its `RESERVED`-copy invariant inside the entity rather than scattered across callers.

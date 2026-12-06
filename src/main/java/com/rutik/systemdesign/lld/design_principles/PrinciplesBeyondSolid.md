@@ -503,7 +503,7 @@ A `Captured` without an `authCode` cannot exist, so no code checks for it. Addin
 5. **Validation in the controller only.** Email format was checked in the REST controller; the CSV import job called the service directly and loaded 2,300 rows with blank emails, which then failed in the email-sending job a week later. Parsing into `EmailAddress` in the domain makes every entry point equally strict.
 6. **Fail-fast without a message.** `Objects.requireNonNull(x)` with no message produces an NPE that names no field; on a constructor with nine parameters, the first on-call responder could not tell which one. Always pass the field name.
 7. **Separation by file, not by concern.** Splitting a 900-line class into `OrderService1`, `OrderService2` and `OrderServiceHelper` separates code, not concerns. Each new file still mixed pricing, persistence and formatting.
-8. **Surprising overload.** A `remove(long id)` and `remove(Object entity)` pair on a repository: a caller passing an `int` id boxed to `Integer` matched `remove(Object)` and silently did nothing. Name methods differently when argument types can convert.
+8. **Surprising overload.** A `remove(long id)` and `remove(Object entity)` pair on a repository: a caller holding the id as an `Integer` (read from a JSON map) matched `remove(Object)`, because Java picks a subtype match before unboxing, and the call silently did nothing. A plain `int` would have widened to `long`. Name methods differently when argument types can convert.
 
 One more, as a full pair, because it is the principle interviewers probe hardest:
 

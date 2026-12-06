@@ -933,6 +933,8 @@ changes that were non-breaking on paper and broke strict readers. A 10-line JSON
 per consumer turns "clients must be tolerant" from a guideline into a build failure, and it costs an
 afternoon.
 
+---
+
 ### Cross-references
 
 - [TypeScript for Node and Backend Services](../typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md): tRPC versus OpenAPI, and typed errors across the wire

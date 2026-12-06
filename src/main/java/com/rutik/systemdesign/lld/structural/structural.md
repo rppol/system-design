@@ -30,21 +30,47 @@ Key distinction: these patterns operate at the structural level — the relation
 
 ---
 
-## 3. Patterns at a Glance — Full Table
+## 3. Core Principles
+
+These rules hold for all seven patterns. Each pattern applies them to a different joint between objects.
+
+- **Put one object between the caller and the thing it wanted.** Adapter, Decorator, Proxy and Facade all insert a wrapper. The wrapper is where translation, extra behaviour, access control or simplification lives, so the caller and the wrapped object stay unchanged.
+- **The caller depends on an interface, not on the wrapped class.** A wrapper can stand in only if the caller holds the interface type. Code that holds `StripeClient` or `ArrayList` cannot receive an adapter, a decorator or a proxy.
+- **Prefer composition to inheritance.** Object adapter over class adapter, Bridge over an N x M subclass grid, Decorator over a subclass per feature combination. A field can change at construction time. A superclass cannot.
+- **Name the axis that varies.** Bridge exists for two independent axes, Composite for a recursive part-whole axis, Flyweight for many objects that share one immutable part. If you cannot name the axis, you do not need the pattern.
+- **Shared or wrapped state must be safe to share.** A flyweight is used by many contexts at once, and a wrapper is often shared between threads. Make shared state immutable, or state clearly that the object is per-thread.
+
+---
+
+## 4. Types / Architectures / Strategies
+
+### Patterns at a glance
 
 | Pattern | Link | Intent | Classic Java Example | Key Pitfall |
 |---------|------|--------|---------------------|-------------|
 | Adapter | [adapter/](adapter/adapter.md) | Convert one interface to another | `InputStreamReader` wrapping `InputStream`; `Arrays.asList()` | Class adapter (`extends Adaptee implements Target`) is legal in Java but locks you to one adaptee class — prefer the object adapter |
 | Bridge | [bridge/](bridge/bridge.md) | Separate abstraction from implementation so both can vary independently | JDBC: `java.sql.Driver` (abstraction) + vendor driver (implementation) | Often mistaken for Adapter — Bridge is designed upfront; Adapter retrofits |
-| Composite | [composite/](composite/composite.md) | Treat individual objects and compositions uniformly via a tree | `java.awt.Container` + `Component`; `jakarta.faces.component.UIComponent` | Leaf-specific operations (e.g., `add()`) don't make sense on leaves; breaks type safety |
+| Composite | [composite/](composite/composite.md) | Treat individual objects and compositions uniformly via a tree | `java.awt.Container` + `Component`; `jakarta.faces.component.UIComponent` | Child-management operations (e.g., `add()`) don't make sense on leaves; breaks type safety |
 | Decorator | [decorator/](decorator/decorator.md) | Attach additional responsibilities to an object dynamically | `BufferedReader(new InputStreamReader(socket.getInputStream()))` | Deep stacking makes debugging hard; ordering of decorators affects behavior |
 | Facade | [facade/](facade/facade.md) | Provide a simplified interface to a complex subsystem | `jakarta.faces.context.FacesContext`; Spring's `JdbcTemplate` | Facade can become a God Class if it exposes too much; doesn't prevent direct subsystem access |
 | Flyweight | [flyweight/](flyweight/flyweight.md) | Share common state across many fine-grained objects | `Integer.valueOf()` cache (-128 to 127); `String.intern()`; `Character` cache | Intrinsic/extrinsic state boundary must be clear; thread-safety of shared state required |
 | Proxy | [proxy/](proxy/proxy.md) | Control access to an object — add lazy loading, logging, security, remote access | Spring AOP (JDK dynamic proxy / CGLIB); `java.lang.reflect.Proxy` | Proxy must be type-compatible with the subject (shared interface for JDK proxies, generated subclass for CGLIB); CGLIB cannot proxy `final` classes or advise `final` methods |
 
+### Commonly confused pairs
+
+| Confusion | How to Resolve |
+|-----------|---------------|
+| Decorator vs Proxy | Same structure (wrapper), different intent. Decorator adds behavior the client requests — they know the wrapper is there. Proxy controls access transparently — the client doesn't know it's talking to a proxy. Decorator enhances; Proxy controls. |
+| Adapter vs Bridge | Adapter retrofits: it makes an existing class work with an incompatible interface — the incompatibility existed before. Bridge is designed upfront: you separate abstraction from implementation proactively to prevent class-hierarchy explosion. |
+| Adapter vs Facade | Adapter converts ONE interface to another (1:1). Facade wraps MANY interfaces behind ONE simplified interface (N:1). Facade adds no new behavior; it just delegates. |
+| Facade vs Mediator | Both simplify communication, but Facade is one-directional (client to facade to subsystem). Mediator is bidirectional (colleagues communicate through the mediator). Facade subsystem objects don't know the facade exists; Mediator colleagues know the mediator. |
+| Composite vs Decorator | Both use recursive composition. Composite's purpose is tree structure (part-whole hierarchy). Decorator's purpose is behavior extension. A Composite can contain many children; a Decorator wraps exactly one component. |
+
 ---
 
-## 4. Decision Flowchart
+## 5. Architecture Diagrams
+
+### Decision flowchart
 
 ```mermaid
 flowchart LR
@@ -79,35 +105,7 @@ flowchart LR
 
 Each branch asks the deciding question for one of the seven patterns; the leaf it lands on names the pattern to reach for.
 
----
-
-## 5. Commonly Confused Pairs
-
-| Confusion | How to Resolve |
-|-----------|---------------|
-| Decorator vs Proxy | Same structure (wrapper), different intent. Decorator adds behavior the client requests — they know the wrapper is there. Proxy controls access transparently — the client doesn't know it's talking to a proxy. Decorator enhances; Proxy controls. |
-| Adapter vs Bridge | Adapter retrofits: it makes an existing class work with an incompatible interface — the incompatibility existed before. Bridge is designed upfront: you separate abstraction from implementation proactively to prevent class-hierarchy explosion. |
-| Adapter vs Facade | Adapter converts ONE interface to another (1:1). Facade wraps MANY interfaces behind ONE simplified interface (N:1). Facade adds no new behavior; it just delegates. |
-| Facade vs Mediator | Both simplify communication, but Facade is one-directional (client to facade to subsystem). Mediator is bidirectional (colleagues communicate through the mediator). Facade subsystem objects don't know the facade exists; Mediator colleagues know the mediator. |
-| Composite vs Decorator | Both use recursive composition. Composite's purpose is tree structure (part-whole hierarchy). Decorator's purpose is behavior extension. A Composite can contain many children; a Decorator wraps exactly one component. |
-
----
-
-## 6. Spring and Java Library Mapping
-
-| Pattern | Spring / Java Library Usage |
-|---------|---------------------------|
-| Proxy | Spring AOP: JDK `java.lang.reflect.Proxy` (interface-based), CGLIB (class-based). Spring `@Transactional`, `@Async`, `@Cacheable` all work via proxy. Note: plain Spring Framework picks JDK when the target implements an interface, but Spring Boot has defaulted `spring.aop.proxy-target-class=true` since 2.0, so a Boot app gets CGLIB either way. |
-| Decorator | Java I/O: `InputStream` to `FilterInputStream` to `BufferedInputStream` to `GZIPInputStream` is a Decorator chain. |
-| Adapter | `HandlerAdapter` in Spring MVC adapts different handler types (Controller, HttpRequestHandler, Servlet) to a single interface. |
-| Facade | `JdbcTemplate` is a Facade over JDBC (handles connection, statement, exception translation). `SLF4J` is a Facade over logging implementations. |
-| Flyweight | `Integer.valueOf(n)` for -128 to 127 returns cached instances. `String.intern()` returns the pool instance. `Charset.forName()` caches Charset instances. |
-| Composite | Spring's `CompositePropertySource`, `CompositeCacheManager`, and Actuator's `CompositeHealthContributor` all use Composite to treat collections of components as a single component. |
-| Bridge | JDBC is the canonical Java Bridge: the `java.sql` interfaces (`Driver`, `Connection`, `Statement`) are the abstraction; vendor-specific driver classes are the implementations. `DriverManager` is the registry/factory that binds the two, not the abstraction itself. |
-
----
-
-## 7. Pattern Interaction Map
+### Pattern interaction map
 
 Structural patterns often appear together in real systems:
 
@@ -151,45 +149,11 @@ Common pairings seen in production codebases:
 
 ---
 
-## 8. Cross-References
+## 6. How It Works — Detailed Mechanics
 
-| Pattern | See Also |
-|---------|---------|
-| Proxy | `../../spring/spring_proxies/` — JDK dynamic proxy vs CGLIB mechanics in depth |
-| Decorator | `../../java/java8_features/` — `Function.andThen()` / `Function.compose()` as functional Decorator |
-| Adapter | `../../backend/microservices_fundamentals/` — anti-corruption layer as distributed Adapter |
-| Facade | `../../hld/microservices/` — API Gateway is a system-level Facade |
-| Flyweight | `../../java/collections_internals/` — `Integer` cache, `String` pool implementation details |
-| Composite | `../../java/java_streams/` — Stream pipeline as composable Composite-like structure |
+All seven patterns are built from two moves. A wrapper holds one object behind an interface and forwards calls to it (Adapter, Decorator, Proxy, and Bridge's abstraction). A container holds many objects and forwards to each of them (Composite, and Facade over its subsystem). Flyweight adds a factory in front of construction, so equal intrinsic state maps to one shared object. The cost of each move is one extra call per layer, plus the memory of the wrapper, as the table below shows.
 
----
-
-## 9. Learning Path
-
-Recommended study order — each module builds context for the next:
-
-1. **Adapter** — most practically needed; easy to understand; start here
-2. **Facade** — extremely common; understand after Adapter; see how N:1 differs from 1:1
-3. **Proxy** — builds on interface concept; critical for Spring understanding
-4. **Decorator** — builds on Proxy concept; Java I/O makes it concrete
-5. **Composite** — tree structures; needs understanding of recursive design
-6. **Bridge** — most abstract; study after Decorator/Adapter to see the upfront-vs-retrofit contrast
-7. **Flyweight** — most specialized; study when memory optimization is a concern
-
-**Interview preparation priority** (time-boxed to one week):
-
-| Day | Focus | Why |
-|-----|-------|-----|
-| Day 1 | Adapter + Facade | Highest frequency; practical daily use |
-| Day 2 | Proxy (JDK + CGLIB) | Spring internals; `@Transactional` self-invocation trap |
-| Day 3 | Decorator | Java I/O chain; compare to Proxy |
-| Day 4 | Composite | Tree recursion; Composite vs Decorator |
-| Day 5 | Bridge + Flyweight | Class explosion; memory optimization |
-| Day 6–7 | Confused-pairs drill | Adapter/Bridge, Decorator/Proxy, Facade/Mediator |
-
----
-
-## 10. Memory Footprint and Performance Characteristics
+### Memory footprint and performance characteristics
 
 Most structural patterns have negligible runtime overhead — the cost of one extra method dispatch per call. Flyweight is the exception: it trades CPU (factory lookup on every object creation) for memory (reusing shared instances). Proxy with CGLIB has a slightly higher overhead than JDK dynamic proxy due to bytecode generation at startup (one-time cost, not per-call).
 
@@ -208,6 +172,67 @@ Per-call figures above are order-of-magnitude only. On modern JDKs the JDK-proxy
 
 ---
 
+## 7. Real-World Examples
+
+### Spring and Java library mapping
+
+| Pattern | Spring / Java Library Usage |
+|---------|---------------------------|
+| Proxy | Spring AOP: JDK `java.lang.reflect.Proxy` (interface-based), CGLIB (class-based). Spring `@Transactional`, `@Async`, `@Cacheable` all work via proxy. Note: plain Spring Framework picks JDK when the target implements an interface, but Spring Boot has defaulted `spring.aop.proxy-target-class=true` since 2.0, so a Boot app gets CGLIB either way. |
+| Decorator | Java I/O: `InputStream` to `FilterInputStream` to `BufferedInputStream` to `GZIPInputStream` is a Decorator chain. |
+| Adapter | `HandlerAdapter` in Spring MVC adapts different handler types (Controller, HttpRequestHandler, Servlet) to a single interface. |
+| Facade | `JdbcTemplate` is a Facade over JDBC (handles connection, statement, exception translation). `SLF4J` is a Facade over logging implementations. |
+| Flyweight | `Integer.valueOf(n)` for -128 to 127 returns cached instances. `String.intern()` returns the pool instance. `Charset.forName()` caches Charset instances. |
+| Composite | Spring's `CompositePropertySource`, `CompositeCacheManager`, and Actuator's `CompositeHealthContributor` all use Composite to treat collections of components as a single component. |
+| Bridge | JDBC is the canonical Java Bridge: the `java.sql` interfaces (`Driver`, `Connection`, `Statement`) are the abstraction; vendor-specific driver classes are the implementations. `DriverManager` is the registry/factory that binds the two, not the abstraction itself. |
+
+---
+
+## 8. Tradeoffs
+
+Section 6 prices these patterns in CPU and memory. This section prices them in the currency that actually decides whether to use one: comprehension, coupling, and the failure mode you inherit. Every structural pattern inserts an object between a caller and the thing it wanted, and that indirection is the cost.
+
+| Pattern | What you gain | What you give up | The failure it causes when misapplied |
+|---------|--------------|------------------|--------------------------------------|
+| Adapter | An incompatible type usable behind the interface you already depend on | A translation layer that must be kept correct as either side evolves | A leaky adapter — `Arrays.asList().add()` throwing `UnsupportedOperationException`, or the adaptee's exception types escaping unchanged |
+| Bridge | Two dimensions vary independently instead of multiplying into N x M subclasses | Every operation must fit the implementor interface, and one more indirection on every call | A capability only one implementation has, leaking back out through `instanceof` |
+| Composite | Leaves and containers handled by one piece of client code | Either leaves throw on child operations (transparency) or callers test the node type (safety) | Unbounded recursion on a deep or cyclic tree — a `StackOverflowError`, not a theory |
+| Decorator | Behaviour added at runtime without subclass explosion | Debugging through a stack of wrappers, and an order that silently changes semantics | Retry and circuit breaker stacked in the wrong order, so the breaker counts every retry attempt when it should see one logical call, or the reverse |
+| Facade | One call replaces a subsystem's ceremony | A bottleneck the moment a caller needs something the facade did not expose | A facade that grows business logic and quietly becomes a second service layer |
+| Flyweight | Large memory savings when duplication is genuine | Mutable state must be split into intrinsic and extrinsic, which complicates every call site | Shared intrinsic state that turned out to be mutable, corrupting every context at once |
+| Proxy | Access control, laziness, caching, and remoting added without touching the subject | Behaviour that no longer matches the source you are reading | Self-invocation bypassing the proxy, so `@Transactional` silently does nothing |
+
+Two rules generalise across the table. **Wrappers are invisible in a stack trace but not in a debugger** — a five-deep decorator or proxy chain turns a one-line question into a stepping exercise, so keep the stack shallow and assemble it in one factory rather than at each call site. And **the transparency-versus-safety choice in Composite is the same choice Adapter and Proxy face**: a uniform interface makes clients simpler and pushes the failure to runtime, while a precise interface makes clients branch and catches the error at compile time. Pick deliberately and write down which one you picked.
+
+---
+
+## 9. When to Use / When NOT to Use
+
+| Pattern | Use it when | Do not use it when |
+|---------|-------------|--------------------|
+| Adapter | A class you cannot change (a vendor SDK, legacy code) must fit an interface your code already depends on | You own both sides. Change one of them instead of adding a translation layer |
+| Bridge | Two independent axes of variation both grow, such as channel and message format | Only one axis really varies. Plain inheritance or one interface is enough |
+| Composite | The domain is a part-whole tree and clients must treat a leaf and a container the same way | The structure is flat, or the tree has a fixed depth that clients already know |
+| Decorator | Optional behaviours must be combined per object at runtime, such as buffering, compression and retry | The set of combinations is small and fixed, or the order of layers is easy to get wrong and nobody owns it |
+| Facade | Many callers repeat the same multi-step sequence against a subsystem of several classes | The subsystem is already simple, or most callers need features the facade would hide |
+| Flyweight | Measured heap use is dominated by many objects that share a large immutable part | Objects are few, mostly unique, or their shared part is small next to a reference |
+| Proxy | Access must be controlled without a change to the subject: lazy loading, permission checks, caching, remoting | The subject is cheap and local, and nothing about access needs control |
+
+The flowchart in §5 asks one question per pattern. The table above adds the case where the answer is "no".
+
+---
+
+## 10. Common Pitfalls
+
+- **Self-invocation past a Spring proxy.** A `@Cacheable` or `@Transactional` method called as `this.method()` from the same bean never reaches the proxy, so no advice runs. In one typical incident the cache hit ratio stayed at 0% and p99 latency stayed at 800ms after `@Cacheable` was added. Fix: move the annotated method to a second bean, or call it through the proxy. See [Proxy](proxy/proxy.md).
+- **Leaky adapter.** `Arrays.asList(array)` is a fixed-size view, so `add` throws `UnsupportedOperationException` at run time, often far from the code that made the list. An adapter that lets `SQLException` or a vendor exception escape has the same defect at a module boundary. Fix: document what the adapter cannot do, and translate exceptions into the target's own types. See [Adapter](adapter/adapter.md).
+- **Iteration over `Collections.synchronizedList`.** The decorator locks each call, not the loop. A second thread that adds an element during a `for` loop causes `ConcurrentModificationException` or a skipped element. Fix: hold `synchronized (list)` for the whole loop, or use `CopyOnWriteArrayList`. See [Decorator](decorator/decorator.md).
+- **Unbounded flyweight pool.** A factory keyed by user input, such as interning request paths or tenant names, adds one permanent entry per new value. A caller who sends distinct values grows the heap until the service runs out of memory. Fix: use flyweights only for a closed set of values, or use weak values or a bounded cache. See [Flyweight](flyweight/flyweight.md).
+- **Cycle in a composite tree.** A node that is added under its own descendant turns every recursive operation into a `StackOverflowError` with no useful message. Fix: reject the cycle in `add`, or carry a visited set through the traversal and fail with the node's name. See [Composite](composite/composite.md).
+- **Facade that becomes a God Object.** A facade that collects business rules for unrelated workflows becomes a file that every team edits, with merge conflicts on most pull requests. Fix: split it into one thin facade per workflow or bounded context. See [Facade](facade/facade.md).
+
+---
+
 ## 11. Technologies and Tools
 
 | Pattern | Java Standard Library | Spring Framework | Third-Party |
@@ -222,7 +247,7 @@ Per-call figures above are order-of-magnitude only. On modern JDKs the JDK-proxy
 
 ---
 
-## 12. Interview Q&As
+## 12. Interview Questions with Answers
 
 Q&As are ordered by interview frequency: gotchas and traps first, then internal mechanics, then edge cases.
 
@@ -273,7 +298,7 @@ Intrinsic state is shared — it doesn't vary between instances and can be store
 **Q: When does a Decorator stack become a maintenance problem?**
 **Short:** A Decorator stack becomes unmanageable once it grows deep, order-sensitive, or is assembled conditionally at runtime.
 
-A Decorator stack turns into a maintenance problem when it gets deep, order-sensitive, or assembled conditionally at runtime. Specifically: (a) five or more layers means debugging a `NullPointerException` requires unwrapping every one of them, (b) decorator ordering carries undocumented semantic constraints (`GZIPOutputStream` must wrap before `BufferedOutputStream`, not after), (c) decorators added conditionally at runtime leave no single place to read the effective stack. Fix: document the canonical stack order, make ordering constraints part of a factory method or builder, and avoid deep stacks by merging related concerns into one decorator.
+A Decorator stack turns into a maintenance problem when it gets deep, order-sensitive, or assembled conditionally at runtime. Specifically: (a) five or more layers means debugging a `NullPointerException` requires unwrapping every one of them, (b) decorator ordering carries undocumented semantic constraints (`GZIPOutputStream` must wrap `CipherOutputStream` so data is compressed before it is encrypted, because ciphertext does not compress), (c) decorators added conditionally at runtime leave no single place to read the effective stack. Fix: document the canonical stack order, make ordering constraints part of a factory method or builder, and avoid deep stacks by merging related concerns into one decorator.
 
 ---
 
@@ -352,18 +377,151 @@ Proxy, Decorator-vs-Proxy, and Adapter-vs-Bridge come up most, because each need
 
 ---
 
-## 14. Tradeoffs — What Each Structural Pattern Costs
+## 14. Case Study
 
-Section 10 prices these patterns in CPU and memory. This section prices them in the currency that actually decides whether to use one: comprehension, coupling, and the failure mode you inherit. Every structural pattern inserts an object between a caller and the thing it wanted, and that indirection is the cost.
+### Payment provider integration in a checkout service
 
-| Pattern | What you gain | What you give up | The failure it causes when misapplied |
-|---------|--------------|------------------|--------------------------------------|
-| Adapter | An incompatible type usable behind the interface you already depend on | A translation layer that must be kept correct as either side evolves | A leaky adapter — `Arrays.asList().add()` throwing `UnsupportedOperationException`, or the adaptee's exception types escaping unchanged |
-| Bridge | Two dimensions vary independently instead of multiplying into N x M subclasses | Every operation must fit the implementor interface, and one more indirection on every call | A capability only one implementation has, leaking back out through `instanceof` |
-| Composite | Leaves and containers handled by one piece of client code | Either leaves throw on child operations (transparency) or callers test the node type (safety) | Unbounded recursion on a deep or cyclic tree — a `StackOverflowError`, not a theory |
-| Decorator | Behaviour added at runtime without subclass explosion | Debugging through a stack of wrappers, and an order that silently changes semantics | Retry inside a circuit breaker burning the breaker's window on every attempt |
-| Facade | One call replaces a subsystem's ceremony | A bottleneck the moment a caller needs something the facade did not expose | A facade that grows business logic and quietly becomes a second service layer |
-| Flyweight | Large memory savings when duplication is genuine | Mutable state must be split into intrinsic and extrinsic, which complicates every call site | Shared intrinsic state that turned out to be mutable, corrupting every context at once |
-| Proxy | Access control, laziness, caching, and remoting added without touching the subject | Behaviour that no longer matches the source you are reading | Self-invocation bypassing the proxy, so `@Transactional` silently does nothing |
+**The starting point.** A checkout service calls two payment providers, Stripe and Adyen, through their SDKs. The SDK types appear in the checkout code itself. The numbers below are an illustrative workload, not measured data: about 40 payment calls per second at peak, and a provider p99 of about 300ms.
 
-Two rules generalise across the table. **Wrappers are invisible in a stack trace but not in a debugger** — a five-deep decorator or proxy chain turns a one-line question into a stepping exercise, so keep the stack shallow and assemble it in one factory rather than at each call site. And **the transparency-versus-safety choice in Composite is the same choice Adapter and Proxy face**: a uniform interface makes clients simpler and pushes the failure to runtime, while a precise interface makes clients branch and catches the error at compile time. Pick deliberately and write down which one you picked.
+```java
+// BROKEN: SDK types, retry and metrics are mixed into the business code
+public class CheckoutService {
+    private final StripeClient stripe;
+    private final PaymentsApi adyen;                  // Adyen Checkout API client
+    private final MeterRegistry meters;
+
+    public Receipt pay(Order order, String provider) {
+        for (int attempt = 0; attempt < 3; attempt++) {           // retry copied into every branch
+            try {
+                if ("stripe".equals(provider)) {
+                    PaymentIntent pi = stripe.v1().paymentIntents().create(stripeParams(order));
+                    meters.counter("pay", "provider", "stripe").increment();
+                    return new Receipt(pi.getId());
+                } else {
+                    PaymentResponse r = adyen.payments(toAdyen(order));   // amount in minor units
+                    meters.counter("pay", "provider", "adyen").increment();
+                    return new Receipt(r.getPspReference());
+                }
+            } catch (StripeException | ApiException e) {   // vendor types leak in (ApiException is Adyen's)
+                if (attempt == 2) throw new IllegalStateException(e);
+            }
+        }
+        throw new AssertionError();
+    }
+}
+```
+
+Three defects come out of this shape:
+
+1. **No boundary.** `CheckoutService` imports both SDKs. A third provider edits this class, its tests and every `catch` clause.
+2. **Cross-cutting code repeated per branch.** Retry and metrics are written once per provider. A fix to the backoff has to be made in each branch.
+3. **One method does orchestration and plumbing.** Fraud check, payment and ledger write are not visible as steps, so nobody can see where the transaction boundary belongs.
+
+**Move 1: Adapter per provider.** The checkout domain owns a port. Each adapter translates one SDK, including its exceptions.
+
+```java
+public interface PaymentGateway {                      // the port, in domain types only
+    PaymentResult charge(Money amount, PaymentMethod method) throws PaymentDeclined;
+}
+
+public final class StripeGateway implements PaymentGateway {
+    private final StripeClient stripe;
+    public StripeGateway(StripeClient stripe) { this.stripe = stripe; }
+
+    @Override public PaymentResult charge(Money amount, PaymentMethod method) throws PaymentDeclined {
+        try {
+            PaymentIntent pi = stripe.v1().paymentIntents().create(PaymentIntentCreateParams.builder()
+                .setAmount(amount.minorUnits())
+                .setCurrency(amount.currency().getCurrencyCode().toLowerCase(Locale.ROOT))
+                .setPaymentMethod(method.token())
+                .setConfirm(true)
+                .build());
+            return new PaymentResult(pi.getId());
+        } catch (CardException e) {
+            throw new PaymentDeclined(e.getDeclineCode(), e);    // declined: never retried
+        } catch (StripeException e) {
+            throw new GatewayUnavailable(e);                     // transient: safe to retry
+        }
+    }
+}
+// AdyenGateway has the same shape around the Adyen PaymentsApi client.
+```
+
+**Move 2: Decorators assembled in one factory.** Retry and metrics wrap any gateway. The factory owns the order, so no caller builds a stack by hand.
+
+```java
+public final class Gateways {
+    public static PaymentGateway resilient(PaymentGateway raw, MeterRegistry meters) {
+        PaymentGateway g = new RetryingGateway(raw, 3, Duration.ofMillis(100)); // retries GatewayUnavailable only
+        return new MeteredGateway(g, meters);                                   // outermost: times the whole call
+    }
+}
+```
+
+**Move 3: Facade for the checkout workflow.** The facade owns the sequence and the transaction boundary. Controllers depend on it and on nothing below it.
+
+```java
+@Service
+public class CheckoutPayments {
+    private final FraudCheck fraud;
+    private final Map<Provider, PaymentGateway> gateways;   // built with Gateways.resilient(...)
+    private final Ledger ledger;
+
+    @Transactional
+    public Receipt pay(Order order) throws PaymentDeclined {
+        fraud.assertAllowed(order);
+        PaymentResult r = gateways.get(order.provider()).charge(order.total(), order.method());
+        ledger.recordCapture(order.id(), r.reference(), order.total());
+        return new Receipt(r.reference());
+    }
+}
+```
+
+The `@Transactional` annotation works because Spring wraps `CheckoutPayments` in a proxy. Two cautions follow from that. A call to `pay` from another method of the same class skips the proxy, so it runs without a transaction. And the provider call sits inside the database transaction, which holds a connection for up to the provider's p99. A real system moves the charge before the transaction, or records an intent row and confirms it after the call.
+
+| Concern | Before | After |
+|---------|--------|-------|
+| Files edited to add a third provider | `CheckoutService`, its tests, every `catch` | One new adapter class and one map entry |
+| Places the retry policy lives | One copy per provider branch | `RetryingGateway`, once |
+| Vendor types visible to the domain | Both SDKs | None. The port uses `Money`, `PaymentResult` and `PaymentDeclined` |
+| Declined card retried | Yes, three times | No. `PaymentDeclined` is not retryable |
+
+The three moves map onto three structural patterns: Adapter draws the boundary, Decorator removes the repeated cross-cutting code, and Facade gives the workflow one entry point. Proxy is already present through Spring, and its limits decide where the transaction boundary can go.
+
+---
+
+## Related / See Also
+
+### Cross-references
+
+| Pattern | See Also |
+|---------|---------|
+| Proxy | [Spring proxies](../../spring/spring_proxies/spring_proxies.md) — JDK dynamic proxy vs CGLIB mechanics in depth |
+| Decorator | [Java 8 features](../../java/java8_features/java8_features.md) — `Function.andThen()` / `Function.compose()` as functional Decorator |
+| Adapter | [Microservices fundamentals](../../backend/microservices_fundamentals/microservices_fundamentals.md) — anti-corruption layer as distributed Adapter |
+| Facade | [HLD microservices](../../hld/microservices/microservices.md) — API Gateway is a system-level Facade |
+| Flyweight | [Collections internals](../../java/collections_internals/collections_internals.md) — `Integer` cache, `String` pool implementation details |
+| Composite | [Java streams](../../java/java_streams/java_streams.md) — Stream pipeline as composable Composite-like structure |
+
+### Learning path
+
+Recommended study order — each module builds context for the next:
+
+1. **Adapter** — most practically needed; easy to understand; start here
+2. **Facade** — extremely common; understand after Adapter; see how N:1 differs from 1:1
+3. **Proxy** — builds on interface concept; critical for Spring understanding
+4. **Decorator** — builds on Proxy concept; Java I/O makes it concrete
+5. **Composite** — tree structures; needs understanding of recursive design
+6. **Bridge** — most abstract; study after Decorator/Adapter to see the upfront-vs-retrofit contrast
+7. **Flyweight** — most specialized; study when memory optimization is a concern
+
+**Interview preparation priority** (time-boxed to one week):
+
+| Day | Focus | Why |
+|-----|-------|-----|
+| Day 1 | Adapter + Facade | Highest frequency; practical daily use |
+| Day 2 | Proxy (JDK + CGLIB) | Spring internals; `@Transactional` self-invocation trap |
+| Day 3 | Decorator | Java I/O chain; compare to Proxy |
+| Day 4 | Composite | Tree recursion; Composite vs Decorator |
+| Day 5 | Bridge + Flyweight | Class explosion; memory optimization |
+| Day 6–7 | Confused-pairs drill | Adapter/Bridge, Decorator/Proxy, Facade/Mediator |

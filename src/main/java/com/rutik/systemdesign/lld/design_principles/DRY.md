@@ -1,25 +1,16 @@
 # DRY — Don't Repeat Yourself
-## Origins
+
+---
+
+## 1. Concept Overview
+
+### Origins
 
 Coined by Andrew Hunt and David Thomas in **"The Pragmatic Programmer" (1999)**:
 
 > "Every piece of knowledge must have a single, unambiguous, authoritative representation within a system."
 
----
-
-## Intuition
-
-> **One-line analogy**: DRY is like maintaining one authoritative source of truth — one master spreadsheet, not a dozen copies. When the truth changes, update once; if it's duplicated, update everywhere and miss one.
-
-**Mental model**: Every piece of business knowledge has exactly one home in your codebase. "Discount is 10% for premium users" should live in exactly one place. If it's copied in three services, changing the discount rate to 15% requires finding and updating all three — missing one is a bug. DRY isn't about code similarity; it's about knowledge duplication.
-
-**Why it matters**: Duplication is the root cause of most maintenance nightmares. One change requires multiple edits; forgetting any one creates inconsistencies. DRY makes codebases cheaper to change and less error-prone.
-
-**Key insight**: DRY is often misapplied — similar-looking code that encodes different concepts is NOT a violation. Three sorting functions for three different business rules that happen to look similar should stay separate; premature abstraction creates worse coupling. Test duplication WET (Write Everything Twice) first, then DRY when the duplication pattern is clear.
-
----
-
-## Definition
+### Definition
 
 DRY is NOT just about avoiding copy-paste. It is about avoiding duplication of **knowledge and logic**. Two pieces of code that look identical but represent different concepts are NOT a DRY violation. Two pieces of code that look different but encode the same business rule ARE a DRY violation.
 
@@ -29,15 +20,97 @@ If the answer is more than one, you have a DRY violation — regardless of wheth
 
 ---
 
-## Motivation
+## 2. Intuition
+
+> **One-line analogy**: DRY is like maintaining one authoritative source of truth — one master spreadsheet, not a dozen copies. When the truth changes, update once; if it's duplicated, update everywhere and miss one.
+
+**Mental model**: Every piece of business knowledge has exactly one home in your codebase. "Discount is 10% for premium users" should live in exactly one place. If it's copied in three services, changing the discount rate to 15% requires finding and updating all three — missing one is a bug. DRY isn't about code similarity; it's about knowledge duplication.
+
+**Why it matters**: Duplication is the root cause of most maintenance nightmares. One change requires multiple edits; forgetting any one creates inconsistencies. DRY makes codebases cheaper to change and less error-prone.
+
+**Key insight**: DRY is often misapplied — similar-looking code that encodes different concepts is NOT a violation. Three sorting functions for three different business rules that happen to look similar should stay separate; premature abstraction creates worse coupling. Tolerate duplication (WET, Write Everything Twice) first, then apply DRY once the pattern is clear.
+
+---
+
+## 3. Core Principles
 
 - A single change to a business rule should require only one code change.
 - Duplicated knowledge creates inconsistency bugs when one copy is updated and another is forgotten.
 - Reduces the cognitive surface area of the system.
 
+- DRY covers knowledge in every form: code, database schema, configuration, build scripts and documentation. A port number typed into 12 YAML files is the same defect as a copied method.
+- The unit of duplication is a decision, not a line of text. Two identical lines that encode two different decisions are not duplicates.
+
 ---
 
-## Java Violation Example
+## 4. Types / Architectures / Strategies
+
+### WET vs DRY
+
+**WET** = "Write Everything Twice" (or "We Enjoy Typing") — the anti-pattern opposite of DRY.
+
+| WET | DRY |
+|-----|-----|
+| Logic copied across classes | Logic centralized in one place |
+| Bug fixed in one copy, forgotten in others | Fix once, everywhere benefits |
+| Inconsistent behavior between copies | Consistent, single source of truth |
+| Easy to write, expensive to maintain | Requires upfront abstraction discipline |
+
+### Kinds of duplication
+
+The first edition of *The Pragmatic Programmer* (1999) names four ways duplication gets in:
+
+| Kind | How it happens | Example | Fix |
+|------|----------------|---------|-----|
+| Imposed | The environment seems to require it | The same status codes in Java code and in a SQL migration | Generate one from the other, or read both from one source |
+| Inadvertent | Developers do not see that two things are the same fact | A `Line` class stores start, end and length; length is derivable | Compute the derived value instead of storing it |
+| Impatient | A copy is faster than a refactor under a deadline | A pricing method copied into a second service | Extract it when the copy is made, or pin both copies with one shared test |
+| Interdeveloper | Two people or teams build the same thing | Two teams each write a currency formatter | One shared module with a named owner, found through code search and review |
+
+---
+
+## 5. Architecture Diagrams
+
+### Rule of Three
+
+A pragmatic heuristic for when to apply DRY:
+
+1. **First time:** just write it.
+2. **Second time:** note the duplication, but leave it (premature abstraction risk is too high).
+3. **Third time:** now you have enough signal to understand the real abstraction — extract it.
+
+This prevents over-engineering while still preventing rampant duplication.
+
+The escalation is deliberate: waiting until the third occurrence is what supplies enough signal to avoid the "wrong abstraction" trap described in §9.
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    A(["1st occurrence"]) --> B("Just write it")
+    B --> C(["2nd occurrence"])
+    C --> D("Note duplication,<br/>leave it - risk too high")
+    D --> E(["3rd occurrence"])
+    E --> F("Enough signal to see<br/>the real abstraction")
+    F --> G(["Extract it"])
+
+    class A,C,E io
+    class B,G train
+    class D frozen
+    class F mathOp
+```
+
+---
+
+## 6. How It Works: Detailed Mechanics
+
+### Java Violation Example
 
 Three services each define their own email validation logic:
 
@@ -60,9 +133,7 @@ private boolean checkEmail(String email) {
 
 **The problem:** the email validation rule (what constitutes a valid email) is a single piece of business knowledge encoded in three places. When the rule needs to change (e.g., support `.org` and `.net` domains), a developer must find and update all three copies — and is likely to miss one.
 
----
-
-## Compliant Example
+### Compliant Example
 
 Extract the shared knowledge into a single authoritative location:
 
@@ -112,7 +183,7 @@ classDiagram
         +register(email)
     }
     class NotificationService {
-        -checkEmail(email) boolean
+        +notifyUser(email)
     }
     UserService ..> ValidationUtils : uses
     RegistrationService ..> ValidationUtils : uses
@@ -121,20 +192,25 @@ classDiagram
 
 ---
 
-## WET vs DRY
+## 7. Real-World Examples
 
-**WET** = "Write Everything Twice" (or "We Enjoy Typing") — the anti-pattern opposite of DRY.
+- **Spring Framework:** `JdbcTemplate` eliminates duplicated boilerplate for database connection setup/teardown that every DAO would otherwise repeat.
+- **Apache Commons / Guava:** utility libraries that centralize common operations so every project doesn't re-implement them.
+- **Database normalization:** 3NF (Third Normal Form) is literally DRY applied to data — every fact stored exactly once.
+- **CSS variables / design tokens:** a color defined once in a variable, not hardcoded in hundreds of selectors.
 
-| WET | DRY |
-|-----|-----|
-| Logic copied across classes | Logic centralized in one place |
-| Bug fixed in one copy, forgotten in others | Fix once, everywhere benefits |
-| Inconsistent behavior between copies | Consistent, single source of truth |
-| Easy to write, expensive to maintain | Requires upfront abstraction discipline |
+### Cross-Perspective: HLD Connections
+
+**HLD View — Where DRY Appears in Distributed Systems**
+
+- **Shared service libraries** — Cross-cutting concerns (auth token validation, distributed tracing, structured logging, metrics emission) are extracted into shared libraries rather than duplicated per service. Every service imports the library; the logic lives in one place.
+- **API gateway centralization** — Instead of each microservice implementing rate limiting, auth, and request logging independently, the API gateway centralizes these concerns. Adding a new service means it inherits these capabilities automatically — DRY at the infrastructure level.
+- **Schema registry** — A schema registry (Confluent Schema Registry, AWS Glue Schema Registry) is the single source of truth for event schemas. Producers and consumers reference the registry; no service hard-codes schema definitions — preventing divergence.
+- **Infrastructure modules** — Terraform modules and Helm charts reuse infrastructure definitions (VPC setup, RDS config, EKS cluster) rather than copy-pasting across environments. A fix in the module propagates everywhere.
 
 ---
 
-## Tradeoffs
+## 8. Tradeoffs
 
 **Benefits:**
 - Single place to fix bugs.
@@ -146,9 +222,28 @@ classDiagram
 - Wrong abstractions create coupling between unrelated things just because they look alike today.
 - Over-DRYing can make code harder to read and modify.
 
+| Option | Cost when the rule changes | Coupling it adds | Best when |
+|--------|---------------------------|------------------|-----------|
+| Keep the copies (WET) | Edit every copy and risk missing one | None between copies | The copies are different rules, or there are only two |
+| Shared function or class | One edit | Every caller depends on it | The copies are one rule that must change together |
+| Shared library across services | One edit, one release, then an upgrade in every consumer | Version coupling across teams | Stable, slow-changing code such as token parsing or tracing |
+| Shared contract (schema, OpenAPI, Protobuf) | One edit, then regenerated code | Contract coupling only | A data shape crosses a service boundary |
+
 ---
 
-## When DRY is WRONG: The Danger of Premature Abstraction
+## 9. When to Use / When NOT to Use
+
+**Use DRY when:**
+- Two or more places encode the same business rule, and a change to the rule must reach all of them.
+- The same constant, schema field or configuration value appears in more than one file.
+- A bug fix was already applied to one copy and missed in another.
+
+**Do NOT apply DRY when:**
+- The code only looks alike today and the rules behind it can diverge (see below).
+- The shared code would cross a service or team boundary only to save a few lines. A shared library couples release cycles.
+- Test code repeats setup to stay readable. A test that a reader understands alone is worth some repetition.
+
+### When DRY is wrong: premature abstraction
 
 **"Duplication is far cheaper than the wrong abstraction."** — Sandi Metz
 
@@ -161,72 +256,28 @@ Consider two pieces of code that look identical today but represent different do
 
 ---
 
-## Rule of Three
+## 10. Common Pitfalls
 
-A pragmatic heuristic for when to apply DRY:
-
-1. **First time:** just write it.
-2. **Second time:** note the duplication, but leave it (premature abstraction risk is too high).
-3. **Third time:** now you have enough signal to understand the real abstraction — extract it.
-
-This prevents over-engineering while still preventing rampant duplication.
-
-The escalation is deliberate: waiting until the third occurrence is what supplies enough signal to avoid the "wrong abstraction" trap described above.
-
-```mermaid
-flowchart LR
-    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
-    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-
-    A(["1st occurrence"]) --> B("Just write it")
-    B --> C(["2nd occurrence"])
-    C --> D("Note duplication,<br/>leave it - risk too high")
-    D --> E(["3rd occurrence"])
-    E --> F("Enough signal to see<br/>the real abstraction")
-    F --> G(["Extract it"])
-
-    class A,C,E io
-    class B,G train
-    class D frozen
-    class F mathOp
-```
+1. **Copied rule, fixed once.** A rounding bug in tax code was fixed in the checkout service. The same code had been copied into the invoice service, so receipts and invoices disagreed by one cent on about 1 in 200 orders until finance found it at month end.
+2. **The shared `common-utils` jar.** One library held date helpers, pricing helpers and HTTP retry code. A change to one pricing helper forced 30 services to upgrade, one team pinned the old version for a year, and two price rules ran in production at the same time.
+3. **Two similar rules merged into one.** Employee and contractor tax code became `calculateTax(type, ...)`. Within a year it had six boolean flags, and a contractor change altered employee pay through a branch that no test covered.
+4. **Validation in three layers.** The UI, the API and a database trigger each checked a postcode format. A new country format went into the UI and the API but not the trigger, so inserts failed only in production.
+5. **DRY by sharing a table.** Two services read the same database table to avoid copying data. A column rename by one team broke the other at deploy time. An API or an event with one owning service keeps one representation without the shared schema.
 
 ---
 
-## Real-World Examples
+## 11. Technologies & Tools
 
-- **Spring Framework:** `JdbcTemplate` eliminates duplicated boilerplate for database connection setup/teardown that every DAO would otherwise repeat.
-- **Apache Commons / Guava:** utility libraries that centralize common operations so every project doesn't re-implement them.
-- **Database normalization:** 3NF (Third Normal Form) is literally DRY applied to data — every fact stored exactly once.
-- **CSS variables / design tokens:** a color defined once in a variable, not hardcoded in hundreds of selectors.
-
----
-
-## Related Patterns
-
-- **Template Method:** Defines a skeleton algorithm in a base class, eliminating duplication of the algorithm structure while allowing steps to vary.
-- **Strategy:** Eliminates duplicated conditional logic by encapsulating each variant as an interchangeable object.
-- **Single Responsibility Principle:** Each class has one reason to change — closely tied to having one authoritative place per concept.
+| Tool | What it does for DRY |
+|------|----------------------|
+| PMD | CPD (Copy/Paste Detector) finds repeated token sequences across Java and other languages; set a minimum token count, for example 100 |
+| SonarQube | Reports duplicated lines and blocks; the default "Sonar way" quality gate fails new code with more than 3% duplicated lines |
+| IntelliJ IDEA | Duplicated-code inspection, plus Extract Method and Extract Constant refactorings that update every caller |
+| Confluent Schema Registry | One stored version of each event schema, with compatibility checks on every new version |
 
 ---
 
-## Cross-Perspective: HLD Connections
-
-**HLD View — Where DRY Appears in Distributed Systems**
-
-- **Shared service libraries** — Cross-cutting concerns (auth token validation, distributed tracing, structured logging, metrics emission) are extracted into shared libraries rather than duplicated per service. Every service imports the library; the logic lives in one place.
-- **API gateway centralization** — Instead of each microservice implementing rate limiting, auth, and request logging independently, the API gateway centralizes these concerns. Adding a new service means it inherits these capabilities automatically — DRY at the infrastructure level.
-- **Schema registry** — A schema registry (Confluent Schema Registry, AWS Glue Schema Registry) is the single source of truth for event schemas. Producers and consumers reference the registry; no service hard-codes schema definitions — preventing divergence.
-- **Infrastructure modules** — Terraform modules and Helm charts reuse infrastructure definitions (VPC setup, RDS config, EKS cluster) rather than copy-pasting across environments. A fix in the module propagates everywhere.
-
----
-
-## Interview Questions and Answers
+## 12. Interview Questions with Answers
 
 **Q: What is the real test for whether two pieces of code are a DRY violation?**
 **Short:** Ask whether a single business-rule change would require editing more than one place.
@@ -249,7 +300,7 @@ A shared function that needs a `type` or boolean flag to branch between callers 
 WET code copies the same logic across multiple classes or services, so a bug fix applied to one copy leaves the others silently wrong. DRY is the opposite discipline: centralize the logic once so a fix or a rate change benefits every caller automatically. WET is cheap to write in the moment but expensive to maintain, while DRY costs upfront abstraction discipline in exchange for guaranteed consistency. The tradeoff is not free either way — DRY still needs a genuinely correct abstraction, not just any centralization.
 
 **Q: In the ValidationUtils example, what exactly changed to fix the DRY violation, and what does each caller now depend on?**
-**Short:** Three duplicated regex checks were replaced by one static `ValidationUtils.isValidEmail()` method.
+**Short:** Three copies of the same `contains`/`endsWith` email check were replaced by one static `ValidationUtils.isValidEmail()` method.
 `UserService`, `RegistrationService`, and `NotificationService` each hard-coded their own copy of the same email-validation rule (`contains("@") && endsWith(".com")`). The fix extracted that rule into a single static method on `ValidationUtils`, and every caller now invokes that one method instead of its own copy. When the email rule needs to support `.org` or `.net` domains, there is exactly one method to change, and every caller picks up the new behavior automatically.
 
 **Q: What do you give up when you extract a DRY abstraction — what is the cost side of the tradeoff?**
@@ -281,16 +332,31 @@ A naive design might repeat the same `if (paymentType == CREDIT_CARD) {...} else
 Without it, every DAO class would duplicate the same connection-acquisition, exception-translation, and resource-cleanup logic around each query. `JdbcTemplate` extracts that repetitive plumbing into one place, so a DAO only supplies the SQL and the row-mapping logic while the template handles the rest. This is the same DRY payoff as the `ValidationUtils` example: one authoritative implementation instead of N near-identical copies.
 
 **Q: Give an example of a genuine DRY violation versus a coincidental duplication that should stay separate.**
-**Short:** Three copies of the same email-regex are a violation; two similarly-shaped tax functions for different roles are not.
+**Short:** Three copies of the same email check are a violation; two similarly-shaped tax functions for different roles are not.
 The email-validation example is a genuine violation because all three services encode literally the same business rule — "what counts as a valid email" — and a rule change should touch one place. `calculateEmployeeTax()` and `calculateContractorTax()` look alike today but represent independently-evolving rules for different roles, so merging them creates false coupling rather than removing real duplication. The distinguishing question is always whether the two pieces of code would need to change together for the same reason.
 
 **Q: Once you confirm two copies encode the same rule, where should the single authoritative copy live?**
 **Short:** In the module that owns the business concept the rule describes, such as an `EmailAddress` value type, not in a generic `utils` class every layer imports.
-Put the rule next to the concept it defines. An email-format rule belongs in an `EmailAddress` value type whose constructor rejects bad input, so no caller can hold an unvalidated address and no caller needs to remember to call `ValidationUtils.validateEmail()`. A `CommonUtils` or shared library that every service imports is the usual wrong answer: it gathers unrelated rules, so a change to one forces every consumer to upgrade, and it couples teams that share nothing but the jar. Across service boundaries, the single copy is often a contract instead of code, such as an OpenAPI schema or a Protobuf message, owned by the service that owns the data. The test is the same one DRY uses everywhere: when the rule changes, which team makes the change, and does the change reach every caller from one edit.
+Put the rule next to the concept it defines. An email-format rule belongs in an `EmailAddress` value type whose constructor rejects bad input, so no caller can hold an unvalidated address and no caller needs to remember to call `ValidationUtils.isValidEmail()`. A `CommonUtils` or shared library that every service imports is the usual wrong answer: it gathers unrelated rules, so a change to one forces every consumer to upgrade, and it couples teams that share nothing but the jar. Across service boundaries, the single copy is often a contract instead of code, such as an OpenAPI schema or a Protobuf message, owned by the service that owns the data. The test is the same one DRY uses everywhere: when the rule changes, which team makes the change, and does the change reach every caller from one edit.
 
 ---
 
-## Quick Summary
+## 13. Best Practices
+
+- Ask "if this rule changes, how many places change?" before you extract anything.
+- Wait for the third copy before you extract a shared abstraction, unless you already know the copies are one rule.
+- Put the single copy next to the concept it describes, such as an `EmailAddress` type, not in a generic `utils` class.
+- Across services, share a contract (OpenAPI, Protobuf, a schema registry), not a library of business logic.
+- Generate derived artifacts (DTOs, client code, docs) from one source instead of writing them twice.
+- When a shared function needs a flag to tell its callers apart, split it.
+
+### Related Patterns
+
+- **Template Method:** Defines a skeleton algorithm in a base class, eliminating duplication of the algorithm structure while allowing steps to vary.
+- **Strategy:** Eliminates duplicated conditional logic by encapsulating each variant as an interchangeable object.
+- **Single Responsibility Principle:** Each class has one reason to change — closely tied to having one authoritative place per concept.
+
+### Quick Summary
 
 | Aspect | Summary |
 |--------|---------|
@@ -300,3 +366,17 @@ Put the rule next to the concept it defines. An email-format rule belongs in an 
 | Danger | Wrong abstraction is worse than duplication |
 | Heuristic | Rule of Three — abstract on the third occurrence |
 | Opposite | WET (Write Everything Twice) |
+
+---
+
+## 14. Case Study: Premium Discount Rule Copied into Four Services
+
+**Context.** An online shop computed the premium-member discount (10%, capped at 50 currency units) in four places: checkout, invoicing, the mobile pricing endpoint and a nightly loyalty report. The four copies did not look alike. Two used `BigDecimal`, one used `double`, and the report did the math in SQL.
+
+**Failure.** Marketing raised the cap to 75. Three teams shipped the change in one sprint. The loyalty report belonged to another team and kept the old cap, so for six weeks it under-counted discounts and finance reconciled the gap by hand.
+
+**Diagnosis.** One business rule had four representations. A text search for the duplicated code found nothing, because the copies shared no lines. The DRY test found it: "if the cap changes, how many places change?" had the answer four.
+
+**Fix.** The team moved the rule into a `DiscountPolicy` class in the pricing service. Checkout and invoicing call it. The pricing service writes the computed `discount` on each order, and the report reads that field instead of computing it again. A test with fixed examples (cap reached, cap not reached, non-member) pins the rule.
+
+**Result.** The next change to the rule touched one class and one test. The mobile app kept a local estimate for offline display, labeled as an estimate, because the server value is the one that is charged.

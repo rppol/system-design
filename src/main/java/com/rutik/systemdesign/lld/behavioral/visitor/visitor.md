@@ -50,7 +50,7 @@ You have order items: `PhysicalProduct`, `DigitalProduct`, `Subscription`. You n
 
 Separate the operations from the object structure by creating a **Visitor** interface with one `visit()` method for each element type in the hierarchy. Each concrete visitor implements all these methods, encapsulating one complete operation.
 
-Each element in the hierarchy implements an `accept(Visitor v)` method that simply calls `v.visit(this)` — this is called **double dispatch**. The first dispatch is selecting the `accept()` method based on the element's runtime type; the second dispatch is selecting the `visit()` overload based on the visitor's type.
+Each element in the hierarchy implements an `accept(Visitor v)` method that simply calls `v.visit(this)` — this is called **double dispatch**. The first dispatch selects the `accept()` method based on the element's runtime type. The second dispatch selects the visitor's implementation based on the visitor's runtime type. The overload itself is fixed at compile time, because `this` inside each `accept()` has the concrete element type.
 
 New operations are added by creating new Visitor implementations — no modification to the element classes is required.
 
@@ -226,7 +226,7 @@ Two single dispatches compose into one double dispatch: `elementA.accept(visitor
 
 4. **Visitor accessing private state:** The pattern works best when elements provide rich public getters. If the visitor needs to call package-private or internal methods, you have a design problem — the operation may belong on the element itself.
 
-5. **Not making the Visitor interface comprehensive:** If you add a new element type but forget to add its `visit()` method to the interface, existing code compiles but the new element is silently ignored. Always update the interface AND all implementations.
+5. **Not making the Visitor interface comprehensive:** If the interface has a catch-all `visit(Node)` overload and you add a new element type without its own `visit()` method, the new element's `accept()` compiles against the catch-all and every visitor silently treats it as a generic node. Always update the interface AND all implementations.
 
 6. **Using Visitor for single operations:** If you only have one operation, just add a method to the element interface. Visitor pays off when there are multiple, unrelated operations.
 
@@ -343,7 +343,7 @@ public final class TenantFilterVisitor implements SqlVisitor<SqlNode> {
 - `java.nio.file.FileVisitor` — `Files.walkFileTree()`; `SimpleFileVisitor` is the abstract base whose four methods already return `CONTINUE`, so you override only what you need.
 - `org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler` — POI's streaming (event) reader calls back per cell/row instead of materialising the sheet.
 - `com.fasterxml.jackson.databind.jsonFormatVisitors.JsonFormatVisitorWrapper` — driven by `ObjectMapper.acceptJsonFormatVisitor()`; how JSON Schema generators walk a type without the type knowing about them.
-- Hibernate `org.hibernate.query.sqm.spi.SemanticQueryWalker` (and its `BaseSemanticQueryWalker` no-op base) — the visitor over Hibernate 6's SQM tree, which is what HQL and the JPA Criteria API both compile into.
+- Hibernate `org.hibernate.query.sqm.SemanticQueryWalker` (and its `BaseSemanticQueryWalker` base, which walks the whole tree by default) — the visitor over Hibernate 6's SQM tree, which is what HQL and the JPA Criteria API both compile into.
 - Checkstyle and PMD — every rule is a visitor over a Java source AST; SpotBugs is the same shape one level down, visiting compiled bytecode via ASM/BCEL detectors.
 
 ### Anti-pattern 1: Scattered instanceof instead of a Visitor
@@ -488,7 +488,7 @@ A: Explain the "operations vs types" problem: when you have a fixed class hierar
 
 **Q: What is double dispatch and why does Visitor need it?**
 **Short:** Double dispatch lets Visitor pick behavior by both element type and visitor type through two chained method calls.
-A: Java uses single dispatch — method selection based on the runtime type of the receiver object only. But Visitor needs behavior based on BOTH the element type AND the visitor type. Double dispatch achieves this: `accept()` on the element selects based on element type (1st dispatch), and `visitor.visit(this)` selects the overload based on the visitor type (2nd dispatch).
+A: Java uses single dispatch — method selection based on the runtime type of the receiver object only. But Visitor needs behavior based on BOTH the element type AND the visitor type. Double dispatch achieves this: `accept()` on the element selects based on element type (1st dispatch), and `visitor.visit(this)` selects the implementation based on the visitor's runtime type (2nd dispatch). The overload is picked at compile time, since `this` inside each `accept()` already has the concrete element type.
 
 **Q: What are the main limitations of Visitor?**
 **Short:** Adding a new element type forces every existing visitor to be updated, and elements must expose internal state to visitors.

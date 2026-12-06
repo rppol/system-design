@@ -42,7 +42,7 @@ Design a ride-sharing system (Uber/Lyft-style) that supports:
 
 ---
 
-## ASCII Class Diagram
+## Class Diagram
 
 `RideSharingSystem` orchestrates `Ride` creation via `VehicleFactory`; each `Ride` aggregates one `FareStrategy` (Strategy), fans state changes out to every `RideObserver` (Observer), and guards its lifecycle through the `RideState` enum (State).
 
@@ -252,19 +252,19 @@ sequenceDiagram
         Sys->>R: addObserver(RiderNotifier, DriverNotifier, DispatchDashboard)
         Sys->>Dr: setAvailable(false)
 
-        Rd->>Sys: acceptRide(ride)
+        Dr->>Sys: acceptRide(ride)
         Sys->>R: requestTransition(ACCEPTED)
         R->>Obs: notifyObservers()
 
-        Rd->>Sys: arriveAtPickup(ride)
+        Dr->>Sys: arriveAtPickup(ride)
         Sys->>R: requestTransition(DRIVER_ARRIVED)
         R->>Obs: notifyObservers()
 
-        Rd->>Sys: startRide(ride)
+        Dr->>Sys: startRide(ride)
         Sys->>R: requestTransition(IN_PROGRESS)
         R->>Obs: notifyObservers()
 
-        Rd->>Sys: completeRide(ride, distanceKm, durationMin)
+        Dr->>Sys: completeRide(ride, distanceKm, durationMin)
         Sys->>R: requestTransition(COMPLETED)
         R->>R: fare = fareStrategy.calculateFare(...)
         Sys->>Dr: setAvailable(true)
@@ -337,7 +337,7 @@ Caught: Cannot transition ride RIDE-1002 from CANCELLED to ACCEPTED (CANCELLED i
 
 **HLD View — Where Ride Sharing Design Scales to Distributed Systems**
 
-- **Driver matching at scale** — The linear scan over available drivers becomes a geospatial query against a quadtree, geohash grid, or Uber's H3 hexagonal index, served by a dedicated proximity/location service. See `../../hld/case_studies/design_uber.md` and `../../hld/case_studies/design_proximity_service.md` for how location updates fan in and matching queries fan out at city scale.
+- **Driver matching at scale** — The linear scan over available drivers becomes a geospatial query against a quadtree, geohash grid, or Uber's H3 hexagonal index, served by a dedicated proximity/location service. See [Design Uber](../../hld/case_studies/design_uber.md) and [Design a Proximity Service](../../hld/case_studies/design_proximity_service.md) for how location updates fan in and matching queries fan out at city scale.
 - **Observer -> push notification fan-out** — `RideObserver.onRideStatusChanged()` maps directly to a notification service that fans status events out over WebSocket/SSE to the rider's and driver's mobile apps, decoupling the ride-state core from delivery transport and retry semantics.
 - **Surge pricing -> dynamic pricing microservice** — `SurgePricingFareStrategy`'s multiplier becomes a value fetched from a real-time pricing service that aggregates supply/demand signals per geo-cell and pushes multipliers that fare calculation simply reads at ride-completion time.
 - **State machine -> distributed ride-state coordination** — `RideState.canTransitionTo()` enforced in-process becomes an event-sourced state machine at HLD scale: each transition is an immutable event appended to a log (Kafka), and the current ride state is a projection — enabling audit trails, replay, and multi-service consistency without a single shared mutable `Ride` object.

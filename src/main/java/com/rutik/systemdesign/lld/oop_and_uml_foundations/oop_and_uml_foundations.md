@@ -353,12 +353,12 @@ classDiagram
     RestaurantService "1" *-- "many" Reservation : composes
     Reservation "many" --> "1" Customer : made by
     Reservation "1" --> "1" Table : held table
-    RestaurantService ..> TableAllocationStrategy : depends on
+    RestaurantService --> TableAllocationStrategy : uses
     TableAllocationStrategy <|.. LargestFitStrategy : realizes
     Table --> TableStatus : has
 ```
 
-*`RestaurantService` **aggregates** `Table`s (tables outlive any given service instance — they exist independent of the reservation system) but **composes** `Reservation`s (a reservation has no meaning outside the service that created it). `Reservation`'s link to `Table` and `Customer` is plain association — a reservation references a table and a customer without owning either's lifecycle. The strategy link is a dependency, not a stored aggregation, because `RestaurantService` calls through the interface without caring which concrete strategy it received.*
+*`RestaurantService` **aggregates** `Table`s (tables outlive any given service instance — they exist independent of the reservation system) but **composes** `Reservation`s (a reservation has no meaning outside the service that created it). `Reservation`'s link to `Table` and `Customer` is plain association — a reservation references a table and a customer without owning either's lifecycle. The strategy link is a plain association, not a dependency: `RestaurantService` stores the strategy in a field, but it does not own the strategy's lifecycle and calls it through the interface without caring which concrete strategy it received.*
 
 ---
 
@@ -367,10 +367,11 @@ classDiagram
 The JDK is the largest UML class diagram you already have memorized without knowing it:
 
 - **Realization**: `ArrayList implements List` — `List` is the interface (contract), `ArrayList` and `LinkedList` are two unrelated realizations of it. `class ArrayList~E~ ..|> List~E~` in a diagram.
-- **Dependency**: `Thread` depends on `Runnable` — a `Thread` takes a `Runnable` in its constructor and calls `run()` once, but does not store it as a long-lived owned part the way composition would imply; the relationship is closer to "uses to configure behavior" than "owns."
+- **Dependency**: `List.sort(Comparator)` depends on `Comparator`. The comparator arrives as a parameter, is used for that one call, and is never stored in a field. Dashed open arrow.
+- **Association**: `Thread` and `Runnable`. `new Thread(runnable)` stores the `Runnable` in a field and calls `run()` once the thread starts, but the thread does not create the task or control its lifecycle, so the link is association, not composition.
 - **Composition**: `HashMap` and its internal `Node<K,V>` entries — a `Node` has no meaning and no accessible identity outside the `HashMap` that created it; when the map is garbage collected, every node goes with it. Filled diamond.
 - **Aggregation**: a `ThreadPoolExecutor` holding a `BlockingQueue<Runnable>` — the queue can be constructed independently and handed to the executor, and swapping executors does not require destroying the queue's contents. Hollow diamond.
-- **Decoration as a relationship, not a diamond**: `Collections.unmodifiableList(list)` wraps a `List` inside another `List` that forwards reads and rejects writes — this is the Decorator pattern (`../structural/structural.md`) expressed as plain association: the wrapper holds a reference to the wrapped object and both satisfy the same `List` interface.
+- **Decoration as a relationship, not a diamond**: `Collections.unmodifiableList(list)` wraps a `List` inside another `List` that forwards reads and rejects writes — this is the Decorator pattern (`../structural/decorator/decorator.md`) expressed as plain association: the wrapper holds a reference to the wrapped object and both satisfy the same `List` interface.
 
 ---
 
@@ -509,8 +510,8 @@ A: A `Song` exists independently in the music catalog, can belong to many `Playl
 **Short:** Plain association loses ownership information a reviewer needs, like whether deleting the parent should cascade-delete the child.
 A: A plain line answers "does A know about B," but not "who is responsible for B's lifecycle" — and that second question is exactly what drives real decisions like cascade-delete rules in a database schema, whether a constructor is allowed to leave a field null, and whether a setter needs to defensively copy or can just store the reference. Skipping the diamonds produces a diagram that looks complete but silently drops the one piece of information the rest of the design depends on; it is the diagram equivalent of writing code with no comments where they were actually load-bearing.
 
-**Q: Why does the JDK's `Thread`/`Runnable` pair count as a dependency and not a composition, when `new Thread(runnable)` clearly stores it?**
-**Short:** Thread does store the Runnable as a field, so by the strict field-storage test it is closer to association than dependency — the deciding factor is that Thread never owns the Runnable's lifecycle.
+**Q: Is the JDK's `Thread`/`Runnable` pair a dependency, an association or a composition, given that `new Thread(runnable)` stores it?**
+**Short:** Thread stores the Runnable in a field, so it is an association, not a dependency, and not composition, because Thread never owns the Runnable's lifecycle.
 A: This is a genuinely debatable case, and it is worth knowing why reasonable UML modelers land differently: `Thread` does keep a field reference to its `Runnable` (favoring association), but it never manages the `Runnable`'s creation or destruction, doesn't require exclusive ownership (the same `Runnable` instance is routinely handed to a `ThreadPoolExecutor` and submitted many times, or run directly without ever touching a `Thread`), and the relationship is best read as "configured with," not "owns." Treat it as association in practice (there is a stored field), and reserve strict "dependency" for cases with no stored reference at all, like a method parameter used once and discarded. The exam-answer categories (association/aggregation/composition/dependency) are a spectrum of ownership strength, not four airtight boxes — real code sits at the boundary sometimes, and being able to argue the tradeoff is worth more than picking the "right" label.
 
 **Q: What Java 17+ language feature makes the `Square`/`Rectangle` LSP fix in §3 stronger than just splitting them into siblings under an abstract class?**
@@ -527,11 +528,11 @@ A: A class diagram answers "what exists and who owns whom" — draw it once, ear
 
 **Q: A design review flags that your `Order` class has 40 fields and 60 methods — what's the diagnosis, and what UML relationship fixes it?**
 **Short:** A God Object doing too many jobs — split responsibilities into separate classes connected by association or composition instead of one class holding everything.
-A: This is the God Object anti-pattern (see `../anti_patterns/`) — a class accumulating unrelated responsibilities because it was the easiest place to add "just one more field." The UML fix is to ask, for clusters of related fields/methods, "is this actually a separate concept with its own identity?" — shipping details become a `ShippingInfo` value object referenced by association, payment logic becomes a `PaymentProcessor` collaborator, line items become the composed `LineItem` list from §6's diagram. Each extraction is a Single Responsibility Principle fix (`../solid_principles/SingleResponsibility.md`) expressed as a new box and a new arrow on the diagram, rather than a paragraph of "should probably refactor this someday."
+A: This is the God Object anti-pattern (see [God Object](../anti_patterns/GodObject.md)) — a class accumulating unrelated responsibilities because it was the easiest place to add "just one more field." The UML fix is to ask, for clusters of related fields/methods, "is this actually a separate concept with its own identity?" — shipping details become a `ShippingInfo` value object referenced by association, payment logic becomes a `PaymentProcessor` collaborator, line items become the composed `LineItem` list from §6's diagram. Each extraction is a Single Responsibility Principle fix (`../solid_principles/SingleResponsibility.md`) expressed as a new box and a new arrow on the diagram, rather than a paragraph of "should probably refactor this someday."
 
 **Q: In a class diagram, what does an italicized class or method name mean, and where does that show up in real Java?**
 **Short:** Italics mark something abstract — an abstract class or an abstract method with no body, to be supplied by a subclass.
-A: An italicized class name in UML denotes an abstract class (cannot be instantiated directly); an italicized method name denotes an abstract method (declared but with no implementation, deferred to subclasses). In Java this maps directly to the `abstract` keyword — `abstract class Shape { abstract double area(); }`. Template Method (`../behavioral/behavioral.md`) is the pattern built entirely around this notation: the class diagram shows a base class with a mix of italicized (abstract, subclass-supplied) and non-italicized (concrete, shared) methods, and that visual mix is the whole point of the pattern.
+A: An italicized class name in UML denotes an abstract class (cannot be instantiated directly); an italicized method name denotes an abstract method (declared but with no implementation, deferred to subclasses). In Java this maps directly to the `abstract` keyword — `abstract class Shape { abstract double area(); }`. Template Method (`../behavioral/template_method/template_method.md`) is the pattern built entirely around this notation: the class diagram shows a base class with a mix of italicized (abstract, subclass-supplied) and non-italicized (concrete, shared) methods, and that visual mix is the whole point of the pattern.
 
 ---
 

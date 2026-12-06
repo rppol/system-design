@@ -399,7 +399,7 @@ Akka moved from Apache 2.0 to the Business Source License 1.1 with version 2.7 i
 | `java.util.concurrent.locks.ReentrantLock`, `Condition` | Monitor, Guarded Suspension | Multiple condition queues, timed and interruptible waits |
 | `ArrayBlockingQueue` / `LinkedBlockingQueue` | Monitor + Guarded Suspension | Ready-made bounded buffer |
 | `AtomicBoolean.compareAndSet` | Balking | Lock-free state guard |
-| `ExecutorService.shutdown` / `awaitTermination` / `close` | Two-Phase Termination | `close()` from JDK 19 |
+| `ExecutorService.shutdown` / `awaitTermination` | Two-Phase Termination | `close()` from JDK 19 runs both steps |
 | `CompletableFuture` + Executors.newSingleThreadExecutor | Active Object | Future-returning proxy |
 | `java.nio.channels.Selector` | Reactor | `epoll` (Linux), `kqueue` (macOS) |
 | `AsynchronousSocketChannel`, `CompletionHandler` | Proactor API | NIO.2, JDK 7 |

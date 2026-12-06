@@ -456,7 +456,8 @@ public class OrderService {
 
 ```java
 // FIX — state enum delegates behavior; OrderService becomes a 5-line pass-through.
-// Adding PARTIAL_REFUND = 1 new enum constant with its own transition methods.
+// Adding PARTIAL_REFUND = 1 new enum constant with its own transition methods,
+// plus an edit to CANCELLED, the one state with an edge into it.
 // Zero changes to CREATED, PAYMENT_PENDING, PAID, etc.
 
 public class OrderService {
@@ -485,7 +486,6 @@ public class PaidState {
 
     public PaidState(Order order) { this.order = order; }
 
-    @Override
     public OrderState ship() {
         order.setFulfillmentStarted(true);  // mutates via stored reference
         return new FulfillingState(order);

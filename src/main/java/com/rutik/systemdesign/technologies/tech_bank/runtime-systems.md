@@ -4076,6 +4076,12 @@ The point is memory: a few bits per element instead of a whole key, so hundreds 
 **Lang:** java
 **Roles:** runtime-systems/concurrency-and-async @1
 
+### ReentrantReadWriteLock
+**Short:** Java lock that lets many readers or one writer hold it at a time, with an optional fair mode and downgrade from write to read.
+**Kind:** api
+**Lang:** java
+**Roles:** runtime-systems/concurrency-and-async @1
+
 ### regex
 **Short:** Third-party replacement for Python's re adding atomic groups, possessive quantifiers, grapheme segmentation.
 **Kind:** tech
@@ -4774,12 +4780,6 @@ Reach for it when a heap dump shows character or byte arrays dominating and many
 **Kind:** api
 **Lang:** java
 **Roles:** runtime-systems/memory-processes-and-os @1, runtime-systems/text-encoding-and-regex @2, apis-frameworks/design-patterns-and-principles @3
-
-### String.intern() and the JVM string table
-**Short:** JVM native string pool returning one canonical instance per value, trading a table lookup for deduplicated memory.
-**Kind:** api
-**Lang:** java
-**Roles:** runtime-systems/text-encoding-and-regex @1, runtime-systems/memory-processes-and-os @2, runtime-systems/runtime-internals-and-types @3
 
 ### String.isBlank
 **Short:** Java 11 String method returning true when the string is empty or contains only Character.isWhitespace characters.

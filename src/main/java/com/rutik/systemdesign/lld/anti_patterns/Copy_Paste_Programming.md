@@ -220,7 +220,7 @@ More code means more to read, more to compile, more to cover with tests, and mor
 When validation logic is spread across 10 service classes, it is impossible to answer the question: "What is the current definition of a valid email address in our system?" The answer might be 4 different things simultaneously.
 
 **Test Duplication**
-If the implementation is duplicated, tests must also be duplicated. Test suites bloat, test maintenance costs grow, and tests covering identical code paths provide false confidence — a bug in the shared logic will fail all copies simultaneously.
+If the implementation is duplicated, tests must also be duplicated. Test suites bloat, test maintenance costs grow, and tests covering identical code paths provide false confidence — copied tests carry the same assumptions as the copied code, so they pass or fail together. The phone regex bug passed all three copies because none of them used an international number.
 
 ---
 
@@ -247,7 +247,8 @@ public final class ContactValidator {
     private static final Pattern EMAIL_PATTERN =
         Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
-    // Fixed: supports international format and common formatting patterns
+    // Fixed: accepts a country-code prefix and common separators.
+    // Full international validation needs a library such as libphonenumber.
     private static final Pattern PHONE_PATTERN =
         Pattern.compile("^(\\+?[1-9]\\d{0,2}[-.\\s]?)?(\\(?[0-9]{3}\\)?[-.\\s]?[0-9]{3}[-.\\s]?[0-9]{4})$");
 
@@ -440,7 +441,7 @@ With `ContactValidator` as a shared class, write one comprehensive test suite fo
 **7. Use Linters to Detect Structural Duplication**
 PMD's CPD tool can detect copy-paste duplication across token counts:
 ```bash
-pmd cpd --minimum-tokens 50 --files src/main/java --language java
+pmd cpd --minimum-tokens 50 --dir src/main/java --language java
 ```
 
 ---
@@ -509,14 +510,14 @@ Where `ContactValidator` deduplicates one shared validation rule, `ContactFormPr
 IntelliJ's built-in Analyze > Locate Duplicates and SonarQube's Copy-Paste Detector (CPD) work by comparing token sequences across the codebase to find blocks of code that are identical or near-identical in structure, even if variable names differ — this is a fundamentally different check than style linting, which only flags formatting or naming convention violations within a single file. PMD's CPD tool (`pmd cpd --minimum-tokens 50`) works the same way and can be run in CI to fail a build when duplication exceeds a token threshold, catching exactly the kind of three-way validation duplication in this file's example before it ships.
 
 **Q: Why does copy-pasted test setup code create "false confidence"?**
-**Short:** A bug in the shared logic under test will fail all the duplicated test copies simultaneously, without adding any real coverage confidence.
-If the implementation is duplicated across three services, the corresponding tests are typically duplicated too — three near-identical test classes verifying near-identical logic. This inflates the test count and gives the impression of thorough coverage, but a bug in the shared underlying logic (like the phone regex bug) fails all three test copies at once rather than being caught by any single one in isolation before the others ship the same defect. Testing the shared `ContactValidator` abstraction once, instead of testing three copies of the logic it replaces, gives equivalent or better real coverage with far less test code.
+**Short:** Copied tests carry the same assumptions as the copied code, so they pass or fail together and add test count without adding coverage.
+If the implementation is duplicated across three services, the corresponding tests are typically duplicated too — three near-identical test classes verifying near-identical logic. This inflates the test count and gives the impression of thorough coverage, but the copies share one set of assumptions, so they pass or fail together: the phone regex bug passed all three test copies, because none of them tried an international number, and the extra copies added no chance of catching it. Testing the shared `ContactValidator` abstraction once, instead of testing three copies of the logic it replaces, gives equivalent or better real coverage with far less test code.
 
 **Q: What is the "Regulatory Compliance Failure" scenario in this file, and what does it illustrate about copy-paste risk?**
 **Short:** Deletion logic copy-pasted across nine classes meant an update reached only seven, leaving two in violation of a regulator's retention policy.
 A financial firm's data retention policy update required changing deletion logic that had been copy-pasted across nine data management classes; engineers updated seven, and two classes continued retaining data beyond the legal limit, resulting in a regulatory fine and a full codebase audit. This illustrates that copy-paste risk isn't purely a maintainability inconvenience — when the duplicated logic is compliance-critical, a missed copy has direct legal and financial consequences, not just engineering overhead.
 
-**Q: Why did consolidating 8 years of duplicated business logic into a shared library cost 4x the original estimate in the "Failed Refactor" scenario?**
+**Q: Why did consolidating eight drifted copies of duplicated business logic into a shared library cost 4x the original estimate in the "Failed Refactor" scenario?**
 **Short:** Three years of independent drift meant the eight copies disagreed in 47 cases, each requiring investigation to determine correct behavior.
 Because the 8 copies had silently diverged over 3 years of independent, uncoordinated edits, "consolidation" wasn't simply "delete 7 copies and keep 1" — it required a 6-week investigation to determine, for 47 cases where the copies disagreed, which behavior was actually correct. This shows why prevention (extracting shared logic before divergence accumulates) is far cheaper than remediation: the cost of consolidating N drifted copies grows with how long they've been allowed to diverge, not just with how many copies exist.
 

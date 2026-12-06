@@ -109,7 +109,7 @@ only the `import` statements do.
 The default architecture most engineers reach for first: Presentation → Service →
 Repository → Database, each layer calling only the layer directly below it. **The
 dependency arrow points downward, through every layer, including the database.** A
-`Service` class typically depends on a concrete `Repository` interface that is itself
+`Service` class typically depends on a `Repository` interface (or class) that is itself
 shaped by the persistence technology (returns `Page<OrderEntity>`, throws
 `DataAccessException`). Nothing stops the domain logic from picking up a persistence
 detail, because there is no rule enforcing otherwise — layering is a convention about
@@ -193,8 +193,8 @@ flowchart LR
     Sched(["Scheduled<br/>Job"]) --> InPort
 
     subgraph Core["Application Core"]
-        InPort["Inbound Port<br/>PlaceOrderUseCase"] --> Domain(["Order Aggregate<br/>+ Domain Services"])
-        Domain --> OutPort["Outbound Port<br/>OrderRepository"]
+        InPort("Inbound Port<br/>PlaceOrderUseCase") --> Domain(["Order Aggregate<br/>+ Domain Services"])
+        Domain --> OutPort("Outbound Port<br/>OrderRepository")
     end
 
     OutPort --> JPA(["JPA<br/>Adapter"])
@@ -224,8 +224,8 @@ flowchart LR
     Infra(["Infrastructure<br/>#quot;outermost ring#quot;<br/>DB, MQ, HTTP clients"]) --> AppSvc
     UI(["UI / Controllers<br/>#quot;outermost ring#quot;"]) --> AppSvc
 
-    AppSvc["Application Services<br/>orchestrate use cases"] --> DomSvc
-    DomSvc["Domain Services<br/>cross-entity business rules"] --> DomModel(["Domain Model<br/>#quot;innermost ring#quot;<br/>Entities, Value Objects,<br/>Aggregates"])
+    AppSvc("Application Services<br/>orchestrate use cases") --> DomSvc
+    DomSvc("Domain Services<br/>cross-entity business rules") --> DomModel(["Domain Model<br/>#quot;innermost ring#quot;<br/>Entities, Value Objects,<br/>Aggregates"])
 
     class Infra,UI outer
     class AppSvc appsvc
@@ -250,15 +250,15 @@ flowchart TD
 
     subgraph Layered["Layered #40;N-Tier#41; — arrow flows downward through everything"]
         direction TD
-        L1(["Controller"]) --> L2["Service<br/>#40;imports Repository interface<br/>shaped by JPA#41;"]
-        L2 --> L3["Repository"]
+        L1(["Controller"]) --> L2("Service<br/>#40;imports Repository interface<br/>shaped by JPA#41;")
+        L2 --> L3("Repository")
         L3 --> L4(["Database"])
     end
 
     subgraph Hex["Hexagonal — arrow reverses at the boundary"]
         direction TD
-        H1(["Controller<br/>Adapter"]) --> H2["Domain<br/>#40;owns the port,<br/>knows nothing about JPA#41;"]
-        H2 --> H3["Repository<br/>Port #40;interface#41;"]
+        H1(["Controller<br/>Adapter"]) --> H2("Domain<br/>#40;owns the port,<br/>knows nothing about JPA#41;")
+        H2 --> H3("Repository<br/>Port #40;interface#41;")
         H4(["JPA<br/>Adapter"]) -.->|implements| H3
     end
 
@@ -297,10 +297,10 @@ public interface OrderRepository {
 }
 ```
 
-### The domain service — depends only on ports, never on infrastructure
+### The application service — depends only on ports, never on infrastructure
 
 ```java
-package com.example.order.domain;
+package com.example.order.application;
 
 // Application service implementing the inbound port. Constructor-injected with the
 // OUTBOUND port interface, not a concrete JPA class — see dependency_injection_and_testability.
@@ -373,9 +373,8 @@ public class JpaOrderRepositoryAdapter implements OrderRepository {
 
 ```java
 // BROKEN: the domain entity is annotated as a JPA entity directly.
-// Every consumer of Order — the application service, every unit test — now
-// transitively depends on jakarta.persistence and cannot construct an Order
-// without a JPA-aware environment behind it.
+// Order now compiles against jakarta.persistence, and the ORM dictates its shape:
+// a no-arg constructor, non-final fields, and persistence-only types like OrderLineJpa.
 package com.example.order.domain;
 
 import jakarta.persistence.Entity;
@@ -499,10 +498,11 @@ exactly the anti-pattern that section documents in depth.
   modules with enforced boundaries between them, verified at build or test time — the
   same dependency-direction discipline hexagonal architecture applies to one service,
   applied instead to the seams between modules inside it.
-- **Netflix's and Amazon's microservice guidance** on keeping a service's core business
-  logic free of any specific database or transport SDK so the team can change the
-  datastore without a rewrite — the same motivation as the Dependency Rule, stated at
-  the service-boundary level rather than the class level (see
+- **Netflix's studio engineering team** described its use of hexagonal architecture in
+  the Netflix Tech Blog post "Ready for changes with Hexagonal Architecture" (2020): the
+  business logic of a studio application sits behind ports, so the team could change
+  which service or database an adapter reads from without touching that logic. It is
+  the same motivation as the Dependency Rule, stated at the service level (see
   [`hld/microservices`](../../hld/microservices/microservices.md)).
 - **Test suites built on in-memory port fakes.** A team building against
   `OrderRepository` writes a `InMemoryOrderRepository implements OrderRepository`
@@ -548,7 +548,7 @@ that optionality only where you are actually going to use it.
   deleted before the underlying database or framework ever changes.
 - The team is small, the domain is genuinely simple, and the ceremony of ports, adapters,
   and mappers would out-cost the entire feature being built.
-- A `## N. Case Study` scale system with one bounded context and one team — the payoff
+- A small system with one bounded context and one team — the payoff
   of swappable adapters mostly shows up when *something actually gets swapped*, and a
   small system may never reach that point.
 
@@ -655,9 +655,9 @@ Alistair Cockburn's original 2005 write-up chose a hexagon specifically to avoid
 ---
 
 **Q: What breaks when a domain entity is annotated directly with `jakarta.persistence.@Entity`?**
-**Short:** Every consumer of that class, including unit tests, now transitively depends on a JPA-aware environment.
+**Short:** The domain class now compiles against jakarta.persistence and takes its shape from the ORM: a no-arg constructor, non-final fields, and persistence-only types.
 
-The class can no longer be constructed and tested with a plain `new` in isolation — depending on the JPA provider and its enhancement/proxying behavior, tests may need a persistence context, or fields typed for ORM mapping (a `@OneToMany` to a JPA-only entity type) leak persistence concerns into what should be pure business logic. It also blocks swapping persistence technology cleanly: a migration off JPA now means rewriting the domain class itself, not just an adapter. The fix is a plain domain class with no persistence annotations, paired with a separate persistence-entity class and a mapper — shown in this module's broken-then-fixed pair.
+The annotations themselves are inert, so `new Order()` still works in a unit test; the cost is that the domain module now needs the jakarta.persistence API on its compile path, and the ORM dictates the class's shape: a no-arg constructor, non-final persistent fields, and, depending on the JPA provider and its enhancement/proxying behavior, lazy-loading proxies that behave differently from plain objects, while fields typed for ORM mapping (a `@OneToMany` to a JPA-only entity type) leak persistence concerns into what should be pure business logic. It also blocks swapping persistence technology cleanly: a migration off JPA now means rewriting the domain class itself, not just an adapter. The fix is a plain domain class with no persistence annotations, paired with a separate persistence-entity class and a mapper — shown in this module's broken-then-fixed pair.
 
 ---
 
@@ -825,10 +825,10 @@ flowchart LR
     classDef driven   fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef event    fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
-    REST(["Order<br/>Controller"]) --> UseCase["PlaceOrderUseCase<br/>#40;inbound port#41;"]
+    REST(["Order<br/>Controller"]) --> UseCase("PlaceOrderUseCase<br/>#40;inbound port#41;")
     UseCase --> Agg(["Order Aggregate<br/>place#40;#41; -> OrderPlaced"])
-    Agg --> RepoPort["OrderRepository<br/>#40;outbound port#41;"]
-    Agg --> EvtPort["DomainEventPublisher<br/>#40;outbound port#41;"]
+    Agg --> RepoPort("OrderRepository<br/>#40;outbound port#41;")
+    Agg --> EvtPort("DomainEventPublisher<br/>#40;outbound port#41;")
 
     RepoPort --> JpaAdapter(["JPA<br/>Adapter"])
     EvtPort --> Outbox(["Outbox<br/>Table"])

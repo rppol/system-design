@@ -296,7 +296,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["gRPC request<br/>Netty, 64 I/O threads"]) --> B["EventLoop-1 deserializes<br/>Message.parseFrom(bytes)"]
-    B --> C["OrderRequest.Builder<br/>pooled, reused"]
+    B --> C["OrderResponse.newBuilder()<br/>fresh per request"]
     C --> D["business logic sets fields<br/>orderId / status / totalCents / timestampMs"]
     D --> E["builder.build()<br/>single allocation"]
     E --> F(["OrderResponse<br/>immutable, thread-safe"])
@@ -310,7 +310,7 @@ flowchart LR
     class F frozen
 ```
 
-*OrderProcessor's steady-state path (Java 25 LTS, illustrative 1M messages/sec): the application-pooled `OrderRequest.Builder` (step 3) is reused across requests so only `build()` (step 5) allocates — producing the immutable, thread-safe `OrderResponse` (step 6) and keeping G1GC pause times low even at this throughput. The pooling is something the service does itself; protobuf's generated code allocates a fresh builder per `newBuilder()`.*
+*OrderProcessor's steady-state path (Java 25 LTS, illustrative 1M messages/sec): each request gets a fresh `OrderResponse.Builder` (step 3), the handler sets its fields, and `build()` (step 5) produces the immutable, thread-safe `OrderResponse` (step 6). The builder and the message are both short-lived, so a young-generation collection reclaims them cheaply. protobuf's generated code allocates a new builder per `newBuilder()` and never pools one.*
 
 ### Famous Codebase Usages
 
@@ -326,12 +326,12 @@ flowchart LR
 | Hibernate ORM | `CriteriaBuilder` (Jakarta Persistence) | Hibernate 6.x / 7.x | Type-safe query builder; the assembled `CriteriaQuery` is handed to `EntityManager.createQuery()` |
 | Lombok | `@Builder` annotation | Lombok 1.16+ | Generates full builder at compile time; supports `@Builder.Default`, `toBuilder()` |
 
-### Production-Grade Code: Protobuf-Style Builder with Pooling (Java 25 LTS)
+### Production-Grade Code: Protobuf-Style Immutable Builder (Java 25 LTS)
 
 ```java
-// Java 25 LTS — production-grade immutable message with builder pooling.
-// Models how protobuf's generated Java code works internally:
-// immutable product, fluent builder, validation at build(), builder reuse via reset().
+// Java 25 LTS: production-grade immutable message with a fluent builder.
+// Models the shape of protobuf's generated Java code:
+// immutable product, fluent builder, validation at build(), toBuilder() for modified copies.
 
 public final class OrderEvent {
     // All fields final — object is truly immutable after build()
@@ -420,13 +420,13 @@ public final class OrderEvent {
     }
 }
 
-// ── Usage in a gRPC request handler — 1M builds/sec with GC pressure near zero ────────────────
+// ── Usage in a gRPC request handler: a fresh builder per request, both objects die young ─────
 public class OrderProcessor {
     public OrderEvent processIncoming(String rawOrderId, String customerId, long cents) {
         OrderEvent event = new OrderEvent.Builder(rawOrderId, customerId, cents)
             .currency("USD")
             .status("CONFIRMED")
-            .build(); // single allocation: the OrderEvent object
+            .build(); // two short-lived allocations: the Builder and the OrderEvent
 
         // Enrichment via toBuilder(): creates builder from existing event, modifies, rebuilds
         // Used when downstream pipeline adds audit fields without mutating the original
@@ -599,21 +599,22 @@ Simple DTOs with no invariants benefit from Lombok. `@Builder` + `@Value` produc
 objects with zero boilerplate. Correct for data transfer objects at the boundary of gRPC/REST APIs.
 
 **Phase 2 (Invariants appear — add custom build() override):**
-When the first invariant appears ("orderId must not be null", "totalCents > 0"), override
-Lombok's `build()` in a hand-written inner class that extends the generated builder.
-This works for 3-5 simple field-level checks.
+When the first invariant appears ("orderId must not be null", "totalCents > 0"), put `@Builder`
+on a hand-written constructor that validates, as in FIX 1 above. Lombok routes the generated
+`build()` through that constructor. This works for 3-5 simple field-level checks.
 
 **Phase 3 (Cross-field constraints, 6+ fields — migrate to custom builder):**
-When constraints span multiple fields ("if currency is JPY then amountCents must be multiple of 1",
+When constraints span multiple fields ("a REFUND must carry an originalPaymentId",
 "GET requests must have no body"), a custom builder with validation in `build()` is cleaner than
 fighting Lombok. Custom builders also support `toBuilder()` (Lombok's `@Builder(toBuilder=true)` has
 edge cases with inheritance) and make validation visible in code review.
 
 **Phase 4 (Performance-critical hot path — consider object pooling + builder reset):**
 At 1M OrderEvents/sec, allocating a Builder per event creates 1M short-lived objects/sec.
-G1GC handles this well (Eden space fills, minor GC reclaims in < 5ms), but if GC pause
-SLA is < 1ms, switch to a ThreadLocal builder pool with an explicit reset() method between uses.
-This is a technique you apply yourself — protobuf-java's generated code does not pool builders.
+G1GC handles this well (Eden space fills, minor GC reclaims in < 5ms). If the GC pause SLA is
+< 1ms, first switch to generational ZGC (`-XX:+UseZGC`), whose pauses stay under a millisecond.
+Pool builders in a ThreadLocal with an explicit reset() between uses only if allocation rate itself
+is the bottleneck after that. protobuf-java's generated code does not pool builders.
 
 **Visualized as an escalation path:**
 
@@ -628,9 +629,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["new immutable DTO<br/>2-4 fields, no invariants"]) -->|"default choice"| B["Phase 1: Lombok<br/>@Builder + @Value"]
-    B -->|"first invariant appears<br/>3-5 field checks"| C["Phase 2: custom build()<br/>override on generated builder"]
+    B -->|"first invariant appears<br/>3-5 field checks"| C["Phase 2: @Builder on a<br/>validating constructor"]
     C -->|"cross-field constraints,<br/>6+ fields"| D["Phase 3: hand-written builder<br/>+ toBuilder()"]
-    D -->|"GC pause SLA<br/>under 1ms"| E(["Phase 4: ThreadLocal<br/>builder pool + reset()"])
+    D -->|"GC pause SLA<br/>under 1ms"| E(["Phase 4: ZGC first, then<br/>pooled builder + reset()"])
 
     class A io
     class B train
@@ -776,7 +777,7 @@ A: Telescoping constructors buy compile-time immutability and required-field enf
 **Q: Lombok `@Builder` vs. a hand-written builder — when do you reach for each?**
 **Short:** Use Lombok for simple invariant-free DTOs, and switch to a hand-written builder once cross-field validation is needed.
 
-A: Use Lombok for plain data carriers with no invariants, and hand-write the builder the moment validation enters the picture. Lombok `@Builder` eliminates all boilerplate for simple immutable DTOs (2-6 fields, no cross-field invariants): annotate the class and you get a full static nested `Builder` with fluent setters and `build()` for free, which is ideal at API/gRPC boundaries. The moment you need validation — "orderId must not be blank," "if currency is JPY, amountCents must be a whole number," "GET requests must have no body" — Lombok's generated `build()` has none of that by default, and bolting it on means either putting `@Builder` on a hand-written constructor that validates (workable for 3-5 simple checks, because Lombok routes its generated `build()` through that constructor), or abandoning `@Builder` for a fully hand-written builder once cross-field constraints multiply. Note the trap: subclassing the generated builder to override `build()` does *not* work, because `Payment.builder()` returns the generated builder type and never your subclass, so the override is unreachable and validation silently never runs. That is exactly the failure shape to watch for — a `@Builder`-generated `build()` accepting `customerId = null` and `amountCents = -500`, with the error surfacing much later as a database constraint violation far from the actual bug. The practical guidance: start with Lombok for greenfield DTOs, but treat "the first validation rule appears" as the trigger to move validation into an `@Builder`-annotated constructor, not a reason to keep stacking `if` statements into setters.
+A: Use Lombok for plain data carriers with no invariants, and hand-write the builder the moment validation enters the picture. Lombok `@Builder` eliminates all boilerplate for simple immutable DTOs (2-6 fields, no cross-field invariants): annotate the class and you get a full static nested `Builder` with fluent setters and `build()` for free, which is ideal at API/gRPC boundaries. The moment you need validation — "orderId must not be blank," "a REFUND must carry an originalPaymentId," "GET requests must have no body" — Lombok's generated `build()` has none of that by default, and bolting it on means either putting `@Builder` on a hand-written constructor that validates (workable for 3-5 simple checks, because Lombok routes its generated `build()` through that constructor), or abandoning `@Builder` for a fully hand-written builder once cross-field constraints multiply. Note the trap: subclassing the generated builder to override `build()` does *not* work, because `Payment.builder()` returns the generated builder type and never your subclass, so the override is unreachable and validation silently never runs. That is exactly the failure shape to watch for — a `@Builder`-generated `build()` accepting `customerId = null` and `amountCents = -500`, with the error surfacing much later as a database constraint violation far from the actual bug. The practical guidance: start with Lombok for greenfield DTOs, but treat "the first validation rule appears" as the trigger to move validation into an `@Builder`-annotated constructor, not a reason to keep stacking `if` statements into setters.
 
 **Q: How do you validate invariants in `build()` vs. in each setter — and why does it matter?**
 **Short:** Cross-field invariants belong in build(), since only it sees the complete object regardless of setter call order.
@@ -807,6 +808,8 @@ A: `HttpRequest.newBuilder()` and `HttpClient.newBuilder()` are textbook builder
 **Q: When is a Builder over-engineering, and what does removing one cost?**
 **Short:** With few parameters that are all required, a constructor or record is clearer, and removing a builder means changing every call site plus its tests.
 A: When the product has roughly three or fewer parameters, all required and of distinguishable types, a constructor or a record says everything a builder would and saves a class — a builder there adds an object per creation, hides the required set behind optional-looking setters, and lets a caller forget a field that the constructor would have demanded. The other over-engineering smell is a builder over a mutable object with public setters, which buys nothing since the caller can mutate afterwards anyway. Removing one later is mechanical but wide: every `new X.Builder().a(1).b(2).build()` becomes `new X(1, 2)`, argument order now matters at hundreds of call sites, and any defaults the builder applied must be reproduced in the constructor or the callers. Because that spread is the expensive part, decide at API-design time rather than adding a builder speculatively.
+
+---
 
 ### Key Phrases to Use
 - "Telescoping constructor problem"
@@ -848,9 +851,9 @@ A: When the product has roughly three or fewer parameters, all required and of d
 
 8. **Provide a `toBuilder()` method** — allows creating a modified copy of an existing Product: `existingRequest.toBuilder().timeout(10000).build()`.
 
-9. **Static factory methods on the Builder for common configurations** — `HttpRequest.Builder.defaultGet(url)` returns a pre-configured Builder that callers can further customize before calling `build()`.
+9. **Static factory methods on the Builder for common configurations** — a static `OrderEvent.testEvent(orderId)` can return a pre-filled Builder (`isTest(true)`, a fixed timestamp) that callers customize further before they call `build()`.
 
-10. **Keep the Builder inner and static** — static means no outer-class instance is needed. Inner (nested) means it can access the Product's private constructor.
+10. **Make the Builder a static nested class** — static means no outer-class instance is needed. Nested means it can call the Product's private constructor.
 
 ---
 
@@ -867,4 +870,4 @@ A: When the product has roughly three or fewer parameters, all required and of d
 | Protocol Buffers generated builders | A builder per message with `mergeFrom`, field presence tracking, and `build()` producing an immutable message | Anything speaking protobuf or gRPC |
 | Spring `UriComponentsBuilder`, Caffeine `Caffeine.newBuilder()`, OkHttp `OkHttpClient.Builder`, Resilience4j `RetryConfig.custom()` | Widely used library builders worth recognising by sight | Everyday framework configuration |
 
-Two judgement calls separate a good answer from a rote one. First, **a builder is not free**: it doubles the surface of the class and hides missing-field errors until runtime unless the tool checks them, which is exactly why Immutables' compile-time mandatory attributes are worth the extra dependency. Second, **records replaced most small builders** — reach for a builder when there are many optional parameters or the object is assembled across several call sites, not merely because the class is immutable (Effective Java Item 2).
+Two judgement calls separate a good answer from a rote one. First, **a builder is not free**: it doubles the surface of the class and hides missing-field errors until runtime unless the tool checks them, which is why Immutables is worth the extra dependency: its `build()` names every missing mandatory attribute, and its staged builder (`@Value.Style(stagedBuilder = true)`) moves that check to compile time. Second, **records replaced most small builders** — reach for a builder when there are many optional parameters or the object is assembled across several call sites, not merely because the class is immutable (Effective Java Item 2).

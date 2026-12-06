@@ -83,7 +83,7 @@ throughput than the default non-fair mode — that is the price of the starvatio
 | Multiple concurrent readers | No | Yes | Yes |
 | Reentrancy | Yes | Yes | No |
 | Fair mode | No | Yes | No |
-| Condition variables | Yes | Yes | No |
+| Condition variables | Yes | Yes (write lock only) | No |
 | Optimistic reads | No | No | Yes |
 | Lock downgrade (write→read) | No | Yes | Yes |
 | Lock upgrade (read→write) | No | No — javadoc: "not possible" | Partial — `tryConvertToWriteLock()`, best-effort |
@@ -294,7 +294,7 @@ A: Stay with `synchronized` when most operations are writes or the critical sect
 **Q: How does tryOptimisticRead() avoid acquiring a lock at all on the happy path?**
 **Short:** It returns a stamp immediately without blocking; the reader validates the stamp afterward to detect a concurrent write.
 
-A: `tryOptimisticRead()` returns a stamp value immediately with no blocking and no memory barrier acquired — the reader then reads the shared fields directly and calls `validate(stamp)` afterward. If no write occurred during the read, `validate()` returns true and the reader is done, having paid no locking cost at all. If a write did happen, `validate()` returns false and the reader falls back to a real `readLock()`, re-reads, and unlocks — the "optimistic" path costs nothing except in the rare case it has to retry.
+A: `tryOptimisticRead()` returns a stamp value immediately with no blocking and no write to the lock state — the reader then reads the shared fields directly and calls `validate(stamp)` afterward. `validate()` issues a load fence, so the field reads cannot drift past it. If no write occurred during the read, `validate()` returns true and the reader is done, having paid no locking cost at all. If a write did happen, `validate()` returns false and the reader falls back to a real `readLock()`, re-reads, and unlocks — the "optimistic" path costs nothing except in the rare case it has to retry.
 
 ---
 

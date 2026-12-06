@@ -40,7 +40,7 @@ Design an NxN Tic-Tac-Toe game that supports:
 
 ---
 
-## ASCII Class Diagram
+## Class Diagram
 
 ```mermaid
 classDiagram
@@ -194,7 +194,7 @@ A `PlayerFactory` was considered for creating `HumanPlayer`/`AIPlayer` instances
 | Generalized NxN `Board` (size passed to constructor) | Hardcoded 3x3 arrays/constants | Interviewers explicitly probe generalization; a `final int size` field and loops parameterized on it cost nothing extra in the 3x3 case |
 | Per-symbol counter encoding via separate `+1`/`-1` contributions summed into a single `int[]` per axis | Separate counter arrays per symbol (`xRowCounts[]`, `oRowCounts[]`) | A signed running sum (X contributes +1, O contributes -1) lets a single comparison (`== size` or `== -size`) detect a win for either symbol, halving the state to maintain; documented inline since the encoding is non-obvious |
 | 2D `Symbol[][]` grid | Flat 1D array with `row * size + col` indexing | 2D array reads as `grid[row][col]`, matching the problem's natural mental model; the flat array's minor cache-locality benefit isn't worth the indexing-bug risk in an interview setting |
-| AI strategies limited to random / blocking | Minimax with alpha-beta pruning | Minimax explores the full game tree — O(b^d) where b is branching factor (~N^2) and d is remaining empty cells; for N=3 (9 cells) this is ~362,880 leaf nodes, tractable, but for N>4 it becomes computationally impractical without heavy pruning. Noted as a follow-up extension rather than baseline scope |
+| AI strategies limited to random / blocking | Minimax with alpha-beta pruning | Minimax explores the full game tree — O(b^d) where b is branching factor (~N^2) and d is remaining empty cells; for N=3 (9 cells) there are at most 9! = 362,880 move sequences and 255,168 complete games (many end early), tractable, but for N>4 it becomes computationally impractical without heavy pruning. Noted as a follow-up extension rather than baseline scope |
 
 ---
 
@@ -232,7 +232,7 @@ flowchart TD
     class setWin,setDraw train
 ```
 
-Four guard clauses run before any state mutation — game-over, out-of-bounds, and cell-occupied all short-circuit to an exception; only after `board.placeMove` do the win/draw checks run, and those are the O(N) counter comparisons from the intuition above, never a board rescan.
+Four guard clauses run before any state mutation — game-over, out-of-bounds, and cell-occupied all short-circuit to an exception; only after `board.placeMove` do the win/draw checks run, and those are the O(1) counter comparisons from the intuition above, never a board rescan.
 
 ---
 
@@ -314,7 +314,7 @@ X wins on the main diagonal `(0,0)-(1,1)-(2,2)`. This run shows a "fork": X's mo
 
 ## Cross-Perspective: HLD Connections
 
-- **Move log as event stream** — Each `makeMove` call is naturally an immutable event (`{player, row, col, timestamp}`); the current board is a *projection* derived by replaying all moves from an empty board. This is a textbook fit for event sourcing, where the move log is the source of truth and the board is rebuilt/cached state — see `../../hld/event_sourcing_cqrs/event_sourcing_cqrs.md`.
+- **Move log as event stream** — Each `makeMove` call is naturally an immutable event (`{player, row, col, timestamp}`); the current board is a *projection* derived by replaying all moves from an empty board. This is a textbook fit for event sourcing, where the move log is the source of truth and the board is rebuilt/cached state — see [Event Sourcing and CQRS](../../hld/event_sourcing_cqrs/event_sourcing_cqrs.md).
 - **Real-time multiplayer** — A networked version needs every player's client to receive the opponent's move as it happens. At HLD scale this is WebSocket-based push (or Server-Sent Events) — the same Observer-style "notify on change" idea as `ParkingLot`'s `DisplayBoard`, just over the network instead of in-process.
 - **AI strategy swapping → feature-flagged rollout** — Swapping `RandomMoveStrategy` for `BlockingMoveStrategy` at construction time mirrors how production ML systems swap model versions or ranking algorithms behind a feature flag — ship the new strategy to a subset of games/users, compare outcomes, then roll out fully.
 - **Game-state persistence/resume** — Allowing a player to close the app mid-game and resume later requires externalizing `Board` + `GameState` + `currentPlayerIndex` to a session store (Redis, DB row) keyed by game ID — the same session-state-externalization pattern used to make any stateful service horizontally scalable.
@@ -323,11 +323,11 @@ X wins on the main diagonal `(0,0)-(1,1)-(2,2)`. This run shows a "fork": X's mo
 
 ## Follow-Up Extensions
 
-1. **Generalize to K-in-a-row on NxN** (Connect Four style) — instead of requiring a full row/column/diagonal of length N, win when any K consecutive cells in a line match. Requires sliding-window counters instead of single full-axis counters.
+1. **Generalize to K-in-a-row on NxN** (Connect Four style) — instead of requiring a full row/column/diagonal of length N, win when any K consecutive cells in a line match. Full-axis counters stop working; instead count matching cells outward from the last move in both directions along each of its four lines, O(K) per move.
 
 2. **Minimax with alpha-beta pruning** — replace `BlockingMoveStrategy` with a `MinimaxMoveStrategy` for an unbeatable AI on small boards (practical up to roughly 4x4-5x5 with pruning; beyond that, depth-limit the search and add a heuristic evaluation function).
 
-3. **Undo/redo via Memento** — capture `Board` snapshots (or replay-from-move-log) before each move to support undo; see `../../lld/behavioral/memento/`.
+3. **Undo/redo via Memento** — capture `Board` snapshots (or replay-from-move-log) before each move to support undo; see [Memento](../behavioral/memento/memento.md).
 
 4. **Multiplayer (>2 players) with turn rotation** — generalize `Symbol` to an arbitrary set of markers and `currentPlayerIndex` cycling already supports N players; the win-check needs a configurable target-count-per-symbol.
 
@@ -390,14 +390,14 @@ A flat 1D array with manual `row * size + col` index arithmetic has a minor cach
 The per-move *time* complexity is O(1) because only four specific counters are touched and compared on any given move, but those counters have to exist for *every* row and column in the first place — `rowCounts[N]` and `colCounts[N]` are both O(N)-sized arrays, plus two scalar diagonal counters. This is the tradeoff being made explicitly: O(N) space is spent once, up front, to buy O(1) time on every subsequent move — for N=1000, that's 2000 integers of memory (roughly 8KB) traded for avoiding 1,000,000 cell reads per move that a full rescan would otherwise require.
 
 **Q: Extension — generalizing to K-in-a-row on an NxN board (Connect Four style), what data-structure change is required?**
-**Short:** single full-axis counters must become sliding-window counters, since a win no longer requires the entire row/column.
+**Short:** full-axis counters stop working, so the win check counts matching cells outward from the last move along its four lines, O(K) per move.
 
-The current design's counters work because a win requires *every* cell in an entire row, column, or diagonal to match — a single running sum per axis suffices. K-in-a-row, where a win is any K *consecutive* cells matching (not the whole axis), breaks that assumption: a row of length N could contain a winning K-length run without the whole row matching, so a single scalar counter per axis can no longer represent "is there a win here." The fix is a sliding-window counter per axis — tracking the longest current consecutive run — updated incrementally as each move extends or breaks a run, rather than a single running total for the entire line.
+The current design's counters work because a win requires *every* cell in an entire row, column, or diagonal to match — a single running sum per axis suffices. K-in-a-row, where a win is any K *consecutive* cells matching (not the whole axis), breaks that assumption: a row of length N could contain a winning K-length run without the whole row matching, so a single scalar counter per axis can no longer represent "is there a win here." The fix drops the per-axis counters for the win check and reads the grid around the last move instead: for each of its four lines (row, column, two diagonals), count matching cells outward in both directions and declare a win if the count reaches K. That is O(K) per move with no extra state, because only a line through the last move can have just become a win.
 
 **Q: Why is Minimax noted as a follow-up extension rather than baseline scope for this problem?**
 **Short:** minimax explores O(b^d) nodes — tractable at N=3, impractical beyond roughly N=4-5 without heavy pruning.
 
-For a 3x3 board (9 cells), minimax's full game-tree exploration is roughly 362,880 leaf nodes — computationally trivial, and genuinely implementable within an interview's time budget. But minimax's cost is O(b^d), where b (branching factor) scales roughly with N² and d (remaining empty cells) scales with N² as well, so for N > 4 the tree becomes computationally impractical without alpha-beta pruning and a depth-limited heuristic evaluation function — a meaningfully larger scope than what `RandomMoveStrategy`/`BlockingMoveStrategy` require. The Design Decisions table names this tradeoff directly and scopes minimax as a follow-up rather than baseline precisely because the generalized-NxN requirement makes an unbounded minimax implementation a much bigger undertaking than the rest of the problem.
+For a 3x3 board (9 cells), minimax's full game tree has at most 9! = 362,880 move sequences and 255,168 complete games, since many games end before the board fills — computationally trivial, and genuinely implementable within an interview's time budget. But minimax's cost is O(b^d), where b (branching factor) scales roughly with N² and d (remaining empty cells) scales with N² as well, so for N > 4 the tree becomes computationally impractical without alpha-beta pruning and a depth-limited heuristic evaluation function — a meaningfully larger scope than what `RandomMoveStrategy`/`BlockingMoveStrategy` require. The Design Decisions table names this tradeoff directly and scopes minimax as a follow-up rather than baseline precisely because the generalized-NxN requirement makes an unbounded minimax implementation a much bigger undertaking than the rest of the problem.
 
 **Q: How would undo/redo via Memento integrate with the counter-based `Board`?**
 **Short:** a Memento snapshot must capture the counters alongside the grid, not just the grid — both must roll back together.

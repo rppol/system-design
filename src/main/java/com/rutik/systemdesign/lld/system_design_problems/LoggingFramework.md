@@ -189,7 +189,7 @@ See [`../behavioral/chain_of_responsibility/chain_of_responsibility.md`](../beha
 
 **Why**: A logger for `com.app.service.PaymentService` should not have to repeat its parent package's configuration. An operator configures the root once ("everything is INFO, everything goes to console") and a handful of overrides ("`com.app.service` is DEBUG, also goes to a file"), and every logger without its own override inherits up the chain.
 
-**How**: Each `Logger` holds a reference to its `parent`. `effectiveLevel()` walks up the chain (`this`, then `parent`, then `parent.parent`, …) returning the first level that was explicitly set, stopping at the root, which always has one. `effectiveAppenders()` does the analogous walk but **accumulates** rather than stops — by default a logger's appenders are additive with its ancestors' (Log4j 2 and Logback both call this flag `additive`), so a record can legitimately reach both a locally-configured file appender and the root's console appender. This is Chain of Responsibility in the "each handler may act, and the chain keeps going" shape, not the "first handler that can act, stops" shape — the distinction is worth naming out loud, because most textbook COR examples (middleware pipelines, exception handlers) use the stopping variant.
+**How**: Each `Logger` holds a reference to its `parent`. `effectiveLevel()` walks up the chain (`this`, then `parent`, then `parent.parent`, …) returning the first level that was explicitly set, stopping at the root, which always has one. `effectiveAppenders()` does the analogous walk but **accumulates** rather than stops — by default a logger's appenders are additive with its ancestors' (this design's `LoggerConfig.additive` field; Log4j 2 and Logback call the same setting `additivity`), so a record can legitimately reach both a locally-configured file appender and the root's console appender. This is Chain of Responsibility in the "each handler may act, and the chain keeps going" shape, not the "first handler that can act, stops" shape — the distinction is worth naming out loud, because most textbook COR examples (middleware pipelines, exception handlers) use the stopping variant.
 
 ### 2. Strategy — `Formatter`
 
@@ -246,7 +246,7 @@ flowchart LR
     class Oldest,Newest lossN
 ```
 
-Default to `DROP_OLDEST` for general application logging (Logback's `AsyncAppender` default behavior when its queue is 80% full is to start dropping `TRACE`/`DEBUG`/`INFO` events while still blocking for `WARN`/`ERROR`) unless the log stream itself is the compliance record, in which case `BLOCK` is the only defensible choice — and the caller's SLA has to budget for that stall.
+Default to `DROP_OLDEST` for general application logging unless the log stream itself is the compliance record, in which case `BLOCK` is the only defensible choice — and the caller's SLA has to budget for that stall. Logback's `AsyncAppender` shows a fourth option by default: once its queue is 80% full, it discards incoming `TRACE`, `DEBUG` and `INFO` events and still blocks for `WARN` and `ERROR`, so it drops by severity, not by age.
 
 ---
 
@@ -795,24 +795,24 @@ Note: the console appender is INFO-only, so the DEBUG "Loading payment gateway c
 ## Interview Questions with Answers
 
 **Q: Why must the level check happen before the message is formatted, not after?**
-**Short:** formatting a disabled record wastes allocation and CPU on output nobody will read.
+**Short:** Formatting a disabled record wastes allocation and CPU on output nobody will read.
 
 If `logger.debug(expensiveString())` is written with the expensive string built as a method argument, Java evaluates that argument *before* the call — so the concatenation, `toString()` calls, and any object allocation happen unconditionally, even when the level check inside `log()` immediately discards the result. The fix is to make the check happen before any of that work starts, either explicitly (`if (logger.isEnabledFor(DEBUG)) logger.debug(expensiveString())`), lazily (`logger.debug(() -> expensiveString())`, where the `Supplier` body only runs after the guard passes), or structurally (SLF4J-style parameterized calls, where the framework interpolates placeholders only after deciding the record is worth building). At high call volume the difference is measured in megabytes per second of throwaway garbage, not a micro-optimization.
 
 **Q: Walk the allocation cost — how much garbage does an unguarded DEBUG call generate on a hot path running at INFO in production?**
-**Short:** roughly 5-10 MB/sec of throwaway strings at 100,000 disabled calls/sec with a typical multi-field message.
+**Short:** Roughly 5-10 MB/sec of throwaway strings at 100,000 disabled calls/sec with a typical multi-field message.
 
 A message like `"Processing order " + order.getId() + " for customer " + order.getCustomerId() + " with items " + order.getItems()` compiles to a chain of `StringBuilder.append()` calls producing one throwaway `String`, roughly 50-100 bytes for a handful of interpolated fields (more if `getItems()`'s `toString()` walks a collection). At 100,000 such calls per second — plausible for a busy service logging per-item detail at DEBUG while running at INFO — that's 5-10 MB/sec allocated and immediately discarded, adding GC pressure with zero observability payoff. The number scales linearly with call volume and message size, which is exactly why the guard (or lazy Supplier, or parameterized call) matters more as traffic grows, not less.
 
 **Q: Why does `RollingFileAppender` perform its rollover check inside the same synchronized block as the write, instead of checking the size first and rolling over separately?**
-**Short:** splitting check-then-rollover into two steps lets two threads both observe "over the limit" and both create a new file.
+**Short:** Splitting check-then-rollover into two steps lets two threads both observe "over the limit" and both create a new file.
 
 If the size check (`currentBytes >= maxBytesPerFile`) and the rollover action (`openNewFile()`) are not protected by the same lock as the eventual write, two threads racing past the limit simultaneously can both observe the stale "over limit" condition, both call `openNewFile()`, and end up with one thread's writer reference silently overwritten by the other's — records from whichever thread loses the race land in a file handle nobody is tracking any more and are effectively lost. Wrapping check, rollover, and write in one `synchronized` block turns the check-then-act sequence into a single atomic step, so only one thread can ever observe "the file needs rolling" and act on it at a time.
 
 **Q: What actually happens when `AsyncAppender`'s bounded queue fills up, and why does the answer matter operationally?**
-**Short:** the configured `DropPolicy` decides between stalling the caller, losing the oldest record, or losing the newest one.
+**Short:** The configured `DropPolicy` decides between stalling the caller, losing the oldest record, or losing the newest one.
 
-A full `ArrayBlockingQueue` under `DropPolicy.BLOCK` makes `queue.put()` wait until the worker thread drains a slot — which means every future caller now silently stalls on I/O it thought it wasn't performing, turning a logging subsystem's backpressure into caller-visible latency. `DROP_OLDEST` evicts the queue's head to make room, which discards the earliest-queued (often most contextually important — the lead-up to whatever is now going wrong) records first. `DROP_NEWEST` simply refuses the new record, which means a dashboard reading from this appender looks calm exactly while new failures are happening and not being recorded. None of the three is a safe default in the abstract; the right choice depends on whether this appender carries a compliance-grade audit trail (`BLOCK`) or high-volume operational chatter (`DROP_OLDEST` is the common choice, matching Logback's own `AsyncAppender` behavior of preferentially dropping low-severity events once its queue nears capacity).
+A full `ArrayBlockingQueue` under `DropPolicy.BLOCK` makes `queue.put()` wait until the worker thread drains a slot — which means every future caller now silently stalls on I/O it thought it wasn't performing, turning a logging subsystem's backpressure into caller-visible latency. `DROP_OLDEST` evicts the queue's head to make room, which discards the earliest-queued (often most contextually important — the lead-up to whatever is now going wrong) records first. `DROP_NEWEST` simply refuses the new record, which means a dashboard reading from this appender looks calm exactly while new failures are happening and not being recorded. None of the three is a safe default in the abstract; the right choice depends on whether this appender carries a compliance-grade audit trail (`BLOCK`) or high-volume operational chatter (`DROP_OLDEST` is a common choice). Logback's own `AsyncAppender` adds a severity rule by default: once its queue is 80% full it discards incoming `TRACE`, `DEBUG` and `INFO` events and still blocks for `WARN` and `ERROR`.
 
 **Q: Why does `AsyncAppender.append()` need no explicit synchronization, while `FileAppender.append()` does?**
 **Short:** `ArrayBlockingQueue` is already thread-safe, so the Decorator inherits safety from the JDK instead of adding a lock.
@@ -820,51 +820,51 @@ A full `ArrayBlockingQueue` under `DropPolicy.BLOCK` makes `queue.put()` wait un
 `AsyncAppender.append()` only calls methods on `BlockingQueue` (`put`, `offer`, `poll`), and `ArrayBlockingQueue` already guarantees safe concurrent access as part of its own contract — wrapping those calls in another lock would be redundant, not more correct. `FileAppender.append()`, by contrast, calls `BufferedWriter.write()` and `newLine()` as two separate operations against a plain `Writer`, which is not safe for concurrent multi-line writes: two threads' `write()`+`newLine()` pairs can interleave, producing a corrupted line that mixes fragments of two records. The general principle: synchronize at the point where a non-atomic multi-step operation touches shared mutable state, and don't re-synchronize around an operation that's already atomic by construction.
 
 **Q: Why is `LoggerFactory` better described as a registry pattern than a textbook Singleton?**
-**Short:** the thread-safety-critical object is the `ConcurrentHashMap`, not the factory instance itself.
+**Short:** The thread-safety-critical object is the `ConcurrentHashMap`, not the factory instance itself.
 
 Classic Singleton (double-checked locking with `volatile`, or a holder class) exists to guarantee exactly one *instance* of a class is ever constructed, which matters when construction itself is expensive or must be coordinated. `LoggerFactory` here is a stateless holder around a `static final ConcurrentHashMap<String, Logger>` — there's nothing to double-check-lock, because the map (via `computeIfAbsent`) already provides the atomic get-or-create guarantee the design actually needs. Calling this a Singleton isn't wrong, but naming it precisely as "a registry backed by a concurrent map, with a Singleton-shaped API" shows you understand *which* piece of the design carries the thread-safety obligation — the same distinction [`RateLimiter.md`](RateLimiter.md) draws between Simple Factory and GoF Factory Method.
 
 **Q: How does a logger resolve its effective level and appenders when it has no configuration of its own?**
-**Short:** it walks its parent chain by dotted name, returning the first explicitly-set level and accumulating all additive appenders.
+**Short:** It walks its parent chain by dotted name, returning the first explicitly-set level and accumulating all additive appenders.
 
 `Logger.effectiveLevel()` walks `this`, then `parent`, then `parent.parent`, and so on, returning the first level it finds explicitly set — stopping at the root, which always has a level, so the walk always terminates. `effectiveAppenders()` performs the same walk but accumulates rather than stops at the first hit, because appenders are additive by default: a logger with no appenders of its own still logs through every ancestor's appenders, all the way to root's. This is why configuring the root logger with a console appender is enough to see output from every logger in the system by default — each one inherits it — and why an explicit local appender adds to, rather than replaces, that inherited set unless `additive` is turned off.
 
 **Q: Why is Chain of Responsibility here a different shape than the "first handler wins" version used in middleware pipelines?**
-**Short:** every ancestor's appenders can fire on the same record — the chain doesn't stop at the first one that handles it.
+**Short:** Every ancestor's appenders can fire on the same record — the chain doesn't stop at the first one that handles it.
 
 The textbook Chain of Responsibility example (an exception handler chain, a servlet filter chain) stops at the first handler that decides to act, and later handlers in the chain never see the request. Logger inheritance is the opposite: `effectiveAppenders()` deliberately keeps walking past a logger that has appenders of its own, accumulating every ancestor's appenders too (unless `additive` is explicitly turned off), because the whole point is that a record configured at `com.app.service` should reach both that logger's own file appender *and* the root's console appender. Both are legitimately Chain of Responsibility — a linked sequence of handlers each given the chance to act — but naming which variant you're building (stop-on-first vs. accumulate-all) is what separates reciting the pattern's name from understanding its shape.
 
 **Q: What's the argument for making `AsyncAppender` a Decorator over any `Appender`, instead of building async behavior directly into `FileAppender`?**
-**Short:** baking async logic into each appender duplicates the queue-and-worker code and forbids a sync/async mix.
+**Short:** Baking async logic into each appender duplicates the queue-and-worker code and forbids a sync/async mix.
 
 If `FileAppender` handled its own queueing and worker thread internally, `RollingFileAppender` and any future `RemoteAppender` would each need to reimplement the identical queue-management and shutdown-draining logic, with three separate chances to get the drop policy or the clean-shutdown drain wrong. Making `AsyncAppender implements Appender` and wrap a delegate means the async behavior is written exactly once and composes with every current and future appender for free — `new AsyncAppender(new FileAppender(...))` and a hypothetical `new AsyncAppender(new RemoteAppender(...))` share all of their queueing code. It also preserves the option to leave some appenders synchronous (the demo's `ConsoleAppender` is never wrapped) where the extra latency and worker thread of async dispatch buys nothing.
 
 **Q: Why does `close()` on `AsyncAppender` join the worker thread after draining, rather than discarding whatever is still queued?**
-**Short:** the requirement is no lost logs on a clean shutdown, so draining is mandatory, not best-effort.
+**Short:** The requirement is no lost logs on a clean shutdown, so draining is mandatory, not best-effort.
 
 `close()` sets `running = false` and then joins the worker thread, but the worker's `drain()` loop condition is `while (running || !queue.isEmpty())` — so it keeps consuming until the queue is genuinely empty even after `running` flips to false, rather than exiting the instant the flag changes. If `close()` simply interrupted the worker or exited the loop the moment `running` became false, any records still sitting in the queue at shutdown time would be silently discarded, violating the stated non-functional requirement that a clean shutdown loses nothing. This is the same "drain, don't abandon" pattern used by any bounded producer-consumer shutdown — see [`../concurrency_patterns/ProducerConsumer.md`](../concurrency_patterns/ProducerConsumer.md) for the general form.
 
 **Q: Does a plain `ThreadLocal`-based MDC still work correctly under Java's virtual threads?**
-**Short:** yes for one thread per request, but children spawned via `StructuredTaskScope` don't automatically inherit it.
+**Short:** Yes for one thread per request, but children spawned via `StructuredTaskScope` don't automatically inherit it.
 
 Each virtual thread gets its own `ThreadLocal` storage exactly like a platform thread does, so a request handled entirely on one virtual thread — the common case — sees no correctness change: MDC set at the start of the request is visible to every log call on that same thread with no cross-request bleeding. The gap appears with structured concurrency: if a handler fans work out to child virtual threads via `StructuredTaskScope`, those children do not automatically see the parent's `ThreadLocal` values, so an MDC implementation built purely on `ThreadLocal` silently loses context on any forked subtask unless the caller manually re-propagates it. `ScopedValue` (finalized in Java 25 via JEP 506) is the designed replacement for exactly this case — immutable, cheaply and automatically inherited by structured-concurrency children, and bound only for a dynamic extent instead of leaking for a pooled platform thread's entire lifetime.
 
 **Q: What's the difference between a logger's own level threshold and an appender's threshold, and why have both?**
-**Short:** the logger's level gates whether a record is built at all; each appender's threshold further filters where it's sent.
+**Short:** The logger's level gates whether a record is built at all; each appender's threshold further filters where it's sent.
 
 A logger's effective level is the first, cheapest gate — if the call doesn't clear it, no `LogRecord` is ever constructed and no appender is even consulted. Each appender then applies its *own* independent threshold to any record that does get built, which is what allows one record at INFO to reach a console appender configured for INFO while being silently dropped by a remote appender configured for WARN-only, without the logger needing to know anything about what any individual destination cares about. This two-layer gate is what makes "log everything to the file but only errors to the pager" a configuration change rather than a code change — both appenders receive every record the logger lets through, and each decides independently what to keep.
 
 **Q: How would you add a brand-new destination — say, shipping records to a remote HTTP collector — without touching `Logger`?**
-**Short:** implement `Appender`, wrap it in `AsyncAppender` so network latency never blocks the caller, and register it.
+**Short:** Implement `Appender`, wrap it in `AsyncAppender` so network latency never blocks the caller, and register it.
 
 A `RemoteAppender implements Appender` needs only its own `append(LogRecord)` that serializes the record (via the same `Formatter` interface, likely `JsonFormatter`) and POSTs it to a collector endpoint. Because `Logger.log()` only knows about the `Appender` interface — never the concrete classes — this new appender is usable the moment `LoggerFactory.addAppender(name, appender)` registers it, with zero changes to `Logger`, `LoggerConfig`, or any call site. Wrapping it in `AsyncAppender` (`new AsyncAppender(new RemoteAppender(...), capacity, dropPolicy)`) is not optional in practice — an unwrapped synchronous HTTP call inside `append()` would stall every logging thread for the duration of a slow or failed network request, exactly the failure mode the whole Decorator exists to prevent.
 
 **Q: What does SLF4J's parameterized logging API buy over plain string concatenation, beyond avoiding the guard-forgetting risk?**
-**Short:** it lets the framework skip building the final string entirely when the level is disabled, with no caller-side branch.
+**Short:** It lets the framework skip building the final string entirely when the level is disabled, with no caller-side branch.
 
 `logger.info("User {} logged in from {}", userId, ip)` passes the template and the raw arguments separately; the framework's `isEnabledFor()` check happens *before* any placeholder substitution occurs, so when the level is disabled, neither the substitution logic nor a `String.valueOf()` on each argument ever runs — the caller does not need to write an `if` guard or a lambda to get that benefit, because the API shape makes the check-before-format ordering automatic rather than something every call site has to remember. This is why the pattern generalizes better across a large codebase than "remember to wrap expensive calls in a guard": it moves the responsibility for correct ordering from every individual call site into the one function signature everyone already uses.
 
 **Q: If the interviewer says "now make the console appender colorize ERROR and FATAL lines red" with ten minutes left, what's the smallest correct change?**
-**Short:** add the ANSI-code logic inside `ConsoleAppender.append()` or its formatter — no other class needs to change.
+**Short:** Add the ANSI-code logic inside `ConsoleAppender.append()` or its formatter — no other class needs to change.
 
 Because `Appender` implementations own their own output logic entirely, and `ConsoleAppender` already receives a fully-formatted `String` from its `Formatter` before printing it, the colorization is a localized change: either wrap the formatted string in an ANSI escape sequence conditionally based on `r.level` inside `ConsoleAppender.append()`, or add a `ColorizingFormatter` decorator around the existing `Formatter` that prefixes/suffixes escape codes for ERROR/FATAL. Neither approach touches `Logger`, `LoggerFactory`, `LoggerConfig`, or any other appender — which is exactly the "new class plus one line of registration, not an edited `if`-chain" signal the machine-coding rubric is checking for on a live extension request.

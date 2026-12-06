@@ -310,7 +310,7 @@ public final class HtmlFormatter implements MessageFormatter {
 public final class MarkdownFormatter implements MessageFormatter {
     private final Parser parser = Parser.builder().build();
     private final HtmlRenderer renderer = HtmlRenderer.builder().build();
-    public String contentType() { return "text/markdown"; }
+    public String contentType() { return "text/html"; }    // Markdown source, rendered to HTML
     public String format(Message m) {
         return renderer.render(parser.parse("# " + m.title() + "\n\n" + m.body()));
     }
@@ -373,8 +373,8 @@ class NotificationConfig {
 ### Famous Codebase Usages
 
 - **JDBC**: `java.sql.Connection`/`Statement`/`ResultSet` are the abstractions. Each vendor ships a driver (MySQL `com.mysql.cj.jdbc.ConnectionImpl`, PostgreSQL `org.postgresql.jdbc.PgConnection`) as the concrete implementor. Your app code never references the driver class.
-- **AWT peers**: `java.awt.Button` (abstraction) delegates rendering to `java.awt.peer.ButtonPeer` (implementor) — Windows uses `WButtonPeer`, macOS uses `LWButtonPeer`. Removed in JDK 9+ but a textbook bridge example.
-- **SLF4J**: `org.slf4j.Logger` is the abstraction; `ch.qos.logback.classic.Logger`, `org.apache.logging.log4j.spi.ExtendedLogger` are implementors. Swap the backend by changing the runtime jar — application code unchanged.
+- **AWT peers**: `java.awt.Button` (abstraction) delegates rendering to `java.awt.peer.ButtonPeer` (implementor) — Windows uses `WButtonPeer`, macOS uses `LWButtonPeer`. Since JDK 9 the peer types are internal to the `java.desktop` module and `Component.getPeer()` is gone, so application code cannot reach them, but the design is still a textbook bridge example.
+- **SLF4J**: `org.slf4j.Logger` is the abstraction; `ch.qos.logback.classic.Logger` and Log4j 2's `org.apache.logging.slf4j.Log4jLogger` (from `log4j-slf4j2-impl`) are implementors. Swap the backend by changing the runtime jar — application code unchanged.
 - **Spring `PlatformTransactionManager`**: abstraction; `DataSourceTransactionManager`, `JpaTransactionManager`, `JtaTransactionManager` are concrete implementors. Application code uses `@Transactional`; the implementor is chosen at configuration time.
 - **Spring `ResourceLoader`** with `ClassPathResource`, `FileSystemResource`, `UrlResource`, `ServletContextResource`.
 
@@ -564,6 +564,8 @@ A: Work bottom-up from the leaves. First identify which methods differ along the
 **Short:** No, injection is the wiring mechanism, while Bridge is the decision to model two hierarchies that vary independently and to keep them separate.
 A: No, though they are easy to confuse because the code looks the same: an object holding an injected interface. Dependency injection is a technique for supplying a collaborator, and it applies whether or not either side is a hierarchy. Bridge is a design decision about the shape of a domain — that there are two axes of variation, each with its own family of types, and that both will keep growing — and the injected reference is just how the two families meet. The practical difference shows up in what you expect to add: with plain injection you usually expect more implementations of one interface, while with Bridge you expect growth on both sides and you evaluate every interface change against "does this force all m abstractions or all n implementors to change". So use injection to build a bridge, but only call it Bridge when both hierarchies genuinely exist.
 
+---
+
 ### What Interviewers Look For
 - Clear articulation of the "class explosion" problem
 - Understanding of composition over inheritance
@@ -604,9 +606,9 @@ A: No, though they are easy to confuse because the code looks the same: an objec
 | Technology | What it gives you | When to reach for it |
 |-----------|-------------------|---------------------|
 | JDBC (`java.sql.Driver`, `DataSource`) | The archetypal Bridge: one API, many vendor implementations, selected at runtime by URL and classpath | Any database access; the standard interview example |
-| SLF4J API + a backend binding | The abstraction (`Logger`) and the implementation (Logback, Log4j 2) vary independently and are joined at deploy time | Libraries that must log without dictating the application's logging stack |
+| SLF4J | The abstraction (`Logger`) and the implementation (Logback, Log4j 2) vary independently and are joined at deploy time by whichever SLF4J provider is on the classpath | Libraries that must log without dictating the application's logging stack |
 | Micrometer `MeterRegistry` + `PrometheusMeterRegistry` / `OtlpMeterRegistry` | Instrumentation code written once against the abstraction, with the exporter chosen per environment | Metrics that must survive a change of monitoring vendor |
-| OpenTelemetry API + SDK | A stable instrumentation API bridged to a swappable SDK and exporters, so instrumented libraries take no SDK dependency | Tracing across services and languages |
+| OpenTelemetry API | A stable instrumentation API bridged to a swappable SDK and exporters, so instrumented libraries take no SDK dependency | Tracing across services and languages |
 | `java.security.Provider` (JCA/JCE) — `MessageDigest`, `Cipher`, `KeyStore` | Algorithm abstractions bridged to provider implementations, ordered by the security policy | Cryptography, or FIPS-validated providers swapped in without code change |
 | `java.nio.file.spi.FileSystemProvider` | The `Path` / `Files` API bridged to any storage — default, zipfs, or a third-party object-store provider | Code that must run against local disk and object storage unchanged |
 | Spring `PlatformTransactionManager` | Transaction demarcation (`@Transactional`) separated from the transactional resource (JDBC, JPA, JTA) | Applications whose transaction strategy may change |

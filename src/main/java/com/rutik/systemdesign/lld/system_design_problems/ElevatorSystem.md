@@ -3,7 +3,7 @@
 
 > **One-line analogy**: Elevator design is a scheduling problem in a state machine costume — the real challenge isn't modeling the elevator, it's deciding which elevator should answer which call.
 
-**Mental model**: Each elevator is a state machine (Stopped ↔ Moving ↔ Maintenance). Hall calls (floor buttons) and cabin calls (destination buttons) arrive as requests. The dispatcher must assign each hall call to the optimal elevator using a pluggable algorithm — FCFS (simple), SCAN (elevator algorithm — go in one direction until no more calls, then reverse), or Look (like SCAN but reverses early). The key insight is separating the elevator's own state from the scheduling strategy.
+**Mental model**: Each elevator is a state machine (Stopped ↔ Moving ↔ Maintenance). Hall calls (floor buttons) and cabin calls (destination buttons) arrive as requests. The dispatcher must assign each hall call to the optimal elevator using a pluggable algorithm — FCFS (simple), SCAN (elevator algorithm: sweep to the end of the shaft, then reverse), or LOOK (like SCAN, but it reverses as soon as no calls remain ahead). The key insight is separating the elevator's own state from the scheduling strategy.
 
 **Why it matters**: This problem exercises State pattern (elevator states), Strategy pattern (scheduling algorithms), Observer pattern (passenger notifications), and Command pattern (queued requests). It demonstrates how to combine multiple patterns coherently.
 
@@ -285,7 +285,7 @@ FCFS can cause thrashing (elevators reversing direction constantly).
 - **Scheduling algorithm → distributed task scheduler** — The elevator scheduling strategy (FCFS, SCAN, Look) maps directly to distributed task scheduling (Kubernetes scheduler, AWS Batch, Celery). The core problem — assign work to the best available worker considering current load and proximity — is identical at both scales.
 - **State machine per elevator → state per worker node** — Each elevator's state machine (STOPPED / MOVING / MAINTENANCE) maps to the state of a distributed worker: IDLE / PROCESSING / DRAINING / OFFLINE. The same transition logic (reject requests in MAINTENANCE) applies to worker draining during rolling deployments.
 - **Observer notifications → event-driven service health** — Passenger notification when the elevator arrives maps to service health events in distributed systems: webhooks, WebSocket pushes, or SNS notifications when an asynchronous job completes.
-- **Dispatcher interface → pluggable scheduler** — The `ElevatorScheduler` interface that the dispatcher uses maps to a pluggable scheduler interface in Kubernetes, allowing custom schedulers for specialized workloads (GPU, large memory, specific node pools).
+- **Dispatcher interface → pluggable scheduler** — The `ElevatorScheduler` interface that the dispatcher uses maps to Kubernetes scheduling, where a pod picks a custom scheduler with `spec.schedulerName` or the default kube-scheduler takes plugins, for specialized workloads (GPU, large memory, specific node pools).
 
 ---
 
@@ -351,32 +351,32 @@ The last two lines are the point of the MAINTENANCE state: floor 8 is still queu
 ## Interview Questions with Answers
 
 **Q: Why is `FCFSScheduler`'s name misleading, and what does it actually implement?**
-**Short:** it picks the least-loaded car by fewest pending stops, not the true arrival-order meaning of FCFS.
+**Short:** It picks the least-loaded car by fewest pending stops, not the true arrival-order meaning of FCFS.
 
 Strict first-come-first-served would serve hall calls in the order they arrived regardless of which car is closest, which would actually be worse than what's implemented here. `FCFSScheduler.selectElevator()` is really `min(pendingStops)` over available cars — a least-loaded / shortest-queue heuristic wearing the conventional "no clever dispatch" baseline label. Naming this precisely in an interview matters: claiming it implements textbook FCFS when it implements least-loaded selection is exactly the kind of imprecision that costs a point, even though the algorithm itself is reasonable.
 
 **Q: Why is `SCANScheduler`'s name misleading, and what does its cost function actually compute?**
-**Short:** it's nearest-car-plus-reversal-penalty, not a literal sweep to the top of the shaft and back.
+**Short:** It's nearest-car-plus-reversal-penalty, not a literal sweep to the top of the shaft and back.
 
 The elevator algorithm called "SCAN" sweeps to one end of the shaft, serving every call along the way, before reversing — a literal disk-seek analogue. `SCANScheduler` here instead computes `cost = floor distance, +10 penalty if the car must reverse direction` and picks the minimum-cost car — the *cost-function flavor* of SCAN's spirit (prefer same-direction, not-yet-passed cars) without simulating an actual end-to-end sweep. Both scheduler names are the right shape of algorithm for an LLD interview answer; the honest move is naming what you actually built rather than claiming it's the textbook version verbatim.
 
 **Q: Why is there no way back from `MAINTENANCE` to `STOPPED` in this design?**
-**Short:** it's deliberately left unmodelled — recovery needs operator authentication, not a customer-triggered call.
+**Short:** It's deliberately left unmodelled — recovery needs operator authentication, not a customer-triggered call.
 
 The State Transition Diagram's note is explicit: recovery from `MAINTENANCE` "requires manual operator intervention (not modelled; extend with `reset()`)." This mirrors why `ATM.java`'s `OUT_OF_CASH` state can only be exited by a technician's `refillCash()`, kept off the customer-facing interface — an elevator that entered maintenance after an emergency stop shouldn't be reset by any ordinary request, only by an authenticated operator action. Adding it means a `reset()` method gated by an authorization check, not just another entry on `ElevatorStateHandler` that any caller could invoke.
 
 **Q: Why does `openDoor()` get rejected while the elevator is `MOVING`?**
-**Short:** opening doors on a moving car is a physical safety hazard, so the State table rejects it outright.
+**Short:** Opening doors on a moving car is a physical safety hazard, so the State table rejects it outright.
 
 Per the State Pattern table, `openDoor` in `MOVING` is "Reject (unsafe)" — a car in motion cannot safely open its doors, so `MovingState.openDoor()` simply refuses the call rather than attempting it. This is exactly the value State pattern provides over a flag-based design: the illegality is structural (the method on `MovingState` just doesn't do the unsafe thing), not something that has to be remembered as an `if` check scattered through a shared `openDoor()` implementation. `StoppedState.openDoor()`, by contrast, opens the door and fires the Observer notification to waiting passengers — the same method name, completely different behavior, purely because of which state object is currently installed.
 
 **Q: Why State pattern for `ElevatorCar` instead of `if (state == MOVING)` branches inside each method?**
-**Short:** each state class owns its own behavior, so a new state needs one new class, not edits to every method.
+**Short:** Each state class owns its own behavior, so a new state needs one new class, not edits to every method.
 
 Without State, every one of `ElevatorCar`'s methods (`requestFloor`, `openDoor`, `closeDoor`, `emergencyStop`) would need its own `if/else if` chain checking the current state, and the behavior for a given state would be scattered across every method instead of living in one place. `ElevatorStateHandler` collapses this: `MovingState`, `StoppedState`, and `MaintenanceState` each implement the full four-method contract, so understanding what's legal in `MOVING` means reading one class, not four scattered branches. This is the same Open/Closed argument the Vending Machine and ATM pages make — adding a fourth state later is one new class, zero edits to the existing three.
 
 **Q: Why is scheduling kept as a separate Strategy from `ElevatorCar`'s State, rather than one combined abstraction?**
-**Short:** scheduling decides *which car* answers a call; State governs what *one car* may do right now — different concerns.
+**Short:** Scheduling decides *which car* answers a call; State governs what *one car* may do right now — different concerns.
 
 `ElevatorScheduler` answers "given this hall call and these cars, which one should serve it" — a system-level decision made once, before dispatch. `ElevatorStateHandler` answers "given this car's current phase, is this operation legal right now" — a per-car, per-call decision made continuously. Merging them would force every scheduling algorithm to also know about door-safety rules, and every state class to know about fleet-wide car selection — two orthogonal responsibilities that happen to both live in an "elevator system" but change for entirely different reasons (a new dispatch algorithm vs. a new safety rule).
 
@@ -391,29 +391,29 @@ Without State, every one of `ElevatorCar`'s methods (`requestFloor`, `openDoor`,
 With elevators at floors 1, 5, and 8 and a hall call at floor 6 (UP), FCFS picks whichever car has the fewest pending stops — which might be E1 at floor 1, five floors away, purely because it happens to be idle — even though E2 at floor 5 is already moving UP and hasn't passed floor 6 yet. SCAN's cost function explicitly checks direction and whether the car has already passed the requested floor, so it correctly assigns E2 and pays a cost of 1 floor instead of 5. The lesson generalizes to rush hour: SCAN batches same-direction stops the way a disk-seek algorithm does, while FCFS can cause "thrashing" — cars reversing direction repeatedly because it never accounts for a car's current trajectory.
 
 **Q: Why is the `ElevatorScheduler` interface called "the hardest design decision" in this problem?**
-**Short:** getting `selectElevator(cars, request)` right lets algorithms swap freely; getting it wrong forces `ElevatorCar` changes per algorithm.
+**Short:** Getting `selectElevator(cars, request)` right lets algorithms swap freely; getting it wrong forces `ElevatorCar` changes per algorithm.
 
 If the scheduler's contract is exactly `selectElevator(List<ElevatorCar>, Request) -> ElevatorCar` — taking only what every algorithm could plausibly need and nothing implementation-specific — then FCFS, SCAN, or a future Look/destination-dispatch algorithm can all satisfy it without `ElevatorCar` or `ElevatorController` ever needing to change. Get the abstraction wrong (say, leak scheduler-specific state like "reversal penalty" into `ElevatorCar` itself) and every new algorithm requires touching the car class, defeating the entire point of Strategy. This is why the page frames it as the single decision that determines whether the rest of the design stays clean.
 
 **Q: What data structure backs each elevator's pending-stops queue, and why does it matter for the scheduling algorithms?**
-**Short:** `destinations` needs ordered, insertable storage so both FCFS's count and SCAN's directional check work cheaply.
+**Short:** A `TreeSet<Integer>` of floors: its size is the pending-stop count, and `ceiling` or `floor` finds the next stop in the travel direction.
 
-`ElevatorCar.destinations` needs to support both a simple size check (what `FCFSScheduler` reads as "pending stops") and, for a more sophisticated scheduler, a directional query (has this car already passed floor X). A sorted structure or a simple list both work for the demo's linear-scan scale, but a production destination-dispatch system would want ordered insertion so stops are naturally visited in floor order rather than arrival order, avoiding needless direction reversals. The Follow-Up Extensions note a `BlockingQueue<Request>` per elevator for real-time concurrent simulation — a structural change from a plain list to a thread-safe queue, without altering the scheduler contract itself.
+`ElevatorCar.destinations` needs to support both a simple size check (what `FCFSScheduler` reads as "pending stops") and, for a more sophisticated scheduler, a directional query (has this car already passed floor X). `ElevatorSystem.java` backs it with a `TreeSet<Integer>`: `size()` is the pending-stop count, and `ceiling(currentFloor + 1)` or `floor(currentFloor - 1)` finds the next stop in the travel direction in O(log n). Stops are therefore visited in floor order rather than arrival order, avoiding needless direction reversals, and a second press of the same floor adds nothing. The Follow-Up Extensions note a `BlockingQueue<Request>` per elevator for real-time concurrent simulation — a structural change from a plain list to a thread-safe queue, without altering the scheduler contract itself.
 
 **Q: How would you add destination dispatch — grouping passengers going to the same floor into one elevator?**
-**Short:** passengers enter their destination up front; the dispatcher groups by destination floor before assigning a car.
+**Short:** Passengers enter their destination up front; the dispatcher groups by destination floor before assigning a car.
 
 Instead of a passenger pressing an UP/DOWN hall button and only entering their real destination once inside the car, destination dispatch collects the destination floor at the hall panel itself. The scheduler can then group requests heading to the same or nearby floors onto the same car before assignment, minimizing total stops across the fleet rather than optimizing each hall call independently. This changes what `Request` carries (destination floor, not just direction) and how `ElevatorScheduler.selectElevator()` reasons about a batch of requests together, but doesn't require touching `ElevatorStateHandler` — the state machine for an individual car's motion is unaffected by how calls get grouped upstream.
 
 **Q: How would you add VIP-floor keycard authentication without modifying the existing state classes?**
-**Short:** wrap `requestFloor()` in a Decorator that checks authentication before delegating to the real state handler.
+**Short:** Wrap `requestFloor()` in a Decorator that checks authentication before delegating to the real state handler.
 
-The Follow-Up Extensions suggest modeling this as a decorator around `requestFloor()` — an `AuthenticatedFloorRequest` wrapper that checks keycard authorization for restricted floors before delegating to whatever `ElevatorStateHandler` is currently installed, and rejects (or prompts for) authentication otherwise. This keeps the access-control concern entirely separate from the state machine: `MovingState`/`StoppedState`/`MaintenanceState` never need to know which floors are VIP-restricted, because the decorator intercepts before the call ever reaches them. It's the same "wrap, don't modify" principle `RateLimiter.java`'s `InstrumentedRateLimiter` and `LRUCache.java`'s `ThreadSafeLRUCache` use for their respective cross-cutting concerns.
+The Follow-Up Extensions suggest modeling this as a decorator around `requestFloor()` — an `AuthenticatedFloorRequest` wrapper that checks keycard authorization for restricted floors before delegating to whatever `ElevatorStateHandler` is currently installed, and rejects (or prompts for) authentication otherwise. This keeps the access-control concern entirely separate from the state machine: `MovingState`/`StoppedState`/`MaintenanceState` never need to know which floors are VIP-restricted, because the decorator intercepts before the call ever reaches them. It's the same "wrap, don't modify" principle `LRUCache.java`'s `ThreadSafeLRUCache` uses to add locking.
 
 **Q: How would you make `ElevatorController` thread-safe for real-time concurrent simulation?**
-**Short:** back each car's queue with a `BlockingQueue<Request>` and run one dedicated thread per controller.
+**Short:** Back each car's queue with a `BlockingQueue<Request>` and run one dedicated thread per controller.
 
-The Follow-Up Extensions call for a `BlockingQueue<Request>` per elevator plus a dedicated thread per `ElevatorController`, so hall calls and cabin calls arriving concurrently from multiple sources are safely enqueued without a shared mutable list being mutated from multiple threads at once. Each controller's thread then drains its own car's queue independently, meaning cars don't contend with each other for a shared lock — only the queue feeding a single car needs synchronization. This mirrors the concurrency fix pattern used throughout the section (RateLimiter's per-client `ConcurrentHashMap`, ParkingLot's per-floor locking): scope the synchronized resource to the smallest unit that actually needs it.
+The Follow-Up Extensions call for a `BlockingQueue<Request>` per elevator plus a dedicated thread per `ElevatorController`, so hall calls and cabin calls arriving concurrently from multiple sources are safely enqueued without a shared mutable list being mutated from multiple threads at once. Each controller's thread then drains its own car's queue independently, meaning cars don't contend with each other for a shared lock — only the queue feeding a single car needs synchronization. This mirrors the concurrency fix pattern used throughout the section (RateLimiter's per-client `ConcurrentHashMap` of window counters): scope the synchronized resource to the smallest unit that actually needs it.
 
 **Q: How does per-elevator state map to worker-node state in distributed systems?**
 **Short:** STOPPED/MOVING/MAINTENANCE mirrors IDLE/PROCESSING/DRAINING/OFFLINE for a worker during rolling deployment.
@@ -421,6 +421,6 @@ The Follow-Up Extensions call for a `BlockingQueue<Request>` per elevator plus a
 An elevator's `MAINTENANCE` state, which rejects all new requests while letting nothing in-flight complete unexpectedly, is structurally identical to a worker node's `DRAINING` state during a rolling deployment — new work is refused, but the node isn't abruptly killed. The same transition-rejection logic ("reject requests in MAINTENANCE") that keeps `ElevatorStateHandler` consistent maps directly onto how a Kubernetes node cordoned for maintenance refuses new pod scheduling while existing pods finish. The pattern that generalizes is: any resource pool with discrete operational phases needs the same explicit state gating, whether the resource is a physical car or a compute node.
 
 **Q: How does the `ElevatorScheduler` interface map to a pluggable scheduler in a system like Kubernetes?**
-**Short:** both let a caller swap the assignment algorithm behind one interface without changing what consumes the assignment.
+**Short:** Both let a caller swap the assignment algorithm behind one interface without changing what consumes the assignment.
 
-Kubernetes lets operators supply custom schedulers for specialized workloads (GPU-aware placement, large-memory nodes) behind the same `scheduler` interface the default scheduler implements — exactly the relationship `ElevatorSystem` has to `ElevatorScheduler`, where `FCFSScheduler` and `SCANScheduler` are interchangeable behind one contract. The core problem in both cases is identical: assign a unit of work (a hall call, a pod) to the best available resource (a car, a node) considering current load and locality, without the caller of the scheduler needing to know which algorithm is installed. This is Strategy at infrastructure scale — the interface boundary that lets `ElevatorSystem.requestElevator()` stay unchanged as algorithms are swapped is the same boundary that lets Kubernetes ship multiple scheduler implementations without touching the API server.
+Kubernetes lets operators run a second scheduler for specialized workloads (GPU-aware placement, large-memory nodes) and pick it per pod with `spec.schedulerName`, or add plugins to the default kube-scheduler through its scheduling framework. That is the same relationship `ElevatorSystem` has to `ElevatorScheduler`, where `FCFSScheduler` and `SCANScheduler` are interchangeable behind one contract. The core problem in both cases is identical: assign a unit of work (a hall call, a pod) to the best available resource (a car, a node) considering current load and locality, without the caller of the scheduler needing to know which algorithm is installed. This is Strategy at infrastructure scale — the interface boundary that lets `ElevatorSystem.requestElevator()` stay unchanged as algorithms are swapped is the same boundary that lets Kubernetes ship multiple scheduler implementations without touching the API server.

@@ -258,18 +258,18 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Start(["processOrder(requestData)"]) --> S1{"Step 1: validate<br/>4 levels deep"}
-    S1 -- invalid --> E1["return error code<br/>(5 distinct exits)"]
+    S1 -- invalid --> E1("return error code<br/>(5 distinct exits)")
     S1 -- valid --> S2{"Step 2: inventory<br/>raw SQL in loop"}
-    S2 -- low stock --> E2["return OUT_OF_STOCK"]
-    S2 -- sql error --> E3["return DB_ERROR"]
+    S2 -- low stock --> E2("return OUT_OF_STOCK")
+    S2 -- sql error --> E3("return DB_ERROR")
     S2 -- stock ok --> S3{"Step 3: charge payment<br/>direct Stripe call"}
-    S3 -- no token --> E4["return MISSING_PAYMENT_TOKEN"]
-    S3 -- charge fails --> E5["return PAYMENT_FAILED or<br/>PAYMENT_ERROR"]
+    S3 -- no token --> E4("return MISSING_PAYMENT_TOKEN")
+    S3 -- charge fails --> E5("return PAYMENT_FAILED or<br/>PAYMENT_ERROR")
     S3 -- charged --> S4{"Step 4: persist order<br/>raw SQL insert"}
-    S4 -- sql error --> E6["return PERSISTENCE_ERROR<br/>payment already charged"]
-    S4 -- saved --> S5["Step 5: email<br/>errors swallowed"]
-    S5 --> S6["Step 6: SMS<br/>errors swallowed"]
-    S6 --> S7["Step 7: loyalty points<br/>raw SQL update"]
+    S4 -- sql error --> E6("return PERSISTENCE_ERROR<br/>payment already charged")
+    S4 -- saved --> S5("Step 5: email<br/>errors swallowed")
+    S5 --> S6("Step 6: SMS<br/>errors swallowed")
+    S6 --> S7("Step 7: loyalty points<br/>raw SQL update")
     S7 --> Done(["return SUCCESS: orderId"])
 
     class Start,Done io
@@ -345,16 +345,16 @@ public class OrderProcessingService {
         this.loyaltyService = loyaltyService;
     }
 
-    @Transactional
     public OrderConfirmation processOrder(OrderRequest request) {
         // Each line is one responsibility, each collaborator is an interface
         validator.validate(request);
         inventoryService.reserveStock(request.getItems());
 
         Money total = pricingService.calculateTotal(request.getItems());
-        PaymentReceipt receipt = paymentService.charge(request.getPaymentToken(), total);
-
-        Order order = orderRepository.save(Order.from(request, total, receipt));
+        // Saved PENDING first, so a charge can never exist without an order row
+        Order order = orderRepository.save(Order.pending(request, total));
+        PaymentReceipt receipt = paymentService.charge(order.getId(), request.getPaymentToken(), total);
+        order = orderRepository.save(order.confirm(receipt));
 
         notificationService.notifyOrderConfirmed(order);
         loyaltyService.awardPoints(order);
@@ -369,7 +369,8 @@ public interface InventoryService {
 }
 
 public interface PaymentService {
-    PaymentReceipt charge(String token, Money amount); // throws PaymentFailedException
+    // The order id is the idempotency key, so a retry never charges twice
+    PaymentReceipt charge(String idempotencyKey, String token, Money amount); // throws PaymentFailedException
 }
 
 public interface NotificationService {
@@ -413,22 +414,24 @@ sequenceDiagram
     I-->>O: reserved
     O->>P: calculateTotal(items)
     P-->>O: total
-    O->>Pay: charge(token, total)
+    O->>R: save(pending order)
+    R-->>O: order with id
+    O->>Pay: charge(orderId, token, total)
     Pay-->>O: receipt
-    O->>R: save(order)
+    O->>R: save(confirmed order)
     R-->>O: order
     O->>N: notifyOrderConfirmed(order)
     O->>L: awardPoints(order)
     O-->>C: OrderConfirmation
 ```
 
-*The same eight lines from `processOrder` above, drawn as a call sequence: one orchestrator, seven collaborators, one call each. No branching, no shared flags, no early-return maze — the linear opposite of the control-flow graph in the Java Violation Example above.*
+*The same nine lines from `processOrder` above, drawn as a call sequence: one orchestrator, seven collaborators, one call each except the repository, which saves the order before and after the charge. No branching, no shared flags, no early-return maze — the linear opposite of the control-flow graph in the Java Violation Example above.*
 
 **What changed:**
-- `processOrder` is now 8 lines — readable as a specification of what happens
+- `processOrder` is now 9 lines — readable as a specification of what happens
 - Every concern lives in its own class with a focused interface
 - Dependencies are interfaces — each one can be mocked in unit tests
-- `@Transactional` handles atomicity declaratively instead of ad-hoc try/catch
+- The order is saved as PENDING before the charge, and the order id goes to the payment provider as the idempotency key. No database transaction spans the Stripe call, because a rollback cannot undo a captured payment. A reconciliation job confirms or refunds any order left PENDING
 - Exceptions are typed (`ValidationException`, `InsufficientStockException`) rather than string codes
 - Each collaborator class can be developed, tested, and deployed independently
 
@@ -514,17 +517,17 @@ Watch for methods exceeding 100-200 lines performing multiple unrelated operatio
 **Short:** Testing any one concern requires providing valid data for all seven others, since there's no seam between them.
 To test "what happens when inventory is insufficient," you must also supply a valid payment token, a real database connection, and a working mail client, because validation, inventory, payment, persistence, email, SMS, and loyalty points are all sequential steps inside one 175-line method with no separation. There is no seam where a single concern — like the inventory check — can be exercised without also exercising the six others. The refactored `OrderProcessingService` fixes this by making each concern an injectable interface that can be mocked independently.
 
-**Q: What went wrong with transaction management in the `processOrder()` example, and how does `@Transactional` fix it?**
-**Short:** Payment could succeed while persistence failed with no rollback, stranding a charged customer; @Transactional makes atomicity declarative.
-In the violation example, Step 4 (persist order) can throw a `SQLException` after Step 3 (charge payment) has already succeeded — the code has no compensation logic, so the customer is charged but the order is never saved, requiring manual reconciliation. The refactored `OrderProcessingService.processOrder()` is annotated `@Transactional`, letting the framework handle atomicity declaratively instead of the original's ad-hoc try/catch blocks, which is one of the concrete named changes when the method dropped from 175 lines to 8.
+**Q: What went wrong with transaction management in the `processOrder()` example, and why can `@Transactional` not fix it alone?**
+**Short:** Payment could succeed while the insert failed, but @Transactional cannot undo a card charge, so save a PENDING order first and charge with an idempotency key.
+In the violation example, Step 4 (persist order) can throw a `SQLException` after Step 3 (charge payment) has already succeeded — the code has no compensation logic, so the customer is charged but the order is never saved, requiring manual reconciliation. A `@Transactional` annotation would not fix this: it can roll back the database insert, but the card charge happened at Stripe and no local rollback can undo it, so wrapping the call only turns "charged, no order" into "charged, insert rolled back". The refactored `OrderProcessingService.processOrder()` instead saves the order as PENDING before the charge, passes the order id to the payment provider as an idempotency key so a retry never charges twice, then saves the confirmed order; a reconciliation job confirms or refunds any order still PENDING after a timeout. That ordering replaces the original's ad-hoc try/catch blocks and is one of the concrete named changes when the method dropped from 175 lines to 9.
 
 **Q: How many distinct exit points does the flawed `processOrder()` method have, and why does that matter?**
 **Short:** Twelve return statements, five of them from validation alone before any business logic runs.
 The control-flow diagram in this file shows `processOrder`'s validation step alone producing five distinct exits (`NULL_REQUEST`, `MISSING_CUSTOMER_ID`, `INVALID_CUSTOMER`, `MISSING_ITEMS`, `INVALID_ITEMS`) before any business logic even runs, out of twelve return statements total across the whole method. Each exit point is a separate path a reader must trace to understand what the method does, and each is a place where a future change could introduce a regression that only manifests on that specific path — the sheer count is itself evidence of a method doing too much.
 
-**Q: What refactoring technique turns a 175-line tangled method into an 8-line orchestrator?**
+**Q: What refactoring technique turns a 175-line tangled method into a 9-line orchestrator?**
 **Short:** Extract each responsibility into its own interface-backed collaborator, leaving the method as a linear sequence of delegated calls.
-The refactored `OrderProcessingService.processOrder()` calls `validator.validate(request)`, `inventoryService.reserveStock(...)`, `pricingService.calculateTotal(...)`, `paymentService.charge(...)`, `orderRepository.save(...)`, `notificationService.notifyOrderConfirmed(...)`, and `loyaltyService.awardPoints(...)` — one line per responsibility, each delegated to a focused, independently-testable, interface-typed collaborator. This is the Extract Method refactoring applied aggressively: "any time you find yourself writing a comment above a block of code, that comment is the name of a method" — extract it.
+The refactored `OrderProcessingService.processOrder()` calls `validator.validate(request)`, `inventoryService.reserveStock(...)`, `pricingService.calculateTotal(...)`, `orderRepository.save(...)` for the PENDING order, `paymentService.charge(...)`, `orderRepository.save(...)` for the confirmed order, `notificationService.notifyOrderConfirmed(...)`, and `loyaltyService.awardPoints(...)` — one line per responsibility, each delegated to a focused, independently-testable, interface-typed collaborator. This is the Extract Method refactoring applied aggressively: "any time you find yourself writing a comment above a block of code, that comment is the name of a method" — extract it.
 
 **Q: Why does Spaghetti Code make onboarding new engineers especially difficult?**
 **Short:** New engineers can't build a mental model when a method violates every principle of readable design at once.

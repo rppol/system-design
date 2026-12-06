@@ -43,7 +43,7 @@ Requirements given in the prompt are typically:
 
 ---
 
-## ASCII Class Diagram
+## Class Diagram
 
 ```mermaid
 classDiagram
@@ -424,7 +424,7 @@ Note: exact decimal values for Token Bucket vary slightly between runs because r
 
 ## Follow-Up Extensions
 
-1. **Distributed rate limiting** — replace the `ConcurrentHashMap` per-client state with Redis keys (`INCR` + `EXPIRE` for Fixed Window, sorted sets for Sliding Window Log, a Lua script for Token Bucket's refill-and-decrement atomicity). See [`../../hld/rate_limiting/rate_limiting.md`](../../hld/rate_limiting/rate_limiting.md) for the full distributed design, including handling Redis as a single point of failure.
+1. **Distributed rate limiting** — replace the `ConcurrentHashMap` per-client state with Redis keys (`INCR` + `EXPIRE` for Fixed Window, sent in one `MULTI` or Lua script so a crash between them cannot leave a counter with no TTL, sorted sets for Sliding Window Log, a Lua script for Token Bucket's refill-and-decrement atomicity). See [`../../hld/rate_limiting/rate_limiting.md`](../../hld/rate_limiting/rate_limiting.md) for the full distributed design, including handling Redis as a single point of failure.
 
 2. **Composite limits (per-endpoint + per-client)** — a real API needs `allowRequest(clientId, endpoint)`, where `/search` might allow 10 req/sec but `/export` allows 1 req/min. Implement by keying the per-client map on a composite key (`clientId + ":" + endpoint`) or by composing two `RateLimiter`s and requiring both to allow.
 

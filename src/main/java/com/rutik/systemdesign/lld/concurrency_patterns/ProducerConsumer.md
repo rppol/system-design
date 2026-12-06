@@ -117,7 +117,7 @@ synchronized void consume() throws InterruptedException {
 }
 ```
 
-Spurious wakeups: JVM/OS can wake threads without `notify()` being called. The JVM specification explicitly allows this.
+Spurious wakeups: JVM/OS can wake threads without `notify()` being called. The `Object.wait()` Javadoc and JLS 17.2.1 explicitly allow this.
 
 ---
 
@@ -234,7 +234,7 @@ A thread waking from `wait()` without being notified. Handle by always recheckin
 **Short:** Push a poison-pill sentinel through the queue so consumers stop on receiving it, or call ExecutorService.shutdown() followed by awaitTermination().
 Option A: Poison pill — producers send a sentinel task; consumers stop on receiving it.
 Option B: `ExecutorService.shutdown()` then `awaitTermination()`.
-Option C: `volatile boolean running = false` flag checked in consumer loop.
+Option C: `volatile boolean running = false` flag checked in consumer loop. A consumer blocked in `take()` never rechecks the flag, so pair it with `poll(timeout)` or interrupt the consumer threads.
 
 **Q: What BlockingQueue would you use for a priority work queue?**
 **Short:** PriorityBlockingQueue, which orders tasks by their Comparable ordering or a supplied Comparator instead of FIFO arrival order.

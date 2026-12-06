@@ -561,7 +561,7 @@ flowchart TD
 **Q: What is the Singleton pattern and when would you use it?**
 **Short:** Singleton guarantees exactly one instance with global access, at the cost of testability and hidden global state.
 
-A: State the intent (one instance, global access), give a concrete example (connection pool, config), and immediately mention the trade-off (testability, global state). Show you know when NOT to use it.
+A: State the intent (one instance, global access), give a concrete example (connection pool, config), and immediately mention the trade-off (testability, global state). Show you know when NOT to use it. Concretely: the class has a private constructor and a static accessor, so every caller gets the same object, for example one connection pool per JVM. Use it only when the resource is single by nature, and when a DI framework is present, use the container's singleton scope so a test can replace the instance.
 
 **Q: How do you make a Singleton thread-safe in Java?**
 **Short:** Enum Singleton is safest; Holder idiom, synchronized getInstance, and DCL with volatile are the alternatives.
@@ -595,7 +595,7 @@ A: Global state, hidden dependencies, testability issues, SRP violation. Mention
 **Q: Walk through why DCL without `volatile` is broken — what exactly can go wrong at the bytecode/JMM level?**
 **Short:** Without volatile, the JMM can reorder construction and reference assignment, exposing a partially-built instance to another thread.
 
-A: `new ConfigRegistry()` compiles to three JVM steps — allocate memory, run the constructor, assign the reference to `INSTANCE` — and without `volatile`, the JMM allows the compiler or CPU to reorder steps 2 and 3. A second thread can then see a non-null `INSTANCE` whose constructor hasn't finished running, and read default-valued (zeroed) fields, causing subtle `NullPointerException`s or garbage values that appear only under load. `volatile` (Java 5+) inserts a store-store/load-load barrier via the updated Java Memory Model, forbidding this reordering. In an interview, draw the three-step breakdown explicitly — it's the detail that separates "I memorized the fix" from "I understand the JMM."
+A: `new ConfigRegistry()` compiles to three JVM steps — allocate memory, run the constructor, assign the reference to `INSTANCE` — and without `volatile`, the JMM allows the compiler or CPU to reorder steps 2 and 3. A second thread can then see a non-null `INSTANCE` whose constructor hasn't finished running, and read default-valued (zeroed) fields, causing subtle `NullPointerException`s or garbage values that appear only under load. Under the Java 5 memory model (JSR-133), a `volatile` write has release semantics and a `volatile` read has acquire semantics, so every write in the constructor happens-before any read that sees the non-null reference, and the reordering is forbidden. In an interview, draw the three-step breakdown explicitly — it's the detail that separates "I memorized the fix" from "I understand the JMM."
 
 **Q: Is a Spring `@Component`/`@Bean` with default scope the same as a GoF Singleton?**
 **Short:** No, a GoF Singleton is self-enforcing via a private constructor, while a Spring singleton bean is only container-enforced.
@@ -605,7 +605,7 @@ A: No — they solve a related but distinct problem. A GoF Singleton is *self-en
 **Q: How would you unit-test a class that depends on a classic `getInstance()` Singleton?**
 **Short:** Classic getInstance() Singletons are hard to mock directly; the durable fix is refactoring to inject the dependency via constructor.
 
-A: Directly, you mostly can't — the dependency is hard-coded and invisible from the constructor, so standard mocking (Mockito `@Mock` + constructor injection) has nothing to inject into. Workarounds include: making the Singleton implement an interface and adding a package-private setter/reset method for tests (`ConfigRegistry.setInstanceForTesting(mock)`), using `PowerMock` or similar bytecode-manipulation tools to mock static methods (heavyweight, often a code smell), or — the durable fix — refactoring to inject the dependency via constructor and letting a DI container supply the singleton-scoped instance in production while tests supply a mock. The practical guidance: treat "this class is hard to test" as a signal to refactor toward DI rather than reach for a static-mocking framework.
+A: Directly, you mostly can't — the dependency is hard-coded and invisible from the constructor, so standard mocking (Mockito `@Mock` + constructor injection) has nothing to inject into. Workarounds include: making the Singleton implement an interface and adding a package-private setter/reset method for tests (`ConfigRegistry.setInstanceForTesting(mock)`), using Mockito's `mockStatic(ConfigRegistry.class)` to stub `getInstance()` inside a try-with-resources block (works with the inline mock maker, the default since Mockito 5, but it is thread-local, easy to leak between tests, and often a code smell), or — the durable fix — refactoring to inject the dependency via constructor and letting a DI container supply the singleton-scoped instance in production while tests supply a mock. The practical guidance: treat "this class is hard to test" as a signal to refactor toward DI rather than reach for a static-mocking framework.
 
 **Q: What happens to a Singleton in an application server with multiple class loaders (e.g., Tomcat, OSGi)?**
 **Short:** Each class loader creates its own independent static INSTANCE field, so multiple "singletons" can silently coexist.
@@ -640,6 +640,8 @@ A: Usually not. A `private static final Instance INSTANCE = new Instance();` is 
 **Q: How does `LazyConstant` (JEP 531) compare with the holder idiom and DCL for lazy initialization?**
 **Short:** Like the holder idiom it is lazy, once-only, and constant-folded in a static final field, but it needs no holder class per field and also works for instance fields.
 A: The holder idiom gets constant folding because its field is `static final`, but it works only for static fields and needs one nested class per lazy field. DCL works for instance fields too, but the `volatile` field is mutable, so the JIT cannot fold it, and leaving out `volatile` breaks it. `LazyConstant.of(supplier)` runs the supplier at most once under concurrent `get()` calls and is folded when held in a `static final` field; instance `final` fields fold only in records and hidden classes until reflection stops changing `final` fields. `List.ofLazy`, `Set.ofLazy`, and `Map.ofLazy` give per-element laziness, which DCL can only do with a `VarHandle` and one lock per slot. The catch: it is a preview API in JDK 27 (third preview, JEP 531, after `StableValue` in JDK 25 and the rename in JDK 26), so production code on a GA JDK without `--enable-preview` stays on the holder idiom or an enum.
+
+---
 
 ### Key Phrases
 - "Lazy vs. eager initialization"

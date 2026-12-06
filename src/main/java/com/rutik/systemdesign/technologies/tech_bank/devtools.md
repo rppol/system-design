@@ -2431,16 +2431,6 @@ Mockito builds test doubles at runtime: `mock()` returns an object whose methods
 
 Since 5.0 the inline mock maker is the default, so final classes and final methods mock without an extra dependency. Two habits keep it healthy: prefer stubbing types you own — wrap a third-party client in your own interface rather than mocking its API surface — and treat heavy use of `mockStatic` as a signal that a static dependency should have been injected.
 
-### Mockito with constructor injection
-**Short:** Testing dependencies as constructor-injected mocks; difficulty doing so is the signal that DIP has been violated.
-**Kind:** concept
-**Lang:** java
-**Roles:** devtools/testing-and-mocking @1, apis-frameworks/design-patterns-and-principles @2
-
-When collaborators arrive through the constructor, a test constructs the class under test with `new` and passes mocks directly, needing no framework, no container and no reflection into private fields. That is why the ease of doing it is diagnostic: if a test cannot supply a substitute, the class is reaching for its dependency itself — a static call, a `new` in the middle of a method, a service locator — which is the dependency inversion principle being violated in code rather than in the abstract.
-
-Field injection produces exactly that failure and then hides it, because an annotation-driven runner reflects the mock into the private field and the test passes. Take the pain as information: making a class testable with plain constructor wiring is the same change as making its dependencies explicit.
-
 ### mockito-subclass
 **Short:** Mockito's subclass mock maker, used instead of the inline maker under GraalVM native image.
 **Kind:** tech
@@ -3410,7 +3400,13 @@ The hosted form of the SonarQube analysis platform, now branded SonarQube Cloud.
 
 Configure the gate on new code only. Applied to a legacy codebase in full it produces a backlog nobody will burn down and gets muted in a week; scoped to the diff it ratchets quality up with no cleanup project.
 
-### SonarLint
+### Sonargraph
+**Short:** Static analysis tool that maps code dependencies, finds cycles and checks package coupling against a defined architecture.
+**Kind:** tech
+**Lang:** java
+**Roles:** devtools/static-analysis-and-linting @1
+
+### SonarQube for IDE
 **Short:** IDE static-analysis plugin flagging cognitive complexity, duplication, god classes and SOLID smells as you type.
 **Kind:** tech
 **Lang:** *
@@ -3427,12 +3423,6 @@ Reach for it on any team already running SonarQube. Point the quality gate at ne
 **Roles:** devtools/static-analysis-and-linting @1, security/supply-chain-and-runtime-security @2
 
 A scanner runs in CI and uploads findings to the server, which applies a quality gate, a pass/fail rule set over the analysis, and blocks the pull request that introduces new bugs, security hotspots, duplication or untested lines. It mixes lint-style smells with taint-tracking analysis that follows untrusted input from a request parameter through to a sink, which is how it flags injection and XSS rather than only style. The operational lesson is to gate on new code only, because a strict gate switched on over a legacy codebase produces a backlog nobody will ever burn down and the gate gets muted within a week. The self-hosted server is now branded SonarQube Server, with SonarQube Cloud as the hosted equivalent and SonarQube for IDE as the editor plugin.
-
-### SonarQube duplicate code detection
-**Short:** SonarQube's copy-paste detector reporting duplicated blocks and density, the mechanical proxy for DRY violations.
-**Kind:** api
-**Lang:** *
-**Roles:** devtools/static-analysis-and-linting @1, apis-frameworks/design-patterns-and-principles @3
 
 ### SonarQube rule S5852
 **Short:** SonarQube rule flagging super-linear regular expressions, the CI gate against catastrophic backtracking (ReDoS).

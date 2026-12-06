@@ -1140,6 +1140,8 @@ A: It is the pragmatic escape hatch — write the object to a byte stream or JSO
 **Short:** No, an immutable object can safely return itself as its own copy, which is why prototype registries of immutable objects need no defensive copying.
 A: No — if nothing can change the object, sharing a reference is indistinguishable from handing out a copy, so the correct implementation of `copy()` on an immutable type is `return this`. That removes both the cost and the entire class of bugs the pattern usually guards against, which is why a registry of immutable prototypes cannot suffer the "returns the stored instance" failure that ruins a mutable one. It also reframes the design decision: much of the effort in deep cloning exists to contain mutability, so making the nested value types immutable often eliminates more copying code than any clever clone implementation would. Where you need a modified copy, expose `withX(...)` methods that return a new instance sharing everything unchanged, which is cheap and thread-safe and is the approach records and the collection factory methods encourage.
 
+---
+
 ### Key Phrases to Use
 - "Cloning is cheaper than construction from scratch"
 - "Shallow copy — shared mutable state — the main pitfall"

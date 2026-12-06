@@ -20,7 +20,7 @@ Provide an interface for creating **families of related or dependent objects** w
 
 **Mental model**: When you need multiple related objects that must work together (Button + TextField + Dialog all need to be Mac-style or Windows-style), creating them individually risks mismatches. Abstract Factory gives you a factory interface where each concrete factory creates a complete, consistent family. Swap the factory, and everything produced by it automatically coheres.
 
-**Why it matters**: Abstract Factory enforces product family consistency at the type system level. It's the pattern behind UI toolkits (swing, JavaFX themes), database drivers (all JDBC objects come from the same DriverManager), and cross-platform abstraction layers.
+**Why it matters**: Abstract Factory enforces product family consistency at the type system level. It's the pattern behind UI toolkits (Swing look-and-feels, JavaFX themes), database drivers (every `Statement` and `ResultSet` comes from the one driver's `Connection` that created it), and cross-platform abstraction layers.
 
 **Key insight**: The difference from Factory Method: Factory Method creates one product type; Abstract Factory creates a family of related products. If you're only dealing with one product, use Factory Method; use Abstract Factory when product compatibility matters.
 
@@ -446,12 +446,12 @@ public class SlackNotificationFactory implements NotificationFactory {
 // record that points at it have no shared consistency, precondition, or failure model.
 public class BrokenStorageClient {
     private final S3ObjectStorage    storage;   // AWS family: SigV4, S3 ETags, S3 error codes
-    private final FirestoreMetaStore metadata;  // GCP family: OAuth2, GCS generation numbers
+    private final FirestoreMetaStore metadata;  // GCP family: OAuth2, Firestore update-time preconditions
 
     public void upload(byte[] data, String key) {
         String etag = storage.put(key, data);        // AWS: returns an S3 ETag
-        // GCP-side conditional writes use generation/metageneration preconditions and
-        // cannot express "only if the S3 ETag still matches" — so the guard is silently lost.
+        // Firestore conditional writes use exists/update-time preconditions and
+        // cannot express "only if the S3 ETag still matches", so the guard is silently lost.
         metadata.record(key, etag);
         // If this second call fails, there is no shared retry or rollback story: the object
         // exists in S3 with no metadata row, and each side reports a different error shape.
@@ -473,7 +473,7 @@ public class AwsStorageFactory implements CloudStorageFactory {
     @Override public MetadataStore  createMetadataStore()  { return new DynamoMetadataStore(tableName); }
     @Override public AuditSink      createAuditSink()      { return new CloudTrailAuditSink(); }
 }
-// All products guaranteed to use SigV4 auth, AWS error codes, us-east-1 region.
+// All products use SigV4 auth, AWS error codes, and the same region.
 ```
 
 ### Anti-Pattern 3: Adding a New Product Type to the Abstract Factory Interface
@@ -662,6 +662,8 @@ A: With a shared contract test: an abstract JUnit class that takes an `AbstractF
 **Short:** They compose: the factory decides which family a product belongs to, and a builder assembles that product's many parts step by step.
 A: They answer different questions and nest cleanly. Abstract Factory answers "which variant" — one call, several related products, the family fixed by the factory you hold. Builder answers "how is this one object assembled" — many optional parts, validation at the end, a single product. When a family member is genuinely complex, the concrete factory's create method returns `new WinDialogBuilder().title(t).modal(true).build()`, so the factory keeps the family decision and the builder keeps the assembly detail. The anti-pattern is a factory whose create methods grow ten parameters to cover every option, which is the telescoping-constructor problem relocated into the factory interface and forces every family to accept the same parameter list.
 
+---
+
 ### Key Phrases
 - "Family of related objects"
 - "Consistency guarantee across product types"
@@ -695,7 +697,7 @@ A: They answer different questions and nest cleanly. Abstract Factory answers "w
 
 6. **Consider making factories singletons** — since factories are stateless in most implementations, a single instance per family is sufficient. Use a DI container for this.
 
-7. **Pair with Abstract Factory in tests** — provide a `FakeFactory` or `MockFactory` that returns in-memory, fast implementations of all products.
+7. **Provide a test factory** — a `FakeFactory` or `InMemoryFactory` that returns in-memory, fast implementations of all products, so a test swaps the whole family in one argument.
 
 8. **Consider the Abstract Factory + Builder combination** — when individual products are complex to construct, have the Abstract Factory return a Builder for each product type.
 
@@ -714,4 +716,4 @@ A: They answer different questions and nest cleanly. Abstract Factory answers "w
 | `java.util.ServiceLoader` | Discovery of concrete factories from `META-INF/services` or `provides ... with` in a module descriptor | Families shipped as independent plugins |
 | Testcontainers | A per-backend family of container, connection URL, and client for integration tests | Verifying that every concrete family actually works, not just the default one |
 
-The consistency guarantee is the whole point, and it is what to say when asked why not just use several factory methods: an Abstract Factory makes it impossible to pair a PostgreSQL connection with a MySQL dialect, because both come from the same factory instance. The cost is equally concrete — each new **product type** adds one method to the abstract factory and forces an implementation in every concrete factory, so a 3-family, 4-product design is 12 classes before any business logic exists.
+The consistency guarantee is the whole point, and it is what to say when asked why not just use several factory methods: an Abstract Factory makes it impossible to pair a PostgreSQL connection with a MySQL dialect, because both come from the same factory instance. The cost is equally concrete — each new **product type** adds one method to the abstract factory and forces an implementation in every concrete factory, so a 3-family, 4-product design is 12 concrete product classes plus 3 concrete factories before any business logic exists.

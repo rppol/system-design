@@ -55,7 +55,7 @@ classDiagram
     }
 
     class Dependency {
-        +MyService(config) void
+        +Dependency(config)
     }
 
     class Container {
@@ -135,7 +135,7 @@ class HandlerBTest {
 }
 ```
 
-Nothing resets `INSTANCE.count` between test classes, because nothing owns the Singleton's lifecycle — it lives for as long as the classloader does. A build tool that forks a fresh JVM per test class (Surefire's default `forkCount`) hides this completely: each class gets a clean static field, the suite is green, and the bug ships. It resurfaces the moment CI is tuned for speed and starts reusing forks across test classes, and the failure looks like flakiness rather than the ordering bug it actually is.
+Nothing resets `INSTANCE.count` between test classes, because nothing owns the Singleton's lifecycle — it lives for as long as the classloader does. A build configured to fork a fresh JVM per test class (Surefire `forkCount=1` with `reuseForks=false`) hides this completely: each class gets a clean static field, the suite is green, and the bug ships. It resurfaces the moment CI is tuned for speed and goes back to Surefire's default (`forkCount=1`, `reuseForks=true`, one JVM for every test class in the module), and the failure looks like flakiness rather than the ordering bug it actually is.
 
 With a DI container, the equivalent class has a constructor: `new RequestCounter()` in each test gets its own instance, and there is no shared static field to leak between test runs at all.
 
@@ -241,7 +241,7 @@ class ReportServiceTest {
 public class AppConfig {
     private final Properties props;
 
-    public AppConfig(String configPath) {           // public constructor, plain parameter
+    public AppConfig(@Value("${app.config-path}") String configPath) { // public constructor, plain parameter
         props = new Properties();
         try (FileInputStream in = new FileInputStream(configPath)) {
             props.load(in);
@@ -313,7 +313,7 @@ Run in isolation, a single test class gets a freshly loaded Singleton with defau
 **Q: How does assuming "one JVM per test" mask a Singleton test-isolation bug until CI changes its fork strategy?**
 **Short:** A build tool that forks a fresh JVM per test class resets static state automatically, hiding a bug that reappears once tests share a JVM/fork.
 
-Maven Surefire's default behavior can fork a new JVM per test class, which resets every static field — including a Singleton's — between classes, so the isolation bug never manifests locally or in that CI configuration. The moment someone tunes CI for speed and switches to reusing forks across test classes (a common, reasonable optimization), the same Singleton now carries state across class boundaries, and tests that were "always green" start failing in a way that looks like new flakiness rather than a pre-existing design defect.
+Maven Surefire configured with `reuseForks=false` forks a new JVM per test class, which resets every static field — including a Singleton's — between classes, so the isolation bug never manifests locally or in that CI configuration. The moment someone tunes CI for speed and switches back to reusing forks across test classes (Surefire's default `reuseForks=true`, a common, reasonable optimization), the same Singleton now carries state across class boundaries, and tests that were "always green" start failing in a way that looks like new flakiness rather than a pre-existing design defect.
 
 **Q: What is ThreadLocal bleed, and why does it specifically implicate Singletons used inside a thread pool?**
 **Short:** A pooled thread keeps a ThreadLocal value across requests, so one Singleton's thread-scoped state leaks into the next unrelated request on that same thread.

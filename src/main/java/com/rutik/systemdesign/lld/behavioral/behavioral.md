@@ -262,7 +262,13 @@ Study behavioral patterns in this order. Each entry builds on the previous.
 
 10. [Visitor](visitor/visitor.md) — Advanced; requires understanding of type hierarchies and the limits of single dispatch. Study after you are comfortable with polymorphism.
 
-11. [Interpreter](interpreter/interpreter.md) — Most specialized. Only relevant when building DSLs or expression parsers. Study last.
+11. [Interpreter](interpreter/interpreter.md) — Most specialized. Only relevant when building DSLs or expression parsers.
+
+**Phase 5: Modern additions (not in the GoF book)**
+
+12. [Null Object](null_object/null_object.md): a do-nothing implementation in place of `null` checks. Study after Strategy, since a Null Object is often a no-op strategy.
+
+13. [Specification](specification/specification.md): business rules as objects that combine with `and`, `or` and `not`. Study after Interpreter, because a specification tree is a small interpreter for one boolean grammar.
 
 ---
 
@@ -277,7 +283,7 @@ Study behavioral patterns in this order. Each entry builds on the previous.
 | State | [`../../hld/microservices/`](../../hld/microservices/microservices.md) — service lifecycle (starting, running, degraded, stopped) modeled as FSM |
 | Command | [`../../java/concurrency/`](../../java/concurrency/concurrency.md) — Runnable is Command; ExecutorService is the task queue that receives Commands |
 | Iterator | [`../../java/java_streams/`](../../java/java_streams/java_streams.md) — Stream is a composable, lazy, parallelizable alternative to external Iterator |
-| Visitor | [`../pattern_comparisons/`](../pattern_comparisons/pattern_comparisons.md) — see Decorator_vs_Proxy.md for intent analysis methodology applicable to Visitor |
+| Visitor | [`../pattern_comparisons/Visitor_vs_PatternMatching.md`](../pattern_comparisons/Visitor_vs_PatternMatching.md): when a sealed hierarchy plus a pattern-matching `switch` replaces Visitor |
 
 ---
 
@@ -363,14 +369,14 @@ Observer is 1-to-many: a subject broadcasts to all subscribers without knowing w
 **Q: Command vs Strategy: both encapsulate behavior in an object — what is different?**
 **Short:** Command encapsulates an action to run later with its receiver and parameters; Strategy encapsulates an algorithm to run now.
 
-Strategy encapsulates an algorithm to be used right now — sort this list using this comparator. Command encapsulates an action to be executed later: it carries the receiver, the action name, and its parameters as a self-contained unit. Command enables undo (store the inverse operation), queuing (pass the Command to an ExecutorService), logging (serialize the Command), and macro recording (replay a sequence of Commands). Strategy has none of these concerns — it is stateless and side-effect-free by contract. If you find yourself needing to store or replay behavior, you need Command, not Strategy.
+Strategy encapsulates an algorithm to be used right now — sort this list using this comparator. Command encapsulates an action to be executed later: it carries the receiver, the action name, and its parameters as a self-contained unit. Command enables undo (store the inverse operation), queuing (pass the Command to an ExecutorService), logging (serialize the Command), and macro recording (replay a sequence of Commands). Strategy has none of these concerns: it is usually stateless and runs at the moment the context calls it. If you find yourself needing to store or replay behavior, you need Command, not Strategy.
 
 ---
 
 **Q: Template Method vs Strategy: both vary part of an algorithm — which and when?**
 **Short:** Template Method varies behavior through inheritance; Strategy varies it through composition, which Effective Java prefers.
 
-Template Method uses inheritance: the abstract base class defines the algorithm skeleton and calls hook methods that subclasses override. Strategy uses composition: the context holds a strategy reference that can be swapped at runtime without changing the context class. Effective Java Item 18 prefers composition (Strategy) over inheritance (Template Method): inheritance creates tight coupling to the base class, makes the subclass fragile when the base changes, and makes unit testing harder because you cannot mock an abstract parent. Prefer Template Method only when the framework forces it (e.g., `HttpServlet`) or when the hook methods form a cohesive algorithm that makes no sense separated from the skeleton.
+Template Method uses inheritance: the abstract base class defines the algorithm skeleton and calls hook methods that subclasses override. Strategy uses composition: the context holds a strategy reference that can be swapped at runtime without changing the context class. Effective Java Item 18 prefers composition (Strategy) over inheritance (Template Method): inheritance creates tight coupling to the base class, makes the subclass fragile when the base changes, and makes unit testing harder because a test cannot swap out the inherited parent. Prefer Template Method only when the framework forces it (e.g., `HttpServlet`) or when the hook methods form a cohesive algorithm that makes no sense separated from the skeleton.
 
 ---
 
@@ -391,7 +397,7 @@ Chain of Responsibility breaks down in three ways. First, silent drops: no defau
 **Q: How does Spring ApplicationEvent implement Observer?**
 **Short:** Spring's ApplicationContext acts as the event bus, decoupling the publisher from every registered @EventListener.
 
-`ApplicationEvent` is the event object (the subject's state change expressed as a value). `ApplicationEventPublisher.publishEvent()` is the notify call. `@EventListener` methods are the observers — Spring registers them via classpath scanning and reflection at startup. Key difference from raw Observer: the publisher does not hold a list of listeners; the `ApplicationContext` acts as the event bus and maintains the registry, so the publisher is decoupled from all subscribers. Async variant: annotate with `@Async @EventListener` to run the listener in a separate thread pool thread, keeping the publisher thread unblocked. Pitfall: without `@Async`, a slow listener blocks the publisher synchronously.
+`ApplicationEvent` is the event object (the subject's state change expressed as a value). `ApplicationEventPublisher.publishEvent()` is the notify call. `@EventListener` methods are the observers: at startup, Spring's `EventListenerMethodProcessor` finds them on beans and registers a listener adapter for each one. Key difference from raw Observer: the publisher does not hold a list of listeners; the `ApplicationContext` acts as the event bus and maintains the registry, so the publisher is decoupled from all subscribers. Async variant: annotate with `@Async @EventListener` (and enable `@EnableAsync` on a configuration class) to run the listener in a separate thread pool thread, keeping the publisher thread unblocked. Pitfall: without `@Async`, a slow listener blocks the publisher synchronously.
 
 ---
 
@@ -433,7 +439,7 @@ Iterator is external iteration — the caller drives `hasNext()`/`next()` and co
 **Q: What forces you to choose Visitor over a simple `instanceof` dispatch?**
 **Short:** Type safety, separation of concerns, and open/closed compliance are the three forces that push you toward Visitor.
 
-Three forces push you to Visitor: type safety, separation of concerns, and open/closed compliance. Type safety means the compiler enforces that all element types have a corresponding visit method — adding a new element type without updating visitors causes a compile error, which `instanceof` chains never provide); separation of concerns (new operations are added as new Visitor implementations, not as new methods on the element classes — the element classes are closed for modification); and open/closed principle compliance (elements are open for new visitor operations without touching their source). The tradeoff is the opposite of the extensibility axis: adding a new element type requires updating every existing Visitor, while `instanceof` chains only require adding one branch. Choose Visitor when element types are stable but operations change frequently; choose `instanceof` (or sealed interfaces with pattern-matching `switch`, final since Java 21) when operations are stable but element types change.
+Three forces push you to Visitor: type safety, separation of concerns, and open/closed compliance. Type safety means the compiler enforces that all element types have a corresponding visit method — adding a new element type without updating visitors causes a compile error, which `instanceof` chains never provide; separation of concerns (new operations are added as new Visitor implementations, not as new methods on the element classes — the element classes are closed for modification); and open/closed principle compliance (elements are open for new visitor operations without touching their source). The tradeoff is the opposite of the extensibility axis: adding a new element type requires updating every existing Visitor, while `instanceof` chains only require adding one branch. Choose Visitor when element types are stable but operations change frequently; choose `instanceof` (or sealed interfaces with pattern-matching `switch`, final since Java 21) when operations are stable but element types change.
 
 ---
 
@@ -457,3 +463,60 @@ Interpreter requires a grammar tree where each node is an object, so parsing a l
 Yes, and understanding the distinction is important. Memento captures and restores the state of a single object at interaction time (undo/redo in a text editor). Event Sourcing captures every state change across an entire system as an append-only event log, from which any past state can be reconstructed. Memento is a local, in-memory pattern; Event Sourcing is a distributed systems architecture. Both share the insight that storing history (rather than current state) enables time-travel. If you need Memento across a distributed system, you're building Event Sourcing.
 
 ---
+
+## 13. Best Practices
+
+1. **Name the cost before the benefit.** Each behavioral pattern adds an indirection. Use one only when the branches change on their own schedule or need their own tests. Three stable branches that fit on one screen stay a `switch`.
+2. **Use the platform version first.** `Comparator` is Strategy, `Runnable` is Command, `@EventListener` is Observer, and `FileVisitor` is Visitor. Write your own version only when no framework owns the extension point.
+3. **Keep strategies, visitors and observers stateless.** Spring beans and servlets are shared singletons. Per-call data goes in parameters or return values, never in instance fields.
+4. **Give every chain a terminal handler.** A Chain of Responsibility with no default handler drops unmatched requests with no error. The last handler must process or reject, and a test must send a request that no other handler accepts.
+5. **Bound every history.** Command undo stacks and Memento caretakers grow with each action. Set a maximum depth or a byte budget, and drop the oldest entries first.
+6. **Unregister what you register.** An observer that outlives its owner is a heap leak. Tie each subscription to a lifecycle hook (`@PreDestroy`, `AutoCloseable`) or let the container manage it.
+7. **Prefer sealed types for closed hierarchies.** For a hierarchy you own, a sealed interface plus a pattern-matching `switch` gives the compile-time check that Visitor and State were built to supply, with fewer classes.
+8. **Make the State graph visible in one place.** Past about a dozen states, move the transitions into a table (`Map<State, Map<Event, State>>`) or a workflow engine so one file shows every legal edge.
+
+---
+
+## 14. Case Study
+
+### Order service: State, Strategy, Observer and Command in one flow
+
+An e-commerce order service handles 2,000 orders per minute at peak. Four behavioral patterns each own one concern:
+
+| Concern | Pattern | Implementation |
+|---------|---------|----------------|
+| Order lifecycle (`CREATED`, `PAID`, `SHIPPED`, `DELIVERED`, `CANCELLED`) | State | `enum OrderState` with one method per event. An illegal event throws `IllegalStateException`. |
+| Payment provider choice | Strategy | `Map<String, PaymentStrategy>` injected by Spring. Each provider is one `@Component`. |
+| Side effects after a state change (email, inventory, analytics) | Observer | `@TransactionalEventListener(phase = AFTER_COMMIT)`. A listener never runs for a transaction that rolls back. |
+| Operator actions (refund, re-ship) with audit and undo | Command | One command object per action, stored in an audit table with the operator id. |
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    api(["POST /orders/id/pay"]) --> st("OrderState.pay()<br/>State")
+    st --> pay("PaymentStrategy<br/>Strategy")
+    pay --> commit("DB commit")
+    commit --> ev("OrderPaid event<br/>Observer")
+    ev --> mail(["Email"])
+    ev --> inv(["Inventory"])
+    ops(["Operator refund"]) --> cmd("RefundCommand<br/>Command")
+    cmd --> st
+
+    class api,ops io
+    class st mathOp
+    class pay req
+    class commit base
+    class ev,cmd train
+    class mail,inv io
+```
+
+The state check runs before the payment call, so a second `pay` on a `PAID` order fails fast and does not charge the card twice. The listeners run only after the commit. An email for a payment that later rolled back was the bug that moved the team from `@EventListener` to `@TransactionalEventListener`.
+
+**What went wrong first.** The first version kept the lifecycle as a `String status` field and checked it with `if` statements in six services. A refund path skipped the check, so 0.3% of cancelled orders got refunds twice before the team moved every transition into `OrderState`. After the change, a new state (`PARTIALLY_REFUNDED`) needed edits to one enum and one test class.
+
+**Why not more patterns.** The team did not add Mediator or Visitor. The four concerns above do not talk to each other except through the order record and the event. A Mediator would have become one more class that knows every service.

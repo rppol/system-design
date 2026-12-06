@@ -186,7 +186,7 @@ public class StrategyDemo {
 
 ---
 
-## Key Structural Differences — ASCII Class Diagrams
+## Key Structural Differences: Class Diagrams
 
 ### Template Method (Inheritance)
 
@@ -307,9 +307,9 @@ Use **Strategy** when:
 | Template Method | Strategy |
 |-----------------|----------|
 | `jakarta.servlet.http.HttpServlet` (`doGet`, `doPost` override) | `java.util.Comparator` |
-| `Spring JdbcTemplate` (callback hooks) | `java.util.Collections.sort()` accepting a `Comparator` |
+| Spring `OncePerRequestFilter` (`doFilter` is final, calls abstract `doFilterInternal`) | `java.util.Collections.sort()` accepting a `Comparator` |
 | `AbstractList` in Java Collections Framework | `LayoutManager` in Java AWT/Swing |
-| JUnit `setUp` / `tearDown` test lifecycle | Payment gateway selection (Stripe, PayPal, Braintree) |
+| `java.io.InputStream.read(byte[], int, int)` calling abstract `read()` | Payment gateway selection (Stripe, PayPal, Braintree) |
 | Android `Activity` lifecycle callbacks | Compression strategy (gzip, deflate, brotli) |
 
 ---
@@ -376,7 +376,7 @@ This hybrid keeps the pipeline structure locked (Template Method) while making e
 **Q: Template Method and Strategy solve the same problem of varying behavior — what makes you pick inheritance over composition here?**
 **Short:** Pick Template Method when the algorithm's step sequence is fixed and only individual steps vary; otherwise pick Strategy.
 
-Template Method locks the overall order of steps in a `final` method and lets subclasses fill in specific hooks — appropriate when that sequence must never change and reuse across variants matters more than runtime flexibility. Strategy hands the entire algorithm to composition, letting the client inject or swap it at runtime with no inheritance tax. "Prefer composition over inheritance" generally points toward Strategy, but Template Method remains the right call whenever enforcing a fixed pipeline order is itself a requirement, as in `AbstractList` or JUnit's `setUp`/`tearDown` lifecycle.
+Template Method locks the overall order of steps in a `final` method and lets subclasses fill in specific hooks — appropriate when that sequence must never change and reuse across variants matters more than runtime flexibility. Strategy hands the entire algorithm to composition, letting the client inject or swap it at runtime with no inheritance tax. "Prefer composition over inheritance" generally points toward Strategy, but Template Method remains the right call whenever enforcing a fixed pipeline order is itself a requirement, as in `AbstractList` or `HttpServlet.service()` dispatching to `doGet`/`doPost`.
 
 **Q: Why is DataProcessor.process() declared final in the Template Method version?**
 **Short:** Marking process() final prevents subclasses from overriding the skeleton itself, only the individual steps.
@@ -428,10 +428,10 @@ A `Creator` base class defines `someOperation()` as fixed logic that calls the o
 
 If a `DataProcessor` hierarchy grows to a dozen subclasses that differ only in how they implement `saveData()`, while `readData()`/`processData()` stay identical across all of them, the inheritance hierarchy is paying a heavy structural cost (one class per combination, tight coupling to the base) for what's really a single swappable concern. That's the signal to extract just the varying piece into a `SaveStrategy` interface injected into a single concrete class, collapsing N subclasses into one class plus N strategy implementations. This mirrors the general "prefer composition over inheritance" guidance from a concrete, observable code smell.
 
-**Q: Why does JUnit's setUp/tearDown lifecycle use Template Method rather than Strategy?**
-**Short:** JUnit needs to enforce a fixed pipeline (setUp, then test, then tearDown) that test authors cannot reorder.
+**Q: Why did JUnit's setUp/tearDown lifecycle use Template Method rather than Strategy, and is it still Template Method today?**
+**Short:** JUnit 3 used Template Method to fix setUp, test, tearDown order; JUnit 6 keeps the fixed order but finds @BeforeEach and @AfterEach methods by annotation.
 
-The JUnit test runner calls lifecycle methods in a strictly fixed order for every test, and test authors are only meant to fill in the content of `setUp()`/`tearDown()`/the test method itself — never to change the ORDER those run in. That fixed, enforced sequencing is precisely Template Method's use case; if JUnit instead exposed test lifecycle as an injectable Strategy, individual test authors could accidentally reorder setup and teardown relative to the test body, which would be far more error-prone. Android's `Activity` lifecycle callbacks follow the identical rationale.
+In JUnit 3, `TestCase.runBare()` was the template method: it called `setUp()`, then `runTest()`, then `tearDown()` in a `finally` block, and test classes extended `TestCase` to override those hooks. JUnit 4 replaced inheritance with annotations, and JUnit 5 and JUnit 6 (the current line) run `@BeforeEach`, the test method and `@AfterEach` methods found by reflection, so a test class no longer extends a base class. The engine still owns the order, which is the Template Method idea without the inheritance. Either way, test authors are only meant to fill in the content of the setup, teardown and test methods — never to change the ORDER those run in. That fixed, enforced sequencing is precisely Template Method's use case; if JUnit instead exposed test lifecycle as an injectable Strategy, individual test authors could accidentally reorder setup and teardown relative to the test body, which would be far more error-prone. Android's `Activity` lifecycle callbacks follow the identical rationale.
 
 **Q: How would you explain "Template Method is compile-time extension, Strategy is runtime extension" with a concrete consequence?**
 **Short:** A Template Method variant is fixed once compiled into a subclass; a Strategy can be swapped at runtime via setStrategy().
@@ -441,7 +441,7 @@ Which concrete subclass of `DataProcessor` you're using is determined by `new Cs
 **Q: Why would using Strategy be overkill when only one or two steps of an algorithm ever vary?**
 **Short:** Strategy forces callers to construct and inject an object for variation that a simple subclass override handles more directly.
 
-If a pipeline has five fixed steps and only `saveData()` ever changes across two known variants, converting the whole thing to Strategy means defining a `ProcessingStrategy` interface with all five methods, even though four of them will be implemented identically everywhere — pure duplication with no benefit. Template Method handles this case for free: the four identical steps live once in the base class, and only the one varying hook needs subclass-specific code. This is the concrete version of the file's own anti-pattern warning: "Strategy When Template Method Is Enough."
+If a pipeline has five fixed steps and only `saveData()` ever changes across two known variants, converting the whole thing to Strategy means defining a `ProcessingStrategy` interface with all five methods, even though four of them will be implemented identically everywhere — pure duplication with no benefit. Template Method handles this case for free: the four identical steps live once in the base class, and only the one varying hook needs subclass-specific code. This is the concrete version of the anti-pattern warning in `DecisionFlowchart.md`: "Strategy When Template Method Is Enough."
 
 **Q: Why is LayoutManager in Java AWT/Swing cited as Strategy rather than Template Method?**
 **Short:** LayoutManager implementations are fully interchangeable algorithms injected into a container, with no shared base class enforcing structure.

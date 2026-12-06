@@ -175,7 +175,7 @@ sequenceDiagram
     Note over AE,OE: If a were false, AndExpression short-circuits and OrExpression.interpret() never runs
 ```
 
-The recursion bottoms out at the two `VariableExpr` leaves before bubbling results back up through `OrExpression` and `AndExpression`; the short-circuit note is exactly the `if (!lv) return FALSE;` line in the production `AndExpression.interpret()` code in Section 14, and it's the concrete case behind Pitfall #4's warning that evaluation order matters.
+The recursion bottoms out at the two `VariableExpr` leaves before bubbling results back up through `OrExpression` and `AndExpression`; the short-circuit note is exactly the early `return Boolean.FALSE;` line in the production `AndExpression.interpret()` code in Section 14, and it's the concrete case behind Pitfall #4's warning that evaluation order matters.
 
 ---
 
@@ -274,7 +274,7 @@ The recursion bottoms out at the two `VariableExpr` leaves before bubbling resul
 
 ### Production Anchor: Spring Security SpEL @PreAuthorize at 200k checks/sec
 
-`@PreAuthorize("hasRole('ADMIN') and #userId == authentication.principal.id")` is the canonical Java Interpreter in production. Spring Security parses the SpEL string into an AST (`OpAnd`, `MethodReference`, `VariableReference`, `PropertyOrFieldReference`, `StringLiteral`) and evaluates it against an `EvaluationContext` populated with method arguments and the current authentication.
+`@PreAuthorize("hasRole('ADMIN') and #userId == authentication.principal.id")` is the canonical Java Interpreter in production. Spring Security parses the SpEL string into an AST (`OpAnd`, `OpEQ`, `MethodReference`, `VariableReference`, `PropertyOrFieldReference`, `StringLiteral`) and evaluates it against an `EvaluationContext` populated with method arguments and the current authentication.
 
 Illustrative numbers for a high-throughput API gateway at 200k authorization checks/sec (order-of-magnitude, not a published benchmark):
 - First parse + evaluate: ~12 µs (tokenize + AST build + eval).
@@ -296,7 +296,7 @@ flowchart TD
     subgraph AST["AST: Composite of Expression nodes"]
         OPAND["OpAnd"]
         METHREF["MethodReference<br/>hasRole(ADMIN)"]
-        OPEQ["OpEqual"]
+        OPEQ["OpEQ"]
         VARREF["VarRef(userId)"]
         PROPREF["PropertyRef<br/>(auth.principal.id)"]
         OPAND --> METHREF
@@ -317,7 +317,7 @@ flowchart TD
     class RESULT train
 ```
 
-The cached `Parser` step is the one-time cost; every one of the 200k/sec checks re-walks the already-built `OpAnd`/`OpEqual` composite tree via `interpret()`, which is why the single missing cache layer above caused a 4x CPU regression.
+The cached `Parser` step is the one-time cost; every one of the 200k/sec checks re-walks the already-built `OpAnd`/`OpEQ` composite tree via `interpret()`, which is why the single missing cache layer above caused a 4x CPU regression.
 
 ### Production-grade interpreter with caching and sandbox
 
@@ -383,7 +383,7 @@ public final class CachingExpressionEngine {
 - `ognl.OgnlContext` — OGNL used by Struts/MyBatis for property navigation.
 - `org.apache.commons.jexl3.JexlEngine` — Apache Commons JEXL expression engine.
 - `org.mvel2.MVEL` — MVEL embedded expression language.
-- Drools rules engine — RHS conditions compiled to an interpreter over the working memory.
+- Drools rules engine — rule conditions (the `when` side) compiled into a Phreak network, Drools' successor to Rete, evaluated over working memory.
 
 ### Anti-pattern 1: Hand-rolled Interpreter for a non-trivial grammar
 
@@ -587,8 +587,8 @@ A: By carrying source positions through the AST: the parser stamps each node wit
 
 - **SQL/query language parsers** — Database gateways and ORMs parse SQL or query DSLs using an Interpreter: each grammar rule maps to an expression class (`SelectExpression`, `WhereExpression`, `JoinExpression`). The interpreter tree is evaluated against the schema and data.
 - **Config DSLs** — Terraform HCL, Kubernetes CEL (Common Expression Language), and Open Policy Agent Rego are interpreted languages embedded in infrastructure tools. The interpreter evaluates policy expressions to make routing, admission, or authorization decisions.
-- **Rule engines** — Business rule engines (Drools, Easy Rules) represent rules as Interpreter trees. Adding a new rule means adding a new expression node; the engine evaluates the tree against incoming facts to fire matching rules.
-- **Search query parsing** — Elasticsearch's Query DSL, Lucene's query parser, and ElasticSearch's Painless scripting language are all Interpreter implementations — JSON/string queries are parsed into expression trees and evaluated against the inverted index.
+- **Rule engines** — Business rule engines such as Drools represent rules as Interpreter trees. Adding a new rule means adding a new expression node; the engine evaluates the tree against incoming facts to fire matching rules.
+- **Search query parsing** — Elasticsearch's Query DSL and Lucene's query parser are Interpreter implementations: JSON or string queries are parsed into query trees and evaluated against the inverted index. Painless, the Elasticsearch scripting language, takes the other route and compiles each script to JVM bytecode.
 
 ---
 

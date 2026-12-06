@@ -244,7 +244,7 @@ lines. For a new service, build the same shape on Spring `ApplicationEventPublis
 published benchmark; Guava ships no official `EventBus` JMH numbers):
 - 50,000 payment events/sec peak throughput
 - Guava `EventBus` (sync, no I/O): ~1M dispatches/sec, single-threaded
-- `AsyncEventBus` with 16-thread pool: payment thread post latency drops from 800ms to <1ms
+- `AsyncEventBus` with 8 core threads (16 max): payment thread post latency drops from 800ms to <1ms
 - Bounded queue (capacity 10,000): back-pressure prevents OOM during subscriber lag spikes
 - Memory: each `@Subscribe` registration costs ~80 bytes (a `Subscriber` holding a reflective `Method` plus a STRONG reference to the target — Guava never wraps subscribers in a `WeakReference`)
 - Fraud subscriber SLA: 200ms; async executor isolates timeout from payment thread
@@ -261,7 +261,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    PT(["Payment API Thread"]) -->|"post(PaymentEvent)<br/>returns under 1ms"| BUS("AsyncEventBus<br/>Guava, 16 threads,<br/>queue=10000")
+    PT(["Payment API Thread"]) -->|"post(PaymentEvent)<br/>returns under 1ms"| BUS("AsyncEventBus<br/>Guava, 8-16 threads,<br/>queue=10000")
     BUS -->|"fan-out to 8<br/>@Subscribe handlers"| H1("Audit Log")
     BUS --> H2("Fraud Check")
     BUS --> H3("Ledger Update")
@@ -290,7 +290,7 @@ flowchart LR
     class B1,B2,B3,B4 frozen
 ```
 
-*Guava's `AsyncEventBus` decouples the payment thread from all eight subscribers — `post()` returns in under 1ms while each handler runs independently on the 16-thread pool, so a slow fraud check can no longer stall billing or notifications.*
+*Guava's `AsyncEventBus` decouples the payment thread from all eight subscribers — `post()` returns in under 1ms while each handler runs independently on the executor's pool, so a slow fraud check can no longer stall billing or notifications.*
 
 ```java
 // Java 25 LTS — Guava AsyncEventBus with bounded executor
@@ -394,13 +394,13 @@ public class FraudCheckSubscriber {
   `AbstractButton` walks that array backwards directly.
 - **Java `PropertyChangeSupport`** (`java.beans`): `firePropertyChange(name, old, new)` is the JDK's
   built-in observer for JavaBeans; used by Swing `JComponent` for bound properties.
-- **RxJava `Observable.subscribe()`**: reactive push-based observer with backpressure, error channels,
-  and completion signals; `Subject` classes (`PublishSubject`, `BehaviorSubject`) act as both
-  Observable and Observer.
+- **RxJava 3 `Observable` / `Flowable`**: reactive push-based observers with error channels and
+  completion signals; only `Flowable` supports backpressure, `Observable` does not. `Subject`
+  classes (`PublishSubject`, `BehaviorSubject`) act as both Observable and Observer.
 - **Reactor `Flux.subscribe(CoreSubscriber)`**: Project Reactor's reactive Observer; `publishOn` /
   `subscribeOn` decide which scheduler each subscriber runs on.
-- **Hibernate `@EntityListeners` / `@PostPersist`**: entity-lifecycle Observer, the mechanism behind
-  Spring Data auditing (`@CreatedDate`, `@LastModifiedDate`).
+- **JPA `@EntityListeners` with `@PrePersist` / `@PreUpdate`**: entity-lifecycle Observer; Spring
+  Data's `AuditingEntityListener` uses it to fill `@CreatedDate` and `@LastModifiedDate`.
 - **Android `LiveData.observe(LifecycleOwner, Observer)`**: lifecycle-aware Observer that
   auto-unregisters when the owner reaches DESTROYED — the framework's built-in answer to the
   never-unregistered leak below.
@@ -486,26 +486,25 @@ public class AnalyticsSubscriber {
     }
 }
 
-// FIX Option B — WeakReference subscriber wrapper for non-Spring contexts
-// Guava does NOT do this automatically; you must wrap if lifecycle is uncontrolled.
-// The safest production approach: always pair register() with an explicit unregister()
-// in a try-finally or AutoCloseable pattern.
-public class WeakSubscriberWrapper implements AutoCloseable {
-    private final WeakReference<Object> ref;
+// FIX Option B: scope the registration with AutoCloseable (non-Spring contexts).
+// A WeakReference wrapper would not help: EventBus holds every subscriber strongly
+// and has no weak mode, so the bus alone keeps the object alive.
+public final class Registration implements AutoCloseable {
     private final EventBus bus;
+    private final Object subscriber;
 
-    public WeakSubscriberWrapper(EventBus bus, Object subscriber) {
+    public Registration(EventBus bus, Object subscriber) {
         this.bus = bus;
-        this.ref = new WeakReference<>(subscriber);
+        this.subscriber = subscriber;
         bus.register(subscriber);
     }
 
     @Override
     public void close() {
-        Object sub = ref.get();
-        if (sub != null) bus.unregister(sub);
+        bus.unregister(subscriber);
     }
 }
+// try (var reg = new Registration(bus, screenListener)) { ... }   // unregistered on exit
 ```
 
 ---
@@ -562,7 +561,7 @@ public class FraudObserver {
 |---|---|---|---|
 | Synchronous EventBus (no I/O) | ~1 us | Per-subscriber — `Subscriber.dispatchEvent` catches and routes to the `SubscriberExceptionHandler` | ~80 bytes |
 | Synchronous EventBus (with DB write) | 200-800 ms | Exceptions isolated, but latency is not — the poster's thread runs every subscriber | ~80 bytes |
-| AsyncEventBus, 16-thread pool | < 1 ms | Full — exception caught by handler | ~80 bytes + thread stack |
+| AsyncEventBus, 8 core / 16 max threads | < 1 ms | Full — exception caught by handler | ~80 bytes + thread stack |
 | Spring @TransactionalEventListener | < 1 ms (post-commit) | None by default — `SimpleApplicationEventMulticaster` only wraps listeners when an `ErrorHandler` is configured | ~200 bytes (proxy) |
 | RxJava Observable.subscribe() | < 1 ms | Full per stream | ~300 bytes (subscription) |
 
@@ -946,8 +945,8 @@ A: One Subject maintains a list of Observers. When the Subject changes state, it
 A: When an Observer registers with a Subject but is never detached, the Subject holds a strong reference to it. Even if no other code references the Observer, it cannot be GC'd. This is a memory leak. Fix: always call `detach()` in the Observer's cleanup method.
 
 **Q: Push vs. Pull model — which do you prefer?**
-**Short:** Pull is generally safer since the Observer reads state on its own schedule instead of risking stale pushed data.
-A: Pull is generally safer. With push, the Subject may send stale data if the observer list is iterated asynchronously. With pull, the Observer reads state when it's ready. However, pull requires the Observer to hold a reference to the Subject, which adds coupling. The right choice depends on whether Observers need the exact state at the moment of notification.
+**Short:** Push an immutable event by default, because an observer that pulls later reads the current state, not the state at notification time.
+A: Push is the safer default. With pull, the Observer calls `subject.getState()` after it is notified, and with asynchronous or delayed delivery it reads the *current* state, not the state at the moment of the change. That is the stale-read bug in Anti-Pattern 3 above. Pushing an immutable event object, such as a record that carries the changed values, gives every Observer the same snapshot and removes the back-reference to the Subject. Pull still fits when the payload is large and most Observers need only a small part of it, and when delivery is synchronous, so the Subject cannot change between `notify()` and `getState()`. Pull also requires the Observer to hold a reference to the Subject, which adds coupling. The right choice depends on whether Observers need the exact state at the moment of notification; if they do, push.
 
 **Q: How do you make Observer thread-safe?**
 **Short:** Use a CopyOnWriteArrayList for the observer list and synchronize attach/detach to make Observer thread-safe.

@@ -471,42 +471,42 @@ reader scrolls that saw a duplicate post: 0  (across 1,000+ pages read during th
 ## Interview Questions with Answers
 
 **Q: Why does offset pagination break on a live feed?**
-**Short:** new posts shift every position, so the next offset points at items the user already saw.
+**Short:** New posts shift every position, so the next offset points at items the user already saw.
 
 Offset pagination asks for "items 3 to 5 of the current list". When two posts arrive on top between page 1 and page 2, every old post moves down two places, and page 2 starts two items too early. The demo shows exactly this: page 1 is `8, 7, 6`, two posts arrive, and page 2 at offset 3 is `7, 6, 5`. If posts are deleted instead, the list moves up and items are skipped. A keyset cursor avoids both, because it describes a position by content ("older than post 6"), not by index.
 
 **Q: What does a keyset cursor contain for a chronological feed, and why the post id?**
-**Short:** the timestamp and id of the last item seen; the id breaks ties between posts with the same timestamp.
+**Short:** The timestamp and id of the last item seen; the id breaks ties between posts with the same timestamp.
 
 The next page is "posts with `createdAt < ts`, or `createdAt == ts` and `id < lastId`", in descending order. Timestamps alone are not unique: two posts in the same second would either both be skipped or both repeated at a page boundary. Adding the id makes the order total and the cursor exact. Encode it opaquely (for example base64) so clients cannot build their own cursors and so the format can change later.
 
 **Q: Why can't a ranked feed use the score of the last item as its cursor?**
-**Short:** scores change with time and engagement, so "score below X" selects a different set on every request.
+**Short:** Scores change with time and engagement, so "score below X" selects a different set on every request.
 
 An engagement score decays as a post ages and rises when it gets likes. Between two page requests, posts the user already passed can fall below the cursor score and reappear, and posts they have not seen can rise above it and be skipped. Re-ranking each page has the same problem and costs a full ranking per page. The fix is to rank once per session, cache the ordered id list per user, and make the cursor a position in that list.
 
 **Q: Fan-out on write or fan-out on read: which one, and when?**
-**Short:** push for normal authors for cheap reads; pull for authors above a follower threshold to avoid write storms.
+**Short:** Push for normal authors for cheap reads; pull for authors above a follower threshold to avoid write storms.
 
 Fan-out on write copies a post id into every follower's inbox, so a read is one inbox lookup, but a post by an author with 20,000 followers costs 20,000 writes. Fan-out on read writes nothing and merges every followed author's timeline at read time, which is expensive for users who follow many authors. The hybrid pushes for authors below the threshold and pulls for the few above it. In the demo, hybrid cuts 22,000 inbox writes to 2,000, and the reader still sees all 11 posts.
 
 **Q: How do you choose the celebrity threshold?**
-**Short:** where the cost of pushing to all followers exceeds the cost of every follower pulling that author at read time.
+**Short:** Where the cost of pushing to all followers exceeds the cost of every follower pulling that author at read time.
 
 Pushing costs F writes per post, once. Pulling costs one timeline read (usually cached) per follower read. Authors with very many followers and frequent posts are the ones where push cost dominates; authors whose followers read rarely also favour pull. The threshold is a tuning value set from measured costs, not a constant from a paper, and it is checked at publish time, so an author who crosses it simply stops being pushed for new posts.
 
 **Q: A user unfollows someone, but their old posts are still in the user's inbox. What do you do?**
-**Short:** leave the ids there and re-check the follow graph on read; removing them would be another fan-out.
+**Short:** Leave the ids there and re-check the follow graph on read; removing them would be another fan-out.
 
 Deleting the author's ids from the inbox means scanning the inbox or tracking which ids came from which author, for every unfollow. The read path already hydrates every id through the post store, so adding a `follows(viewer, author)` check costs one set lookup per candidate. The same check handles deleted posts (`posts.get(id)` returns null). In the demo the inbox still holds 3 ids after an unfollow and a delete, and the feed shows the 1 that is still valid.
 
 **Q: Why does the inbox store post ids and not full posts?**
-**Short:** ids are small, and edits, deletes and like counts then need no re-fan-out.
+**Short:** Ids are small, and edits, deletes and like counts then need no re-fan-out.
 
 A post body copied into 300 inboxes must be updated in 300 places when it is edited and filtered in 300 places when it is deleted. An id is 8 bytes and always resolves to the current post. The cost is a hydration step on read (a multi-get from the post store or its cache), which is cheap compared with the writes it saves. Like counts change constantly, so they must come from the store at read time anyway.
 
 **Q: Why bound the inbox, and what happens to posts that fall off?**
-**Short:** the bound caps memory per user; users almost never scroll past a few hundred posts, and old posts stay in authors' timelines.
+**Short:** The bound caps memory per user; users almost never scroll past a few hundred posts, and old posts stay in authors' timelines.
 
 An unbounded inbox for a user who follows many active authors grows without limit. Capping it at 500 newest ids bounds memory at about 4 KB of ids per user. The rare user who scrolls past the cap can fall back to a pull from the followed authors' timelines for older posts, because the timelines are the source of truth. The demo confirms the cap holds at 500 after 4,000 posts to 300 followers.
 
@@ -516,31 +516,31 @@ An unbounded inbox for a user who follows many active authors grows without limi
 The cache is an access-ordered `LinkedHashMap` with `removeEldestEntry` evicting past a maximum size, plus a creation timestamp checked on every read. An evicted or expired session returns a clear "refresh from the top" error instead of silently re-ranking, because a silent re-rank would break the no-repeats promise mid-scroll. In the demo, two extra sessions on a cache of size 2 evict two old ones, and a session older than 600 seconds expires.
 
 **Q: How is the ranking pluggable, and why add a decorator?**
-**Short:** the service sorts by `score()` from a strategy; decorators stack boosts on any base strategy without new subclasses.
+**Short:** The service sorts by `score()` from a strategy; decorators stack boosts on any base strategy without new subclasses.
 
 `FdRankingStrategy` has one method, `score(post, viewer, now)`. Chronological returns the timestamp; engagement-decay divides engagement by a power of age. A boost such as affinity is not a different ranker but a modifier, so it wraps one: `new FdAffinityBoost(new FdEngagementDecay(1.5))`. Without the decorator you would need `ChronologicalWithAffinity`, `DecayWithAffinity` and so on for every combination.
 
 **Q: Why apply filters after ranking, and why in a fixed order?**
-**Short:** filters need the ranked order to decide what to defer, and each filter's input must be the previous filter's output.
+**Short:** Filters need the ranked order to decide what to defer, and each filter's input must be the previous filter's output.
 
 A diversity rule ("at most 2 posts in a row from one author") is about positions, so it needs the final order. Muting must come first: if diversity ran first, it might defer a post to make room for a muted author's post that is then removed, leaving a gap in the order it built. Running filters as an ordered list makes this dependency visible. The diversity filter defers instead of dropping, so a muted-free feed never loses posts, it only reorders them.
 
 **Q: How do you keep the feed correct when posts are published while users are reading?**
-**Short:** take snapshots under per-inbox locks, and page by keyset or by session snapshot so new posts never shift positions.
+**Short:** Take snapshots under per-inbox locks, and page by keyset or by session snapshot so new posts never shift positions.
 
 Each inbox is a synchronized bounded deque, and readers copy it before ranking, so a concurrent push never corrupts the reader's list. Keyset pages only ever return posts older than the cursor, and every new post is newer than any cursor the reader holds, so a concurrent publish cannot cause a repeat. The demo runs 4 writers and 4 readers at once and finds 0 scrolls with a duplicate across more than 1,000 pages.
 
 **Q: What changes when the feed runs on many servers?**
-**Short:** inboxes and snapshots move to a shared store, fan-out moves to workers, and keyset cursors carry all their state.
+**Short:** Inboxes and snapshots move to a shared store, fan-out moves to workers, and keyset cursors carry all their state.
 
 `FdInbox` becomes a capped sorted set per user in a shared store, written by workers that consume a post-created event, so `publish()` returns after one write. The snapshot cache moves to a shared store keyed by session id, or the client keeps the ordered id list itself. Keyset cursors are stateless by design, which is why chronological feeds scale most easily. The read pipeline, including the re-check on read, does not change.
 
 **Q: How would you show "3 new posts" without disturbing the current scroll?**
-**Short:** count posts newer than the first item of the current session and push the count; prepend them only on refresh.
+**Short:** Count posts newer than the first item of the current session and push the count; prepend them only on refresh.
 
 The session snapshot (or the first keyset of the session) marks where the user started. A lightweight query, or an event pushed to the client, reports how many candidates are newer than that mark. The client shows a banner, and tapping it starts a new session from the top. This keeps the promise that a scroll never reorders under the user's thumb, which is exactly why the ranked feed in the demo shows `VIRAL` only after the refresh.
 
 **Q: What would you persist, and what is safe to lose?**
-**Short:** persist posts and the follow graph; inboxes and snapshots are derived caches you can rebuild.
+**Short:** Persist posts and the follow graph; inboxes and snapshots are derived caches you can rebuild.
 
 Posts and follows are the source of truth and live in a durable store. An inbox can always be rebuilt from the followed authors' recent posts, so losing it costs one slower read (a pull) for that user, not data. A snapshot lost to eviction or a restart costs the user a refresh. Designing derived data to be rebuildable is what lets the inbox store use a fast, memory-based system without durability guarantees.

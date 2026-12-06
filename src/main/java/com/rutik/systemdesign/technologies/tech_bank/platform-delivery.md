@@ -1038,16 +1038,6 @@ On a self-managed control plane this is the backup tool, because a Kubernetes cl
 **Lang:** go
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, security/supply-chain-and-runtime-security @2
 
-### Feature flags
-**Short:** Runtime switches that decouple deploy from release, enabling dark launches, gradual rollout and instant rollback.
-**Kind:** concept
-**Lang:** *
-**Roles:** platform-delivery/feature-flags-and-experimentation @1, platform-delivery/ci-cd-and-release @2
-
-A flag is a conditional in running code whose value comes from configuration rather than a deploy, which separates two things usually welded together: shipping the code and turning the behaviour on. Lifespans vary widely, from a release toggle that lasts days to an operational kill switch that outlives the subsystem. Evaluation is normally in-process against rules fetched from a service, so it costs no network call on the request path.
-
-They are what makes trunk-based development and continuous deployment safe, and they turn a rollback from a rebuild into a configuration change. The cost is combinatorial, since every live flag doubles the number of states and no test suite covers the product of a dozen of them. Give every flag an owner and a removal date, treat a stale flag as a defect, and keep flags that gate risk separate from those that gate entitlement.
-
 ### Firebase Remote Config
 **Short:** Firebase service that changes app behavior and appearance from the cloud, with conditions and staged rollouts.
 **Kind:** tech

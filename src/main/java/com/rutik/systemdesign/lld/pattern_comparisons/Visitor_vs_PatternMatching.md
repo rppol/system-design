@@ -114,7 +114,7 @@ static int eval(Expr expr) {
 }
 ```
 
-Adding a `default` branch to a pattern-matching `switch` over a sealed type throws away the one property that makes the whole exercise worth it — exhaustiveness checking. The same failure mode in Visitor is an abstract `visit()` method with no body, or a base visitor class supplying a silent no-op default for every type: both let a forgotten case compile clean and fail (or do nothing) at runtime instead of at build time.
+Adding a `default` branch to a pattern-matching `switch` over a sealed type throws away the one property that makes the whole exercise worth it — exhaustiveness checking. The same failure mode in Visitor is a base visitor class, or a `default` method on the visitor interface, that supplies a silent no-op for every type: both let a forgotten case compile clean and fail (or do nothing) at runtime instead of at build time.
 
 ---
 
@@ -123,7 +123,7 @@ Adding a `default` branch to a pattern-matching `switch` over a sealed type thro
 The **expression problem** asks for a way to add both new *types* and new *operations* to a data model, without modifying existing code and without losing static type safety. Neither Visitor nor sealed-`switch` solves it for free — each picks a different half to make easy, and it is worth stating plainly which half each one gives up:
 
 - **Adding a new operation** is cheap in both. Visitor: write one new `ConcreteVisitor` class; nothing existing changes. Sealed `switch`: write one new function with a case per type; nothing existing changes. On this axis they tie.
-- **Adding a new type** is where they diverge, and this is the axis interview answers usually gloss over. Visitor over an **open** (unsealed) hierarchy genuinely allows it — a third party can define a new `Element` implementation, implement `accept()`, and plug into the system, though every *existing* visitor must now be revisited to add a case for it (or inherit a default). A **sealed** hierarchy explicitly forbids it: the `permits` clause is a closed, compile-time-checked list, so a new subtype cannot be added without editing the sealed type's own declaration — which, for a published library, is a breaking, major-version change, not an extension.
+- **Adding a new type** is where they diverge, and this is the axis interview answers usually gloss over. Visitor over an **open** (unsealed) hierarchy genuinely allows it — a third party can define a new `Element` implementation, implement `accept()`, and plug into the system, though every *existing* visitor must now be revisited to add a case for it (or inherit a default). In the classic GoF form the visitor interface names one `visitX` per element type, so a third party's new element has no `visitX` of its own to call from `accept()`; designs that must stay open add a generic fallback such as `visitOther(Element)` or use the Acyclic Visitor variant, which tests the visitor for a per-type interface with `instanceof`. A **sealed** hierarchy explicitly forbids it: the `permits` clause is a closed, compile-time-checked list, so a new subtype cannot be added without editing the sealed type's own declaration — which, for a published library, is a breaking, major-version change, not an extension.
 
 So the honest framing is not "sealed types solve the expression problem better." It is: **sealed types deliberately opt out of the expression problem's extensibility goal in exchange for compiler-checked completeness**, while Visitor keeps the hierarchy genuinely open at the cost of every visitor needing a touch point for every type. Neither is a strictly dominant choice — they are answers to different questions ("must this stay open to strangers?" vs. "do I want the compiler to prove I handled everything?").
 
@@ -136,7 +136,7 @@ So the honest framing is not "sealed types solve the expression problem better."
 | **Hierarchy** | Open — any class can implement the element interface | Closed — `permits` enumerates every subtype at compile time |
 | **Adding an operation** | New `ConcreteVisitor` class, zero edits to existing code | New function, zero edits to existing code |
 | **Adding a type** | New element class + one method per existing visitor (or an inherited default) | Edit the sealed declaration's `permits` list — a breaking change for consumers |
-| **Exhaustiveness check** | Manual — a forgotten `visit()` override compiles silently unless the visitor is abstract with no default | Automatic — the compiler rejects a non-exhaustive `switch` with no `default` |
+| **Exhaustiveness check** | Compile-time only while every `visitX` stays abstract on the visitor interface; lost once a base visitor supplies no-op defaults | Automatic — the compiler rejects a non-exhaustive `switch` with no `default` |
 | **Boilerplate** | `accept()` on every element, a visitor interface, one method per type per visitor | None — a `switch` expression and record deconstruction patterns |
 | **Operation as first-class object** | Yes — a `ConcreteVisitor` instance can be passed, stored, composed | No — a `switch`-based function is not itself an object unless wrapped in one |
 | **Accumulating state across a traversal** | Natural — the visitor instance holds fields across the whole walk | Awkward — an exhaustive `switch` is naturally one-shot per call; state needs an explicit accumulator parameter |

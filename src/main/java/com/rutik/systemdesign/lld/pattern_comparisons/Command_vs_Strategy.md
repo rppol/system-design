@@ -223,7 +223,7 @@ public class StrategyDemo {
 
 ---
 
-## Key Structural Differences — ASCII Class Diagrams
+## Key Structural Differences: Class Diagrams
 
 ### Command
 
@@ -364,7 +364,7 @@ flowchart LR
 | Menu items / toolbar buttons in GUIs | `java.util.Comparator` for sorting |
 | Database transaction log (replay / rollback) | Payment processors (credit card, PayPal, crypto) |
 | Job queues (e.g., Celery tasks, Sidekiq) | Tax calculators per region/country |
-| Git commits (each commit is a reversible command) | Route finding (Dijkstra vs A* vs BFS) |
+| `javax.swing.undo.UndoableEdit` objects in an `UndoManager` | Route finding (Dijkstra vs A* vs BFS) |
 | Macro recording in spreadsheets | Compression algorithms (zip, gzip, lz4) |
 
 ---
@@ -457,9 +457,9 @@ The surface similarity is real: both wrap behavior behind an interface and let a
 `Sorter.setStrategy(new QuickSortStrategy())` reassigns one field on an existing `Sorter`, immediately changing future behavior with no new object needed elsewhere. There's no equivalent "swap the command" operation — each Command instance is already bound to a specific receiver and specific parameters, so "switching" means constructing an entirely new Command object and invoking it. This reflects that Strategy is about swapping *how*, while Command is about capturing *one particular what*.
 
 **Q: What real-world example shows Command being used purely for its undo capability, without Strategy involved?**
-**Short:** Git commits are Command objects — each is a reversible unit of change with no algorithm-swapping involved.
+**Short:** Swing's UndoableEdit objects in an UndoManager are Commands kept only so each edit can be undone and redone.
 
-Every Git commit captures a specific, self-contained change (the "what") and can be reverted (`git revert`) without any notion of interchangeable algorithms — there's nothing analogous to a Strategy in play. Database transaction logs work the same way: each logged operation is a Command-like record that can be replayed or rolled back. Neither example needs Strategy because neither involves choosing between multiple ways to perform the same task — only capturing and possibly reversing one specific action.
+Every `javax.swing.undo.UndoableEdit` captures one specific, self-contained edit (the "what") with its own `undo()` and `redo()`, and `UndoManager` keeps them in order so the user can step back and forward without any notion of interchangeable algorithms — there's nothing analogous to a Strategy in play. Git is a weaker example: a commit stores a snapshot of the tree, not an operation, and `git revert` computes a new inverse commit from the diff. Database transaction logs work the same way: each logged operation is a Command-like record that can be replayed or rolled back. Neither example needs Strategy because neither involves choosing between multiple ways to perform the same task — only capturing and possibly reversing one specific action.
 
 **Q: What real-world example shows Strategy being used with no undo or history involved?**
 **Short:** java.util.Comparator is a pure Strategy — swappable, stateless, and with no concept of reversing a comparison.

@@ -19,7 +19,7 @@ Provide a surrogate or placeholder for another object to control access to it �
 
 **Mental model**: You want to control access to an object — delay creation until needed (virtual proxy), check permissions before delegating (protection proxy), log or cache calls (smart proxy), or communicate with remote objects (remote proxy). The Proxy implements the same interface as the real object, so clients don't know they're using a proxy. All control logic lives in the proxy.
 
-**Why it matters**: Proxies are ubiquitous in frameworks — Spring's `@Transactional` and `@Cacheable` use dynamic proxies; Hibernate's lazy loading uses proxies to defer database queries; React's virtual DOM is a proxy for the real DOM. Understanding proxies explains how many "magic" framework features work.
+**Why it matters**: Proxies are ubiquitous in frameworks — Spring's `@Transactional` and `@Cacheable` use dynamic proxies; Hibernate's lazy loading uses proxies to defer database queries; JavaScript's built-in `Proxy` object, which Vue 3 uses for reactivity, intercepts every property read and write on a target object. Understanding proxies explains how many "magic" framework features work.
 
 **Key insight**: Proxy and Decorator are structurally identical (both wrap and delegate), but their intent differs. Proxy controls access to the real subject; Decorator adds new behavior. A proxy always has a reference to the real object it controls; a Decorator may be composed without knowing the final component.
 
@@ -268,12 +268,12 @@ The two mechanics are easy to confuse but branch on different things: a Protecti
 
 A typical Spring Boot service runs at ~20k `@Transactional` method invocations/sec across `OrderService`, `PaymentService`, `InventoryService`. Each call passes through a CGLIB-generated proxy that opens (or joins) a database transaction, executes the target method, then commits or rolls back. Per-call cost is on the order of a microsecond — nearly all of it the transaction advice (thread-local transaction status plus begin/commit bookkeeping) rather than the proxy dispatch, which is nanosecond-scale — amortized below noise vs. typical 5-20ms DB query times. Bytecode generation cost is paid once per proxied class at startup (~5ms per class; ~150 classes ~ 750ms added to startup).
 
-In parallel, Hibernate wraps every `@ManyToOne(fetch = LAZY)` association in a `HibernateProxy` (Javassist or ByteBuddy). `order.getCustomer()` returns the proxy immediately; the database is hit only when a field is touched (`customer.getName()`).
+In parallel, Hibernate wraps every `@ManyToOne(fetch = LAZY)` association in a `HibernateProxy` (a class generated with Byte Buddy). `order.getCustomer()` returns the proxy immediately; the database is hit only when a field is touched (`customer.getName()`).
 
 ```mermaid
 sequenceDiagram
     participant Caller as caller code
-    participant Proxy as proxy ($$EnhancerByCGLIB)
+    participant Proxy as proxy ($$SpringCGLIB$$0)
     participant Bean as target bean (OrderServiceImpl)
 
     Caller->>Proxy: ctx.getBean() then service.create(Order req)
@@ -372,7 +372,7 @@ public class ReportService {
 ### Famous Codebase Usages
 
 - **Spring AOP**: `org.springframework.aop.framework.JdkDynamicAopProxy` (interface-based) and `org.springframework.aop.framework.CglibAopProxy` (class-based). Activated by `@EnableTransactionManagement`, `@EnableCaching`, `@EnableAsync`. Plain Spring Framework picks the JDK proxy when the target implements an interface and CGLIB otherwise; Spring Boot has set `spring.aop.proxy-target-class=true` by default since Boot 2.0, so a Boot app gets CGLIB either way.
-- **Hibernate**: `org.hibernate.proxy.HibernateProxy`, `org.hibernate.proxy.LazyInitializer`. `session.getReference(Order.class, id)` returns a proxy; `session.get(...)` returns the real entity.
+- **Hibernate**: `org.hibernate.proxy.HibernateProxy`, `org.hibernate.proxy.LazyInitializer`. `session.getReference(Order.class, id)` returns a proxy; `session.find(Order.class, id)` returns the real entity.
 - **JDK dynamic proxy**: `java.lang.reflect.Proxy.newProxyInstance(loader, interfaces, handler)`. Used by MyBatis mapper interfaces, Retrofit, OpenFeign, and JAX-WS clients.
 - **RMI stubs**: `java.rmi.server.RemoteStub` (pre-JDK 5) and modern dynamic stubs — remote proxies that marshal calls over the wire.
 - **gRPC stubs**: generated `*BlockingStub`/`*FutureStub` classes are remote proxies wrapping a `Channel`.
@@ -493,7 +493,7 @@ A: Both wrap an object with the same interface. The key difference is intent: Pr
 **Q: How do you implement a thread-safe Virtual Proxy in Java?**
 **Short:** Use double-checked locking with volatile, AtomicReference with compareAndSet, or a lazily-initialized Supplier.
 
-A: Use double-checked locking with a `volatile` field, or use `AtomicReference` with `compareAndSet`, or use `Supplier<T>` with lazy initialization (`Lazy<T>`).
+A: Use double-checked locking with a `volatile` field, or use `AtomicReference` with `compareAndSet`, or use a memoizing `Supplier<T>` such as Guava's `Suppliers.memoize`, which runs the expensive factory once and is thread-safe.
 
 **Q: Can you use Java's built-in dynamic proxy?**
 **Short:** Yes, java.lang.reflect.Proxy.newProxyInstance creates a runtime proxy via an InvocationHandler, but only for interfaces.

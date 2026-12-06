@@ -1,10 +1,35 @@
 # SOLID Principles - Master Overview
 
+---
+
+## 1. Concept Overview
+
 SOLID is an acronym for five object-oriented design principles collected and named by Robert C. Martin (Uncle Bob) in his 2000 paper *Design Principles and Design Patterns*. Two of the five predate that collection and are not Martin's: the Open/Closed Principle is Bertrand Meyer's (*Object-Oriented Software Construction*, 1988) and the Liskov Substitution Principle is Barbara Liskov's (OOPSLA 1987 keynote, formalized with Jeannette Wing in 1994). The mnemonic **SOLID** itself was coined by Michael Feathers around 2004, not by Martin. These principles form the foundation of maintainable, scalable, and testable software design. They are not rigid rules but guidelines that help you reason about design decisions.
+
+### The Five Principles at a Glance
+
+| Principle | Full Name | One-Line Summary | Key Question |
+|---|---|---|---|
+| **S** | Single Responsibility Principle | A class should have only one reason to change | "What is this class responsible for?" |
+| **O** | Open/Closed Principle | Open for extension, closed for modification | "Can I add behavior without touching existing code?" |
+| **L** | Liskov Substitution Principle | Subtypes must be substitutable for their base types | "Can I swap this subclass in anywhere the parent is used?" |
+| **I** | Interface Segregation Principle | No client should depend on methods it does not use | "Does this interface force anyone to implement irrelevant methods?" |
+| **D** | Dependency Inversion Principle | Depend on abstractions, not concretions | "Does high-level policy depend on low-level detail?" |
+
+### Why SOLID Matters
+
+Without SOLID principles, codebases tend toward:
+- **Rigidity**: A single change requires modifications in many places
+- **Fragility**: Changing one thing breaks seemingly unrelated parts
+- **Immobility**: Code cannot be reused because it is tightly coupled
+- **Viscosity**: The right design is harder to implement than the wrong one
+- **Needless complexity**: Abstractions added speculatively with no current benefit
+
+SOLID principles directly counteract each of these symptoms. Martin named the first four as symptoms of "rotting design" in the same 2000 paper that collected the principles, and added needless complexity in his 2002 book *Agile Software Development*.
 
 ---
 
-## Intuition
+## 2. Intuition
 
 > **One-line analogy**: SOLID principles are the load-bearing walls of software design — violate them and your codebase's structure slowly collapses under the weight of change.
 
@@ -16,32 +41,7 @@ SOLID is an acronym for five object-oriented design principles collected and nam
 
 ---
 
-## The Five Principles at a Glance
-
-| Principle | Full Name | One-Line Summary | Key Question |
-|---|---|---|---|
-| **S** | Single Responsibility Principle | A class should have only one reason to change | "What is this class responsible for?" |
-| **O** | Open/Closed Principle | Open for extension, closed for modification | "Can I add behavior without touching existing code?" |
-| **L** | Liskov Substitution Principle | Subtypes must be substitutable for their base types | "Can I swap this subclass in anywhere the parent is used?" |
-| **I** | Interface Segregation Principle | No client should depend on methods it does not use | "Does this interface force anyone to implement irrelevant methods?" |
-| **D** | Dependency Inversion Principle | Depend on abstractions, not concretions | "Does high-level policy depend on low-level detail?" |
-
----
-
-## Why SOLID Matters
-
-Without SOLID principles, codebases tend toward:
-- **Rigidity**: A single change requires modifications in many places
-- **Fragility**: Changing one thing breaks seemingly unrelated parts
-- **Immobility**: Code cannot be reused because it is tightly coupled
-- **Viscosity**: The right design is harder to implement than the wrong one
-- **Needless complexity**: Abstractions added speculatively with no current benefit
-
-SOLID principles directly counteract each of these symptoms.
-
----
-
-## The Principles in Detail
+## 3. Core Principles
 
 ### S - Single Responsibility Principle (SRP)
 
@@ -51,8 +51,6 @@ SOLID principles directly counteract each of these symptoms.
 
 **Files:** [SingleResponsibility.md](SingleResponsibility.md)
 
----
-
 ### O - Open/Closed Principle (OCP)
 
 **Definition:** Software entities should be open for extension but closed for modification.
@@ -60,8 +58,6 @@ SOLID principles directly counteract each of these symptoms.
 **Core idea:** You should be able to add new behavior to a system without altering existing, tested code. Typically achieved through polymorphism, composition, and well-defined abstractions.
 
 **Files:** [OpenClosed.md](OpenClosed.md)
-
----
 
 ### L - Liskov Substitution Principle (LSP)
 
@@ -71,8 +67,6 @@ SOLID principles directly counteract each of these symptoms.
 
 **Files:** [LiskovSubstitution.md](LiskovSubstitution.md)
 
----
-
 ### I - Interface Segregation Principle (ISP)
 
 **Definition:** No client should be forced to depend on methods it does not use.
@@ -80,8 +74,6 @@ SOLID principles directly counteract each of these symptoms.
 **Core idea:** Fat interfaces create tight coupling between unrelated clients. Splitting interfaces into role-specific contracts keeps clients decoupled and makes implementations focused.
 
 **Files:** [InterfaceSegregation.md](InterfaceSegregation.md)
-
----
 
 ### D - Dependency Inversion Principle (DIP)
 
@@ -93,7 +85,42 @@ SOLID principles directly counteract each of these symptoms.
 
 ---
 
-## How the Principles Relate to Each Other
+## 4. Types / Architectures / Strategies
+
+### 4.1 Class-level principles and component-level principles
+
+SOLID works at the level of classes and interfaces. In *Clean Architecture* (2017), Martin restates the same ideas for components, the units you release and deploy (a JAR, a Gradle module, a Java module). Interviewers at principal level sometimes ask for this second set, because it is where SOLID meets build and release boundaries.
+
+| Component principle | Group | What it says | SOLID principle it extends |
+|---|---|---|---|
+| Common Closure Principle (CCP) | Cohesion | Put classes that change for the same reason at the same time in one component | SRP, restated for components |
+| Common Reuse Principle (CRP) | Cohesion | Do not force users of a component to depend on classes they do not use | ISP, restated for components |
+| Reuse/Release Equivalence Principle (REP) | Cohesion | The unit of reuse is the unit of release, so a component needs version numbers and release notes | None directly |
+| Acyclic Dependencies Principle (ADP) | Coupling | The component dependency graph must have no cycles | DIP is the usual tool to break a cycle |
+| Stable Dependencies Principle (SDP) | Coupling | Depend in the direction of stability | DIP: volatile details depend on stable policy |
+| Stable Abstractions Principle (SAP) | Coupling | A component should be as abstract as it is stable | OCP and DIP: stable components are extended through their abstractions |
+
+### 4.2 Two strategies for applying SOLID
+
+| Strategy | When it fits | Risk |
+|---|---|---|
+| Up front, at known boundaries | Boundaries that change on a schedule you can see: the database, external APIs, payment providers, message brokers. Apply DIP and ISP here on day one | Low. These seams pay for themselves in tests alone |
+| Reactive, on the second variant | Business variation inside the domain: discount rules, report formats, notification channels. Write the plain `if` first and extract the seam when a second case arrives | Low, if the team really does the refactor when the second case arrives |
+| Up front, everywhere | Never. This is the "interface per class" codebase | High. Indirection with no second implementation |
+
+### 4.3 Learning order
+
+Recommended order for understanding and internalizing SOLID:
+
+1. **Start with SRP** — It is the most intuitive and sets the mindset for focused responsibilities.
+2. **Move to ISP** — ISP is essentially SRP applied to interfaces; having read SRP, ISP clicks immediately.
+3. **Study DIP** — Once you understand narrow interfaces (ISP), DIP shows you how to wire them.
+4. **Then OCP** — OCP is the payoff of DIP. When dependencies are inverted, extension without modification becomes natural.
+5. **Finish with LSP** — LSP is the most subtle. It requires understanding inheritance contracts, Liskov's formal definition, and behavioral subtyping.
+
+---
+
+## 5. Architecture Diagrams
 
 The five principles form a dependency chain rather than five isolated rules: SRP and ISP lay the foundation, LSP keeps polymorphism safe for OCP to build on, and OCP's abstractions feed into DIP — the architectural boundary that ties the whole chain together.
 
@@ -127,50 +154,113 @@ flowchart LR
 
 ---
 
-## Common Anti-Patterns Each Principle Addresses
+## 6. How It Works — Detailed Mechanics
 
-| Anti-Pattern | Violated Principle(s) |
-|---|---|
-| God Class / God Object | SRP |
-| Long switch/if-else chains on type | OCP |
-| Subclass that throws `UnsupportedOperationException` | LSP |
-| Fat/God Interface | ISP |
-| `new ConcreteService()` inside business logic | DIP |
-| Test setup requiring real databases | DIP |
-| Changing a utility class breaks unrelated features | SRP, OCP |
+### 6.1 One class that breaks all five, and the fix
+
+The sub-pages show each principle on its own example. Real code breaks several at once, so this section shows one invoicing class with all five violations and the refactored version.
+
+```java
+// BROKEN: one class and one interface, five violations
+public class InvoiceService {
+    private final MySqlInvoiceDao dao = new MySqlInvoiceDao();          // DIP: policy builds its own detail
+
+    public void issue(Invoice inv, String channel) {
+        inv.setTax(inv.subtotal().multiply(new BigDecimal("0.18")));   // SRP: tax rules live here,
+        dao.insert(inv);                                                 // next to persistence,
+        String body = "Invoice " + inv.id() + ": " + inv.total();        // next to formatting
+        if (channel.equals("EMAIL")) {                                   // OCP: a new channel edits this method
+            new SmtpClient("smtp.example.com").send(inv.customerEmail(), body);
+        } else if (channel.equals("SMS")) {
+            new SmsClient().send(inv.customerPhone(), body);
+        }
+    }
+}
+
+interface Notifier {                        // ISP: every channel must offer all three methods
+    void send(Invoice inv);
+    void resend(Invoice inv);
+    void cancelScheduled(Invoice inv);
+}
+
+class SmsNotifier implements Notifier {      // LSP: a caller of cancelScheduled() gets an exception
+    public void send(Invoice inv) { /* ... */ }
+    public void resend(Invoice inv) { /* ... */ }
+    public void cancelScheduled(Invoice inv) { throw new UnsupportedOperationException(); }
+}
+```
+
+```java
+// FIX: each class has one reason to change; policy depends only on interfaces it owns
+public interface InvoiceRepository { void save(Invoice inv); }         // DIP: the domain owns this contract
+public interface InvoiceNotifier   { void send(Invoice inv); }         // ISP: one role per interface
+public interface ScheduledNotifier extends InvoiceNotifier {          // only channels that can schedule
+    void cancelScheduled(Invoice inv);
+}
+
+public final class TaxPolicy {                                         // SRP: tax rules only
+    private final BigDecimal rate;
+    public TaxPolicy(BigDecimal rate) { this.rate = rate; }
+    public BigDecimal taxOn(BigDecimal subtotal) { return subtotal.multiply(rate); }
+}
+
+public final class InvoiceService {
+    private final TaxPolicy tax;
+    private final InvoiceRepository repo;
+    private final Map<Channel, InvoiceNotifier> notifiers;             // OCP: a new channel is a new map entry
+
+    public InvoiceService(TaxPolicy tax, InvoiceRepository repo,
+                          Map<Channel, InvoiceNotifier> notifiers) {
+        this.tax = tax;
+        this.repo = repo;
+        this.notifiers = Map.copyOf(notifiers);
+    }
+
+    public void issue(Invoice inv, Channel channel) {
+        InvoiceNotifier notifier = notifiers.get(channel);
+        if (notifier == null) throw new IllegalArgumentException("No notifier for " + channel);
+        inv.setTax(tax.taxOn(inv.subtotal()));
+        repo.save(inv);
+        notifier.send(inv);                                            // LSP: every notifier can honor send()
+    }
+}
+
+// Composition root: the only place that names concrete classes
+InvoiceService service = new InvoiceService(
+    new TaxPolicy(new BigDecimal("0.18")),
+    new JdbcInvoiceRepository(dataSource),
+    Map.of(Channel.EMAIL, new SmtpNotifier(mailConfig),
+           Channel.SMS,   new SmsNotifier(smsConfig)));
+```
+
+### 6.2 What each change buys, and what it costs
+
+| Principle | Change made | Effect on tests | Effect on the next feature |
+|---|---|---|---|
+| SRP | Tax rule moved to `TaxPolicy` | The tax test is one line with no doubles. Before, it needed MySQL and an SMTP server | A rate change edits one 5-line class |
+| OCP | `if` on channel replaced by a `Map<Channel, InvoiceNotifier>` | Each notifier is tested alone | A push channel is one new class and one map entry, with zero edits to `InvoiceService` |
+| LSP | `cancelScheduled()` moved off the base interface | No test needs to expect `UnsupportedOperationException` | Code that holds an `InvoiceNotifier` can call every method on it |
+| ISP | `Notifier` split into `InvoiceNotifier` and `ScheduledNotifier` | A fake notifier implements one method, not three | SMS never has to stub scheduling |
+| DIP | `InvoiceService` takes `InvoiceRepository` in its constructor | Tests pass an in-memory repository and run in milliseconds | Moving from MySQL to PostgreSQL edits the composition root only |
+
+The cost is real and should be said out loud in an interview: one class became seven types (`InvoiceService`, `TaxPolicy`, three interfaces, and at least two implementations). That is worth it here because tax, storage and channels each change on a different schedule. For a 50-line internal script it would not be.
+
+### 6.3 Runnable examples
+
+A single Java file demonstrates all five principles with before/after examples, one static nested class per principle: [SolidExamples.java](./SolidExamples.java).
 
 ---
 
-## Learning Path
+## 7. Real-World Examples
 
-Recommended order for understanding and internalizing SOLID:
-
-1. **Start with SRP** — It is the most intuitive and sets the mindset for focused responsibilities.
-2. **Move to ISP** — ISP is essentially SRP applied to interfaces; having read SRP, ISP clicks immediately.
-3. **Study DIP** — Once you understand narrow interfaces (ISP), DIP shows you how to wire them.
-4. **Then OCP** — OCP is the payoff of DIP. When dependencies are inverted, extension without modification becomes natural.
-5. **Finish with LSP** — LSP is the most subtle. It requires understanding inheritance contracts, Liskov's formal definition, and behavioral subtyping.
-
----
-
-## Code Examples
-
-A single Java file demonstrating all five principles with before/after examples:
-
-**File:** [SolidExamples.java](./SolidExamples.java)
-
----
-
-## Quick Reference: Code Smell Checklist
-
-Ask these questions during code review:
-
-- [ ] Does this class have more than one reason to change? (SRP)
-- [ ] Would adding a new type require me to edit this class? (OCP)
-- [ ] Does any subclass throw `UnsupportedOperationException` or weaken a contract? (LSP)
-- [ ] Does any class implement an interface method it does not need? (ISP)
-- [ ] Does any high-level class instantiate a low-level class with `new`? (DIP)
-- [ ] Are tests coupled to concrete implementations instead of interfaces? (DIP)
+| Codebase | Principle | How it shows up |
+|---|---|---|
+| JDBC (`java.sql`, `javax.sql`) | DIP | Application code depends on the `javax.sql.DataSource` and `java.sql.Connection` interfaces. The PostgreSQL JDBC driver and MySQL Connector/J implement them, and since JDBC 4.0 `DriverManager` finds drivers through `ServiceLoader` and a `META-INF/services/java.sql.Driver` file, so the application never names the driver class |
+| SLF4J | DIP, OCP | Code logs through `org.slf4j.Logger`. Logback or Log4j 2 is bound at run time through `ServiceLoader` (SLF4J 2.x), so a library never forces a logging backend on the application that uses it |
+| `java.io` streams | OCP | `new BufferedInputStream(new GZIPInputStream(new FileInputStream(f)))` adds buffering and decompression as decorators. None of the three classes changed to support the others |
+| Spring Data repositories | ISP | A repository interface can extend the empty `Repository<T, ID>` marker and declare only the methods it needs, so a read-only client never sees `save` or `delete` |
+| Servlet `Filter` and Spring `HandlerInterceptor` | OCP | Cross-cutting behavior (auth, logging, tracing) is added as a new filter in the chain, not as an edit to each controller |
+| `java.util.Stack`, `java.sql.Timestamp`, `List.of` | LSP | The JDK's own textbook breaks. Each is covered in [Liskov Substitution: LSP Breaks in the JDK](LiskovSubstitution.md#lsp-breaks-in-the-jdk) |
 
 ---
 
@@ -192,27 +282,65 @@ The practical stance to state in an interview: apply SRP and DIP at module and b
 
 ---
 
-## 11. Technologies and Tools
+## 9. When to Use / When NOT to Use
+
+**Apply SOLID deliberately when**:
+- The code will live for years and be changed by people who did not write it
+- A class sits on a boundary to infrastructure (database, broker, external API), where DIP gives you a test seam
+- The same kind of change has already happened twice (a second payment provider, a second report format), which is the signal for OCP
+- Several teams or actors change the same class, which is the signal for SRP
+- An implementation has started to throw `UnsupportedOperationException` or leave methods empty, which is the signal for ISP and LSP
+
+**Hold back when**:
+- The code is a prototype, a spike or a one-off script that will be deleted
+- There is one implementation and no test that needs a double: an interface adds a hop and buys nothing yet
+- The type set is closed by design: a `sealed` interface with records and an exhaustive `switch` beats an open hierarchy
+- The domain is still unclear, so any split you pick now is a guess. Keep the code together until the change pattern shows the real seams
+
+---
+
+## 10. Common Pitfalls
+
+| Anti-Pattern | Violated Principle(s) |
+|---|---|
+| God Class / God Object | SRP |
+| Long switch/if-else chains on type | OCP |
+| Subclass that throws `UnsupportedOperationException` | LSP |
+| Fat/God Interface | ISP |
+| `new ConcreteService()` inside business logic | DIP |
+| Test setup requiring real databases | DIP |
+| Changing a utility class breaks unrelated features | SRP, OCP |
+
+Incident patterns that come back in production:
+
+- **`Arrays.asList` passed where a mutable list is expected.** A helper takes a `List<Long>` and appends a sentinel ID. Every caller in the test suite passes an `ArrayList`. One production path passes `Arrays.asList(ids)`, which is fixed-size, and the helper throws `UnsupportedOperationException` only on that path. The `List` contract allows this (see [the LSP page](LiskovSubstitution.md#lsp-breaks-in-the-jdk)), so the compiler never warns. Fix: copy the argument before you change it, or take a `Collection` and return a new list.
+- **A test fake that honors a stronger contract than the real class.** An in-memory repository returns rows in insertion order, so a report test passes. The JPA repository runs a query with no `ORDER BY`, and PostgreSQL returns rows in whatever order the plan produces. The report is shuffled in production only. The fake and the real class are both "implementations" of the interface, and they break LSP between themselves. Fix: one contract test suite that runs against both the fake and the real repository (for example with Testcontainers).
+- **An interface per class.** A team applies DIP everywhere and ends up with `UserService` and `UserServiceImpl`, `OrderService` and `OrderServiceImpl`, for 200 classes with one implementation each. Every navigation lands on the interface, and no test uses a second implementation. Fix: keep interfaces at real boundaries and for real variation, and delete the rest with Inline Class.
+- **Field injection of a concrete class.** `@Autowired private MySqlInvoiceDao dao;` passes code review because it "uses Spring", but it depends on a detail, hides the dependency from the constructor, and blocks `final`. Fix: constructor injection of the interface; Spring needs no annotation on a single constructor.
+
+---
+
+## 11. Technologies & Tools
 
 SOLID violations are structural, which means much of the review can be automated. That matters because the principles are otherwise enforced by opinion, and opinion does not survive a deadline.
 
 | Tool | Principle it helps enforce | How to use it |
 |------|---------------------------|---------------|
 | ArchUnit | DIP and SRP at the architectural level — no layer skipping, no concrete infrastructure types referenced from domain packages, no package cycles | Written as ordinary JUnit tests, so violations fail the build like any other test |
-| SonarQube / SonarLint | SRP via cognitive complexity, class and method length, and too-many-fields rules | Gate on new code only; also flags the `UnsupportedOperationException` throw that usually signals an LSP or ISP break |
+| SonarQube / SonarQube for IDE | SRP via cognitive complexity, class and method length, and too-many-fields rules | Gate on new code only; also flags the `UnsupportedOperationException` throw that usually signals an LSP or ISP break |
 | Checkstyle | SRP via hard ceilings on class length, method length, and parameter count | The cheapest first gate; purely syntactic |
 | PMD | ISP and SRP via excessive-public-count, coupling-between-objects, and god-class rules | Tune the ruleset; the defaults are noisy on real codebases |
 | Error Prone | LSP-adjacent contract bugs — missing `@Override`, inconsistent `equals` and `hashCode`, and mutability escapes | Runs inside javac, so findings are compile errors |
 | Spring Framework / Google Guice / Jakarta CDI | DIP in practice — constructor injection makes the abstraction the only thing a class names | Prefer constructor injection; field injection hides the dependency and defeats the point |
-| Mockito with constructor injection | DIP verification — if a class is hard to test without a real database, it depends on a concrete detail | Difficulty writing the test is the signal, before any tool reports anything |
+| Mockito | DIP verification — if a class is hard to test without a real database, it depends on a concrete detail | Pair it with constructor injection; difficulty writing the test is the signal, before any tool reports anything |
 | jQAssistant / Structure101 | Dependency direction and cycles across packages and modules | Periodic architecture review rather than per-commit |
-| IntelliJ IDEA refactorings — "Extract Interface", "Extract Delegate", "Replace inheritance with delegation" | Mechanical application of ISP, SRP, and composition-over-inheritance | The fastest route from a review comment to a safe change |
+| IntelliJ IDEA | Mechanical application of ISP, SRP, and composition-over-inheritance through the "Extract Interface", "Extract Delegate" and "Replace Inheritance with Delegation" refactorings | The fastest route from a review comment to a safe change |
 
 The limitation is the same one every static rule has: **a tool sees shape, not responsibility**. A 300-line class can be perfectly cohesive and a 30-line one can have three reasons to change. Use the reports to find candidates for a human to read, and keep suppressions with a written reason instead of relaxing the threshold until the build is quiet.
 
 ---
 
-## 12. Interview Q&As
+## 12. Interview Questions with Answers
 
 Questions are ordered by interview frequency: traps and gotchas first, then internal mechanics, then edge cases.
 
@@ -246,7 +374,7 @@ Fix: don't model Square as a subtype of Rectangle. Model them as separate implem
 **Q: What is ISP and how does it prevent the "fat interface" problem?**
 **Short:** ISP is satisfied by splitting a fat Animal interface into Flyable, Swimmable, and Runnable so classes depend only on methods they use.
 
-ISP: no client should depend on methods it does not use. A `Animal` interface with `eat()`, `fly()`, `swim()`, and `run()` forces `Dog` to implement `fly()` by throwing `UnsupportedOperationException`. Fix: split into `Flyable`, `Swimmable`, `Runnable` interfaces. `Dog` implements `Swimmable` and `Runnable`. `Bird` implements `Flyable`. Each class depends only on the methods it actually uses. Benefit: adding `Drone implements Flyable` never forces a change to `Dog`, `Fish`, or any unrelated class.
+ISP: no client should depend on methods it does not use. An `Animal` interface with `eat()`, `fly()`, `swim()`, and `run()` forces `Dog` to implement `fly()` by throwing `UnsupportedOperationException`. Fix: split into `Flyable`, `Swimmable`, `Runnable` interfaces. `Dog` implements `Swimmable` and `Runnable`. `Bird` implements `Flyable`. Each class depends only on the methods it actually uses. Benefit: adding `Drone implements Flyable` never forces a change to `Dog`, `Fish`, or any unrelated class.
 
 **Q: How does DIP differ from Dependency Injection? Which is the principle and which is the pattern?**
 **Short:** DIP is the principle that both layers should depend on abstractions; Dependency Injection is the pattern most commonly used to achieve it.
@@ -254,9 +382,9 @@ ISP: no client should depend on methods it does not use. A `Animal` interface wi
 DIP is the principle: high-level modules should not depend on low-level modules; both should depend on abstractions. Dependency Injection is a pattern that implements DIP: instead of the class creating its own dependency (`new JpaUserRepository()`), the dependency is passed in (injected) from outside. Spring's `@Autowired` is a DI mechanism. You can follow DIP without a DI framework (pass dependencies via constructor); you can use a DI framework without following DIP (inject concrete classes instead of interfaces). DIP is the goal; DI is the most common way to achieve it.
 
 **Q: Give a Spring example of DIP in action.**
-**Short:** UserService depending on the UserRepository interface rather than JpaUserRepository lets Spring swap implementations freely.
+**Short:** UserService depends on a UserRepository interface, and Spring Data generates and injects the JPA implementation, so a test can pass an in-memory one instead.
 
-`UserService` depends on `UserRepository` (an interface from Spring Data), not on `JpaUserRepository` (the concrete JPA implementation). Spring injects the concrete impl at runtime. In tests, inject `InMemoryUserRepository` instead — no changes to `UserService`. The high-level policy (`UserService`) is isolated from the low-level detail (JPA, database). Adding a MongoDB-backed `MongoUserRepository` requires zero changes to `UserService`. This is DIP enforced by the Spring container.
+`UserService` depends on `UserRepository`, an interface you declare (often extending Spring Data's `JpaRepository`). It never names the implementation: Spring Data generates one at startup, a proxy backed by `SimpleJpaRepository`, and Spring injects it. In tests, inject `InMemoryUserRepository` instead — no changes to `UserService`. The high-level policy (`UserService`) is isolated from the low-level detail (JPA, database). Adding a MongoDB-backed `MongoUserRepository` requires zero changes to `UserService`. This is DIP, with the Spring container doing the wiring.
 
 **Q: Which SOLID principle is violated when you add `if (type == CREDIT_CARD)` to handle a new payment type?**
 **Short:** Adding a type-check branch for every new payment type violates OCP, since the existing method must be modified each time.
@@ -300,17 +428,28 @@ A record cannot extend a class and cannot be extended (JLS 8.10), so no subclass
 
 ---
 
-## Recommended Further Reading
+## 13. Best Practices
 
-- *Clean Code* — Robert C. Martin
-- *Agile Software Development: Principles, Patterns, and Practices* — Robert C. Martin
-- *Design Patterns: Elements of Reusable Object-Oriented Software* — Gang of Four
-- *Growing Object-Oriented Software Guided by Tests* — Freeman & Pryce
-- [Principles Beyond SOLID](../design_principles/PrinciplesBeyondSolid.md): Tell-Don't-Ask, Command-Query Separation, Least Astonishment, Postel's Law, Separation of Concerns, Fail-Fast and Parse Don't Validate, the principles interviewers ask about after SOLID
+1. **Name the principle from the pain, not the other way round.** Start from the change that hurt ("adding SMS meant editing the invoice class") and then name the principle it points to (OCP). A design review that starts from the acronym produces speculative abstractions.
+2. **Put DIP and ISP at infrastructure boundaries on day one.** Database, broker, external API and clock: each gets a narrow interface owned by the domain. These seams pay for themselves in tests.
+3. **Apply OCP on the second variant.** Edit the class the first time, extract the seam the second time, and use the third case to check the abstraction.
+4. **Prefer composition to inheritance for reuse.** Inheritance is where LSP breaks. Use it for true behavioral subtypes and sealed hierarchies, and use delegation everywhere else.
+5. **Use constructor injection and `final` fields.** The constructor then lists every dependency, and a class with eight constructor parameters is an SRP signal you can see.
+6. **Write contract tests for every interface with a fake.** Run the same test suite against the fake and the real implementation, so the two cannot drift apart and break LSP between themselves.
+7. **Automate the structural checks and leave responsibility to people.** ArchUnit for dependency direction and cycles; human review for "one reason to change".
 
----
+### Code review checklist
 
-## Interview Preparation Summary
+Ask these questions during code review:
+
+- [ ] Does this class have more than one reason to change? (SRP)
+- [ ] Would adding a new type require me to edit this class? (OCP)
+- [ ] Does any subclass throw `UnsupportedOperationException` or weaken a contract? (LSP)
+- [ ] Does any class implement an interface method it does not need? (ISP)
+- [ ] Does any high-level class instantiate a low-level class with `new`? (DIP)
+- [ ] Are tests coupled to concrete implementations instead of interfaces? (DIP)
+
+### Interview preparation
 
 SOLID questions appear in virtually every senior/staff-level Java/backend interview. Key tactics:
 
@@ -318,4 +457,42 @@ SOLID questions appear in virtually every senior/staff-level Java/backend interv
 2. **Mention the symptom** the principle cures (not just the principle itself)
 3. **State a real-world analogy** — interviewers remember candidates who can explain abstractions in plain language
 4. **Discuss tradeoffs** — knowing when NOT to apply a principle shows senior-level judgment
-5. **Connect to design patterns** — Strategy (OCP), Factory/DI (DIP), Adapter (LSP), Role interfaces (ISP)
+5. **Connect to design patterns** — Strategy (OCP), Factory/DI (DIP), Adapter (DIP), Role interfaces (ISP)
+
+### Recommended further reading
+
+- *Clean Code* — Robert C. Martin
+- *Agile Software Development: Principles, Patterns, and Practices* — Robert C. Martin
+- *Clean Architecture*, by Robert C. Martin: the source of the component principles in §4.1
+- *Design Patterns: Elements of Reusable Object-Oriented Software* — Gang of Four
+- *Growing Object-Oriented Software Guided by Tests* — Freeman & Pryce
+- [Principles Beyond SOLID](../design_principles/PrinciplesBeyondSolid.md): Tell-Don't-Ask, Command-Query Separation, Least Astonishment, Postel's Law, Separation of Concerns, Fail-Fast and Parse Don't Validate, the principles interviewers ask about after SOLID
+- [Refactoring](../refactoring/refactoring.md): the step-by-step mechanics for moving code toward these principles under test
+
+---
+
+## 14. Case Study: Adding a Third Payment Provider to a Checkout Service
+
+**Starting point.** A checkout service has a 900-line `CheckoutService` class. It calculates the cart total, applies coupons, charges the card through a provider SDK, writes the order row, and sends the receipt email. Payment goes through `if (provider.equals("STRIPE")) ... else if (provider.equals("ADYEN")) ...`, with each branch calling its SDK directly. The task is to add a third provider for one market. The last provider took three weeks, because each SDK's exceptions leaked into the coupon and order code, and the only tests were end-to-end tests against provider sandboxes.
+
+**Diagnosis, one principle at a time.**
+
+| Symptom | Principle | Evidence |
+|---|---|---|
+| Coupon changes and payment changes collide in the same file | SRP | Two teams (pricing and payments) edit `CheckoutService` in the same sprint |
+| A new provider means a new `else if` and new SDK imports in the class | OCP, DIP | The class imports two provider SDKs directly |
+| Unit tests need provider sandboxes | DIP | No seam between checkout policy and the SDK |
+| A `Provider` base class has `refund()`, `capture()` and `authorize()`, and one provider has no separate capture step | ISP, LSP | Its `capture()` is a no-op that returns success, so the order shows "captured" before money moves |
+
+**Refactor sequence.** Each step is one commit with the end-to-end tests green.
+
+1. Write characterization tests for `CheckoutService.checkout()` with a recorded fake for each provider SDK. See [Refactoring](../refactoring/refactoring.md) §6.8.
+2. Extract `PricingService` (cart total and coupons) out of `CheckoutService`. This is SRP: pricing now has one owner.
+3. Introduce a `PaymentGateway` interface owned by the checkout package, with one method: `PaymentResult charge(Money amount, PaymentMethod method)`. Wrap each SDK in an adapter (`StripeGateway`, `AdyenGateway`) that maps SDK exceptions to the domain `PaymentDeclined` and `PaymentUnavailable`. This is DIP: the policy names only its own interface.
+4. Split the old base class. `PaymentGateway` keeps `charge`. Providers that support a separate authorize and capture step also implement `TwoStepGateway` with `authorize` and `capture`. The no-op `capture()` is deleted, so the "captured too early" bug cannot come back. This is ISP and LSP.
+5. Replace the `if` chain with a `Map<ProviderId, PaymentGateway>` built in the composition root. This is OCP.
+6. Add the third provider as one new adapter class, one map entry, and one contract test suite that also runs against the two existing adapters.
+
+**Outcome.** `CheckoutService` drops from 900 lines to about 150 lines of orchestration. The third provider is one adapter of roughly 200 lines plus its tests, and no existing class changes. Unit tests for checkout run against an in-memory `PaymentGateway` in milliseconds, and the sandbox tests move to the adapters, where they belong.
+
+**What the team did not do.** They did not put an interface in front of `PricingService`, because it has one implementation and no test needs a double. They did not make `PaymentResult` an interface either; it is a record. SOLID was applied where the payment change hurt, and nowhere else.

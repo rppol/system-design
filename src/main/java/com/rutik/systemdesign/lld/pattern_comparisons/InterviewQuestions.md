@@ -12,7 +12,7 @@ Calibrated to the level expected at Google, Amazon, Meta, and similar companies.
 
 **Why it matters**: Design pattern questions appear at every level, from "what is a Singleton?" (L4) to "design a system using multiple patterns and explain each tradeoff" (L6+). Calibrating your answer depth to the level signals maturity.
 
-**Key insight**: When asked about a pattern, always anchor to a concrete real-world example from your own experience or from well-known systems (Java I/O = Decorator, Spring = Proxy, Kafka = Observer). Abstract explanations are forgettable; concrete examples stick.
+**Key insight**: When asked about a pattern, always anchor to a concrete real-world example from your own experience or from well-known systems (Java I/O = Decorator, Spring = Proxy, Swing listeners = Observer). Abstract explanations are forgettable; concrete examples stick.
 
 ---
 
@@ -381,7 +381,7 @@ Follow-up: How would you implement a lazy iterator that generates values on dema
 **Q: How does the Template Method pattern relate to the Hollywood Principle?**
 **Short:** Template Method embodies the Hollywood Principle because the base class calls subclass hooks, not the other way around.
 
-Hollywood Principle: "Don't call us, we'll call you." High-level components call low-level components, not the other way around. Template Method: the abstract base class defines the algorithm skeleton and calls the `hook()` / `primitiveOperation()` methods. Subclasses implement the hooks but do not call the base class explicitly. This inverts the dependency: subclasses do not control when their methods are called; the framework (base class) does. Prevents dependency rot: subclasses cannot accidentally call base class methods out of sequence. Examples: `HttpServlet` (framework calls `doGet()`/`doPost()` — you implement them); `JUnit` lifecycle hooks (`setUp()`, `tearDown()`).
+Hollywood Principle: "Don't call us, we'll call you." High-level components call low-level components, not the other way around. Template Method: the abstract base class defines the algorithm skeleton and calls the `hook()` / `primitiveOperation()` methods. Subclasses implement the hooks but do not call the base class explicitly. This inverts the dependency: subclasses do not control when their methods are called; the framework (base class) does. Prevents dependency rot: subclasses cannot accidentally call base class methods out of sequence. Examples: `HttpServlet` (framework calls `doGet()`/`doPost()` — you implement them); the JUnit engine calling your `@BeforeEach` and `@AfterEach` methods around each test.
 
 Follow-up: What is the risk of Template Method in deep inheritance hierarchies?
 
@@ -423,7 +423,7 @@ Follow-up: How do you handle plugin versioning and API compatibility? How do you
 **Q: How would you implement undo/redo with branching history (like git)?**
 **Short:** Branching undo/redo replaces the linear history stack with a tree of Command nodes, branching whenever a new action follows an undo.
 
-Linear undo/redo: two stacks (history and redo). On new action: push to history, clear redo stack. Undo: pop history, push to redo. Redo: pop redo, push to history. Branching history: instead of a stack, use a tree of Commands. Each node is a Command; children are subsequent actions. Current position is a pointer into the tree. When you undo and then perform a new action: create a new branch at the current node rather than discarding the redo branch. Memento stores the state at each node for fast restoration. Commands store only the delta for space efficiency. UI consideration: display a history tree (like VS Code's timeline or Emacs undo-tree). Patterns: Command (each action), Memento (state snapshots at branch points), Composite (group of commands as a macro), Iterator (traverse history).
+Linear undo/redo: two stacks (history and redo). On new action: push to history, clear redo stack. Undo: pop history, push to redo. Redo: pop redo, push to history. Branching history: instead of a stack, use a tree of Commands. Each node is a Command; children are subsequent actions. Current position is a pointer into the tree. When you undo and then perform a new action: create a new branch at the current node rather than discarding the redo branch. Memento stores the state at each node for fast restoration. Commands store only the delta for space efficiency. UI consideration: display a history tree (like Vim's built-in undo tree, browsed with `:undolist`, `g-` and `g+`, or Emacs undo-tree). Patterns: Command (each action), Memento (state snapshots at branch points), Composite (group of commands as a macro), Iterator (traverse history).
 
 Follow-up: How do you handle collaborative editing with multiple users, each having their own undo history?
 
@@ -477,7 +477,7 @@ Follow-up: How do you ensure exactly-once delivery semantics?
 **Q: How would you implement a connection pool using design patterns?**
 **Short:** A connection pool is an Object Pool guarded by a Singleton, with clients borrowing a Proxy connection that returns itself on close().
 
-Object Pool (a variant of Flyweight/Singleton): maintains a pool of reusable connection objects. Clients borrow and return connections. Singleton: the pool itself is a Singleton — one pool per database per application. Proxy: clients do not use the real connection directly; they use a `PooledConnection` Proxy that wraps a real connection and returns it to the pool on `close()` instead of actually closing it. Factory Method: `getConnection()` is a factory method — returns a pooled connection; manages creation of new connections if pool is exhausted. Observer: monitor pool health — notify admins when pool utilization exceeds 80%, or when connections are failing. Strategy: pool eviction / sizing strategy — min/max pool size, idle timeout, connection validation — swappable. Builder: `ConnectionPool.builder().url(...).minSize(5).maxSize(50).idleTimeout(30, SECONDS).build()`.
+Object Pool (not a GoF pattern; unlike a Flyweight, a pooled object is lent to one client at a time): maintains a pool of reusable connection objects. Clients borrow and return connections. Singleton: the pool itself is a Singleton — one pool per database per application. Proxy: clients do not use the real connection directly; they use a `PooledConnection` Proxy that wraps a real connection and returns it to the pool on `close()` instead of actually closing it. Factory Method: `getConnection()` is a factory method — returns a pooled connection; manages creation of new connections if pool is exhausted. Observer: monitor pool health — notify admins when pool utilization exceeds 80%, or when connections are failing. Strategy: pool eviction / sizing strategy — min/max pool size, idle timeout, connection validation — swappable. Builder: `ConnectionPool.builder().url(...).minSize(5).maxSize(50).idleTimeout(30, SECONDS).build()`.
 
 Follow-up: How do you handle connection validation (detecting stale/dead connections) without impacting throughput?
 

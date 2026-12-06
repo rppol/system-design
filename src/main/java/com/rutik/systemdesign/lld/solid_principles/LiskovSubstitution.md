@@ -37,12 +37,12 @@ This is a stronger statement than "it compiles." A subclass can override a metho
 
 ## The Formal Contract
 
-LSP is rooted in Design by Contract (Eiffel language concept). For a subclass to be a valid substitution:
+LSP is rooted in Bertrand Meyer's Design by Contract (the Eiffel language concept), plus the history rule that Liskov and Wing added in 1994. For a subclass to be a valid substitution:
 
 1. **Preconditions cannot be strengthened.** The subclass cannot require more from its callers than the parent does.
 2. **Postconditions cannot be weakened.** The subclass must deliver at least what the parent promised — it can deliver more, but not less.
 3. **Invariants must be preserved.** Any property the base class guarantees about its state must hold in the subclass.
-4. **The history constraint.** Subclass methods must not introduce mutations that the base class did not allow (a read-only parent should not have a mutable subclass that modifies shared state unexpectedly).
+4. **The history constraint (Liskov and Wing).** Subclass methods must not introduce mutations that the base class did not allow (a read-only parent should not have a mutable subclass that modifies shared state unexpectedly).
 5. **Exceptions:** A subclass should not throw new exception types beyond those the base method declares, unless they are subtypes of exceptions the base already throws. Java's compiler enforces this for checked exceptions on overrides; unchecked exceptions slip through, which is why an added `UnsupportedOperationException` compiles cleanly and still breaks LSP.
 
 ---
@@ -353,6 +353,19 @@ public void processData(SortedDataProvider provider, int targetValue) {
 
 ---
 
+## LSP Breaks in the JDK
+
+The JDK has well-known cases, and each Javadoc warns about its own:
+
+- **`java.sql.Timestamp extends java.util.Date`.** `Timestamp` adds a nanoseconds field, and its Javadoc says the inheritance "really denotes implementation inheritance, and not type inheritance". `Timestamp.equals` returns `true` only for another `Timestamp`, so `date.equals(ts)` can return `true` while `ts.equals(date)` returns `false`. That breaks the symmetry rule of the `Object.equals` contract, which every `Date` is supposed to honor.
+- **`java.util.Properties extends Hashtable<Object, Object>`.** The inherited `put` accepts any key and value, but `store` fails on a non-`String` entry. The Javadoc calls `put` on a `Properties` "strongly discouraged" and tells callers to use `setProperty`.
+- **`java.util.Stack extends Vector`.** This is the reverse problem. A `Stack` is a valid `Vector`, but the inherited `add(int, E)` and `remove(int)` let any caller break the stack's own last-in-first-out order. The Javadoc points to `ArrayDeque` through the `Deque` interface instead.
+- **Optional operations in `java.util.List`.** `List.of(...)`, `Collections.unmodifiableList` and `Arrays.asList` throw `UnsupportedOperationException` from mutators. The `List` contract allows this, so they are valid by the letter of the contract, and every caller pays for it (see the interview question below).
+
+*Effective Java* (3rd edition, Item 18) names `Stack` and `Properties` as cases where the platform should have used composition: a stack is not a vector, and a property list is not a hash table.
+
+---
+
 ## Real-World Analogies
 
 **Employee substitution:** You hire a contractor to fill in for your senior developer. If the contractor cannot attend meetings, cannot access the codebase, or refuses to review PRs (all things the senior developer did), the substitution fails. A valid substitute must honor the entire contract of the role, not just parts of it.
@@ -471,6 +484,13 @@ A: Throwing `UnsupportedOperationException` from an overridden method is almost 
 
 ---
 
+**Q: `List.of("a").add("b")` throws `UnsupportedOperationException`. Does the JDK break LSP?**
+**Short:** Not by the letter, since List documents add as an optional operation that may throw, but that weak contract forces every caller to guard against the throw.
+
+A: The `List` Javadoc marks `add`, `remove`, `set` and `clear` as optional operations and says an implementation may throw `UnsupportedOperationException`. `List.of`, `List.copyOf` and `Collections.unmodifiableList` take that option for every mutator, and `Arrays.asList` takes it for `add` and `remove` while still allowing `set`. Measured against the documented contract, they are valid subtypes. The cost moves to the callers: a method that takes a `List` and calls `add` compiles against every implementation and fails at run time for some of them, which is the problem LSP exists to prevent. The Collections Framework chose this on purpose, to avoid a separate mutable and read-only interface for every collection type. In your own API, state in the Javadoc whether a method changes a list it receives, and copy the argument (`new ArrayList<>(list)`) before you change it.
+
+---
+
 **Q: What is behavioral subtyping?**
 **Short:** Behavioral subtyping means honoring the base type's behavior contract, not merely sharing its structural fields and methods.
 
@@ -481,7 +501,7 @@ A: Behavioral subtyping means "is-a" in the sense of the behavior contract, not 
 **Q: What are the formal rules a subclass must satisfy to be a valid LSP substitution?**
 **Short:** Preconditions can't strengthen, postconditions can't weaken, invariants must hold, and mutations and exceptions must stay within the base contract.
 
-A: Five rules from Design by Contract: preconditions cannot be strengthened (the subclass can't require more from callers than the parent did); postconditions cannot be weakened (it must deliver at least what the parent promised); invariants must be preserved; the history constraint forbids mutations the base class's contract did not allow; and a subclass should not throw new exception types beyond what the base method already declares or its subtypes. Violating any one of these breaks substitutability even if the code compiles cleanly.
+A: Five rules, drawn from Meyer's Design by Contract and from Liskov and Wing's 1994 paper: preconditions cannot be strengthened (the subclass can't require more from callers than the parent did); postconditions cannot be weakened (it must deliver at least what the parent promised); invariants must be preserved; the history constraint forbids mutations the base class's contract did not allow; and a subclass should not throw new exception types beyond what the base method already declares or its subtypes. Violating any one of these breaks substitutability even if the code compiles cleanly.
 
 ---
 

@@ -1185,16 +1185,6 @@ Reach for it when code cannot leave the network and a hosted assistant is theref
 **Lang:** js
 **Roles:** workbench/issue-tracking-and-docs @1
 
-### trunk-based development
-**Short:** Branching model where everyone merges small changes to one trunk daily, keeping releases continuous and cheap.
-**Kind:** concept
-**Lang:** *
-**Roles:** workbench/version-control-and-code-hosting @1, platform-delivery/ci-cd-and-release @2
-
-Everyone commits to a single shared branch at least daily, and the branches that exist are short-lived — hours to a day or two — so merge conflicts stay small and integration happens continuously instead of at a painful merge at the end. Because trunk must always be releasable, unfinished work ships disabled behind a feature flag rather than waiting on a branch, which decouples deploying code from releasing behaviour.
-
-The prerequisites are what make or break it: a fast reliable test suite, small reviewable changes, and branch protection so trunk cannot go red. Without them, continuous integration into one branch just distributes the breakage. Release branches are cut from trunk for versioned products and only cherry-picked into, never developed on — that is the difference from GitFlow, whose long-lived branches this model exists to avoid.
-
 ### v0
 **Short:** Vercel agent that generates React and Next.js apps from prompts.
 **Kind:** tech

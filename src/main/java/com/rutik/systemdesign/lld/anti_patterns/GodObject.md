@@ -31,6 +31,13 @@ Also known as: Blob, All-Knowing Object, Master Class.
 - The class has fields that are only used by a subset of its methods
 - Unit testing this class requires an enormous setup
 
+**Metric rule:** Lanza and Marinescu's God Class detection strategy (*Object-Oriented Metrics in Practice*, 2006) flags a class when all three hold:
+- ATFD (Access To Foreign Data) above 5: it reads the fields of many other classes directly or through getters
+- WMC (Weighted Method Count, the sum of method complexities) of 47 or more: it does a lot of work
+- TCC (Tight Class Cohesion) below 1/3: few of its method pairs share a field, so it holds several unrelated jobs
+
+PMD's `GodClass` rule implements this strategy, so you can run it in the build.
+
 **Example — The Anti-Pattern:**
 
 ```java

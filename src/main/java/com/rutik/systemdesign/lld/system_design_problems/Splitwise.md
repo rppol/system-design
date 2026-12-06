@@ -32,14 +32,14 @@ Design a system where users can:
 6. Support multiple groups per user, each with an independent balance sheet
 
 ### Non-Functional
-- **Split amounts must sum exactly to the total** — no off-by-a-cent errors. Use `BigDecimal` and a deterministic remainder-allocation policy (leftover cents go to the first N payers in iteration order)
+- **Split amounts must sum exactly to the total** — no off-by-a-cent errors. Use `BigDecimal` and a deterministic remainder-allocation policy (an EQUAL split gives leftover cents to the first participants in iteration order; a PERCENTAGE split gives the rounding remainder to the largest share)
 - Balance lookups must be efficient (O(1) amortized) — don't recompute from full expense history on every query
 - Extensible to new split types (e.g., SHARES — "Alice gets 2 shares, Bob gets 1 share") without modifying existing strategy code
 - Debt simplification must run on a bounded number of users (tens, not millions) — O(N log N) is acceptable; this is a per-group, not a global, operation
 
 ---
 
-## ASCII Class Diagram
+## Class Diagram
 
 ```mermaid
 classDiagram
@@ -364,9 +364,9 @@ Updated net balances after settlement:
 
 **HLD View — Where Splitwise Design Scales to Distributed Systems**
 
-- **Pairwise balance ledger -> double-entry ledger** — `BalanceSheet`'s `Map<userId, Map<otherId, BigDecimal>>` is a simplified double-entry ledger: every expense posts a credit to the payer and a matching debit to each participant. At production scale this becomes an append-only ledger table with optimistic-locking on balance updates — see `../../hld/case_studies/design_digital_wallet.md` for the full double-entry ledger and optimistic-concurrency pattern.
+- **Pairwise balance ledger -> double-entry ledger** — `BalanceSheet`'s `Map<userId, Map<otherId, BigDecimal>>` is a simplified double-entry ledger: every expense posts a credit to the payer and a matching debit to each participant. At production scale this becomes an append-only ledger table with optimistic-locking on balance updates — see [Design a Digital Wallet](../../hld/case_studies/design_digital_wallet.md) for the full double-entry ledger and optimistic-concurrency pattern.
 - **Debt simplification as a batch job** — Running `simplifyDebts()` synchronously on every balance query is fine for a group of 10 friends, but at HLD scale (millions of groups) it becomes a periodic batch job — e.g., nightly, or triggered when a group's "settle up" screen is opened — that recomputes and caches the simplified transaction list rather than computing it inline on every request.
-- **Observer -> push notification fan-out** — The `BalanceChangeObserver` hook described in Patterns Used maps directly to a notification service: every balance-changing event (`updateBalance`) publishes to a message queue, fanned out to push-notification, email, and in-app feed consumers — see `../../hld/case_studies/design_notification_system.md`.
+- **Observer -> push notification fan-out** — The `BalanceChangeObserver` hook described in Patterns Used maps directly to a notification service: every balance-changing event (`updateBalance`) publishes to a message queue, fanned out to push-notification, email, and in-app feed consumers — see [Design a Notification System](../../hld/case_studies/design_notification_system.md).
 - **BigDecimal precision -> minor-units convention** — The `BigDecimal`-with-scale-2 approach mirrors the real-world "never put money in a float" convention that every payment API enforces on the wire, in one of two shapes. Stripe uses **integer minor units**: its `amount` field is "a positive integer representing how much to charge in the smallest currency unit", so `$30.00` is the integer `3000`. PayPal's Orders v2 API instead uses a **decimal string** with explicit currency-driven precision (`"value": "30.00"`). Neither ever sends a binary float. Integer minor units are the wire-format equivalent of a fixed-scale `BigDecimal`; a decimal string is its literal serialization.
 
 ---

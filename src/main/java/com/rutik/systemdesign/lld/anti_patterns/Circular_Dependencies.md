@@ -28,7 +28,7 @@ Circular Dependencies occur when two or more modules, packages, or classes form 
 - Architects describe the design as "everything connects to everything" or draw dependency diagrams with bidirectional arrows
 - Deployment ordering cannot be determined: "which service do we start first?"
 - A refactor in `ClassA` always forces a change in `ClassB` and then back in `ClassA`
-- SonarQube's architecture rules, ArchUnit, or IntelliJ's dependency analysis reports a cycle
+- ArchUnit, jQAssistant, or IntelliJ's dependency analysis reports a cycle
 - The `@Lazy` annotation is used on Spring bean injections to "fix" startup failures (a workaround that masks the underlying cycle)
 - Methods in class A take a parameter of type B and methods in class B take a parameter of type A
 
@@ -58,33 +58,44 @@ classDiagram
     LoyaltyService --> UserService
 ```
 
-*`LoyaltyService.awardPoints()` pulls in both `UserService` and `OrderService`, which already call each other directly — together the three form a 3-node cycle with no valid initialization order.*
+*`UserService` and `OrderService` call each other directly, which is a two-node cycle. `OrderService` also calls `LoyaltyService`, which calls back into `UserService`, so a second, three-node cycle runs OrderService to LoyaltyService to UserService and back. Neither cycle has a valid initialization order.*
 
 **After: Acyclic Dependency (correct)**
 
 ```mermaid
 classDiagram
     direction LR
-    class UserService {
-        +getUser()
-        +updateUser()
+    class OrderCreatedEvent {
+        <<record>>
+        +orderId
+        +userId
+        +total
     }
     class OrderService {
-        +createOrder()
-        +getOrders()
+        +createOrder(userId, items)
+        +getOrderCount(userId)
+    }
+    class UserService {
+        +getUser(userId)
+    }
+    class UserNotificationHandler {
+        +onOrderCreated(event)
     }
     class LoyaltyService {
-        +awardPoints()
+        +onOrderCreated(event)
     }
-    class OrderEventPublisher {
-        +publish(OrderEvent)
+    class UserTierService {
+        +getTierForUser(userId)
     }
-    OrderEventPublisher --> UserService : notifies
-    OrderEventPublisher --> OrderService : notifies
-    OrderEventPublisher --> LoyaltyService : notifies
+    OrderService ..> OrderCreatedEvent : publishes
+    UserNotificationHandler ..> OrderCreatedEvent : listens
+    LoyaltyService ..> OrderCreatedEvent : listens
+    UserNotificationHandler --> UserService
+    UserTierService --> UserService
+    UserTierService --> OrderService
 ```
 
-*`UserService`, `OrderService`, and `LoyaltyService` no longer hold references to each other — each is simply notified by the shared `OrderEventPublisher` (the extracted abstraction), turning the cycle into an acyclic star.*
+*`OrderService` publishes an `OrderCreatedEvent` and no longer knows who reacts to it. `UserNotificationHandler` and `LoyaltyService` listen for the event, and `UserTierService` sits one layer up and reads from both services. Every arrow now points one way, so the graph is acyclic and Spring can build the beans in a fixed order.*
 
 ---
 
@@ -270,10 +281,10 @@ sequenceDiagram
 ## Why It's Harmful
 
 **Spring Bean Initialization Failure**
-Constructor injection with circular dependencies causes an immediate application startup failure. Field injection or `@Lazy` can mask it, but the underlying design problem remains — and lazy initialization defers the failure to runtime.
+Constructor injection with circular dependencies causes an immediate application startup failure. Since Spring Boot 2.6, `spring.main.allow-circular-references` defaults to `false`, so field and setter injection cycles also fail at startup. `@Lazy`, or setting that property to `true`, can mask it, but the underlying design problem remains — and lazy initialization defers the failure to runtime.
 
 **Unit Testing Impossibility**
-To unit test `UserService.getUserTier()`, you need a mock `OrderService`. To construct a mock `OrderService`, you may need a reference to `UserService`. Clean unit testing requires a dependency tree (DAG), not a dependency cycle.
+A mock lets you build either class alone: `new UserService(userRepo, mock(OrderService.class))` works. The pain starts one level up. The real classes cannot be wired without a proxy or `@Lazy`, an integration test must load both, and a mock `OrderService` must stub calls that loop back into `UserService` behavior. Clean testing and wiring need a dependency tree (DAG), not a dependency cycle.
 
 **Deployment Ordering Cannot Be Defined**
 In a microservices or modular architecture, if Service A depends on Service B which depends on Service A, there is no valid startup order. Both services must be started simultaneously with retry logic, adding operational complexity.
@@ -468,12 +479,12 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["Cycle detected:<br/>A calls B, B calls A"] --> B{"Does the caller need<br/>a synchronous return value?"}
-    B -->|"No - fire and forget"| C["Publish a domain event<br/>(ApplicationEventPublisher)"]
-    C --> D["Listener reacts independently;<br/>no compile-time reference back"]
+    A("Cycle detected:<br/>A calls B, B calls A") --> B{"Does the caller need<br/>a synchronous return value?"}
+    B -->|"No - fire and forget"| C("Publish a domain event<br/>(ApplicationEventPublisher)")
+    C --> D("Listener reacts independently;<br/>no compile-time reference back")
     D --> G(["Dependency graph is acyclic"])
-    B -->|"Yes - needs a value back"| E["Extract an interface owned<br/>by the upstream module"]
-    E --> F["Downstream class implements it;<br/>inject the interface, not the concrete class"]
+    B -->|"Yes - needs a value back"| E("Extract an interface owned<br/>by the upstream module")
+    E --> F("Downstream class implements it;<br/>inject the interface, not the concrete class")
     F --> G
 
     class A lossN
@@ -491,23 +502,17 @@ flowchart LR
 
 **1. Use Dependency Analysis Tools in CI**
 
-Let the scanner fail the pipeline before review does. SonarQube's Java architecture rules detect
-class cycles directly: `javaarchitecture:S7027` flags circular dependencies between classes in the
-same package, and `javaarchitecture:S7091` flags them across packages. Turn both on in the quality
-profile and make new cycles block the quality gate:
+Let the build fail before review does. An ArchUnit `beFreeOfCycles()` rule (strategy 3 below) is a
+plain JUnit test, so a new package cycle fails the build like any other test, with no extra server.
+For a whole-system view of the dependency graph, jQAssistant scans the bytecode into a Neo4j graph
+and finds cycles with a query. IntelliJ's Analyze -> Dependency Structure Matrix is useful
+interactively, but it is not a CI gate.
 
-```yaml
-# sonar-project.properties equivalents — enable in the quality profile,
-# then gate on "no new issues" so an existing cycle backlog does not block every build.
-sonar.qualitygate.wait=true
-```
-
-Two footnotes worth knowing so you do not chase dead tooling. SonarQube's old design metrics —
-Package Tangle Index and the Dependency Structure Matrix — were dropped in SonarQube 5.2 and are
-not coming back; the architecture rules above replaced them. And **JDepend**, the tool most blog
-posts still name for this, last shipped 2.9.1 in 2005: it reads pre-generics bytecode, knows
-nothing about JPMS modules, and should not be added to a new build. IntelliJ's Analyze ->
-Dependency Structure Matrix is still useful interactively, but it is not a CI gate.
+Two footnotes so you do not chase old tooling. SonarQube's old design metrics, the Package Tangle
+Index and the Dependency Structure Matrix, were removed in SonarQube 5.2. And **JDepend**, the tool
+most blog posts still name for this, had its last release (2.10) in March 2020. That release added
+support for Java 8 class files, but JDepend knows nothing about JPMS modules and should not be added
+to a new build.
 
 **2. Apply the Dependency Inversion Principle (DIP)**
 High-level modules should not depend on low-level modules. Both should depend on abstractions. When two services need to communicate, define an interface in the shared or upstream module and have the downstream module implement it.
@@ -547,7 +552,7 @@ Vertical slicing (package by feature: `com.example.order`, `com.example.user`) m
 - **Service circular calls** — Service A calls Service B to complete a request; Service B calls Service A for data it needs. This creates a distributed deadlock under concurrent load: both services wait for each other, requests time out, and the cycle cascades into a full outage.
 - **Deployment ordering impossibility** — When Service A depends on Service B and Service B depends on Service A at startup (to register with each other, exchange configs, etc.), deployment ordering is undefined. Blue-green deployments, rolling restarts, and failovers all fail to find a valid startup sequence.
 - **Circular event subscriptions** — Service A publishes `OrderPlaced` events; Service B consumes them and publishes `InventoryReserved`; Service A consumes `InventoryReserved` and publishes another `OrderPlaced`. Without careful deduplication, this creates infinite event loops that flood the message bus.
-- **Database circular foreign keys** — Table A has a foreign key to Table B; Table B has a foreign key to Table A. Insertions require both rows to exist simultaneously; deletions require both to be absent simultaneously — creating referential integrity deadlocks that require nullable columns or application-level workarounds.
+- **Database circular foreign keys** — Table A has a foreign key to Table B; Table B has a foreign key to Table A. Insertions require both rows to exist simultaneously; deletions require both to be absent simultaneously — creating referential integrity deadlocks that require nullable columns, constraints deferred to commit (`DEFERRABLE INITIALLY DEFERRED` in PostgreSQL and Oracle), or application-level workarounds.
 
 ---
 
@@ -585,7 +590,7 @@ Adding `@Lazy` to one side of the injection makes Spring inject a lazy-resolutio
 
 **Q: Why can a circular dependency's cycle not be visible from reading just one file?**
 **Short:** It only emerges from the aggregate of import statements and constructor parameters across multiple files.
-`UserService`'s file shows it importing and depending on `OrderService` — that alone looks like an ordinary one-directional dependency. Only when you also read `OrderService`'s file and see it importing and depending on `UserService` does the cycle become apparent. This is why the anti-pattern is described as insidious: no single file "looks wrong" in isolation, and detecting the cycle requires either tracing across files manually or using tooling like ArchUnit's `beFreeOfCycles()` or SonarQube's architecture rules that analyze the whole dependency graph at once.
+`UserService`'s file shows it importing and depending on `OrderService` — that alone looks like an ordinary one-directional dependency. Only when you also read `OrderService`'s file and see it importing and depending on `UserService` does the cycle become apparent. This is why the anti-pattern is described as insidious: no single file "looks wrong" in isolation, and detecting the cycle requires either tracing across files manually or using tooling like ArchUnit's `beFreeOfCycles()` or a jQAssistant cycle query that analyzes the whole dependency graph at once.
 
 **Q: What is the fundamental design signal a circular dependency is telling you, according to this file's Key Insight?**
 **Short:** It is a design-boundary problem, not a coding problem — a shared concept was never extracted into its own module.
@@ -608,16 +613,16 @@ If `ConfigB.BASE_TIMEOUT` were written as `static final int BASE_TIMEOUT = 100;`
 ADP is an architectural rule: the dependency graph of packages in a system must be a DAG, with no cycles at all. It's enforced in this file's example via ArchUnit's `slices().matching("com.example.(*)..").should().beFreeOfCycles()`, which fails a build the moment two packages form a cycle. This turns architectural discipline from a rule people are expected to remember into a fitness function that runs automatically on every CI build, catching new cycles before they're merged rather than relying on manual review to spot them.
 
 **Q: What is JDepend, and why does this file specifically warn against adding it to a new build?**
-**Short:** JDepend last shipped in 2005, reads pre-generics bytecode, and knows nothing about JPMS modules — it should not be added today.
-JDepend is the tool most older blog posts still reference for detecting package cycles, but its last release (2.9.1) shipped in 2005, meaning it reads pre-generics-era bytecode and has no awareness of the Java Platform Module System introduced years later. SonarQube's newer architecture rules — `javaarchitecture:S7027` for same-package cycles and `javaarchitecture:S7091` for cross-package cycles — are the modern replacement, having superseded SonarQube's older Package Tangle Index and Dependency Structure Matrix metrics, which were dropped in SonarQube 5.2.
+**Short:** JDepend's last release, 2.10 in 2020, knows nothing about JPMS modules, so ArchUnit's beFreeOfCycles() test is the cycle gate to add instead.
+JDepend is the tool most older blog posts still reference for detecting package cycles, but its last release (2.10, March 2020) only added support for Java 8 class files, and it has no awareness of the Java Platform Module System. ArchUnit's `slices().matching(...).should().beFreeOfCycles()` is the modern replacement: it runs as a plain JUnit test in the normal build, so a new cycle fails CI like any other test. SonarQube's older Package Tangle Index and Dependency Structure Matrix metrics are no help either, because they were dropped in SonarQube 5.2.
 
 **Q: Why is "package by feature" a cycle-prevention strategy, not just an organizational preference?**
 **Short:** Vertical slicing makes cross-package imports visible at a glance; layer-based packaging hides cycles inside one package.
 Structuring packages by feature (`com.example.order`, `com.example.user`) means a dependency between features shows up as a visible cross-package import, which is exactly what tools like ArchUnit are checking for — cycles are structurally forced into visibility. Structuring by layer instead (`com.example.service`, `com.example.repository`) puts `OrderService` and `UserService` in the same `service` package, where a cycle between them is just two classes calling each other within one package — invisible to cross-package cycle detection and much easier to miss during manual review.
 
 **Q: Why does the database circular-foreign-key example matter for HLD, and what workaround does it force?**
-**Short:** Table A referencing Table B and B referencing A means inserting either row first violates referential integrity, forcing nullable FK columns.
-If Table A has a foreign key to Table B and Table B has a foreign key to Table A, inserting a new row into either table first would violate the other table's foreign key constraint, since the referenced row doesn't exist yet — you cannot insert both simultaneously in a single atomic statement in most systems. The typical workaround is making one of the foreign key columns nullable, inserting both rows with that column null, then updating it afterward — an application-level two-phase workaround for a schema-level cycle that mirrors the same "there is no valid order" problem circular class dependencies cause at startup.
+**Short:** Each table's row needs the other to exist first, so you need a nullable FK column plus a later update, or a constraint deferred until commit.
+If Table A has a foreign key to Table B and Table B has a foreign key to Table A, inserting a new row into either table first would violate the other table's foreign key constraint, since the referenced row doesn't exist yet — you cannot insert both simultaneously in a single atomic statement in most systems. The typical workaround is making one of the foreign key columns nullable, inserting both rows with that column null, then updating it afterward — an application-level two-phase workaround for a schema-level cycle that mirrors the same "there is no valid order" problem circular class dependencies cause at startup. PostgreSQL and Oracle offer a cleaner option: declare one constraint `DEFERRABLE INITIALLY DEFERRED`, insert both rows in one transaction, and the database checks the constraint at commit. MySQL checks foreign keys immediately, so there the nullable-column workaround is the usual answer.
 
 **Q: What is the difference between Solution 1 (domain event) and Solution 2 (extracted interface) in this file, and how do you choose?**
 **Short:** Choose the event when the caller needs no return value; choose the interface when the caller needs a synchronous answer back.
@@ -641,7 +646,7 @@ Before `@Lazy`, `BeanCurrentlyInCreationException` failed every CI run the momen
 | **Primary Symptom** | A depends on B, B depends on A (or longer chains); Spring BeanCurrentlyInCreationException |
 | **Key Code Smells** | Bidirectional imports between packages, `@Lazy` used to "fix" Spring startup, cannot test class A without class B |
 | **Main Harm** | Application startup failures, unit test impossibility, deployment ordering deadlocks, class loading race conditions |
-| **Detection Tools** | ArchUnit `slices().should().beFreeOfCycles()`, SonarQube architecture rules `javaarchitecture:S7027`/`S7091`, IntelliJ Dependency Structure Matrix |
+| **Detection Tools** | ArchUnit `slices().should().beFreeOfCycles()`, jQAssistant cycle queries, IntelliJ Dependency Structure Matrix |
 | **Fix Strategy** | Introduce domain events (publisher/subscriber), extract shared interface, move shared concept to a core module |
 | **Prevention** | Acyclic Dependencies Principle, ArchUnit fitness functions, package-by-feature structure, design reviews |
 | **Effort to Fix** | Medium to High — requires identifying root responsibility mismatch, not just moving imports |

@@ -153,7 +153,7 @@ sequenceDiagram
 
 **Undo/Redo mechanics:**
 ```
-Execute: push to historyStack, push null to redoStack
+Execute: push to historyStack, clear redoStack
 Undo:    pop from historyStack, call cmd.undo(), push to redoStack
 Redo:    pop from redoStack, call cmd.execute(), push to historyStack
 ```
@@ -581,8 +581,8 @@ public final class ProcessOrderCommand implements DocumentCommand {
 ```java
 // BROKEN — ArrayList accumulates all commands ever executed.
 // A long-lived session with 10,000 edits holds 10,000 Command objects (~2 MB).
-// Nothing is ever evicted, so at the file's stated 100k ops/hour the log reaches
-// 2.4M commands (~480 MB) after one day and keeps growing until OOM.
+// Nothing is ever evicted, so an invoker that sees the full 100k ops/hour stream
+// holds 2.4M commands (~480 MB) after one day and keeps growing until OOM.
 
 public class DocumentCommandInvoker {
     private final List<DocumentCommand> history = new ArrayList<>();  // unbounded
@@ -625,7 +625,7 @@ public class DocumentCommandInvoker {
 | Undo/redo latency (in-memory) | < 5 ms for 1,000-command log |
 | Command log compaction (1,000 cmds) | 200 KB -> < 10 KB net document state |
 | Spring Callable dispatch latency | < 2 ms to `ThreadPoolTaskExecutor` queue |
-| Flyway undo migrations | hand-written `U`-prefixed scripts; a paid (Redgate Flyway Pro/Enterprise) feature |
+| Flyway undo migrations | hand-written `U`-prefixed scripts; a paid Redgate Flyway Teams or Enterprise feature |
 
 ### Migration Story
 
@@ -718,6 +718,8 @@ A: Nothing, unless you bound it, because every retained command holds strong ref
 **Q: What happens if the third command inside a macro command fails halfway through?**
 **Short:** The macro must undo the commands it already executed in reverse order, or it leaves the system in a partially applied state.
 A: The macro is left partially applied unless it explicitly rolls back, so `MacroCommand.execute()` must track which children succeeded and call `undo()` on them in reverse order when a later child throws. This is a compensating rollback, not a transaction, and it has two holes worth naming in an interview: an irreversible child, such as one that already charged a card or sent an email, cannot be undone and needs its own compensating action, and the rollback itself can fail, which you must log and surface rather than swallow inside the catch block. Ordering matters too — put the reversible, cheap children first and the irreversible ones last, so the most likely failures happen while rollback is still possible. If genuine all-or-nothing semantics are required across a database, use the database's transaction rather than a macro command's best-effort unwind.
+
+---
 
 ### Follow-up traps
 - Be ready to implement a simple undo/redo stack.

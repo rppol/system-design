@@ -251,7 +251,7 @@ sequenceDiagram
 
 ---
 
-## Key Structural Differences — ASCII Class Diagrams
+## Key Structural Differences: Class Diagrams
 
 ### Composite
 
@@ -371,7 +371,7 @@ flowchart LR
 
 2. **Composite's `add()`/`remove()` are not in the component interface** (typically) — Leaf nodes do not have children. Type safety vs. transparency is a design tension in Composite.
 
-3. **Decorator chain order matters** — Wrapping `Encrypted(Buffered(File))` is different from `Buffered(Encrypted(File))`. The innermost decorator executes first during delegation.
+3. **Decorator chain order matters** — Wrapping `Encrypted(Buffered(File))` is different from `Buffered(Encrypted(File))`. The outermost decorator is called first, and the innermost one returns first, so its output is what every outer layer transforms.
 
 4. **Both are Structural in the Gang of Four classification** — the split is not category but question: Composite answers "what is the shape of the object graph?" Decorator answers "what can this object do?"
 
@@ -386,7 +386,7 @@ flowchart LR
 | `java.awt.Container` (contains `Component` children) | `java.io.BufferedInputStream` wrapping `FileInputStream` |
 | HTML/XML DOM tree (element contains child elements) | `java.io.GZIPOutputStream` wrapping `FileOutputStream` |
 | GUI widget trees (panel contains buttons, labels) | `jakarta.servlet.http.HttpServletRequestWrapper` |
-| Organization charts (department contains employees or sub-departments) | Java logging handlers with formatters |
+| Organization charts (department contains employees or sub-departments) | `Collections.unmodifiableList` wrapping any `List` |
 | Menu systems (menu contains menu items or sub-menus) | HTTP middleware chains (authentication → rate-limiting → logging) |
 
 ---
@@ -396,28 +396,37 @@ flowchart LR
 Yes — Decorator can be applied to nodes in a Composite tree:
 
 ```java
-// A logged directory that reports every access
-public class LoggedDirectory extends DataStreamDecorator {
+// A Decorator over the Composite's own interface: it can wrap a File or a Directory
+public class LoggedComponent implements FileSystemComponent {
 
-    private final String dirName;
+    private final FileSystemComponent wrappee;
 
-    public LoggedDirectory(DataStream wrappee, String dirName) {
-        super(wrappee);
-        this.dirName = dirName;
+    public LoggedComponent(FileSystemComponent wrappee) {
+        this.wrappee = wrappee;
     }
 
     @Override
-    public String read() {
-        System.out.println("[LOG] Accessing: " + dirName);
-        return super.read();
+    public String getName() { return wrappee.getName(); }
+
+    @Override
+    public long getSize() {
+        System.out.println("[LOG] Size requested: " + wrappee.getName());
+        return wrappee.getSize();
     }
+
+    @Override
+    public void display(String indent) { wrappee.display(indent); }
 }
 
-// Usage: wrap a specific node in the Composite tree with a Decorator
-FileSystemComponent sensitiveDir = new Directory("confidential");
-// ... add files ...
-// Now decorate just this node with logging behavior
-// (shown conceptually — adapt interfaces as needed)
+// Usage: decorate one node, then put the decorated node in the tree
+Directory confidential = new Directory("confidential");
+confidential.add(new File("salaries.csv", 4096));
+
+Directory project = new Directory("project");
+project.add(new LoggedComponent(confidential));  // only this subtree logs
+project.add(new File("README.md", 1024));
+
+project.getSize();  // logs "[LOG] Size requested: confidential", returns 5120
 ```
 
 A concrete real-world example is the GoF's own document editor: a page is a Composite of glyphs (rows containing columns containing characters), and any node in that tree — leaf or container — can be wrapped in a `BorderDecorator` or `ScrollDecorator` because both realize the same `Glyph` interface. `java.io` is Decorator only (`BufferedReader` wrapping `InputStreamReader` wrapping `FileInputStream`); its stream classes form no part-whole tree, so it is not an example of the combination.
@@ -459,7 +468,7 @@ Putting `add()`/`remove()` on the shared `FileSystemComponent` interface would f
 **Q: How can Decorator be applied to a node inside a Composite tree, and what does that combination buy you?**
 **Short:** Wrap an individual Composite node in a Decorator to add behavior like logging to just that node, without touching the tree structure.
 
-Because both patterns realize the same component interface, a decorator like `LoggedDirectory` can wrap one specific `Directory` node (or `File` leaf) to add cross-cutting behavior — logging every access — while every other node in the tree remains untouched and the tree's overall shape is unaffected. The GoF's own document-editor example does exactly this: a page built as a Composite of glyphs can have any single node wrapped in a `BorderDecorator` or `ScrollDecorator`. This combination is common in UI component trees, where individual widgets need borders or scrollbars without changing the containment hierarchy.
+Because both patterns realize the same component interface, a decorator like `LoggedComponent` can wrap one specific `Directory` node (or `File` leaf) to add cross-cutting behavior — logging every access — while every other node in the tree remains untouched and the tree's overall shape is unaffected. The GoF's own document-editor example does exactly this: a page built as a Composite of glyphs can have any single node wrapped in a `BorderDecorator` or `ScrollDecorator`. This combination is common in UI component trees, where individual widgets need borders or scrollbars without changing the containment hierarchy.
 
 **Q: Is java.io a real-world example of Composite, Decorator, or both?**
 **Short:** java.io is Decorator only — its stream classes chain wrapping but form no part-whole tree.
@@ -489,12 +498,12 @@ Each additional decorator layer adds another indirection that `read()` must pass
 **Q: Why can't a single Decorator instance be shared across multiple wrapped objects the way a Flyweight might be?**
 **Short:** A Decorator holds a specific wrappee reference at construction, binding it permanently to one wrapped object.
 
-`DataStreamDecorator`'s constructor takes and stores one specific `wrappee`, so a `BufferedDataStream` instance is permanently associated with the exact `DataStream` it was built around — it cannot be repointed at a different stream later without constructing a new decorator. This is unlike a stateless Strategy, which can be freely reused across many contexts. It's a direct consequence of Decorator modeling "this specific object, augmented," not a generic reusable behavior.
+`DataStreamDecorator`'s constructor takes and stores one specific `wrappee`, so a `BufferedDataStream` instance is permanently associated with the exact `DataStream` it was built around — it cannot be repointed at a different stream later without constructing a new decorator. This is unlike a Flyweight or a stateless Strategy, either of which can be freely reused across many contexts. It's a direct consequence of Decorator modeling "this specific object, augmented," not a generic reusable behavior.
 
 **Q: What's the interview signal for choosing Decorator over subclassing when adding features to FileDataStream-like classes?**
 **Short:** Choose Decorator whenever combining features via subclassing would require one subclass per combination.
 
-If you needed `BufferedEncryptedCompressedDataStream`, `EncryptedDataStream`, `CompressedDataStream`, and every other combination as separate subclasses, you'd face combinatorial explosion — three optional features already require up to eight subclasses. Decorator collapses that to three small wrapper classes that compose freely at runtime in any combination or order the client chooses. This "avoids subclass explosion for combinable features" framing is the sharpest way to justify Decorator in an interview answer.
+If you needed `BufferedEncryptedCompressedDataStream`, `EncryptedDataStream`, `CompressedDataStream`, and every other combination as separate subclasses, you'd face combinatorial explosion — three optional features already require seven subclasses (2^3 - 1 non-empty combinations), and more if wrapping order matters. Decorator collapses that to three small wrapper classes that compose freely at runtime in any combination or order the client chooses. This "avoids subclass explosion for combinable features" framing is the sharpest way to justify Decorator in an interview answer.
 
 **Q: How would you explain the Composite vs Decorator choice to someone confused by their near-identical UML?**
 **Short:** Ask "am I building a hierarchy of things, or adding capabilities to one thing?" — the answer picks the pattern.

@@ -907,6 +907,8 @@ proposal is a cost with no production benefit. A dozen injected plugin bugs run 
 build and the real loader give a number instead of an opinion. Offer the alternative in the same
 review: runtime manifest and shape checks plus a typed author kit.
 
+---
+
 ### Cross-references
 
 - [TypeScript Patterns and Antipatterns](../typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md): the "TypeScript is sometimes the wrong tool" claim this study measures

@@ -328,6 +328,8 @@ public class PaymentStrategySelector {
 public class PaymentService {
     private final PaymentStrategySelector selector;
 
+    public PaymentService(PaymentStrategySelector selector) { this.selector = selector; }
+
     public PaymentResult process(PaymentRequest req) {
         PaymentStrategy strategy = selector.select(req);
         return strategy.charge(req);
@@ -349,8 +351,8 @@ public class PaymentService {
   `JwtAuthenticationProvider` are strategies for the `AuthenticationManager.authenticate()` template.
 - **Spring MVC `HttpMessageConverter`**: `JacksonJsonHttpMessageConverter`, `StringHttpMessageConverter`,
   `ByteArrayHttpMessageConverter` — Spring selects the right converter strategy based on `Accept` header.
-- **Hibernate `IdentifierGenerator`** (`org.hibernate.id`): `SequenceStyleGenerator`, `TableGenerator`,
-  `UUIDGenerator` — pluggable strategy for primary key generation.
+- **Hibernate `Generator`** (`org.hibernate.generator`): `SequenceStyleGenerator`, `TableGenerator`,
+  `UuidGenerator` (`org.hibernate.id.uuid`) — pluggable strategy for primary key generation.
 
 ---
 
@@ -465,6 +467,8 @@ public class PaymentController {
 public class PaymentController {
     private final PaymentService paymentService;
 
+    public PaymentController(PaymentService paymentService) { this.paymentService = paymentService; }
+
     @PostMapping("/pay")
     public PaymentResult pay(@RequestBody PaymentRequest req) {
         return paymentService.process(req);  // controller knows nothing about strategies
@@ -532,8 +536,8 @@ A: Common approaches: (1) Conditional factory method — map an enum/string to a
 A: "Favor composition over inheritance" (GoF principle). Instead of inheriting different behavior through subclasses, you compose behavior by injecting a strategy object. Also: Open/Closed Principle (open for extension via new strategies, closed for modification of Context).
 
 **Q: If the Context's strategy field can be swapped at runtime (`setStrategy()`), is that thread-safe?**
-**Short:** No, a plain field is not thread-safe when swapped concurrently; use volatile or AtomicReference instead.
-A: Not by default — a plain field can be read by one thread while another thread is mid-write, leading to a torn read or a stale strategy being used after a swap. Declare the field `volatile` (so writes are visible immediately) if strategies are swapped occasionally and read often, or use `AtomicReference<Strategy>` if you need atomic compare-and-swap semantics (e.g., only replace the strategy if it's still the expected one). If the Context is per-request or per-thread (no shared mutable state), this isn't an issue at all — prefer that design when possible.
+**Short:** No, a plain field gives no visibility guarantee, so other threads can keep using the old strategy; use volatile or AtomicReference.
+A: Not by default. A reference write is atomic in Java, so a reader never sees half a reference, but a plain field has no happens-before edge: another thread can keep using the old strategy for an unbounded time, or see the new reference before the strategy's own fields are safely published. Declare the field `volatile` (so writes are visible immediately) if strategies are swapped occasionally and read often, or use `AtomicReference<Strategy>` if you need atomic compare-and-swap semantics (e.g., only replace the strategy if it's still the expected one). If the Context is per-request or per-thread (no shared mutable state), this isn't an issue at all — prefer that design when possible.
 
 **Q: Strategy vs. a Map-based dispatch table vs. if-else chains — when is each appropriate?**
 **Short:** If-else suits a few stable options, a Map dispatch table scales to many, and plain Strategy suits one fixed algorithm per Context.

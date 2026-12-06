@@ -224,9 +224,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["Shortest-path query"]) --> B{"Graph scale?"}
-    B -->|"approx. 100 users"| C["SQL recursive CTE<br/>(fine at this scale)"]
-    B -->|"fits in memory"| D["In-memory BFS O(V+E)<br/>+ periodic Postgres snapshot"]
-    B -->|"over 100M edges"| E["Neo4j native<br/>graph algorithms"]
+    B -->|"approx. 100 users"| C("SQL recursive CTE<br/>(fine at this scale)")
+    B -->|"fits in memory"| D("In-memory BFS O(V+E)<br/>+ periodic Postgres snapshot")
+    B -->|"over 100M edges"| E("Neo4j native<br/>graph algorithms")
     C --> F(["Right tool<br/>for the scale"])
     D --> F
     E --> F
@@ -267,12 +267,12 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A(["New problem<br/>arrives"]) --> B["Write down problem<br/>characteristics"]
-    B --> C["Express solution as<br/>tech-neutral abstractions"]
-    C --> D["Define a fitness function<br/>(latency, throughput, fit)"]
+    A(["New problem<br/>arrives"]) --> B("Write down problem<br/>characteristics")
+    B --> C("Express solution as<br/>tech-neutral abstractions")
+    C --> D("Define a fitness function<br/>(latency, throughput, fit)")
     D --> E{"Familiar tool<br/>meets it?"}
     E -->|"yes"| F(["Use it -<br/>healthy standardization"])
-    E -->|"no"| G["Prototype the<br/>right-fit alternative"]
+    E -->|"no"| G("Prototype the<br/>right-fit alternative")
     G --> H(["Choose based on fit,<br/>not familiarity"])
 
     class A io

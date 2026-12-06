@@ -336,7 +336,7 @@ public final class RetryClient extends HttpClientDecorator {
                 HttpResponse r = delegate.call(req);
                 if (!retriable(r.status())) return r;
             } catch (HttpFailure f) { last = f; }
-            sleepBackoff(i);
+            if (i < maxAttempts - 1) sleepBackoff(i);   // no sleep after the final attempt
         }
         throw last != null ? last : new HttpFailure("retries exhausted");
     }
@@ -399,7 +399,7 @@ public final class ResilientHttpClientBuilder {
 - `jakarta.servlet.http.HttpServletRequestWrapper` / `HttpServletResponseWrapper` — designed for decoration in `Filter` implementations (e.g., a request that reads the body twice by buffering it on first read).
 - Spring Security `FilterChainProxy` invokes a chain of `Filter` decorators; each filter conditionally calls `chain.doFilter(req, resp)` to delegate to the next.
 - Spring's `TransactionAwareDataSourceProxy` decorates a `DataSource` to participate in Spring-managed transactions.
-- Caffeine's `LoadingCache.get(key, loader)` effectively decorates a backing loader with caching, eviction, and stats.
+- Caffeine's `Caffeine.newBuilder()...build(loader)` returns a `LoadingCache` that decorates the loader function with caching, eviction, and stats.
 
 ### Anti-patterns
 
@@ -529,7 +529,7 @@ A: Composite represents part-whole hierarchies (tree structure; a composite has 
 **Q: What's the order problem with Decorator?**
 **Short:** Decorator order matters and isn't enforced by the type system, so callers can silently assemble a stack in the wrong sequence.
 
-A: The order in which decorators are applied matters. For example, in I/O: compressing an unencrypted stream is more efficient than encrypting a compressed stream, because encrypted data doesn't compress. Callers must apply decorators in the correct order, and this dependency is not enforced by the type system.
+A: The order in which decorators are applied matters. For example, in I/O: compressing before encrypting shrinks the data, while compressing after encrypting achieves almost nothing, because encrypted data doesn't compress. Callers must apply decorators in the correct order, and this dependency is not enforced by the type system.
 
 **Q: Give a concrete numeric example of the subclass explosion Decorator avoids.**
 **Short:** Three optional add-ons need 8 subclasses via inheritance but only 4 classes via Decorator, and the gap grows exponentially.
@@ -544,7 +544,7 @@ A: Yes, by default — if `Decorator` doesn't override `equals()`/`hashCode()`, 
 **Q: Name Decorator examples in `java.util.Collections` beyond the I/O package.**
 **Short:** Collections.unmodifiableList and synchronizedList are Decorators adding read-only or synchronization responsibilities.
 
-A: `Collections.unmodifiableList(list)`, `unmodifiableMap`, `unmodifiableSet`, etc. return a decorator that wraps the given collection and throws `UnsupportedOperationException` on any mutating call while delegating all read operations to the wrapped collection — adding a "read-only" responsibility without changing the underlying type. `Collections.synchronizedList(list)` similarly wraps a `List` and adds a synchronization responsibility by wrapping every method with a `synchronized` block on an internal lock, delegating the actual work to the wrapped list. Both are textbook Decorators: same `List`/`Collection` interface as what they wrap, composable (you can do `synchronizedList(unmodifiableList(list))`), and each adds exactly one orthogonal responsibility. These are useful answers when an interviewer asks for Decorator examples "beyond `java.io`," since they show the pattern isn't limited to streams.
+A: `Collections.unmodifiableList(list)`, `unmodifiableMap`, `unmodifiableSet`, etc. return a decorator that wraps the given collection and throws `UnsupportedOperationException` on any mutating call while delegating all read operations to the wrapped collection — adding a "read-only" responsibility without changing the underlying type. `Collections.synchronizedList(list)` similarly wraps a `List` and adds a synchronization responsibility by wrapping every method in a `synchronized` block on the wrapper object itself (its `mutex` field), delegating the actual work to the wrapped list. Both are textbook Decorators: same `List`/`Collection` interface as what they wrap, composable (you can do `synchronizedList(unmodifiableList(list))`), and each adds exactly one orthogonal responsibility. These are useful answers when an interviewer asks for Decorator examples "beyond `java.io`," since they show the pattern isn't limited to streams.
 
 **Q: How do you unit-test a chain of decorators?**
 **Short:** Test each decorator in isolation against a mocked Component, then add a few integration tests for the full chain's ordering.
@@ -580,6 +580,8 @@ A: No. Each decorator holds its delegate in a field set at construction, and cli
 **Q: How do you apply a Decorator to a bean managed by a dependency-injection container?**
 **Short:** Register the decorator as the injected bean and give it the raw implementation as its delegate, marking one primary so injection stays unambiguous.
 A: You make the decorator the bean that everyone else receives and pass it the real implementation as a constructor argument, so no client is aware of the layering. In Spring that means two beans of the same interface plus a disambiguation strategy — the decorator marked `@Primary` and the delegate injected by `@Qualifier` — or a `@Bean` method that constructs the chain explicitly, which is clearer once there are several layers. The failure mode to avoid is a decorator that also injects the interface it implements without qualification, which either fails at startup as an ambiguous dependency or, worse, self-injects and recurses infinitely on the first call. Prefer explicit `@Bean` wiring for anything more than one layer, since the ordering of decorators is significant and an annotation-scattered chain hides it; and remember that framework-generated proxies for concerns like transactions are applied around whichever bean is registered, so their position relative to your decorators is decided by how you wire them.
+
+---
 
 ### What Interviewers Look For
 - Clear articulation of the subclass explosion problem
@@ -629,6 +631,6 @@ A: You make the decorator the bean that everyone else receives and pass it the r
 | `jakarta.servlet.http.HttpServletRequestWrapper` / `HttpServletResponseWrapper` | Standard decorators for the servlet request and response, which is how a filter can rewrite a body or cache it for re-reading | Filters that need to modify, not just observe, the request or response |
 | Resilience4j `Decorators.ofSupplier(...).withRetry(...).withCircuitBreaker(...).withBulkhead(...)` | Composable resilience decorators over any call, with the wrapping order made explicit in the fluent chain | Adding retry, circuit breaking, and rate limiting around a remote call |
 | Spring AOP proxies (`@Transactional`, `@Cacheable`, `@Async`) | Container-applied decoration, ordered by `@Order` on the advisors | Cross-cutting behaviour you do not want to write into every call site |
-| Caffeine's `LoadingCache` wrapping a loader | Caching added around an existing function without changing it | Memoisation of an expensive call |
+| Caffeine | A `LoadingCache` built with `build(loader)`: caching added around an existing function without changing it | Memoisation of an expensive call |
 
-**Order is behaviour, not style.** Retry inside a circuit breaker means each retry burns a separate call against the breaker's window; retry outside it means one logical failure counts once. Compression before encryption compresses plaintext; after it, it compresses ciphertext and achieves nothing. Build the stack in one factory method rather than letting callers assemble it, and assert the order in a test — decorator ordering bugs are silent and only surface under failure.
+**Order is behaviour, not style.** Retry outside a circuit breaker means each attempt is a separate call against the breaker's window, and an open breaker stops the remaining attempts at once; retry inside it means one logical failure counts once. Compression before encryption compresses plaintext; after it, it compresses ciphertext and achieves nothing. Build the stack in one factory method rather than letting callers assemble it, and assert the order in a test — decorator ordering bugs are silent and only surface under failure.

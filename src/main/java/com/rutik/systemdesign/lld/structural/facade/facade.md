@@ -227,7 +227,7 @@ The client issues a single call; the Facade fans it out into the exact subsystem
 
 *The `S3Client` subsystem breakdown is real (see the AWS SDK v2 source); the surrounding usage story is a worked scenario — its operation counts, LoC figures, and PR-throughput numbers are illustrative for this one hypothetical platform, not published measurements.*
 
-A data platform ingests ~50k S3 operations/day across 20 microservices: object puts (event logs), multipart uploads (backups), pre-signed URL generation (user uploads), and bucket listings. The AWS SDK v2 `S3Client` is a Facade over a complex subsystem: HTTP transport (Apache or Netty), Sigv4 request signing, CRC-based checksum computation (CRC32 by default since SDK for Java 2.30.0; CRC32C or CRC64NVME on request), automatic retry with exponential backoff, multipart upload coordination, XML/JSON error parsing, and endpoint discovery. A caller writes `s3.putObject(req, body)` — one line that internally coordinates ~200 LoC of subsystem work. Quantified impact: feature teams previously wrote 400+ LoC of S3 integration code per use case; with the Facade, integrations average 40 LoC. p99 latency for a small put is 80ms (network-bound); facade overhead is <0.5ms.
+A data platform ingests ~50k S3 operations/day across 20 microservices: object puts (event logs), multipart uploads (backups), pre-signed URL generation (user uploads), and bucket listings. The AWS SDK v2 `S3Client` is a Facade over a complex subsystem: HTTP transport (Apache, URLConnection, or the AWS CRT client; Netty serves only the async `S3AsyncClient`), Sigv4 request signing, CRC-based checksum computation (CRC32 by default since SDK for Java 2.30.0; CRC32C or CRC64NVME on request), automatic retry with exponential backoff, multipart upload coordination, XML/JSON error parsing, and endpoint discovery. A caller writes `s3.putObject(req, body)` — one line that internally coordinates ~200 LoC of subsystem work. Quantified impact: feature teams previously wrote 400+ LoC of S3 integration code per use case; with the Facade, integrations average 40 LoC. p99 latency for a small put is 80ms (network-bound); facade overhead is <0.5ms.
 
 ```mermaid
 classDiagram
@@ -240,7 +240,7 @@ classDiagram
     class HttpTransport
     class Sigv4Signer
     class RetryPolicy
-    class CRC32CChecksum
+    class Crc32Checksum
     class ErrorParser
     class EndpointResolver
     class CredentialsProviderChain
@@ -248,7 +248,7 @@ classDiagram
     S3Client --> HttpTransport
     S3Client --> Sigv4Signer
     S3Client --> RetryPolicy
-    S3Client --> CRC32CChecksum
+    S3Client --> Crc32Checksum
     S3Client --> ErrorParser
     HttpTransport --> EndpointResolver
     HttpTransport --> CredentialsProviderChain
@@ -336,12 +336,12 @@ public final class OrderQueryFacade {                          // separate facad
 ### Famous Codebase Usages
 
 - **AWS SDK v2** — `S3Client`, `DynamoDbClient`, `LambdaClient`, `SqsClient`. Each is a Facade over signing, retry, transport, marshalling, and endpoint resolution.
-- **SLF4J `LoggerFactory.getLogger(Class)`** — Facade over backend binding (Logback/Log4j2/JUL) and logger lookup.
+- **SLF4J `LoggerFactory.getLogger(Class)`** — Facade over backend provider discovery (Logback, Log4j 2, or JUL, found through `ServiceLoader` since SLF4J 2.0) and logger lookup.
 - **Spring `JdbcTemplate.queryForObject(sql, RowMapper, args)`** — Facade over connection acquisition, prepared statement, parameter binding, result set iteration, exception translation, and connection release.
 - **Spring `RestClient` / `WebClient`** — Facades over HTTP transport, message conversion, error handling.
 - **Hibernate `Session`** — Facade over connection pool, first-level cache, dirty tracking, flush, transaction coordination.
 - **`java.net.URL.openStream()`** — Facade over DNS, socket, TLS, HTTP protocol handling.
-- **Apache Commons `FileUtils.copyFile(src, dst)`** — Facade over NIO file channels, buffer management, atomic-move semantics.
+- **Apache Commons IO `FileUtils.copyFile(src, dst)`** — Facade over `Files.copy`, creation of the destination's parent directory, overwrite checks, and keeping the last-modified date.
 
 ### Anti-patterns
 
@@ -462,7 +462,7 @@ Facade is the fallback when none of the more specific relationships apply: you s
 **Q: What is the Facade pattern and when would you use it?**
 **Short:** A Facade provides a simplified interface to a complex subsystem, as JdbcTemplate and SLF4J both do.
 
-A: Explain the intent (simplified interface to a complex subsystem) and give a concrete example — JdbcTemplate or SLF4J are ideal because interviewers know them.
+A: Explain the intent (simplified interface to a complex subsystem) and give a concrete example — JdbcTemplate or SLF4J are ideal because interviewers know them. A Facade is one class with a few high-level methods that calls the classes of a subsystem in the right order on the caller's behalf. Spring's `JdbcTemplate.queryForObject` replaces the connection, statement, result-set, exception-translation, and release sequence with one call, and SLF4J gives one logging API over Logback or Log4j 2. Use it when many callers repeat the same multi-step sequence against a subsystem, or when you want one stable entry point that lets the subsystem change behind it.
 
 **Q: What is the difference between Facade and Adapter?**
 **Short:** Facade is about simplicity, hiding complexity; Adapter is about compatibility, translating an incompatible interface.
@@ -554,7 +554,7 @@ A: It stops being a convenience you can refactor freely and becomes a contract. 
 3. **Keep the Facade focused**: Each Facade should cover one coherent subsystem. Multiple smaller Facades are better than one giant Facade.
 4. **Do not replicate the entire subsystem API**: Expose only what clients actually need. If you find yourself adding a delegation method for every subsystem method, reconsider the design.
 5. **Document what the Facade hides**: Comments in the Facade methods should describe the sequence of operations being performed, so developers who need to debug can understand the orchestration.
-6. **Let advanced users bypass the Facade**: Do not use access modifiers to force all access through the Facade unless there is a strict security reason. Provide the subsystem classes as well for power users.
+6. **Decide on purpose whether advanced users may bypass the Facade**: Keep the subsystem classes public for power users when no invariant spans several of them. Make them package-private or module-internal when a direct call can break an invariant that the Facade enforces, as in the order example in Section 14.
 7. **Version and evolve the Facade**: When the subsystem changes, update the Facade in one place rather than hunting down all clients.
 
 ---

@@ -242,7 +242,7 @@ Nothing to undo.
 
 ---
 
-## Key Structural Differences — ASCII Class Diagrams
+## Key Structural Differences: Class Diagrams
 
 ### Chain of Responsibility
 
@@ -403,9 +403,9 @@ Use **Command** when:
 | HTTP middleware / filter chains (`jakarta.servlet.Filter`) | Menu items and toolbar buttons in GUIs |
 | Spring Security filter chain | Database transaction log (replay / rollback) |
 | Exception handling chains (try-catch nesting) | Job queues (Celery, Sidekiq, RabbitMQ tasks) |
-| Logging level hierarchy (DEBUG → INFO → WARN → ERROR) | Git commits (reversible history) |
-| Help desk ticket escalation (L1 → L2 → L3) | `java.awt.event` action listeners |
-| AWS API Gateway authorizer chain | Macro recording in IDEs and spreadsheets |
+| Logger parent hierarchy with additivity (`com.app.db` → `com.app` → root) | `javax.swing.undo.UndoableEdit` in an `UndoManager` |
+| Help desk ticket escalation (L1 → L2 → L3) | `Runnable` tasks submitted to an `ExecutorService` |
+| Netty `ChannelPipeline` handlers | Macro recording in IDEs and spreadsheets |
 
 ---
 

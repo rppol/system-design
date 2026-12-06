@@ -1,5 +1,10 @@
 # YAGNI — You Aren't Gonna Need It
-## Origins
+
+---
+
+## 1. Concept Overview
+
+### Origins
 
 YAGNI comes from **Extreme Programming (XP)**, articulated by **Ron Jeffries** (one of XP's founders) and popularized by **Kent Beck** in "Extreme Programming Explained" (1999).
 
@@ -8,21 +13,7 @@ The principle emerged as a direct response to the observation that software deve
 Ron Jeffries' formulation:
 > "Always implement things when you actually need them, never when you just foresee that you need them."
 
----
-
-## Intuition
-
-> **One-line analogy**: YAGNI is like packing for a trip — bring what you need for the actual trip, not everything you might possibly need if unpredictable things happen.
-
-**Mental model**: Engineers naturally over-engineer — "we'll probably need a plugin system," "let's make this configurable," "what if we need this later?" YAGNI says: don't build it until you actually need it. Speculative features are built based on incomplete knowledge of future requirements. They add complexity now, may never be used, and often get in the way when the actual requirement arrives (which is usually different from what was imagined).
-
-**Why it matters**: Unneeded features cost maintenance time even when unused — they must be tested, documented, understood, and updated alongside features people actually use. The cost of speculative features compounds over time.
-
-**Key insight**: YAGNI doesn't mean "never design for extensibility." It means: make today's requirements work cleanly (which naturally produces extensible design via SOLID), but don't implement tomorrow's speculative requirements today. If tomorrow's requirement actually arrives, implement it then — you'll know more about it when it's real.
-
----
-
-## Definition
+### Definition
 
 Do not add functionality, abstraction, or infrastructure until it is needed by a **current, real requirement**. Features implemented speculatively:
 
@@ -34,89 +25,26 @@ Do not add functionality, abstraction, or infrastructure until it is needed by a
 
 ---
 
-## Motivation
+## 2. Intuition
+
+> **One-line analogy**: YAGNI is like packing for a trip — bring what you need for the actual trip, not everything you might possibly need if unpredictable things happen.
+
+**Mental model**: Engineers naturally over-engineer — "we'll probably need a plugin system," "let's make this configurable," "what if we need this later?" YAGNI says: don't build it until you actually need it. Speculative features are built based on incomplete knowledge of future requirements. They add complexity now, may never be used, and often get in the way when the actual requirement arrives (which is usually different from what was imagined).
+
+**Why it matters**: Unneeded features cost maintenance time even when unused — they must be tested, documented, understood, and updated alongside features people actually use. The cost of speculative features compounds over time.
+
+**Key insight**: YAGNI doesn't mean "never design for extensibility." It means: make today's requirements work cleanly (which naturally produces extensible design via SOLID), but don't implement tomorrow's speculative requirements today. If tomorrow's requirement actually arrives, implement it then — you'll know more about it when it's real.
+
+---
+
+## 3. Core Principles
 
 Studies and practitioner experience consistently show:
 - A large percentage of features in software systems are rarely or never used.
 - Every line of code is a liability — it must be read, understood, tested, debugged, and maintained.
 - Premature abstractions lock in design decisions before the full picture is known, making the eventual real requirement harder to implement, not easier.
 
----
-
-## Java Violation Examples
-
-### Example 1: Over-abstracted Infrastructure
-
-```java
-// For a "Hello World" web app that just needs to return a greeting:
-
-public interface AbstractStrategyFactoryFacadeManagerInterface<T, R> {
-    StrategyFactory<T, R> createStrategyFactory(ExecutionContext<T> context);
-}
-
-public abstract class AbstractStrategyFactoryFacadeManager<T, R>
-        implements AbstractStrategyFactoryFacadeManagerInterface<T, R> {
-    protected abstract StrategyFactory<T, R> buildFactory();
-    // ... 200 more lines
-}
-
-public class GreetingStrategyFactoryFacadeManager
-        extends AbstractStrategyFactoryFacadeManager<GreetingRequest, GreetingResponse> {
-    // ... all of this to return "Hello, World!"
-}
-```
-
-The developer imagined the system might need pluggable greeting strategies, configurable factories, and extensible response types — none of which were requirements.
-
-### Example 2: Configuration Premature Generalization
-
-```java
-// The requirement: read application config from a JSON file.
-
-// YAGNI violation — built for JSON, XML, YAML, TOML, and environment variables "just in case":
-public interface ConfigurationReader {
-    Map<String, Object> read(InputStream source);
-}
-
-public class JsonConfigurationReader implements ConfigurationReader { ... }
-public class XmlConfigurationReader implements ConfigurationReader { ... }
-public class YamlConfigurationReader implements ConfigurationReader { ... }
-public class TomlConfigurationReader implements ConfigurationReader { ... }
-public class EnvVarConfigurationReader implements ConfigurationReader { ... }
-
-public class ConfigurationReaderFactory {
-    public static ConfigurationReader forFormat(String format) { ... }
-}
-```
-
-Three months later: only JSON is ever used. The XML, YAML, TOML, and env var implementations are dead code that must be maintained and tested — or rot unnoticed.
-
----
-
-## Compliant Example
-
-```java
-// Requirement: read config from a JSON file.
-
-public class AppConfig {
-    private final Map<String, Object> properties;
-
-    public AppConfig(Path configFile) throws IOException {
-        String json = Files.readString(configFile);
-        this.properties = new ObjectMapper().readValue(json, Map.class);
-    }
-
-    public String get(String key) {
-        return (String) properties.get(key);
-    }
-}
-```
-
-Simple. Does what's needed. If YAML support is needed later, add it then — with full knowledge of the actual requirement.
-
----
-
-## The Real Costs of Premature Features
+### The real costs of premature features
 
 | Cost | Description |
 |------|-------------|
@@ -128,7 +56,36 @@ Simple. Does what's needed. If YAML support is needed later, add it then — wit
 
 ---
 
-## YAGNI vs SOLID: The Tension and the Balance
+## 4. Types / Architectures / Strategies
+
+### What YAGNI applies to
+
+| Target | Speculative version | YAGNI version |
+|--------|---------------------|---------------|
+| Features | A CSV export nobody asked for | Build it when a user or the product owner asks |
+| Abstractions | An interface and a factory for one implementation | A concrete class; extract the interface when a second implementation or a test double needs it |
+| Configuration | Ten flags for behavior that never changes | A constant in code; move it to configuration when an operator needs to change it |
+| Infrastructure | Sharding, multi-region or a message broker before launch | One database, one region and direct calls, with a data model that does not block the later change |
+| Performance | A cache in front of every query before any profiling | Measure, then optimize the hot path |
+
+### Fowler's cost model
+
+Martin Fowler's "Yagni" article (2015) splits the price of a presumptive feature into four parts:
+
+| Cost | Meaning |
+|------|---------|
+| Cost of build | Effort spent building the feature now |
+| Cost of delay | Value lost because the features users need today ship later |
+| Cost of carry | Extra complexity that every later change must work around while the feature sits unused |
+| Cost of repair | Rework when the real requirement arrives and differs from the guess |
+
+If the guess is right, you still pay the cost of delay and the cost of carry. If the guess is wrong, you pay all four.
+
+---
+
+## 5. Architecture Diagrams
+
+### YAGNI vs SOLID: the tension and the balance
 
 These principles can appear to conflict:
 
@@ -158,9 +115,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["New code for a<br/>current requirement"]) --> B{"What to build?"}
-    B -->|"YAGNI governs"| C["No unused<br/>extension points"]
+    B -->|"YAGNI governs"| C("No unused<br/>extension points")
     A --> D{"How to build it well?"}
-    D -->|"SOLID governs"| E["Clean, testable,<br/>well-bounded code"]
+    D -->|"SOLID governs"| E("Clean, testable,<br/>well-bounded code")
     C --> F(["Safe to refactor once the<br/>2nd/3rd variant really arrives"])
     E --> F
 
@@ -176,46 +133,86 @@ The key: **SOLID enables safe refactoring later; YAGNI says don't refactor befor
 
 ---
 
-## How to Practice YAGNI
+## 6. How It Works: Detailed Mechanics
 
-**Defer decisions:**
-- Treat architectural and design decisions as things to be deferred until the last responsible moment — when you have maximum information.
-- "What if we need X?" is a question, not a requirement. Requirements come from users and product decisions, not developer imagination.
+### Java Violation Examples
 
-**Trust refactoring:**
-- YAGNI is only safe in a codebase with good test coverage and clean code. If refactoring is expensive (no tests, high coupling), teams compensate by over-building upfront. The solution is better tests and cleaner code, not more speculation.
-- A well-factored codebase makes adding the real feature later cheap.
+#### Example 1: Over-abstracted Infrastructure
 
-**Use TDD:**
-- Test-Driven Development naturally enforces YAGNI. You write a test for a current requirement, then write the minimum code to pass it. There is no mechanism for writing speculative production code.
+```java
+// For a "Hello World" web app that just needs to return a greeting:
 
-**Recognize the signals:**
-- "We might need..."
-- "Just in case..."
-- "Someday we could..."
-- "What if the requirements change to..."
+public interface AbstractStrategyFactoryFacadeManagerInterface<T, R> {
+    StrategyFactory<T, R> createStrategyFactory(ExecutionContext<T> context);
+}
 
-These are YAGNI warning phrases. They indicate speculation, not requirement.
+public abstract class AbstractStrategyFactoryFacadeManager<T, R>
+        implements AbstractStrategyFactoryFacadeManagerInterface<T, R> {
+    protected abstract StrategyFactory<T, R> buildFactory();
+    // ... 200 more lines
+}
+
+public class GreetingStrategyFactoryFacadeManager
+        extends AbstractStrategyFactoryFacadeManager<GreetingRequest, GreetingResponse> {
+    // ... all of this to return "Hello, World!"
+}
+```
+
+The developer imagined the system might need pluggable greeting strategies, configurable factories, and extensible response types — none of which were requirements.
+
+#### Example 2: Configuration Premature Generalization
+
+```java
+// The requirement: read application config from a JSON file.
+
+// YAGNI violation — built for JSON, XML, YAML, TOML, and environment variables "just in case":
+public interface ConfigurationReader {
+    Map<String, Object> read(InputStream source);
+}
+
+public class JsonConfigurationReader implements ConfigurationReader { ... }
+public class XmlConfigurationReader implements ConfigurationReader { ... }
+public class YamlConfigurationReader implements ConfigurationReader { ... }
+public class TomlConfigurationReader implements ConfigurationReader { ... }
+public class EnvVarConfigurationReader implements ConfigurationReader { ... }
+
+public class ConfigurationReaderFactory {
+    public static ConfigurationReader forFormat(String format) { ... }
+}
+```
+
+Three months later: only JSON is ever used. The XML, YAML, TOML, and env var implementations are dead code that must be maintained and tested — or rot unnoticed.
+
+### Compliant Example
+
+```java
+// Requirement: read config from a JSON file.
+
+public class AppConfig {
+    private final Map<String, Object> properties;
+
+    public AppConfig(Path configFile) throws IOException {
+        String json = Files.readString(configFile);
+        this.properties = new ObjectMapper().readValue(json, Map.class);
+    }
+
+    public String get(String key) {
+        return Objects.toString(properties.get(key), null);   // numbers and booleans too, not only strings
+    }
+}
+```
+
+Simple. Does what's needed. If YAML support is needed later, add it then — with full knowledge of the actual requirement.
 
 ---
 
-## Real-World Examples
+## 7. Real-World Examples
 
 - **Twitter's early architecture:** Started with a simple Rails monolith. Did not design for 100M users from day one. When scale requirements became real, they were solved with actual data (not speculation).
 - **SQLite vs PostgreSQL decision:** Many apps start with SQLite (simple, embedded) and migrate to PostgreSQL when real scale requirements appear — rather than building for distributed scale from day one.
 - **Amazon's microservices:** Amazon did not start with microservices. They evolved from a monolith as specific scaling and team autonomy requirements became real.
 
----
-
-## Related Principles
-
-- **KISS:** YAGNI is KISS applied to feature scope — don't add complexity (features) before needed.
-- **Premature Optimization:** "Premature optimization is the root of all evil" (Knuth) — the same principle applied to performance. Don't optimize until you have measured a real bottleneck.
-- **Rule of Three (DRY):** Abstract on the third occurrence — don't abstract on the first.
-
----
-
-## Cross-Perspective: HLD Connections
+### Cross-Perspective: HLD Connections
 
 **HLD View — Where YAGNI Appears in Distributed Systems**
 
@@ -226,7 +223,50 @@ These are YAGNI warning phrases. They indicate speculation, not requirement.
 
 ---
 
-## Interview Questions and Answers
+## 8. Tradeoffs
+
+| Outcome | Build it now | Defer it |
+|---------|--------------|----------|
+| The need never comes | Build, carry and test cost wasted | Nothing lost |
+| The need comes as predicted | Other work shipped later, plus carry cost until then | A refactor when it arrives, cheap if the code is tested and well factored |
+| The need comes in another shape | Repair: remove the wrong design, then build the right one | Build the right design with full information |
+| Fits | Decisions that are expensive to reverse: public API shape, persisted data formats, the security model | Internal code, features, abstractions and infrastructure that can change later |
+
+---
+
+## 9. When to Use / When NOT to Use
+
+**Apply YAGNI to:** features, extension points, configuration, generality and infrastructure whose need is a guess. "What if" is the trigger phrase.
+
+**Do NOT apply YAGNI to:**
+- Decisions that are expensive to reverse: a public API contract, a wire format, a database schema that many services read, an identifier scheme. Spend design time there.
+- The quality of today's feature. Tests, error handling, logging, security and accessibility are part of "needed now".
+- Known, dated requirements. A regulation with a published effective date or a signed contract milestone is a real requirement, not a guess.
+
+---
+
+## 10. Common Pitfalls
+
+1. **The unused plugin framework.** A team built a plugin system for third-party integrations before the first partner signed. Two years and one partner later, that one integration used the internal API anyway, and the plugin loader was still a source of class-loading bugs.
+2. **Configurable everything.** A billing service exposed 60 configuration keys "so operations can tune it". Operators changed 6 of them. A wrong default in one of the other 54 caused a double charge, because no test exercised that key.
+3. **YAGNI as an excuse for no tests.** A team skipped tests and structured logging "until we need them". The first production incident took a day to diagnose. YAGNI covers speculative features, not the quality of the feature you ship.
+4. **A dated requirement treated as speculation.** A team deferred support for a regulation "until it is needed", although its effective date was published a year ahead. The work shipped in a rush six weeks before the deadline, with the testing cut short.
+5. **A generic data model for fields that might come.** An entity-attribute-value table was chosen "so any field can be added later". Every query needed several self-joins, and reports ran about 20 times slower than the same reports over plain columns.
+
+---
+
+## 11. Technologies & Tools
+
+| Tool | How it supports YAGNI |
+|------|------------------------|
+| OpenFeature | Vendor-neutral feature-flag API: ship a thin first version behind a flag and grow it only if users need it |
+| Unleash | Open-source feature-flag server for gradual rollout of a small first version |
+| IntelliJ IDEA | The unused-declaration inspection finds dead classes, methods and parameters that speculative code leaves behind |
+| SonarQube | Rules for unused private methods, fields and parameters, and for commented-out code |
+
+---
+
+## 12. Interview Questions with Answers
 
 **Q: What is Ron Jeffries' original formulation of YAGNI, and what does it actually forbid?**
 **Short:** Implement things when you actually need them, never merely because you foresee needing them.
@@ -290,7 +330,41 @@ YAGNI does not forbid writing clean, well-bounded code — good design for the c
 
 ---
 
-## Quick Summary
+## 13. Best Practices
+
+- Build the thinnest slice that meets today's requirement, and let usage data decide the next slice.
+- Keep the code easy to change (tests, small classes, clear boundaries). That is what makes deferral safe.
+- Spend upfront design time only on decisions that are expensive to reverse.
+- Delete speculative code that stays unused for a full release cycle.
+
+### How to practice YAGNI
+
+**Defer decisions:**
+- Treat architectural and design decisions as things to be deferred until the last responsible moment — when you have maximum information.
+- "What if we need X?" is a question, not a requirement. Requirements come from users and product decisions, not developer imagination.
+
+**Trust refactoring:**
+- YAGNI is only safe in a codebase with good test coverage and clean code. If refactoring is expensive (no tests, high coupling), teams compensate by over-building upfront. The solution is better tests and cleaner code, not more speculation.
+- A well-factored codebase makes adding the real feature later cheap.
+
+**Use TDD:**
+- Test-Driven Development naturally enforces YAGNI. You write a test for a current requirement, then write the minimum code to pass it. There is no mechanism for writing speculative production code.
+
+**Recognize the signals:**
+- "We might need..."
+- "Just in case..."
+- "Someday we could..."
+- "What if the requirements change to..."
+
+These are YAGNI warning phrases. They indicate speculation, not requirement.
+
+### Related Principles
+
+- **KISS:** YAGNI is KISS applied to feature scope — don't add complexity (features) before needed.
+- **Premature Optimization:** "Premature optimization is the root of all evil" (Knuth) — the same principle applied to performance. Don't optimize until you have measured a real bottleneck.
+- **Rule of Three (DRY):** Abstract on the third occurrence — don't abstract on the first.
+
+### Quick Summary
 
 | Aspect | Summary |
 |--------|---------|
@@ -300,3 +374,15 @@ YAGNI does not forbid writing clean, well-bounded code — good design for the c
 | YAGNI vs SOLID | YAGNI: what to build. SOLID: how to build it well. Trust refactoring. |
 | How to practice | Defer decisions, trust refactoring, use TDD |
 | Warning phrases | "We might need...", "Just in case...", "Someday..." |
+
+---
+
+## 14. Case Study: Tenant Configuration Engine Built Before the Second Tenant
+
+**Context.** A B2B SaaS product had one customer. Expecting many more, the team spent three months with four engineers on a tenant configuration engine: per-tenant overrides for 200 settings, a small rules language and an admin UI to edit them.
+
+**What happened.** The second customer signed nine months later and needed three overrides. The engine could not express two of them (billing cut-off times that depend on the tenant's time zone), so those were written as code anyway. Meanwhile the engine had produced two incidents in which a cache key without the tenant ID served one tenant's settings to another.
+
+**Fix.** The team replaced the engine with a `TenantSettings` record loaded from a table with 12 columns, and added a column whenever a customer needed a new setting. The cache key became the tenant ID plus a settings version.
+
+**Result.** About 9,000 lines were deleted. Onboarding a tenant meant filling 12 columns instead of a 40-field form, and the cross-tenant bug class went away with the generic engine. Every later setting was added in the shape the real customer asked for.

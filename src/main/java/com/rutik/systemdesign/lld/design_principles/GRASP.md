@@ -363,12 +363,17 @@ The central tension: Information Expert pushes behavior into domain classes, Pur
 
 ## 11. Technologies & Tools
 
-- **ArchUnit**: assert layering rules (controllers depend on handlers, domain depends on nothing in `infrastructure`), which keeps Controller and Pure Fabrication boundaries enforced.
-- **jQAssistant, Structure101, Sonargraph**: dependency graphs and package metrics (Ca, Ce, instability).
-- **CodeScene**: change-coupling analysis from Git history, which surfaces dynamic connascence.
-- **SonarQube**: cognitive complexity and class-size rules as cohesion signals.
-- **Records, enums and sealed interfaces (Java 16 / 17)**: the cheapest tools for turning connascence of meaning and position into connascence of name and type.
-- **IntelliJ IDEA Dependency Structure Matrix**: shows cycles and coupling between packages.
+| Tool | What it does for GRASP and connascence |
+|------|----------------------------------------|
+| ArchUnit | Asserts layering rules (controllers depend on handlers, domain depends on nothing in `infrastructure`), which keeps Controller and Pure Fabrication boundaries enforced |
+| jQAssistant | Loads the code structure into a graph database and checks dependency rules and package metrics (Ca, Ce, instability) as queries |
+| Structure101 | Dependency graphs and package metrics (Ca, Ce, instability) |
+| Sonargraph | Dependency graphs, cycle detection and package metrics (Ca, Ce, instability) |
+| CodeScene | Change-coupling analysis from Git history, which surfaces dynamic connascence |
+| SonarQube | Cognitive complexity and class-size rules as cohesion signals |
+| Java records | With enums, the cheapest way to turn connascence of meaning and position into connascence of name and type (final in Java 16) |
+| Java sealed classes | Close a type hierarchy so a `switch` over it is exhaustive (final in Java 17) |
+| IntelliJ IDEA | The Dependency Structure Matrix shows cycles and coupling between packages |
 
 ---
 

@@ -45,6 +45,12 @@ Method. The concurrency column describes the reference implementation, not the p
 | Connect Four | [ConnectFour.md](ConnectFour.md) | Strategy (move source), enum game state, lightweight Command (undo stack), Observer | Yes (game state) | `synchronized` moves with a move-number token |
 | Feed Generator | [FeedGenerator.md](FeedGenerator.md) | Strategy (ranking), Decorator (affinity boost), filter chain, Facade | No | Yes, per-user inbox monitors and concurrent maps; readers copy before ranking |
 | Online Stock Brokerage | [OnlineStockBrokerage.md](OnlineStockBrokerage.md) | State (order status guards), Adapter (venue), Observer (execution reports), Facade | Yes (order) | Yes, one `ReentrantLock` per account; dedup on execution id |
+| Logging Framework | [LoggingFramework.md](LoggingFramework.md) | Chain of Responsibility (parent-logger chain), Strategy (formatters), Decorator (`AsyncAppender`) | No | Yes, `synchronized` appenders; `AsyncAppender` feeds one worker thread through a bounded `ArrayBlockingQueue` |
+| Notification Service | [NotificationService.md](NotificationService.md) | Builder (`Notification`), Strategy (channels), Simple Factory (`ChannelFactory`), filter chain (preferences, quiet hours), Decorator (`RetryingChannel`) | No | Yes, `ConcurrentHashMap` state, a per-bucket `synchronized` throttle, one fixed thread pool per channel |
+| Task Scheduler | [TaskScheduler.md](TaskScheduler.md) | Command (`ScheduledTask`), Producer-Consumer (scheduler thread to `WorkerPool`) | Yes (task status) | Yes, one `ReentrantLock` and `Condition` around the delay queue; a fixed worker pool |
+| Snake and Ladder | [SnakeAndLadder.md](SnakeAndLadder.md) | Strategy (`DiceStrategy`, `WinRule`), Observer (`GameObserver`), Factory (`BoardFactory`) | No | None |
+| Food Delivery | [FoodDelivery.md](FoodDelivery.md) | State (`OrderStatus` transition table), Strategy (delivery fee, partner assignment), Decorator (`PriceCalculator` chain), Observer | Yes (order) | None |
+| Order Matching Engine | [OrderMatchingEngine.md](OrderMatchingEngine.md) | State (`OrderStatus` enum), `TimeInForce` enum (IOC, FOK) selecting the fill rule | Yes (order) | None, single-threaded by design; `AtomicLong` only for sequence ids |
 
 ---
 
@@ -196,7 +202,7 @@ Both candidates understood the problem. Only one has something to review.
 | Complex object construction (borrowing record, booking) | Builder pattern |
 | Notification on events (overdue books, booking confirmation) | Observer pattern |
 | Operations that should be undoable (chess moves) | Command pattern |
-| Creating different types of a thing (spot types, ticket types) | Factory Method |
+| Creating different types of a thing (spot types, ticket types) | Simple Factory (a static method switching on an enum); Factory Method only when a subclass picks the product |
 | Recursive tree of identical-interface components | Composite pattern |
 | Skeleton process with variable steps (transaction flow) | Template Method |
 
@@ -306,18 +312,18 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> IDLE
 
-    IDLE --> HAS_MONEY : money inserted
-    HAS_MONEY --> DISPENSING : item selected, sufficient funds
-    HAS_MONEY --> IDLE : cancel, money returned
+    IDLE --> HAS_MONEY : coin inserted
+    HAS_MONEY --> HAS_MONEY : more coins
+    HAS_MONEY --> PRODUCT_SELECTED : in stock, enough funds
+    HAS_MONEY --> OUT_OF_STOCK : selected item has no stock
+    HAS_MONEY --> IDLE : refund
+    PRODUCT_SELECTED --> DISPENSING : dispense
+    PRODUCT_SELECTED --> IDLE : refund
     DISPENSING --> IDLE : item dispensed, change returned
-
-    IDLE --> OUT_OF_STOCK : inventory reaches 0
-    HAS_MONEY --> OUT_OF_STOCK : inventory reaches 0
-    DISPENSING --> OUT_OF_STOCK : inventory reaches 0
-    OUT_OF_STOCK --> IDLE : inventory restocked
+    OUT_OF_STOCK --> IDLE : refund
 ```
 
-The original `ANY_STATE -> OUT_OF_STOCK` shorthand is drawn here as three explicit fan-in edges — inventory can hit 0 while the machine is in any of the other three states.
+`OUT_OF_STOCK` is entered only when the selected item has no stock, and `refund()` is the only way out. `VendingMachine.java` has no restock entry point, which [VendingMachine.md](VendingMachine.md) names as its main gap.
 
 **ATM:**
 ```mermaid
@@ -388,13 +394,13 @@ stateDiagram-v2
 
 | Pattern | See Also |
 |---------|---------|
-| State (Vending Machine, ATM, Elevator, Ride Sharing, Tic-Tac-Toe, Payment Processor, Car Rental, Online Auction, Online Stock Brokerage) | `../behavioral/state/` |
-| Command (Chess undo) | `../behavioral/command/` |
-| Observer (Library overdue, Booking confirmation, Ride Sharing status, LRU Cache eviction) | `../behavioral/observer/` |
-| Factory (Spot types, ticket types, vehicle types, split strategies) | `../creational/factory_method/` |
-| Concurrency (Parking Lot, Elevator, Booking, Rate Limiter, LRU Cache, Cache Manager, Payment Processor, Online Auction) | `../concurrency_patterns/` |
-| Strategy (pricing, search, payment, fare calculation, rate-limiting algorithms, expense splits) | `../behavioral/strategy/` |
-| Decorator (LRU Cache thread-safe wrapper, Car Rental pricing, URL Shortener caching repository) | `../structural/decorator/` |
+| State (Vending Machine, ATM, Elevator, Ride Sharing, Tic-Tac-Toe, Payment Processor, Car Rental, Online Auction, Online Stock Brokerage) | [State](../behavioral/state/state.md) |
+| Command (Chess undo, Task Scheduler) | [Command](../behavioral/command/command.md) |
+| Observer (Library overdue, Booking confirmation, Ride Sharing status, LRU Cache eviction) | [Observer](../behavioral/observer/observer.md) |
+| Factory (Spot types, ticket types, vehicle types, split strategies) | [Factory Method](../creational/factory_method/factory_method.md) |
+| Concurrency (Parking Lot, Elevator, Booking, Rate Limiter, LRU Cache, Cache Manager, Payment Processor, Online Auction, Task Scheduler) | [Concurrency Patterns](../concurrency_patterns/concurrency_patterns.md) |
+| Strategy (pricing, search, payment, fare calculation, rate-limiting algorithms, expense splits) | [Strategy](../behavioral/strategy/strategy.md) |
+| Decorator (LRU Cache thread-safe wrapper, Car Rental pricing, URL Shortener caching repository) | [Decorator](../structural/decorator/decorator.md) |
 
 ---
 
@@ -490,29 +496,31 @@ This is a compression of the full diagram in [ParkingLot.md](ParkingLot.md), not
 classDiagram
     class VendingMachine {
         -currentState: VendingMachineState
-        -inventory: Map~Item, Integer~
-        -balance: BigDecimal
+        -inventory: Inventory
+        -balance: double
     }
     class VendingMachineState {
         <<interface>>
-        +insertMoney(amount)
-        +selectItem(item)
-        +cancel()
+        +insertCoin(amount)
+        +selectProduct(code)
         +dispense()
+        +refund()
     }
     class IdleState
     class HasMoneyState
+    class ProductSelectedState
     class DispensingState
     class OutOfStockState
 
     VendingMachine --> VendingMachineState : currentState
     VendingMachineState <|.. IdleState
     VendingMachineState <|.. HasMoneyState
+    VendingMachineState <|.. ProductSelectedState
     VendingMachineState <|.. DispensingState
     VendingMachineState <|.. OutOfStockState
 ```
 
-`VendingMachine` never branches on state itself — it just forwards to whichever `VendingMachineState` it currently holds, so the `stateDiagram-v2` in Section 7 above IS the behavior, not a separate description of it.
+`VendingMachine` never branches on state itself — it just forwards to whichever `VendingMachineState` it currently holds, so the `stateDiagram-v2` in Section 7 above IS the behavior, not a separate description of it. `balance` is a `double` only to keep the demo short. A real machine counts `long` cents.
 
 ### Online Booking System (Concurrency + Observer)
 
@@ -672,7 +680,7 @@ classDiagram
 
 ## 10. Tradeoffs — Design Decisions You Must Defend
 
-An LLD interview is scored on the tradeoffs you volunteer, not on the class diagram. These are the decisions that recur across the twelve problems, with the cost of each side stated rather than implied.
+An LLD interview is scored on the tradeoffs you volunteer, not on the class diagram. These are the decisions that recur across these problems, with the cost of each side stated rather than implied.
 
 | Decision | Option A | Option B | Choose A when | Choose B when |
 |----------|----------|----------|--------------|--------------|
@@ -685,7 +693,7 @@ An LLD interview is scored on the tradeoffs you volunteer, not on the class diag
 | Notification | Synchronous observer call | Queue plus asynchronous consumer | The caller needs the result and the observer is fast | The observer is slow or may fail independently of the caller |
 | Collection choice | `ConcurrentHashMap` | `HashMap` behind an external lock | Reads dominate and per-entry atomicity is sufficient | A multi-key operation must be atomic as a unit, which `ConcurrentHashMap` cannot give you |
 
-Two of these decide more interviews than the rest. `BigDecimal` versus `double` for money is a correctness question with no legitimate second side, and it is deliberately left as `double` in two of the demo files here as an example of what not to ship. And **compound atomicity** is the trap in nearly every booking or inventory problem: `ConcurrentHashMap` makes each operation atomic, but "check availability then reserve" is two operations, so it needs `compute`, `putIfAbsent`, or a real lock — not two thread-safe calls in sequence.
+Two of these decide more interviews than the rest. `BigDecimal` versus `double` for money is a correctness question with no legitimate second side, and it is deliberately left as `double` in several demo files here (`ATM.java`, `OnlineBookingSystem.java` and `VendingMachine.java` among them) as an example of what not to ship. And **compound atomicity** is the trap in nearly every booking or inventory problem: `ConcurrentHashMap` makes each operation atomic, but "check availability then reserve" is two operations, so it needs `compute`, `putIfAbsent`, or a real lock — not two thread-safe calls in sequence.
 
 ---
 
@@ -697,7 +705,7 @@ Two of these decide more interviews than the rest. `BigDecimal` versus `double` 
 | `AtomicReference.compareAndSet()` | Spot / seat reservation race conditions on single machine |
 | `ReentrantLock` | Elevator controller sequential access to request queue; `ThreadSafeLRUCache` wrapper around `LRUCacheImpl` |
 | `ScheduledExecutorService` | Library overdue notifications without polling |
-| `BigDecimal` | Money anywhere it is added, split, or compared. `Splitwise.java` uses it throughout, with `RoundingMode.HALF_UP` and scale 2; `ATM.java` and `OnlineBookingSystem.java` use `double` for brevity in the demo, which is exactly what you must NOT do in a real ledger |
+| `BigDecimal` | Money anywhere it is added, split, or compared. `Splitwise.java` uses it throughout, with `RoundingMode.HALF_UP` and scale 2; `ATM.java`, `OnlineBookingSystem.java` and `VendingMachine.java` use `double` for brevity in the demo, which is exactly what you must NOT do in a real ledger |
 | Spring `@Scheduled` | Production-grade overdue book notification job |
 | JPA `@Version` (optimistic locking) | Double-booking prevention in Online Booking System |
 | `Deque<Command>` | Chess move history for undo/redo |
@@ -730,7 +738,7 @@ If on a single machine: use `AtomicReference<SpotStatus>` with `compareAndSet(AV
 **Q: Vending Machine: why is the State pattern better than a switch statement for state transitions?**
 **Short:** The State pattern beats a switch statement because adding a new state means adding a class, not editing one growing switch.
 
-A switch statement puts all state logic in one class, violating OCP — adding a new state requires modifying the switch. As states accumulate, the switch becomes unreadable and error-prone. State pattern: each state is a class; transitions are method calls that replace the current state object. Adding a new state means adding a new class and modifying only the states that transition to it — not the entire machine. The State pattern also makes illegal transitions explicit: an `OutOfStockState` simply doesn't implement `acceptMoney()` with success behavior.
+A switch statement puts all state logic in one class, violating OCP — adding a new state requires modifying the switch. As states accumulate, the switch becomes unreadable and error-prone. State pattern: each state is a class; transitions are method calls that replace the current state object. Adding a new state means adding a new class and modifying only the states that transition to it — not the entire machine. The State pattern also makes illegal transitions explicit: an `OutOfStockState` simply doesn't implement `insertCoin()` with success behavior.
 
 ---
 
@@ -772,7 +780,7 @@ SCAN (also called the "elevator algorithm"): the elevator moves in one direction
 **Q: How do you represent money in ATM or Booking System? Why not float?**
 **Short:** Represent money with BigDecimal or integer cents, never float or double, since binary floating point cannot represent 0.1 exactly.
 
-Use `BigDecimal` for exact decimal arithmetic, or represent money as the smallest currency unit in a `long` (e.g., cents for USD). `float` and `double` are binary floating-point and cannot represent 0.1 exactly (`0.1 + 0.2 != 0.3` in IEEE 754). For monetary calculations, rounding errors compound: a 0.0001 error per transaction multiplied by 10 million transactions equals thousands of dollars in discrepancy. `BigDecimal(String)` (not `BigDecimal(double)`) is precise; `RoundingMode.HALF_EVEN` (banker's rounding) minimizes systematic bias. The Money pattern (Fowler) wraps `BigDecimal` with a `Currency` to prevent mixing USD and EUR accidentally.
+Use `BigDecimal` for exact decimal arithmetic, or represent money as the smallest currency unit in a `long` (e.g., cents for USD). `float` and `double` are binary floating-point and cannot represent 0.1 exactly (`0.1 + 0.2 != 0.3` in IEEE 754). For monetary calculations, rounding errors compound: a 0.0001 error per transaction multiplied by 10 million transactions is a $1,000 discrepancy. `BigDecimal(String)` (not `BigDecimal(double)`) is precise; `RoundingMode.HALF_EVEN` (banker's rounding) minimizes systematic bias. The Money pattern (Fowler) wraps `BigDecimal` with a `Currency` to prevent mixing USD and EUR accidentally.
 
 ---
 
@@ -849,6 +857,33 @@ The naive line is literally `N^2`; the incremental-counter line is a flat 4 rega
 **Q: Splitwise: what does "debt simplification" mean, and is it guaranteed to find the minimum number of transactions?**
 **Short:** Debt simplification greedily matches the largest creditor and debtor via two max-heaps, a heuristic bounded by N-1 transactions.
 
-Debt simplification collapses a tangle of pairwise debts into a smaller set of direct payments that settle everyone's net balance. If Alice owes Bob $10 and Bob owes Carol $10, the two debts net out to one payment: Alice pays Carol $10 and Bob leaves the chain entirely. The standard interview-feasible algorithm computes each user's net balance, then greedily matches the largest creditor with the largest debtor using two max-heaps, repeating until all balances are zero — this runs in O(N log N) and produces at most N-1 transactions for N participants. It is a **heuristic**, not a minimiser: the true minimum-transaction problem is NP-hard **in the strong sense** (it is zero-sum set packing, with the hardness coming from 3-Partition — not from subset-sum, which is only weakly NP-hard). Say "heuristic bounded by N-1", never "minimum"; the greedy max-heap approach is still the answer interviewers expect and it performs well in practice. Mention `BigDecimal` throughout — splitting `$100.00` three ways produces `$33.33 + $33.33 + $33.34` (the extra cent goes to the first payer), never `double` arithmetic.
+Debt simplification collapses a tangle of pairwise debts into a smaller set of direct payments that settle everyone's net balance. If Alice owes Bob $10 and Bob owes Carol $10, the two debts net out to one payment: Alice pays Carol $10 and Bob leaves the chain entirely. The standard interview-feasible algorithm computes each user's net balance, then greedily matches the largest creditor with the largest debtor using two max-heaps, repeating until all balances are zero — this runs in O(N log N) and produces at most N-1 transactions for N participants. It is a **heuristic**, not a minimiser: the true minimum-transaction problem is NP-hard **in the strong sense** (it is zero-sum set packing, with the hardness coming from 3-Partition — not from subset-sum, which is only weakly NP-hard). Say "heuristic bounded by N-1", never "minimum"; the greedy max-heap approach is still the answer interviewers expect and it performs well in practice. Mention `BigDecimal` throughout — splitting `$100.00` three ways produces `$33.33 + $33.33 + $33.34` (the extra cent goes to the first participant), never `double` arithmetic.
 
 ---
+
+## 13. Best Practices
+
+- Ask the scope questions first: one process or many, one user or many, and which flow is the primary one. The answers decide whether concurrency is in scope.
+- Name each pattern with its reason in one sentence: "State, because `dispense()` means a different thing in each state."
+- Put behavior on the class that owns the data. A `Manager` class that holds every rule over plain data classes is the most common decomposition fail.
+- Make every check-then-act one atomic step: `compareAndSet`, `putIfAbsent`, `compute`, a lock around both steps, or a conditional `UPDATE ... WHERE status = 'AVAILABLE'`.
+- Keep money in `BigDecimal` with an explicit scale and `RoundingMode`, or in `long` cents. If a demo uses `double`, say so before the interviewer does.
+- Guard a lifecycle with an explicit transition table, and throw on an edge that is not in it. `Ride.requestTransition()`, Food Delivery's `OrderStatus` table and Payment Processor's `PaymentStatus` table do this.
+- In a machine-coding round, get a trivial `main()` running by minute 40 and grow it.
+- Name each cut you made and its upgrade path: "single JVM `synchronized` here; an atomic Redis `SET NX PX` or a version column with several instances."
+
+---
+
+## 14. Case Study
+
+**Online Booking System, seat hold, in a 30-minute design round.** The prompt is "design movie ticket booking". The full design is in [OnlineBookingSystem.md](OnlineBookingSystem.md). This walk shows where the minutes go.
+
+| Minutes | Step | What you say or draw |
+|---------|------|----------------------|
+| 0 to 5 | Scope | "One JVM or many? How long may a user hold a seat while paying?" Answer: many instances, 10-minute hold |
+| 5 to 10 | Entities | `Movie`, `Show`, `Seat`, `Booking`, `BookingService`, `PricingStrategy`, `BookingObserver` |
+| 10 to 20 | State and patterns | The seat machine from Section 7 (`AVAILABLE`, `RESERVED`, `BOOKED`, `CANCELLED`). Builder for `Show`, Strategy for pricing rules, Observer for email and SMS |
+| 20 to 25 | Race | Two users select seat F7 in the same millisecond. Single JVM: a `synchronized` reserve or a `compareAndSet` on the seat status. Many instances: an atomic Redis `SET seat:F7 user NX PX 600000` for the hold, then `UPDATE seat SET status = 'BOOKED', version = version + 1 WHERE id = ? AND version = ?` at payment |
+| 25 to 30 | Extension | "Add a loyalty discount": one new `PricingStrategy` class, no change to `BookingService` |
+
+The common miss is the hold expiry. The reference `OnlineBookingSystem.java` keeps `Seat.reserved` as a plain `boolean`, so an abandoned checkout holds the seat for the life of the JVM. The `PX` expiry on the Redis key releases the seat after 10 minutes, and a cleanup job is the backup when a key outlives its booking.

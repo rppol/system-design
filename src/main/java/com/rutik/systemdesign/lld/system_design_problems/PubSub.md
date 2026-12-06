@@ -157,6 +157,7 @@ A group with more members than partitions leaves members idle: with 3 partitions
 | **Round-robin by index (chosen)** | Many partitions can move | Simple; enough for an interview |
 | Range | Contiguous blocks per member | Kafka's original default per topic |
 | Sticky / cooperative | Only the partitions that must move | Kafka's cooperative-sticky assignor; avoids stopping every member during a rebalance |
+| Broker-side incremental | Only the partitions that must move | Kafka's consumer rebalance protocol from KIP-848, GA in Kafka 4.0; the broker computes the assignment, and a consumer opts in with `group.protocol=consumer` |
 
 ### Locking
 
@@ -320,7 +321,7 @@ Commit-after-processing never loses a message, because a message is only marked 
 **Q: Why can't a consumer group use more consumers than partitions?**
 **Short:** Each partition is read by at most one member of a group to keep order, so members beyond the partition count get no partitions and sit idle.
 
-With 3 partitions and 4 members, one member receives nothing. Parallelism is capped by partitions. Increasing partitions later changes `hash(key) mod n`, moving keys to different partitions, so per-key order is not guaranteed across that change. Plan the partition count for peak consumer parallelism, often 2 to 3 times the expected member count.
+With 3 partitions and 4 members, one member receives nothing. Parallelism is capped by partitions. Increasing partitions later changes `hash(key) mod n`, moving keys to different partitions, so per-key order is not guaranteed across that change. Plan the partition count for peak consumer parallelism, often 2 to 3 times the expected member count. Kafka's share groups (KIP-932, queues for Kafka) remove this cap: several members read one partition and acknowledge each message, at the cost of per-key order.
 
 **Q: Why use `Math.floorMod(key.hashCode(), n)` and not `key.hashCode() % n`?**
 **Short:** hashCode can be negative and Java's % keeps the sign, so % can return a negative partition index, while floorMod always returns 0 to n-1.
@@ -335,7 +336,7 @@ A push broker must track each subscriber's capacity, buffer when it falls behind
 **Q: What happens during a rebalance, and why is it disruptive?**
 **Short:** Partition ownership moves between members; uncommitted work on moved partitions is redone, and with eager rebalancing every member stops consuming until the new assignment is set.
 
-On join or leave, the group computes a new assignment. A member losing a partition must stop reading it, and its uncommitted messages will be re-read by the new owner. Eager protocols revoke all partitions from all members first, pausing the whole group. Kafka's cooperative-sticky assignor moves only the partitions that must move, so most members keep consuming. Commit before giving up a partition to cut redelivery.
+On join or leave, the group computes a new assignment. A member losing a partition must stop reading it, and its uncommitted messages will be re-read by the new owner. Eager protocols revoke all partitions from all members first, pausing the whole group. Kafka's cooperative-sticky assignor moves only the partitions that must move, so most members keep consuming. The KIP-848 protocol, GA since Kafka 4.0 for consumers that set `group.protocol=consumer`, moves the assignment to the broker and is also incremental. Commit before giving up a partition to cut redelivery.
 
 **Q: How do you handle a message that always fails processing (a poison message)?**
 **Short:** Retry a bounded number of times, then publish it to a dead-letter topic and commit past it, so the partition keeps moving.

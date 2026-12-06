@@ -382,6 +382,6 @@ The commit path writes one log record per transaction (all keys, values, deadlin
 **Q: Which data structure would you use to support `scan(prefix)` or range queries?**
 **Short:** A sorted map such as ConcurrentSkipListMap or a B-tree, which gives O(log n) lookups and ordered iteration, instead of a HashMap.
 
-`HashMap` has no order, so a prefix scan reads every key. `ConcurrentSkipListMap.subMap(prefix, prefix + Character.MAX_VALUE)` returns the range directly and supports lock-free concurrent reads. Point operations become O(log n) instead of O(1), so choose it only if range queries are a real requirement. Persistent stores use B-trees (BoltDB, LMDB) or LSM-trees (RocksDB) for the same reason.
+`HashMap` has no order, so a prefix scan reads every key. `ConcurrentSkipListMap.subMap(prefix, prefix + Character.MAX_VALUE)` returns the range directly and supports lock-free concurrent reads. Point operations become O(log n) instead of O(1), so choose it only if range queries are a real requirement. Persistent stores use B-trees (bbolt, LMDB) or LSM-trees (RocksDB) for the same reason.
 
 ---

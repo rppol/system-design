@@ -3,7 +3,7 @@
 
 > **One-line analogy**: Thread Pool is like a restaurant kitchen — instead of hiring and firing a cook for every single order, you keep a fixed crew who handle all orders in sequence; new orders queue up when everyone is busy.
 
-**Mental model**: Creating a Java thread costs ~1ms and ~512KB of stack memory. For a service handling 1,000 requests/second, spawning a thread per request means 1,000 thread creations per second and unbounded memory growth under load. A thread pool amortizes creation cost across many tasks, bounds total memory, and provides a queue that applies backpressure when all workers are busy.
+**Mental model**: Creating a Java platform thread costs tens to hundreds of microseconds, a kernel thread, and ~1 MB of reserved stack (the 64-bit default `-Xss`). For a service handling 1,000 requests/second, spawning a thread per request means 1,000 thread creations per second and unbounded memory growth under load. A thread pool amortizes creation cost across many tasks, bounds total memory, and provides a queue that applies backpressure when all workers are busy.
 
 **Why it matters**: Thread pools are the standard execution model for every Java server. Understanding `corePoolSize`, `maximumPoolSize`, `keepAliveTime`, queue type, and rejection policies is essential for tuning throughput vs latency vs memory under production load.
 
@@ -21,7 +21,7 @@ Reuse a fixed set of worker threads to execute many tasks, avoiding the overhead
 
 | Creating new Thread per task | Thread Pool |
 |-----------------------------|-------------|
-| ~1ms to create + destroy | Thread already exists |
+| Tens to hundreds of microseconds and a kernel thread per create + destroy | Thread already exists |
 | Unbounded threads → OOM | Bounded thread count |
 | No backpressure | Queue provides backpressure |
 | No monitoring | Active/completed/queue metrics |
@@ -201,10 +201,10 @@ into a `RejectedExecutionException` you can actually handle.
 | `newFixedThreadPool(n)` | n fixed | Unbounded | Known stable workload |
 | `newCachedThreadPool()` | 0 to ∞ | SynchronousQueue | Short-lived, many tasks |
 | `newSingleThreadExecutor()` | 1 | Unbounded | Sequential processing |
-| `newScheduledThreadPool(n)` | n | DelayQueue | Periodic/delayed tasks |
+| `newScheduledThreadPool(n)` | n | `DelayedWorkQueue` (unbounded) | Periodic/delayed tasks |
 | `newWorkStealingPool()` | N_CPUs | ForkJoin | Parallel divide-and-conquer |
 
-**Warning**: `newCachedThreadPool()` and `newFixedThreadPool(n)` with default queue can OOM — the queue is **unbounded**. In production, always use `ThreadPoolExecutor` directly with bounded queue.
+**Warning**: `newFixedThreadPool(n)` and `newSingleThreadExecutor()` can OOM because their queue is **unbounded**, and `newCachedThreadPool()` can OOM because its **thread count** is unbounded. In production, always use `ThreadPoolExecutor` directly with bounded queue.
 
 ```mermaid
 flowchart LR
@@ -260,24 +260,28 @@ Solution: Always call `threadLocal.remove()` in a `finally` block.
 
 ### 3. Exception Swallowing
 ```java
-// Runnable exceptions are swallowed silently
+// BROKEN: submit() stores the exception in the returned Future;
+// nobody calls get(), so nobody sees it
 executor.submit(() -> {
-    throw new RuntimeException("I'm lost!"); // nobody sees this
+    throw new RuntimeException("I'm lost!");
 });
 
-// Use Callable or wrap with exception logging
+// FIX 1: execute() lets the exception reach the worker's UncaughtExceptionHandler
+executor.execute(() -> riskyOperation());
+
+// FIX 2: keep submit(), but catch and log inside the task
 executor.submit(() -> {
     try {
         riskyOperation();
-    } catch (Exception e) {
-        log.error("Task failed", e); // at least log it
+    } catch (RuntimeException e) {
+        log.error("Task failed", e);
         throw e;
     }
 });
 ```
 
 ### 4. Shutdown Not Called
-If `shutdown()` is never called, the JVM won't exit (daemon threads would, but pool threads are not daemon by default).
+If `shutdown()` is never called, the JVM won't exit (daemon threads would, but pool threads are not daemon by default). Since JDK 19 `ExecutorService` is `AutoCloseable`, so `try (var pool = Executors.newFixedThreadPool(4)) { ... }` calls `close()`, which runs `shutdown()` and waits for the tasks to finish.
 
 ```mermaid
 stateDiagram-v2
@@ -326,7 +330,7 @@ ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 **Virtual threads change the calculus**:
 - I/O-bound tasks: no need to size thread pools — virtual threads are cheap
 - CPU-bound tasks: still need bounded pools (one per CPU core)
-- `ThreadLocal` starvation disappears, but a `ThreadLocal` set on a per-task virtual thread is also gone at task end — use `ScopedValue` (final in Java 25) when a value must be visible down the call chain
+- `ThreadLocal` leaks between tasks disappear because a virtual thread is not reused, but a `ThreadLocal` set on a per-task virtual thread is also gone at task end — use `ScopedValue` (final in Java 25) when a value must be visible down the call chain
 - Pinning: a blocking **native** frame — JNI, an FFM upcall, class loading, a class initializer — still pins a virtual thread to its carrier. `synchronized` does not, since JEP 491 in Java 24
 
 ---
@@ -338,7 +342,7 @@ ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 - **HTTP server thread pools** — Tomcat, Jetty, and gRPC servers each maintain a thread pool for handling concurrent requests. Pool size determines throughput ceiling; queue size determines how many requests wait before being rejected. These are production-critical tuning parameters.
 - **Worker fleet as distributed thread pool** — A fleet of worker service instances processing jobs from a message queue is a Thread Pool at infrastructure scale: the instances are the "threads," the queue is the work queue, and auto-scaling is the equivalent of `maximumPoolSize`.
 - **Database connection pools** — HikariCP connection pools are Thread Pools for database connections: a fixed set of connections (workers) handles database requests (tasks); callers block when the pool is full — exactly the `corePoolSize` / `workQueue` dynamic.
-- **Kubernetes pod scaling** — Horizontal Pod Autoscaler scales the number of pods (threads) based on CPU utilization or queue depth. The pod resource request is the `corePoolSize`; the HPA max replicas is the `maximumPoolSize`; pod startup time is the thread creation overhead.
+- **Kubernetes pod scaling** — Horizontal Pod Autoscaler scales the number of pods (threads) based on CPU utilization or queue depth. The HPA `minReplicas` is the `corePoolSize`; the HPA `maxReplicas` is the `maximumPoolSize`; pod startup time is the thread creation overhead.
 
 **Interview problem built on it:** [Concurrency Problems Toolkit](ConcurrencyProblemsToolkit.md) sorts 1,000,000 integers on a fork/join pool with a sequential cutoff, the task-granularity question this pattern raises.
 
@@ -413,7 +417,7 @@ A: A `ThreadLocal` value set during one task's execution is not automatically cl
 **Q: Why does executor.submit() with a Runnable silently swallow an uncaught exception?**
 **Short:** The exception is captured inside the returned Future instead of surfaced, so nobody sees it unless the Future is checked.
 
-A: When a `Runnable` submitted via `executor.submit()` throws, the exception is captured and stored inside the returned `Future` rather than propagated anywhere visible — if nobody calls `future.get()` (which would re-throw it as an `ExecutionException`), the failure is completely silent. The fix is to catch and log the exception inside the task itself before it can escape unnoticed, or to consistently check every submitted `Future`. This is a routine production trap: a task quietly failing every time with no log line and no alert, until someone notices the expected side effect never happened.
+A: When a `Runnable` submitted via `executor.submit()` throws, the exception is captured and stored inside the returned `Future` rather than propagated anywhere visible — if nobody calls `future.get()` (which would re-throw it as an `ExecutionException`), the failure is completely silent. The fix is to catch and log the exception inside the task itself before it can escape unnoticed, or to consistently check every submitted `Future`. A task that needs no result can use `execute()` instead, which lets the exception reach the worker thread's `UncaughtExceptionHandler`. This is a routine production trap: a task quietly failing every time with no log line and no alert, until someone notices the expected side effect never happened.
 
 ---
 
@@ -432,6 +436,6 @@ A: `newWorkStealingPool()` is backed by `ForkJoinPool` rather than a standard `T
 ---
 
 **Q: How does Kubernetes' Horizontal Pod Autoscaler mirror ThreadPoolExecutor's sizing knobs?**
-**Short:** The pod resource request maps to corePoolSize, max replicas maps to maximumPoolSize, and pod startup time maps to thread creation overhead.
+**Short:** HPA minReplicas maps to corePoolSize, maxReplicas maps to maximumPoolSize, and pod startup time maps to thread creation overhead.
 
-A: A fleet of worker pods processing jobs from a queue is a thread pool at infrastructure scale: the pod's baseline replica count is the equivalent of `corePoolSize`, the HPA's configured max replicas is `maximumPoolSize`, and pod startup latency plays the same role as the ~1ms cost of spinning up a new thread. CPU utilization or queue depth driving the HPA's scale-out decision is the same signal that drives a `ThreadPoolExecutor` past `corePoolSize` toward `maximumPoolSize` once its work queue fills. The tuning tradeoffs are identical in shape: too few replicas/threads underuses capacity, too many wastes resources on idle workers.
+A: A fleet of worker pods processing jobs from a queue is a thread pool at infrastructure scale: the pod's baseline replica count is the equivalent of `corePoolSize`, the HPA's configured max replicas is `maximumPoolSize`, and pod startup latency plays the same role as the sub-millisecond cost of spinning up a new thread. CPU utilization or queue depth driving the HPA's scale-out decision is the same signal that drives a `ThreadPoolExecutor` past `corePoolSize` toward `maximumPoolSize` once its work queue fills. The tuning tradeoffs are identical in shape: too few replicas/threads underuses capacity, too many wastes resources on idle workers.

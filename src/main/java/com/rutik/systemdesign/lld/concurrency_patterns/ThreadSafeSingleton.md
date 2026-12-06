@@ -95,10 +95,10 @@ Both threads get different instances. All state managed by the "singleton" is no
 | Synchronized Method    | YES         | YES       | Slow        | NO                 | NO              | Low        |
 | Double-Checked Locking | YES*        | YES       | Fast        | NO                 | NO              | Medium     |
 | Bill Pugh Holder       | YES         | YES       | Fast        | NO                 | NO              | Medium     |
-| Enum Singleton         | YES         | NO**      | Fast        | YES (built-in)     | YES (built-in)  | Low        |
+| Enum Singleton         | YES         | On first use** | Fast        | YES (built-in)     | YES (built-in)  | Low        |
 
 \* Only with `volatile` keyword — without it, DCL is broken.
-\*\* Enum constants are initialized when the enum class is loaded; can simulate lazy loading with nested enums.
+\*\* Enum constants are created when the enum class is initialized, and the JVM initializes a class on first use (JLS 12.4.1), so `INSTANCE` is built on the first access to the enum, not at JVM start. It is less lazy than Holder only when other static members of the enum are touched first.
 
 **Recommendation for most cases: Bill Pugh Holder Idiom (production Java code)**
 **Recommendation when serialization/reflection matters: Enum Singleton**
@@ -148,7 +148,7 @@ class EagerSingleton {
 }
 ```
 
-**How it works:** JVM initializes the static field when the class is loaded. Class loading is thread-safe (per JLS §12.4.2), so INSTANCE is created exactly once, before any thread can call getInstance().
+**How it works:** JVM initializes the static field when the class is initialized, on its first active use. Class initialization is thread-safe (per JLS §12.4.2), so INSTANCE is created exactly once, before any thread can call getInstance().
 
 **When to use:** When the singleton is always needed and cheap to create.
 
@@ -166,7 +166,7 @@ class SynchronizedSingleton {
 }
 ```
 
-**Problem:** The lock is acquired on every call. After startup, `getInstance()` might be called millions of times per second. Each call pays ~100-300ns for lock acquisition — unnecessary after the first call.
+**Problem:** The lock is acquired on every call. After startup, `getInstance()` might be called millions of times per second. Each call pays for the lock: a few tens of nanoseconds uncontended, and far more once threads contend and park. That cost is unnecessary after the first call.
 
 **When to use:** Almost never. Use only when simplicity is paramount and getInstance() is rarely called.
 
@@ -282,15 +282,17 @@ Additionally, `volatile` **prevents the compiler from reordering** steps 2 and 3
 
 ### Memory Visibility Without volatile
 
-Even if reordering didn't happen, without `volatile`, Thread B might read a stale cached value of `instance` from its CPU cache. `volatile` forces the value to be read from main memory.
+Even if reordering didn't happen, without `volatile`, Thread B might read a stale value of `instance`: the JIT may keep it in a register or hoist the read out of a loop, so the thread never re-reads the field. `volatile` forbids that, so every read sees the latest write to the field.
 
 ---
 
 ## Why Holder Idiom Works
 
-The Holder idiom relies on a fundamental JVM guarantee from the Java Language Specification (JLS §12.4):
+The Holder idiom relies on a fundamental JVM guarantee from the Java Language Specification (JLS §12.4.1):
 
-> "A class or interface type T will be initialized immediately before the first occurrence of any one of the following: a static field of T is assigned, a static field of T that is a compile-time constant is used, T is a top level class and an assert statement nested within T is executed, an instance of T is created, or T is a static nested class."
+> "A class or interface T will be initialized immediately before the first occurrence of any one of the following: T is a class and an instance of T is created. A `static` method declared by T is invoked. A `static` field declared by T is assigned. A `static` field declared by T is used and the field is not a constant variable."
+
+`SingletonHolder` declares no static method and nobody creates an instance of it, so the only trigger is the read of `SingletonHolder.INSTANCE` inside `getInstance()`. Loading or initializing the outer class does not initialize the holder.
 
 More specifically, JLS §12.4.2 specifies that class initialization is synchronized using a **per-class initialization lock (LC)**. Only one thread can run the initialization procedure at a time. Other threads wait until initialization completes.
 
@@ -364,11 +366,11 @@ c.setAccessible(true);
 NormalSingleton second = c.newInstance(); // Creates a second instance!
 ```
 
-For enums, `Constructor.newInstance()` throws `IllegalArgumentException` for enum types. The JVM actively prevents this.
+For enums, `Constructor.newInstance()` throws `IllegalArgumentException` for enum types. The reflection library itself refuses the call.
 
 ### When NOT to use Enum
 
-- When you need lazy initialization with resource-intensive setup.
+- When the instance must be built from runtime arguments or replaced in tests: the JVM creates enum constants with fixed arguments, and mocking frameworks cannot subclass an enum.
 - When the class needs to extend another class (enums implicitly extend `java.lang.Enum`).
 - When the class needs to implement multiple interfaces and you want to avoid the enum syntax for clarity.
 
@@ -472,7 +474,7 @@ public class MyService {
 ```
 
 **Spring singleton vs. classic Singleton pattern:**
-- Spring's singleton scope means one instance per **ApplicationContext**, not per JVM. In tests, each `@SpringBootTest` gets its own context.
+- Spring's singleton scope means one instance per **ApplicationContext**, not per JVM. In tests, the TestContext framework caches a context and reuses it across test classes with the same configuration; a test class with a different configuration gets a new context and new singletons.
 - Classic Singleton pattern means one instance per **JVM ClassLoader**.
 
 ### When to Use Classic Singleton in a Spring App
@@ -488,7 +490,7 @@ Generally, you should not. Let Spring manage all beans as singletons. However, c
 
 **HLD View — Where Thread-Safe Singleton Appears in Distributed Systems**
 
-- **Connection pool managers** — HikariCP and c3p0 are Singletons initialized once per JVM. The Bill Pugh Holder idiom ensures that under concurrent startup (multiple threads calling `getPool()` simultaneously), only one pool is created.
+- **Connection pool managers** — A HikariCP `HikariDataSource` is usually created once per JVM: as a Spring singleton bean, or in plain Java behind a holder-idiom field. The Bill Pugh Holder idiom ensures that under concurrent startup (multiple threads calling `getPool()` simultaneously), only one pool is created.
 - **Distributed configuration clients** — Config clients (Consul client, etcd client, Spring Cloud Config client) are Singletons: one instance holds the live config snapshot and propagates changes to all in-process subscribers. Thread safety is critical because config can be updated concurrently with reads.
 - **API gateway rate-limiter registry** — A `RateLimiterRegistry` Singleton manages per-client token buckets. Thread safety is required as hundreds of threads check and decrement counters simultaneously.
 - **Scaling caveat** — At system scale, a Singleton guarantees one instance per JVM process. With 20 replicas, you have 20 singletons. State that must be globally unique requires a distributed coordination layer (Redis, etcd), not a local Singleton.
@@ -497,32 +499,32 @@ Generally, you should not. Let Spring manage all beans as singletons. However, c
 
 ## Interview Questions
 
-**Q1: Why is DCL broken without volatile?**
+**Q: Why is DCL broken without volatile?**
 **Short:** Without volatile, the JVM can reorder construction so another thread sees a partially built Singleton reference.
 
 Without `volatile`, the JVM can reorder object construction steps so the reference is published before the constructor runs. Another thread reading the non-null reference gets a partially constructed object.
 
-**Q2: What makes the Holder idiom better than DCL?**
+**Q: What makes the Holder idiom better than DCL?**
 **Short:** Holder relies on the JVM's inherently synchronized class loading, achieving thread safety with zero runtime overhead.
 
 Holder relies on JVM class loading (which is inherently synchronized) rather than explicit `synchronized` blocks or `volatile`. It achieves the same thread safety with no runtime overhead and is harder to implement incorrectly.
 
-**Q3: How does Enum prevent serialization attacks?**
+**Q: How does Enum prevent serialization attacks?**
 **Short:** Enum deserialization uses Enum.valueOf instead of the constructor, always returning the existing singleton constant.
 
 Java's serialization mechanism uses `Enum.valueOf(enumClass, name)` to deserialize enum constants instead of calling the constructor. This ensures the existing constant is returned, never creating a new instance.
 
-**Q4: Can you break an Enum singleton via reflection?**
+**Q: Can you break an Enum singleton via reflection?**
 **Short:** No, Constructor.newInstance() explicitly checks for enum classes and throws IllegalArgumentException.
 
-No. `Constructor.newInstance()` explicitly checks if the class is an enum and throws `IllegalArgumentException`. This is enforced by the JVM, not user code.
+No. `Constructor.newInstance()` explicitly checks if the class is an enum and throws `IllegalArgumentException`. This is enforced in `java.lang.reflect.Constructor` itself, not in user code.
 
-**Q5: What is the happens-before guarantee provided by volatile?**
+**Q: What is the happens-before guarantee provided by volatile?**
 **Short:** A volatile write happens-before all later reads of it, making everything written before it visible to those readers.
 
-A write to a volatile variable happens-before all subsequent reads of that variable. All actions before a volatile write are visible to all threads after they read the volatile variable. This establishes a memory barrier that prevents both reordering and CPU cache staleness.
+A write to a volatile variable happens-before all subsequent reads of that variable. All actions before a volatile write are visible to all threads after they read the volatile variable. This establishes a memory barrier that prevents both reordering and stale reads.
 
-**Q6: How would you implement a singleton that supports lazy initialization AND is safe under serialization AND reflection?**
+**Q: How would you implement a singleton that supports lazy initialization AND is safe under serialization AND reflection?**
 **Short:** An Enum singleton natively satisfies lazy initialization, serialization safety, and reflection safety all at once.
 
 Use an Enum singleton. It satisfies all three requirements natively. Alternatively, use the Holder idiom with `readResolve()` for serialization safety (but reflection safety requires additional checks in the constructor: `throw new IllegalStateException("Already instantiated")`).
@@ -530,16 +532,16 @@ Use an Enum singleton. It satisfies all three requirements natively. Alternative
 ---
 
 **Q: Why is the Synchronized Method singleton correct but a poor production choice?**
-**Short:** It pays lock-acquisition cost, roughly 100-300ns, on every call even though only the first call needs synchronization.
+**Short:** It takes the lock on every call, a few tens of nanoseconds uncontended and far more under contention, though only the first call needs synchronization.
 
-Every call to `getInstance()` acquires the method-level lock, including the millions of calls after the instance already exists and no synchronization is needed at all. Each acquisition costs roughly 100-300 nanoseconds, which adds up under high call volume even though the actual work being protected — the null check and the one-time construction — happens exactly once. It is correct, but Double-Checked Locking, the Holder idiom, or Enum all achieve the same safety with far less overhead on the hot path.
+Every call to `getInstance()` acquires the method-level lock, including the millions of calls after the instance already exists and no synchronization is needed at all. Each acquisition costs a few tens of nanoseconds uncontended and much more once threads contend and park, which adds up under high call volume even though the actual work being protected — the null check and the one-time construction — happens exactly once. It is correct, but Double-Checked Locking, the Holder idiom, or Enum all achieve the same safety with far less overhead on the hot path.
 
 ---
 
 **Q: Why is class loading in Eager Initialization considered thread-safe without any explicit lock?**
-**Short:** Per JLS 12.4.2, class loading and static field initialization are inherently synchronized by the JVM.
+**Short:** Per JLS 12.4.2, class initialization, including static field initializers, is synchronized by the JVM through a per-class lock.
 
-The JVM initializes a class's static fields when the class is first loaded, and JLS 12.4.2 guarantees that class initialization itself is thread-safe — the JVM uses a per-class initialization lock so only one thread can run a class's static initializers, and every other thread requesting that class blocks until initialization completes. This means `private static final EagerSingleton INSTANCE = new EagerSingleton();` is created exactly once, before any thread can observe a partially-constructed instance, with zero explicit synchronization code required. It's the same underlying JVM guarantee that makes the Holder idiom work for lazy initialization.
+The JVM initializes a class's static fields when the class is first initialized, on its first active use, and JLS 12.4.2 guarantees that class initialization itself is thread-safe — the JVM uses a per-class initialization lock so only one thread can run a class's static initializers, and every other thread requesting that class blocks until initialization completes. This means `private static final EagerSingleton INSTANCE = new EagerSingleton();` is created exactly once, before any thread can observe a partially-constructed instance, with zero explicit synchronization code required. It's the same underlying JVM guarantee that makes the Holder idiom work for lazy initialization.
 
 ---
 
@@ -551,9 +553,9 @@ A regular `Serializable` singleton, deserialized via `ObjectInputStream.readObje
 ---
 
 **Q: When should you NOT use Enum Singleton?**
-**Short:** When you need resource-intensive lazy initialization, or the class must extend another class.
+**Short:** When the class must extend another class, needs runtime constructor arguments, or must be mocked or replaced in tests.
 
-Enum is unsuitable when the singleton needs true lazy initialization with resource-intensive setup, since a plain enum constant is initialized as soon as the enum class is loaded rather than on first use (nested enums can simulate laziness, but at added complexity). It's also unsuitable when the class needs to extend another class, because Java enums implicitly extend `java.lang.Enum` and cannot extend anything else. A third case is when the singleton needs to implement several interfaces and the enum syntax would obscure that intent — the Holder idiom is the more readable choice there.
+Enum is unsuitable when the singleton needs constructor arguments known only at runtime, since the JVM creates enum constants with fixed arguments, or when tests must mock or replace it, since mocking frameworks cannot subclass an enum. Laziness alone is not a reason: an enum constant is created when the enum class is initialized, which happens on first use, not at JVM start. It's also unsuitable when the class needs to extend another class, because Java enums implicitly extend `java.lang.Enum` and cannot extend anything else. A third case is when the singleton needs to implement several interfaces and the enum syntax would obscure that intent — the Holder idiom is the more readable choice there.
 
 ---
 
@@ -581,7 +583,7 @@ Spin up many threads (100 is a reasonable count), each waiting on a shared `Coun
 **Q: How does Spring's "singleton" scope differ from the classic Singleton pattern?**
 **Short:** Spring's singleton scope means one instance per ApplicationContext, while the classic pattern means one instance per JVM class loader.
 
-Spring's default `@Scope("singleton")` guarantees exactly one bean instance per `ApplicationContext`, not per JVM — a test using `@SpringBootTest` gets its own fresh context and therefore its own fresh "singleton" instance, and an application that creates multiple contexts (unusual, but possible) gets multiple instances of the same "singleton" bean. The classic Singleton pattern, by contrast, guarantees one instance per JVM class loader regardless of any framework context. In ordinary Spring applications this distinction rarely matters, but it explains why a Spring "singleton" bean is not the same guarantee as a classic `getInstance()` singleton.
+Spring's default `@Scope("singleton")` guarantees exactly one bean instance per `ApplicationContext`, not per JVM — test classes with different configurations get separate contexts and therefore separate "singleton" instances (the TestContext framework caches and reuses a context across classes that share one configuration), and an application that creates multiple contexts (unusual, but possible) gets multiple instances of the same "singleton" bean. The classic Singleton pattern, by contrast, guarantees one instance per JVM class loader regardless of any framework context. In ordinary Spring applications this distinction rarely matters, but it explains why a Spring "singleton" bean is not the same guarantee as a classic `getInstance()` singleton.
 
 ---
 

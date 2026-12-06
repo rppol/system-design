@@ -227,11 +227,13 @@ count, and `lld` should go up by exactly what you wrote.
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 13 modules = "Recommended Learning Order")
-plus two curated tiers: **Senior** (12 modules) and **Principal** (9). They are different
-cuts, not nested depths — senior is the craft (write the pattern, spot the misuse),
-principal is the judgment (which decomposition at what cost, what you tell a team *not*
-to do), so overlapping module lists here hide genuinely different *file* lists. Membership is
+`README.md` documents the **Full Path** (all 13 modules and 113 files, the "Recommended
+Learning Order") plus two curated tiers. The tiers nest (owner rule, 2026-12-07). **Senior**
+(13 modules, 79 files) is everything a senior engineer needs: write the pattern, spot the
+misuse, debug it. **Principal** (13 modules, 95 files) is every Senior file plus the judgment
+material: which decomposition at what cost, what a design costs to unwind, what you tell a
+team *not* to do. So every file tagged `senior` in the block also carries `principal`. All 13
+modules sit in both tiers, so the cut lives in the *file* lists. Membership is
 ONCE per SECTION, in the `<!-- study-paths -->` block in `README.md`, naming every module, every file it owns, and the tiers each tier takes — and in `lld` that file list is the whole point: a
 category module holds dozens of nested pattern pages, each named for its own folder
 (`singleton/singleton.md`, `factory_method/factory_method.md`, …), and before the markers existed a tiered category dragged

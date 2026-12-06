@@ -82,8 +82,8 @@ public class ProductSearchService {
     // PREMATURE OPTIMIZATION #1: Custom cache implementation.
     // Guava's LoadingCache or Caffeine would provide a correct, tested,
     // feature-rich LRU cache in 5 lines. This hand-rolled version took 2 days,
-    // has a subtle race condition under concurrent access, and implements
-    // eviction incorrectly (it never evicts entries that are still "warm").
+    // and has a race: in access-order mode even get() reorders the internal
+    // linked list, so concurrent reads can corrupt it.
     private final Map<String, List<Product>> searchCache = new LinkedHashMap<String, List<Product>>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, List<Product>> eldest) {
@@ -133,9 +133,8 @@ public class ProductSearchService {
         // PREMATURE OPTIMIZATION #6: Manual relevance scoring with bit manipulation.
         // The intent is to compute a relevance score. The original version used
         // String.contains() and was perfectly readable.
-        // This version uses bit flags to pack match type information — an
-        // optimization that the JIT compiler would have applied automatically
-        // to the readable version.
+        // This version uses bit flags to pack match type information — it saves
+        // nothing measurable, because the string comparisons dominate the cost.
         for (Product product : dbResults) {
             int score = 0;
             String name = product.getName().toLowerCase();
@@ -154,7 +153,7 @@ public class ProductSearchService {
 
         // PREMATURE OPTIMIZATION #7: Manual sort instead of Comparator.comparing().
         // The author believed Comparator.comparing() had overhead.
-        // The JIT compiler generates identical bytecode for both.
+        // After JIT inlining both perform the same.
         resultBuffer.sort((a, b) -> {
             // Subtraction-based comparator — known Java gotcha: can overflow for large scores
             return b.getRelevanceScore() - a.getRelevanceScore();
@@ -203,7 +202,7 @@ public class ProductSearchService {
 ## Why It's Harmful
 
 **Bugs Introduced by Complexity**
-Every manual optimization adds complexity. Complexity is where bugs live. The two production bugs in the example above — the thread-safety issue and the integer overflow in the comparator — were introduced specifically by the "optimization" code, not by the business logic.
+Every manual optimization adds complexity. Complexity is where bugs live. The two production bugs in the example above — the thread-unsafe cache and the shared `resultBuffer` that leaks results between callers — plus the latent integer overflow in the comparator were introduced specifically by the "optimization" code, not by the business logic.
 
 **Time Wasted on Non-Bottlenecks**
 A profiler would immediately show that 95% of request latency in this service is spent in `repository.findByQuery()` waiting for a database round trip. All of the bit manipulation, custom caching, and buffer reuse optimize code that accounts for less than 1% of latency. The engineer spent two days optimizing the wrong thing.
@@ -264,7 +263,7 @@ public class ProductSearchService {
         return dbResults.stream()
             .sorted(Comparator.comparingInt(p -> -relevanceScore(p, query)))
             .limit(maxResults)
-            .collect(Collectors.toList());
+            .toList();
     }
 
     // Readable relevance scoring — no bit manipulation needed.
@@ -306,14 +305,14 @@ Never skip to phase 3 without completing phases 1 and 2.
 You cannot optimize what you have not measured. Use profiling tools to find where time is actually spent:
 
 ```bash
-# VisualVM: attach to a running JVM
-jvisualvm
+# VisualVM (separate download, not bundled with the JDK): attach to a running JVM
+visualvm
 
 # JProfiler: command-line profiling agent
 java -agentpath:/path/to/libjprofilerti.so=port=8849 -jar myapp.jar
 
 # Async-profiler: low-overhead flame graph generation
-./profiler.sh -d 30 -f flamegraph.html <pid>
+asprof -d 30 -f flamegraph.html <pid>
 ```
 
 **3. Write Benchmarks Before Optimization (JMH)**
@@ -330,7 +329,7 @@ public class StringConcatBenchmark {
 
     @Benchmark
     public String plusOperator() {
-        return a + b;  // JIT-compiled to StringBuilder in loops — test first
+        return a + b;  // javac emits an invokedynamic StringConcatFactory call (JEP 280); measure first
     }
 
     @Benchmark
@@ -338,7 +337,7 @@ public class StringConcatBenchmark {
         return new StringBuilder().append(a).append(b).toString();
     }
 }
-// Run: mvn verify -P benchmark; then look at the numbers before deciding
+// Run: mvn package && java -jar target/benchmarks.jar; then look at the numbers before deciding
 ```
 
 **4. Prefer Standard Library Over Hand-Rolled**

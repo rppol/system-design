@@ -154,7 +154,7 @@ Use Flyweight when **ALL** of the following are true:
 - Game engines rendering trees, particles, bullets, enemies of the same type
 - GUI frameworks managing icons, cursors, or repeated UI components
 - Network applications managing connection objects or protocol state
-- Database connection pools (a form of flyweight for connections)
+- Shared immutable resources such as compiled regex `Pattern` objects or parsed schemas (a connection pool is not one of them: it lends each connection to one caller at a time, which is object pooling)
 
 ---
 
@@ -368,7 +368,7 @@ public final class TextRenderer {
 ### Famous Codebase Usages
 
 - **`Integer.valueOf(int)`** — JLS §5.1.7 mandates caching for -128..127 (boundary can be raised via `-Djava.lang.Integer.IntegerCache.high=1023`). `Integer a = 127; Integer b = 127; a == b` is true; for 128, false. This is the canonical built-in Flyweight.
-- **`String.intern()`** — the JVM string pool. All string literals are auto-interned at class load; programmatic interning via `s.intern()`. Backing store is a native hash table in the JVM.
+- **`String.intern()`** — the JVM string pool. All string literals are interned (HotSpot resolves each literal lazily, the first time its `ldc` instruction runs); programmatic interning via `s.intern()`. Backing store is a native hash table in the JVM.
 - **`Boolean.valueOf(boolean)`** — only ever returns `Boolean.TRUE` or `Boolean.FALSE`; two instances total in the JVM.
 - **`Byte.valueOf`, `Short.valueOf`, `Character.valueOf`, `Long.valueOf`** — caches over standard ranges (-128..127 for Byte/Short/Long; 0..127 for Character).
 - **Enum constants** — each enum value is effectively a Flyweight; `Color.RED == Color.RED` always, no matter how often referenced.
@@ -465,7 +465,7 @@ The initial renderer allocated a fresh `Glyph` object per character per frame �
 **Q: Explain the Flyweight pattern with a real example.**
 **Short:** Integer.valueOf()'s cache is a canonical Flyweight, sharing the boxed int value as immutable intrinsic state.
 
-A: Use Java's `Integer.valueOf()` cache — it is concrete, well-known, and perfectly illustrates intrinsic state (the int value) that is shared. Then explain the text editor scenario for depth.
+A: Use Java's `Integer.valueOf()` cache — it is concrete, well-known, and perfectly illustrates intrinsic state (the int value) that is shared. Then explain the text editor scenario for depth. Flyweight shares one immutable object per distinct intrinsic value through a factory, and the caller passes the varying (extrinsic) state in on each call. `Integer.valueOf(100)` returns the same cached object every time, so a million boxed 100s cost one object. In a text editor, one `Glyph` object for 'A' holds the font and bitmap, and each of the million 'A' positions stores only its x, y, and a reference to that glyph.
 
 **Q: What is intrinsic vs extrinsic state?**
 **Short:** Intrinsic state is stored inside the flyweight and shared; extrinsic state varies per use and is passed in by the client.
@@ -538,10 +538,10 @@ A: Estimate rather than assume, because the pattern replaces N copies of an obje
 
 **HLD View — Where Flyweight Appears in Distributed Systems**
 
-- **Connection pooling** — A connection pool is a Flyweight registry: physical DB connections (heavy, shared state) are pooled; callers borrow and return them. The intrinsic state (driver config, credentials) is shared; the extrinsic state (current transaction) is per-caller.
+- **Connection pooling (the contrast case)** — A connection pool is often called a Flyweight, but it is an object pool: each physical DB connection is lent to one caller at a time and returned, while a flyweight is shared by many callers at once. The flyweight part is the intrinsic config (driver settings, credentials) that every connection shares.
 - **Compiled regex caching** — API gateways and validation services compile regex patterns once and cache them as Flyweights. Re-compiling on every request would waste CPU; sharing the compiled pattern across threads is safe because `Pattern` is immutable.
 - **Shared config objects** — Stateless microservices share a single immutable `AppConfig` Flyweight across all request-handling threads. No per-request config copy is needed; thread safety comes from immutability.
-- **HTTP thread pool** — Worker threads in a thread pool are Flyweights: the pool maintains a fixed set of threads (shared, expensive objects); request context (the extrinsic state) is passed in per task, not stored on the thread.
+- **HTTP thread pool (the contrast case)** — Worker threads are reused, not shared: each runs one task at a time, so this is pooling. What it borrows from Flyweight is the split: request context (the extrinsic state) is passed in per task, not stored on the thread.
 
 ---
 
@@ -549,7 +549,7 @@ A: Estimate rather than assume, because the pattern replaces N copies of an obje
 
 1. **Make Flyweights strictly immutable**: Use `final` fields for all intrinsic state. Provide no setters. This guarantees thread safety and safe sharing.
 2. **Always use the FlyweightFactory**: Never allow direct instantiation of Flyweights. Make constructors package-private or private and enforce factory access.
-3. **Use thread-safe collections in the factory**: `ConcurrentHashMap` or `computeIfAbsent` for lock-free creation of new flyweights in concurrent environments.
+3. **Use thread-safe collections in the factory**: `ConcurrentHashMap.computeIfAbsent` creates each new flyweight at most once, without a map-wide lock, in concurrent environments.
 4. **Clearly separate intrinsic and extrinsic state in documentation**: Comment which fields are intrinsic (stored) vs which are extrinsic (passed as parameters). This prevents future developers from accidentally adding extrinsic fields.
 5. **Profile before applying**: Only apply Flyweight after measuring a real memory problem. Premature optimization with Flyweight adds significant complexity.
 6. **Consider using records (Java 16+)**: Java records are immutable by design and work excellently as flyweights. Their structural equality also aids key-based caching.
@@ -562,7 +562,7 @@ A: Estimate rather than assume, because the pattern replaces N copies of an obje
 | Technology | What it gives you | When to reach for it |
 |-----------|-------------------|---------------------|
 | `Integer.valueOf` (and `Short`, `Byte`, `Long`, `Character`, `Boolean`) | The JDK's built-in flyweight cache — autoboxing routes through it, which is why `==` compares equal for small values and not for large ones. The Integer cache upper bound is tunable with `-XX:AutoBoxCacheMax` | The example to name, and the reason `==` on boxed types is a bug |
-| `String.intern()` and the JVM string table | Canonical shared instances for repeated strings, at the cost of a native-table lookup on every call | Massive numbers of duplicate strings from parsing, when profiling has proved the duplication |
+| `String.intern()` | The JVM string table: canonical shared instances for repeated strings, at the cost of a native-table lookup on every call | Massive numbers of duplicate strings from parsing, when profiling has proved the duplication |
 | Compact strings (`-XX:+CompactStrings`, on by default since JDK 9) | Latin-1 strings stored one byte per character instead of two, halving the footprint with no code change | Free memory savings you should confirm are still enabled before hand-rolling anything |
 | Guava `Interners.newWeakInterner()` | Interning in your own weak-keyed pool, so entries can be collected — unlike `String.intern()` | Interning application objects without creating a permanent leak |
 | Eclipse Collections primitive collections (`IntArrayList`, `IntObjectHashMap`) | Avoiding boxed objects entirely, which usually beats sharing them | Large numeric collections — often the better answer than Flyweight |

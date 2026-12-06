@@ -63,7 +63,7 @@ classDiagram
 
 **Code smells:**
 - Domain classes contain only fields, getters, and setters (essentially POJOs / data transfer objects)
-- Service classes are named after verbs: `OrderService`, `UserService`, `InvoiceService`, `AccountService`
+- Service classes hold verb-named methods that act on the entities: `OrderService.cancelOrder()`, `UserService.deactivateUser()`, `InvoiceService.markPaid()`
 - Service methods take a domain object as a parameter and manipulate it externally
 - Domain invariants (e.g., "an order cannot be cancelled after it ships") live in a service, not in the entity
 - The domain model looks like a database schema mapped to Java classes
@@ -176,7 +176,7 @@ Problems visible above:
 
 ## Why It Happens
 
-1. **ORM influence**: JPA/Hibernate entities need a no-arg constructor and getter/setter pairs. Developers treat them as pure data structures.
+1. **ORM influence**: JPA requires a public or protected no-arg constructor. Setters are not required (with field access the provider writes fields by reflection), but tutorials and code generators add a getter/setter pair for every field. Developers treat the result as a pure data structure.
 2. **Procedural habits in OO clothing**: Developers with a procedural background write procedures (services) that operate on data structures (entities).
 3. **Transaction Script pattern as default**: Many tutorials show the Transaction Script pattern — one method per use case — which naturally produces anemic models.
 4. **Misunderstanding MVC**: "Model" in MVC is sometimes interpreted as just data, not a rich behavioral object.
@@ -425,8 +425,8 @@ In the anemic `OrderService`, the same `items.stream().map(...).reduce(...)` tot
 Testing `OrderService.cancelOrder()` in the anemic design requires standing up the full service with its `OrderRepository`, `InventoryService`, and other dependencies, because the cancellation rule lives inside the service method alongside repository calls. Testing `order.cancel()` on the rich entity requires only an `Order` object — as shown in the file's `OrderTest.cancel_throwsIfOrderAlreadyShipped()` example, which constructs an order, confirms and ships it, then asserts that `cancel()` throws, with no mocks or infrastructure involved at all.
 
 **Q: Why do ORM frameworks like JPA/Hibernate tend to push developers toward anemic models?**
-**Short:** JPA entities need a no-arg constructor and getter/setter pairs, which developers then treat as the whole design.
-JPA/Hibernate entities are required to expose a no-arg constructor and typically use getter/setter pairs so the persistence framework can construct and populate them via reflection — this is a mechanical requirement of the mapping layer, not a design statement. The problem is that developers often mistake this persistence-layer requirement for the entire design of the class, adding no further behavior beyond what JPA needs, and the entity ends up looking exactly like a database row mapped to Java rather than a behavioral domain object. A rich model can still satisfy JPA's mechanical requirements (e.g., a protected no-arg constructor for Hibernate's use) while keeping public factory methods and named operations as the real API.
+**Short:** JPA needs a no-arg constructor, and tutorials add getter/setter pairs for every field, which developers then treat as the whole design.
+JPA/Hibernate entities are required to expose a public or protected no-arg constructor so the persistence framework can construct them via reflection; getter/setter pairs are not required (with field access the provider populates fields directly), but tutorials and IDE generators add them for every field — this is a mechanical requirement of the mapping layer plus a habit, not a design statement. The problem is that developers often mistake this persistence-layer requirement for the entire design of the class, adding no further behavior beyond what JPA needs, and the entity ends up looking exactly like a database row mapped to Java rather than a behavioral domain object. A rich model can still satisfy JPA's mechanical requirements (e.g., a protected no-arg constructor for Hibernate's use) while keeping public factory methods and named operations as the real API.
 
 **Q: What does an "Anemic Microservice" look like at the HLD level, and why is it a problem?**
 **Short:** A service exposing only raw CRUD endpoints with no domain logic, forcing rule-enforcement into callers.
@@ -449,8 +449,8 @@ Once entities are stripped of behavior, every piece of business logic — valida
 `new Order()` followed by a series of setter calls, as in the anemic example, allows any code path to construct an `Order` with an empty items list or a missing shipping address, because nothing forces the invariant checks to run before the object exists. `Order.place(customerId, items, shippingAddress)` validates those invariants inside the factory method itself and only returns a fully-valid `Order`, or throws before construction completes — there is no window where an invalid `Order` instance exists in memory that some other code could accidentally get hold of and persist.
 
 **Q: How would you spot an Anemic Domain Model by looking only at class and method names, without reading implementations?**
-**Short:** Domain classes named after nouns with only getters/setters, paired with services named after verbs holding all the logic.
-The naming pattern is distinctive: entity classes (`Order`, `User`, `Invoice`) expose only `getX()`/`setX()` pairs with no domain-specific method names, while separate classes suffixed `Service` (`OrderService`, `UserService`, `InvoiceService`) contain verb-named methods (`cancelOrder`, `calculateTotal`, `validateInvoice`) that take the entity as a parameter and manipulate it from outside. This split — nouns hold data, separately-named verb classes hold all the logic — is visible from an IDE's class list alone, before opening a single method body, which is why it's one of the fastest anti-patterns to spot in an unfamiliar codebase.
+**Short:** Domain classes named after nouns with only getters/setters, paired with Service classes whose verb-named methods hold all the logic.
+The naming pattern is distinctive: entity classes (`Order`, `User`, `Invoice`) expose only `getX()`/`setX()` pairs with no domain-specific method names, while separate classes suffixed `Service` (`OrderService`, `UserService`, `InvoiceService`) contain verb-named methods (`cancelOrder`, `calculateTotal`, `validateInvoice`) that take the entity as a parameter and manipulate it from outside. This split — nouns hold data, Service classes full of verb-named methods hold all the logic — is visible from an IDE's class list alone, before opening a single method body, which is why it's one of the fastest anti-patterns to spot in an unfamiliar codebase.
 
 **Q: What is the "Transaction Script" pattern, and why does it naturally produce anemic models?**
 **Short:** One method per use case, operating on plain data, is the default shape many tutorials teach and it yields anemic entities by construction.

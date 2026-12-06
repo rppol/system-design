@@ -992,6 +992,8 @@ table costs a day of CI time and ends the argument with numbers anyone can repro
 showed the generated file at 9 seconds and ranked the half-day dedupe above the four-day annotation
 work per day spent, which nobody had proposed.
 
+---
+
 ### Cross-references
 
 - [The TypeScript Compiler and Type Performance](../the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md): the single-cause mechanics this study combines

@@ -1955,12 +1955,6 @@ Reach for it because an integration flow fails at a specific hop — a queue cha
 **Lang:** java
 **Roles:** observability/metrics-and-monitoring @1, observability/tracing-apm-and-llm-observability @2
 
-### Micrometer registry implementations
-**Short:** Per-backend MeterRegistry adapters (Prometheus, Datadog, OTLP) behind one instrumentation API, so you instrument once.
-**Kind:** api
-**Lang:** java
-**Roles:** observability/metrics-and-monitoring @1, apis-frameworks/design-patterns-and-principles @2
-
 ### Micrometer SpanContext
 **Short:** Micrometer class that links the active trace span to a metric sample as an exemplar.
 **Kind:** api
@@ -3226,16 +3220,6 @@ Being a connector it is an exporter in one pipeline and a receiver in several ot
 **Kind:** tech
 **Lang:** python
 **Roles:** observability/profiling-and-performance @1
-
-### SDK
-**Short:** The OpenTelemetry API/SDK split: libraries depend only on the stable API while the SDK and exporters stay swappable.
-**Kind:** concept
-**Lang:** *
-**Roles:** observability/tracing-apm-and-llm-observability @1, apis-frameworks/design-patterns-and-principles @3
-
-Two artifacts, one contract. Instrumentation depends only on the API, which is small, stable and resolves to no-ops when nothing else is present, while the SDK supplies the implementation — resource detection, samplers, span processors, metric views and exporters — and only the application installs and configures it. A library can therefore be instrumented without imposing an observability vendor, a version, or any runtime cost on its consumers.
-
-The consequences in practice are that switching backends becomes configuration rather than a re-instrumentation project, and that an auto-instrumentation agent can install the SDK into a process it did not compile. The cost is a startup obligation: nothing is exported until the SDK is configured, which is why the classic failure is an application that emits no telemetry at all while looking correctly instrumented.
 
 ### SELECT * FROM pg_stat_activity
 **Short:** PostgreSQL catalog view showing every live backend, its state, wait event and current query - the server-side pool view.

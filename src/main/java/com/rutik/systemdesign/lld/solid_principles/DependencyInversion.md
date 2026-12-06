@@ -7,7 +7,7 @@
 
 > "High-level modules should not depend on low-level modules. Both should depend on abstractions."
 > "Abstractions should not depend on details. Details (concrete implementations) should depend on abstractions."
-> — Robert C. Martin
+> — Robert C. Martin, *The Dependency Inversion Principle*, C++ Report (1996)
 
 **Intent:** Decouple high-level policy from low-level implementation details by inserting an abstraction layer (interface or abstract class) between them. Neither the high-level orchestrator nor the low-level worker depends directly on the other — both depend on the same contract.
 

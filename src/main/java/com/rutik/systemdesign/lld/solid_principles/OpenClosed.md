@@ -389,10 +389,10 @@ flowchart LR
 
 **HLD View — Where OCP Appears in Distributed Systems**
 
-- **Plugin architectures** — API gateways (Kong, AWS API Gateway) support plugin/extension models: new capabilities (rate limiting, auth, transformations) are added as plugins without modifying the gateway core. Adding a feature means deploying a plugin, not patching the gateway.
-- **Feature flags** — Feature flags allow behavior extension without code modification: new behavior is written and deployed behind a flag, enabled incrementally. The existing code path is never touched — OCP in production deployment.
+- **Plugin architectures** — Proxies and API gateways such as Kong (Lua and Go plugins) and Envoy (HTTP filters, including Wasm filters) support plugin models: new capabilities (rate limiting, auth, transformations) are added as plugins without modifying the gateway core. Adding a feature means deploying a plugin, not patching the gateway.
+- **Feature flags** — New behavior is written and deployed behind a flag and enabled step by step. The flag check is one small edit at the branch point. The old code path stays in place and keeps serving traffic until the flag flips, which is OCP applied to rollout rather than to class design.
 - **Event-driven extensibility** — Publishing domain events (OrderPlaced) allows new consumers to react (analytics, recommendations, email) without modifying the order service. The order service is closed for modification; the system is open for extension via new consumers.
-- **Schema evolution** — Adding new optional fields to Protobuf/Avro schemas extends the contract without breaking existing consumers — OCP applied to data contracts.
+- **Schema evolution** — Adding new optional fields to Protobuf/Avro schemas (in Avro, a new field needs a default value) extends the contract without breaking existing consumers — OCP applied to data contracts.
 
 ---
 
@@ -499,7 +499,7 @@ A: Publishing a domain event like `OrderPlaced` lets new consumers — analytics
 **Q: How does schema evolution in Protobuf or Avro relate to OCP?**
 **Short:** Adding optional fields extends a data contract without modifying or breaking any existing consumer.
 
-A: Adding new optional fields to a Protobuf or Avro schema extends the contract without breaking the consumers that were already reading the old shape — the schema is open for extension but closed for modification of the fields already in use. Existing consumers keep working unmodified against the new schema version, exactly as `AreaCalculator` keeps working unmodified when a new `Shape` implementation is added. This is OCP applied to data contracts rather than to classes.
+A: Adding new optional fields to a Protobuf or Avro schema (in Avro, each new field needs a default so that old data still reads) extends the contract without breaking the consumers that were already reading the old shape — the schema is open for extension but closed for modification of the fields already in use. Existing consumers keep working unmodified against the new schema version, exactly as `AreaCalculator` keeps working unmodified when a new `Shape` implementation is added. This is OCP applied to data contracts rather than to classes.
 
 ---
 

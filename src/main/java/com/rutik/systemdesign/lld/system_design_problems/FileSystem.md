@@ -268,8 +268,8 @@ after rm -r /home/bob, ls /home -> [alice/], du / -> 9
 
 ## Cross-Perspective: HLD Connections
 
-- **Distributed file systems** (HDFS, Google's Colossus) keep exactly this tree in a metadata server (the NameNode) and store file content as blocks on other machines; the metadata tree's lock granularity is their scaling limit. See [Design Object Storage (S3)](../../hld/case_studies/design_object_storage_s3.md).
-- **Object storage** (S3) has no directories at all: keys like `home/alice/docs/notes.txt` are flat, and "listing a directory" is a prefix scan, which is why S3 has no atomic directory rename.
+- **Distributed file systems**: HDFS keeps exactly this tree in one metadata server (the NameNode) and stores file content as blocks on other machines, so the NameNode's memory and lock granularity are its scaling limit. Google's Colossus stores its metadata in Bigtable instead, to scale past one server. See [Design Object Storage (S3)](../../hld/case_studies/design_object_storage_s3.md).
+- **Object storage** (S3 general purpose buckets) has no directories at all: keys like `home/alice/docs/notes.txt` are flat, and "listing a directory" is a prefix scan, which is why S3 has no atomic directory rename.
 - **ZooKeeper and etcd** expose a file-system-like hierarchical namespace of small nodes for coordination data.
 
 ---
@@ -337,7 +337,7 @@ Path resolution becomes iterative: when a component is a symlink, replace the re
 In this design a file's name and content are one object with one parent, so a second name would be a copy. Hard links need an inode object holding content, size and a link count, with directory entries referencing it. `rm` decrements the count and frees the inode at zero. Directories normally cannot be hard-linked, which keeps the namespace a tree instead of a graph.
 
 **Q: Why does `mv` cost the same no matter how many files the moved directory holds?**
-**Short:** mv only removes one entry from the old parent and inserts it in the new parent; the subtree's own nodes are not touched or copied.
+**Short:** `mv` only removes one entry from the old parent and inserts it in the new parent; the subtree's own nodes are not touched or copied.
 
 Each node knows its parent and name, and paths are computed on demand by walking up. Moving `/home/alice/docs` with 10,000 files under it changes three fields. If nodes stored their full path as a string, every descendant would need rewriting, an O(subtree) rename. Real file systems make rename independent of subtree size for the same reason, within one file system; across file systems it becomes copy plus delete.
 
@@ -357,7 +357,7 @@ A `StringBuilder` is fine for small files, but an insert in the middle of a 1 GB
 A current directory is per process or per shell, not per file system. Add a `Session` holding a `cwd` node or path, which joins it with a relative path and then calls `parse`. Storing `cwd` as a node reference instead of a string means it survives a rename of an ancestor, which is how a shell's working directory keeps working after `mv` of a parent.
 
 **Q: How does this in-memory design relate to how HDFS or S3 store their namespace?**
-**Short:** HDFS keeps a tree like this in the NameNode's memory and stores file blocks elsewhere, while S3 has flat keys with no directories, so directory rename there is a copy of every object.
+**Short:** HDFS keeps a tree like this in the NameNode's memory and stores file blocks elsewhere, while S3 general purpose buckets have flat keys with no directories, so directory rename there is a copy of every object.
 
 The HDFS NameNode holds the whole namespace tree in RAM, which limits a cluster to roughly hundreds of millions of files per NameNode. S3 keys are flat strings; a "folder" is a key prefix and `ls` is a prefix scan, so renaming a folder of a million objects means a million copies and deletes. Designs that need fast renames on object storage add a metadata layer (Hive tables, Iceberg manifests) instead of relying on paths.
 

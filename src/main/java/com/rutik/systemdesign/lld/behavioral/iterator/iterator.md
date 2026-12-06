@@ -316,7 +316,8 @@ The implementation wraps a JDBC `ResultSet` in a custom `Spliterator<Order>` tha
 next page lazily on `tryAdvance()`. This plugs directly into `StreamSupport.stream()`, enabling
 Java Stream operations (filter, map, collect) over the 50M-row dataset with full backpressure.
 `trySplit()` partitions the key range for parallel stream processing: 8 parallel threads each
-own a non-overlapping `[minId, maxId)` range, achieving ~500k records/sec throughput.
+own a non-overlapping `(lo, hi]` id range. One thread reads ~500k records/sec; eight reach ~4M/sec
+only when the database keeps up.
 
 **Scale numbers** — illustrative for this one hypothetical export pipeline (order-of-magnitude,
 not a published benchmark; the parallel figure in particular assumes the database is not the
@@ -402,6 +403,8 @@ public class OrderPageSpliterator implements Spliterator<Order> {
 
     @Override
     public Spliterator<Order> trySplit() {
+        // A buffered page may hold rows past midId, which this half would still emit
+        if (pageIndex < currentPage.size()) return null;
         long remaining = maxId - lastSeenId;
         if (remaining < PAGE_SIZE * 2) return null;  // too small to split further
         long midId = lastSeenId + remaining / 2;
@@ -434,7 +437,7 @@ public class OrderExportService {
             .filter(o -> "DELIVERED".equals(o.status()))
             .map(orderCsvMapper::convert)
             .forEach(s3Writer::write);
-        // 8 ForkJoinPool threads; each owns [minId..maxId) range; ~4M records/sec
+        // 8 ForkJoinPool threads; each owns a disjoint (lo, hi] id range; ~4M records/sec
     }
 }
 ```
@@ -452,7 +455,10 @@ public class OrderExportService {
 - **`java.nio.file.DirectoryStream<Path>`**: lazy iterator over filesystem directory entries;
   closing the stream is mandatory (implements `Closeable`) to release the OS directory handle.
 - **`java.sql.ResultSet`**: forward-only database cursor; `next()` advances the row pointer
-  one row at a time; the JVM does not load all rows — the JDBC driver fetches by `fetchSize`.
+  one row at a time. Whether rows really stream depends on the driver: the PostgreSQL driver
+  loads the whole result into memory unless autocommit is off and `setFetchSize` is set, and
+  MySQL Connector/J needs a fetch size of `Integer.MIN_VALUE`, or `useCursorFetch=true` plus a
+  positive fetch size.
 - **Guava `AbstractIterator<T>`** (`com.google.common.collect`): abstract base that requires
   only `computeNext()` — handles `hasNext()` caching and `endOfData()` termination.
 - **Spring Data `Streamable<T>`**: extends `Iterable<T>`; `stream()` converts to a Java Stream;
@@ -521,7 +527,7 @@ while (sharedIterator.hasNext()) {
 // Iterator is a local variable — never shared between threads.
 
 // Option A: each thread gets its own iterator (partition data beforehand)
-List<List<Order>> partitions = Lists.partition(orders, orders.size() / 8);
+List<List<Order>> partitions = Lists.partition(orders, Math.max(1, orders.size() / 8));
 partitions.parallelStream().forEach(partition -> {
     Iterator<Order> localIterator = partition.iterator();  // thread-local iterator
     while (localIterator.hasNext()) process(localIterator.next());
@@ -690,7 +696,7 @@ A: An iterator becomes invalid the moment the underlying collection is structura
 
 **Q: Implement an in-order iterator over a binary tree without recursion — why is this non-trivial?**
 **Short:** It's non-trivial because in-order traversal is naturally recursive, so an explicit stack must hold the paused state instead.
-A: It's non-trivial because in-order traversal is naturally recursive (`inorder(left); visit(node); inorder(right)`), but `Iterator.next()` must return one element at a time and resume exactly where it left off on the next call — there's no call stack to "pause" between invocations. The standard solution is an explicit `Deque<Node>` that the iterator owns as its state: the constructor pushes the entire left spine of the root onto the stack; `next()` pops a node (this is the next in-order element), then pushes the left spine of that node's right child (if any); `hasNext()` simply checks `!stack.isEmpty()`. Each `next()` call does amortized O(1) work (total O(n) pushes/pops across a full traversal), and because all state lives in the iterator instance, multiple independent iterators over the same tree work correctly with no interference — this is the same technique used to implement `TreeMap`'s iterator without recursion.
+A: It's non-trivial because in-order traversal is naturally recursive (`inorder(left); visit(node); inorder(right)`), but `Iterator.next()` must return one element at a time and resume exactly where it left off on the next call — there's no call stack to "pause" between invocations. The standard solution is an explicit `Deque<Node>` that the iterator owns as its state: the constructor pushes the entire left spine of the root onto the stack; `next()` pops a node (this is the next in-order element), then pushes the left spine of that node's right child (if any); `hasNext()` simply checks `!stack.isEmpty()`. Each `next()` call does amortized O(1) work (total O(n) pushes/pops across a full traversal), and because all state lives in the iterator instance, multiple independent iterators over the same tree work correctly with no interference — `TreeMap`'s iterator gets the same result with no stack at all, because each entry stores a parent pointer and `successor()` climbs the tree to find the next key.
 
 **Q: Why is it a bug for a class to implement both Iterable and Iterator and return this from iterator()?**
 **Short:** Returning this shares one cursor, so a second or nested loop over the same object resumes where the first stopped or sees nothing.
@@ -721,7 +727,7 @@ A: `entrySet()` yields the key and value together in a single pass, whereas `key
 - **API pagination** — Cursor-based pagination is Iterator at the API level: the client calls `next(cursor)` repeatedly, advancing through result pages. The server maintains no per-client state — the cursor encodes position. Used by Stripe, GitHub, Slack APIs.
 - **Kafka consumer iteration** — Kafka consumers iterate over partition offsets. `consumer.poll()` advances the iterator; committing the offset persists position; seeking to an earlier offset resets the iterator for replay — a stateful, resettable Iterator over a distributed log.
 - **Database cursor** — JDBC `ResultSet` and database cursors are Iterators over query results. Lazy loading fetches rows on demand, keeping memory bounded for large result sets.
-- **Stream processing batches** — Flink, Spark Streaming, and Kafka Streams iterate over micro-batches of events. The streaming framework manages the iteration; business logic processes one batch at a time via the Iterator interface.
+- **Stream processing** — Spark Structured Streaming iterates over micro-batches, while Flink and Kafka Streams process one record at a time. In both cases the framework owns the loop (internal iteration) and business logic sees one record or one batch per call.
 
 ---
 
@@ -750,7 +756,7 @@ A: `entrySet()` yields the key and value together in a single pass, whereas `key
 | `Stream.gather` + `java.util.stream.Gatherers` (JDK 24, JEP 485) | Custom stateful intermediate stages; built-ins `windowFixed`, `windowSliding`, `fold`, `scan`, `mapConcurrent` | Windowing, running totals, run dedupe or bounded concurrent mapping over any stream source |
 | Guava `AbstractIterator` / `Iterators` / `Iterables` | `computeNext()` + `endOfData()` removes the classic hasNext/next state-machine boilerplate; plus `concat`, `partition`, `peekingIterator` | Writing a lazy iterator by hand without the two-field lookahead dance |
 | Apache Commons Collections 4 `IteratorUtils` | Filtering, chaining, and looping iterator decorators | Codebases already on Commons Collections |
-| `java.sql.ResultSet` | A forward-only database cursor — iteration whose backing data never lands in memory at once | Streaming large result sets; pair with `setFetchSize` |
+| `java.sql.ResultSet` | A forward-only database cursor that can stream rows instead of loading the whole result, if the driver is set up for it | Streaming large result sets; pair with `setFetchSize` (and autocommit off on PostgreSQL) |
 | Spring Data `Streamable`, `Slice`, `Page`, and `Stream<T>` query methods | Iteration over a repository, with `Slice` avoiding the `count(*)` that `Page` requires | Paging or streaming over persisted entities |
 | `java.nio.file.DirectoryStream` / `Files.walk` | Lazy, closeable iteration over a directory tree | Filesystem traversal without materializing a file list |
 | Project Reactor `Flux` / RxJava 3 `Flowable` | The push-based dual of Iterator, with backpressure | Asynchronous or unbounded sources where the consumer cannot pull |

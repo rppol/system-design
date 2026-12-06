@@ -8,7 +8,7 @@ Refactoring to patterns — recognizing the code smell that signals a pattern is
 
 ## 1. Concept Overview
 
-Refactoring is a disciplined technique for restructuring existing code — changing its internal structure without changing its observable behavior. Martin Fowler's *Refactoring: Improving the Design of Existing Code* (2nd ed., Addison-Wesley, 2018, with Kent Beck) is the canonical reference: it names roughly 70 individual refactorings and 20+ code smells that signal when to apply them. This module is the companion to [Anti-Patterns](../anti_patterns/anti_patterns.md) — anti-patterns name what went wrong, refactoring is how you get out. Where an anti-pattern page shows a single before/after cure, this page teaches the underlying *technique*: how to spot the smell, which named refactoring fixes it, and how to perform it in small, test-covered, reversible steps rather than a risky rewrite.
+Refactoring is a disciplined technique for restructuring existing code — changing its internal structure without changing its observable behavior. Martin Fowler's *Refactoring: Improving the Design of Existing Code* (2nd ed., Addison-Wesley, 2018, with Kent Beck) is the canonical reference: its catalog names more than 60 individual refactorings and 20+ code smells that signal when to apply them. This module is the companion to [Anti-Patterns](../anti_patterns/anti_patterns.md) — anti-patterns name what went wrong, refactoring is how you get out. Where an anti-pattern page shows a single before/after cure, this page teaches the underlying *technique*: how to spot the smell, which named refactoring fixes it, and how to perform it in small, test-covered, reversible steps rather than a risky rewrite.
 
 The core discipline is: **refactor to patterns, not away from problems.** Patterns are destinations you arrive at through incremental refactoring, not starting points you design up front. You write the simplest code that works, and when a specific kind of pain shows up — duplication, rigidity, an if-else chain that grows every sprint — a named refactoring moves the code toward a GoF pattern that removes that specific pain. Refactoring without a target smell is just code churn; a pattern applied without a smell driving it is speculative generality — the two failure modes this page exists to prevent.
 
@@ -22,7 +22,7 @@ The core discipline is: **refactor to patterns, not away from problems.** Patter
 
 **Why it matters**: The gap between "I know the Strategy pattern" and "I can turn this if-else chain into Strategy without breaking production" is refactoring skill. Interviewers who ask you to "refactor this live" are testing exactly this gap — not pattern recall, but whether you sequence the change safely.
 
-**Key insight**: A code smell is a *symptom*, not a *diagnosis*. "This method is 200 lines" is a smell; "this violates Single Responsibility because it mixes discount calculation with tax calculation" is the diagnosis a specific refactoring targets. Naming the smell precisely is what tells you which of the ~70 named refactorings to reach for — see [SOLID Principles](../solid_principles/solid_principles.md) for the violation vocabulary that names most diagnoses.
+**Key insight**: A code smell is a *symptom*, not a *diagnosis*. "This method is 200 lines" is a smell; "this violates Single Responsibility because it mixes discount calculation with tax calculation" is the diagnosis a specific refactoring targets. Naming the smell precisely is what tells you which of the 60-plus named refactorings to reach for — see [SOLID Principles](../solid_principles/solid_principles.md) for the violation vocabulary that names most diagnoses.
 
 ---
 
@@ -303,6 +303,7 @@ Where the varying data has no behavior of its own (just a label plus a few field
 - `record` — finalized in JDK 16 (JEP 395, previewed in 14 and 15). The direct cure for **Primitive Obsession** and **Data Clumps**: replace a `(String street, String city, String zip)` triple traveling through five method signatures with `record Address(String street, String city, String zip) {}`.
 - `sealed` interfaces/classes — finalized in JDK 17 (JEP 409, previewed in 15 and 16). Declares the exhaustive, closed set of implementations up front.
 - Pattern matching for `switch` — finalized in JDK 21 (JEP 441, previewed from 17 through 20). Lets a `switch` destructure a sealed hierarchy without instanceof-casts, and the compiler rejects the `switch` if a permitted subtype is left unhandled.
+- Unnamed variables and patterns: finalized in JDK 22 (JEP 456). `case Regular _` matches the type without binding a variable that the arm never reads.
 
 ```java
 // FIX, Java 25 idiom: sealed hierarchy + exhaustive switch replaces a class-per-branch Strategy
@@ -317,10 +318,10 @@ record Student(double orderAmount) implements DiscountRule {}
 class OrderProcessor {
     double calculateDiscount(DiscountRule rule, double orderAmount) {
         return switch (rule) {
-            case Regular r -> 0.0;
-            case Premium p -> orderAmount * 0.10;
-            case VIP v -> orderAmount * 0.20;
-            case Employee e -> orderAmount * 0.30;
+            case Regular _ -> 0.0;
+            case Premium _ -> orderAmount * 0.10;
+            case VIP _ -> orderAmount * 0.20;
+            case Employee _ -> orderAmount * 0.30;
             case Student s -> s.orderAmount() > 100 ? 15.0 : orderAmount * 0.05;
             // no default: the compiler rejects this switch if DiscountRule ever
             // gains a sixth permitted type and this arm isn't added.
@@ -338,15 +339,15 @@ Reach for the Strategy-interface form of §6.3 when a branch needs its own depen
 ```java
 // BROKEN: dateRange clump traveling through three method signatures
 class ReportGenerator {
-    List<Sale> salesBetween(Date start, Date end) { ... }
-    double revenueBetween(Date start, Date end) { ... }
-    boolean overlapsPromotion(Date start, Date end, Promotion promo) { ... }
+    List<Sale> salesBetween(LocalDate start, LocalDate end) { ... }
+    double revenueBetween(LocalDate start, LocalDate end) { ... }
+    boolean overlapsPromotion(LocalDate start, LocalDate end, Promotion promo) { ... }
 }
 
 // FIX: one type, and the logic that belongs to the range moves onto it
-record DateRange(Date start, Date end) {
-    boolean includes(Date d) {
-        return !d.before(start) && !d.after(end);
+record DateRange(LocalDate start, LocalDate end) {
+    boolean includes(LocalDate d) {
+        return !d.isBefore(start) && !d.isAfter(end);
     }
 }
 
@@ -390,7 +391,7 @@ class ConnectionFactory {
 
 ```java
 // BROKEN: calculateOverdueFee lives on Loan but reads almost nothing from Loan —
-// it reads dueDate and rate from Account. Feature Envy.
+// it reads the due balance and late-fee rate from Account. Feature Envy.
 class Loan {
     double calculateOverdueFee(Account account, int daysLate) {
         return account.getDueBalance() * account.getLateFeeRate() * daysLate;
@@ -794,7 +795,7 @@ UserServiceInterface userService =
 **Refactoring steps**:
 1. Extract `UserServiceInterface` from `UserService`
 2. Create `UserServiceImpl` with ONLY business logic
-3. Create `LoggingDecorator`, `MetricsDecorator`, `RateLimitingDecorator`
+3. Create the decorators `LoggingUserService`, `MetricsUserService` and `RateLimitedUserService`, each holding a `delegate`
 4. Compose them in configuration / DI setup
 
 See [Decorator](../structural/decorator/decorator.md) for the full pattern page.
@@ -872,6 +873,7 @@ class Order {
     public void pay()    { state.pay(this); }
     public void ship()   { state.ship(this); }
     public void cancel() { state.cancel(this); }
+    public void deliver() { state.deliver(this); }
     public String getStatus() { return state.getStatus(); }
 }
 ```
@@ -889,7 +891,7 @@ stateDiagram-v2
     Cancelled --> [*]
 ```
 
-**Result**: every arrow above is a method that only type-checks from its source state — `pay()` compiles solely from `Pending`, `cancel()` is unreachable once `Delivered` — so the Before code's impossible combination (`isPaid=true` and `isCancelled=true` at once) can no longer be represented.
+**Result**: every arrow above is a method that succeeds only from its source state. `pay()` from any state other than `Pending` throws `IllegalStateException`, and `cancel()` throws once the order is `Delivered`. The check still happens at run time, not at compile time. What changes is the data: `Order` holds one `state` field instead of five booleans, so the Before code's impossible combination (`isPaid=true` and `isCancelled=true` at once) can no longer be represented.
 
 **Refactoring steps**:
 1. Create `OrderState` interface with all operations
@@ -970,8 +972,10 @@ Ask these questions about the code — the decision tree in §5 is this same log
 - **Mixing refactoring and feature work in one commit.** If a diff both renames three methods and adds a new discount type, a bug introduced by either change is indistinguishable from the other, and the commit cannot be safely reverted without losing both. Split them.
 - **Refactoring without running tests between steps.** A five-step refactor with tests run only at the end has the same blast-radius problem as a rewrite — you cannot tell which of the five steps broke something.
 - **Applying a pattern with no smell behind it (Speculative Generality).** Introducing a `PaymentStrategy` interface for a system with exactly one payment method, "in case we add more later," adds a file, an interface, and a factory for zero current benefit — and a real second payment method may need a different interface shape than the guessed one anyway.
-- **"Refused Bequest" masquerading as intentional design.** A subclass that overrides half its parent's methods to throw `UnsupportedOperationException` is not polymorphism — see the classic `Square extends Rectangle` case in [SOLID Principles](../solid_principles/solid_principles.md) §Liskov Substitution.
-- **Skipping characterization tests on legacy code "because it'll take too long."** The refactor that follows then has no way to detect it broke a bug someone was silently depending on — and in production code, plenty of callers depend on documented bugs.
+- **"Refused Bequest" masquerading as intentional design.** A subclass that overrides half its parent's methods to throw `UnsupportedOperationException` is not polymorphism — see the classic `Square extends Rectangle` case in [Liskov Substitution](../solid_principles/LiskovSubstitution.md).
+- **Skipping characterization tests on legacy code "because it'll take too long."** The refactor that follows then has no way to detect it broke a bug someone was silently depending on — and in production code, plenty of callers depend on undocumented bugs.
+- **Forgetting Hyrum's Law during a "pure" refactor.** Hyrum Wright's observation at Google: with enough users of an API, every observable behavior is depended on by somebody, whatever the contract says. A refactor that swaps a `HashMap` for a different map, or reorders two log lines, keeps every documented behavior and still breaks a caller that relied on iteration order or log format. Characterization and approval tests catch this inside one codebase. For a shared library, ship the change behind Parallel Change (§6.9) and watch the callers before the contract step.
+- **Leaving dead code in place and reusing its switch.** Knight Capital, August 1, 2012: a deploy repurposed a flag that had once turned on "Power Peg", an order-routing function unused since 2003 but never deleted. The new code reached seven of eight servers. On the eighth, the old flag value woke the dead code, which sent millions of orders in about 45 minutes. The SEC's 2013 order puts the loss at more than $460 million. Remove Dead Code is a refactoring with a real payoff, and a flag or enum value that once meant something must never get a new meaning while old code that reads it can still run.
 
 *Broken:*
 ```java
@@ -1004,11 +1008,11 @@ class SeniorDiscount implements DiscountStrategy {
 | Tool | What it automates | Notes |
 |---|---|---|
 | **IntelliJ IDEA** | Extract Method (`Ctrl+Alt+M`), Extract Class / Extract Delegate / Extract Method Object, Introduce Parameter Object, Move (`F6`, includes Move Instance Method), Rename, Change Signature, Inline | The refactor menu implements most of Fowler's catalog mechanically and updates every call site; it does **not** offer a single-click "Replace Conditional with Polymorphism" — that one is composed manually from Extract Method + Move Method + Pull Up. |
-| **Eclipse JDT** | Extract Method, Extract Class, Move, Rename, Pull Up/Push Down, Introduce Parameter Object | Comparable automated coverage to IntelliJ for the mechanical, single-class-boundary refactorings; predates IntelliJ's refactor tooling and pioneered much of it in the Java ecosystem. |
-| **SonarQube / SonarLint** | Static detection of smells, not refactoring itself | Rule `S3776` (Cognitive Complexity) flags methods whose control flow is too tangled to follow — the direct static-analysis signal for "Extract Method here." Other rules flag long parameter lists and duplicated blocks, feeding the same smell catalog in §4. |
+| **Eclipse JDT** | Extract Method, Extract Class, Move, Rename, Pull Up/Push Down, Introduce Parameter Object | Comparable automated coverage to IntelliJ for the mechanical, single-class-boundary refactorings. The same engine runs in the Eclipse JDT Language Server, which the Red Hat Java extension for VS Code uses, so these refactorings also work outside the Eclipse IDE. |
+| **SonarQube / SonarQube for IDE** | Static detection of smells, not refactoring itself | Rule `S3776` (Cognitive Complexity) flags methods whose control flow is too tangled to follow — the direct static-analysis signal for "Extract Method here." Other rules flag long parameter lists and duplicated blocks, feeding the same smell catalog in §4. |
 | **OpenRewrite** | Automated, scriptable, repo-wide refactoring via recipes (LST-based, not text-based) | Ships migration recipes including "Adopt switch pattern matching (JEP 441)," which mechanically rewrites eligible `if`/`instanceof` chains to the sealed+switch form in §6.4 across an entire codebase in one run — the industrial-scale version of a refactoring an IDE does one file at a time. |
 | **JUnit 6 / Mockito** | Characterization and regression test infrastructure | The safety net every refactoring in this page depends on; a refactor with no test suite behind it is an unverified edit wearing a refactoring's name. |
-| **ApprovalTests** (`com.approvaltests:approvaltests`) | Golden master / approval tests: `Approvals.verify`, `CombinationApprovals.verifyAllCombinations`, received vs approved file diffs | The fastest way to build a characterization net over code with large or combinatorial outputs (§6.8). |
+| **ApprovalTests** | Golden master / approval tests (`com.approvaltests:approvaltests` on the JVM): `Approvals.verify`, `CombinationApprovals.verifyAllCombinations`, received vs approved file diffs | The fastest way to build a characterization net over code with large or combinatorial outputs (§6.8). |
 | **git** | Bisectability | Small, single-purpose refactoring commits are what makes `git bisect` useful when a regression is found weeks later. |
 
 ---

@@ -521,12 +521,12 @@ Interviewers grade the follow-up step as heavily as the base design. Have one se
 ## Interview Questions with Answers
 
 **Q: Why does a win check that counts only to the right (or only upwards) from the new disc fail?**
-**Short:** the new disc can complete a line from the middle, so discs on its other side are never counted and the win is missed.
+**Short:** The new disc can complete a line from the middle, so discs on its other side are never counted and the win is missed.
 
 The disc that completes four can be the leftmost, the rightmost or one of the two middle discs of the line. A one-way walk from `(row, col)` sees only the discs on one side. With red discs in columns 0, 1 and 3, a red disc dropped into column 2 has one red neighbour to its right and two to its left; walking right gives a run of 2. Walking only upwards is worse: a dropped disc is always the top of its column, so that check misses every vertical win. The fix is to walk both directions along each of the four axes and add 1 for the new disc. The horizontal bug survives most tests because people build test lines from left to right, so always include a gap-filling case.
 
 **Q: How do you find the landing row of a dropped disc in O(1)?**
-**Short:** keep `heights[col]`, the next free row of each column; the disc lands there and the height increments.
+**Short:** Keep `heights[col]`, the next free row of each column; the disc lands there and the height increments.
 
 Scanning a column from the bottom for the first empty cell costs O(rows) per move. An `int[] heights` of length `cols` holds the answer directly: the landing row is `heights[col]`, after which `heights[col]++`. The same array answers "is this column full" (`heights[col] == rows`) and makes undo a decrement. Storing `grid[0]` as the bottom row keeps the arithmetic free of `rows - 1 - h` conversions; the renderer flips the order once.
 
@@ -536,66 +536,66 @@ Scanning a column from the bottom for the first empty cell costs O(rows) per mov
 Only lines through the newly placed disc can have changed, so the check examines the four lines through `(row, col)` and nothing else. Each walk stops at the first cell that is empty, out of bounds or the other colour, and it never needs more than k-1 steps to decide. For connect-4 that is at most 24 cell reads per move whether the board is 7x6 or 100x100. A full-board rescan is O(rows x cols x k) and is the answer interviewers are trying to move you away from.
 
 **Q: Why keep the board and the game in separate classes?**
-**Short:** the board answers geometry, the game owns time and rules, and an AI needs to try moves without touching turns or events.
+**Short:** The board answers geometry, the game owns time and rules, and an AI needs to try moves without touching turns or events.
 
 `C4Board` has `drop`, `lift`, `wins` and `isColumnFull`, nothing more. `C4Game` owns whose turn it is, the terminal state, the history and the listeners. The split pays off in `C4WinOrBlockStrategy`, which drops a trial disc, checks for a win and lifts it again. If the board fired events or flipped turns, every trial move would notify the opponent's screen and corrupt the turn order.
 
 **Q: In what order should `play()` validate, and why does the order matter?**
-**Short:** game over, stale token, turn, range, column full, all before any mutation, so a rejected move never needs a rollback.
+**Short:** Game over, stale token, turn, range, column full, all before any mutation, so a rejected move never needs a rollback.
 
 Each check reads state and none writes it, so a failure leaves the board, the turn and the history exactly as they were. The game-over check comes first so a finished game gives one clear reason. The stale-token check comes before the turn check because a stale submit is often for the right colour at the wrong time, and "stale move" is the more useful message. Only after every check passes does `drop()` run. The Step 2 output shows three rejected moves and an unchanged move log.
 
 **Q: Two browser tabs (or a double click) submit a move for the same turn. What goes wrong and how do you prevent it?**
-**Short:** without a token the second submit is a legal move for the other colour; a move-number token rejects it as stale.
+**Short:** Without a token the second submit is a legal move for the other colour; a move-number token rejects it as stale.
 
 After the first move lands, the turn flips. If the second request carries only a column, `play()` sees a valid move for the opponent and places it, so one human made two moves for two colours. `synchronized` does not help, because it only orders the calls. The fix is optimistic concurrency: the client sends the move number it saw (`nextMoveNumber()` when it rendered the board), and `play()` rejects any request whose number is not the current one. The same check becomes `WHERE version = ?` in a database.
 
 **Q: How would you persist a game in progress, and why store moves instead of the grid?**
-**Short:** store the ordered column list; replaying it rebuilds the board exactly and also gives undo, history and spectating.
+**Short:** Store the ordered column list; replaying it rebuilds the board exactly and also gives undo, history and spectating.
 
 A grid snapshot loses the order of play, so you cannot undo, replay or audit it. A move list like `0,3,3,3,...` is at most 42 small integers, and `C4Game.replay(log)` pushes it through the same `play()` path, which re-validates every move. A tampered or corrupt log therefore fails with an illegal-move error instead of producing an impossible board. For long games in other domains you would add a snapshot every N events, but 42 moves never needs one.
 
 **Q: How does undo work after a game has already been won?**
-**Short:** pop the last move, lift that column's top disc, give the turn back and set the state to IN_PROGRESS.
+**Short:** Pop the last move, lift that column's top disc, give the turn back and set the state to IN_PROGRESS.
 
 The last disc placed is always the top disc of its column, so `lift(col)` is the exact inverse of `drop(col)`. Setting the state back to `IN_PROGRESS` is always correct: before the winning disc the game was in progress, because a game in a terminal state accepts no moves. The history stack gives the column; no grid search is needed. If the product forbids undo after a win, that is a rule in `C4Game.undo()`, not a change to the board.
 
 **Q: Why is `C4GameState` an enum and not a set of State-pattern classes?**
-**Short:** every state answers one yes-or-no question about accepting moves; there is no per-state behaviour to put in classes.
+**Short:** Every state answers one yes-or-no question about accepting moves; there is no per-state behaviour to put in classes.
 
 The State pattern pays off when the same event does different work in different states, as in [Vending Machine](VendingMachine.md) or [ATM](ATM.md). Here `IN_PROGRESS` accepts moves and the three terminal states reject them with the same exception. Four classes and an interface would add code with no behaviour behind it. Move to classes if a state gains real behaviour, for example a `PAUSED` state with its own timer.
 
 **Q: Is the first player guaranteed to win Connect Four?**
-**Short:** yes, with perfect play: the game was solved in 1988 as a first-player win that starts in the centre column.
+**Short:** Yes, with perfect play: the game was solved in 1988 as a first-player win that starts in the centre column.
 
 James Dow Allen announced a solution on 1 October 1988 and Victor Allis announced an independent one on 16 October 1988. Both show that the first player can force a win on the standard 7x6 board by opening in the middle column. This matters for the design only in two places: a perfect AI makes the game uninteresting for a human, so products cap the search depth, and "who moves first" becomes a fairness rule (alternate it between games or decide it randomly).
 
 **Q: What is a Connect Four bitboard, and when is it worth the complexity?**
-**Short:** one 64-bit word per player with 7 bits per column; a win test is 8 shifts and ANDs, which pays off inside a search.
+**Short:** One 64-bit word per player with 7 bits per column; a win test is 8 shifts and ANDs, which pays off inside a search.
 
 Bit `col * 7 + row` marks a disc, and row 6 of each column is an always-empty sentinel so a shift by 1 never joins the top of one column to the bottom of the next. For a direction step d (1 vertical, 7 horizontal, 6 and 8 diagonal), `m = b & (b >> d)` marks pairs and `m & (m >> 2d)` marks fours. A position is two `long`s, which makes transposition tables cheap. It is worth it for a solver that evaluates millions of positions; for a playable game the array board is easier to read and to change.
 
 **Q: How do you test the win check properly?**
-**Short:** cover all four directions, both ends and both middle positions of a line, the board edges, and cross-check against a second implementation.
+**Short:** Cover all four directions, both ends and both middle positions of a line, the board edges, and cross-check against a second implementation.
 
 The minimal table is: each direction x the new disc at each of the 4 positions in the line, plus lines that touch the board edges, plus near-misses (three in a row with a gap or an opponent's disc). The demo adds a property test: play 10,000 random games on the array board and on the bitboard and compare every verdict. Two independent implementations that agree on 213,479 verdicts are stronger evidence than any hand-written case list, because random play hits the gap-filling cases constantly.
 
 **Q: How would you make the AI stronger than win-or-block?**
-**Short:** negamax with alpha-beta pruning over the bitboard, centre-first move ordering and a transposition table.
+**Short:** Negamax with alpha-beta pruning over the bitboard, centre-first move ordering and a transposition table.
 
 `C4WinOrBlockStrategy` looks one move ahead for each side, so it loses to any two-move threat. Negamax searches the game tree to a depth, scoring positions from the side to move. Alpha-beta pruning skips branches that cannot change the result, and it prunes most when the best moves are tried first, which in Connect Four means the centre columns. A transposition table caches positions reached by different move orders. Because it is a new `C4MoveStrategy`, `C4Game` does not change.
 
 **Q: How would you scale this to many concurrent games across servers?**
-**Short:** keep one in-memory game per owner chosen by game id, or store each game as a versioned row and apply moves as conditional updates.
+**Short:** Keep one in-memory game per owner chosen by game id, or store each game as a versioned row and apply moves as conditional updates.
 
 Option one: route every request for a game to one server by hashing the game id, so the in-memory design and its lock stay valid; a crash then loses only the games on that server, which are rebuilt from their persisted move logs. Option two: make servers stateless, store `moves` and `version` per game, and apply a move as an update that succeeds only if the version matches. Option one is faster per move; option two survives any server failure without a reroute. Both reuse the same `play()` validation.
 
 **Q: What changes for the PopOut variant?**
-**Short:** a pop shifts a whole column down, so the check must cover every disc in that column and can produce a simultaneous win.
+**Short:** A pop shifts a whole column down, so the check must cover every disc in that column and can produce a simultaneous win.
 
 In PopOut a player may remove one of their own discs from the bottom row instead of dropping a disc. Every disc above it falls one row, so many cells change at once and lines through any of them may have formed. The win check must run for every disc in the affected column, for both colours, and the rules need a decision for the case where both players connect four on one pop. `heights[col]--` still works, but "only lines through the last disc" no longer holds, which is the reason the variant is a good follow-up question.
 
 **Q: Why should listeners be notified only after the move is committed?**
-**Short:** a listener that sees a half-applied move can broadcast a disc that was then rejected or rolled back.
+**Short:** A listener that sees a half-applied move can broadcast a disc that was then rejected or rolled back.
 
 `play()` validates, drops, records the move and updates the state, and only then calls `onMove` and `onGameOver`. If notification came first, a listener could push "RED played column 3" to the opponent and then the state update could fail, leaving two screens that disagree. The distributed version of this rule is the transactional outbox: write the event in the same transaction as the state change, and publish only what was committed.

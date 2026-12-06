@@ -13,7 +13,7 @@ Per this section's own [tradeoffs table](anti_patterns.md#8-tradeoffs--why-each-
 
 **Mental model**: A literal value in code is either a domain concept wearing no name tag, or it is nothing at all — an implementation detail so obvious it needs no name (`arr[0]` for "the first element"). The anti-pattern is not "using a number" — every program uses numbers. It is using a number to encode a *decision* (a business rule, a threshold, a unit, a limit) without naming that decision anywhere, so the only record of what the number means is the surrounding context a reader has to reconstruct by inference.
 
-**Why it matters**: Magic numbers are the single most automatable anti-pattern in this section — SonarQube, Checkstyle, and PMD all flag them out of the box — and yet they survive in nearly every codebase, because each individual instance looks harmless in isolation. The damage is never in one number; it is in the *set* of copies that drift apart silently.
+**Why it matters**: Magic numbers are the single most automatable anti-pattern in this section — SonarQube, Checkstyle, and PMD each ship a rule for them — and yet they survive in nearly every codebase, because each individual instance looks harmless in isolation. The damage is never in one number; it is in the *set* of copies that drift apart silently.
 
 **Key insight**: The test is not "is this a literal" but "does this literal encode a decision that could plausibly need to change, or be misread, independently of the code around it?" `0` as a loop's starting index encodes nothing — it is the definition of iteration, not a business rule. `0` as "the free tier's monthly API call limit" encodes a decision a product manager made, and it deserves a name.
 
@@ -108,7 +108,7 @@ public enum OrderStatus {
 }
 ```
 
-The enum form also converts "forgot to handle a new status" from a silent `"Unknown"` fallback into a compiler-checked exhaustive `switch` if the caller chooses one — see [`Visitor_vs_PatternMatching.md`](Visitor_vs_PatternMatching.md) for the same exhaustiveness argument applied to a full type hierarchy rather than a single enum.
+The enum form also converts "forgot to handle a new status" from a silent `"Unknown"` fallback into a compiler-checked exhaustive `switch` if the caller chooses one — see [`Visitor_vs_PatternMatching.md`](../pattern_comparisons/Visitor_vs_PatternMatching.md) for the same exhaustiveness argument applied to a full type hierarchy rather than a single enum.
 
 ### Rung 3: Configuration
 
@@ -197,7 +197,7 @@ This is precisely the moment named in the tradeoffs table at the top of this fil
 
 ## Prevention Strategies
 
-1. **Wire a linter into the build, not just the editor.** SonarQube, Checkstyle, and PMD all detect magic numbers by default (see [`anti_patterns.md` §11](anti_patterns.md#11-technologies-and-tools)); gate new code on the rule rather than trying to retrofit an entire legacy codebase at once.
+1. **Wire a linter into the build, not just the editor.** SonarQube (`java:S109`), Checkstyle (`MagicNumber`), and PMD (`AvoidLiteralsInIfCondition`) each ship a magic-number rule that you switch on in the project's profile or ruleset (see [`anti_patterns.md` §11](anti_patterns.md#11-technologies--tools)); gate new code on the rule rather than trying to retrofit an entire legacy codebase at once.
 2. **Apply the three-heuristic test during review.** Does the literal repeat? Does it gate a condition? Does it carry an implicit unit? Any "yes" is worth a two-second "should this have a name?" comment.
 3. **Prefer `Duration`, `Instant`, and typed value objects over raw numeric fields for anything with a unit.** This converts an entire class of unit-mismatch bugs into compile errors, which is strictly cheaper than catching them in code review.
 4. **When you extract a constant, name the decision, not the value.** `TIMEOUT_30` documents nothing; `SESSION_TIMEOUT_MILLIS` documents the decision the `30` (or `1800000`) encodes.
@@ -273,9 +273,9 @@ Per this section's general counter-argument framing, naming the genuine short-te
 The ladder is explicitly ordered so that a named constant remains the default and correct fix for most magic numbers — climbing to an enum, configuration, or a domain type is warranted only when the value specifically exhibits the property that rung addresses (a closed set of states, a need for live tunability, or unit-confusion risk). Wrapping every literal in a configuration property or a dedicated value type regardless of whether it will ever change or be misread trades one anti-pattern (unnamed literals) for another (needless indirection over values nobody was ever going to mistune), which is precisely the failure mode the ladder's ordering is designed to prevent.
 
 **Q: What automated tools catch magic numbers before code review, and what is the practical rollout advice for adopting one on an existing codebase?**
-**Short:** SonarQube, Checkstyle, and PMD all detect magic numbers by default; gate the rule on new code only, not the whole legacy codebase at once.
+**Short:** SonarQube, Checkstyle, and PMD each ship a magic-number rule you switch on; gate it on new code only, not the whole legacy codebase at once.
 
-All three tools flag bare numeric literals structurally, without needing any project-specific configuration to start. The practical rollout advice — consistent with how this section recommends adopting any static-analysis gate — is to apply the rule only to newly written or newly touched code, since retroactively flagging every pre-existing literal across a mature codebase produces enough noise that the gate typically gets muted or disabled within the first week rather than actually changing behavior going forward.
+All three tools flag bare numeric literals structurally once the rule is on: SonarQube `java:S109`, Checkstyle `MagicNumber` (which ignores -1, 0, 1 and 2 unless you change `ignoreNumbers`), and PMD `AvoidLiteralsInIfCondition`. Each is a rule you add to the project's quality profile or ruleset. The practical rollout advice — consistent with how this section recommends adopting any static-analysis gate — is to apply the rule only to newly written or newly touched code, since retroactively flagging every pre-existing literal across a mature codebase produces enough noise that the gate typically gets muted or disabled within the first week rather than actually changing behavior going forward.
 
 **Q: A team replaces `if (retries > 3)` with `if (retries > THREE)`. Has the magic number been fixed?**
 **Short:** No — naming a constant after its value rather than its meaning moves the literal without adding any information a reader did not already have.

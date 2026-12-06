@@ -203,7 +203,7 @@ flowchart LR
     class I2,I3,I4 base
 ```
 
-*In pure CoR the chain halts the instant a handler processes the request (a configured `h3` would simply never be invoked); in impure CoR every handler runs and forwards regardless of outcome — this is why servlet `FilterChain` and Spring `HandlerInterceptor` are impure CoR (see the Interview Tips Q&A below).*
+*In pure CoR the chain halts the instant a handler processes the request (a configured `h3` would simply never be invoked); in impure CoR every handler runs and forwards regardless of outcome — this is why servlet `FilterChain` and Spring `HandlerInterceptor` are impure CoR (see the interview Q&A below).*
 
 ---
 
@@ -339,8 +339,8 @@ flowchart LR
 
     subgraph SGC["Authentication (7-9)"]
         direction LR
-        F7("7 UsernamePassword<br/>(form login)") --> F8("8 BasicAuthentication")
-        F8 --> F9("9 BearerToken<br/>Authentication (JWT)")
+        F7("7 UsernamePassword<br/>(form login)") --> F8("8 BearerToken<br/>Authentication (JWT)")
+        F8 --> F9("9 BasicAuthentication")
     end
 
     subgraph SGD["Post-Auth Context (10-13)"]
@@ -405,7 +405,7 @@ public final class RateLimitHandler extends Handler<HttpContext> {
     @Override protected boolean canHandle(HttpContext c) { return true; }
     @Override protected void doHandle(HttpContext c) {
         if (!bucket.tryAcquire(c.clientId())) {
-            // CRITICAL: respond BEFORE auth runs to avoid leaking identity
+            // CRITICAL: runs BEFORE auth, so failed logins and token floods are counted too
             c.respond(429, Map.of("Retry-After", "1"));
             c.terminate();
         }
@@ -493,16 +493,16 @@ public final class SpecialHandler extends Handler<Request> {
 
 ```java
 // BROKEN: someone "optimised" by moving rate-limit AFTER auth so that
-// only authenticated users count toward the quota. Now 429 responses include
-// the authenticated principal in the response body / logs / WWW-Authenticate
-// header -> identity leak to attackers spraying credentials.
+// only authenticated users count toward the quota. Now a request with a bad
+// password or token gets its 401 from auth and never reaches the limiter, so a
+// credential-stuffing run is unlimited and pays for a JWT or bcrypt check per try.
 auth.setNext(rateLimit).setNext(business);
 Handler<HttpContext> chain = auth;                  // head of the chain
 ```
 
 ```java
 // FIX: document ordering invariants and assert them in unit tests.
-// Rate-limit MUST precede auth so 429s are identity-agnostic.
+// Rate-limit MUST precede auth so failed auth attempts count toward the quota.
 // NOTE: setNext() returns its ARGUMENT, so the fluent expression evaluates to the
 // TAIL. Build the order list explicitly rather than assigning the expression.
 List<Handler<HttpContext>> order = List.of(rateLimit, auth, business);
@@ -510,7 +510,7 @@ order.get(0).setNext(order.get(1)).setNext(order.get(2));
 
 @Test void rateLimitMustPrecedeAuth() {
     assertTrue(order.indexOf(rateLimit) < order.indexOf(auth),
-        "rate limiter must run before auth so 429s stay identity-agnostic");
+        "rate limiter must run before auth so failed logins are limited too");
 }
 ```
 
@@ -598,6 +598,8 @@ A: The handler signature becomes something like `CompletionStage<Response> handl
 **Short:** Observer notifies every listener unconditionally with no ordering or veto, while a chain is ordered and any handler can stop it.
 A: Observer broadcasts a fact — order among listeners is unspecified, no listener can prevent delivery to the others, and the publisher ignores what they return. Chain of Responsibility delegates a responsibility — order is explicit and load-bearing, a handler may consume the request, mutate it for those downstream, or reject it outright, and the caller does care about the outcome. The diagnostic question is whether you would be upset if one participant did not run, or whether participant two depends on what participant one did: either "yes" means you have a chain, not an observer set. Real systems use both for different jobs — Spring's `ApplicationEventPublisher` is Observer, while its `SecurityFilterChain` is Chain of Responsibility — so name the one you mean rather than saying "the request is passed around".
 
+---
+
 ### Follow-up traps
 - Be ready to draw the UML and explain the setNext() fluent chaining idiom.
 - Know the difference between `doFilter` (continues chain) vs. not calling it (stops chain) in servlet context.
@@ -647,4 +649,4 @@ You almost never write the chain infrastructure yourself in a Java service — e
 | Spring Cloud Gateway `GlobalFilter` / `GatewayFilter` | Reactive filter chain with explicit `Ordered` values and a pre/post split around the proxied call | API-gateway concerns: rate limiting, header rewriting, circuit breaking |
 | Logback `Filter` / `TurboFilter` | An accept/deny/neutral chain evaluated before an event is written | Suppressing noisy log events without changing logger levels |
 
-The one rule that matters across all of them: **make the order explicit and test it**. Spring Security orders its filters internally, but any filter you add via `addFilterBefore` / `addFilterAfter` or an `@Order`-annotated `GlobalFilter` is ordered by you, and an authentication filter placed after an authorization filter fails open rather than loudly.
+The one rule that matters across all of them: **make the order explicit and test it**. Spring Security orders its filters internally, but any filter you add via `addFilterBefore` / `addFilterAfter` or an `@Order`-annotated `GlobalFilter` is ordered by you, and an authentication filter placed after `AuthorizationFilter` never gets a say: the request is judged as anonymous, so valid users get 401s, and any rule that permits anonymous access lets the request through with no identity.

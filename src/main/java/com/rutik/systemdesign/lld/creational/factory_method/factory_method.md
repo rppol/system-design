@@ -317,7 +317,7 @@ public class MysqlConnectionCreator extends AbstractConnectionCreator {
     private final Properties props;
 
     public MysqlConnectionCreator(String host, int port, String db, String user, String pass) {
-        this.url = String.format("jdbc:mysql://%s:%d/%s?useSSL=true&serverTimezone=UTC", host, port, db);
+        this.url = String.format("jdbc:mysql://%s:%d/%s?sslMode=REQUIRED&connectionTimeZone=UTC", host, port, db);
         this.props = new Properties();
         this.props.setProperty("user", user);
         this.props.setProperty("password", pass);
@@ -327,7 +327,7 @@ public class MysqlConnectionCreator extends AbstractConnectionCreator {
 
     @Override
     protected Connection createConnection() throws SQLException {
-        // DriverManager.getConnection is itself a factory method: it picks the right Driver
+        // DriverManager dispatches to the matching Driver.connect(), the real factory method
         return DriverManager.getConnection(url, props);
     }
 }
@@ -539,7 +539,7 @@ A: A static factory method (e.g., `Optional.of(value)`, `BigInteger.valueOf(long
 **Q: How do `Calendar.getInstance()` and `NumberFormat.getInstance()` use this pattern?**
 **Short:** Both are static factory methods that internally pick a locale-specific concrete subclass behind a stable abstract return type.
 
-A: Both are static factory methods that internally select a concrete subclass based on the JVM's default locale — `Calendar.getInstance()` typically returns a `GregorianCalendar`, but returns a `BuddhistCalendar` for a Thai locale or a `JapaneseImperialCalendar` for a Japanese locale, all while the caller's declared type remains `Calendar`. `NumberFormat.getInstance()` similarly returns a `DecimalFormat` configured with locale-specific grouping separators and decimal symbols. Note this is technically closer to the "static factory method" idiom (Item 1) than a strict GoF Factory Method, since there's no public Creator subclass the caller interacts with — but it demonstrates the same core value: the caller depends only on the abstract type (`Calendar`, `NumberFormat`) and the concrete subtype is an implementation detail that can change across JVM versions or locales without breaking client code.
+A: Both are static factory methods that internally select a concrete subclass based on the JVM's default locale — `Calendar.getInstance()` typically returns a `GregorianCalendar`, but returns a `BuddhistCalendar` for a Thai locale or a `JapaneseImperialCalendar` for the Japanese imperial calendar locale (`ja-JP-u-ca-japanese`, or `ja_JP_JP` in the legacy form), all while the caller's declared type remains `Calendar`. `NumberFormat.getInstance()` similarly returns a `DecimalFormat` configured with locale-specific grouping separators and decimal symbols. Note this is technically closer to the "static factory method" idiom (Item 1) than a strict GoF Factory Method, since there's no public Creator subclass the caller interacts with — but it demonstrates the same core value: the caller depends only on the abstract type (`Calendar`, `NumberFormat`) and the concrete subtype is an implementation detail that can change across JVM versions or locales without breaking client code.
 
 **Q: How does Factory Method support the Open/Closed Principle in practice — walk through adding a new product type?**
 **Short:** Adding a new product type means adding one new product and one new Creator subclass, with zero changes to existing classes.
@@ -580,6 +580,8 @@ A: A constructor must return a brand-new instance of exactly its own class; a fa
 **Q: Should a factory method return the interface or the concrete type?**
 **Short:** Return the most abstract type callers need; a caller that has to downcast the result means the factory published the wrong type.
 A: Return the abstraction the caller programs against, because the whole point is that callers stop depending on concrete classes — if code does `((PdfDocument) factory.create(type)).setPdfVersion(...)`, the factory has failed and you have coupling plus an unchecked cast that will eventually throw. Java's covariant return types give you a middle path in the Creator hierarchy: the abstract creator declares `Document create()` while a concrete `PdfCreator` narrows it to `PdfDocument create()`, so code holding the concrete creator gets the specific type with no cast while code holding the abstract one stays decoupled. When callers genuinely need type-specific behaviour, prefer adding it to the interface, or use a generic factory `<T extends Document> T create(Class<T> type)` so the type is requested explicitly rather than recovered by a cast. A downcast at the call site is the signal to revisit the interface, not to add a cast helper.
+
+---
 
 ### Key Phrases
 - "Defers instantiation to subclasses"
@@ -624,7 +626,7 @@ A: Return the abstraction the caller programs against, because the whole point i
 
 | Technology | What it gives you | When to reach for it |
 |-----------|-------------------|---------------------|
-| Static factory methods in the JDK — `List.of`, `Map.of`, `Optional.of` / `ofNullable`, `Stream.of`, `LocalDate.of` / `now`, `Instant.now` | A named creation point that can return a cached instance, a subtype, or a specialised implementation the caller never sees (Effective Java Item 1) | Almost every value type you write; `List.of` returning a size-specialised immutable class is the standard illustration |
+| JDK static factory methods | `List.of`, `Map.of`, `Optional.ofNullable`, `Stream.of`, `LocalDate.now`, `Instant.now`: a named creation point that can return a cached instance, a subtype, or a specialised implementation the caller never sees (Effective Java Item 1) | Almost every value type you write; `List.of` returning a size-specialised immutable class is the standard illustration |
 | `java.util.concurrent.Executors` (`newFixedThreadPool`, `newVirtualThreadPerTaskExecutor` on Java 21+) | A factory whose return type is `ExecutorService` while the concrete class varies by method | Naming a current JDK factory that hides real implementation choice |
 | `java.util.ServiceLoader.load(Class)` | Creation of implementations declared in `META-INF/services` or a module's `provides ... with` clause | Products shipped in separate JARs or modules |
 | Spring `@Bean` methods | A factory method the container calls once per scope, with dependencies supplied as parameters | The normal way to construct anything non-trivial in Spring |

@@ -13,7 +13,7 @@ The more precise formulation from Martin's later writing:
 > "A module should be responsible to one, and only one, actor."
 > — Robert C. Martin, *Clean Architecture* (2017), Ch. 7
 
-Martin has restated SRP explicitly to kill the common misreading: the principle is about **one reason to change / one actor**, not "a class should do one thing."
+Martin traces the idea to the cohesion work of Tom DeMarco and Meilir Page-Jones in the 1970s and 1980s. He has restated SRP explicitly to kill the common misreading: the principle is about **one reason to change / one actor**, not "a class should do one thing."
 
 An **actor** is a group of stakeholders whose requirements drive changes to the module. "One reason to change" is equivalent to "one actor." If your `UserService` is changed both when the HR department asks for a new report format AND when the authentication team changes the login flow, it has two reasons to change — it violates SRP.
 
@@ -123,10 +123,20 @@ public class HoursReporter {
 
 // Actor: DBA / Infrastructure team
 public class EmployeeRepository {
-    public void save(Employee employee) {
-        // persistence logic lives here, isolated from domain rules
-        System.out.println("INSERT INTO employees VALUES ('"
-            + employee.getName() + "', " + employee.getHoursWorked() + ")");
+    private final DataSource dataSource;
+
+    public EmployeeRepository(DataSource dataSource) { this.dataSource = dataSource; }
+
+    public void save(Employee employee) throws SQLException {
+        // persistence logic lives here, isolated from domain rules;
+        // bound parameters, never string concatenation, so a name cannot inject SQL
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO employees (name, hours_worked) VALUES (?, ?)")) {
+            ps.setString(1, employee.getName());
+            ps.setInt(2, employee.getHoursWorked());
+            ps.executeUpdate();
+        }
     }
 }
 

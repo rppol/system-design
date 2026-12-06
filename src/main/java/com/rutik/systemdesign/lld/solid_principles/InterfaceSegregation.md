@@ -8,6 +8,8 @@
 > "No client should be forced to depend on methods it does not use."
 > — Robert C. Martin
 
+Martin wrote the principle up in 1996 after consulting work at Xerox. Their printer software had one `Job` class that every task used, so a change made for one task, such as stapling, forced every other task to rebuild and redeploy. The fix was a narrow interface per task (`StapleJob`, `PrintJob`) in front of the same class.
+
 Equivalently: **prefer small, role-specific interfaces over large, general-purpose ones.** A "fat" interface that combines unrelated operations forces every implementor to deal with responsibilities it does not care about.
 
 **Intent:** Keep interfaces narrow and cohesive so that implementing classes only depend on the methods relevant to their role. This reduces coupling, makes implementations focused, and prevents accidental breakage when an unrelated part of a fat interface changes.
@@ -378,6 +380,8 @@ public class UserRepositoryImpl implements UserReader, UserWriter {
 
 `UserReportService` can be tested by mocking just `UserReader` — two methods instead of four. This is ISP making tests simpler.
 
+Spring Data supports the same split without a hand-written implementation. A repository interface can extend the empty `Repository<User, Long>` marker instead of `CrudRepository`, and declare only `findById` and `findAll`. Spring Data generates an implementation of exactly those methods, so a read-only client never sees `save` or `delete`.
+
 ---
 
 ## Real-World Analogies
@@ -474,7 +478,7 @@ public class UserRepositoryImpl implements UserReader, UserWriter {
 
 - **Small, stable interfaces:** If an interface has 4-5 methods that truly go together and are always used together by every client, splitting it adds ceremony with no benefit.
 - **CRUD repositories:** A `UserRepository` with `create/read/update/delete` is often acceptable even when some callers only read — the coupling is minimal and well-understood.
-- **Framework-mandated interfaces:** Some frameworks (e.g., Spring Data) define interfaces you implement wholesale. Splitting them is not practical.
+- **Framework-mandated interfaces:** Some specifications define wide interfaces you must implement whole. A JDBC driver implements `java.sql.Connection` and `ResultSet` with dozens of methods each, and the spec lets the driver throw `SQLFeatureNotSupportedException` for the optional parts. When you write a driver, you cannot split the interface.
 - **Early design:** Build the fat interface first (YAGNI), then split when you observe that clients only need subsets.
 
 ---

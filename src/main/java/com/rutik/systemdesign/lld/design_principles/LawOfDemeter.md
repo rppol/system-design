@@ -1,25 +1,16 @@
 # Law of Demeter (Principle of Least Knowledge)
-## Origins
+
+---
+
+## 1. Concept Overview
+
+### Origins
 
 Formulated at **Northeastern University in 1987** during the Demeter project (a software development project studying adaptive programming). Authors: **Ian Holland**, Karl Lieberherr, and colleagues.
 
 The name "Demeter" comes from the Greek goddess of agriculture — the project was named after her, and the principle took the project's name.
 
----
-
-## Intuition
-
-> **One-line analogy**: Law of Demeter says "talk to your friends, not strangers" — if you need something from a stranger, ask your friend who knows them to get it for you.
-
-**Mental model**: `customer.getWallet().getCard().charge(amount)` violates Demeter — you're navigating three levels of relationships to reach `Card`. This creates tight coupling: if Wallet changes how it stores cards, your code breaks even though you were dealing with a Customer. Demeter says: add `customer.charge(amount)` — Customer knows about Wallet; you don't need to. Chain of dots is a code smell.
-
-**Why it matters**: Violating Demeter creates "train wreck" code with long dot chains, making every object aware of the internals of objects it doesn't directly own. Changes deep in the chain ripple outward unexpectedly. Systems with Demeter violations are hard to test (you need to mock the entire chain) and hard to refactor.
-
-**Key insight**: The "one dot" guideline is a heuristic — `object.field.method()` is often a violation; `stream.filter().map().collect()` is not (fluent builders chain the same object type). The real test: "Am I reaching through an object to its internal structure?" If yes, encapsulate that operation in the intermediate object.
-
----
-
-## Definition
+### Definition
 
 An object should only call methods on its **immediate friends** — objects it has a direct relationship with. Specifically, a method `M` on object `O` may only call methods on:
 
@@ -35,16 +26,51 @@ The informal statement: **"Only talk to your immediate friends. Don't talk to st
 
 ---
 
-## Motivation
+## 2. Intuition
+
+> **One-line analogy**: Law of Demeter says "talk to your friends, not strangers" — if you need something from a stranger, ask your friend who knows them to get it for you.
+
+**Mental model**: `customer.getWallet().getCard().charge(amount)` violates Demeter — you're navigating three levels of relationships to reach `Card`. This creates tight coupling: if Wallet changes how it stores cards, your code breaks even though you were dealing with a Customer. Demeter says: add `customer.charge(amount)` — Customer knows about Wallet; you don't need to. Chain of dots is a code smell.
+
+**Why it matters**: Violating Demeter creates "train wreck" code with long dot chains, making every object aware of the internals of objects it doesn't directly own. Changes deep in the chain ripple outward unexpectedly. Systems with Demeter violations are hard to test (you need to mock the entire chain) and hard to refactor.
+
+**Key insight**: The "one dot" guideline is a heuristic — `object.field.method()` is often a violation; `stream.filter().map().collect()` is not (fluent builders chain the same object type). The real test: "Am I reaching through an object to its internal structure?" If yes, encapsulate that operation in the intermediate object.
+
+---
+
+## 3. Core Principles
 
 When an object reaches deeply into another object's structure, it:
 - Becomes tightly coupled to the internal structure of that other object.
 - Must change whenever the intermediate structure changes — even if the ultimate behavior needed is the same.
 - Reveals that responsibility is misplaced: the asking object is doing work that one of the intermediate objects should own.
 
+### Tell, Don't Ask
+
+The Law of Demeter is closely related to the **Tell, Don't Ask** principle:
+
+- **Ask (violation):** "Give me your internals so I can do something with them."
+- **Tell (compliant):** "Do this thing with your internals and give me the result."
+
+```java
+// Ask (violation): get internals, do work outside
+if (order.getCustomer().getMembershipLevel() == PREMIUM) {
+    applyPremiumDiscount(order);
+}
+
+// Tell (compliant): push the decision into the object that has the knowledge
+order.applyApplicableDiscounts(discountEngine);
+// or
+if (order.isEligibleForPremiumDiscount()) {
+    applyPremiumDiscount(order);
+}
+```
+
 ---
 
-## The "Train Wreck" Violation
+## 4. Types / Architectures / Strategies
+
+### The "Train Wreck" violation
 
 The classic smell: a long chain of method calls, each accessing the innards of the previous result:
 
@@ -62,9 +88,84 @@ The calling code now knows:
 
 This is far more knowledge than the calling code should have. It is coupled to three layers of internal structure.
 
+### Chains that are and are not violations
+
+| Chain | Violation? | Why |
+|-------|-----------|-----|
+| `order.getCustomer().getAddress().getCity()` on domain objects | Yes | Each hop reaches into a different object's owned structure |
+| `new UserBuilder().setName("a").setEmail("b").build()` | No | Every call returns the same builder |
+| `users.stream().filter(...).map(...).toList()` | No | One pipeline is transformed; no object graph is walked |
+| `dto.customer().city()` on records or DTOs | Usually no | Data structures have no behavior to hide; Robert C. Martin's *Clean Code* applies the law to objects, not to data structures |
+| `LocalDate.now().getYear()` | No | `now()` is a factory, so the caller created the immutable value it calls |
+| `request.getSession().getAttribute("cart")` in a servlet | A mild one | The Servlet API forces it; wrap it once in a `CartLookup` instead of repeating it in every handler |
+
 ---
 
-## Java Violation Example
+## 5. Architecture Diagrams
+
+### Train wreck vs fluent chain
+
+The Law of Demeter applies to **method chains that navigate through object state**. It does NOT apply to all chains. There are legitimate cases for chaining:
+
+#### Fluent Builders
+
+```java
+// Builder chains are not LoD violations — each call returns the SAME builder
+User user = new UserBuilder()
+    .setName("Alice")
+    .setEmail("alice@example.com")
+    .setAge(30)
+    .build();
+```
+
+Each call returns `this` (the builder). You are not traversing through different objects.
+
+#### Stream / Functional Pipelines
+
+```java
+// Stream chains are not LoD violations — they are transformations on a pipeline
+List<String> names = users.stream()
+    .filter(u -> u.isActive())
+    .map(User::getName)
+    .sorted()
+    .toList();
+```
+
+This is a data pipeline, not navigation through an object graph to extract hidden state.
+
+**The distinction:** the Law of Demeter targets chains that **access state through multiple layers of object ownership**. Builders and streams are operating on a single logical thing (the builder, the stream) throughout the chain.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant A
+    participant B
+    participant C
+    participant Builder as UserBuilder
+
+    Note over Client,C: Train wreck — a.getB().getC().doSomething() touches 2 different strangers
+    Client->>A: getB()
+    A-->>Client: b
+    Client->>B: getC()
+    B-->>Client: c
+    Client->>C: doSomething()
+
+    Note over Client,Builder: Fluent builder — every call returns the SAME object
+    Client->>Builder: setName("Alice")
+    Builder-->>Client: this
+    Client->>Builder: setEmail("alice@example.com")
+    Builder-->>Client: this
+    Client->>Builder: build()
+    Builder-->>Client: user
+```
+
+The train-wreck chain lands on three different objects (`A`, `B`, `C`); the builder chain calls the same `UserBuilder` instance every time because each setter returns `this` — no stranger's internals are ever touched, which is why fluent builders (and `stream.filter().map().collect()`) are exempt from the Law of Demeter.
+
+---
+
+## 6. How It Works: Detailed Mechanics
+
+### Java Violation Example
 
 An order processing service reaching through the object graph to get a city name:
 
@@ -81,9 +182,7 @@ public class OrderService {
 
 **The problem:** `OrderService` must know that `Order` has a `Customer`, that `Customer` has an `Address`, and that `Address` has a `city` field. If `Address` is refactored to have a `Location` object containing the city, `OrderService` breaks — even though the behavior it needs (get the city for an order) hasn't changed.
 
----
-
-## Compliant Example
+### Compliant Example
 
 Apply the principle **"Tell, Don't Ask"** — instead of asking an object for its internals to do work, tell it to do the work:
 
@@ -145,104 +244,7 @@ sequenceDiagram
 
 Same four classes, same ultimate call to `Address.getCity()` — but in the violation `OrderService` is the direct caller of all three hops (two of them strangers), while in the compliant version `OrderService` calls only its immediate friend `Order`, which delegates one hop at a time down the chain it already owns.
 
----
-
-## Consequences of Violations
-
-| Consequence | Description |
-|-------------|-------------|
-| **Tight coupling** | The calling class is coupled to every intermediate class in the chain. |
-| **Brittle code** | Refactoring any intermediate class breaks all callers that traverse through it. |
-| **Hard to test** | To test the calling class in isolation, you must set up a deep object graph of mocks and stubs. |
-| **Misplaced responsibility** | The calling class is doing navigation work that intermediate objects should own. |
-| **Violated encapsulation** | Internal structure is exposed through the public API of each intermediate class. |
-
----
-
-## Tell, Don't Ask
-
-The Law of Demeter is closely related to the **Tell, Don't Ask** principle:
-
-- **Ask (violation):** "Give me your internals so I can do something with them."
-- **Tell (compliant):** "Do this thing with your internals and give me the result."
-
-```java
-// Ask (violation): get internals, do work outside
-if (order.getCustomer().getMembershipLevel() == PREMIUM) {
-    applyPremiumDiscount(order);
-}
-
-// Tell (compliant): push the decision into the object that has the knowledge
-order.applyApplicableDiscounts(discountEngine);
-// or
-if (order.isEligibleForPremiumDiscount()) {
-    applyPremiumDiscount(order);
-}
-```
-
----
-
-## When to Relax the Law
-
-The Law of Demeter applies to **method chains that navigate through object state**. It does NOT apply to all chains. There are legitimate cases for chaining:
-
-### Fluent Builders
-
-```java
-// Builder chains are not LoD violations — each call returns the SAME builder
-User user = new UserBuilder()
-    .setName("Alice")
-    .setEmail("alice@example.com")
-    .setAge(30)
-    .build();
-```
-
-Each call returns `this` (the builder). You are not traversing through different objects.
-
-### Stream / Functional Pipelines
-
-```java
-// Stream chains are not LoD violations — they are transformations on a pipeline
-List<String> names = users.stream()
-    .filter(u -> u.isActive())
-    .map(User::getName)
-    .sorted()
-    .collect(Collectors.toList());
-```
-
-This is a data pipeline, not navigation through an object graph to extract hidden state.
-
-**The distinction:** the Law of Demeter targets chains that **access state through multiple layers of object ownership**. Builders and streams are operating on a single logical thing (the builder, the stream) throughout the chain.
-
-```mermaid
-sequenceDiagram
-    participant Client
-    participant A
-    participant B
-    participant C
-    participant Builder as UserBuilder
-
-    Note over Client,C: Train wreck — a.getB().getC().doSomething() touches 2 different strangers
-    Client->>A: getB()
-    A-->>Client: b
-    Client->>B: getC()
-    B-->>Client: c
-    Client->>C: doSomething()
-
-    Note over Client,Builder: Fluent builder — every call returns the SAME object
-    Client->>Builder: setName("Alice")
-    Builder-->>Client: this
-    Client->>Builder: setEmail("alice@example.com")
-    Builder-->>Client: this
-    Client->>Builder: build()
-    Builder-->>Client: user
-```
-
-The train-wreck chain lands on three different objects (`A`, `B`, `C`); the builder chain calls the same `UserBuilder` instance every time because each setter returns `this` — no stranger's internals are ever touched, which is why fluent builders (and `stream.filter().map().collect()`) are exempt from the Law of Demeter.
-
----
-
-## How to Detect Violations
+### How to detect violations
 
 Look for:
 - Multiple consecutive dots where each dot accesses a different domain object.
@@ -252,25 +254,13 @@ Look for:
 
 ---
 
-## Real-World Examples
+## 7. Real-World Examples
 
 - **Java Collections API:** `Map.Entry` exposes both key and value directly — you don't navigate `map.getEntrySet().getEntry(key).getValue()`. The API is flat.
 - **JPA/Hibernate:** lazy-loading violations often manifest as LoD violations — services reach through entity relationships in ways that cause N+1 query problems.
 - **Domain-Driven Design:** aggregate boundaries enforce the Law of Demeter. You interact with an aggregate through its root; you don't reach into child entities directly from outside the aggregate.
 
----
-
-## Related Concepts
-
-- **Tell, Don't Ask:** The behavioral complement to LoD. Push logic into the object that has the data.
-- **Information Expert (GRASP):** Assign responsibility to the class that has the information needed to fulfill it — the same insight from the GRASP pattern language.
-- **Encapsulation:** LoD is a practical enforcement of encapsulation at the object graph level.
-- **Demeter Principle violations and testing:** if setting up a test requires deep nested mock chains, the Law of Demeter is being violated in the production code.
-- **Principles Beyond SOLID:** Tell-Don't-Ask and Command-Query Separation in full, with the Anemic Domain Model they prevent: [PrinciplesBeyondSolid.md](PrinciplesBeyondSolid.md).
-
----
-
-## Cross-Perspective: HLD Connections
+### Cross-Perspective: HLD Connections
 
 **HLD View — Where Law of Demeter Appears in Distributed Systems**
 
@@ -281,7 +271,65 @@ Look for:
 
 ---
 
-## Interview Questions and Answers
+## 8. Tradeoffs
+
+### Consequences of violations
+
+| Consequence | Description |
+|-------------|-------------|
+| **Tight coupling** | The calling class is coupled to every intermediate class in the chain. |
+| **Brittle code** | Refactoring any intermediate class breaks all callers that traverse through it. |
+| **Hard to test** | To test the calling class in isolation, you must set up a deep object graph of mocks and stubs. |
+| **Misplaced responsibility** | The calling class is doing navigation work that intermediate objects should own. |
+| **Violated encapsulation** | Internal structure is exposed through the public API of each intermediate class. |
+
+### Ways to remove a chain
+
+| Option | What the caller knows | Cost | Fits |
+|--------|----------------------|------|------|
+| Keep the getter chain | Every hop | Nothing to write; every structure change breaks callers | Data structures (DTOs, records) and one-off scripts |
+| Delegate method on the near object (`order.getCustomerCity()`) | One hop | One method per need, so the near object's API grows | A few frequently used paths |
+| Tell, Don't Ask (`order.printLabel(printer)`) | One hop, and no data leaves | Behavior must move into the domain object | The caller wanted the data only to make a decision |
+| Pass the needed value as a parameter | Nothing about the graph | The caller's caller does the lookup once | A method that needs one value, not the whole object |
+
+---
+
+## 9. When to Use / When NOT to Use
+
+**Apply the Law of Demeter when:**
+- A caller walks two or more owned objects to reach state (`a.getB().getC()`), especially across module boundaries.
+- Tests need mocks that return mocks.
+- A change to an inner class's fields breaks callers in other packages.
+
+**Relax it when:**
+- The chain stays on one object (builders) or one pipeline (streams, `Optional`).
+- The objects are data structures with no behavior (DTOs, records, JSON trees); see §4.
+- A delegate method for every path would fill the near object with dozens of pass-through methods. Pass the needed value in, or move the behavior, instead.
+
+---
+
+## 10. Common Pitfalls
+
+1. **Mock chains that froze a refactor.** A service test suite used Mockito's `RETURNS_DEEP_STUBS` to stub `order.getCustomer().getAccount().getTier()`. When `Account` was merged into `Customer`, 230 tests failed with no behavior change, and the team spent a sprint rewriting test setup.
+2. **Wrapper explosion.** To satisfy a linter, a team added `getCustomerAddressCityName()`, `getCustomerAddressPostcode()` and 18 similar methods to `Order`. `Order` then changed every time `Address` did, which is the coupling the law exists to prevent. Moving label formatting into `Address` removed all 20.
+3. **N+1 queries behind a chain.** A report looped over 5,000 orders and called `order.getCustomer().getAddress().getCity()` on lazy JPA entities, which fired about 10,000 extra queries. A delegate method on `Order` would not have helped, because it walks the same lazy associations. A fetch join or a DTO projection fixed it.
+4. **Null checks at every hop.** `if (o != null && o.getCustomer() != null && o.getCustomer().getAddress() != null)` appeared in 40 places, and one missed check threw an NPE on guest checkouts with no address. A `shippingCity()` method on `Order` that returns `Optional<String>` put the null handling in one place.
+5. **A distributed train wreck.** Checkout called the user service, which called the profile service, which called the address service, all synchronously. A 2-second slowdown in the address service timed out checkout. Checkout now reads the shipping address from the event it already consumes.
+
+---
+
+## 11. Technologies & Tools
+
+| Tool | How it helps with the Law of Demeter |
+|------|--------------------------------------|
+| PMD | The `LawOfDemeter` rule (design category) flags method calls on objects the method did not create or receive |
+| Mockito | `RETURNS_DEEP_STUBS` exists, and its documentation warns that clean code should rarely need it; treat each use as a Demeter signal |
+| ArchUnit | Rules that stop one layer from depending on another layer's internal types block cross-module chains at build time |
+| IntelliJ IDEA | Extract Method and Move Method refactorings move a chain into the object that owns the data |
+
+---
+
+## 12. Interview Questions with Answers
 
 **Q: Why does `a.getB().getC().doSomething()` violate the Law of Demeter but `stream.filter().map().collect()` does not, despite both being method chains?**
 **Short:** The train wreck touches different strangers at each dot; the stream chain calls the same logical pipeline object throughout.
@@ -316,8 +364,8 @@ To test `OrderService.getShippingLabel()` under the violating version, you must 
 A well-designed delegate method describes a piece of behavior or data the object legitimately owns, like `getCustomerCity()` on `Order`. A name that spells out the traversal path — `getCustomerAddressCity` — reveals that the caller (or the class exposing this method) is thinking in terms of object-graph navigation rather than in terms of a cohesive responsibility. Spotting this naming pattern is one of the concrete detection heuristics the module lists for finding violations.
 
 **Q: How do JPA/Hibernate lazy-loading problems connect to the Law of Demeter, according to the module?**
-**Short:** Services reaching through entity relationships to satisfy N+1 queries are exhibiting Law-of-Demeter violations at the ORM layer.
-When a service reaches through `order.getCustomer().getAddress()` on lazy-loaded JPA entities, each hop can trigger a separate database query, producing the classic N+1 query problem. The module treats this as a concrete instance of the same underlying issue: the service is navigating through objects it doesn't have a direct relationship with, and the ORM's lazy-loading behavior makes the cost of that navigation immediately visible as extra queries. Applying Tell, Don't Ask (letting the entity expose the composed data directly) avoids both the coupling and the query explosion.
+**Short:** A chain through lazy JPA associations is both a Demeter violation and, inside a loop, the source of N+1 queries; a fetch join or projection fixes the queries.
+When a service reaches through `order.getCustomer().getAddress()` on lazy-loaded JPA entities, each hop can trigger a separate database query, and doing that inside a loop over N orders produces the classic N+1 query problem. The module treats this as a concrete instance of the same underlying issue: the service is navigating through objects it doesn't have a direct relationship with, and the ORM's lazy-loading behavior makes the cost of that navigation immediately visible as extra queries. The two fixes are separate: a delegate method or Tell, Don't Ask removes the coupling but still walks the same lazy associations, so the queries need a fetch join, an entity graph or a DTO projection that loads the data in one statement.
 
 **Q: How do Domain-Driven Design aggregate boundaries enforce the Law of Demeter?**
 **Short:** External code may only call the aggregate root; it cannot reach directly into the aggregate's child entities.
@@ -345,7 +393,23 @@ GRASP's Information Expert pattern says: give a responsibility to the class that
 
 ---
 
-## Quick Summary
+## 13. Best Practices
+
+- Ask the nearest object for what you need; do not walk its fields.
+- Move the decision to the object that owns the data before you add a getter chain or a pass-through method.
+- Allow chains on builders, streams, `Optional` and plain data structures.
+- Treat a mock that returns a mock as a design smell in the production code.
+- Pass a needed value as a parameter instead of a whole object for the callee to walk.
+
+### Related Concepts
+
+- **Tell, Don't Ask:** The behavioral complement to LoD. Push logic into the object that has the data.
+- **Information Expert (GRASP):** Assign responsibility to the class that has the information needed to fulfill it — the same insight from the GRASP pattern language.
+- **Encapsulation:** LoD is a practical enforcement of encapsulation at the object graph level.
+- **Demeter Principle violations and testing:** if setting up a test requires deep nested mock chains, the Law of Demeter is being violated in the production code.
+- **Principles Beyond SOLID:** Tell-Don't-Ask and Command-Query Separation in full, with the Anemic Domain Model they prevent: [PrinciplesBeyondSolid.md](PrinciplesBeyondSolid.md).
+
+### Quick Summary
 
 | Aspect | Summary |
 |--------|---------|
@@ -356,3 +420,15 @@ GRASP's Information Expert pattern says: give a responsibility to the class that
 | Consequences of violation | Tight coupling, brittle code, hard to test |
 | Legitimate chaining | Fluent builders, stream/functional pipelines |
 | Detection | Multiple domain-crossing dots, complex mock setups in tests |
+
+---
+
+## 14. Case Study: Shipping Label Code Coupled to the Customer Graph
+
+**Context.** In a fulfillment service, the label printer, the invoice generator, the carrier quote client and the fraud check each walked chains such as `order.getCustomer().getDefaultAddress().getCountry().getIsoCode()`. PMD's `LawOfDemeter` rule counted 63 chain sites into the customer graph.
+
+**Failure.** The product team added gift orders, where the shipping address differs from the buyer's default address. All 63 sites needed review. Two were missed, and for a week some gift labels printed with the buyer's home address.
+
+**Fix.** `Order` got a `shippingAddress()` method that returns an `Address` value captured at checkout and owned by the order. `Address` got `countryCode()` and `formatForLabel()`, so label formatting moved to the data it formats (Tell, Don't Ask). Callers stopped walking the customer graph.
+
+**Result.** The 63 chain sites became 9 calls to `order.shippingAddress()`. The next change, a delivery-note line on labels, touched only `Address.formatForLabel()`. Test setup went from four nested mocks to one `Order` built with a real `Address`.

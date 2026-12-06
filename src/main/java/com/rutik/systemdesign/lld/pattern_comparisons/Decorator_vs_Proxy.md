@@ -81,7 +81,7 @@ Both hierarchies wrap the same interface, but the wrapping edge differs in kind:
 | **Who creates the wrapped object** | Client creates the component, wraps externally | Proxy often creates/manages the real subject |
 | **Stacking** | Designed to stack multiple layers | Typically one proxy around one subject |
 | **Client awareness** | Client assembles the decoration chain | Client usually unaware a proxy exists |
-| **Transparency** | Client may know about decorators | Client should be fully transparent to proxy |
+| **Transparency** | Client may know about decorators | Proxy should be fully transparent to the client |
 | **Lifecycle control** | No — just adds behavior | Often yes — lazy init, pooling, caching |
 | **Typical variations** | One type: add behavior | Many types: remote, virtual, protection, logging |
 | **Change to subject's behavior** | Extends/adds behavior | Usually does not change core behavior |
@@ -389,7 +389,7 @@ The expensive `HighResolutionImage` construction — and its `loadFromDisk()` ca
 
 `SecureImageProxy.display()` throws a `SecurityException` when the caller's role doesn't match, then delegates to `target.display()` only if the check passes — it never adds new behavior to what `display()` does, it only decides WHETHER the call proceeds. A Decorator that performed the same check would be misusing the pattern: Decorator's contract is to add or enhance behavior, not to gate access, which is exactly the "Proxy as a Decorator" anti-pattern the pattern_comparisons directory warns about.
 
-**Q: Why can Decorator and Proxy both be chained, as shown by SecureImageProxy(LoggingImageProxy(ImageProxy(...)))), and does that violate either pattern's typical usage?**
+**Q: Why can Decorator and Proxy both be chained, as shown by SecureImageProxy(LoggingImageProxy(ImageProxy(...))), and does that violate either pattern's typical usage?**
 **Short:** Proxies are typically single-layer, but chaining several proxy TYPES for different concerns is a recognized, if less common, usage.
 
 The example wraps a `SecureImageProxy` around a `LoggingImageProxy` around an `ImageProxy`, combining protection, logging, and lazy-loading concerns as three distinct proxy layers rather than one proxy trying to do everything. The Key Differences table notes Proxy's "Stacking" as "Typically one proxy around one subject," so this three-layer chain is the less common case, called out explicitly in the code comment as "less common but possible" — each layer still individually respects Proxy's single-purpose intent (access control, logging, laziness), unlike Decorator's design-for-stacking.
@@ -402,7 +402,7 @@ The Proxy Variants table lists Smart Reference separately from Virtual, Remote, 
 **Q: Why does Spring's @Transactional proxy count as Proxy and not Decorator, even though it "adds" transaction behavior around a method?**
 **Short:** @Transactional intercepts the call to manage a transaction boundary around it; the client is fully unaware a proxy exists.
 
-The client calling a `@Transactional` service method has no idea a proxy sits in front of the real bean — the proxy transparently opens a transaction, delegates to the real method, and commits or rolls back based on the outcome, matching Proxy's "client usually unaware a proxy exists" row exactly. Even though it looks like "added behavior" on the surface, the intent is managing HOW and WHEN the call happens (within a transaction boundary) rather than enriching WHAT the method does — which is the diagnostic question ("adding behavior vs. managing invocation") this file's closing paragraph poses.
+The client calling a `@Transactional` service method has no idea a proxy sits in front of the real bean — the proxy transparently opens a transaction, delegates to the real method, and commits or rolls back based on the outcome, matching Proxy's "client usually unaware a proxy exists" row exactly. Even though it looks like "added behavior" on the surface, the intent is managing HOW and WHEN the call happens (within a transaction boundary) rather than enriching WHAT the method does — which is the diagnostic question ("adding behavior vs. managing invocation") posed in this file's first interview answer.
 
 **Q: How does Hibernate's lazy-loaded entity proxy map onto the Virtual Proxy variant specifically?**
 **Short:** Hibernate returns a proxy standing in for a database row and only issues the actual query on first real access.
@@ -412,7 +412,7 @@ When Hibernate returns a lazily-loaded entity association, it hands back a proxy
 **Q: Why is "the client explicitly creates the decoration chain" a meaningful difference from Proxy's typical construction?**
 **Short:** Decorator chains are usually assembled visibly by the client; proxies are often constructed transparently behind a factory or container.
 
-The Key Differences table's "Client awareness" row states the client assembles the decoration chain for Decorator, matching how `new CompressedDataStream(new EncryptedDataStream(new BufferedDataStream(stream)))` is built explicitly, layer by layer, in calling code. A Proxy, by contrast, is frequently constructed behind the scenes — Spring's AOP proxy or `java.lang.reflect.Proxy.newProxyInstance()` — so the calling code never writes out "wrap this in a proxy," reinforcing why Proxy is described as usually invisible to its client.
+The Key Differences table's "Client awareness" row states the client assembles the decoration chain for Decorator, matching how `new CaramelDecorator(new WhipDecorator(new MilkDecorator(new SimpleCoffee())))` is built explicitly, layer by layer, in calling code. A Proxy, by contrast, is frequently constructed behind the scenes — Spring's AOP proxy or `java.lang.reflect.Proxy.newProxyInstance()` — so the calling code never writes out "wrap this in a proxy," reinforcing why Proxy is described as usually invisible to its client.
 
 **Q: What would go wrong if you tried to implement caching as a Decorator instead of a Caching Proxy?**
 **Short:** Framing caching as "added behavior" obscures that its real job is deciding whether to bypass the expensive call entirely.
@@ -447,4 +447,4 @@ A Remote Proxy (an RMI stub or gRPC client stub) represents an object that physi
 **Q: Why does "Virtual Proxy delays object creation, Decorator adds behavior immediately upon creation" matter when reasoning about performance?**
 **Short:** A Virtual Proxy can avoid expensive work entirely if never used, while a Decorator's added behavior always runs at wrap time.
 
-Because `ImageProxy` defers `HighResolutionImage` construction until `display()` is actually called, an application that creates a thousand `ImageProxy` objects but only displays ten pays the loading cost for just those ten. A Decorator provides no equivalent deferral — `new BufferedDataStream(stream)` and every other wrapper layer is fully constructed and ready the moment the chain is assembled, so its setup cost (however small) is paid immediately regardless of whether the wrapped operation is ever invoked. This is a direct performance consequence of the two patterns' differing lifecycle-control responsibilities.
+Because `ImageProxy` defers `HighResolutionImage` construction until `display()` is actually called, an application that creates a thousand `ImageProxy` objects but only displays ten pays the loading cost for just those ten. A Decorator provides no equivalent deferral — `new MilkDecorator(coffee)` and every other wrapper layer is fully constructed and ready the moment the chain is assembled, so its setup cost (however small) is paid immediately regardless of whether the wrapped operation is ever invoked. This is a direct performance consequence of the two patterns' differing lifecycle-control responsibilities.

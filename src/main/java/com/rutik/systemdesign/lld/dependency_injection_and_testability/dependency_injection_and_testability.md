@@ -32,7 +32,7 @@ Three terms get used interchangeably in interviews and should not be:
 
 | Term | What it actually is | Coined / formalized |
 |---|---|---|
-| **Inversion of Control (IoC)** | A general principle: the framework calls your code, not the other way around ("the Hollywood principle" — don't call us, we'll call you). Broader than DI; template method and event loops are also IoC. | Popularized as a term by Martin Fowler, 2004 |
+| **Inversion of Control (IoC)** | A general principle: the framework calls your code, not the other way around ("the Hollywood principle" — don't call us, we'll call you). Broader than DI; template method and event loops are also IoC. | Used by Ralph Johnson and Brian Foote, "Designing Reusable Classes", 1988; Fowler's 2004 article narrowed it to containers |
 | **Dependency Inversion Principle (DIP)** | A design rule: high-level modules should depend on abstractions, not on low-level modules; both should depend on abstractions. The "D" in SOLID. | Robert C. Martin |
 | **Dependency Injection (DI)** | A concrete technique: dependencies are passed into an object rather than constructed by it. One specific way of *achieving* both IoC and DIP. | Term coined by Martin Fowler, 2004 (Fowler, "Inversion of Control Containers and the Dependency Injection pattern") |
 
@@ -40,7 +40,7 @@ DIP is the *what* (depend on abstractions). DI is the *how* (pass them in rather
 
 **Depend on abstractions, not concretions.** A constructor parameter typed as an interface (`PaymentGateway`) rather than a concrete class (`StripeGateway`) is what makes substitution possible at all — inject a concrete type and there is nothing to swap in for a test. This is DIP applied at the parameter level.
 
-**Explicit dependencies.** Everything a class needs to do its job should be visible in its constructor signature. A class whose constructor takes zero arguments but reaches for a database connection three methods later is lying about what it needs — the Explicit Dependencies Principle (Mark Seemann) treats a hidden dependency as a defect independent of whether it causes a bug today.
+**Explicit dependencies.** Everything a class needs to do its job should be visible in its constructor signature. A class whose constructor takes zero arguments but reaches for a database connection three methods later is lying about what it needs — the Explicit Dependencies Principle (as Steve Smith's DevIQ catalog names it) treats a hidden dependency as a defect independent of whether it causes a bug today.
 
 **The composition root.** Somewhere near the program's entry point, one place decides which concrete implementation satisfies which abstraction and wires the object graph together. Everywhere else in the codebase depends only on interfaces and never calls `new` on another class's collaborator. See §4 and §5 for the pattern in code and diagram form.
 
@@ -90,7 +90,7 @@ public final class LegacyController {
 
 | Mechanism | Verdict |
 |---|---|
-| Constructor injection | **Default choice.** Dependencies are mandatory, visible in one signature, assignable to `final`, and the object is never in a half-constructed state. Spring's own reference documentation states the team "generally recommend[s] using constructor injection to wire up dependencies." |
+| Constructor injection | **Default choice.** Dependencies are mandatory, visible in one signature, assignable to `final`, and the object is never in a half-constructed state. Spring's reference documentation states that the Spring team "generally advocates constructor injection," because it allows immutable components and ensures required dependencies are not null. |
 | Setter injection | Use only for genuinely optional collaborators that have a safe default (`MetricsSink.NO_OP` above). If the object is unusable without it, it is not optional — make it a constructor parameter instead. |
 | Method injection | Use when the dependency varies per invocation rather than per instance (a `Customer`, a request-scoped value) — passing it as a parameter is more honest than smuggling it into the constructor and re-reading a field. |
 | Field injection | **Avoid by default.** No constructor exists to call in a test, so a plain `new LegacyController()` produces an object with a null `gateway` — the only ways to populate it are running a full container or reaching in with reflection (`ReflectionTestUtils`, `@InjectMocks`'s field-scanning). It also permits a class to compile with zero declared dependencies while secretly requiring several, which is exactly the hidden-dependency problem DI exists to prevent. |
@@ -241,6 +241,8 @@ SubscriptionService underTest = new SubscriptionService(frozen, new FakePaymentG
 ```
 
 A frozen clock is the canonical example of why DI matters even when nothing is "mocked" in the Mockito sense — `Instant.now()` is nondeterministic, and a test that calls it directly is a test that occasionally fails for no reason a stack trace explains.
+
+The JDK ships this seam already. Inject `java.time.Clock`, pass `Clock.systemUTC()` in production and `Clock.fixed(Instant.parse("2026-08-25T00:00:00Z"), ZoneOffset.UTC)` in a test, and call `Instant.now(clock)` or `clock.instant()`. A one-method interface of your own, as above, is only worth it when the JDK type carries more than the code needs. §6.6 uses `java.time.Clock`.
 
 ### 6.2 The test-double taxonomy
 
@@ -466,7 +468,7 @@ The give-away that a candidate has memorized "always program to an interface" ra
 - **Value objects** (`Money`, `Email`, `OrderId`) — pure data with no behavior worth substituting; wrapping one in an interface and injecting it is pure ceremony
 - **Business rules that can take their inputs as values**: pass the `Instant`, the balance and the order into a pure function (§6.6) instead of injecting a `Clock`, a gateway and a repository into the class that decides
 - **Pure functions / stateless calculations** with no I/O and no nondeterminism — a tax calculator that only does arithmetic needs no seam, because there is nothing to replace; test it by calling it directly
-- **Framework-mandated final classes** the container cannot subclass anyway (rare, but worth checking before adding an interface purely for a mocking library that cannot mock a `final` class without the inline mock maker — see §12 Q8)
+- **Framework-mandated final classes** the container cannot subclass anyway (rare, but worth checking before adding an interface purely for a mocking library that cannot mock a `final` class without the inline mock maker — see the Mockito entry in §11)
 - **A class with a single, permanent, non-I/O collaborator** where the "interface" would have exactly one implementation forever — YAGNI applies to seams the same way it applies to any other abstraction
 
 A useful gut check: if you cannot describe a second real implementation of an interface you are about to add — not a hypothetical one, an actual one someone would write — the interface is speculative, and speculative abstractions cost exactly what any other unrequested flexibility costs: an extra file, an extra layer of indirection at every call site, and a reader who now has to check whether "the one implementation" really is the only one before trusting a call. DI's testability argument justifies an interface at a genuine seam; it does not justify one everywhere.
@@ -530,7 +532,7 @@ controller.submit("order-1");
 
 **Q: Why does Spring's own documentation recommend constructor injection over field injection even though `@Autowired` on a field is shorter to write?**
 **Short:** Field injection has no constructor to call, so plain `new` in a test leaves it null.
-A field-injected class has no constructor a test can call with a substitute, so instantiating it outside a container produces an object whose dependencies are null unless a test reaches in with reflection. Constructor injection additionally lets the field be `final`, guarantees the object is never in a partially-constructed state, and makes every dependency visible in one signature instead of scattered across annotated fields. Spring's own reference documentation states the team "generally recommend[s] using constructor injection to wire up dependencies" for exactly these reasons.
+A field-injected class has no constructor a test can call with a substitute, so instantiating it outside a container produces an object whose dependencies are null unless a test reaches in with reflection. Constructor injection additionally lets the field be `final`, guarantees the object is never in a partially-constructed state, and makes every dependency visible in one signature instead of scattered across annotated fields. Spring's reference documentation states that the Spring team "generally advocates constructor injection, as it lets you implement application components as immutable objects and ensures that required dependencies are not `null`."
 
 **Q: What's actually wrong with writing `new StripeGateway(key)` inside a business method instead of injecting it?**
 **Short:** It hides a real dependency, so tests of that method make live network calls.

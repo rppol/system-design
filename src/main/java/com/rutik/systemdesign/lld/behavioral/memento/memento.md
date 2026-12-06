@@ -380,8 +380,8 @@ public final class Memento {
 ```
 
 ```java
-// FIX: Memento is a private/package-private inner class of the Originator.
-// Only Originator can construct or read fields; outsiders hold an opaque token.
+// FIX: Memento is a nested class of the Originator with private fields and a private
+// constructor. Only Originator can construct or read it; outsiders hold an opaque token.
 public final class Order {
     public static final class Snapshot {             // opaque to outsiders
         private final OrderStatus status;            // private fields
@@ -439,8 +439,8 @@ A: `javax.swing.undo.UndoManager`, Android's `onSaveInstanceState`, and conceptu
 A: The naive approach — a full deep copy on every save point — scales linearly with both object size and snapshot frequency, which is exactly the "every keystroke pushes a memento" anti-pattern that caused a 1.6 GB heap and an OOMKill in this file's anti-pattern #2. Three mitigations, in order of increasing complexity: (1) cap history depth with a ring buffer (`Deque` with a fixed max size, evicting the oldest snapshot), (2) store full snapshots only periodically (every Nth change) and *incremental diffs* (deltas) for changes in between — reconstructing an intermediate state means applying the diffs since the last full snapshot, and (3) use persistent/immutable data structures with structural sharing (e.g., an immutable tree where unchanged subtrees are shared by reference between snapshots), so two similar snapshots cost only the size of their differences. The practical guidance: start with a capped ring buffer (it solves 80% of real cases with 5% of the complexity); only build delta-based snapshots if profiling shows full-snapshot memory is actually a problem.
 
 **Q: How does the Originator expose its state to the Memento without breaking encapsulation? Show the Java idiom.**
-**Short:** A private static Snapshot class nested inside the Originator can read its private fields, while outside code cannot.
-A: The canonical Java idiom is a `private static final class Snapshot` (or `Memento`) nested inside the Originator class. Because a nested class has access to its enclosing class's private members, `Snapshot`'s private constructor can read `Order`'s private fields (`status`, `items`, `charged`) directly when building the snapshot, and `Order.restore(Snapshot s)` can read `s`'s private fields directly to write them back — but no class *outside* `Order` can construct a `Snapshot`, read its fields, or do anything with it except hold the reference and pass it back to `restore()`. This gives the Caretaker a token it can store in a stack/list (it needs the *type* `Order.Snapshot` to declare the variable) without any ability to inspect or tamper with its contents — encapsulation is enforced by Java's access-modifier rules, not by convention.
+**Short:** A Snapshot class nested inside the Originator, with private fields and a private constructor, is readable only by the Originator.
+A: The canonical Java idiom is a `public static final class Snapshot` (or `Memento`) nested inside the Originator class, with private fields and a private constructor. The class itself must be visible so the Caretaker can name the type; the private members are what keep it opaque. Because a nested class and its enclosing class can read each other's private members, `Snapshot`'s private constructor can read `Order`'s private fields (`status`, `items`, `charged`) directly when building the snapshot, and `Order.restore(Snapshot s)` can read `s`'s private fields directly to write them back — but no class *outside* `Order` can construct a `Snapshot`, read its fields, or do anything with it except hold the reference and pass it back to `restore()`. This gives the Caretaker a token it can store in a stack/list (it needs the *type* `Order.Snapshot` to declare the variable) without any ability to inspect or tamper with its contents — encapsulation is enforced by Java's access-modifier rules, not by convention.
 
 **Q: How does Memento relate to database transaction rollback / savepoints?**
 **Short:** A JDBC Savepoint is literally a database-layer Memento, letting rollback restore a point finer than the whole transaction.
@@ -452,7 +452,7 @@ A: Serializing the Originator's state to bytes or JSON gives you a Memento that 
 
 **Q: What is the "wide vs. narrow interface" distinction in Memento, and why does it matter?**
 **Short:** The Originator sees a wide interface into the Memento's fields, while the Caretaker sees only a narrow, opaque token.
-A: The Originator sees the Memento through a "wide" interface — it can read and write every field needed to fully capture and restore state, because it created the Memento and knows its internal layout. The Caretaker sees the same object through a "narrow" interface — typically just an opaque marker type (or `Object`) that it can store in a list/stack and hand back, with no accessors exposed. In Java, this distinction is enforced structurally rather than by two separate interfaces: a `private static final class Snapshot` nested in the Originator has a "wide" view from the Originator's perspective (private field access) and a "narrow" view from everyone else's (the type is usable as a reference but its fields are inaccessible). The practical reason this matters: if you instead gave the Caretaker a Memento type with public getters "for convenience," any future refactor of the Originator's internals would ripple out to the Caretaker and any other code that reads those getters — the narrow interface is what makes the Originator's internals truly private and independently refactorable.
+A: The Originator sees the Memento through a "wide" interface — it can read and write every field needed to fully capture and restore state, because it created the Memento and knows its internal layout. The Caretaker sees the same object through a "narrow" interface — typically just an opaque marker type (or `Object`) that it can store in a list/stack and hand back, with no accessors exposed. In Java, this distinction is enforced structurally rather than by two separate interfaces: a `public static final class Snapshot` nested in the Originator, with private fields and a private constructor, has a "wide" view from the Originator's perspective (private field access) and a "narrow" view from everyone else's (the type is usable as a reference but its fields are inaccessible). The practical reason this matters: if you instead gave the Caretaker a Memento type with public getters "for convenience," any future refactor of the Originator's internals would ripple out to the Caretaker and any other code that reads those getters — the narrow interface is what makes the Originator's internals truly private and independently refactorable.
 
 **Q: What is the most common bug in a hand-written Memento?**
 **Short:** Storing references instead of copies, so the snapshot mutates along with the live object and restore appears to do nothing.
@@ -491,7 +491,7 @@ A: Use event sourcing when the history of what happened is a business asset — 
 
 1. **Make Memento immutable** — set all state in the constructor, provide only getters (ideally package-private), no setters.
 
-2. **Use inner class to enforce narrow interface** — declaring Memento as a private static inner class of Originator ensures only the Originator can read its state.
+2. **Use a nested class to enforce the narrow interface** — declaring Memento as a static nested class of the Originator with private fields and a private constructor ensures only the Originator can create it or read its state.
 
 3. **Cap history depth** — use a `Deque` with a max size in the Caretaker to prevent unbounded memory growth.
 
@@ -516,7 +516,7 @@ A: Use event sourcing when the history of what happened is a business asset — 
 | Apache Commons Lang 3 `SerializationUtils.clone` | Deep copy of a `Serializable` graph in one call | Quick deep snapshots where the object graph is already serializable and performance is not critical |
 | Jackson `ObjectMapper` | Snapshot as JSON (`writeValueAsBytes` / `readValue`), which is both a deep copy and a persistable, diffable artifact | Snapshots that must be stored, logged, or shipped over the wire |
 | Kryo (`Kryo.copy`) | Fast binary deep copy without requiring `Serializable` | Hot paths where the reflective/JSON round trip is too slow |
-| Vavr or Eclipse Collections persistent collections | Structural sharing — a "copy" reuses the unchanged subtree instead of duplicating it | Large states snapshotted often; turns O(n) copies into O(log n) |
+| Vavr | Persistent collections with structural sharing — a "copy" reuses the unchanged subtree instead of duplicating it | Large states snapshotted often; turns O(n) copies into O(log n) |
 | Axon Framework / EventStoreDB | Event sourcing, where the event log is the history and snapshots are the optimization that bounds replay cost | State history is a product requirement, not just an undo button |
 | `java.util.concurrent.atomic.AtomicReference` | Atomic swap of an immutable state object, so a restore is one CAS | Concurrent originators — restore without locking |
 

@@ -316,15 +316,14 @@ public class OrderRepository {
 ```
 
 ```java
-// Java 25 LTS / Spring Batch 6 — DefaultBatchConfiguration as Template Method
+// Java 25 LTS / Spring Batch 6 — JdbcDefaultBatchConfiguration as Template Method
 // Template defines the batch infrastructure and lifecycle; you override only the hooks.
 
 @Configuration
-public class OrderExportBatchConfig extends DefaultBatchConfiguration {
+public class OrderExportBatchConfig extends JdbcDefaultBatchConfiguration {
 
-    // org.springframework.batch.core.configuration.support.DefaultBatchConfiguration
-    // is the template: jobRepository()/jobLauncher() are built from overridable hooks
-    // such as getDataSource(), getTransactionManager(), and getIsolationLevelForCreate().
+    // JdbcDefaultBatchConfiguration is the template: jobRepository() and jobOperator()
+    // are built from overridable hooks such as getDataSource() and getTransactionManager().
     // Subclasses never re-implement the job-launch sequence, only those steps.
 
     @Bean
@@ -344,7 +343,8 @@ public class OrderExportBatchConfig extends DefaultBatchConfiguration {
         return new StepBuilder("exportStep", jobRepository)
             // chunk = one template iteration unit AND one transaction, so keep it small
             // enough that a rollback is cheap; 100-1,000 is the usual production range.
-            .<Order, OrderCsv>chunk(500, transactionManager)
+            .<Order, OrderCsv>chunk(500)
+            .transactionManager(transactionManager)
             .reader(reader)        // hook: what to read (DB cursor)
             .processor(processor)  // hook: how to transform (Order -> OrderCsv)
             .writer(writer)        // hook: where to write (S3 CSV)
@@ -373,7 +373,7 @@ public class OrderExportBatchConfig extends DefaultBatchConfiguration {
   caller's `ConnectionCallback.doInConnection()` — Spring's original template method.
 - **Spring Batch `AbstractJob`**: `execute(JobExecution)` is the template — it opens the execution,
   calls the abstract `doExecute()` hook (`SimpleJob` implements it by looping `handleStep()`), then
-  always updates status and closes the execution. `TaskExecutorJobLauncher.run(Job, JobParameters)`
+  always updates status and closes the execution. `TaskExecutorJobOperator.start(Job, JobParameters)`
   wraps the same invariant create-execution / launch / persist sequence.
 - **JUnit's `junit.framework.TestCase.runBare()`** (JUnit 3): calls `setUp()` before and
   `tearDown()` after `runTest()` — the first widely-known Java template method for test lifecycle
@@ -689,7 +689,7 @@ A: Add a boolean hook such as `shouldValidate()` that the skeleton consults, so 
 
 - **ETL pipeline** — The Extract → Transform → Load sequence is fixed; only the implementation of each step varies per data source. A base `ETLPipeline` class defines the template; concrete subclasses implement `extract()` from S3, JDBC, or API as needed.
 - **CI/CD pipeline stages** — Build → Test → Security Scan → Deploy is the fixed pipeline skeleton. Template Method lets teams override specific stages (custom test runner, custom deployment target) without modifying the pipeline orchestrator.
-- **Framework request handling** — Servlet `doGet()`/`doPost()`, Spring MVC's `handleRequest()`, and gRPC's `onNext()` are Template Methods. The framework defines the lifecycle; developers override the specific step.
+- **Framework request handling** — Servlet `doGet()`/`doPost()` and Spring MVC's `AbstractController.handleRequestInternal()` are Template Method hooks. The framework defines the lifecycle; developers override the specific step.
 - **Health check base class** — A base `HealthCheck` class defines the template: run check → format result → publish metric. Concrete checks implement only `performCheck()` for their specific resource (DB, cache, external API).
 
 ---

@@ -143,7 +143,7 @@ public class OrderProcessor {
     }
 
     private void retryOnFailure(Runnable action, int maxRetries) {
-        // Generic retry logic — now replaced by Spring Retry everywhere else
+        // Generic retry logic — replaced by Spring Framework's @Retryable everywhere else
         // Still here because removing it felt risky
         for (int i = 0; i < maxRetries; i++) {
             try {
@@ -400,6 +400,8 @@ When code must remain for non-obvious reasons, document *why* with a ticket refe
 
 ## Real-World Consequences
 
+**Knight Capital, August 1, 2012 (a real, documented incident).** Knight's SMARS order router still held code for a feature called Power Peg that had not been used since 2003. A new feature for the NYSE Retail Liquidity Program reused the flag that used to turn Power Peg on. During the rollout a technician did not copy the new code to one of the eight SMARS servers. When the market opened, the new flag reached that server, and the old Power Peg code ran instead. In about 45 minutes it sent more than 4 million executions in 154 stocks, more than 397 million shares. Knight lost more than $460 million, and in October 2013 the SEC fined it $12 million (press release 2013-222). Two Lava Flow failures met: dead code that was never deleted, and a flag whose old meaning was still wired in.
+
 *The four scenarios below are illustrative composites of common incident patterns, not reports of specific named public incidents. The numbers show the shape of the failure; treat them as worked examples rather than as citable industry statistics.*
 
 **Scenario 1: The Resurrected Vulnerability**
@@ -425,6 +427,10 @@ Lava Flow describes the accumulation of dead, obsolete, or poorly understood cod
 **Q: How do you find dead code you are afraid to delete?**
 **Short:** Search for callers, grep 90 days of production logs, check git blame, then gate it behind a feature flag before deleting.
 The "Archaeological Dig" process is a four-step audit: use your IDE to find all callers of the suspicious method; search production logs for the method name over a 90-day window to catch infrequent invocations like batch jobs; check git blame for when it was last touched and why; and if no callers and no recent activity turn up, delete it — don't comment it out. For genuinely uncertain cases, gate the code behind a feature flag defaulting to off, monitor for a full release cycle, and only delete the flag and code together once nothing breaks.
+
+**Q: How did dead code cause the Knight Capital loss in 2012?**
+**Short:** A reused feature flag woke Power Peg code unused since 2003 on one server that missed the new deploy, and Knight lost over $460 million in about 45 minutes.
+On August 1, 2012, Knight's SMARS order router still held Power Peg code that had not run since 2003. A new Retail Liquidity Program feature reused the old Power Peg flag, and a technician did not copy the new code to one of the eight servers. On that server the flag ran the dead code, which sent more than 4 million executions in 154 stocks in about 45 minutes. The loss was over $460 million, and the SEC later fined Knight $12 million. The lessons are direct: delete dead code instead of disabling it, never reuse a flag name for a new meaning, and check that every server runs the same build before you turn a flag on.
 
 **Q: In the "Phantom Batch Job" scenario, why did deleting `processOrderLegacy()` cause a production incident despite it "appearing unused"?**
 **Short:** It was invoked by a cron job defined in an XML scheduler file in a different repository, invisible to the IDE's caller search.

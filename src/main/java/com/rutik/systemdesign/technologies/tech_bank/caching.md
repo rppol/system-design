@@ -187,12 +187,6 @@ Caffeine is the successor to Guava's cache: a `Cache` or `LoadingCache` you boun
 **Lang:** java
 **Roles:** caching/in-process-cache @1, apis-frameworks/design-patterns-and-principles @3
 
-### Caffeine's LoadingCache wrapping a loader
-**Short:** Self-populating in-heap cache memoizing an expensive loader call, with TTL and size eviction.
-**Kind:** api
-**Lang:** java
-**Roles:** caching/in-process-cache @1, apis-frameworks/design-patterns-and-principles @2
-
 ### cashews
 **Short:** Async-first Python cache: decorators, tags, soft TTL and built-in anti-stampede locking over Redis or memory.
 **Kind:** tech

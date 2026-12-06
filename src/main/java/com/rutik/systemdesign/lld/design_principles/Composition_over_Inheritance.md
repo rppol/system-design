@@ -1,5 +1,10 @@
 # Composition Over Inheritance
-## Origins
+
+---
+
+## 1. Concept Overview
+
+### Origins
 
 One of the **two golden rules** from the Gang of Four's "Design Patterns: Elements of Reusable Object-Oriented Software" (1994):
 
@@ -7,9 +12,17 @@ One of the **two golden rules** from the Gang of Four's "Design Patterns: Elemen
 
 The GoF identified this principle after observing that inheritance — despite being a central feature of OOP languages — leads to rigid, brittle designs when overused as the primary mechanism for code reuse.
 
+### Definition
+
+**Inheritance** ("IS-A" relationship): a class gains behavior by extending a parent class. Behavior is fixed at compile time. Structure is hierarchical.
+
+**Composition** ("HAS-A" relationship): a class gains behavior by holding references to objects that provide that behavior. Behavior can be assembled at runtime. Structure is flat.
+
+**The principle:** when choosing between the two for code reuse, prefer composition. Reserve inheritance for genuine IS-A relationships.
+
 ---
 
-## Intuition
+## 2. Intuition
 
 > **One-line analogy**: Composition is like building with Lego — you assemble independent bricks (components) into any shape; Inheritance is like molding clay — you start with a parent shape and can only add, never fundamentally restructure without starting over.
 
@@ -21,19 +34,11 @@ The GoF identified this principle after observing that inheritance — despite b
 
 ---
 
-## Definition
+## 3. Core Principles
 
-**Inheritance** ("IS-A" relationship): a class gains behavior by extending a parent class. Behavior is fixed at compile time. Structure is hierarchical.
+### Problems with inheritance
 
-**Composition** ("HAS-A" relationship): a class gains behavior by holding references to objects that provide that behavior. Behavior can be assembled at runtime. Structure is flat.
-
-**The principle:** when choosing between the two for code reuse, prefer composition. Reserve inheritance for genuine IS-A relationships.
-
----
-
-## Problems with Inheritance
-
-### 1. Fragile Base Class Problem
+#### 1. Fragile Base Class Problem
 
 When a base class changes, all subclasses are potentially affected — even if the subclass had no reason to change. A subclass is tightly coupled to the internals of its parent, often in ways that are invisible from the subclass code.
 
@@ -55,21 +60,35 @@ public class Child extends Base {
 // If Base.doA() stops calling doB(), Child silently breaks.
 ```
 
-### 2. Deep Hierarchies
+#### 2. Deep Hierarchies
 
 After 3-4 levels of inheritance, understanding what a class actually does requires tracing the entire hierarchy. Debugging becomes an exercise in class archaeology.
 
-### 3. Inflexibility — Cannot Change at Runtime
+#### 3. Inflexibility — Cannot Change at Runtime
 
 Inheritance is a compile-time decision. A `FlyingDog` is always a `FlyingDog`. You cannot make it swim at runtime without restructuring the class hierarchy.
 
-### 4. Java's Single Inheritance Constraint
+#### 4. Java's Single Inheritance Constraint
 
 Java only allows a class to extend one parent. In multiple-axis inheritance (a class that needs two behaviors from two unrelated hierarchies), the hierarchy approach forces awkward workarounds.
 
 ---
 
-## Java Violation Example
+## 4. Types / Architectures / Strategies
+
+| Form of composition | How it works | Java example |
+|---------------------|--------------|--------------|
+| Delegation | The outer class holds a collaborator and forwards selected calls | A stack that holds an `ArrayDeque` and exposes only `push`, `pop` and `peek` |
+| Strategy (behavior injection) | A varying algorithm is a field or parameter typed as an interface | `ThreadPoolExecutor` with a `RejectedExecutionHandler`; `List.sort(comparator)` |
+| Decorator (wrapping) | A wrapper implements the same interface and adds one behavior | `BufferedInputStream` around a `FileInputStream` |
+| Forwarding class | A reusable class implements an interface by forwarding every call; small subclasses of it override one or two methods | Effective Java's `ForwardingSet` under `InstrumentedSet` |
+| Interface default methods | Shared behavior lives on an interface (Java 8 and later), with no state | `Comparator.reversed()`, `Iterable.forEach()` |
+
+---
+
+## 5. Architecture Diagrams
+
+### Class explosion under inheritance
 
 Modeling animals with varying combinations of flying and swimming:
 
@@ -126,7 +145,9 @@ classDiagram
 
 ---
 
-## Compliant Example
+## 6. How It Works: Detailed Mechanics
+
+### Compliant Example
 
 Model capabilities as interfaces and compose them:
 
@@ -140,7 +161,7 @@ public interface Swimmable {
     void swim();
 }
 
-public interface Runnable {
+public interface Runner {   // not Runnable: that name is taken by java.lang.Runnable
     void run();
 }
 
@@ -236,23 +257,39 @@ classDiagram
 
 *`Duck` and `Eagle` compose their behavior — each constructs its own `FlyingBehavior`/`SwimmingBehavior` for life; `Animal` only aggregates it, since the behavior is injected via the constructor and `setFlyingBehavior()` can swap it at runtime without touching `Animal`'s own lifecycle.*
 
+### Self-use: the bug inheritance hides
+
+Effective Java (Item 18) shows why overriding methods of a class you did not write is fragile. `HashSet.addAll()` is inherited from `AbstractCollection`, which calls `add()` once per element, so a subclass that counts in both methods counts twice:
+
+```java
+// BROKEN: depends on the fact that HashSet.addAll() calls add()
+public class InstrumentedHashSet<E> extends HashSet<E> {
+    private int addCount = 0;
+    @Override public boolean add(E e) { addCount++; return super.add(e); }
+    @Override public boolean addAll(Collection<? extends E> c) {
+        addCount += c.size();
+        return super.addAll(c);          // calls this.add() for each element
+    }
+    public int getAddCount() { return addCount; }
+}
+// s.addAll(List.of("a", "b", "c")); s.getAddCount() returns 6, not 3
+
+// FIX: wrap any Set; the inner set's addAll() calls the inner add(), not ours
+public class InstrumentedSet<E> {
+    private final Set<E> inner;
+    private int addCount = 0;
+    public InstrumentedSet(Set<E> inner) { this.inner = inner; }
+    public boolean add(E e) { addCount++; return inner.add(e); }
+    public boolean addAll(Collection<? extends E> c) { addCount += c.size(); return inner.addAll(c); }
+    public int getAddCount() { return addCount; }
+}
+```
+
+The fixed class works with a `HashSet`, a `TreeSet` or any other `Set`, and a future change to `HashSet` internals cannot break its count. Effective Java's full version also implements `Set` through a reusable `ForwardingSet`, so the wrapper can still be passed wherever a `Set` is expected.
+
 ---
 
-## When IS Inheritance Appropriate?
-
-Inheritance is not always wrong. Use it when:
-
-1. **Genuine IS-A relationship:** `Dog` truly IS-A `Animal` in the domain. Not just "reuses some of the same code."
-
-2. **Liskov Substitution Principle holds:** every subclass can be used wherever the parent is expected without breaking correctness. If you need to override a method with "throw UnsupportedOperationException," LSP is violated — use composition instead.
-
-3. **Sealed, well-understood hierarchy:** the hierarchy is small, closed to external extension, and unlikely to need new axes of variation. Example: `Exception` → `RuntimeException` → `IllegalArgumentException`.
-
-4. **Framework extension points:** some frameworks (e.g., older JUnit, some Spring components) are designed for extension via subclassing. Follow the framework's intent.
-
----
-
-## Real-World Examples
+## 7. Real-World Examples
 
 ### Java I/O Streams — Composition (Decorator Pattern)
 
@@ -268,19 +305,9 @@ Each wrapper adds one behavior. You compose exactly the behaviors you need. The 
 
 ### Spring Framework
 
-Spring uses composition extensively. A `BeanFactory` holds references to beans (composition). Spring AOP creates proxy objects that wrap target objects (composition, not subclassing). `JdbcTemplate` holds a `DataSource` (composition).
+Spring uses composition extensively. A `BeanFactory` holds references to beans (composition). Spring AOP puts a proxy in front of each advised bean: a JDK dynamic proxy implements the bean's interfaces, and a CGLIB proxy (the Spring Boot default) is generated as a subclass, but both forward each call through the advice chain to a separate target instance, so the advice is composed around the target. `JdbcTemplate` holds a `DataSource` (composition).
 
----
-
-## Related Patterns
-
-- **Decorator:** The composition-over-inheritance pattern made explicit. Wraps an object to add behavior, rather than subclassing it.
-- **Strategy:** Encapsulates a varying algorithm as an object. The host class holds a Strategy interface (composition), not a subclass.
-- **Bridge:** Decouples abstraction from implementation using composition, preventing the two dimensions from creating a class explosion.
-
----
-
-## Cross-Perspective: HLD Connections
+### Cross-Perspective: HLD Connections
 
 **HLD View — Where Composition Over Inheritance Appears in Distributed Systems**
 
@@ -291,15 +318,71 @@ Spring uses composition extensively. A `BeanFactory` holds references to beans (
 
 ---
 
-## Interview Questions and Answers
+## 8. Tradeoffs
+
+| Dimension | Inheritance | Composition |
+|-----------|-------------|-------------|
+| Coupling | The subclass depends on the superclass implementation, including its self-calls | Only the collaborator's public interface |
+| Change behavior at runtime | No, fixed when the class is written | Yes, replace the field |
+| Combine behaviors | One superclass per class in Java | Any number of fields |
+| Boilerplate | None for inherited methods | One forwarding method per exposed operation; a forwarding class or Lombok `@Delegate` reduces it |
+| Substitutability | The subclass is usable wherever the parent is | Needs a shared interface |
+| Typical failure | Fragile base class, broken LSP | Many small objects and wiring code |
+
+---
+
+## 9. When to Use / When NOT to Use
+
+**Prefer composition when:**
+- The goal is code reuse, not a true is-a type relationship.
+- Behavior must vary per instance or change at runtime.
+- A class needs behavior from two or more sources.
+- The class you would extend belongs to another team or library, so its internals can change without notice.
+
+### When inheritance is appropriate
+
+Inheritance is not always wrong. Use it when:
+
+1. **Genuine IS-A relationship:** `Dog` truly IS-A `Animal` in the domain. Not just "reuses some of the same code."
+
+2. **Liskov Substitution Principle holds:** every subclass can be used wherever the parent is expected without breaking correctness. If you need to override a method with "throw UnsupportedOperationException," LSP is violated — use composition instead.
+
+3. **Small, stable, well-understood hierarchy:** the hierarchy is small, each level is a true specialization, and it is unlikely to need new axes of variation. Example: `Exception` → `RuntimeException` → `IllegalArgumentException`. When you own the hierarchy, a Java 17 `sealed` class or interface closes it to a fixed set of subtypes.
+
+4. **Framework extension points:** some frameworks (e.g., older JUnit, some Spring components) are designed for extension via subclassing. Follow the framework's intent.
+
+---
+
+## 10. Common Pitfalls
+
+1. **Self-use in an inherited collection.** A metrics wrapper extended `HashSet` and overrode both `add` and `addAll`, so every bulk insert counted twice (the §6 example). A capacity dashboard showed double the real numbers for months before someone compared it with the database.
+2. **A framework upgrade broke a subclass.** A team extended a framework's base controller to reuse its request parsing. A minor release changed the order of the base class's internal calls, and the subclass's override began to run before the security context was set.
+3. **`Properties extends Hashtable`.** Callers used the inherited `put(Object, Object)` to store non-string values. `getProperty()` then returned `null` for those keys, and `store()` threw `ClassCastException`. Effective Java cites this JDK class as a composition-over-inheritance failure.
+4. **The SELF problem in a wrapper.** A wrapped listener registered itself (`this`) with an event bus from inside its own constructor. Events then went to the inner object directly and bypassed the wrapper's logging and rate limiting. Wrappers do not suit callback frameworks that keep references to the wrapped object.
+5. **A new default method skipped the delegate.** A hand-written forwarding class over a 30-method interface compiled cleanly after the interface gained a default method. The wrapper inherited the default instead of forwarding to the wrapped object, so the wrapped object's own override never ran.
+
+---
+
+## 11. Technologies & Tools
+
+| Tool | What it does for composition over inheritance |
+|------|-----------------------------------------------|
+| IntelliJ IDEA | The Replace Inheritance with Delegation refactoring generates the field and the forwarding methods |
+| Lombok | `@Delegate` (in `lombok.experimental`) generates forwarding methods for a field's type |
+| Checkstyle | The `DesignForExtension` check flags overridable methods in classes not designed for subclassing |
+| ArchUnit | A rule such as "no class outside this package extends `BaseRepository`" stops new subclasses of a class that should stay closed |
+
+---
+
+## 12. Interview Questions with Answers
 
 **Q: When IS inheritance the right call, according to the module's own criteria?**
-**Short:** When the IS-A relationship is genuine, LSP holds, and the hierarchy is small and closed to surprise extension.
-The module lists four cases: a genuine IS-A relationship in the domain (not just code reuse convenience), every subclass being substitutable for its parent without breaking correctness (Liskov Substitution Principle), a sealed and well-understood hierarchy unlikely to need new axes of variation, and following a framework's own designed extension points. `Exception → RuntimeException → IllegalArgumentException` is the module's example of a sealed, well-understood hierarchy where inheritance is appropriate. Needing to override a method with `throw UnsupportedOperationException` is the concrete tell that LSP has failed and composition should be used instead.
+**Short:** When the IS-A relationship is genuine, LSP holds, and the hierarchy is small and stable, or when a framework is designed for extension by subclassing.
+The module lists four cases: a genuine IS-A relationship in the domain (not just code reuse convenience), every subclass being substitutable for its parent without breaking correctness (Liskov Substitution Principle), a small, stable and well-understood hierarchy unlikely to need new axes of variation, and following a framework's own designed extension points. `Exception → RuntimeException → IllegalArgumentException` is the module's example of a stable, well-understood hierarchy where inheritance is appropriate. Needing to override a method with `throw UnsupportedOperationException` is the concrete tell that LSP has failed and composition should be used instead.
 
 **Q: What is the "class explosion" problem, and how does the Animal/FlyingAnimal/SwimmingAnimal example demonstrate it?**
 **Short:** Every new combination of capabilities forces a brand-new subclass, growing combinatorially instead of linearly.
-Modeling flying and swimming as separate branches (`FlyingAnimal`, `SwimmingAnimal`) breaks down the moment an animal needs both, forcing a `SwimmingFlyingAnimal` class that duplicates both method bodies. Adding a third capability, running, forces yet another subclass (`RunningSwimmingFlyingAnimal`) down the chain, and the count of required subclasses grows combinatorially with the number of independent capabilities. The compliant fix models each capability as an interface (`Flyable`, `Swimmable`, `Runnable`) so any combination composes without any new class per combination.
+Modeling flying and swimming as separate branches (`FlyingAnimal`, `SwimmingAnimal`) breaks down the moment an animal needs both, forcing a `SwimmingFlyingAnimal` class that duplicates both method bodies. Adding a third capability, running, forces yet another subclass (`RunningSwimmingFlyingAnimal`) down the chain, and the count of required subclasses grows combinatorially with the number of independent capabilities. The compliant fix models each capability as an interface (`Flyable`, `Swimmable`, `Runner`) so any combination composes without any new class per combination.
 
 **Q: What exactly is the Fragile Base Class problem, and how does the `Base.doA()`/`Child.doB()` example illustrate it?**
 **Short:** A subclass can silently break when its parent's internal call pattern changes, even though the subclass's own code never changed.
@@ -314,8 +397,8 @@ Since a Java class may extend only one parent, a class that genuinely needs two 
 `new DataInputStream(new GZIPInputStream(new BufferedInputStream(new FileInputStream("data.txt"))))` builds up buffering, decompression, and typed reads by wrapping, not by subclassing a combinatorial hierarchy of `BufferedGZIPDataFileInputStream`-style classes. Each wrapper adds exactly one behavior and can be composed with any other `InputStream` implementation, not just `FileInputStream`. The module cites this as the real-world instance of the Decorator pattern, which it calls "the composition-over-inheritance pattern made explicit."
 
 **Q: How does Spring's own architecture use composition rather than inheritance, according to the module?**
-**Short:** BeanFactory holds bean references, AOP creates wrapping proxies, and JdbcTemplate holds a DataSource — all composition, not subclassing.
-`BeanFactory` manages beans by holding references to them, not by inheriting from them; Spring AOP adds cross-cutting behavior by creating proxy objects that wrap the target object rather than by generating a subclass in the traditional sense; and `JdbcTemplate` gains database access by holding a `DataSource` object rather than extending one. The module presents Spring as a framework that is composition-first throughout its core mechanisms, reinforcing that composition scales to production frameworks, not just toy examples.
+**Short:** BeanFactory holds bean references, AOP proxies forward calls to a separate target object, and JdbcTemplate holds a DataSource, so reuse comes from held objects.
+`BeanFactory` manages beans by holding references to them, not by inheriting from them; Spring AOP adds cross-cutting behavior through a proxy that forwards each call to a separate target object (even a CGLIB proxy, which is generated as a subclass, delegates to the target instance instead of reusing inherited state); and `JdbcTemplate` gains database access by holding a `DataSource` object rather than extending one. The module presents Spring as a framework that is composition-first throughout its core mechanisms, reinforcing that composition scales to production frameworks, not just toy examples.
 
 **Q: What does the runtime-behavior-swapping benefit of composition look like concretely in the Animal example?**
 **Short:** `Animal.setFlyingBehavior(fb)` can replace the injected `Flyable` implementation without touching the Animal class itself.
@@ -355,13 +438,51 @@ A method's actual behavior in a deep hierarchy may be defined in the immediate c
 
 ---
 
-## Quick Summary
+## 13. Best Practices
+
+- Start with a field typed as an interface. Use `extends` only after the is-a and LSP checks pass.
+- Make classes `final` unless you design and document them for extension (Effective Java Item 19).
+- If you allow subclassing, document which overridable methods the class calls on itself.
+- Use `sealed` to close a hierarchy you own to a known set of subtypes.
+- Expose only the operations callers need from a wrapper, not the whole wrapped interface.
+
+### Related Patterns
+
+- **Decorator:** The composition-over-inheritance pattern made explicit. Wraps an object to add behavior, rather than subclassing it.
+- **Strategy:** Encapsulates a varying algorithm as an object. The host class holds a Strategy interface (composition), not a subclass.
+- **Bridge:** Decouples abstraction from implementation using composition, preventing the two dimensions from creating a class explosion.
+
+### Quick Summary
 
 | Aspect | Summary |
 |--------|---------|
 | Core idea | Build behavior by combining objects, not by extending class hierarchies |
 | Problems with inheritance | Fragile base class, class explosion, compile-time rigidity, single-inheritance limit |
-| When to use inheritance | Genuine IS-A, LSP holds, sealed hierarchy |
+| When to use inheritance | Genuine IS-A, LSP holds, small stable hierarchy |
 | Runtime benefit | Behavior can be changed by swapping composed objects |
 | Real-world example | Java I/O streams (Decorator), Spring (composition-first framework) |
 | Related patterns | Decorator, Strategy, Bridge |
+
+---
+
+## 14. Case Study: Report Exporter Hierarchy Replaced by Formatters and Destinations
+
+**Context.** A reporting service had an abstract `ReportExporter` and one subclass per format and destination: `CsvS3Exporter`, `PdfS3Exporter`, `CsvEmailExporter`, `PdfEmailExporter`, `CsvSftpExporter` and `PdfSftpExporter`. Each subclass overrode `format()` and `deliver()`.
+
+**Failure.** A fix for S3 upload retries went into `CsvS3Exporter`. `PdfS3Exporter` had its own copy of the upload code and kept the old behavior, so PDF reports failed under S3 throttling for three weeks. Adding XLSX meant three new subclasses, one per destination.
+
+**Fix.** The team replaced the hierarchy with one `Exporter` that holds a `Formatter` and a `Destination`:
+
+```java
+public final class Exporter {
+    private final Formatter formatter;       // CsvFormatter, PdfFormatter, XlsxFormatter
+    private final Destination destination;   // S3Destination, EmailDestination, SftpDestination
+    public Exporter(Formatter formatter, Destination destination) {
+        this.formatter = formatter;
+        this.destination = destination;
+    }
+    public void export(Report report) { destination.deliver(formatter.format(report)); }
+}
+```
+
+**Result.** Six subclasses became one exporter, three formatters and three destinations. XLSX support was one class instead of three, and the S3 retry code exists once. The new shape is the Bridge pattern: two dimensions that vary independently, joined by composition.

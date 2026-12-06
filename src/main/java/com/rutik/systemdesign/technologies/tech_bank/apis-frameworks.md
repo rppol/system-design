@@ -388,43 +388,6 @@ everything on reconnect.
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1
 
-### a backend binding
-**Short:** The Bridge-pattern idea of choosing an implementation at deploy time, as SLF4J does when bound to Logback or Log4j 2.
-**Kind:** concept
-**Lang:** *
-**Roles:** apis-frameworks/design-patterns-and-principles @1, observability/logging @3
-
-The facade jar carries only the API; the implementation is whatever separate artifact happens
-to be on the classpath at startup, discovered through a service-provider lookup. SLF4J finds a
-`ServiceProvider` supplied by `logback-classic` or `log4j-slf4j2-impl`; JDBC finds a `Driver`;
-JPA finds a persistence provider. Libraries compile against the abstraction and never name a
-backend, so the deployable unit gets to choose.
-
-Reach for this shape whenever many libraries must agree on one facility that the application
-owns. The cost is that resolution is a classpath fact rather than a compile-time one: two
-bindings produce an ambiguity warning and an arbitrary winner, zero bindings produce a silent
-no-op, and both surface at startup. Pin the binding in one place in the build and exclude
-transitive ones.
-
-### Abstract base classes vs interfaces
-**Short:** Design choice between sharing implementation through a base class and declaring a contract through an interface.
-**Kind:** concept
-**Lang:** *
-**Roles:** apis-frameworks/design-patterns-and-principles @1
-
-An interface declares a contract and holds no state, and a class may implement any number of
-them, so it is the right unit for a capability. A base class also carries fields and
-constructor logic and consumes the single inheritance slot, so it buys shared implementation
-at a real price. Java default methods and Python's `abc` blur the line — a default method adds
-behaviour but still no fields, and an `ABC` with `@abstractmethod` gives interface semantics
-inside a class hierarchy.
-
-Default to the interface, and add a skeletal `Abstract...` companion beside it when several
-implementers genuinely share code, the way `Collection` and `AbstractCollection` pair up. The
-base class's cost is fragility: a change to a protected method breaks every subclass, and
-subclasses often depend on internals nobody documented. When the shared behaviour needs its
-own state, prefer composition and delegate.
-
 ### Abstract Factory
 **Short:** GoF creational pattern producing whole families of related objects behind one interface so the families never get mixed.
 **Kind:** concept
@@ -720,24 +683,6 @@ Reach for it when the GraphQL layer itself is Node; if your services are Java or
 **Kind:** spec
 **Lang:** *
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1, data-movement/workflow-and-durable-execution @3
-
-### Architecture fitness functions
-**Short:** Automated tests that assert architectural rules (layering, dependency direction) so drift fails the build.
-**Kind:** concept
-**Lang:** *
-**Roles:** apis-frameworks/design-patterns-and-principles @1, devtools/static-analysis-and-linting @2, devtools/testing-and-mocking @3
-
-They are ordinary unit tests that assert over the structure of the code rather than its
-behaviour: ArchUnit reads the compiled classes and lets you state that nothing in `..domain..`
-may reference `..infrastructure..`, that no cycles exist between packages, or that every class
-named `*Repository` sits in the right layer. Spring Modulith's `ApplicationModules.verify()`
-is the same idea scoped to module boundaries. Because they run in the test phase, a violation
-fails the build the day it is introduced instead of being found in a review a year later.
-
-Reach for one as soon as a rule exists that people keep breaking. The cost is maintenance: a
-rule written too tightly produces constant false failures and gets `@Disabled`, so record a
-frozen baseline for existing violations and require a written reason for each exception. For
-coarse boundaries, a real module system enforces the same thing with no test code.
 
 ### ArkType
 **Short:** Validation library that writes schemas in TypeScript type syntax and implements Standard Schema.
@@ -1393,25 +1338,6 @@ combinations are fixed and few, a subclass or a configuration flag is less machi
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/aop-middleware-and-scheduling @1
-
-### Dependency injection frameworks
-**Short:** Containers that construct and wire objects from declarations, so classes depend on interfaces they are handed.
-**Kind:** concept
-**Lang:** *
-**Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/design-patterns-and-principles @2
-
-The container reads declarations — annotations, a module class, or configuration — builds the
-object graph by resolving each constructor parameter to a provider, and owns the lifecycle and
-scope of what it creates. The split that matters operationally is when this happens: Spring
-and Guice resolve reflectively at startup, while Dagger, Micronaut and Quarkus generate the
-wiring at compile time, which is why the latter start in milliseconds and produce native
-images without reflection metadata.
-
-Reach for one when the graph is large enough that a hand-written composition root is real
-work, or when you want scopes and interception. The cost is that wiring errors move from the
-compiler to startup, or with lazy beans to first use, and reflective containers add both
-startup time and a proxying layer that distorts stack traces. For a small program, wiring by
-hand in `main` is fully compiler-checked and faster.
 
 ### dependency-injector
 **Short:** Dependency injection framework for Python with containers, providers and wiring.
@@ -3148,6 +3074,12 @@ framework.
 **Lang:** java
 **Roles:** apis-frameworks/aop-middleware-and-scheduling @1, data-access/orm-and-data-mapping @2
 
+### JDK static factory methods
+**Short:** Named JDK creation methods such as List.of, Optional.ofNullable and Instant.now that can cache, return a subtype or hide the class.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/design-patterns-and-principles @1
+
 ### JdkClientHttpConnector
 **Short:** Spring transport backing WebClient with the JDK's java.net.http.HttpClient instead of Reactor Netty.
 **Kind:** api
@@ -3662,12 +3594,6 @@ It is a reasonable choice in a Spring estate that values its codegen and federat
 **Roles:** apis-frameworks/communication-apis @1
 **Link:** https://novu.co/
 
-### now, Instant.now
-**Short:** Static factory methods as a creation point: a named call that may cache, return a subtype, or hide the implementation.
-**Kind:** api
-**Lang:** java
-**Roles:** apis-frameworks/design-patterns-and-principles @1, runtime-systems/runtime-internals-and-types @3
-
 ### oasdiff
 **Short:** CLI and Go library that diffs two OpenAPI specs and reports breaking changes, used as a CI gate on API contracts.
 **Kind:** tech
@@ -3697,12 +3623,6 @@ textbook leak. Notification runs on the publisher's thread, often while it still
 so a slow listener stalls the publisher and one thrown exception can abort the remaining
 notifications. And ordering is unspecified. Across processes you want a broker; for composing
 streams of events, Reactive Streams.
-
-### ofNullable, Stream.of, LocalDate.of
-**Short:** JDK static factory methods: unlike constructors they can be named, cache instances and hide a subtype.
-**Kind:** api
-**Lang:** java
-**Roles:** apis-frameworks/design-patterns-and-principles @1
 
 ### OkHttp
 **Short:** Square's JVM HTTP client with connection pooling, HTTP/2 and an interceptor chain for retries, auth and logging.

@@ -1,8 +1,9 @@
 # LLD Case Studies — Learning Path
 
-The problems in `../system_design_problems/` serve as the practical interview case studies
-for Low-Level Design. This README provides the learning path, pattern dependency map, and
-interview preparation shortcuts.
+The 30 problems in `../system_design_problems/` are the case studies for Low-Level Design. This
+index gives the learning path, the pattern dependency map, and the interview shortcuts. The
+`Path` column in Section 5 names the shortest study path that holds each problem. The paths
+nest: Principal holds every Senior problem, and Full holds all 30.
 
 ---
 
@@ -83,7 +84,22 @@ Problems grouped by the dominant engineering concern they exercise:
 
 ---
 
-## 3. Cross-Cutting Pattern Matrix
+## 3. Cross-Cutting / Shared Primitives
+
+LLD has no `cross_cutting/` directory. The shared primitives are the pattern and concurrency
+modules that the problems reuse. Read each one before the group where it starts to carry weight:
+
+| Shared primitive | Becomes relevant in | Why |
+|------------------|---------------------|-----|
+| [State](../behavioral/state/state.md), [Command](../behavioral/command/command.md) | Group A | Every lifecycle problem is a guarded transition table, and ATM (rollback) and Payment Processor (refunds) reverse work with Command |
+| [Strategy](../behavioral/strategy/strategy.md), [Factory Method](../creational/factory_method/factory_method.md) | Group B | Pricing, room selection and bid increments are swappable policies picked at construction |
+| [Observer](../behavioral/observer/observer.md) | Group B | Display boards, notifications and outbid alerts all fan out state changes |
+| [Composite](../structural/composite/composite.md), [Iterator](../behavioral/iterator/iterator.md) | Group C and File System | File System is the one part/whole tree, and Library Management walks its catalog with Iterator |
+| [Decorator](../structural/decorator/decorator.md) | Group D | LRU Cache adds thread safety and Feed Generator adds ranking boosts by wrapping |
+| [Producer-Consumer](../concurrency_patterns/ProducerConsumer.md) | Group E | Task Scheduler and the async appender in Logging Framework hand work across threads |
+| [Concurrency Problems Toolkit](../concurrency_patterns/ConcurrencyProblemsToolkit.md) | Group D and Group E | Blocking queue and TTL cache are the building blocks of Cache Manager and Task Scheduler |
+
+### Pattern matrix
 
 Which GoF patterns appear in which problems — use this to decide which problems to study
 when preparing for a specific pattern question. The matrix covers the classic twelve; the Core
@@ -198,7 +214,7 @@ Infrastructure Components group (Logging Framework, Notification Service, Task S
 Store, Pub-Sub) leans on concurrency and delivery guarantees; study it after
 [Concurrency Patterns](../concurrency_patterns/concurrency_patterns.md).
 
-The eight later additions slot into the same tree. Payment Processor extends ATM's
+Payment Processor extends ATM's
 transaction-integrity concern to idempotency keys and a balanced ledger. Car Rental and Online
 Auction build on Online Booking: Car Rental books intervals on a resource that moves, and Online
 Auction puts many writers on one piece of state with a deadline. Connect Four is Tic-Tac-Toe with
@@ -211,41 +227,41 @@ Matching Engine models, so read the matching engine first.
 
 ## 5. Interview Prep Shortcuts
 
-| "Design X" interview question | Best case study to study | Why |
-|------------------------------|--------------------------|-----|
-| Design a vending machine | Vending Machine | Direct match |
-| Design an ATM | ATM | Direct match |
-| Design a parking system / lot | Parking Lot | Direct match |
-| Design an elevator / lift | Elevator System | Direct match |
-| Design a library management system | Library Management | Direct match |
-| Design a chess game | Chess Game | Direct match |
-| Design a movie / flight / hotel booking | Online Booking System | Pattern is identical |
-| Design a traffic light system | Vending Machine | Same state-object FSM structure |
-| Design a food delivery app (Swiggy/DoorDash) | Food Delivery | Direct match: three-party State lifecycle, Decorator pricing |
-| Design a ride-sharing app (Uber/Lyft) | Ride Sharing | Direct match — State, Strategy, Observer, Factory |
-| Design a bank transaction system | ATM | Transaction integrity, rollback, idempotency |
-| Design a document editor with undo | Chess Game | Command pattern undo/redo |
-| Design a notification system | Notification Service | Direct match: channel Strategy, retry Decorator, filter chain |
-| Design an LRU cache (or LFU variant) | LRU Cache | Direct match — doubly-linked list + HashMap, O(1) |
-| Design a rate limiter (class-design angle) | Rate Limiter | Direct match — Strategy across 4 algorithms |
-| Design tic-tac-toe / a turn-based board game | Tic-Tac-Toe | Direct match — incremental win-check, pluggable AI |
-| Design Splitwise / a bill-splitting app | Splitwise | Direct match — Strategy splits + debt simplification |
-| Design a logging framework (Log4j/SLF4J) | Logging Framework | Direct match: logger hierarchy, async appender |
-| Design a task scheduler / cron | Task Scheduler | Direct match: delay queue, lost-wakeup fix |
-| Design snake and ladder | Snake and Ladder | Direct match: validated jump table, Strategy dice |
-| Design a stock exchange order book | Order Matching Engine | Direct match: price-time priority, cancel by id |
-| Design a key-value store with transactions | Key-Value Store | Direct match: layer-stack transactions, TTL |
-| Design a message queue / Kafka-like pub-sub | Pub-Sub | Direct match: partitions, consumer groups, offsets |
-| Design an in-memory file system | File System | Direct match: Composite tree, path resolution |
-| Design a meeting room scheduler / calendar | Meeting Scheduler | Direct match: interval conflict check, room Strategy |
-| Design a payment processor / digital wallet | Payment Processor | Direct match: idempotency keys, double-entry ledger, payment FSM |
-| Design a cache with pluggable eviction and TTL (LRU follow-up) | Cache Manager | Direct match: eviction Strategy, TTL, lock striping, single-flight load |
-| Design a URL shortener (class-design angle) | URL Shortener | Direct match: generator Strategy, atomic insert-if-absent, caching Decorator |
-| Design a car rental system | Car Rental | Direct match: interval calendar per vehicle, ordered pricing Decorators |
-| Design an online auction (eBay) | Online Auction | Direct match: proxy bidding, one lock per auction, soft close |
-| Design Connect Four / a gravity board game | Connect Four | Direct match: per-column height, four-direction win check |
-| Design a news feed / timeline (class-design angle) | Feed Generator | Direct match: hybrid fan-out, ranking Strategy, keyset pagination |
-| Design an online stock brokerage / trading app | Online Stock Brokerage | Direct match: buying-power reservation, execution-report dedup, settlement |
+| "Design X" interview question | Best case study to study | Path | Why |
+|------------------------------|--------------------------|------|-----|
+| Design a vending machine | [Vending Machine](../system_design_problems/VendingMachine.md) | Senior | Direct match |
+| Design an ATM | [ATM](../system_design_problems/ATM.md) | Senior | Direct match |
+| Design a parking system / lot | [Parking Lot](../system_design_problems/ParkingLot.md) | Senior | Direct match |
+| Design an elevator / lift | [Elevator System](../system_design_problems/ElevatorSystem.md) | Senior | Direct match |
+| Design a library management system | [Library Management](../system_design_problems/LibraryManagement.md) | Full | Direct match |
+| Design a chess game | [Chess Game](../system_design_problems/ChessGame.md) | Full | Direct match |
+| Design a movie / flight / hotel booking | [Online Booking System](../system_design_problems/OnlineBookingSystem.md) | Senior | Pattern is identical |
+| Design a traffic light system | [Vending Machine](../system_design_problems/VendingMachine.md) | Senior | Same state-object FSM structure |
+| Design a food delivery app (Swiggy/DoorDash) | [Food Delivery](../system_design_problems/FoodDelivery.md) | Full | Direct match: three-party State lifecycle, Decorator pricing |
+| Design a ride-sharing app (Uber/Lyft) | [Ride Sharing](../system_design_problems/RideSharing.md) | Senior | Direct match: State, Strategy, Observer, Factory |
+| Design a bank transaction system | [ATM](../system_design_problems/ATM.md) | Senior | Transaction integrity, rollback, idempotency |
+| Design a document editor with undo | [Chess Game](../system_design_problems/ChessGame.md) | Full | Command pattern undo/redo |
+| Design a notification system | [Notification Service](../system_design_problems/NotificationService.md) | Senior | Direct match: channel Strategy, retry Decorator, filter chain |
+| Design an LRU cache (or LFU variant) | [LRU Cache](../system_design_problems/LRUCache.md) | Senior | Direct match: doubly-linked list + HashMap, O(1) |
+| Design a rate limiter (class-design angle) | [Rate Limiter](../system_design_problems/RateLimiter.md) | Senior | Direct match: Strategy across 4 algorithms |
+| Design tic-tac-toe / a turn-based board game | [Tic-Tac-Toe](../system_design_problems/TicTacToe.md) | Full | Direct match: incremental win-check, pluggable AI |
+| Design Splitwise / a bill-splitting app | [Splitwise](../system_design_problems/Splitwise.md) | Senior | Direct match: Strategy splits + debt simplification |
+| Design a logging framework (Log4j/SLF4J) | [Logging Framework](../system_design_problems/LoggingFramework.md) | Senior | Direct match: logger hierarchy, async appender |
+| Design a task scheduler / cron | [Task Scheduler](../system_design_problems/TaskScheduler.md) | Senior | Direct match: delay queue, lost-wakeup fix |
+| Design snake and ladder | [Snake and Ladder](../system_design_problems/SnakeAndLadder.md) | Full | Direct match: validated jump table, Strategy dice |
+| Design a stock exchange order book | [Order Matching Engine](../system_design_problems/OrderMatchingEngine.md) | Principal | Direct match: price-time priority, cancel by id |
+| Design a key-value store with transactions | [Key-Value Store](../system_design_problems/KeyValueStore.md) | Senior | Direct match: layer-stack transactions, TTL |
+| Design a message queue / Kafka-like pub-sub | [Pub-Sub](../system_design_problems/PubSub.md) | Senior | Direct match: partitions, consumer groups, offsets |
+| Design an in-memory file system | [File System](../system_design_problems/FileSystem.md) | Full | Direct match: Composite tree, path resolution |
+| Design a meeting room scheduler / calendar | [Meeting Scheduler](../system_design_problems/MeetingScheduler.md) | Senior | Direct match: interval conflict check, room Strategy |
+| Design a payment processor / digital wallet | [Payment Processor](../system_design_problems/PaymentProcessor.md) | Senior | Direct match: idempotency keys, double-entry ledger, payment FSM |
+| Design a cache with pluggable eviction and TTL (LRU follow-up) | [Cache Manager](../system_design_problems/CacheManager.md) | Senior | Direct match: eviction Strategy, TTL, lock striping, single-flight load |
+| Design a URL shortener (class-design angle) | [URL Shortener](../system_design_problems/UrlShortener.md) | Senior | Direct match: generator Strategy, atomic insert-if-absent, caching Decorator |
+| Design a car rental system | [Car Rental](../system_design_problems/CarRental.md) | Full | Direct match: interval calendar per vehicle, ordered pricing Decorators |
+| Design an online auction (eBay) | [Online Auction](../system_design_problems/OnlineAuction.md) | Principal | Direct match: proxy bidding, one lock per auction, soft close |
+| Design Connect Four / a gravity board game | [Connect Four](../system_design_problems/ConnectFour.md) | Full | Direct match: per-column height, four-direction win check |
+| Design a news feed / timeline (class-design angle) | [Feed Generator](../system_design_problems/FeedGenerator.md) | Principal | Direct match: hybrid fan-out, ranking Strategy, keyset pagination |
+| Design an online stock brokerage / trading app | [Online Stock Brokerage](../system_design_problems/OnlineStockBrokerage.md) | Principal | Direct match: buying-power reservation, execution-report dedup, settlement |
 
 ### 30-Minute Interview Time Box
 

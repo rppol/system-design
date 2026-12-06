@@ -479,12 +479,12 @@ If `ConcreteMediator.notify()` starts making decisions based on deep internal kn
 
 The Common Confusion Points state directly: "A global event bus is a special case of Mediator, not Observer — it decouples publishers from subscribers completely." A plain Observer still has the Subject holding a direct reference to its observer list, so the subject knows exactly who's listening. An event bus goes further: publishers and subscribers never reference each other at all, only the bus itself — matching Mediator's promise that components "only know the Mediator interface" rather than any structural coupling to their eventual notification targets.
 
-**Q: Why does the file cite Kafka as an example of Observer rather than Mediator, given it also decouples producers from consumers?**
-**Short:** Kafka's producer/consumer model is a direct push-subscribe relationship without a central component actively routing between peers.
+**Q: How should a Kafka topic be classified, Observer or Mediator, given it also decouples producers from consumers?**
+**Short:** Neither in the GoF sense: it is broker-based publish-subscribe, closest to the event-bus case, and consumers pull records instead of being notified.
 
-The Real-World Mapping table lists Kafka as Observer because producers push messages to a topic and consumers subscribe to receive them — a straightforward one-to-many broadcast pattern, structurally closer to `Subject.notifyObservers()` than to a Mediator actively deciding which peer talks to which. This is a nuanced boundary case worth noting: decoupling publishers from subscribers alone doesn't make something Mediator — what matters is whether there's an active hub making routing DECISIONS (Mediator) versus a straightforward broadcast channel (Observer).
+The Real-World Mapping table lists a Kafka topic as broker-based pub/sub. Producers append records to a topic partition on the broker, and consumers poll the broker for records at their own pace and track their own offsets. No subject holds a list of observers and calls `update()` on them, so the GoF Observer push model does not apply. Producers and consumers never reference each other, only the broker, which matches this file's event-bus rule ("a special case of Mediator"). This is a nuanced boundary case worth noting: decoupling publishers from subscribers alone doesn't make something a classic Mediator either — what matters is whether there's an active hub making routing DECISIONS (Mediator) versus a durable log that consumers read (pub/sub).
 
-**Q: What does the note "setState() may be called by the active State itself" in an unrelated pattern have in common with Mediator's dashed "notifies via" edge?**
+**Q: What does the note "setState() may be called by the active State itself" in an unrelated pattern have in common with Mediator's "notifies via" edge?**
 **Short:** Both diagrams show a participant that can trigger side effects back through the coordinating object it was called by, not just downward.
 
 Similar to how a State object can call back into its Context to trigger a transition, `BaseComponent --> Mediator : notifies via` shows components initiating calls back INTO the coordinator, not just receiving calls FROM it. In Mediator, this bidirectionality is the whole point — `Component1.doAction()` triggers `mediator.notify()`, which the mediator may use to trigger `Component2`'s behavior in response, making the mediator both a receiver and a dispatcher, never a one-way broadcaster like a plain `Subject`.
@@ -517,7 +517,7 @@ If the real relationship is "many independent listeners react to one thing chang
 **Q: What real risk does "reducing coupling between clients and subsystem internals" via Mediator share with Facade, and how do the two differ?**
 **Short:** Both centralize access to reduce direct coupling, but Facade simplifies a subsystem's INTERFACE while Mediator coordinates PEER interactions.
 
-Facade provides one simplified entry point over several subsystem objects that remain independently usable and don't communicate with each other through the Facade. Mediator's components actively communicate WITH EACH OTHER through the mediator — the mediator's job is coordinating interaction, not just simplifying access to independent services. The `pattern_comparisons.md` master file notes this resemblance directly: "Mediator resembles a bi-directional Facade," bidirectional being the key qualifier that distinguishes active coordination from passive simplification.
+Facade provides one simplified entry point over several subsystem objects that remain independently usable and don't communicate with each other through the Facade. Mediator's components actively communicate WITH EACH OTHER through the mediator — the mediator's job is coordinating interaction, not just simplifying access to independent services. The Pattern Combinations Matrix in `DecisionFlowchart.md` notes this resemblance directly: "Mediator resembles a bi-directional Facade," bidirectional being the key qualifier that distinguishes active coordination from passive simplification.
 
 ---
 
@@ -529,5 +529,5 @@ Facade provides one simplified entry point over several subsystem objects that r
 | UI data binding | Observer | View observes ViewModel state |
 | React useState + useEffect | Observer | Component re-renders when state changes |
 | Air traffic control | Mediator | Planes don't communicate directly |
-| Kafka topic | Observer | Producers push, consumers subscribe |
+| Kafka topic | Broker pub/sub (event-bus case) | Producers append to a log, consumers poll at their own pace |
 | MVC Controller | Mediator | Coordinates View and Model interactions |

@@ -68,6 +68,7 @@ flowchart LR
 // The factory itself is a Singleton
 public class ConnectionFactory {
     private static final ConnectionFactory INSTANCE = new ConnectionFactory();
+    private final DbConfig config = DbConfig.load();
     private ConnectionFactory() {}
     public static ConnectionFactory getInstance() { return INSTANCE; }
 
@@ -361,7 +362,7 @@ class PINVerifiedState implements ATMState {
 ### 9. Proxy + Observer
 **How they combine**: Proxy intercepts method calls and fires Observer notifications as a side effect.
 
-**Use case**: Audit logging, metrics collection, reactive programming (Spring Data JPA, Hibernate)
+**Use case**: Audit logging, metrics collection, ORM entity events (Hibernate event listeners, Spring Data JPA auditing)
 
 ```java
 class AuditingProxy<T> implements InvocationHandler {
@@ -430,7 +431,7 @@ for (int i = 0; i < 100; i++) {
 ```
 ApplicationContext (Bean Factory)    → Factory Method + Singleton
 AOP (aspect weaving)                 → Proxy
-JdbcTemplate                         → Template Method
+JdbcTemplate                         → Template Method (steps as callbacks)
 ApplicationEventPublisher            → Observer
 @Autowired constructor injection     → Dependency Injection (enabled by Strategy + Factory)
 ```
@@ -446,10 +447,10 @@ BufferedReader(new FileReader(...))  → Decorator wrapping Adapter
 ### Android Framework
 ```
 AlertDialog.Builder          → Builder
-LiveData / RxJava            → Observer
+StateFlow / LiveData         → Observer
 Intent/Handler               → Command
 RecyclerView.Adapter         → Adapter
-Fragment                     → Composite (contains views)
+ViewGroup                    → Composite (contains child Views)
 ```
 
 ---
@@ -512,7 +513,7 @@ In the `TextEditor` example, `executeCommand()` pushes a `Memento` capturing the
 **Q: How does the Proxy + Observer combination stay transparent to both the client and the target object?**
 **Short:** The client only sees the Subject interface, and the target has no idea observers exist — the proxy silently bridges both.
 
-`AuditingProxy` implements `InvocationHandler` and wraps a target object; when the client calls a method through the proxy, it measures elapsed time, invokes the real method, and then notifies registered `AuditObserver`s with the resulting event — all without the client needing to know auditing is happening, and without the target class containing a single line of observer-related code. Neither party needs to know about the other's role, which is exactly why the combination is cited for audit logging, metrics collection, and reactive frameworks like Hibernate/Spring Data JPA.
+`AuditingProxy` implements `InvocationHandler` and wraps a target object; when the client calls a method through the proxy, it measures elapsed time, invokes the real method, and then notifies registered `AuditObserver`s with the resulting event — all without the client needing to know auditing is happening, and without the target class containing a single line of observer-related code. Neither party needs to know about the other's role, which is exactly why the combination is cited for audit logging, metrics collection, and ORMs like Hibernate and Spring Data JPA.
 
 **Q: Why does Prototype + Factory outperform plain object construction for something like a game's enemy spawning system?**
 **Short:** Cloning a pre-configured prototype avoids repeating expensive initialization for every new enemy instance.
@@ -559,7 +560,7 @@ Combining all three creational mechanisms for constructing a single type means a
 
 `RecyclerView.Adapter` takes an arbitrary data collection (a list of domain objects) and translates it into the specific `ViewHolder` binding calls RecyclerView's rendering engine expects — the data source's native shape is incompatible with what RecyclerView can directly consume, so the Adapter bridges that gap. The data-binding behavior on top doesn't change the underlying pattern classification; the core responsibility is still interface translation between an incompatible data shape and what the client (RecyclerView) requires.
 
-**Q: Why does the Android pattern map classify Fragment as Composite despite Fragment being a lifecycle-heavy Android-specific concept?**
-**Short:** A Fragment can contain child Fragments and views uniformly, forming a part-whole hierarchy just like any Composite tree.
+**Q: Why does the Android pattern map classify ViewGroup as Composite, and why is Fragment not the right example?**
+**Short:** ViewGroup extends View and holds child Views, so measure, layout and draw recurse through leaves and containers alike, which is Composite.
 
-Despite carrying Android-specific lifecycle machinery, structurally a `Fragment` can host nested child Fragments and view hierarchies, and code that manipulates the fragment tree (adding, removing, querying) can treat a leaf view and a container Fragment through largely uniform operations — the defining shape of Composite. The lifecycle concerns (onCreate, onResume, etc.) are an orthogonal Android platform detail layered on top; they don't change the fact that the containment structure itself is a classic tree-of-components.
+`ViewGroup` extends `View` and keeps a list of child `View` objects, which can themselves be `ViewGroup`s such as `LinearLayout` or `FrameLayout`. The framework calls `measure()`, `layout()` and `draw()` on the root, and each `ViewGroup` forwards the call to its children, so a `TextView` leaf and a nested layout container are handled through the same `View` interface — the defining shape of Composite. A `Fragment` is not a `View`: it is a lifecycle-aware controller that owns a view hierarchy, managed through `FragmentManager` with a different API from the views it hosts. Nested fragments form a tree, but leaves and containers do not share one interface, so `Fragment` is a poor Composite example.
