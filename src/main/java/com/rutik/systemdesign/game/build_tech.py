@@ -487,6 +487,7 @@ NAME_START_RE = re.compile(r"^(?:[^\W_]|[@/._][^\W_])")
 def clean_tech_name(raw):
     """A product name, or None when the cell is prose/furniture rather than a tool."""
     name = tech_strip_md(raw)
+    name = re.sub(r"\s*\[\d+(?:\.\d+)*\+?\]\s*$", "", name)   # go/ release badge "testing/synctest [1.25]"
     name = re.sub(r"\s*\([^()]*\)\s*$", "", name).strip()   # drop a trailing parenthetical
     name = re.sub(r"[\s,]+etc\.?$", "", name, flags=re.I)   # "@ai-sdk/anthropic etc"
     name = name.strip(" .,:;*\"'")
