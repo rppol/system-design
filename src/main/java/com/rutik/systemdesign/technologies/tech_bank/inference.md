@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: inference -->
 
-The 103 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 147 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Inference & optimization** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -14,6 +14,13 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** tech
 **Lang:** *
 **Roles:** inference/model-server @1, platform-delivery/kubernetes-and-orchestration @2, model-training/fine-tuning-and-peft @3
+
+### Amazon SageMaker AI endpoints
+**Short:** AWS managed HTTPS endpoints that host a model on autoscaled instances for real-time inference.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-server @1
+**Link:** https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints.html
 
 ### AOTAutograd
 **Short:** The torch.compile stage that traces forward and backward together into one ATen graph, then partitions it back into two.
@@ -34,6 +41,13 @@ The part worth knowing operationally is the partitioner: it decides which interm
 It is the ahead-of-time half of the PyTorch 2 compiler stack: where `torch.compile` is a JIT that compiles on first call and needs a live Python interpreter, AOTInductor takes the `ExportedProgram` produced by `torch.export` and emits a packaged artifact with the kernels already built. `torch._inductor.aoti_compile_and_package` writes it and `torch._inductor.aoti_load_package` loads it back, and the same archive is what NVIDIA Triton's `torch_aoti` platform consumes.
 
 Reach for it when a warm-up cliff or a Python runtime is unacceptable — a latency SLO, a C++ service, an edge target. The trap is that everything `torch.export` refuses, AOTInductor never sees: get the model correct and fast under `torch.compile` first, because an export failure is much harder to diagnose than a graph break.
+
+### Apache TVM
+**Short:** Open source compiler stack that turns deep learning models into optimized code for CPUs, GPUs and accelerators.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/compiler-and-runtime-optimization @1, inference/model-format-and-edge @2
+**Link:** https://tvm.apache.org/
 
 ### Apple Foundation Models
 **Short:** Apple framework, from iOS 26, that gives apps on-device access to the language model behind Apple Intelligence, with guided generation and tool calling.
@@ -61,6 +75,13 @@ The observation behind it is that weight importance is decided by the activation
 
 It needs only forward passes over a calibration set, with no backpropagation, and it tends to generalize better across domains than methods fitted more tightly to their calibration data. It is weight-only, so the win is memory footprint and decode bandwidth rather than prefill arithmetic. Compare it against GPTQ on your own evaluation set rather than on published tables, because which one wins varies by model.
 
+### AWS Neuron SDK
+**Short:** AWS compiler, runtime and tools that run PyTorch and JAX models on Trainium and Inferentia chips.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/compiler-and-runtime-optimization @1, gpu/accelerator-hardware @2
+**Link:** https://awsdocs-neuron.readthedocs-hosted.com/
+
 ### Baseten
 **Short:** Managed inference platform that deploys models on autoscaled GPUs, packaged with its open-source Truss format.
 **Kind:** tech
@@ -87,11 +108,31 @@ Quantization happens at load time: pass a `BitsAndBytesConfig` to `from_pretrain
 
 Reach for it when memory is the binding constraint and you want a one-line change. It buys footprint rather than speed, since dequantizing costs work on every matmul, so an inference-oriented format such as AWQ, GPTQ or FP8 inside a serving engine will out-throughput it.
 
+### Cerebras Inference
+**Short:** Hosted LLM inference API that runs open models on Cerebras wafer-scale chips.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1, llm-apps/model-api-providers @2
+**Link:** https://www.cerebras.ai/inference
+
 ### Chrome built-in AI
 **Short:** Chrome web APIs, such as the Prompt, Summarizer and Translator APIs, that run a browser-managed on-device model after a one-time download.
 **Kind:** tech
 **Lang:** js
 **Roles:** inference/model-format-and-edge @1, frontend/browser-platform-apis @2
+
+### Cog
+**Short:** Open source tool that packages a model and its dependencies into a container with an HTTP prediction server.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/model-server @1
+**Link:** https://github.com/replicate/cog
+
+### Core AI
+**Short:** Apple framework for running AI models on iOS and macOS devices.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-format-and-edge @1, inference/inference-engine @2
 
 ### Core ML
 **Short:** Apple's on-device inference framework and .mlpackage model format, running models on the Neural Engine and GPU.
@@ -122,6 +163,31 @@ Expect the conversion step to be where the work is. An unsupported operator stop
 It is a purpose-built C++ engine rather than a graph runtime. Models are converted offline into its own format, and the executor uses its own fused kernels, layer fusion and weight quantization to INT8, INT16 or FP16, chosen per device at load time. It runs on CPU with the appropriate vector instructions and on GPU, supports batched decoding with dynamic shapes, and reuses pooled memory so repeated calls do not reallocate.
 
 Its natural workloads are encoder-decoder translation and speech models, and it is the engine underneath faster-whisper and several translation services, where CPU throughput and low memory matter more than serving many concurrent chat users. The tradeoff is coverage: an architecture has to be explicitly supported by a converter, so a newly released model family is not simply loaded and run.
+
+### DeepInfra
+**Short:** Hosted inference API for open models, billed per token or by GPU time.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1, llm-apps/model-api-providers @2
+**Link:** https://deepinfra.com/
+
+### Dynamo KV Block Manager
+**Short:** NVIDIA Dynamo tiered KV-cache block manager across HBM, DRAM and storage; deprecated in Dynamo 1.5.0.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1
+
+### Dynamo KV Router
+**Short:** NVIDIA Dynamo router that sends requests by KV-cache overlap score.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1, traffic-edge/proxy-and-load-balancer @2
+
+### Dynamo SLO Planner
+**Short:** NVIDIA Dynamo autoscaler that sizes prefill and decode replicas to meet TTFT and ITL targets.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1
 
 ### Dynamo Triton
 **Short:** NVIDIA's multi-framework inference server (formerly Triton): TF/PyTorch/ONNX/TensorRT backends, dynamic batching.
@@ -163,6 +229,12 @@ Two changes distinguish it. The draft head stops predicting the target's final-l
 
 The effect is more accepted tokens per verification pass, which is the number that decides the speedup, and the gains scale with the amount of draft training data rather than saturating early. As in the earlier versions the head is per-checkpoint and verification is exact, so quality is unchanged; the decision is whether the training effort and the engine support are worth the latency you buy.
 
+### Edge built-in AI
+**Short:** Microsoft Edge feature that gives web pages access to a browser-built-in local model.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-format-and-edge @1
+
 ### ExecuTorch
 **Short:** PyTorch's on-device runtime and .pte export format for running models on phones and embedded hardware.
 **Kind:** tech
@@ -183,6 +255,12 @@ Its EXL2 weight format allows a different bit width per layer, so you can target
 
 Reach for it when the goal is the most tokens per second out of one desktop GPU. For multi-GPU serving with many concurrent users a throughput-oriented engine with continuous batching and paged attention is the better fit, and for CPU or Apple Silicon the GGUF ecosystem is where the support is.
 
+### exllamav3
+**Short:** Inference library for EXL3 quantized models on NVIDIA GPUs.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/inference-engine @1, inference/quantization-and-compression @2
+
 ### fastsafetensors
 **Short:** IBM's safetensors loader that reads weight files in parallel batches and can use GPUDirect Storage to cut model load time.
 **Kind:** tech
@@ -195,6 +273,13 @@ Reach for it when the goal is the most tokens per second out of one desktop GPU.
 **Lang:** *
 **Roles:** inference/model-format-and-edge @1, inference/model-server @2
 
+### Fireworks AI
+**Short:** Hosted inference platform for open models, with a serverless API and dedicated GPU deployments.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1, llm-apps/model-api-providers @2
+**Link:** https://fireworks.ai/
+
 ### FlashInfer
 **Short:** IO-aware attention kernel library for LLM serving; the attention backend inside vLLM and SGLang.
 **Kind:** tech
@@ -204,6 +289,18 @@ Reach for it when the goal is the most tokens per second out of one desktop GPU.
 It is built for the shapes a serving engine actually has. The KV cache is paged, so a sequence's keys and values sit in scattered fixed-size blocks described by a block table; requests in a batch have different lengths and are held as ragged tensors rather than padded; and requests sharing a prefix share the underlying blocks. Its kernels take those structures directly, and it splits work into a plan step that inspects the batch and schedules it, and a run step reused across layers.
 
 It also generates kernels for a specific page size, head configuration, mask and attention variant rather than shipping one generic path, compiling and caching on first use. That is why vLLM and SGLang adopt it as an attention backend: prefill, decode and prefix-shared attention each get a specialized kernel. Direct use is rare, since you normally get it by selecting a backend inside the engine.
+
+### Foundry Local
+**Short:** Microsoft runtime that runs AI models on local devices with an SDK and a local API.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1, inference/model-format-and-edge @2
+
+### ggml
+**Short:** C tensor library behind llama.cpp, with the GGUF format and llama-server.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/inference-engine @1, inference/model-format-and-edge @2
 
 ### GGUF
 **Short:** Single-file model container used by llama.cpp: weights, tokenizer and metadata, usually quantized for local inference.
@@ -245,6 +342,13 @@ GPTQ quantizes one layer at a time, going through the weight columns and using a
 
 It is weight-only quantization, so the win is memory footprint and memory bandwidth during decode, not arithmetic throughput during a compute-bound prefill. Reach for it to fit a model onto a smaller card; compare against AWQ on your own evaluation set, and on hardware with native low-precision support weigh it against FP8 or INT8 formats that speed up the matmuls themselves.
 
+### Groq
+**Short:** Hosted inference API that runs open models on Groq LPU chips behind an OpenAI-compatible endpoint.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1, llm-apps/model-api-providers @2
+**Link:** https://groq.com/
+
 ### H2O
 **Short:** Heavy-Hitter Oracle: a KV-cache eviction policy keeping recent plus high-attention tokens to bound decode memory.
 **Kind:** concept
@@ -254,6 +358,13 @@ It is weight-only quantization, so the win is memory footprint and memory bandwi
 The observation is that attention is concentrated: over a long generation a small set of positions receives most of the attention mass from all later queries, and the rest contribute almost nothing. The policy keeps a fixed budget of cache entries split between those heavy hitters, selected by accumulated attention score, and a window of the most recent tokens, evicting everything else greedily as decoding proceeds. Decode memory then stays bounded instead of growing with sequence length.
 
 It is an approximation, unlike a paged or losslessly compressed cache, so the risk is a token that mattered being evicted before it was needed, which shows up on retrieval-style tasks that reach far back into the context. Reach for it when decode memory is the binding constraint and the workload is generation-heavy; where exactness matters, prefix caching and paged attention cut cost without changing the result.
+
+### HQQ
+**Short:** Half-Quadratic Quantization, a Python library that quantizes models with no calibration data.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/quantization-and-compression @1
+**Link:** https://github.com/mobiusml/hqq
 
 ### HuggingFace TGI
 **Short:** Text Generation Inference: Hugging Face's containerized LLM serving runtime with continuous batching and streaming.
@@ -281,6 +392,24 @@ This is Intel's compression toolkit for models coming from PyTorch, TensorFlow o
 
 Reach for it when serving happens on Intel CPUs and int8 or bf16 is what gets you to the throughput you need, since it targets the VNNI and AMX instructions that make CPU int8 worthwhile. On NVIDIA GPUs, the vendor's own toolchain is the better path.
 
+### IREE
+**Short:** MLIR compiler and runtime with a Vulkan target and SPIR-V codegen.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/compiler-and-runtime-optimization @1
+
+### Jan
+**Short:** Open source desktop app that runs local LLMs and offers a local API and MCP tool support.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1, inference/model-format-and-edge @2
+
+### KoboldCpp
+**Short:** llama.cpp based local model server with TTS and ASR.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/inference-engine @1
+
 ### KServe
 **Short:** Kubernetes CRD-based model serving with a standard inference protocol, canary rollout and scale-to-zero.
 **Kind:** tech
@@ -296,6 +425,13 @@ Runtimes cover the usual frameworks plus dedicated LLM serving, and ModelMesh ha
 **Kind:** tech
 **Lang:** *
 **Roles:** inference/model-server @1, platform-delivery/kubernetes-and-orchestration @3
+
+### KTransformers
+**Short:** Framework that splits large mixture-of-experts models between GPU and CPU memory to run them on one machine.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/inference-engine @1
+**Link:** https://github.com/kvcache-ai/ktransformers
 
 ### LayerSkip
 **Short:** Training recipe combining layer dropout with an early-exit head so a model can speculatively decode against itself.
@@ -313,6 +449,19 @@ The appeal over ordinary speculative decoding is that there is no second model a
 **Lang:** *
 **Roles:** inference/model-format-and-edge @1
 
+### LiteRT-LM
+**Short:** Google on-device runtime for LLMs, built on LiteRT, for phones and edge devices.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-format-and-edge @1, inference/inference-engine @2
+
+### LitServe
+**Short:** Lightning AI serving engine built on FastAPI, with batching, streaming and GPU autoscaling for AI models.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/model-server @1
+**Link:** https://github.com/Lightning-AI/LitServe
+
 ### LLaMA 3.2 1B
 **Short:** Meta's 1B-parameter small language model, sized for on-device and edge inference.
 **Kind:** model
@@ -322,6 +471,12 @@ The appeal over ordinary speculative decoding is that there is no second model a
 The small models in this generation were not trained from scratch at that size: they were produced by pruning a larger sibling and then recovering quality through knowledge distillation from bigger models in the same family, which is why they hold up better than the parameter count suggests. The architecture is the usual decoder with grouped-query attention and a long context window, and the tokenizer and chat template are shared with the rest of the family.
 
 Reach for it for on-device assistants, summarization and rewriting, tool routing, and as a draft model for speculative decoding against a larger sibling, since the shared tokenizer makes that pairing straightforward. Quantized to four bits it fits in a phone's memory. It is released under the Llama community licence rather than a standard open-source one, and at this size expect competent instruction following alongside weak multi-step reasoning and thin factual recall.
+
+### llama-quantize
+**Short:** llama.cpp tool that quantizes GGUF models to k-quants, i-quants and MXFP4.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/quantization-and-compression @1
 
 ### llama-server
 **Short:** The OpenAI-compatible HTTP server in llama.cpp that serves GGUF models with parallel slots, continuous batching and per-request LoRA adapter scales.
@@ -349,6 +504,12 @@ The runtime is portable C++ with no Python and no heavy dependencies, so an Andr
 
 The constraints are the device's. Memory decides which model fits once the KV cache is counted, and sustained generation is thermally limited, so a phone throttles partway through a long response in a way a laptop does not. Reach for it when inference must be fully offline or private; for a production application, MediaPipe's LLM API or ExecuTorch offer more integration with vendor NPUs.
 
+### llama.cpp ggml-vulkan
+**Short:** llama.cpp GGML backend that runs LLM inference on Vulkan GPUs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/inference-engine @1
+
 ### llama.cpp quantize
 **Short:** llama.cpp CLI converting an FP16 GGUF checkpoint to a lower-bit GGUF variant from Q2 up to Q8.
 **Kind:** tech
@@ -358,6 +519,12 @@ The constraints are the device's. Memory decides which model fits once the KV ca
 The tool takes a GGUF converted at full or half precision and rewrites each tensor in a chosen scheme, from two bits up to eight and the k-quant variants in between, writing a new self-contained file. An importance matrix, collected beforehand by running calibration text through the model and recording per-channel activation statistics, can be supplied so that bits are allocated where the model is most sensitive, which is what makes the very low bit widths usable at all.
 
 Run it once per target size from the original conversion and keep that source file, because quantizing again from an already-quantized model compounds the error. Choose the level by what fits in memory alongside the KV cache, and verify on your own prompts rather than on a perplexity table, since instruction following and code generation degrade noticeably before perplexity moves much.
+
+### llamafile
+**Short:** Single-file executables that bundle a model with llama.cpp to run anywhere.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/inference-engine @1, inference/model-format-and-edge @2
 
 ### llm-compressor
 **Short:** vLLM-project library producing quantized checkpoints - AWQ, GPTQ, FP8, sparsity - via recipes run by oneshot().
@@ -385,6 +552,13 @@ It bundles the pieces a local model needs behind a desktop interface: a browser 
 
 Reach for it to try models without assembling a toolchain, and as a stand-in endpoint while developing against a hosted provider, since pointing an existing client at localhost is usually a one-line change. It is a desktop application rather than a serving stack: single machine, closed source, and without the batching a multi-user deployment needs, which is where a headless daemon or a real engine takes over.
 
+### LocalAI
+**Short:** Self-hosted server with an OpenAI-compatible API that runs LLMs, image and audio models on local hardware.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/inference-engine @1
+**Link:** https://localai.io/
+
 ### LoRAX
 **Short:** Predibase's multi-LoRA inference server that hot-loads many fine-tuned adapters onto one shared base model; the repository is archived.
 **Kind:** tech
@@ -400,6 +574,12 @@ Reach for it to try models without assembling a toolchain, and as a stand-in end
 It bolts several extra prediction heads onto an existing model so a single forward pass proposes tokens for the next few positions at once, then tree attention verifies many candidate continuations together instead of one sequence at a time. Because the heads live on the base model there is no second model to load, schedule or keep in sync - the usual operational cost of draft-and-verify speculative decoding disappears.
 
 The price is training: the heads are fitted to one specific base model, so every checkpoint you serve needs its own. Reach for it when a single model dominates your traffic and decode latency is the bottleneck; prefer a draft model when the served checkpoint changes often. Unrelated to the `Medusa` Cassandra backup tool, which shares only the name.
+
+### metal-package-builder
+**Short:** Xcode 26 tool that turns a Core ML model into a Metal ML package.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/compiler-and-runtime-optimization @1
 
 ### ML Kit GenAI
 **Short:** Android ML Kit APIs for summarization, proofreading, rewriting and image description that run Gemini Nano on device through AICore.
@@ -436,11 +616,35 @@ Its honest limit is that dependency capture pins the Python distributions it saw
 cannot see CUDA, system libraries or the base image, so pair the directory with a pinned
 container digest rather than treating it as a complete environment.
 
+### MLIR
+**Short:** Multi-level compiler IR framework with dialects and progressive lowering.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/compiler-and-runtime-optimization @1
+
 ### MLServer
 **Short:** Seldon's Python inference server that speaks the Open Inference Protocol over REST and gRPC; the server inside Seldon Core 2 and a KServe serving runtime.
 **Kind:** tech
 **Lang:** python
 **Roles:** inference/model-server @1
+
+### mlx-lm
+**Short:** Apple MLX package for loading, quantizing and running LLMs on Apple silicon.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/inference-engine @1
+
+### mlx-vlm
+**Short:** Python package to run and fine-tune vision language models on Apple silicon with MLX.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/inference-engine @1, applied-ml/vision-speech-and-multimodal @2
+
+### mlx_lm.convert
+**Short:** mlx-lm command that converts and quantizes a Hugging Face model to MLX format for Apple silicon.
+**Kind:** api
+**Lang:** python
+**Roles:** inference/quantization-and-compression @1, inference/model-format-and-edge @2
 
 ### Model Navigator
 **Short:** NVIDIA tool converting a PyTorch/TF/ONNX model to optimized formats such as TensorRT and verifying accuracy.
@@ -484,6 +688,12 @@ Reach for it before deciding capacity, because the answers are not guessable: mo
 **Lang:** *
 **Roles:** inference/model-format-and-edge @1, platform-delivery/container-and-image @2
 
+### ncnn
+**Short:** Tencent mobile inference framework with Vulkan packages for Android and iOS.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/model-format-and-edge @1
+
 ### NNCF
 **Short:** Intel's compression framework for OpenVINO: post-training and accuracy-aware quantization, pruning, weight compression.
 **Kind:** tech
@@ -509,6 +719,13 @@ Reach for it for continuously running on-device inference, such as background tr
 **Kind:** tech
 **Lang:** *
 **Roles:** inference/model-server @1, gpu/multi-gpu-and-collectives @2, caching/semantic-and-llm-cache @3
+
+### NVIDIA Model Optimizer
+**Short:** NVIDIA library that quantizes, prunes and distills models for deployment with TensorRT-LLM and vLLM.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/quantization-and-compression @1, model-training/fine-tuning-and-peft @3
+**Link:** https://github.com/NVIDIA/TensorRT-Model-Optimizer
 
 ### NVIDIA NIM
 **Short:** NVIDIA's prebuilt inference microservice containers that bundle a model, a tuned engine and an OpenAI-compatible API; production use needs an NVIDIA AI Enterprise licence.
@@ -582,6 +799,13 @@ The size reduction comes from two decisions. Models are pre-converted into a fla
 
 Reach for it when application size is a genuine constraint on iOS or Android and the model set is fixed at build time. That last condition is the catch, since adding a model later can require a new runtime build, which does not fit an application that downloads models at run time. The execution providers available are the mobile ones, covering XNNPACK, Core ML and NNAPI, rather than the server set.
 
+### ONNX Runtime Web
+**Short:** ONNX Runtime build that runs models in the browser on WebAssembly and WebGPU.
+**Kind:** tech
+**Lang:** js
+**Roles:** inference/model-format-and-edge @1, inference/compiler-and-runtime-optimization @2
+**Link:** https://onnxruntime.ai/docs/tutorials/web/
+
 ### ONNX Runtime — OpenVINO Execution Provider
 **Short:** ORT plug-in that offloads supported subgraphs to OpenVINO, accelerating an existing ONNX pipeline on Intel hardware.
 **Kind:** tech
@@ -615,6 +839,19 @@ You upload a JSONL file whose every line carries a `custom_id` and the same requ
 The runtime's throughput model is asynchronous: you create several inference requests against one compiled model and submit them with callbacks, so the device pipeline stays full while the application does other work, and the number of requests in flight matters more than raw batch size on CPU. The compiled model object is safe to share across threads, and weights are memory-mapped so several processes do not each pay for their own copy of them.
 
 This is the stack behind Intel-based edge deployments, on cameras, kiosks, industrial boxes and laptops where the accelerator is whatever the CPU package already includes. Reach for it there, and for CPU serving of encoder-sized models where it usually beats a generic runtime. For generative models the GenAI layer above it adds the tokenizer, sampler and KV-cache loop that the base runtime does not provide.
+
+### OpenVINO GenAI
+**Short:** Intel OpenVINO toolkit for running GenAI models on CPU, GPU and NPU.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** inference/inference-engine @1, inference/model-format-and-edge @2
+
+### OpenVINO Model Server
+**Short:** Intel server that hosts OpenVINO models behind gRPC and REST endpoints, with an OpenAI-compatible API for LLMs.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-server @1
+**Link:** https://github.com/openvinotoolkit/model_server
 
 ### Optimum
 **Short:** Hugging Face umbrella for hardware-optimized inference: ONNX export, INT8 quantization and graph optimization backends.
@@ -656,11 +893,25 @@ At this size it fits comfortably on a single modern GPU, and quantized to four b
 
 The MIT licence and the size make it a practical self-hosted default when a small model is not enough and a frontier model is either unaffordable or not permitted to leave the network. Pair it with retrieval for anything fact-dependent, and evaluate on your own task: benchmark scores for this family run ahead of general-purpose behaviour, so the gap between a leaderboard and your workload is wider than usual.
 
+### Qualcomm AI Hub
+**Short:** Qualcomm service that converts, optimizes and profiles models on real Snapdragon devices.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-format-and-edge @1
+**Link:** https://aihub.qualcomm.com/
+
 ### Qualcomm QNN
 **Short:** Qualcomm AI Engine Direct SDK that compiles and runs models on Snapdragon Hexagon NPUs, GPUs and CPUs; also exposed as an ONNX Runtime execution provider.
 **Kind:** tech
 **Lang:** cpp
 **Roles:** inference/model-format-and-edge @1, inference/compiler-and-runtime-optimization @2
+
+### Quanto
+**Short:** Hugging Face PyTorch library (optimum-quanto) that quantizes weights and activations to int8, float8 and lower bit types.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/quantization-and-compression @1
+**Link:** https://github.com/huggingface/optimum-quanto
 
 ### Ray Serve
 **Short:** Ray's model-serving layer: composable inference pipelines, autoscaling and multi-model multiplexing.
@@ -746,6 +997,12 @@ It is the pruning counterpart of GPTQ and shares its machinery: layer by layer, 
 
 It reaches roughly half the weights removed on large models with modest quality loss, and larger models tolerate it better than small ones. The catch is that unstructured sparsity does not make a GPU faster by itself, since the zeros still occupy the tensor unless a runtime exploits them, so pair it with the 2:4 pattern for tensor-core support, or with a sparsity-aware CPU runtime, or treat it as a step before quantization rather than as a speedup in its own right.
 
+### TabbyAPI
+**Short:** Python server for EXL3 and EXL2 quantized models on NVIDIA GPUs.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/inference-engine @1
+
 ### tensorizer
 **Short:** CoreWeave library that serializes PyTorch modules and tensors to one file and streams them from HTTP, S3 or local disk into GPU memory.
 **Kind:** tech
@@ -771,6 +1028,13 @@ Benchmark rather than quoting a speedup: the gain over eager PyTorch depends hea
 You compile the model into a TensorRT engine ahead of time, targeting a specific GPU, batch size and sequence-length profile; the build fuses attention and GEMM kernels, wires in paged KV cache and in-flight batching, and applies FP8 or INT8 quantization from a calibration pass. It is served through `trtllm-serve`, its own OpenAI-compatible server, or through Dynamo; the Triton 26.08 and 26.09 releases do not include the TensorRT-LLM backend container image.
 
 Reach for it when you own NVIDIA hardware and need the last increment of tokens per second per GPU. The costs are real: builds are slow, an engine is not portable across GPU generations or config, and support for a newly released architecture lags -- vLLM gives most of the throughput for a fraction of the operational effort.
+
+### Text Embeddings Inference
+**Short:** Hugging Face server for embedding and reranker models, with token-based batching and an HTTP and gRPC API.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-server @1
+**Link:** https://github.com/huggingface/text-embeddings-inference
 
 ### TF Serving
 **Short:** TensorFlow's production model server: loads SavedModels, serves gRPC/REST, and handles versioning and A/B routing.
@@ -864,6 +1128,12 @@ Two characteristic failures are why it was replaced. Scripting demanded that you
 
 FP8 is not merely a cast, because the format has too little dynamic range to hold activations and gradients directly. The library keeps per-tensor scaling factors, tracks a history of observed amax values and applies a delayed-scaling recipe, using E4M3 where precision matters and E5M2 where the wider exponent range does. It packages that behind drop-in modules such as `te.Linear`, `te.LayerNorm` and `te.TransformerLayer` plus an `fp8_autocast` context, so an existing PyTorch model can adopt it without a rewrite, and it brings fused attention kernels along with it. Reach for it on Hopper or Blackwell hardware where the low-precision tensor cores exist, since on older GPUs there is nothing to gain; NeMo and Megatron-LM already integrate it if you are training at that scale.
 
+### trtllm-serve
+**Short:** TensorRT-LLM OpenAI-compatible REST and gRPC server with no Triton.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/model-server @1
+
 ### TypeSafe
 **Short:** Vendor of the hosted System One API, POST /v1/systemone, which serves Jev decision models that return probabilities over allowed answers instead of text.
 **Kind:** tech
@@ -907,6 +1177,19 @@ That is the appeal against Hessian-based methods, since it needs one forward pas
 **Kind:** tech
 **Lang:** js
 **Roles:** inference/model-format-and-edge @1
+
+### Windows ML
+**Short:** Microsoft Windows platform runtime for ONNX models on device.
+**Kind:** tech
+**Lang:** *
+**Roles:** inference/model-format-and-edge @1, inference/compiler-and-runtime-optimization @2
+
+### Xinference
+**Short:** Server that runs LLM, embedding and multimodal models behind one OpenAI-compatible API on several backends.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/inference-engine @1
+**Link:** https://github.com/xorbitsai/inference
 
 ### XLA
 **Short:** Google's linear-algebra graph compiler; fuses and lowers ML graphs to TPU, GPU and CPU code.

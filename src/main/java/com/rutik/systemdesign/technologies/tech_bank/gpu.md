@@ -2,12 +2,24 @@
 
 <!-- tech-bank tier: gpu -->
 
-The 217 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 386 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **GPU & parallel** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
 
 Record format and the full rules: [tech_bank.md](tech_bank.md).
+
+### _query_cancel_get_first_ctaid_x
+**Short:** CUDA intrinsic for Cluster Launch Control that returns the first canceled CTA x index.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### _query_cancel_is_canceled
+**Short:** CUDA intrinsic for Cluster Launch Control that tests whether a work request was canceled.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### activemask
 **Short:** CUDA warp intrinsic returning the mask of currently converged lanes, the basis for warp-vote and shuffle patterns.
@@ -31,6 +43,25 @@ Both older names still turn up in build scripts, distribution packages and paper
 **Lang:** *
 **Roles:** gpu/multi-gpu-and-collectives @1, cloud/cloud-networking-and-dns @3
 
+### AMD Instinct MI355X
+**Short:** AMD CDNA 4 data-center accelerator with 288 GB of HBM3e memory.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://www.amd.com/en/products/accelerators/instinct/mi350/mi355x.html
+
+### amd-smi
+**Short:** AMD command-line tool that reports GPU partition mode, memory, power and link topology.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### amdclang++
+**Short:** AMD ROCm Clang driver that compiles HIP code to AMDGPU code objects per offload target.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, gpu/gpu-portability-and-precision @2
+
 ### AMX
 **Short:** Intel Advanced Matrix Extensions: tile-based BF16 and INT8 matrix instructions on Sapphire Rapids and later Xeon.
 **Kind:** tech
@@ -41,6 +72,12 @@ The extension adds eight two-dimensional tile registers, each 1 KB laid out as 1
 
 It matters when inference has to run on CPU: an INT8 or BF16 GEMM through oneDNN, OpenVINO or PyTorch reaches throughput AVX-512 cannot, with no accelerator in the box. It needs Sapphire Rapids or later Xeon plus kernel support for the AMX register state, and the advantage disappears for anything not shaped like a matrix multiply, where the memory system is the limit.
 
+### AOTriton
+**Short:** AMD ahead-of-time compiled Triton attention kernels for PyTorch on ROCm, the default flash SDPA backend.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, gpu/gpu-math-libraries @2
+
 ### Apex
 **Short:** NVIDIA PyTorch extension with fused optimizers such as FusedAdam and the original mixed-precision training tools.
 **Kind:** tech
@@ -50,6 +87,13 @@ It matters when inference has to run on CPU: an INT8 or BF16 GEMM through oneDNN
 Apex has been outlived by most of what it introduced. What remains useful is the fused CUDA kernels: `FusedAdam` and `FusedLAMB` collapse the optimizer's elementwise math into one launch over flattened parameter buffers, and `FusedLayerNorm` and fused softmax cut launch count and memory traffic inside transformer blocks. Its distributed data-parallel wrapper overlapped gradient reduction with the backward pass before core PyTorch did.
 
 The `apex.amp` mixed-precision layer, with its O0 through O3 opt levels, is deprecated; `torch.amp` is the supported path and is built into PyTorch. Reach for Apex only when a framework still imports a specific fused kernel from it, as Megatron-LM and older NeMo builds do, and expect to compile it from source against your exact CUDA and PyTorch versions.
+
+### Apple M-series
+**Short:** Apple silicon chips that put CPU, GPU and Neural Engine on one die with shared unified memory, widely used to run local LLMs.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://www.apple.com/mac/
 
 ### atomicAdd
 **Short:** CUDA device intrinsic doing a read-modify-write add atomically; the building block for counters and ready flags.
@@ -75,6 +119,20 @@ The `apex.amp` mixed-precision layer, with its O0 through O3 opt levels, is depr
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, runtime-systems/concurrency-and-async @3
 
+### AWS Inferentia
+**Short:** AWS custom accelerator chips for model inference, programmed through the Neuron SDK.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://aws.amazon.com/ai/machine-learning/inferentia/
+
+### AWS Trainium
+**Short:** AWS custom accelerator chips for model training, programmed through the Neuron SDK.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://aws.amazon.com/ai/machine-learning/trainium/
+
 ### aws-ofi-nccl
 **Short:** AWS NCCL network plugin that maps NCCL collectives onto libfabric so they run over Elastic Fabric Adapter.
 **Kind:** tech
@@ -96,6 +154,30 @@ The `apex.amp` mixed-precision layer, with its O0 through O3 opt levels, is depr
 Thrust, CUB and libcu++ were three separately released projects solving one problem at three levels -- STL-like algorithms over device vectors, tuned warp/block/device primitives, and a CUDA-compatible subset of the C++ standard library. Merging their repositories means a version of one is a version of all three, which removes the class of build failure where an updated Thrust expected a CUB it did not get.
 
 Nothing about how you use them changed: the headers keep their old paths (`thrust/`, `cub/`, `cuda/std/`) and still ship with the CUDA Toolkit. What changed is where they come from, so a project that pinned the three independently should pin CCCL instead.
+
+### chipStar
+**Short:** Compiler and runtime that runs CUDA and HIP source on OpenCL or Level Zero GPUs through SPIR-V.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1
+
+### clang-offload-bundler
+**Short:** LLVM tool that bundles per-target code objects into one HIP fat binary.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1
+
+### CompileIQ
+**Short:** NVIDIA compiler autotuning framework that searches PTXAS and NVCC controls against a kernel benchmark.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### Composable Kernel
+**Short:** AMD ROCm library of tile-based GPU kernel templates, the CUTLASS counterpart for AMD.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### compute-sanitizer
 **Short:** CUDA Toolkit runtime checker whose memcheck, racecheck, synccheck and initcheck tools catch kernel OOB access and races.
@@ -123,6 +205,12 @@ Reach for it whenever a kernel using shared memory returns an answer that change
 **Lang:** cpp
 **Roles:** gpu/gpu-profiling-and-debugging @1
 
+### ConnectX-7
+**Short:** NVIDIA RDMA network adapter used for multi-node GPU traffic such as DeepEP.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/multi-gpu-and-collectives @1
+
 ### Cooperative Groups
 **Short:** CUDA API for composable thread groups and barriers, including warp tiles and grid-wide synchronization.
 **Kind:** api
@@ -137,6 +225,24 @@ Reach for it whenever a kernel using shared memory returns an answer that change
 
 ### cooperative_groups::grid_group::sync
 **Short:** CUDA cooperative-groups call giving a true grid-wide barrier across all resident blocks of a kernel.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cooperative_groups::this_cluster
+**Short:** CUDA cooperative groups handle for a thread block cluster, with rank and distributed shared memory access.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### Copy Engine (CE) collectives
+**Short:** NCCL collectives run by GPU copy engines within an NVLink domain, so they free the SMs.
+**Kind:** concept
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### CU_EXEC_AFFINITY_TYPE_SM_COUNT
+**Short:** CUDA execution affinity type that limits a context to a count of SMs.
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
@@ -159,6 +265,12 @@ cuBLAS provides BLAS levels 1 through 3 on the GPU, and level-3 GEMM is the one 
 
 Two practical notes: it is column-major and 1-indexed, inherited from Fortran BLAS, so a row-major matrix is handled by swapping operands or transposing; and shapes that are not multiples of the tile size waste tensor-core throughput, which is why padding a hidden dimension to a multiple of 8 or 16 can make a model measurably faster.
 
+### cuBLAS FP64 emulation
+**Short:** cuBLAS mode that runs FP64 DGEMM and ZGEMM on integer Tensor Cores with Ozaki-scheme splitting.
+**Kind:** concept
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, gpu/gpu-portability-and-precision @2
+
 ### cuBLASLt
 **Short:** NVIDIA's descriptor-based GEMM API above cuBLAS: fused epilogues, mixed precision, Tensor Core algorithm search.
 **Kind:** tech
@@ -180,6 +292,24 @@ It is the path a framework's `matmul` and `nn.Linear` already take for Tensor Co
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/gpu-math-libraries @1, gpu/gpu-profiling-and-debugging @2
+
+### cuCollections
+**Short:** NVIDIA header-only GPU hash maps, sets and Bloom filters with open addressing.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### cuCtxCreate
+**Short:** CUDA driver call that creates a context, with execution affinity options such as an SM count.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuCtxFromGreenCtx
+**Short:** CUDA driver call that turns a green context into a regular CUDA context.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### CUDA
 **Short:** NVIDIA's GPU computing platform: C++ kernel language, nvcc toolchain, runtime/driver APIs and device libraries.
@@ -235,6 +365,18 @@ This is the `cudaXxx` layer in `libcudart` that most code uses. It creates a con
 
 Use it unless you specifically need what it hides. The Driver API is the alternative when contexts must be explicit, when modules are loaded from PTX or cubins produced at run time, or when a library must not assume anything about the process's context, which is why JIT-oriented stacks such as CuPy and PyCUDA sit on the driver layer instead.
 
+### CUDA Tile
+**Short:** NVIDIA tile-level programming model that compiles to CUDA Tile IR with compiler-owned thread mapping.
+**Kind:** tech
+**Lang:** cpp, python
+**Roles:** gpu/kernel-programming @1
+
+### cuda-checkpoint
+**Short:** NVIDIA tool that checkpoints and restores GPU process state.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
 ### cuda-gdb
 **Short:** Source-level device debugger for CUDA kernels: step threads and blocks, inspect shared memory, catch races.
 **Kind:** tech
@@ -255,6 +397,12 @@ It ran an application under device-side instrumentation and reported out-of-boun
 
 It has been removed from the CUDA Toolkit and its functionality moved wholesale into `compute-sanitizer`, which has better SASS-level attribution on current architectures. If a script or a runbook still invokes it, substitute `compute-sanitizer --tool memcheck`; nothing is lost in the move, and on recent GPU generations the old binary will not run at all.
 
+### cuda.core
+**Short:** NVIDIA Pythonic layer over cuda.bindings with streams, graphs, green contexts and checkpointing.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
 ### cuda.laneid
 **Short:** Python-side lane-id intrinsic for GPU kernels, compiling to the same PTX as the CUDA C++ warp primitives.
 **Kind:** api
@@ -273,11 +421,65 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Lang:** python
 **Roles:** gpu/kernel-programming @1
 
+### cuda::ptx
+**Short:** libcu++ header with one-to-one wrappers for PTX instructions.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuda::ptx::clusterlaunchcontrol_try_cancel
+**Short:** cuda::ptx wrapper for the PTX clusterlaunchcontrol try_cancel instruction.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### CUDA_LAUNCH_BLOCKING=1
 **Short:** Environment variable forcing synchronous kernel launches so errors report at the real call site; kills overlap.
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/gpu-profiling-and-debugging @1
+
+### CUDA_MODULE_LOADING
+**Short:** Environment variable that selects lazy or eager CUDA module loading.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### CUDA_MPS_ACTIVE_THREAD_PERCENTAGE
+**Short:** CUDA MPS variable that limits the share of threads a client or daemon may use.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### CUDA_MPS_CLIENT_PRIORITY
+**Short:** CUDA MPS variable that gives a client a lower stream priority range.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### CUDA_MPS_LOG_DIRECTORY
+**Short:** CUDA MPS variable that sets where control.log and server.log are written.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### CUDA_MPS_PINNED_DEVICE_MEM_LIMIT
+**Short:** CUDA MPS variable that caps pinned device memory per device.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### CUDA_MPS_PIPE_DIRECTORY
+**Short:** CUDA MPS variable that sets the directory for MPS sockets and pipes.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### CUDA_MPS_SM_PARTITION
+**Short:** CUDA MPS variable that binds a client to a static SM partition.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
 
 ### cudaDeviceGetAttribute
 **Short:** CUDA runtime call that queries one device limit at a time so kernels can size tiles to the actual GPU.
@@ -339,6 +541,12 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, gpu/gpu-profiling-and-debugging @2
 
+### cudaExecutionCtxStreamCreate
+**Short:** CUDA runtime call that creates a stream on an execution context.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### cudaFree
 **Short:** CUDA runtime call releasing a device allocation made by cudaMalloc; pairs with it to avoid leaking GPU memory.
 **Kind:** api
@@ -375,6 +583,12 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
 
+### cudaGetCurrentGraphExec
+**Short:** CUDA device call that returns the executable graph that is now running, for self-relaunch.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### cudaGetDeviceProperties
 **Short:** CUDA call returning SM count, registers and shared memory per SM and compute capability instead of hardcoding.
 **Kind:** api
@@ -386,6 +600,12 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/gpu-profiling-and-debugging @1, gpu/kernel-programming @2
+
+### CUDAGraph.get_graph_data
+**Short:** PyTorch call that returns the topology of a captured CUDA graph.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
 
 ### cudaGraphAddDependencies
 **Short:** CUDA Graph API call that wires an explicit edge between graph nodes when building a launch DAG by hand.
@@ -401,6 +621,12 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 
 ### cudaGraphAddMemcpyNode
 **Short:** CUDA Graph call adding an explicit memcpy node when building a graph node by node instead of by stream capture.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cudaGraphCondAssignDefault
+**Short:** CUDA flag that sets the first value a conditional graph handle reads.
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
@@ -465,6 +691,12 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
 
+### cudaGreenCtxCreate
+**Short:** CUDA runtime call that creates a green context with a partition of SMs.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### cudaHostAlloc
 **Short:** CUDA call allocating pinned host memory so transfers can be async and reach full PCIe/NVLink bandwidth.
 **Kind:** api
@@ -488,6 +720,12 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, runtime-systems/concurrency-and-async @3
+
+### cudaLaunchKernelEx
+**Short:** CUDA runtime call that launches a kernel with extended attributes such as programmatic dependent launch.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### cudaMalloc
 **Short:** The basic CUDA runtime call allocating linear device-resident global memory, freed with cudaFree.
@@ -543,6 +781,12 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, gpu/multi-gpu-and-collectives @3
 
+### cudaMemGetLocationInfo
+**Short:** CUDA runtime call that reports where a Unified Memory allocation now resides.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### cudaMemPoolSetAttribute
 **Short:** Tunes a CUDA memory pool, notably the release threshold deciding how much freed memory the pool keeps instead of returning it to the driver.
 **Kind:** api
@@ -597,6 +841,24 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
 
+### cudaStreamGraphFireAndForget
+**Short:** CUDA stream constant that launches a graph from the device with fire-and-forget semantics.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cudaStreamGraphFireAndForgetAsSibling
+**Short:** CUDA stream constant that launches a graph from the device as a sibling of the launching graph.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cudaStreamGraphTailLaunch
+**Short:** CUDA stream constant that runs a device-launched graph after the current graph finishes.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### cudaStreamSynchronize
 **Short:** CUDA call that blocks the host until one stream's queued work finishes, surfacing any deferred kernel errors.
 **Kind:** api
@@ -615,6 +877,31 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, runtime-systems/concurrency-and-async @2
 
+### cuDeviceGetDevResource
+**Short:** CUDA driver call that reads a device resource such as SMs or work queues.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuDevResourceGenerateDesc
+**Short:** CUDA driver call that builds a resource descriptor from resource groups for a green context.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuDevSmResourceSplitByCount
+**Short:** CUDA driver call that splits an SM resource into groups, rounding counts up.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuDF
+**Short:** RAPIDS GPU dataframe library with a pandas-like API.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/gpu-math-libraries @1, data-movement/batch-and-distributed-compute @2
+**Link:** https://docs.rapids.ai/api/cudf/stable/
+
 ### cuDNN
 **Short:** NVIDIA's tuned deep-learning primitive library: convolution, pooling, RNN, normalization and fused attention.
 **Kind:** tech
@@ -632,6 +919,48 @@ cuDNN implements the primitives deep learning frameworks are built from -- convo
 Work is organized around a plan: you describe the transform once, giving dimensionality, sizes, batch count, in-place or out-of-place, real-to-complex or complex-to-complex, and the library selects algorithms and sizes its workspace at plan time so the repeated call is just an execute on the same handle. Lengths factorable into small primes take the fast radix paths, while a large prime factor falls back to a slower general algorithm.
 
 Reach for it for signal processing, convolution through the frequency domain, and spectral solvers where the data is already on the device. Create plans once and reuse them, since planning is the expensive part, and watch the real-to-complex layout: the output is the half spectrum with a non-obvious padding rule, and misreading it is the usual source of wrong results.
+
+### cuGreenCtxCreate
+**Short:** CUDA driver call that creates a green context from a descriptor.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuGreenCtxDestroy
+**Short:** CUDA driver call that destroys a green context.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuGreenCtxGetDevResource
+**Short:** CUDA driver call that reads the SM count a green context holds.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuGreenCtxRecordEvent
+**Short:** CUDA driver call that records an event across green contexts.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuGreenCtxStreamCreate
+**Short:** CUDA driver call that creates a stream bound to a green context.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuGreenCtxWaitEvent
+**Short:** CUDA driver call that makes a stream wait on an event across green contexts.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuMemGetLocationInfo
+**Short:** CUDA driver call that reports where a Unified Memory allocation now resides.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### cuobjdump
 **Short:** CUDA CLI that inspects fatbinaries and objects: SASS disassembly and the list of embedded architectures.
@@ -717,6 +1046,12 @@ It targets exactly one pattern, 2:4 sparsity, meaning two zeros in every group o
 
 The workflow is prune to the 2:4 pattern, usually with a fine-tuning pass to recover accuracy, compress once, then call the library at inference. Reach for it when weights are already in that pattern and the GEMM is the bottleneck. Arbitrary unstructured sparsity gets nothing from it, and the realized speedup lands well below the ideal because only the matmul portion of a layer changes.
 
+### cuStreamGetGreenCtx
+**Short:** CUDA driver call that returns the green context a stream is bound to.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### CuTe
 **Short:** CUTLASS's C++ template layer of tensor and layout abstractions for building Hopper/Blackwell Tensor Core kernels.
 **Kind:** tech
@@ -727,6 +1062,37 @@ CuTe's core abstraction is the layout, a nested pair of shapes and strides mappi
 
 It is the foundation CUTLASS 3.x was rebuilt on, and it is what makes recent hardware features expressible without hand-written address math: asynchronous bulk copies, warpgroup matrix instructions, and swizzled shared-memory layouts that avoid bank conflicts. Reach for it when writing a tensor-core kernel from scratch. The price is a steep learning curve, since the layout algebra must be understood before the code reads as anything but templates.
 
+### CuTe DSL
+**Short:** Python DSL over CuTe layouts for writing CUDA kernels such as FlashAttention-4 without C++.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
+### cute.printf
+**Short:** CuTe DSL call that prints resolved values from device code.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
+### cuTensorMapEncodeIm2col
+**Short:** CUDA driver call that encodes a tensor map for im2col TMA loads.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuTensorMapEncodeTiled
+**Short:** CUDA driver call that encodes a tensor map for tiled TMA loads.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuTile
+**Short:** NVIDIA tile-based programming model for CUDA, with a Python DSL where the compiler maps tiles to threads.
+**Kind:** tech
+**Lang:** python, cpp
+**Roles:** gpu/kernel-programming @1
+**Link:** https://developer.nvidia.com/cuda/tile
+
 ### CUTLASS
 **Short:** NVIDIA's header-only C++ template library for building near-cuBLAS GEMM and convolution kernels with fused epilogues.
 **Kind:** tech
@@ -736,6 +1102,12 @@ It is the foundation CUTLASS 3.x was rebuilt on, and it is what makes recent har
 CUTLASS decomposes a GEMM into the hierarchy the hardware actually has — threadblock tile, warp tile, instruction tile — and exposes each level as a C++ template parameter, so you assemble a kernel by choosing tile shapes, data types, a swizzle and an epilogue instead of hand-writing the loads and the tensor-core instructions. It is headers compiled into your binary with no runtime library to link, and its layout algebra is what keeps shared-memory tiles correctly padded and double-buffered.
 
 Reach for it when cuBLAS gives you the matmul but not the fusion you need: a custom epilogue, an unusual precision, an activation folded into the output stage. The price is long compile times and template error messages that take practice to read.
+
+### CUTLASS StreamKScheduler
+**Short:** CUTLASS scheduler that splits GEMM work along K for problems with few output tiles.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### DCGM
 **Short:** NVIDIA Data Center GPU Manager: fleet GPU telemetry (utilization, memory, power, thermals, ECC).
@@ -753,6 +1125,13 @@ The practical consequence is that capacity decisions taken from that dashboard a
 **Lang:** cpp
 **Roles:** gpu/multi-gpu-and-collectives @1
 
+### DeepGEMM
+**Short:** DeepSeek library of FP8 GEMM kernels, compiled at run time, for dense and mixture-of-experts layers.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, inference/quantization-and-compression @3
+**Link:** https://github.com/deepseek-ai/DeepGEMM
+
 ### deviceQuery
 **Short:** CUDA sample binary that prints every cudaDeviceProp field, the fastest sanity check of a machine's GPU limits.
 **Kind:** tech
@@ -763,6 +1142,12 @@ It is one of the CUDA samples, a short program that walks every visible device a
 
 It answers the first question of any GPU triage, whether the runtime sees the hardware at all and whether it is the card you think it is, which makes it the standard smoke test inside a container or after a driver change. Modern toolkits no longer ship it as a binary, so you build it from the samples repository, or get the same facts from `nvidia-smi -q` and a few lines calling `cudaGetDeviceProperties` yourself.
 
+### DirectXShaderCompiler
+**Short:** Microsoft HLSL compiler based on LLVM that can emit SPIR-V.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### DPC++ compiler
 **Short:** Intel's SYCL implementation and compiler (icpx/dpcpp) for single-source C++ that targets CPUs, Intel GPUs and beyond.
 **Kind:** tech
@@ -772,6 +1157,12 @@ It answers the first question of any GPU triage, whether the runtime sees the ha
 `icpx -fsycl` compiles single-source C++ in which host code and kernels share a translation unit: the front end splits the device code out and compiles it either ahead of time for named targets or to SPIR-V for finalization by the driver, then embeds the result beside the host object. DPC++ is SYCL 2020 plus Intel extensions such as unified shared memory, subgroups and reductions, several of which were later folded into the standard itself.
 
 Reach for it when the deployment is Intel CPUs, Arc or Data Center GPUs, or when one source genuinely must span vendors through the NVIDIA and AMD plugins. Against CUDA it trades a narrower ecosystem for portability, and the SPIR-V path means kernels are finalized at run time unless you compile ahead of time for the exact device, which is worth doing where startup latency matters.
+
+### EventOverlap
+**Short:** DeepEP interface that overlaps communication with computation on separate streams.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/multi-gpu-and-collectives @1
 
 ### Flash Attention 2
 **Short:** IO-aware fused attention kernel that cuts memory traffic and runs 2-4x faster than naive attention.
@@ -823,6 +1214,24 @@ The kernel fuses the whole attention block, the query-key product, the scaling, 
 
 The backward pass makes the same bargain in the other direction, recomputing scores from saved statistics instead of storing the score matrix, trading arithmetic that is cheap here for bandwidth that is not. That is why it cuts activation memory during training as much as it improves speed, and why long-context training plans simply assume it is present rather than treating it as an optimization.
 
+### GFXReconstruct
+**Short:** Vulkan SDK tool that captures and replays API calls.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### glslang
+**Short:** Khronos GLSL compiler front end that produces SPIR-V for Vulkan.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### glslc
+**Short:** GCC-style compiler driver over glslang that builds GLSL to SPIR-V for Vulkan.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### Gluon
 **Short:** Lower-level sibling language shipped inside the Triton repository, exposing tile layouts, shared memory and warp specialization explicitly.
 **Kind:** tech
@@ -832,6 +1241,19 @@ The backward pass makes the same bargain in the other direction, recomputing sco
 Triton's bargain is that the compiler picks the layouts: you write block-level tile code and it decides how a tile maps onto warps, lanes and shared memory. Gluon gives that decision back to the kernel while reusing the same compiler stack and the same Python surface, which is what puts CUTLASS-grade control within reach without moving to C++ templates.
 
 It is an expert path, worth taking only once a profiler shows the layout Triton chose is the bottleneck -- typically a kernel chasing the newest tensor-core and warp-specialization features. For everything else, the automation being removed here is the reason to use Triton in the first place.
+
+### Google Cloud TPU
+**Short:** Google custom tensor processing units, rented through Google Cloud for training and inference, programmed with JAX, PyTorch and TensorFlow.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://cloud.google.com/tpu
+
+### gpudebug
+**Short:** CLI to navigate Metal GPU traces from scripts and agents.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### GPUDirect RDMA
 **Short:** NVIDIA capability letting a NIC DMA straight into GPU memory, skipping host bounce buffers on inter-node traffic.
@@ -855,6 +1277,72 @@ It is what lets multi-node NCCL and MPI collectives reach line rate, and topolog
 **Lang:** *
 **Roles:** gpu/multi-gpu-and-collectives @1
 
+### Gunrock
+**Short:** Research GPU graph library with a frontier-centric programming model.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### Helion
+**Short:** PyTorch kernel DSL that writes ops in hl.tile loops and lowers to Triton.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
+### HIP IPC
+**Short:** HIP calls for sharing device memory between processes through IPC handles.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### HIP peer API
+**Short:** HIP peer access calls such as hipDeviceEnablePeerAccess and hipMemcpyPeer.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### hipBLAS
+**Short:** AMD ROCm BLAS library with a cuBLAS-like API.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### hipBLASLt
+**Short:** AMD ROCm library for fused mixed-precision GEMM.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### hipcc
+**Short:** AMD HIP compiler driver that targets AMDGPU through --offload-arch.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, gpu/gpu-portability-and-precision @2
+
+### hipCUB
+**Short:** CUB-compatible wrapper that uses rocPRIM on AMD and CUB on NVIDIA.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### hipDeviceGetAttribute
+**Short:** HIP call that reads a device attribute such as warp size or SM count.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### hipDeviceProp_t
+**Short:** HIP struct with device properties such as gcnArchName and warpSize.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### HIPIFY
+**Short:** AMD tool that translates CUDA source code to HIP.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1
+
 ### hipify-clang
 **Short:** AMD tool that translates CUDA source to HIP by parsing the real AST, more accurate than the text-pattern hipify-perl.
 **Kind:** tech
@@ -875,6 +1363,18 @@ It is a text substitution script, a large table of CUDA identifiers mapped to HI
 
 That is also its limit. Anything hidden behind a macro, a template parameter or a conditional include is invisible to it, and a wrongly substituted token looks correct until the build fails or, worse, succeeds and behaves differently. Reach for it to survey how much of a codebase is mechanically portable; for the migration you intend to keep, hipify-clang's syntax-tree translation is the one to trust.
 
+### hipRTC
+**Short:** HIP runtime compilation library, split out of HIP since 7.0.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### IBGDA
+**Short:** InfiniBand GPUDirect Async: a GPU kernel posts RDMA work requests with no CPU in the path.
+**Kind:** concept
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
 ### In-kernel assert
 **Short:** assert() inside a CUDA kernel: aborts and prints file, line and thread on failure; compiled out under NDEBUG.
 **Kind:** api
@@ -892,6 +1392,19 @@ That is also its limit. Anything hidden behind a macro, a template parameter or 
 **Kind:** spec
 **Lang:** *
 **Roles:** gpu/multi-gpu-and-collectives @1, runtime-systems/io-networking-and-syscalls @2
+
+### Instruments
+**Short:** Apple profiler with a GPU timeline, limiter counters and Metal bandwidth data.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1, observability/profiling-and-performance @2
+
+### Intel Gaudi 3
+**Short:** Intel AI accelerator for training and inference, with built-in Ethernet networking.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://www.intel.com/content/www/us/en/products/details/processors/ai-accelerators/gaudi.html
 
 ### Intel oneAPI
 **Short:** Intel's SYCL toolchain and library stack: icpx/dpcpp compilers plus oneMKL and oneDNN math and DNN libraries.
@@ -935,6 +1448,12 @@ You express a loop as `Kokkos::parallel_for` over an execution space and your ar
 
 It is heavily used in national-laboratory and HPC codebases, where a simulation has to outlive several generations of accelerator. The costs are a C++ template idiom the whole team has to learn and a ceiling set by the abstraction rather than by the hardware, so a kernel that dominates the runtime may still be worth writing natively.
 
+### KosmicKrisp
+**Short:** Mesa Vulkan 1.4 driver that runs on Metal 4 on Apple silicon, in the Vulkan SDK.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1
+
 ### launch_bounds
 **Short:** CUDA per-kernel compiler hint capping registers for a target block size; preferred over a file-wide maxrregcount.
 **Kind:** api
@@ -961,6 +1480,18 @@ Dynamic parallelism, a kernel launching another kernel, is not free-standing cod
 
 Getting it wrong shows up as a link error naming a device launch symbol, which is why the two flags are always mentioned together. It only matters if you actually issue device-side launches. Note that relocatable device code also disables some whole-program device optimizations, so enable it for the translation units that need it rather than across the entire build.
 
+### llvm-objdump
+**Short:** LLVM tool that disassembles object files, including AMDGPU code objects.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### Mesa RADV
+**Short:** Default open-source AMD Vulkan driver on Linux.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1, gpu/kernel-programming @2
+
 ### Metal
 **Short:** Apple's GPU compute and graphics API with MSL kernels, plus MPS and MPSGraph tuned primitive libraries.
 **Kind:** tech
@@ -971,6 +1502,36 @@ Kernels are written in the Metal Shading Language, a C++-based dialect, and comp
 
 It is the only first-class compute path on Apple hardware, and it is what PyTorch's MPS backend, llama.cpp's Metal backend and Core ML's GPU path sit on. Reach for it for on-device inference and Mac-native tooling. There is no portability story at all, so cross-platform code targets it indirectly through an abstraction layer or through one of those higher-level runtimes.
 
+### Metal API Validation
+**Short:** Metal debug layer that finds host-side API misuse.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### Metal compiler
+**Short:** Apple compiler that turns MSL into Metal IR and links a .metallib.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### Metal Feature Set Tables
+**Short:** Apple tables of Metal GPU family features and limits.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-portability-and-precision @1
+
+### Metal Performance HUD
+**Short:** Metal overlay that shows frame time, GPU time and memory.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### Metal Performance Primitives
+**Short:** Metal 4 tensor operations in MSL, such as matmul2d and convolution2d.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-math-libraries @1
+
 ### Metal Performance Shaders
 **Short:** Apple's tuned GPU kernel library plus the MPSGraph API, the compute stack for Apple silicon.
 **Kind:** tech
@@ -980,6 +1541,24 @@ It is the only first-class compute path on Apple hardware, and it is what PyTorc
 MPS is the tuned kernel library, covering matrix multiply, convolution, pooling, normalization, reductions and image operations, hand-written per GPU family so you are not authoring shading-language kernels for standard work. MPSGraph sits above it as a deferred graph API: you build the computation symbolically and it fuses and schedules the operations and places them on the GPU or the Neural Engine, so a whole model runs from one compile rather than one encoder per layer.
 
 This is the layer PyTorch's `mps` device and Core ML's GPU path call into, so most people use it without writing against it directly. Reach for it when building a Mac or iOS application around a model and you want the tuned primitives without a framework. Expect gaps, since coverage of unusual operations lags CUDA's and the fallback is a hand-written Metal kernel.
+
+### Metal shader logging
+**Short:** Metal 3.2 feature that writes os_log messages from MSL.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### Metal Shader Validation
+**Short:** Metal instrumented shaders that find memory, resource and cast errors.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### Metal Shading Language
+**Short:** C++17-based language for writing GPU kernels and shaders on Apple GPUs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### MIG
 **Short:** NVIDIA Multi-Instance GPU: hardware partitioning of an A100/H100 into isolated slices shared by several workloads.
@@ -1001,11 +1580,29 @@ The pattern is to configure a card into fixed instances, expose them through the
 
 It suits fleets of small and medium models that individually cannot fill a card and must not interfere with each other. The tradeoffs are that a replica stays capped at its slice even when neighbours are idle, that the coarse profile sizes strand some capacity, and that changing the layout means draining the node. Where isolation is not actually required, MPS or plain multi-instance serving packs the same GPU more tightly.
 
+### MIOpen
+**Short:** AMD ROCm library of DNN primitives, the cuDNN counterpart.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### mlx.core.metal
+**Short:** MLX module with start_capture, stop_capture and device_info.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
 ### mma.sync
 **Short:** The PTX warp-level matrix-multiply-accumulate instruction that Tensor Cores actually execute.
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, gpu/gpu-portability-and-precision @2
+
+### MoltenVK
+**Short:** Vulkan layer that runs on top of Metal through SPIRV-Cross.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1
 
 ### MPI
 **Short:** The HPC message-passing standard for multi-process, multi-node jobs; commonly bootstraps NCCL rendezvous across nodes.
@@ -1037,6 +1634,43 @@ Without it, kernels from different processes time-slice the GPU: only one contex
 
 Reach for it when several processes each run kernels too small to fill the GPU, such as an inference fleet of small models or MPI ranks sharing a card. The isolation is soft: clients share memory capacity with no hard quota, and a fatal fault in one can take down the server and its peers. Where the blast radius must be bounded, MIG's hardware partitioning is the correct answer instead.
 
+### MPSGraph
+**Short:** Apple framework that builds and runs compute graphs on the GPU, with Neural Accelerator use on M5.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-math-libraries @1
+
+### MTLCaptureManager
+**Short:** Metal API for programmatic GPU capture to Xcode or a .gputrace file.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### MTLCompileOptions
+**Short:** Metal class that sets run-time compile options such as math mode.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### MTLCounterSampleBuffer
+**Short:** Metal buffer that samples GPU counters and timestamps.
+**Kind:** api
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### mx.fast.metal_kernel
+**Short:** MLX call that builds JIT custom Metal kernels from Python.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
+### MXFP4
+**Short:** OCP Microscaling 4-bit floating point format that shares one scale across a block of 32 values.
+**Kind:** spec
+**Lang:** *
+**Roles:** gpu/gpu-portability-and-precision @1, inference/quantization-and-compression @2
+**Link:** https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf
+
 ### NCCL
 **Short:** NVIDIA's topology-aware GPU collective library (AllReduce, AllGather) under most multi-GPU training stacks.
 **Kind:** tech
@@ -1046,6 +1680,24 @@ Reach for it when several processes each run kernels too small to fill the GPU, 
 NCCL implements the collective operations distributed training is built from — AllReduce, AllGather, ReduceScatter, Broadcast — and picks a ring or tree algorithm matched to the machine's actual topology, so a reduction crosses NVLink where it can and PCIe or the network only where it must. PyTorch DDP, FSDP, DeepSpeed and tensor-parallel inference all bottom out here.
 
 You rarely call it directly; you notice it when scaling stalls, and the first move is to measure achieved bus bandwidth with `nccl-tests` before blaming the model. Topology also dictates architecture: an interconnect that is fast inside a node and slow between nodes is why tensor parallelism stays within a node while data or pipeline parallelism spans them.
+
+### NCCL device API
+**Short:** NCCL device-side API for GPU-initiated communication, with LSA pointers and barriers.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### NCCL EP
+**Short:** NCCL expert-parallel library for MoE dispatch and combine on LSA and GIN.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### NCCL fault tolerance
+**Short:** NCCL features to abort hung collectives and drop failed ranks without restarting the job.
+**Kind:** concept
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
 
 ### nccl-tests
 **Short:** NVIDIA's benchmark suite that measures achieved collective bandwidth (all-reduce busbw) against a topology's ceiling.
@@ -1057,6 +1709,12 @@ These are MPI-launched benchmark binaries — `all_reduce_perf`, `all_gather_per
 
 Run it before you profile a slow distributed training job. In a few minutes it separates "the interconnect, topology or NCCL environment is misconfigured" from "the model code is the problem", which is otherwise an expensive thing to work out from training throughput alone. It is also the standard smoke test after any driver, firmware, topology or container-image change on a GPU cluster, precisely because a silent fallback to a slower transport looks exactly like a normal run.
 
+### nccl4py
+**Short:** Python bindings for NCCL.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/multi-gpu-and-collectives @1
+
 ### ncclCommInitRankConfig
 **Short:** Initializes an NCCL communicator with an explicit ncclConfig_t, enabling non-blocking init, split-share and a chosen CGA cluster size.
 **Kind:** api
@@ -1065,6 +1723,12 @@ Run it before you profile a slow distributed training job. In a few minutes it s
 
 ### ncclCommSplit
 **Short:** Carves a sub-communicator out of an existing NCCL communicator without a second rendezvous - the tensor-parallel and pipeline-parallel sub-group pattern.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### ncclCommWindowRegister
+**Short:** NCCL call that registers a buffer as a symmetric memory window across ranks.
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/multi-gpu-and-collectives @1
@@ -1084,6 +1748,12 @@ Two things are hard to get from the command line. Source view interleaves CUDA, 
 **Kind:** tech
 **Lang:** cpp
 **Roles:** gpu/multi-gpu-and-collectives @1, caching/semantic-and-llm-cache @2
+
+### NPKit
+**Short:** Fine-grained trace events inside RCCL collective kernels.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### NPP
 **Short:** NVIDIA Performance Primitives: GPU image and signal routines for resize, colour conversion and JPEG decode.
@@ -1121,6 +1791,12 @@ The report answers one question well, which is what limits this kernel. Speed of
 **Short:** Nsight Compute report section: load/store transactions, sectors requested vs needed, DRAM/L2 throughput vs peak.
 **Kind:** api
 **Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### Nsight Graphics
+**Short:** NVIDIA frame debugger and profiler for Vulkan and Direct3D.
+**Kind:** tech
+**Lang:** cpp
 **Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### Nsight Systems
@@ -1219,6 +1895,48 @@ It disassembles a cubin, an ELF holding device code for one architecture, into S
 
 Reach for it when the question is what the compiler really emitted: whether a loop was unrolled, whether a local array spilled into local memory, whether the tensor-core instruction you expected is present at all. Note the division of labour with `cuobjdump`, which understands fatbinary containers inside executables and delegates the disassembly, while this tool works on an extracted cubin and owns the graph and analysis output.
 
+### NVFP4
+**Short:** NVIDIA 4-bit floating point format with block scaling, run by fifth-generation Tensor Cores on Blackwell.
+**Kind:** spec
+**Lang:** *
+**Roles:** gpu/gpu-portability-and-precision @1, inference/quantization-and-compression @2
+**Link:** https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/
+
+### NVIDIA B200
+**Short:** Blackwell data-center GPU with fifth-generation Tensor Cores and FP4 support.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://www.nvidia.com/en-us/data-center/dgx-b200/
+
+### NVIDIA DGX Spark
+**Short:** Desktop AI computer built on the GB10 Grace Blackwell chip with 128 GB of unified memory.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://www.nvidia.com/en-us/products/workstations/dgx-spark/
+
+### NVIDIA GB200 NVL72
+**Short:** Liquid-cooled rack that joins 72 Blackwell GPUs and 36 Grace CPUs in one NVLink domain.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1, gpu/multi-gpu-and-collectives @2
+**Link:** https://www.nvidia.com/en-us/data-center/gb200-nvl72/
+
+### NVIDIA H100
+**Short:** Hopper data-center GPU with fourth-generation Tensor Cores and an FP8 Transformer Engine.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://www.nvidia.com/en-us/data-center/h100/
+
+### NVIDIA H200
+**Short:** Hopper GPU with 141 GB of HBM3e memory and 4.8 TB/s of bandwidth.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/accelerator-hardware @1
+**Link:** https://www.nvidia.com/en-us/data-center/h200/
+
 ### NVIDIA Nsight
 **Short:** NVIDIA's GPU profiling and debugging tool family (Systems, Compute, Graphics) for kernel and timeline analysis.
 **Kind:** tech
@@ -1228,6 +1946,25 @@ Reach for it when the question is what the compiler really emitted: whether a lo
 Two of the tools are the ones you actually reach for. Nsight Systems is the timeline profiler: it shows CPU threads, CUDA API calls, kernel executions, memory copies and your own annotated ranges on one axis, which is how you discover that the GPU is idle waiting on the data loader rather than slow. Nsight Compute is the per-kernel profiler, reporting occupancy, achieved memory and compute throughput, roofline position and the stall reasons behind them.
 
 Use them in that order: the timeline tells you which kernel matters, the kernel profiler tells you why it is slow. They replace nvprof on current GPU architectures. One thing to keep in mind is that the kernel profiler replays each kernel several times to collect its counters, so its reported wall clock is not your application's wall clock.
+
+### NVIDIA Warp
+**Short:** Python framework that compiles functions to CUDA and CPU kernels for simulation, geometry and differentiable graphics.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+**Link:** https://github.com/NVIDIA/warp
+
+### nvidia-cuda-mps-control
+**Short:** NVIDIA control daemon and CLI for CUDA MPS.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### nvidia-cuda-mps-server
+**Short:** Per-user CUDA MPS server process started by the daemon.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### nvidia-smi
 **Short:** NVIDIA's CLI for GPU inventory and telemetry: driver version, utilization, memory, power and thermals.
@@ -1248,6 +1985,12 @@ Reach for it for fleet-level questions — is this GPU busy, is its memory full,
 It prints one line per device per interval, by default every second, with SM and memory-controller utilization, encoder and decoder activity, framebuffer use, power draw, temperature, SM and memory clocks and PCIe throughput, with flags to choose the metric groups and restrict the device list. Unlike the default table it is a stream rather than a snapshot, so it pipes straight to a file and lines up against a job's own timestamps.
 
 Reach for it as the cheap first look at a long run: whether the GPU is busy at all, whether power or thermal limits are capping the clocks, whether memory is creeping up over hours. Read the utilization column as carefully here as anywhere else, since it counts intervals in which a kernel was resident rather than how well the SMs were used, so a flat line at 100 is a starting point rather than a verdict.
+
+### nvJitLink
+**Short:** NVIDIA runtime device linker with link-time optimization.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### nvJPEG
 **Short:** NVIDIA GPU library for JPEG decode and image preprocessing, keeping the pipeline off the CPU.
@@ -1284,6 +2027,19 @@ It is a property of the machine rather than of your code: it needs an NVSwitch f
 **Kind:** api
 **Lang:** *
 **Roles:** gpu/multi-gpu-and-collectives @1
+
+### nvmath-python
+**Short:** NVIDIA Python bindings to cuBLAS, cuFFT and other math libraries, for calls from host or device code.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/gpu-math-libraries @1
+**Link:** https://github.com/NVIDIA/nvmath-python
+
+### NVML
+**Short:** NVIDIA C library for GPU monitoring and management.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### nvrtc
 **Short:** NVIDIA's runtime CUDA C++ to PTX compiler library; backs JIT kernel paths in CuPy, Numba, PyCUDA and PyTorch.
@@ -1323,6 +2079,20 @@ You push and pop named ranges around regions of your own code, and the profiler 
 
 Add the ranges before you profile rather than after. Without them the hardest part of reading a large GPU trace is working out which phase of your program a given burst of kernels belongs to, and that is exactly the question the timeline cannot answer on its own.
 
+### Omniperf
+**Short:** Former name of AMD rocprofiler-compute, a kernel profiler with roofline and memory charts for Instinct GPUs.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+**Link:** https://github.com/ROCm/rocprofiler-compute
+
+### oneAPI
+**Short:** Intel cross-architecture programming toolkit built on SYCL, with the DPC++ compiler and math libraries for CPUs and GPUs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1, gpu/gpu-math-libraries @2
+**Link:** https://www.intel.com/content/www/us/en/developer/tools/oneapi/overview.html
+
 ### oneAPI for AMD GPUs
 **Short:** Codeplay-built oneAPI plugin adding an AMD backend to the DPC++ compiler, so one SYCL source also targets ROCm hardware.
 **Kind:** tech
@@ -1356,6 +2126,20 @@ This is the path when one SYCL codebase must run on Intel and NVIDIA hardware in
 maintaining a separate CUDA fork. The catch is performance rather than correctness: a kernel
 tuned for one vendor's memory hierarchy and subgroup width rarely lands at native speed on
 another, and the newest CUDA features surface here later than in nvcc.
+
+### oneDNN
+**Short:** UXL Foundation library of deep learning primitives for Intel CPUs and GPUs and other architectures.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+**Link:** https://github.com/uxlfoundation/oneDNN
+
+### Open MPI
+**Short:** Open source MPI implementation that runs multi-process jobs across nodes, with CUDA-aware transfers between GPUs.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/multi-gpu-and-collectives @1
+**Link:** https://www.open-mpi.org/
 
 ### OpenAI Triton
 **Short:** Python-embedded DSL for writing block-level GPU kernels without CUDA C++; also the torch.compile codegen backend.
@@ -1427,11 +2211,23 @@ Reach for it when you want the CUDA model itself from Python with nothing in bet
 **Lang:** python
 **Roles:** gpu/gpu-portability-and-precision @1, model-training/deep-learning-framework @2, inference/quantization-and-compression @3
 
+### PyTorch MPS backend
+**Short:** PyTorch backend for Apple GPUs through the mps device.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
 ### PyTorch torch.channels_last
 **Short:** PyTorch NHWC memory format that, with the right dtype and alignment, unlocks cuDNN's fastest Tensor Core convs.
 **Kind:** api
 **Lang:** python
 **Roles:** gpu/gpu-portability-and-precision @1, inference/compiler-and-runtime-optimization @2, model-training/deep-learning-framework @3
+
+### PyTorch TunableOp
+**Short:** PyTorch ROCm feature that tunes GEMM solutions.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/gpu-math-libraries @1
 
 ### PYTORCH_CUDA_ALLOC_CONF
 **Short:** Environment variable tuning PyTorch's caching allocator; expandable_segments:True is the usual fix for fragmentation.
@@ -1443,11 +2239,53 @@ The signature of the problem it solves is an OOM whose own message says there is
 
 The trap is why this is an environment variable rather than a function call: **the allocator reads it once at first CUDA initialization**, so setting it after your first `.cuda()` does nothing at all and looks exactly like the setting not working. Export it before the process starts. Two caveats on `expandable_segments`: it can interact badly with a library that takes raw pointers into PyTorch memory and assumes a stable mapping, and it changes what a memory snapshot looks like, so profile with the setting you intend to ship.
 
+### Radeon GPU Profiler
+**Short:** AMD low-level GPU profiler for Radeon hardware.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### RCCL
+**Short:** AMD NCCL-compatible collective library for xGMI, PCIe, InfiniBand and RoCE.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### RCCL Replayer
+**Short:** RCCL tool that replays per-rank collective logs to reproduce hangs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### rccl-tests
+**Short:** Bandwidth and correctness test suite for RCCL collectives.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### RenderDoc
+**Short:** Graphics debugger that captures and inspects frames from Vulkan, Direct3D and OpenGL apps.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### rocBLAS
+**Short:** AMD ROCm BLAS library for Levels 1 to 3.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
 ### RoCEv2
 **Short:** RDMA over Converged Ethernet version 2, which carries RDMA in routable UDP/IP packets and needs PFC and ECN tuning to avoid loss.
 **Kind:** spec
 **Lang:** *
 **Roles:** gpu/multi-gpu-and-collectives @1, runtime-systems/io-networking-and-syscalls @2
+
+### ROCgdb
+**Short:** AMD ROCm GDB-based debugger for GPU code.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### ROCm
 **Short:** AMD's GPU compute stack: HIP runtime plus rocBLAS/MIOpen/rocProf, mirroring the CUDA library and tooling roles.
@@ -1469,6 +2307,18 @@ It collects hardware counters per kernel and presents them as a roofline plus me
 
 The rename from Omniperf is recent enough that the old name still dominates search results and older write-ups; both refer to the same tool. Pair it with the systems profiler, which answers the different question of what happened between the kernels.
 
+### ROCm Compute Viewer
+**Short:** AMD viewer for thread traces and ISA.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### ROCm Data Center Tool
+**Short:** AMD fleet telemetry tool for GPUs in data centers.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
 ### ROCm Systems Profiler
 **Short:** AMD's whole-application tracer for ROCm, the closest analogue of Nsight Systems; formerly named Omnitrace.
 **Kind:** tech
@@ -1478,6 +2328,37 @@ The rename from Omniperf is recent enough that the old name still dominates sear
 It traces the run rather than one kernel -- host threads, HIP API calls, kernel dispatches and data transfers on a single timeline -- which is what exposes the gaps a per-kernel profiler cannot see: a serialized copy, a host bottleneck between launches, a stream that never overlaps anything.
 
 It was called Omnitrace before the rename, and that name is still what most existing documentation and tutorials use.
+
+### rocminfo
+**Short:** AMD ROCm tool that lists GPU agents, gfx names and CU counts.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### rocpd
+**Short:** AMD tool that converts profiling databases to CSV, Perfetto or OTF2.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### rocPRIM
+**Short:** AMD header-only library of block, warp and device primitives.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### rocprof
+**Short:** AMD ROCm command line profiler that collects kernel traces and hardware counters.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
+**Link:** https://rocm.docs.amd.com/projects/rocprofiler-sdk/
+
+### rocprof-compute
+**Short:** AMD ROCm profiler with roofline and memory charts.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### rocprofv3
 **Short:** AMD's current kernel-tracing and hardware-counter CLI for ROCm; rocprof, rocprofv2 and ROCTracer are retired.
@@ -1489,11 +2370,65 @@ It is the command-line front end to ROCprofiler-SDK, collecting kernel traces, H
 
 Treat a document that still invokes the older names as stale on that basis: those binaries no longer ship.
 
+### ROCr Debug Agent
+**Short:** AMD agent that triages GPU memory faults.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### rocSHMEM
+**Short:** AMD OpenSHMEM-like library for GPU-initiated communication over a symmetric heap.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/multi-gpu-and-collectives @1
+
+### rocThrust
+**Short:** AMD ROCm Thrust-compatible parallel algorithm library.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### ROCTx
+**Short:** AMD ROCm API for code annotation in profiler traces.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### rocWMMA
+**Short:** AMD ROCm C++ API for portable matrix-core (WMMA) operations.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
+### SCALE
+**Short:** nvcc-compatible compiler that builds unmodified CUDA source for AMD GPUs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1
+
 ### Sectors/Req
 **Short:** Nsight Compute metric: 32-byte sectors fetched per warp memory instruction; 4 is ideal, higher means waste.
 **Kind:** api
 **Lang:** *
 **Roles:** gpu/gpu-profiling-and-debugging @1, gpu/kernel-programming @3
+
+### Slang
+**Short:** Shading language and compiler that targets SPIR-V, HLSL, Metal and CUDA from one source.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, gpu/gpu-portability-and-precision @2
+
+### SPIRV-Tools
+**Short:** Khronos SPIR-V tools: spirv-val, spirv-opt and spirv-dis.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### synccheck
+**Short:** CUDA tool that detects shared-memory races and barrier misuse.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### syncthreads
 **Short:** CUDA's __syncthreads block barrier: every thread must reach it, which is why divergent calls hang the kernel.
@@ -1506,6 +2441,18 @@ Treat a document that still invokes the older names as stale on that basis: thos
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, runtime-systems/concurrency-and-async @3
+
+### tcgen05
+**Short:** Blackwell fifth-generation tensor core PTX instruction family.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### Tensor Memory
+**Short:** Blackwell dedicated accumulator memory for fifth-generation tensor core operations.
+**Kind:** concept
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
 
 ### threadfence
 **Short:** CUDA memory fence making a thread's prior global writes visible device-wide; needed for cross-block handoff.
@@ -1538,6 +2485,12 @@ Reach for it so that you never hand-write a reduction or a scan, both of which a
 The abstraction is the tile rather than the thread. You declare register tiles and shared tiles of a fixed small shape and call operations on them, including load, store, multiply-accumulate, transpose and reductions, while the library handles the lane mapping, the swizzled shared-memory layout that avoids bank conflicts, and the asynchronous copies that keep the pipeline fed. A fused attention kernel then reads as a few dozen tile operations instead of hundreds of lines of index arithmetic.
 
 It targets recent tensor-core hardware specifically, building on the asynchronous copy and warpgroup matrix instructions that Hopper and Blackwell provide, so it is not a portability layer. Reach for it to write a custom fused kernel where CUTLASS feels too heavy and Triton does not give enough control over the memory pipeline. It is a research-led project, so expect the API to keep moving.
+
+### TileLang
+**Short:** Python DSL on a TVM-based compiler with explicit shared and fragment scopes.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
 
 ### torch.amp.autocast
 **Short:** PyTorch context manager that runs eligible ops in bf16/fp16 automatically while keeping reductions in fp32.
@@ -1603,6 +2556,24 @@ The skill is the reading order. A sawtooth returning to the same floor every ste
 **Lang:** python
 **Roles:** gpu/gpu-profiling-and-debugging @1, gpu/kernel-programming @2, observability/profiling-and-performance @3
 
+### torch.library
+**Short:** PyTorch API that registers custom kernels so Dynamo can trace them.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
+### torch.library.custom_op
+**Short:** PyTorch API that registers a custom op with an optional autograd formula.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
+### torch.mps.profiler
+**Short:** PyTorch MPS profiler for OS-signpost tracing and .gputrace capture.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
 ### torch.profiler
 **Short:** PyTorch's built-in CPU+CUDA profiler: per-operator timing, memory and FLOPs, exported as a Chrome trace.
 **Kind:** api
@@ -1631,6 +2602,25 @@ It takes a comma-separated list of artifact names. `TORCH_LOGS="recompiles"` pri
 
 Reach for it the moment a compiled model is slower than you expected, because none of the three `torch.compile` failure modes announces itself: a graph break is not an error and warns nothing, a recompilation looks like normal warm-up, and hitting `recompile_limit` silently reverts the frame to eager forever. The programmatic counterparts are `torch._dynamo.utils.compile_times()` and `torch._dynamo.explain(fn)(*args)`, which are what you assert on in CI rather than reading logs by eye.
 
+### TransferBench
+**Short:** AMD tool that measures simultaneous copy bandwidth between devices.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### Triton FpSan
+**Short:** Triton compiler instrumentation that checks two kernel variants compute the same floating-point result.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### UCX
+**Short:** Open source communication framework that gives RDMA, shared memory and GPU memory transfers one API, used by MPI libraries.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/multi-gpu-and-collectives @1
+**Link:** https://github.com/openucx/ucx
+
 ### Ultra Ethernet
 **Short:** Ultra Ethernet Consortium specification for an Ethernet transport built for AI and HPC, with its own congestion control and in-network collectives.
 **Kind:** spec
@@ -1647,6 +2637,42 @@ An OpenCL program links against a loader, not a driver. Each vendor installs a s
 
 This is why a single OpenCL binary runs on whatever hardware a machine happens to have, and it is also the usual cause of a program reporting no platforms at all: the runtime package is missing, a vendor entry points at a library that is not there, or a container never mounted the host's driver. Debug it by listing the vendor directory and running `clinfo` before suspecting your own code.
 
+### Vulkan Hardware Database
+**Short:** Online database of Vulkan device limits, features and subgroup sizes across real GPUs.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-portability-and-precision @1
+
+### Vulkan Memory Allocator
+**Short:** GPUOpen Vulkan memory allocator with suballocation and defragmentation.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### Vulkan SDK
+**Short:** Khronos developer kit with Vulkan loader, headers, validation layers, glslang, DXC and tools.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/kernel-programming @1
+
+### Vulkan validation layers
+**Short:** Vulkan SDK layers that check API use, synchronization and GPU-assisted errors.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### vulkaninfo
+**Short:** Vulkan tool that dumps limits, features and memory types of each device.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-profiling-and-debugging @1
+
+### wgmma.mma_async
+**Short:** Hopper asynchronous warpgroup MMA PTX instruction.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### wgpu
 **Short:** Rust implementation of the WebGPU standard, giving portable GPU compute in browsers and in native apps.
 **Kind:** tech
@@ -1656,6 +2682,12 @@ This is why a single OpenCL binary runs on whatever hardware a machine happens t
 It implements the WebGPU API in Rust over native backends, namely Vulkan, Metal, DirectX 12 and OpenGL, so the same code runs as a desktop binary or, compiled to WebAssembly, against the browser's own WebGPU implementation. Compute work is written in WGSL and dispatched as workgroups over storage buffers bound through explicit bind groups and pipelines, with resource state and lifetime validated rather than left to the programmer.
 
 Reach for it when the target is the browser or a portable desktop application and shipping vendor drivers is not an option. It is not a datacentre compute stack: the portable API has no tensor-core-class matrix instructions, buffer size and workgroup limits are conservative, and support for the newest hardware features only arrives once the standard defines them.
+
+### Xcode Metal debugger
+**Short:** Xcode GPU debugger for Metal: frame capture, counters and per-line shader profiling.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-profiling-and-debugging @1
 
 ### xformers
 **Short:** Meta's library of memory-efficient attention kernels and transformer building blocks for PyTorch.
@@ -1676,3 +2708,9 @@ PyTorch's built-in scaled dot product attention now covers the common case, so r
 These are systolic matrix engines inside each Xe-core, separate from the vector engines, executing a dot-product-and-accumulate instruction over a small matrix block with FP16, BF16, INT8 and INT4 inputs accumulating into a wider type. They fill the same role tensor cores do on NVIDIA parts and AMX does on Xeon, letting matrix work run on dedicated hardware while the vector units handle everything that is not a matrix multiply.
 
 You reach them through libraries rather than directly, since oneDNN, OpenVINO and the SYCL joint-matrix extension all target them, so the practical question is whether your precision and layout qualify. Note that not every Intel GPU has them: they are on the Arc, Flex and Max parts, while integrated graphics without XMX fall back to the vector path and lose most of the low-precision advantage.
+
+### ZLUDA
+**Short:** Tool that runs built CUDA apps on AMD Radeon GPUs.
+**Kind:** tech
+**Lang:** rust
+**Roles:** gpu/gpu-portability-and-precision @1
