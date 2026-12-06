@@ -42,6 +42,10 @@ topics, not TypeScript ones.
 
 ## 2. Module Table
 
+Module numbers are stable IDs that prose across the section cites, so modules 17-19 sit at
+their phase position with the next free number. The `#` column in the generated tier tables
+below is the study position from `STUDY_ORDER`, not this ID.
+
 | # | Module Directory | Phase | Difficulty | Key Topics |
 |---|-----------------|-------|-----------|-----------|
 | 1 | [typescript_fundamentals_and_tsconfig](typescript_fundamentals_and_tsconfig/typescript_fundamentals_and_tsconfig.md) | 1 — Type System Core | Beginner | Erasure vs emit, `tsconfig` anatomy, the TS 6.0 strict defaults, `strict` flag-by-flag |
@@ -51,6 +55,7 @@ topics, not TypeScript ones.
 | 5 | [conditional_and_mapped_types](conditional_and_mapped_types/conditional_and_mapped_types.md) | 1 — Type System Core | Advanced | `infer`, distributive conditionals, mapped modifiers, key remapping, the utility types, recursion depth |
 | 6 | [template_literal_types_and_type_level_programming](template_literal_types_and_type_level_programming/template_literal_types_and_type_level_programming.md) | 1 — Type System Core | Advanced | Template literal types, tuple manipulation, type-level arithmetic, when to stop |
 | 7 | [classes_decorators_and_resource_management](classes_decorators_and_resource_management/classes_decorators_and_resource_management.md) | 2 — The Runtime Boundary | Intermediate | Class typing, `this` types, decorators `[5.0]` vs `experimentalDecorators`, enums vs unions, `using` `[5.2]` |
+| 17 | [asynchrony_in_the_type_system](asynchrony_in_the_type_system/asynchrony_in_the_type_system.md) | 2 - The Runtime Boundary | Intermediate | `Promise<T>` variance, `Awaited` vs `PromiseLike`, `all`/`allSettled` inference, typed `AbortSignal`, `AsyncGenerator<T, TReturn, TNext>`, `void` callbacks, `await using` order |
 | 8 | [modules_resolution_and_package_exports](modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | 2 — The Runtime Boundary | Advanced | ESM vs CJS, `moduleResolution`, `exports` maps, the dual-package hazard, `verbatimModuleSyntax` |
 | 9 | [declaration_files_and_library_authoring](declaration_files_and_library_authoring/declaration_files_and_library_authoring.md) | 2 — The Runtime Boundary | Advanced | `.d.ts` authoring, declaration merging, module augmentation, `isolatedDeclarations` `[5.5]` |
 | 10 | [runtime_validation_and_parse_dont_validate](runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) | 2 — The Runtime Boundary | Intermediate | The type/runtime gap, Zod v4, Standard Schema v1, branded types, trust boundaries |
@@ -58,6 +63,8 @@ topics, not TypeScript ones.
 | 12 | [the_typescript_compiler_and_type_performance](the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) | 3 — Compiler, Scale & Server | Advanced | The compiler pipeline, the TS 7 Go port, `--checkers`, why builds are slow, `skipLibCheck` |
 | 13 | [typescript_for_node_and_backend_services](typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md) | 3 — Compiler, Scale & Server | Advanced | Typed HTTP servers, end-to-end contracts with tRPC and OpenAPI codegen, typed env, error types |
 | 14 | [typescript_in_large_codebases](typescript_in_large_codebases/typescript_in_large_codebases.md) | 3 — Compiler, Scale & Server | Advanced | Project references, composite builds, enforced module boundaries, incremental CI, JS to TS migration |
+| 18 | [typed_javascript_and_jsdoc](typed_javascript_and_jsdoc/typed_javascript_and_jsdoc.md) | 3 - Compiler, Scale & Server | Intermediate | `checkJs` and JSDoc syntax, `@import` `[5.5]`, `@satisfies`/`@overload` `[5.0]`, declaration emit from JS, JSDoc forms 7.0 dropped |
+| 19 | [compiler_api_and_codemods](compiler_api_and_codemods/compiler_api_and_codemods.md) | 3 - Compiler, Scale & Server | Advanced | AST vs symbol vs type, ts-morph vs raw API vs jscodeshift, rename-safe transforms, `tsc6` and the 7.1 API, testing codemods |
 | 15 | [testing_typed_code](testing_typed_code/testing_typed_code.md) | 4 — Practice & Judgment | Intermediate | `expectTypeOf`, `tsd`, `@ts-expect-error` as an assertion, typing mocks, testing inference |
 | 16 | [typescript_patterns_and_antipatterns](typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md) | 4 — Practice & Judgment | Advanced | Branded types over `as`, containing `any`, HKT workarounds, over-abstraction, when to stop |
 
@@ -67,8 +74,8 @@ topics, not TypeScript ones.
 
 ```mermaid
 flowchart LR
-    p1(["Phase 1<br/>Type System Core<br/>6 modules"]) --> p2(["Phase 2<br/>The Runtime Boundary<br/>5 modules"])
-    p2 --> p3(["Phase 3<br/>Compiler, Scale<br/>and the Server<br/>3 modules"])
+    p1(["Phase 1<br/>Type System Core<br/>6 modules"]) --> p2(["Phase 2<br/>The Runtime Boundary<br/>6 modules"])
+    p2 --> p3(["Phase 3<br/>Compiler, Scale<br/>and the Server<br/>5 modules"])
     p3 --> p4(["Phase 4<br/>Practice and<br/>Judgment<br/>2 modules"])
     classDef core fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef edge fill:#2c313a,stroke:#c678dd,color:#abb2bf
@@ -91,23 +98,26 @@ flowchart LR
 | 5 | [Conditional & Mapped Types](conditional_and_mapped_types/conditional_and_mapped_types.md) | Types that compute types — and every utility type explained by implementing it |
 | 6 | [Template Literal Types & Type-Level Programming](template_literal_types_and_type_level_programming/template_literal_types_and_type_level_programming.md) | The far end, and the judgment to not go there |
 
-### Phase 2 — The Runtime Boundary (5 modules)
+### Phase 2 - The Runtime Boundary (6 modules)
 
 | # | Module | Why it is here |
 |---|--------|----------------|
 | 7 | [Classes, Decorators & Resource Management](classes_decorators_and_resource_management/classes_decorators_and_resource_management.md) | The constructs that do not fully erase, and what that costs |
+| 17 | [Asynchrony in the Type System](asynchrony_in_the_type_system/asynchrony_in_the_type_system.md) | How promises, async iterators and cancellation are typed, and where the types lie |
 | 8 | [Modules, Resolution & Package Exports](modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | Why "it works locally but not when published" |
 | 9 | [Declaration Files & Library Authoring](declaration_files_and_library_authoring/declaration_files_and_library_authoring.md) | Shipping types other people depend on |
 | 10 | [Runtime Validation & Parse, Don't Validate](runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) | Types are gone at runtime; the trust boundary is not |
 | 11 | [TypeScript at Runtime — Node, Deno, Bun](typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md) | Running `.ts` with no build step, and exactly what that forbids |
 
-### Phase 3 — Compiler, Scale & the Server (3 modules)
+### Phase 3 - Compiler, Scale & the Server (5 modules)
 
 | # | Module | Why it is here |
 |---|--------|----------------|
 | 12 | [The TypeScript Compiler & Type Performance](the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) | The pipeline is in this curriculum *because* of build speed |
 | 13 | [TypeScript for Node & Backend Services](typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md) | The section's claim to full-stack: typed servers and end-to-end contracts |
 | 14 | [TypeScript in Large Codebases](typescript_in_large_codebases/typescript_in_large_codebases.md) | Project references, enforced boundaries, and migrating a JavaScript codebase |
+| 18 | [Typed JavaScript & JSDoc](typed_javascript_and_jsdoc/typed_javascript_and_jsdoc.md) | The JSDoc syntax that `checkJs` reads, for a migration or a codebase that stays JavaScript |
+| 19 | [Compiler API & Codemods](compiler_api_and_codemods/compiler_api_and_codemods.md) | The codemods that large migrations depend on, written against `tsc6` until tools port to the 7.1 API |
 
 ### Phase 4 — Practice & Judgment (2 modules)
 
@@ -122,6 +132,7 @@ flowchart LR
   module 5's `infer`.
 - Module 9 assumes module 8's resolution model — you cannot ship types correctly without
   knowing how they are found.
+- Module 19 assumes module 12's `tsc6` API gap and module 14's migration plan.
 - **This section is a prerequisite for [`../react/`](../react/README.md)**, whose every
   example is TypeScript. It is *not* a prerequisite for
   [`../frontend_platform/`](../frontend_platform/README.md) Phase 1, which is browser-level.
@@ -134,7 +145,7 @@ This section is exhaustive by design. That is right for a reference and wrong fo
 two weeks from an interview, so there are **three ways through it**; the game's Study view
 surfaces them as a Full / Senior / Principal toggle.
 
-### Full Path (16 modules)
+### Full Path (19 modules)
 
 The complete curriculum in the order above — see
 [4-Phase Learning Path](#3-4-phase-learning-path). Nothing is dropped.
@@ -144,7 +155,7 @@ of using the type system; Principal is the judgment about what it costs — whic
 what build-time price, and what you tell a team *not* to reach for.
 
 <!-- study-path-table senior -->
-### Senior Path (10 modules)
+### Senior Path (11 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -154,27 +165,29 @@ what build-time price, and what you tell a team *not* to reach for.
 | 4 | [generics_and_type_parameters](generics_and_type_parameters/generics_and_type_parameters.md) | module page only |
 | 5 | [conditional_and_mapped_types](conditional_and_mapped_types/conditional_and_mapped_types.md) | module page only |
 | 7 | [classes_decorators_and_resource_management](classes_decorators_and_resource_management/classes_decorators_and_resource_management.md) | module page only |
-| 8 | [modules_resolution_and_package_exports](modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | module page only |
-| 10 | [runtime_validation_and_parse_dont_validate](runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) | module page only |
-| 11 | [typescript_at_runtime_node_deno_bun](typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md) | module page only |
-| 15 | [testing_typed_code](testing_typed_code/testing_typed_code.md) | module page only |
+| 8 | [asynchrony_in_the_type_system](asynchrony_in_the_type_system/asynchrony_in_the_type_system.md) | module page only |
+| 9 | [modules_resolution_and_package_exports](modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | module page only |
+| 11 | [runtime_validation_and_parse_dont_validate](runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) | module page only |
+| 12 | [typescript_at_runtime_node_deno_bun](typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md) | module page only |
+| 18 | [testing_typed_code](testing_typed_code/testing_typed_code.md) | module page only |
 
-**Not in this path** (6 of 16, Full Path only): `template_literal_types_and_type_level_programming`, `declaration_files_and_library_authoring`, `the_typescript_compiler_and_type_performance`, `typescript_for_node_and_backend_services`, `typescript_in_large_codebases`, `typescript_patterns_and_antipatterns`
+**Not in this path** (8 of 19, Full Path only): `template_literal_types_and_type_level_programming`, `declaration_files_and_library_authoring`, `the_typescript_compiler_and_type_performance`, `typescript_for_node_and_backend_services`, `typescript_in_large_codebases`, `typed_javascript_and_jsdoc`, `compiler_api_and_codemods`, `typescript_patterns_and_antipatterns`
 <!-- /study-path-table -->
 
 <!-- study-path-table principal -->
-### Principal Path (6 modules)
+### Principal Path (7 modules)
 
 | # | Module | Files |
 |---|--------|-------|
-| 8 | [modules_resolution_and_package_exports](modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | module page only |
-| 9 | [declaration_files_and_library_authoring](declaration_files_and_library_authoring/declaration_files_and_library_authoring.md) | module page only |
-| 12 | [the_typescript_compiler_and_type_performance](the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) | module page only |
-| 13 | [typescript_for_node_and_backend_services](typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md) | module page only |
-| 14 | [typescript_in_large_codebases](typescript_in_large_codebases/typescript_in_large_codebases.md) | module page only |
-| 16 | [typescript_patterns_and_antipatterns](typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md) | module page only |
+| 9 | [modules_resolution_and_package_exports](modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | module page only |
+| 10 | [declaration_files_and_library_authoring](declaration_files_and_library_authoring/declaration_files_and_library_authoring.md) | module page only |
+| 13 | [the_typescript_compiler_and_type_performance](the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) | module page only |
+| 14 | [typescript_for_node_and_backend_services](typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md) | module page only |
+| 15 | [typescript_in_large_codebases](typescript_in_large_codebases/typescript_in_large_codebases.md) | module page only |
+| 17 | [compiler_api_and_codemods](compiler_api_and_codemods/compiler_api_and_codemods.md) | module page only |
+| 19 | [typescript_patterns_and_antipatterns](typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md) | module page only |
 
-**Not in this path** (10 of 16, Full Path only): `typescript_fundamentals_and_tsconfig`, `structural_typing_and_assignability`, `unions_narrowing_and_exhaustiveness`, `generics_and_type_parameters`, `conditional_and_mapped_types`, `template_literal_types_and_type_level_programming`, `classes_decorators_and_resource_management`, `runtime_validation_and_parse_dont_validate`, `typescript_at_runtime_node_deno_bun`, `testing_typed_code`
+**Not in this path** (12 of 19, Full Path only): `typescript_fundamentals_and_tsconfig`, `structural_typing_and_assignability`, `unions_narrowing_and_exhaustiveness`, `generics_and_type_parameters`, `conditional_and_mapped_types`, `template_literal_types_and_type_level_programming`, `classes_decorators_and_resource_management`, `asynchrony_in_the_type_system`, `runtime_validation_and_parse_dont_validate`, `typescript_at_runtime_node_deno_bun`, `typed_javascript_and_jsdoc`, `testing_typed_code`
 <!-- /study-path-table -->
 
 ---
@@ -189,21 +202,23 @@ binary (internally "Project Corsa"): 7.7-11.9x faster full builds, memory down 6
 deprecation bridge, and the removed/deprecated split is load-bearing — most write-ups get
 it wrong by putting too much in the first list.
 
-- **Removed** (hard configuration error, the build stops): `--moduleResolution classic`,
-  `--outFile`, AMD/UMD/SystemJS module emit.
-- **Deprecated** (emits a warning, compiles exactly as before): `esModuleInterop: false`
-  and `allowSyntheticDefaultImports: false`, `--baseUrl` as a resolution root,
-  `--alwaysStrict false`, `--moduleResolution node` (`node10`), `target: es5`,
-  `--downlevelIteration`.
+- **The list:** `--moduleResolution classic`, `--outFile`, AMD/UMD/SystemJS module emit,
+  `esModuleInterop: false` and `allowSyntheticDefaultImports: false`, `--baseUrl` as a
+  resolution root, `--alwaysStrict false`, `--moduleResolution node` (`node10`),
+  `target: es5`, `--downlevelIteration`.
+- **On `tsc` 6.0.3** each one is error TS5101 or TS5107 until `"ignoreDeprecations": "6.0"`
+  silences it and restores the old behaviour.
+- **On 7.0** each one fails with TS5102 or TS5108 ("has been removed"), and
+  `ignoreDeprecations` does not help.
 
-Only three things actually fail a 6.0 build. Everything else on a 5.x config still
-compiles with a warning, which is the whole point of a bridge release. New defaults: `strict: true`, `module: esnext`, `target` floating to the
+New 6.0 defaults: `strict: true`, `module: esnext`, `target` floating to the
 current year (`es2025`), `types: []`, `rootDir: "."`, `noUncheckedSideEffectImports: true`.
 
-**The TS 7.0 caveat that matters most in practice:** there is no stable programmatic
-Compiler API until 7.1. typescript-eslint (8.71.2), ts-jest, ts-morph and framework
-template checkers therefore still run on the aliased
-`typescript@npm:@typescript/typescript6` package (binary `tsc6`).
+**The TS 7.0 caveat that matters most in practice:** 7.0 ships no programmatic Compiler
+API. The new API comes with 7.1 (RC published 2026-12-04), and the tools have not ported to
+it. typescript-eslint (8.74.0), ts-jest, ts-morph (28.0.0) and framework template checkers
+therefore still run on the aliased `typescript@npm:@typescript/typescript6` package (binary
+`tsc6`).
 
 Releases now land every 3-4 months, so this pin goes stale several times a year. Verify
 against the TypeScript devblog rather than memory.
@@ -222,7 +237,7 @@ against the TypeScript devblog rather than memory.
 **REPLACE, DO NOT ANNOTATE.** An answer names the current API, never "`foo()` is
 deprecated, use `bar()`". The three exceptions are in root `CLAUDE.md`.
 
-### Ecosystem pins (verified 2026-10-18)
+### Ecosystem pins (verified 2026-10-18, typescript-eslint and ts-morph 2026-12-06)
 
 Re-check any of these against the project's own release page before writing a version
 number into prose.
@@ -234,7 +249,8 @@ number into prose.
 | Zod / Valibot / ArkType | **4.6.7** / **1.5.0** / **2.2.8** | no Zod v5 |
 | `@standard-schema/spec` | **1.1.0** | a spec, not a runtime library — the `~standard` interface |
 | tRPC | **11.19.0** | accepts any Standard Schema validator natively |
-| typescript-eslint | **8.71.2** | does not yet support TS 7 / tsgo |
+| typescript-eslint | **8.74.0** | peer range `typescript <6.1.0`, so no TS 7 support |
+| ts-morph | **28.0.0** | bundles TypeScript 6.0.2 through `@ts-morph/common` 0.29.0 |
 | Vitest | **5.0.5** | 5.0.0 shipped 2026-09-03; 4.1.11 is the last 4.x |
 | pnpm / npm / Yarn Berry | **12.14.0** / **12.0.2** / **4.18.0** | pnpm 12 (Rust) holds the `latest` tag; 11.x ships under `next-11` |
 | ts-node / tsup | **10.9.2** / **9.0.0** | ts-node's last release is 2023-12-08; prefer `tsx` (4.23.15) or native stripping to run code |
@@ -260,15 +276,18 @@ edition). Also Stage 4 in it: `JSON.parse` source-text access, Iterator Sequenci
 
 ## 5. Case Studies
 
-**None yet — this is a gap, not a policy.** Six are planned and specified in
-[§7 Known Gaps & Planned Work](#7-known-gaps--planned-work); none has been written.
+Six case studies on the 11-section principal template, all on the principal tier. The
+learning path, shared primitives, dependency map and interview shortcuts are in
+[`case_studies/case_studies.md`](case_studies/case_studies.md).
 
-An earlier version of this section justified the absence as "a pure-language section,
-following the `../python/` precedent". That was wrong on the facts:
-[`../python/case_studies/`](../python/case_studies/case_studies.md) holds six studies plus
-an index, and [`../go/case_studies/`](../go/case_studies/case_studies.md) holds six plus an
-index. Both are pure-language sections, and both frame their studies as language and runtime
-work that stops at the process boundary — which is exactly the shape this section needs.
+| Case Study | Focus |
+|-----------|-------|
+| [Design a Typed SDK for a Public API](case_studies/design_a_typed_sdk_for_a_public_api.md) | Declaration emit, `exports` conditions, `attw`/`publint`/`tsd` and semver of types, in that order, across three releases |
+| [Migrate a 400k-Line JavaScript Monorepo](case_studies/migrate_a_400k_line_javascript_monorepo.md) | Conversion, strict flags and project references conflict; one program first, references earned per package |
+| [Design the Type Layer for a Schema-Driven Form Engine](case_studies/design_the_type_layer_for_a_schema_driven_form_engine.md) | Type-level inference hits the 5,000,000-instantiation cap on one form in 420; measured, then replaced by codegen |
+| [Diagnose a Fourteen-Minute Type Check](case_studies/diagnose_a_fourteen_minute_type_check.md) | Three compounding causes plus a red herring, ranked by removal and proved with `--generateTrace` |
+| [Design an End-to-End Contract for Three Consumers](case_studies/design_an_end_to_end_contract_for_three_consumers.md) | Zod as the single source, OpenAPI 3.1 plus a 3.0 projection, `oasdiff` against 15 client snapshots |
+| [Design a Typed Plugin Host](case_studies/design_a_typed_plugin_host.md) | A negative result: `tsc` caught 0 of 40 injected plugin bugs, load-time checks caught 36 |
 
 What *is* true is the boundary: applied, end-to-end **product** design lives in
 [`../react/case_studies/`](../react/case_studies/case_studies.md), where the client system
@@ -292,44 +311,36 @@ or a build, and stops there.
 
 ## 7. Known Gaps & Planned Work
 
-All 16 module pages are written. What is missing is listed here so the next person picks up
-a briefed unit of work rather than re-deriving the gap. Every entry is self-contained: the
-concern, and the reason it is not already covered by a module.
+All items in §7.1 to §7.4 are done. The briefs stay here as the record of what each unit
+of work had to cover.
 
-### 7.1 Case studies — 6 planned, 0 written
-
-There is no `typescript/case_studies/` directory yet. Writing the first one also means
-creating `case_studies/case_studies.md` (the 5-section index the root `CLAUDE.md` requires:
-Quick Start, Full Learning Path, Cross-Cutting, Dependency Map, Interview Prep Shortcuts)
-and adding each file to the `<!-- study-paths -->` block in the same commit.
+### 7.1 Case studies: DONE, 6 of 6 written
 
 Template: the 11-section principal case study, 900-1100 lines. Scope boundary: a TypeScript
 case study designs a type surface, a migration, or a build, and stops at the process
 boundary — product-shaped, end-to-end client design belongs to `../react/case_studies/`.
 
-| # | Proposed file | Concern | What no module teaches |
-|---|---------------|---------|------------------------|
-| 1 | `design_a_typed_sdk_for_a_public_api` | Shipping a type surface as a versioned product | The **sequencing**. It chains declaration emit to `exports` conditions to `tsd`/`attw`/`publint` to semver-of-types across three releases. Module 9 owns emit and module 8 owns resolution and module 15 owns type tests, and each one assumes the others already happened. |
-| 2 | `migrate_a_400k_line_javascript_monorepo` | Strictness and structure adopted at once, under feature pressure | That the prescriptions **conflict**. Modules 1, 14 and 12 each give an ordering and the three fight each other — `composite` forces `declaration: true` on files still under `allowJs`. Only a case study can pick one and pay for it. |
-| 3 | `design_the_type_layer_for_a_schema_driven_form_engine` | A runtime schema producing compile-time-typed values | The case where the honest answer is **codegen**, arrived at after building the type-level version and measuring it with `--extendedDiagnostics`. Modules 5 and 6 teach how far the type system goes; none shows someone deciding it went too far. |
-| 4 | `diagnose_a_fourteen_minute_type_check` | Attribution when causes compound | **Compounding.** Every example in module 12 has exactly one cause. This one has three plus a red herring, ordered by payoff and proven with `--generateTrace` rather than guessed. |
-| 5 | `design_an_end_to_end_contract_for_three_consumers` | Typed contracts when one consumer is not TypeScript | The non-TypeScript consumer. Module 13 §7 sketches this in eight lines of prose and never works it through. |
-| 6 | `design_a_typed_plugin_host` | The case where TypeScript is the wrong tool | The **negative result**, demonstrated. Module 16 §9 asserts it and never shows it. |
+| # | File | Concern | What no module teaches |
+|---|------|---------|------------------------|
+| 1 | `design_a_typed_sdk_for_a_public_api` **done** | Shipping a type surface as a versioned product | The **sequencing**. It chains declaration emit to `exports` conditions to `tsd`/`attw`/`publint` to semver-of-types across three releases. Module 9 owns emit and module 8 owns resolution and module 15 owns type tests, and each one assumes the others already happened. |
+| 2 | `migrate_a_400k_line_javascript_monorepo` **done** | Strictness and structure adopted at once, under feature pressure | That the prescriptions **conflict**. Modules 1, 14 and 12 each give an ordering and the three fight each other: `composite` forces `declaration: true` on files still under `allowJs`. Only a case study can pick one and pay for it. |
+| 3 | `design_the_type_layer_for_a_schema_driven_form_engine` **done** | A runtime schema producing compile-time-typed values | The case where the honest answer is **codegen**, arrived at after building the type-level version and measuring it with `--extendedDiagnostics`. Modules 5 and 6 teach how far the type system goes; none shows someone deciding it went too far. |
+| 4 | `diagnose_a_fourteen_minute_type_check` **done** | Attribution when causes compound | **Compounding.** Every example in module 12 has exactly one cause. This one has three plus a red herring, ordered by payoff and proven with `--generateTrace` rather than guessed. |
+| 5 | `design_an_end_to_end_contract_for_three_consumers` **done** | Typed contracts when one consumer is not TypeScript | The non-TypeScript consumer. Module 13 §7 sketches this in eight lines of prose and never works it through. |
+| 6 | `design_a_typed_plugin_host` **done** | The case where TypeScript is the wrong tool | The **negative result**, demonstrated. Module 16 §9 asserts it and never shows it. |
 
-### 7.2 Modules — 3 planned
+### 7.2 Modules: DONE, 3 of 3 written (modules 17, 18, 19)
 
 | Proposed module | Placement | Why it is missing, and what it covers |
 |-----------------|-----------|----------------------------------------|
-| `compiler_api_and_codemods` | Phase 3, beside `typescript_in_large_codebases` | Five §14 case studies resolve their migration with a codemod this section never teaches. Module 12 §6.5 explains the TS 7.1 Compiler-API gap, which makes the topic *topical* rather than evergreen — write it while that gap is live. Cover: AST vs symbol vs type; `ts-morph` vs the raw Compiler API vs jscodeshift; a rename-safe transform through `getReferencesAtPosition`; why these still run on `tsc6` today; how to test a codemod. |
-| `asynchrony_in_the_type_system` | Phase 2, after `classes_decorators_and_resource_management` | The pieces are scattered across modules 3, 4, 5 and 13, and nothing owns them. Cover: `Promise<T>` variance; `Awaited` vs `PromiseLike`; `Promise.all` tuple inference against `allSettled`'s discriminated union; typed `AbortSignal`; `AsyncGenerator<T, TReturn, TNext>`; `void`-returning callbacks and `no-misused-promises`; `await using` ordering. |
-| `typed_javascript_and_jsdoc` | Phase 1 or Phase 3 | Module 16 §9 twice recommends "JSDoc types with `checkJs`" and the section shows **not one line of JSDoc syntax**. Module 14 §6.6 treats `// @ts-check` as a migration step without teaching what goes inside it. |
+| `compiler_api_and_codemods` **done** | Phase 3, beside `typescript_in_large_codebases` | Five §14 case studies resolve their migration with a codemod this section never teaches. Module 12 §6.5 explains the TS 7.1 Compiler-API gap, which makes the topic *topical* rather than evergreen, so write it while that gap is live. Cover: AST vs symbol vs type; `ts-morph` vs the raw Compiler API vs jscodeshift; a rename-safe transform through `getReferencesAtPosition`; why these still run on `tsc6` today; how to test a codemod. |
+| `asynchrony_in_the_type_system` **done** | Phase 2, after `classes_decorators_and_resource_management` | The pieces are scattered across modules 3, 4, 5 and 13, and nothing owns them. Cover: `Promise<T>` variance; `Awaited` vs `PromiseLike`; `Promise.all` tuple inference against `allSettled`'s discriminated union; typed `AbortSignal`; `AsyncGenerator<T, TReturn, TNext>`; `void`-returning callbacks and `no-misused-promises`; `await using` ordering. |
+| `typed_javascript_and_jsdoc` **done** | Phase 1 or Phase 3 | Module 16 §9 twice recommends "JSDoc types with `checkJs`" and the section shows **not one line of JSDoc syntax**. Module 14 §6.6 treats `// @ts-check` as a migration step without teaching what goes inside it. |
 
-Adding any of these means a `STUDY_ORDER["typescript"]` entry in `game/app.js` at the right
-learning-path position, plus the `<!-- study-paths -->` line, plus `--write-paths`.
 
-### 7.3 Expansions — §7 "Real-World Examples" is the one uniformly thin heading
+### 7.3 Expansions: DONE, §7 "Real-World Examples" expanded in all six modules below
 
-Measured across all 16 module pages: §7 has a median of **27 lines** against §6's **245**,
+Measured across the first 16 module pages before the expansion: §7 has a median of **27 lines** against §6's **245**,
 and **10 of 16 pages have no code block in §7 at all**. Thinnest first:
 
 | Module | §7 lines | Code in §7 |
@@ -341,13 +352,10 @@ and **10 of 16 pages have no code block in §7 at all**. Thinnest first:
 | `testing_typed_code` | 22 | no |
 | `typescript_patterns_and_antipatterns` | 22 | no |
 
-`testing_typed_code` is the weakest page overall — it has both the smallest §6 (194 lines)
-and a prose-only §7. Start there.
 
-### 7.4 Cross-links — four one-directional seams
+### 7.4 Cross-links: DONE, all four back-links added
 
-These four modules link *out* and nothing links *back*. The inbound edit belongs to whoever
-owns the other section; this section cannot make it.
+Each module below now links back to the module in the second column.
 
 | Other section's module | Should link back to |
 |------------------------|---------------------|
@@ -356,9 +364,8 @@ owns the other section; this section cannot make it.
 | `../fastapi/pydantic_v2_deep_dive/` | `runtime_validation_and_parse_dont_validate` |
 | `../react/react_architecture_and_antipatterns/` | `typescript_patterns_and_antipatterns` |
 
-Separately: `runtime_validation_and_parse_dont_validate` is this section's trust-boundary
-module and **nothing anywhere in the repository links to it**. It is the page most likely to
-be wanted from another section and the least reachable.
+`runtime_validation_and_parse_dont_validate` has inbound links from `../react/`,
+`../fastapi/`, `../lld/` and `../rust/`.
 
 ---
 
@@ -389,6 +396,15 @@ carrying an authored `**Short:**` line), all 14 template sections.
 | 14 | `typescript_in_large_codebases/typescript_in_large_codebases.md` | 3 | **done** | 16 | 878 |
 | 15 | `testing_typed_code/testing_typed_code.md` | 4 | **done** | 16 | 851 |
 | 16 | `typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md` | 4 | **done** | 16 | 889 |
+| 17 | `asynchrony_in_the_type_system/asynchrony_in_the_type_system.md` | 2 | **done** | 16 | 851 |
+| 18 | `typed_javascript_and_jsdoc/typed_javascript_and_jsdoc.md` | 3 | **done** | 16 | 849 |
+| 19 | `compiler_api_and_codemods/compiler_api_and_codemods.md` | 3 | **done** | 16 | 912 |
+| - | `case_studies/design_a_typed_sdk_for_a_public_api.md` | case study | **done** | 13 | 904 |
+| - | `case_studies/migrate_a_400k_line_javascript_monorepo.md` | case study | **done** | 15 | 905 |
+| - | `case_studies/design_the_type_layer_for_a_schema_driven_form_engine.md` | case study | **done** | 14 | 905 |
+| - | `case_studies/diagnose_a_fourteen_minute_type_check.md` | case study | **done** | 12 | 1003 |
+| - | `case_studies/design_an_end_to_end_contract_for_three_consumers.md` | case study | **done** | 12 | 945 |
+| - | `case_studies/design_a_typed_plugin_host.md` | case study | **done** | 11 | 918 |
 
 ### Conventions reminder (for future batch agents)
 
@@ -438,12 +454,25 @@ typescript_at_runtime_node_deno_bun
   typescript_at_runtime_node_deno_bun.md  senior
 classes_decorators_and_resource_management
   classes_decorators_and_resource_management.md  senior
+asynchrony_in_the_type_system
+  asynchrony_in_the_type_system.md  senior
 template_literal_types_and_type_level_programming
   template_literal_types_and_type_level_programming.md  -
 typescript_for_node_and_backend_services
   typescript_for_node_and_backend_services.md  principal
 typescript_in_large_codebases
   typescript_in_large_codebases.md  principal
+typed_javascript_and_jsdoc
+  typed_javascript_and_jsdoc.md  -
+compiler_api_and_codemods
+  compiler_api_and_codemods.md  principal
 typescript_patterns_and_antipatterns
   typescript_patterns_and_antipatterns.md  principal
+case_studies
+  design_a_typed_sdk_for_a_public_api.md  principal
+  migrate_a_400k_line_javascript_monorepo.md  principal
+  design_the_type_layer_for_a_schema_driven_form_engine.md  principal
+  diagnose_a_fourteen_minute_type_check.md  principal
+  design_an_end_to_end_contract_for_three_consumers.md  principal
+  design_a_typed_plugin_host.md  principal
 -->

@@ -643,6 +643,7 @@ taught once rather than three times.
 | Module | Key Concepts |
 |--------|-------------|
 | [Classes, Decorators & Resource Management](src/main/java/com/rutik/systemdesign/typescript/classes_decorators_and_resource_management/classes_decorators_and_resource_management.md) | Class typing, `this` types, Stage-3-shaped decorators vs `experimentalDecorators`, `using` |
+| [Asynchrony in the Type System](src/main/java/com/rutik/systemdesign/typescript/asynchrony_in_the_type_system/asynchrony_in_the_type_system.md) | `Promise<T>` variance, `Awaited` vs `PromiseLike`, `all`/`allSettled` inference, typed `AbortSignal`, `AsyncGenerator`, `await using` order |
 | [Modules, Resolution & Package Exports](src/main/java/com/rutik/systemdesign/typescript/modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | ESM vs CJS, `moduleResolution`, `exports` maps, the dual-package hazard, `verbatimModuleSyntax` |
 | [Declaration Files & Library Authoring](src/main/java/com/rutik/systemdesign/typescript/declaration_files_and_library_authoring/declaration_files_and_library_authoring.md) | `.d.ts` authoring, declaration merging, module augmentation, `isolatedDeclarations` |
 | [Runtime Validation & Parse, Don't Validate](src/main/java/com/rutik/systemdesign/typescript/runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) | The type/runtime gap, Zod v4, Standard Schema v1, branded types, trust boundaries |
@@ -654,6 +655,8 @@ taught once rather than three times.
 | [The TypeScript Compiler & Type Performance](src/main/java/com/rutik/systemdesign/typescript/the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) | The pipeline, the TS 7 Go port, `--checkers`, union blowup, `skipLibCheck`, `--generateTrace` |
 | [TypeScript for Node & Backend Services](src/main/java/com/rutik/systemdesign/typescript/typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md) | Typed HTTP servers, end-to-end contracts with tRPC and OpenAPI codegen, typed env, error types |
 | [TypeScript in Large Codebases](src/main/java/com/rutik/systemdesign/typescript/typescript_in_large_codebases/typescript_in_large_codebases.md) | Project references, composite builds, enforced module boundaries, incremental CI, JS to TS migration |
+| [Typed JavaScript & JSDoc](src/main/java/com/rutik/systemdesign/typescript/typed_javascript_and_jsdoc/typed_javascript_and_jsdoc.md) | `checkJs` and JSDoc syntax, `@import`, `@satisfies`/`@overload`, declaration emit from JS, JSDoc forms 7.0 dropped |
+| [Compiler API & Codemods](src/main/java/com/rutik/systemdesign/typescript/compiler_api_and_codemods/compiler_api_and_codemods.md) | AST vs symbol vs type, ts-morph vs raw API vs jscodeshift, rename-safe transforms, `tsc6` and the 7.1 API |
 
 #### Phase 4 — Practice & Judgment
 | Module | Key Concepts |
@@ -661,7 +664,17 @@ taught once rather than three times.
 | [Testing Typed Code](src/main/java/com/rutik/systemdesign/typescript/testing_typed_code/testing_typed_code.md) | `expectTypeOf`, `tsd`, `@ts-expect-error` as an assertion, typing mocks, testing inference |
 | [TypeScript Patterns & Antipatterns](src/main/java/com/rutik/systemdesign/typescript/typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md) | Branded types over `as`, containing `any`, HKT workarounds, over-abstraction, when to stop |
 
-See the [TypeScript Master Index](src/main/java/com/rutik/systemdesign/typescript/README.md) for the full learning path, the Senior/Principal tiers, and the cross-reference map.
+#### TypeScript Case Studies
+| Case Study | Focus |
+|-----------|-------|
+| [Design a Typed SDK for a Public API](src/main/java/com/rutik/systemdesign/typescript/case_studies/design_a_typed_sdk_for_a_public_api.md) | Declaration emit, `exports` conditions, `attw`/`publint`/`tsd`, semver of types across three releases |
+| [Migrate a 400k-Line JavaScript Monorepo](src/main/java/com/rutik/systemdesign/typescript/case_studies/migrate_a_400k_line_javascript_monorepo.md) | Conversion, strict flags and project references in conflict; one program first, references earned per package |
+| [Design the Type Layer for a Schema-Driven Form Engine](src/main/java/com/rutik/systemdesign/typescript/case_studies/design_the_type_layer_for_a_schema_driven_form_engine.md) | Type-level inference hits the instantiation cap on one form in 420, then codegen |
+| [Diagnose a Fourteen-Minute Type Check](src/main/java/com/rutik/systemdesign/typescript/case_studies/diagnose_a_fourteen_minute_type_check.md) | Three compounding causes plus a red herring, ranked by removal, proved with `--generateTrace` |
+| [Design an End-to-End Contract for Three Consumers](src/main/java/com/rutik/systemdesign/typescript/case_studies/design_an_end_to_end_contract_for_three_consumers.md) | Zod single source, OpenAPI 3.1 plus 3.0 projection, `oasdiff` against 15 client snapshots |
+| [Design a Typed Plugin Host](src/main/java/com/rutik/systemdesign/typescript/case_studies/design_a_typed_plugin_host.md) | Negative result: `tsc` caught 0 of 40 injected plugin bugs, load-time checks caught 36 |
+
+See the [TypeScript Master Index](src/main/java/com/rutik/systemdesign/typescript/README.md) for the full learning path, the Senior/Principal tiers, and the cross-reference map, and the [case-study learning path](src/main/java/com/rutik/systemdesign/typescript/case_studies/case_studies.md).
 
 ---
 

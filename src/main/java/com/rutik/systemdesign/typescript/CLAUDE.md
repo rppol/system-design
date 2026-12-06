@@ -39,19 +39,25 @@ version-gated, never from memory.
 deprecation bridge. Get this distinction right, because it is the easiest thing in the
 section to state wrongly:
 
-- **Removed (hard error, the build stops):** `--moduleResolution classic`, `--outFile`,
-  AMD/UMD/SystemJS module emit
-- **Deprecated (warns, still compiles exactly as before):** `esModuleInterop: false` and
+- **6.0 deprecates, 7.0 removes:** `--moduleResolution classic`, `--outFile`,
+  AMD/UMD/SystemJS module emit, `esModuleInterop: false` and
   `allowSyntheticDefaultImports: false`, `--baseUrl` as a resolution root,
   `--alwaysStrict false`, `--moduleResolution node` (i.e. `node10`), `target: es5`,
   `--downlevelIteration`
+- **On `tsc` 6.0.3** each one is error TS5101 or TS5107 until `"ignoreDeprecations": "6.0"`
+  silences it and restores the old behaviour. The 6.0 release notes call `classic` and
+  `outFile` removed, but the 6.0 compiler still runs both behind that flag.
+- **On 7.0** each one fails with TS5102 or TS5108 ("has been removed"), and
+  `ignoreDeprecations` does not help. `moduleResolution: "node10"` gives
+  `error TS5108: Option 'moduleResolution=node10' has been removed`.
 
-The deprecated list is the long one, and that is the part most sources get wrong: 6.0 is a
-bridge, so almost everything it disapproves of still builds. Only three things actually
-fail. Do not write "removed" for anything in the second list.
+Do not write "still compiles" for any option in the list on 7.0, the primary target.
+Modules 1 and 8 carry the tested detail.
 
-**The practical TS 7.0 caveat.** There is no stable programmatic Compiler API until 7.1.
-typescript-eslint (8.71.2), ts-jest, ts-morph and framework template checkers still run on
+**The practical TS 7.0 caveat.** 7.0 ships no programmatic Compiler API. The new API comes
+with 7.1 (RC published 2026-12-04), and the tools have not ported to it. typescript-eslint
+(8.74.0, peer range `typescript <6.1.0`), ts-jest, ts-morph (28.0.0 bundles TypeScript 6.0.2)
+and framework template checkers still run on
 `typescript@npm:@typescript/typescript6` (binary `tsc6`). Any module that discusses tooling
 must say this; it is the single most consequential fact for a team on TS 7 today.
 
@@ -91,7 +97,12 @@ stated wrongly in blog posts.
 
 ---
 
-## Module List — 16 Modules (4 Phases)
+## Module List - 19 Modules (4 Phases)
+
+Module numbers are stable IDs. Prose across the section cites modules by number, so a new
+module takes the next free number and sits at its phase position. Do not renumber. The `#`
+in the generated tier tables is the `STUDY_ORDER` position, which differs from the ID from
+module 8 on.
 
 | # | Module Directory | Phase | Key Concepts |
 |---|-----------------|-------|-------------|
@@ -102,6 +113,7 @@ stated wrongly in blog posts.
 | 5 | `conditional_and_mapped_types/` | 1 | `infer`, distributive conditionals, mapped modifiers, key remapping, utility types by implementation, recursion depth |
 | 6 | `template_literal_types_and_type_level_programming/` | 1 | Template literal types, tuple manipulation, type-level arithmetic, when to stop |
 | 7 | `classes_decorators_and_resource_management/` | 2 — The Runtime Boundary | Class typing, `this` types, decorators `[5.0]` vs `experimentalDecorators`, enums vs unions, `using` `[5.2]` |
+| 17 | `asynchrony_in_the_type_system/` | 2 | `Promise<T>` variance, `Awaited` vs `PromiseLike`, `all`/`allSettled` inference, typed `AbortSignal`, `AsyncGenerator<T, TReturn, TNext>`, `void` callbacks, `await using` order |
 | 8 | `modules_resolution_and_package_exports/` | 2 | ESM vs CJS, `moduleResolution`, `exports` maps, the dual-package hazard, `verbatimModuleSyntax`, `arethetypeswrong` |
 | 9 | `declaration_files_and_library_authoring/` | 2 | `.d.ts`, declaration merging, module augmentation, `isolatedDeclarations` `[5.5]`, versioning a type surface |
 | 10 | `runtime_validation_and_parse_dont_validate/` | 2 | The type/runtime gap, Zod v4, Standard Schema v1, branded types, trust boundaries |
@@ -109,6 +121,8 @@ stated wrongly in blog posts.
 | 12 | `the_typescript_compiler_and_type_performance/` | 3 — Compiler, Scale & Server | The pipeline, the TS 7 Go port, `--checkers`, union blowup, `skipLibCheck`, `--generateTrace` |
 | 13 | `typescript_for_node_and_backend_services/` | 3 | Typed HTTP servers, tRPC and OpenAPI codegen, typed env, error types across the wire |
 | 14 | `typescript_in_large_codebases/` | 3 | Project references, composite builds, enforced module boundaries, incremental CI, JS to TS migration |
+| 18 | `typed_javascript_and_jsdoc/` | 3 | `checkJs` and JSDoc syntax, `@import` `[5.5]`, `@satisfies`/`@overload` `[5.0]`, declaration emit from JS, JSDoc forms 7.0 dropped |
+| 19 | `compiler_api_and_codemods/` | 3 | AST vs symbol vs type, ts-morph vs raw API vs jscodeshift, rename-safe transforms, `tsc6` and the 7.1 API, testing codemods |
 | 15 | `testing_typed_code/` | 4 — Practice & Judgment | `expectTypeOf`, `tsd`, `@ts-expect-error` as an assertion, typing mocks, testing inference |
 | 16 | `typescript_patterns_and_antipatterns/` | 4 | Branded types over `as`, containing `any`, HKT workarounds, over-abstraction, when to stop |
 
@@ -122,24 +136,28 @@ justified at this depth.
 `game/build_tech.py` makes any such page a FATAL `--strict` error unless it is hand-listed
 in `PRODUCT_DEEP_DIVES` / `CONCEPT_DEEP_DIVES`.
 
-## Case Studies — 0, and that is a GAP, not a policy
+## Case Studies - 6
 
-There is no `typescript/case_studies/` yet. It is unwritten work, not an exclusion.
+All six use the 11-section principal template, sit flat in `case_studies/`, and are on the
+principal tier only. Each one designs a type surface, a migration, or a build, and stops at
+the process boundary. Product-shaped client design belongs to `../react/case_studies/`. The
+index is `case_studies/case_studies.md`, with the 5 sections root `CLAUDE.md` requires.
+There is no `cross_cutting/` directory: the index maps shared primitives to module pages.
 
-Do not repeat the old justification ("a pure-language section, following the `../python/`
-precedent") — it was false in both halves. `../python/case_studies/` holds **six** studies
-plus an index, and `../go/case_studies/` holds six plus an index; both are pure-language
-sections, and their indexes frame the studies as language/runtime work that "stops at the
-process boundary". That is exactly the shape this section needs.
-
-The six proposed studies, with what each teaches that no module does, are recorded in
-`README.md` §"Known Gaps & Planned Work". Read that before starting one.
+| Case study | Group in the index |
+|------------|--------------------|
+| `design_a_typed_sdk_for_a_public_api.md` | Publishing a type surface |
+| `design_an_end_to_end_contract_for_three_consumers.md` | Publishing a type surface |
+| `migrate_a_400k_line_javascript_monorepo.md` | Scale and compiler cost |
+| `diagnose_a_fourteen_minute_type_check.md` | Scale and compiler cost |
+| `design_the_type_layer_for_a_schema_driven_form_engine.md` | Limits of the type system |
+| `design_a_typed_plugin_host.md` | Limits of the type system |
 
 ---
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 16 modules, the "4-Phase Learning Path") plus
+`README.md` documents the **Full Path** (all 19 modules, the "4-Phase Learning Path") plus
 two curated tiers. They are **different cuts, not nested depths** — senior is the craft
 (can you build it, debug it, say why it broke), principal is the judgment (which approach
 at what cost, what you tell a team *not* to do). Principal is the smaller list, and all but
@@ -159,11 +177,12 @@ or stale block fails `--strict` and takes the Pages deploy red. **`--write-paths
 fills marker pairs that already exist**; paste the empty pair by hand once, at the
 editorial position you want.
 
-Intended tier shape once modules land — senior is the craft of using the type system,
-principal is the judgment about what it costs:
+Tier shape - senior is the craft of using the type system, principal is the judgment about
+what it costs:
 
-- **Senior:** 1, 2, 3, 4, 5, 7, 8, 10, 11, 15
-- **Principal:** 8, 9, 12, 13, 14, 16
+- **Senior:** 1, 2, 3, 4, 5, 7, 17, 8, 10, 11, 15
+- **Principal:** 8, 9, 12, 13, 14, 19, 16, and all six case studies
+- **Full path only:** 6, 18
 
 ---
 
