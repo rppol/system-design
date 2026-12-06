@@ -468,10 +468,10 @@ const STUDY_ORDER = {
     "typescript/testing_typed_code","typescript/typescript_patterns_and_antipatterns",
   ],
   frontend_platform: [
-    "frontend_platform/javascript_language_semantics","frontend_platform/browser_architecture_and_the_rendering_pipeline","frontend_platform/the_dom_and_web_apis","frontend_platform/css_layout_and_the_cascade","frontend_platform/css_animation_and_motion","frontend_platform/the_event_loop_and_scheduling",
+    "frontend_platform/javascript_language_semantics","frontend_platform/browser_architecture_and_the_rendering_pipeline","frontend_platform/the_dom_and_web_apis","frontend_platform/css_layout_and_the_cascade","frontend_platform/internationalization_and_intl","frontend_platform/css_animation_and_motion","frontend_platform/the_event_loop_and_scheduling","frontend_platform/web_workers_and_client_threading",
     "frontend_platform/http_in_the_browser_and_fetch","frontend_platform/cors_cookies_and_the_same_origin_model","frontend_platform/browser_security_and_the_client_threat_model","frontend_platform/auth_in_the_browser","frontend_platform/realtime_in_the_browser",
     "frontend_platform/client_memory_and_performance_debugging","frontend_platform/the_node_and_edge_runtimes","frontend_platform/modules_bundling_and_the_build_pipeline","frontend_platform/package_management_and_supply_chain","frontend_platform/linting_formatting_and_code_quality","frontend_platform/frontend_testing_and_ci",
-    "frontend_platform/web_performance_and_core_web_vitals","frontend_platform/accessibility_and_wcag","frontend_platform/pwa_service_workers_and_offline","frontend_platform/frontend_delivery_and_observability",
+    "frontend_platform/web_performance_and_core_web_vitals","frontend_platform/images_media_and_fonts","frontend_platform/accessibility_and_wcag","frontend_platform/pwa_service_workers_and_offline","frontend_platform/client_storage_and_indexeddb","frontend_platform/frontend_delivery_and_observability",
   ],
   react: [
     "react/react_fundamentals_and_the_render_model","react/hooks_rules_and_the_hook_model","react/typing_react_components","react/effects_and_synchronization","react/refs_and_focus_management","react/context_and_component_communication",
