@@ -789,7 +789,6 @@ TECH_ALIASES = {                       # written this way -> indexed as this
     "grafana cloud k6": "k6 cloud",       # backend/ still writes the old "Grafana k6 Cloud"
     "cloud spanner": "spanner",
     "avalara": "avalara avatax",
-    # --- written forms merged by the 2026-12 tech-bank audit ---
     "dcgm-exporter": "dcgm exporter",
     "go tool pprof": "pprof",
     "google cloud storage": "gcs",
