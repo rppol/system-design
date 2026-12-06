@@ -4855,6 +4855,73 @@ const techName = (m) => m.t || fileLabel(m.f) || prettyMod(m.m);
 // & Model Optimization"). The card wants the product; the subtitle after the dash is
 // on the page itself and lands in the card's title attribute.
 const deepTitle = (m) => techName(m).split(/\s+[—–]\s+/)[0];
+// Product logos, keyed by lowercase tool name. A tool with no entry shows its initial.
+const TECH_LOGOS = {
+  "aiohttp": "simple-icons:aiohttp", "airflow": "simple-icons:apacheairflow", "amazon s3": "logos:aws-s3",
+  "ansible": "simple-icons:ansible", "anthropic": "simple-icons:anthropic",
+  "apache airflow": "simple-icons:apacheairflow", "apache arrow": "simple-icons:apachearrow",
+  "apache kafka": "simple-icons:apachekafka", "apache pulsar": "simple-icons:apachepulsar",
+  "apache spark": "simple-icons:apachespark", "aurora": "logos:aws-aurora", "auth0": "simple-icons:auth0",
+  "aws api gateway": "logos:aws-api-gateway", "aws kinesis": "logos:aws-kinesis", "aws s3": "logos:aws-s3",
+  "aws secrets manager": "logos:aws-secrets-manager", "aws sns": "logos:aws-sns", "aws sqs": "logos:aws-sqs",
+  "aws step functions": "logos:aws-step-functions", "bentoml": "simple-icons:bentoml",
+  "bigquery": "simple-icons:googlebigquery", "bigtable": "simple-icons:googlebigtable",
+  "braintrust": "simple-icons:braintrust", "bun": "simple-icons:bun", "cassandra": "simple-icons:apachecassandra",
+  "celery": "simple-icons:celery", "cilium": "simple-icons:cilium", "clickhouse": "simple-icons:clickhouse",
+  "cloudflare": "logos:cloudflare-icon", "cloudfront": "logos:aws-cloudfront",
+  "cockroachdb": "simple-icons:cockroachlabs", "consul": "logos:consul", "couchbase": "logos:couchbase",
+  "crewai": "simple-icons:crewai", "cuda": "logos:nvidia", "curl": "simple-icons:curl", "dask": "simple-icons:dask",
+  "databricks": "simple-icons:databricks", "datadog": "simple-icons:datadog", "dbt": "logos:dbt-icon",
+  "delta lake": "simple-icons:delta", "deno": "simple-icons:deno", "dependabot": "logos:dependabot",
+  "docker": "logos:docker-icon", "duckdb": "simple-icons:duckdb", "dvc": "simple-icons:dvc",
+  "dynamodb": "logos:aws-dynamodb", "elasticsearch": "logos:elasticsearch", "envoy": "logos:envoy",
+  "etcd": "logos:etcd", "fastapi": "logos:fastapi-icon", "fastly": "simple-icons:fastly",
+  "firestore": "simple-icons:firebase", "fluent bit": "simple-icons:fluentbit", "fluentd": "simple-icons:fluentd",
+  "flyway": "simple-icons:flyway", "gatling": "simple-icons:gatling", "gcs": "simple-icons:googlecloudstorage",
+  "git": "logos:git-icon", "github": "simple-icons:github", "github actions": "logos:github-actions",
+  "gitlab": "logos:gitlab-icon", "google spanner": "simple-icons:googlecloudspanner",
+  "gradle": "simple-icons:gradle", "grafana": "simple-icons:grafana", "grafana loki": "simple-icons:grafana",
+  "grafana mimir": "simple-icons:grafana", "grafana tempo": "simple-icons:grafana", "graphql": "logos:graphql",
+  "grpc": "logos:grpc", "hashicorp vault": "logos:vault-icon", "haystack": "simple-icons:haystack",
+  "hbase": "simple-icons:apachehbase", "helm": "simple-icons:helm", "hibernate": "logos:hibernate",
+  "hugging face": "simple-icons:huggingface", "hugging face transformers": "simple-icons:huggingface",
+  "influxdb": "simple-icons:influxdb", "istio": "simple-icons:istio", "istioctl": "simple-icons:istio",
+  "junit": "simple-icons:junit5", "junit 5": "simple-icons:junit5", "jupyter": "logos:jupyter",
+  "k6": "simple-icons:k6", "kafka": "simple-icons:apachekafka", "keycloak": "simple-icons:keycloak",
+  "kibana": "logos:kibana", "kinesis": "logos:aws-kinesis", "kong": "logos:kong-icon",
+  "kubectl": "simple-icons:kubernetes", "kubernetes": "simple-icons:kubernetes",
+  "langchain": "simple-icons:langchain", "langgraph": "simple-icons:langgraph", "linkerd": "logos:linkerd",
+  "liquibase": "simple-icons:liquibase", "logstash": "logos:logstash", "lucene": "logos:lucene",
+  "memcached": "logos:memcached", "milvus": "logos:milvus-icon", "minio": "simple-icons:minio",
+  "mlflow": "simple-icons:mlflow", "mongodb": "logos:mongodb-icon", "mysql": "logos:mysql-icon",
+  "nats": "simple-icons:natsdotio", "nccl": "logos:nvidia", "neo4j": "logos:neo4j",
+  "next.js": "simple-icons:nextdotjs", "nginx": "logos:nginx", "node.js": "logos:nodejs-icon",
+  "nsight compute": "logos:nvidia", "nsight systems": "logos:nvidia", "numpy": "logos:numpy",
+  "nvidia": "logos:nvidia", "nvidia triton": "logos:nvidia", "okta": "simple-icons:okta",
+  "onnx": "simple-icons:onnx", "onnx runtime": "simple-icons:onnx", "openai": "simple-icons:openai",
+  "openrouter": "simple-icons:openrouter", "opensearch": "logos:opensearch-icon",
+  "opentelemetry": "logos:opentelemetry-icon", "optuna": "simple-icons:optuna", "pagerduty": "logos:pagerduty-icon",
+  "pandas": "logos:pandas-icon", "parquet": "simple-icons:apacheparquet", "playwright": "logos:playwright",
+  "postgresql": "simple-icons:postgresql", "prefect": "simple-icons:prefect", "prometheus": "logos:prometheus",
+  "pulsar": "simple-icons:apachepulsar", "pulumi": "logos:pulumi-icon", "pydantic": "simple-icons:pydantic",
+  "pydantic v2": "simple-icons:pydantic", "pytest": "simple-icons:pytest", "pytorch": "logos:pytorch-icon",
+  "qdrant": "logos:qdrant-icon", "rabbitmq": "logos:rabbitmq-icon", "ray": "simple-icons:ray",
+  "redis": "logos:redis", "s3": "logos:aws-s3", "scikit-learn": "simple-icons:scikitlearn",
+  "scipy": "simple-icons:scipy", "scylladb": "simple-icons:scylladb", "sentry": "simple-icons:sentry",
+  "sidekiq": "simple-icons:sidekiq", "snowflake": "simple-icons:snowflake", "sns": "logos:aws-sns",
+  "spacy": "simple-icons:spacy", "spark": "simple-icons:apachespark", "splunk": "simple-icons:splunk",
+  "spring boot": "simple-icons:springboot", "spring security": "simple-icons:springsecurity",
+  "sqlalchemy": "simple-icons:sqlalchemy", "sqlite": "simple-icons:sqlite", "sqs": "logos:aws-sqs",
+  "stripe": "logos:stripe", "temporal": "simple-icons:temporal", "tensorflow": "logos:tensorflow",
+  "tensorrt": "logos:nvidia", "tensorrt-llm": "logos:nvidia", "terraform": "logos:terraform-icon",
+  "timescaledb": "simple-icons:timescale", "tokio": "simple-icons:tokio", "traefik": "simple-icons:traefikproxy",
+  "transformers": "simple-icons:huggingface", "trino": "simple-icons:trino", "trivy": "simple-icons:trivy",
+  "vault": "logos:vault-icon", "vertex ai": "simple-icons:googlecloud", "vite": "logos:vitejs",
+  "vitest": "logos:vitest", "vllm": "simple-icons:vllm", "webpack": "logos:webpack",
+  "weights & biases": "simple-icons:weightsandbiases", "wireshark": "simple-icons:wireshark", "zod": "logos:zod",
+};
+const techLogo = (name) => `<span class="tx-logo" aria-hidden="true">${icon(TECH_LOGOS[name.toLowerCase()] || "")
+  || esc((name.match(/[a-z0-9]/i) || ["?"])[0].toUpperCase())}</span>`;
 
 async function renderTech() {
   state.inQuiz = false;
@@ -4936,14 +5003,17 @@ async function renderTech() {
   const deep = deepPairs.map(([i]) => ({ m: mods[i], i }));
   const toolsIn = new Map(deepPairs);
   const deepHTML = deep.length ? `
-    <h2 class="section-h">Hand-written deep dives</h2>
-    <div class="grid tx-deep">${deep.map(({ m, i }) => `
-      <button class="tile tx-deepcard" data-p="${esc(techPath(m))}" data-a="" title="${esc(techName(m))}" style="--tile-accent:${accentOf(m.m.split("/")[0])}">
-        <span class="tname">${esc(deepTitle(m))}</span>
-        <span class="tmeta">${toolsIn.get(i)
+    <section class="tx-shelf">
+      <div class="tx-shelf-h"><h2>Hand-written deep dives</h2><span class="tx-silk">${deep.length} pages</span></div>
+      <div class="tx-blocks">${deep.map(({ m, i }) => `
+      <button class="tx-block tx-deepcard" data-p="${esc(techPath(m))}" data-a="" title="${esc(techName(m))}" style="--tile-accent:${accentOf(m.m.split("/")[0])}">
+        ${techLogo(deepTitle(m).replace(/\s+(deep dive|internals)$/i, ""))}
+        <span class="tx-bn">${esc(deepTitle(m))}</span>
+        <span class="tx-silk">${toolsIn.get(i)
           ? `${toolsIn.get(i)} tools in its stack`
           : "full module"} &middot; ${esc(SECTION_LABELS[m.m.split("/")[0]] || m.m.split("/")[0])}</span>
-      </button>`).join("")}</div>` : "";
+      </button>`).join("")}</div>
+    </section>` : "";
 
   // ---- [BANK] facet state ------------------------------------------------------
   // Tier/role/language/kind live in the HASH QUERY STRING so a filtered view is
@@ -5023,33 +5093,44 @@ async function renderTech() {
   const openRows = new Set();
   let tailOpen = false;
 
+  const sel = (id, name, opts) => `<label class="tx-sel"><span class="tx-silk">${name}</span>
+      <select id="${id}" aria-label="Filter by ${name.toLowerCase()}">${opts}</select>
+      ${icon("lucide:chevron-down", "tx-caret")}</label>`;
   app.innerHTML = `
-    <div class="hero">
-      <h1>Technologies</h1>
-      <p><b>${idx.tech.length.toLocaleString()}</b> tools indexed from <b>${mods.length}</b> module pages.
-      Search one to find every page that teaches it.</p>
-      <details class="tx-provenance"><summary>Where this comes from</summary>
-        Built from every <span class="tx-cite">&sect;11 Technologies &amp; Tools</span> and
-        <span class="tx-cite">&sect;8 Tradeoffs</span> table in the repo.</details>
-    </div>
-    <div class="topicbar tx-bar">
+    <div class="rk-tech">
+    <div class="hero tx-head">
+      <div>
+        <h1>Technologies</h1>
+        <p><span class="tx-num">${idx.tech.length.toLocaleString()}</span> tools indexed from <span class="tx-num">${mods.length}</span> module pages.
+        Search one to find every page that teaches it.</p>
+        <details class="tx-provenance"><summary>Where this comes from</summary>
+          Built from every <span class="tx-cite">&sect;11 Technologies &amp; Tools</span> and
+          <span class="tx-cite">&sect;8 Tradeoffs</span> table in the repo.</details>
+      </div>
       <div class="pathswitch" role="radiogroup" aria-label="Index">
         <button class="pathopt${tab === "tech" ? " on" : ""}" role="radio" aria-checked="${tab === "tech"}" data-txtab="tech">By technology</button>
         <button class="pathopt${tab === "trade" ? " on" : ""}" role="radio" aria-checked="${tab === "trade"}" data-txtab="trade">Tradeoffs</button>
       </div>
-      <input type="search" class="filter" id="techFilter" placeholder="Search tools, modules, decisions" aria-label="Search the technologies index" />
-      <label class="tx-seclabel">Section
-        <select class="filter tx-secsel" id="techSec" aria-label="Filter by section">
-          <option value="all">All sections</option>
-          ${secsPresent.map((s) => `<option value="${esc(s)}"${s === secPick ? " selected" : ""}>${esc(label(s))}</option>`).join("")}
-        </select>
-      </label>
+    </div>
+    <div class="topicbar tx-bar">
+      <label class="tx-search">${icon("lucide:search", "tx-caret")}
+        <input type="search" class="filter" id="techFilter" placeholder="Search tools, modules, decisions" aria-label="Search the technologies index" /></label>
+      ${sel("techSec", "Section", `<option value="all">All sections</option>
+          ${secsPresent.map((s) => `<option value="${esc(s)}"${s === secPick ? " selected" : ""}>${esc(label(s))}</option>`).join("")}`)}
+      ${bankOn ? sel("techLang", "Language", LANGS.map((L) => `<option value="${L}">${L ? esc(L) : "Any language"}</option>`).join(""))
+        + sel("techKind", "Kind", KINDS.map((k) => `<option value="${esc(k.id)}">${esc(k.label)}</option>`).join("")) : ""}
       <span class="selcount" id="techCount" role="status"></span>
     </div>
-    ${bankOn ? `<div id="techFacets" class="tx-facets"></div>` : ""}
-    <div id="techShelf" class="tx-shelf"></div>
-    <div id="techDeep">${deepHTML}</div>
-    <div id="techList" class="tx-list"></div>`;
+    <div class="tx-body">
+      ${bankOn ? `<nav id="techFacets" class="tx-tiers" aria-label="Shelves"></nav>` : ""}
+      <div class="tx-rack">
+        <div id="techCrumb"></div>
+        <div id="techShelf"></div>
+        <div id="techDeep">${deepHTML}</div>
+        <div id="techList" class="tx-list"></div>
+      </div>
+    </div>
+    </div>`;
 
   const listEl = el("#techList"), countEl = el("#techCount"), findEl = el("#techFilter");
 
@@ -5113,88 +5194,56 @@ async function renderTech() {
 
   function renderFacets(q) {
     if (!bankOn) return;
-    // These facets narrow TOOLS; on the Tradeoffs tab they narrow nothing. Leaving them
-    // up made a live-looking control dead -- picking a tier moved the chip state and the
-    // URL while the card list underneath never changed by a single row.
-    if (tab !== "tech") { facetEl().innerHTML = ""; return; }
-    const tc = tierCounts(q), rc = roleCounts(q);
-    const tierChips = TIERS.map((t) => {
-      const n = tc.get(t.id) || 0, on = F.t.includes(t.id);
-      return `<button class="tx-chip${on ? " on" : ""}" data-tier="${esc(t.id)}"${n || on ? "" : " disabled"}
-        aria-pressed="${on}">${esc(t.label)} <span class="tx-chipn">${n}</span></button>`;
-    }).join("");
-    // The role row appears only once a tier is chosen: 100 role chips at once is not a
-    // second level, it is the same wall with more words.
-    const roles = F.t.length
-      ? TIERS.filter((t) => F.t.includes(t.id)).flatMap((t) => t.roles.map((r) => ({ t, r, id: `${t.id}/${r.id}` })))
-      : [];
-    // With several tiers active this row is dozens of chips from different tiers with
-    // nothing saying which belongs to which -- on a phone it read as one wall of text.
-    // Caption each tier's run, but only when there IS more than one, so the common
-    // single-tier case stays clean.
-    const multiTier = F.t.length > 1;
-    let lastTier = null;
-    const roleChips = roles.map(({ t, r, id }) => {
-      const n = rc.get(id) || 0, on = F.r.includes(id);
-      let cap = "";
-      if (multiTier && t.id !== lastTier) { lastTier = t.id; cap = `<span class="tx-rolecap">${esc(t.label)}</span>`; }
-      return cap + `<button class="tx-chip tx-rolechip${on ? " on" : ""}" data-role="${esc(id)}"${n || on ? "" : " disabled"}
-        aria-pressed="${on}">${esc(r.label)} <span class="tx-chipn">${n}</span></button>`;
-    }).join("");
-    const langs = LANGS;
-    const langSel = `<label class="tx-seclabel">Language
-      <select class="filter tx-secsel" id="techLang" aria-label="Filter by language">
-        ${langs.map((L) => `<option value="${L}"${L === F.l ? " selected" : ""}>${L ? esc(L) : "Any language"}</option>`).join("")}
-      </select></label>`;
-    const kindSel = `<label class="tx-seclabel">Kind
-      <select class="filter tx-secsel" id="techKind" aria-label="Filter by kind">
-        ${KINDS.map((k) => `<option value="${esc(k.id)}"${k.id === F.k ? " selected" : ""}>${esc(k.label)}</option>`).join("")}
-      </select></label>`;
-    const active = F.t.length || F.r.length || F.l || F.k !== defaultKind;
-    /* [NAV] The facets used to leave no on-screen trace of what was filtered:
-       the query string carried the state and nothing said so. An "All n" chip
-       anchors the row, and the breadcrumb names the active cut with its own
-       Clear. */
+    // These facets narrow TOOLS; on the Tradeoffs tab they narrow nothing, so the
+    // shelf list, the crumb and the language/kind pickers all leave with it.
+    const onTech = tab === "tech";
+    facetEl().hidden = !onTech;
+    document.querySelectorAll("#techLang, #techKind").forEach((s) => { s.closest("label").hidden = !onTech; });
+    el("#techLang").value = F.l; el("#techKind").value = F.k;
+    if (!onTech) { facetEl().innerHTML = ""; el("#techCrumb").innerHTML = ""; return; }
+    const tc = tierCounts(q);
     const allN = TIERS.reduce((n, t) => n + (tc.get(t.id) || 0), 0);
-    const allChip = `<button class="tx-chip${F.t.length || F.r.length ? "" : " on"}" data-tier=""
-      aria-pressed="${!F.t.length && !F.r.length}">All <span class="tx-chipn">${allN}</span></button>`;
+    const item = (id, text, n, on) => `<li><button class="tx-ti${on ? " on" : ""}" data-tier="${esc(id)}"
+      aria-pressed="${on}"${n || on ? "" : " disabled"}><span>${esc(text)}</span><span class="tx-chipn">${n}</span></button></li>`;
+    facetEl().innerHTML = `<h2>Shelves</h2><ul>${item("", "All", allN, !F.t.length && !F.r.length)}${
+      TIERS.map((t) => item(t.id, t.label, tc.get(t.id) || 0, F.t.includes(t.id))).join("")}</ul>`;
+    const active = F.t.length || F.r.length || F.l || F.k !== defaultKind;
     const trail = [...F.t.map((id) => (TIERS.find((x) => x.id === id) || {}).label || id),
-      ...F.r.map((id) => { const t = TIERS.find((x) => x.id === id.split("/")[0]);
-        const r = t && t.roles.find((x) => x.id === id.split("/")[1]); return (r && r.label) || id; })];
-    const crumb = `<div class="tx-crumb">${crumbHTML([{ label: "Tech", route: "#/tech" },
+      ...F.r.map((id) => (roleTier.get(id) || { r: { label: id } }).r.label)];
+    el("#techCrumb").innerHTML = active ? `<div class="tx-crumb">${crumbHTML([{ label: "Tech", route: "#/tech" },
       ...(trail.length ? [{ label: trail.join(" · ") }] : [])])}
-      ${active ? `<button class="tx-clearlink" id="techClearTop">Clear</button>` : ""}</div>`;
-    facetEl().innerHTML = `
-      ${crumb}
-      <div class="tx-chiprow" role="group" aria-label="Problem area">${allChip}${tierChips}</div>
-      ${roleChips ? `<div class="tx-chiprow tx-rolerow" role="group" aria-label="Within this area">${roleChips}</div>` : ""}
-      <div class="tx-facetfoot">${langSel}${kindSel}
-        ${active ? `<button class="ghost tx-clear" id="techClear">Clear filters</button>` : ""}</div>`;
+      <button class="tx-clearlink" id="techClearTop">Clear filters</button></div>` : "";
   }
 
-  // Landing: one card per tier, its roles as mini-chips. A bare chip row cannot show
-  // the second level, and the second level is the thing the owner asked for.
+  // One shelf per tier, its roles as blocks. With no tier picked every shelf shows
+  // with each role's seed tools; once tiers are picked only theirs show, and the
+  // role blocks become the second-level filter.
   function renderShelf(q) {
-    const showShelf = bankOn && tab === "tech" && !q && !F.t.length && !F.r.length;
+    const landing = !q && !F.t.length && !F.r.length;
     const host = shelfEl();
-    if (!showShelf) { host.innerHTML = ""; return; }
-    const tc = tierCounts(""), rc = roleCounts("");
-    // Same contract as the chip row: a zero-count entry is disabled, so no click on
-    // this screen can land on an empty one. It matters most under a section filter --
-    // Section=CUDA leaves "Databases 0" with nine live role buttons beneath it.
-    host.innerHTML = `<div class="grid tx-tiergrid">${TIERS.map((t) => {
+    if (!bankOn || tab !== "tech" || (q && !F.t.length)) { host.innerHTML = ""; return; }
+    const tc = tierCounts(landing ? "" : q), rc = roleCounts(landing ? "" : q);
+    // Same contract as the shelf list: a zero-count entry is disabled, so no click on
+    // this screen can land on an empty one.
+    host.innerHTML = TIERS.filter((t) => landing || F.t.includes(t.id)).map((t) => {
       const n = tc.get(t.id) || 0;
-      return `
-      <div class="tile tx-tiercard">
-        <button class="tx-tiername" data-tier="${esc(t.id)}"${n ? "" : " disabled"}>${esc(t.label)}
-          <span class="tx-chipn">${n}</span></button>
-        <div class="tx-tierroles">${t.roles.slice(0, 6).map((r) => {
-          const rid = `${t.id}/${r.id}`;
-          return `<button class="tx-minirole" data-role="${esc(rid)}"${rc.get(rid) ? "" : " disabled"}
-            title="${esc(r.label)}: ${rc.get(rid) || 0}">${esc(r.label)}</button>`;
-        }).join("")}
-          ${t.roles.length > 6 ? `<span class="tx-morerole">+${t.roles.length - 6}</span>` : ""}</div>
-      </div>`; }).join("")}</div>`;
+      const blocks = t.roles.map((r) => {
+        const rid = `${t.id}/${r.id}`, rn = rc.get(rid) || 0, on = F.r.includes(rid);
+        const seeds = (r.seeds || []).slice(0, 3).map((s) =>
+          `<span class="tx-seed">${TECH_LOGOS[s.toLowerCase()] ? techLogo(s) : ""}${esc(s)}</span>`).join(", ");
+        return `<button class="tx-block${on ? " on" : ""}" data-role="${esc(rid)}"${rn || on ? "" : " disabled"}
+          ${landing ? "" : `aria-pressed="${on}"`} title="${esc(r.def || r.label)}">
+          <span class="tx-bn">${esc(r.label)}${landing ? "" : ` <span class="tx-chipn">${rn}</span>`}</span>
+          ${landing ? `<span class="tx-silk tx-seeds">${seeds}</span>` : ""}
+        </button>`;
+      }).join("");
+      return `<section class="tx-shelf">
+        <div class="tx-shelf-h"><button class="tx-shelfname" data-tier="${esc(t.id)}"${n ? "" : " disabled"}
+          ${landing ? "" : `aria-pressed="true"`}>${esc(t.label)}</button>
+          <span class="tx-silk">${t.roles.length} roles</span><span class="tx-chipn">${n}</span></div>
+        <div class="tx-blocks${landing ? "" : " tx-blocks-sm"}">${blocks}</div>
+      </section>`;
+    }).join("");
   }
 
   // Telling "nothing exists" apart from "you over-filtered" is the whole job of an empty
@@ -5336,12 +5385,15 @@ async function renderTech() {
           ? `<span class="tx-lang">${b.l.map(esc).join(" / ")}</span>` : "";
         return `${head}<details class="tx-item${b ? " tx-item2" : ""}" data-n="${esc(r.n)}"${openRows.has(r.n) ? " open" : ""}>
           <summary>
-            <span class="tx-line1">
-              <span class="tx-name">${esc(r.n)}</span>${langTag}
-              <span class="tx-dots">${[...new Set(uses.map((u) => secOf(u[0])))].map(secChip).join("")}</span>
-              <span class="tx-count">${uses.length}${all}</span>
+            ${techLogo(r.n)}
+            <span class="tx-main">
+              <span class="tx-line1">
+                <span class="tx-name">${esc(r.n)}</span>${langTag}
+                <span class="tx-dots">${[...new Set(uses.map((u) => secOf(u[0])))].map(secChip).join("")}</span>
+                <span class="tx-count">${uses.length}${all}</span>
+              </span>
+              ${b ? `<span class="tx-sum">${esc(b.s)}</span><span class="tx-roles">${badges}</span>` : ""}
             </span>
-            ${b ? `<span class="tx-sum">${esc(b.s)}</span><span class="tx-roles">${badges}</span>` : ""}
           </summary>
           ${b && b.d ? `<div class="tx-desc">${b.d.split("\n\n").map((para) =>
             `<p>${esc(para).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`).join("")}</div>` : ""}
@@ -5385,7 +5437,7 @@ async function renderTech() {
   function focusKey() {
     const e = document.activeElement;
     if (!e || e === document.body || !e.closest) return null;
-    const host = e.closest("#techFacets, #techShelf, #techList");
+    const host = e.closest("#techFacets, #techCrumb, #techShelf, #techList");
     if (!host) return null;                        // the search box is never re-rendered
     const d = e.dataset || {};
     const sel = d.tier ? `[data-tier="${d.tier}"]`
@@ -5434,16 +5486,16 @@ async function renderTech() {
   if (bankOn) {
     facetEl().addEventListener("click", onFacetClick);
     shelfEl().addEventListener("click", onFacetClick);
-    facetEl().addEventListener("change", (e) => {
+    el(".tx-bar").addEventListener("change", (e) => {
       if (e.target.id === "techLang") F.l = e.target.value;
       else if (e.target.id === "techKind") F.k = e.target.value;
       else return;
       shown = { tech: TECH_PAGE, trade: TRADE_PAGE };
       writeFacets(); repaint();
     });
-    facetEl().addEventListener("click", (e) => {
+    el("#techCrumb").addEventListener("click", (e) => {
       if (e.target.closest(".crumb-seg[data-route]")) { go(e.target.closest(".crumb-seg").dataset.route); return; }
-      if (!e.target.closest("#techClear") && !e.target.closest("#techClearTop")) return;
+      if (!e.target.closest("#techClearTop")) return;
       F = { t: [], r: [], l: "", k: defaultKind };
       writeFacets(); repaint();
     });
