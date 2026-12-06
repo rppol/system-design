@@ -3120,9 +3120,7 @@ function dotsHTML(idx, unit = "Question") {
 }
 
 /* ---------- [B] combo HUD slot ---------- */
-// Lives in .qhead's right cluster (reserved min-width — see style.css) so the
-// question text itself never reflows when a combo starts/ends. Shows the
-// multiplier the NEXT correct answer would pay, same math as the old inline chip.
+// Shows the multiplier the NEXT correct answer would pay.
 function comboChipHTML(combo) {
   if (combo < 2) return "";
   const nextMult = combo + 1 >= 5 ? 3 : combo + 1 >= 3 ? 2 : 1;
@@ -3145,9 +3143,10 @@ function renderBossIntro(bossCount, cb) {
   // Appended to <body>, not #app: #app's perspective makes it the containing
   // block for fixed children, so a fixed overlay inside it would not cover the viewport.
   const o = document.createElement("div");
-  o.className = "boss-intro"; o.id = "bossIntro";
+  o.className = "boss-intro rk-quiz"; o.id = "bossIntro";
   o.innerHTML = `<div class="boss-intro-card">
-      <div class="boss-intro-title">${ICON("bolt")} BOSS ROUND</div>
+      <span class="led">${'<i class="a on"></i>'.repeat(bossCount)}</span>
+      <div class="boss-intro-title">BOSS ROUND</div>
       <div class="boss-intro-sub">${bossCount} question${bossCount === 1 ? "" : "s"} &middot; 2&times; XP</div>
       ${comboLine}
       <div class="boss-intro-hint">tap or press any key to continue</div>
@@ -3210,9 +3209,9 @@ function quizTopBarHTML(unit = "question", comboHTML = comboChipHTML(state.combo
   const { pos, total } = deckPos();
   const redo = state.deck.filter((it) => it.retry && !it.retried).length;
   return `<div class="qtop">
-      <button class="qexit" id="qExitBtn">&larr; Exit</button>
+      <button class="qexit" id="qExitBtn">${icon("lucide:arrow-left")}Exit</button>
       <span class="qtop-title"><span class="qt-deck">${esc(deckTitle())}</span><span class="qt-pos">&nbsp;&middot; ${unit} ${pos} of ${total}${redo ? ` &middot; ${redo} redo` : ""}</span></span>
-      <span class="combo-slot" id="comboSlot">${comboHTML}</span>
+      <span class="qmeter">${dotsHTML(state.queue[state.cursor], unit === "card" ? "Card" : "Question")}<span class="combo-slot" id="comboSlot">${comboHTML}</span></span>
     </div>`;
 }
 function wireQuizTop() {
@@ -3241,7 +3240,7 @@ function renderQuestion() {
   state.qShownAt = performance.now();
   const gated = state.hard && !item.revealed;                                    // A3 recall-first reveal gate
   const bossBanner = item.boss && !testView && !retryView
-    ? `<div class="boss-banner">&#9889; BOSS QUESTION &middot; 2&times; XP</div>` : "";
+    ? `<div class="boss-banner"><span class="led"><i class="a on"></i></span>BOSS QUESTION &middot; 2&times; XP</div>` : "";
   const chip = retryView ? `<span class="redo-chip">Redemption round</span>`
     : testView ? `<span class="lockin-chip">Lock it in</span>` : "";
   // "hard for you" (calibrated) overrides the positional difficulty label.
@@ -3250,7 +3249,6 @@ function renderQuestion() {
   const diffChip = pd != null && pd >= 0.55
     ? `<span class="diff d-personal">hard for you</span>`
     : `<span class="diff d-${esc(q.difficulty)}">${esc(q.difficulty)}</span>`;
-  // [B] combo HUD slot lives in .qhead (reserved width), not inline in .qtext.
   const comboSlotHTML = !testView && !retryView ? comboChipHTML(state.combo) : "";
   // [B] double-down: one-time offer before the LAST fresh question of a quiz deck.
   if (!state.hard && item.status === "pending" && isLastInQueue() && state._doubleDown == null) {
@@ -3268,17 +3266,16 @@ function renderQuestion() {
     : o.src === 0 ? (q.correctMd || q.correct)
     : (q.distractorsMd && q.distractorsMd[o.src - 1]) || o.t;
   // [A2] flip prompt: the ANSWER is shown; the options are candidate questions.
-  // (Combo lives in the [B] #comboSlot in .qhead, not inline in .qtext.)
   const prompt = item.flip
     ? `<div class="flip-eyebrow">Which question does this answer?</div>
        <div class="qtext flip-item">${qInline(q.correctMd || q.correct)} ${chip}</div>`
     : `<div class="qtext">${qInline(q.questionMd || q.question)} ${chip}</div>`;
   const skippable = item.status === "pending" && !item.flip && !state.prime;   // [A2] no skip-teach on flips/prime
-  app.innerHTML = `
+  app.innerHTML = `<div class="rk-quiz">
     ${quizTopBarHTML("question", comboSlotHTML)}
+    <section class="qcard">
     <div class="qhead">
       <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)} ${diffChip}</span>
-      <span class="qright">${dotsHTML(idx)}</span>
     </div>
     ${bossBanner}
     ${prompt}
@@ -3289,9 +3286,10 @@ function renderQuestion() {
     </div>
     <div class="reveal" id="reveal"></div>
     <div class="qactions">
-      ${skippable ? `<button class="skip" id="skipBtn">Skip for now <span class="key-hint">(S)</span> &rarr;</button>` : "<span></span>"}
-      <button class="next" id="nextBtn">${isLastInQueue() ? "Finish" : `Next <span class="key-hint">(↵)</span>`}</button>
-    </div>`;
+      ${skippable ? `<button class="skip" id="skipBtn">Skip for now <kbd class="key-hint">S</kbd></button><span class="qhint">Tap or press 1 to 4. Not sure? Skip it and it returns as a lesson.</span>` : "<span></span>"}
+      <button class="next" id="nextBtn">${isLastInQueue() ? "Finish" : `Next <kbd class="key-hint">↵</kbd>`}</button>
+    </div>
+    </section></div>`;
   document.querySelectorAll(".opt").forEach((b) =>
     b.addEventListener("click", () => answer(parseInt(b.dataset.i, 10))));
   if (gated) el("#showOptsBtn").addEventListener("click", revealHardOptions);
@@ -3348,24 +3346,24 @@ function clozeHTML(text, concepts) {
 }
 function renderTeach(item) {
   const { q } = item;
-  const idx = state.queue[state.cursor];
   document.body.classList.remove("boss-mode");     // [B] teach card is never a boss screen
   state.inQuiz = true; state.answered = false; state.awaitingConf = false; state.curOptsLen = 0;
   state.qShownAt = performance.now();
   const hasCloze = (q.concepts || []).length > 0;
-  app.innerHTML = `
+  app.innerHTML = `<div class="rk-quiz">
     ${quizTopBarHTML("question")}
+    <section class="qcard">
     <div class="qhead">
       <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)}</span>
-      <span class="qright">${dotsHTML(idx)}</span>
     </div>
     <div class="teach-chip">Concept preview &middot; you skipped this. Learn it and we quiz you shortly</div>
     <div class="qtext teach-head">${qInline(q.questionMd || q.question)}</div>
     <div class="reveal concept show teach-concept">${clozeHTML(q.answerFullMd || q.answerFull, q.concepts)}${hasCloze ? `<div class="cloze-hint">Tap the blurred terms to reveal them</div>` : ""}</div>
     <div class="qactions">
       <span></span>
-      <button class="next show" id="gotItBtn">Got it, quiz me later <span class="key-hint">(↵)</span></button>
-    </div>`;
+      <button class="next show" id="gotItBtn">Got it, quiz me later <kbd class="key-hint">↵</kbd></button>
+    </div>
+    </section></div>`;
   document.querySelectorAll(".cloze").forEach((c) => c.addEventListener("click", () => c.classList.add("shown")));
   el("#gotItBtn").addEventListener("click", teachDone);
   wireQuizTop();
@@ -3596,19 +3594,20 @@ function renderCard() {
   state.qShownAt = performance.now();
   // [B] recall-streak chip — accumulated Got-it/Easy grades in a row this deck.
   const streakChip = state._cardStreak >= 2 ? ` <span class="card-streak">${state._cardStreak} in a row</span>` : "";
-  app.innerHTML = `
+  app.innerHTML = `<div class="rk-quiz">
     ${quizTopBarHTML("card")}
+    <section class="qcard">
     <div class="qhead">
       <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)}</span>
-      <span class="qright">${dotsHTML(idx, "Card")}</span>
     </div>
     <div class="flash-label">Flashcard &middot; recall it, then grade yourself${streakChip}</div>
     <div class="qtext">${qInline(q.questionMd || q.question)}</div>
     <div class="reveal" id="reveal"></div>
     <div class="qactions" id="cardActions">
       <span></span>
-      <button class="next show" id="revealBtn">Reveal answer <span class="key-hint">(Space)</span></button>
-    </div>`;
+      <button class="next show" id="revealBtn">Reveal answer <kbd class="key-hint">Space</kbd></button>
+    </div>
+    </section></div>`;
   el("#revealBtn").addEventListener("click", revealCard);
   wireQuizTop();
   app.focus({ preventScroll: true });
@@ -3793,7 +3792,7 @@ async function finish(opts = {}) {
   const isContentSection = !!(state.index.sections && Object.prototype.hasOwnProperty.call(state.index.sections, state.section));
   const origin = state.originHash;
   app.innerHTML = `
-    <div class="result staged">
+    <div class="result staged rk-quiz">
       <div class="score-wrap">
         <svg class="score-ring" viewBox="0 0 128 128" aria-hidden="true">
           <defs><linearGradient id="scoreGrad" x1="0" y1="0" x2="1" y2="1">
@@ -10123,6 +10122,7 @@ function interviewAfterAnswer(item, right) {
 function updateInterviewHP(crit) {
   const iv = state.interview, f = el("#ivHpFill"); if (!iv || !f) return;
   f.style.transform = `scaleX(${(iv.hp / iv.maxHp).toFixed(3)})`;
+  el("#ivHpNum").textContent = `${iv.hp}/${iv.maxHp} HP`;
   if (crit && !REDUCED()) { const s = el("#ivStage"); if (s) { s.classList.remove("hit"); void s.offsetWidth; s.classList.add("hit"); } }
 }
 function renderInterviewStage() {
@@ -10132,10 +10132,10 @@ function renderInterviewStage() {
     stage.className = "iv-stage"; stage.id = "ivStage";
     stage.innerHTML = `<div class="iv-avatar">${IV_AVATAR_SVG}</div>
       <div class="iv-hpwrap">
-        <div class="iv-hplabel">Interviewer${iv.panel ? " · panel" : ""}</div>
+        <div class="iv-hplabel">Interviewer${iv.panel ? " · panel" : ""}<span class="iv-hpnum" id="ivHpNum"></span></div>
         <div class="iv-hpbar"><i id="ivHpFill"></i></div>
       </div>`;
-    app.prepend(stage);
+    el(".qtop").after(stage);
   }
   updateInterviewHP(false);
 }
@@ -10150,7 +10150,7 @@ function renderInterviewIntro(section, panel, deckQ) {
   const line = panel
     ? `A panel today. ${deckQ.length} hard questions on ${label(section)}. No warm-up.`
     : `Let's talk about ${label(section)}. ${deckQ.length} questions. Take your time. I won't.`;
-  app.innerHTML = `<div class="iv-intro">
+  app.innerHTML = `<div class="iv-intro rk-quiz">
       <div class="iv-avatar big" aria-hidden="true">${IV_AVATAR_SVG}</div>
       <div class="iv-type" id="ivType" role="status"></div>
       <button class="cta inline" id="ivBegin">Begin</button>

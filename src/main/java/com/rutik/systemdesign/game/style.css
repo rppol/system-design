@@ -785,15 +785,7 @@ button:active { transform: scale(0.98); }
   color: var(--text);
 }
 
-.boss-banner {
-  margin: 2px 0 12px; padding: 9px 14px; border-radius: var(--radius-sm);
-  font-family: var(--mono); font-weight: 800; font-size: var(--fs-sm); letter-spacing: 0.06em;
-  color: #1c1400; background: linear-gradient(135deg, #fbbf24, #f59e0b);
-  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-}
-
-/* [B] combo now lives in the reserved .combo-slot (qhead), not inline in .qtext —
-   base color is accent-2, hue-shifting to warn only once the combo runs hot (5+). */
+/* combo: accent-2, warn once the combo runs hot (5+) */
 .combo { font-family: var(--mono); font-size: var(--fs-sm); font-weight: 700; color: var(--accent-2); white-space: nowrap; animation: pop-in 0.3s var(--ease-out); }
 .combo.hot { color: var(--warn-text); }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.7); } }
@@ -2204,8 +2196,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
 .tbar, .tile .tbar { display: block; height: 3px; margin-top: 7px; border-radius: 2px; background: var(--track); overflow: hidden; }
 .tile .tbar i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent), var(--accent)); }
 
-/* quiz header extras: counter + difficulty chip */
-.qright { display: flex; align-items: center; gap: 10px; }
+/* quiz difficulty chip */
 .diff {
   margin-left: 6px; padding: 1px 7px; border-radius: 999px;
   font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
@@ -2636,27 +2627,6 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
 }
 .stat.lvl { gap: 7px; }
 
-/* combo HUD slot: reserved width in .qhead so the question text never reflows */
-.combo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 96px; }
-
-/* boss staging: full-screen interstitial + ambient warn/gold dim while it plays */
-.boss-intro {
-  position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(ellipse at center,
-    color-mix(in srgb, var(--warn) 16%, var(--bg)) 0%, color-mix(in srgb, var(--bg) 85%, transparent) 70%);
-  -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  backdrop-filter: blur(18px) saturate(1.5);
-  animation: fade 0.2s ease; cursor: pointer; padding: 20px; text-align: center;
-}
-.boss-intro-card { display: flex; flex-direction: column; align-items: center; gap: 10px; animation: moment-in 0.5s var(--ease-out); }
-.boss-intro-title {
-  font-family: var(--mono); font-size: clamp(26px, 6vw, 42px); font-weight: 800; letter-spacing: 0.02em;
-  color: var(--warn-text); text-shadow: 0 0 30px color-mix(in srgb, var(--warn) 55%, transparent);
-}
-.boss-intro-sub { color: var(--text); font-weight: 700; font-size: 0.9375rem; }
-.boss-intro-combo { color: var(--accent-2); font-size: var(--fs-md); font-family: var(--mono); }
-.boss-intro-hint { color: var(--muted); font-size: var(--fs-sm); margin-top: 4px; }
-
 /* double-down offer bar (above the question) + reveal outcome */
 .dd-bar {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -2935,12 +2905,8 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
 .lg-h { font-size: 0.6875rem; color: var(--muted); }
 
 /* ---- [C] interviewer ---- */
-body.interview-mode #app::before {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  background: radial-gradient(120% 80% at 50% 0%, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
-}
 .iv-stage {
-  display: flex; align-items: center; gap: 14px; margin-bottom: 16px; padding: 14px 16px; position: relative; z-index: 1;
+  display: flex; align-items: center; gap: 14px; margin-bottom: 16px; padding: 14px 16px;
   border-radius: var(--radius); background: var(--glass); border: 1px solid var(--glass-brd);
 }
 .iv-stage.hit { animation: iv-hit 0.3s ease; }
@@ -2952,7 +2918,7 @@ body.interview-mode #app::before {
 .iv-hplabel { font-size: 0.75rem; color: var(--muted); font-weight: 700; margin-bottom: 6px; letter-spacing: 0.02em; }
 .iv-hpbar { height: 10px; border-radius: 999px; background: var(--glass-2); overflow: hidden; }
 .iv-hpbar i { display: block; height: 100%; width: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--bad), var(--warn)); transform-origin: left; transition: transform 0.4s var(--ease-out); }
-.iv-intro { text-align: center; padding: 40px 20px; position: relative; z-index: 1; }
+.iv-intro { text-align: center; padding: 40px 20px; }
 .iv-type { min-height: 3.2em; font-size: 1.125rem; line-height: 1.5; max-width: 520px; margin: 0 auto 20px; letter-spacing: -0.005em; }
 .iv-followup { margin-top: 10px; color: var(--warn-text); font-size: 0.8125rem; font-style: italic; }
 .iv-cta-wrap { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
@@ -3556,20 +3522,6 @@ body.nav-hidden #tabbar { display: none !important; }
 .sl-sec { font-size: var(--fs-2xs); color: var(--faint); font-family: var(--mono); }
 .sl-was { font-family: var(--mono); font-size: var(--fs-xs); color: var(--warn-text); flex: 0 0 auto; }
 
-/* ---------- 20. [NAV] Quiz chrome ---------------------------------------- */
-/* Nav is suppressed during a deck, so the deck must name itself AND its exit. */
-.qtop { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.qexit {
-  flex: 0 0 auto; padding: 6px 12px; border-radius: var(--radius-sm);
-  background: var(--glass); border: 1px solid var(--glass-brd);
-  color: var(--muted); font-size: var(--fs-sm); font-weight: 600;
-}
-.qexit:hover { color: var(--text); border-color: var(--glass-brd-hi); background: var(--glass-2); }
-.qtop-title { flex: 1; display: flex; justify-content: center; font-size: var(--fs-sm); color: var(--muted); font-family: var(--mono); min-width: 0; white-space: nowrap; }
-.qt-deck { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.qt-pos { flex: none; }
-.qtop .combo-slot { flex: 0 0 auto; }
-
 /* ---------- 21. [NAV] odds and ends -------------------------------------- */
 .more-about { margin: 12px 2px 0; font-size: var(--fs-2xs); color: var(--faint); text-align: center; }
 .tx-crumb { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -3888,6 +3840,235 @@ body.nav-hidden #tabbar { display: none !important; }
 /* [/RACK:study] */
 
 /* [RACK:quiz] */
+.rk-quiz {
+  --well: color-mix(in srgb, var(--bg) 58%, #000000);
+  --well-in: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+  --lamp-acc: var(--accent);
+  --acc2-text: color-mix(in srgb, var(--accent-2) 65%, var(--text));
+  --lamp-off: color-mix(in srgb, var(--text) 16%, var(--face));
+  --card-shadow: 0 16px 40px -20px rgba(0, 0, 0, 0.8);
+  --screw: #05070c;
+  --screw-rim: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:where([data-mode="light"]) .rk-quiz {
+  --well: color-mix(in srgb, var(--bg) 40%, var(--face));
+  --well-in: inset 0 1px 2px rgba(13, 23, 44, 0.1);
+  --lamp-acc: var(--accent-text);
+  --acc2-text: color-mix(in srgb, var(--accent-2) 35%, var(--text));
+  --card-shadow: 0 14px 34px -20px rgba(15, 23, 42, 0.35);
+  --screw: color-mix(in srgb, var(--text) 55%, var(--face));
+  --screw-rim: rgba(255, 255, 255, 0.9);
+}
+:where([data-rack="restrained"]) .rk-quiz { --well-in: none; --card-shadow: none; }
+#app:has(> .rk-quiz) { max-width: 55.25rem; }
+
+/* top bar: exit, deck name, position lamps */
+.rk-quiz .qtop { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 20px; margin-bottom: 24px; }
+.rk-quiz .qexit {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px;
+  border-radius: var(--radius-sm); border: 1px solid var(--glass-brd-hi); background: transparent;
+  color: var(--text); font-size: 0.84375rem; font-weight: 600;
+}
+.rk-quiz .qexit:hover { background: var(--glass-2); }
+.rk-quiz .qexit .icon { width: 15px; height: 15px; }
+.rk-quiz .qtop-title { display: flex; justify-content: center; min-width: 0; white-space: nowrap; font: 0.8125rem/1.4 var(--mono); color: var(--muted); }
+.rk-quiz .qt-deck { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rk-quiz .qt-pos { flex: none; }
+.rk-quiz .qmeter {
+  display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px 12px;
+  min-height: 36px; padding: 6px 14px; border-radius: var(--radius-sm);
+  background: var(--well); border: 1px solid var(--glass-brd); box-shadow: var(--well-in);
+}
+.rk-quiz .dots { gap: 6px; }
+.rk-quiz .dot { width: 7px; height: 7px; border: 0; background: var(--lamp-off); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45); }
+.rk-quiz .dot.done { background: color-mix(in srgb, var(--lamp-acc) 50%, var(--lamp-off)); }
+.rk-quiz .dot.boss { background: color-mix(in srgb, var(--warn) 30%, var(--lamp-off)); }
+.rk-quiz .dot.boss.done { background: var(--warn); }
+.rk-quiz .dot.cur { --lamp: var(--lamp-acc); background: var(--lamp); box-shadow: none; }
+.rk-quiz .dot.cur.boss { --lamp: var(--warn); }
+:where(:root:not([data-rack="restrained"]):not([data-mode="light"])) .rk-quiz .dot.cur {
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--lamp) 70%, transparent);
+}
+.rk-quiz .combo-slot { display: inline-flex; align-items: center; }
+.rk-quiz .combo-slot:not(:empty) { padding-left: 12px; border-left: 1px solid var(--glass-brd-hi); }
+.rk-quiz .combo { font-size: 0.75rem; }
+
+/* the card */
+.rk-quiz .qcard,
+.result.rk-quiz,
+.iv-intro.rk-quiz {
+  background: var(--face); border: 1px solid var(--glass-brd); border-radius: var(--radius);
+  box-shadow: var(--glass-hilite), var(--card-shadow);
+}
+.rk-quiz .qcard { padding: 30px 36px 28px; }
+:where([data-rack="hardware"]) :is(.rk-quiz .qcard, .result.rk-quiz, .iv-intro.rk-quiz) {
+  background:
+    radial-gradient(circle at 12px 12px, var(--screw) 2.4px, var(--screw-rim) 3px, transparent 3.8px),
+    radial-gradient(circle at calc(100% - 12px) 12px, var(--screw) 2.4px, var(--screw-rim) 3px, transparent 3.8px),
+    radial-gradient(circle at 12px calc(100% - 12px), var(--screw) 2.4px, var(--screw-rim) 3px, transparent 3.8px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), var(--screw) 2.4px, var(--screw-rim) 3px, transparent 3.8px),
+    linear-gradient(180deg, color-mix(in srgb, var(--face) 92%, #ffffff), var(--face));
+}
+.rk-quiz .qhead { margin-bottom: 10px; }
+.rk-quiz .qhead .module { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.75rem; color: var(--faint); }
+.rk-quiz .diff {
+  margin: 0; padding: 1px 6px; border-radius: 4px; background: transparent;
+  font-weight: 500; letter-spacing: 0; text-transform: capitalize;
+}
+.rk-quiz .diff.d-intermediate { color: var(--acc2-text); }
+.rk-quiz .qtext { margin: 0 0 22px; font-size: 1.375rem; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+
+/* options: hairline rows with keycaps */
+.rk-quiz .options { gap: 0; border-top: 1px solid var(--glass-brd); }
+.rk-quiz .opt {
+  position: relative; padding: 16px 40px 16px 50px; border: 0; border-bottom: 1px solid var(--glass-brd); border-radius: 2px;
+  background: transparent; box-shadow: none; font-size: 0.9375rem; line-height: 1.55;
+}
+.rk-quiz .opt::after { content: none; }
+.rk-quiz .opt:hover:not(:disabled) { transform: none; border-color: var(--glass-brd); background: color-mix(in srgb, var(--lamp-acc) 6%, transparent); }
+.rk-quiz .opt kbd, .rk-quiz .grade kbd, .rk-quiz .conf-btn kbd, .rk-quiz .key-hint {
+  border-radius: 4px; border: 1px solid var(--glass-brd-hi); border-bottom-width: 2px;
+  background: transparent; font: 0.75rem/1 var(--mono); color: var(--muted);
+}
+.rk-quiz .opt kbd { position: absolute; left: 8px; top: 17px; width: 24px; height: 24px; margin: 0; }
+.rk-quiz .key-hint { margin-left: 6px; padding: 2px 5px; }
+.rk-quiz .opt .mark { position: absolute; right: 14px; top: 16px; float: none; }
+.rk-quiz .opt.picked { background: color-mix(in srgb, var(--lamp-acc) 10%, transparent); box-shadow: none; }
+.rk-quiz .opt.picked kbd { background: var(--lamp-acc); border-color: var(--lamp-acc); color: var(--face); }
+.rk-quiz .opt.correct { background: color-mix(in srgb, var(--good) 10%, transparent); border-bottom-color: color-mix(in srgb, var(--good) 40%, transparent); }
+.rk-quiz .opt.wrong { background: color-mix(in srgb, var(--bad) 9%, transparent); border-bottom-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.rk-quiz .opt.correct kbd { border-color: var(--good); color: var(--good-text); }
+.rk-quiz .opt.wrong kbd { border-color: var(--bad); color: var(--bad); }
+@media (hover: none) and (pointer: coarse) { .rk-quiz .opt { padding-left: 12px; } }
+
+/* answer, concept and confidence wells */
+.rk-quiz .reveal, .rk-quiz .confbar {
+  background: var(--well); border: 1px solid var(--glass-brd); border-radius: var(--radius-sm); box-shadow: var(--well-in);
+}
+.rk-quiz .reveal { margin-top: 20px; padding: 16px 18px; }
+.rk-quiz .reveal.hyper { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.rk-quiz .reveal.concept { margin: 0 0 16px; border-color: color-mix(in srgb, var(--accent-2) 40%, transparent); color: var(--text); }
+.rk-quiz .confbar { padding: 6px 6px 6px 14px; }
+.rk-quiz .conf-btn, .rk-quiz .skip, .rk-quiz .grade {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px;
+  border-radius: var(--radius-sm); font-size: 0.84375rem; font-weight: 600;
+}
+.rk-quiz .conf-btn, .rk-quiz .skip { background: var(--face); border: 1px solid var(--glass-brd-hi); color: var(--text); }
+.rk-quiz .conf-btn:hover, .rk-quiz .skip:hover { background: var(--glass-2); border-color: var(--glass-brd-hi); }
+.rk-quiz .conf-btn kbd, .rk-quiz .grade kbd { width: 20px; height: 20px; margin: 0; }
+
+/* footer: skip, hint, next */
+.rk-quiz .qactions { justify-content: flex-start; gap: 18px; margin-top: 26px; }
+.rk-quiz .qhint { font-size: 0.8125rem; color: var(--muted); }
+.rk-quiz .qactions:has(.next.show) .qhint { display: none; }
+.rk-quiz .next { margin-left: auto; padding: 0 18px; min-height: 40px; }
+.rk-quiz .next.show { display: inline-flex; align-items: center; }
+.rk-quiz .next .key-hint { border-color: color-mix(in srgb, currentColor 35%, transparent); color: inherit; opacity: 0.8; }
+.rk-quiz .showopts {
+  background: var(--lamp-acc); color: var(--accent-ink); box-shadow: none; border-radius: var(--radius-sm);
+}
+:where([data-mode="light"]) .rk-quiz .showopts { color: #ffffff; }
+
+/* chips and labels inside the card */
+.rk-quiz .teach-chip, .rk-quiz .flash-label {
+  margin: 0 0 12px; padding: 0; border: 0; background: none;
+  font: 0.75rem/1.4 var(--mono); color: var(--acc2-text);
+}
+.rk-quiz .boss-banner {
+  display: inline-flex; align-items: center; gap: 9px; margin: 0 0 14px; padding: 5px 10px;
+  border-radius: 4px; border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
+  font: 600 0.75rem/1.2 var(--mono); letter-spacing: 0.06em; color: var(--warn-text);
+}
+.rk-quiz .dd-bar { display: block; border-radius: var(--radius-sm); line-height: 2.4; }
+.rk-quiz .dd-bar button { margin-left: 8px; }
+.rk-quiz .dd-yes { background: var(--warn); color: color-mix(in srgb, var(--warn) 18%, #000000); }
+.rk-quiz .dd-yes kbd { margin-left: 6px; padding: 1px 5px; border-radius: 4px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); font: 0.6875rem var(--mono); }
+:where([data-mode="light"]) .rk-quiz .dd-yes { color: #ffffff; }
+
+/* boss zone: warm cast on the ground, amber frame on the card */
+body.boss-mode { background: radial-gradient(90% 55% at 50% 0%, color-mix(in srgb, var(--warn) 9%, transparent), transparent 70%) no-repeat; }
+body.boss-mode .rk-quiz .qcard { border-color: color-mix(in srgb, var(--warn) 45%, var(--glass-brd)); }
+.boss-intro.rk-quiz {
+  position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent); cursor: pointer; text-align: center;
+  animation: fade 0.2s ease;
+}
+.boss-intro-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 30px 44px;
+  background: var(--face); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--glass-brd)); border-radius: var(--radius);
+  box-shadow: var(--glass-hilite), var(--card-shadow);
+  animation: moment-in 0.5s var(--ease-out);
+}
+.boss-intro-card .led { gap: 7px; margin-bottom: 4px; }
+.boss-intro-title { font: 700 clamp(1.5rem, 5vw, 2rem)/1.1 var(--mono); letter-spacing: 0.08em; color: var(--warn-text); }
+.boss-intro-sub { font-weight: 600; font-size: 0.9375rem; }
+.boss-intro-combo { font: 0.8125rem var(--mono); color: var(--acc2-text); }
+.boss-intro-hint { margin-top: 4px; font-size: 0.8125rem; color: var(--muted); }
+
+/* interviewer */
+.rk-quiz .iv-stage {
+  gap: 14px; margin: -8px 0 16px; padding: 10px 14px; border-radius: var(--radius-sm);
+  background: var(--well); border: 1px solid var(--glass-brd); box-shadow: var(--well-in);
+}
+.rk-quiz .iv-avatar { width: 38px; height: 38px; background: var(--face); border: 1px solid var(--glass-brd); }
+.rk-quiz .iv-hplabel { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 7px; font: 0.75rem var(--mono); color: var(--muted); letter-spacing: 0; }
+.rk-quiz .iv-hpnum { color: var(--text); font-variant-numeric: tabular-nums; }
+.rk-quiz .iv-hpbar { height: 6px; border-radius: 3px; background: var(--lamp-off); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35); }
+.rk-quiz .iv-hpbar i { border-radius: 3px; background: var(--bad); }
+.iv-intro.rk-quiz { max-width: 35rem; margin: 6vh auto 0; padding: 40px 32px 34px; }
+.iv-intro.rk-quiz .cta { margin-inline: auto; }
+.iv-intro.rk-quiz .iv-avatar.big { width: 88px; height: 88px; background: var(--well); border: 1px solid var(--glass-brd); box-shadow: var(--well-in); }
+body.interview-mode { background: radial-gradient(90% 55% at 50% 0%, color-mix(in srgb, var(--bad) 7%, transparent), transparent 70%) no-repeat; }
+
+/* results */
+.result.rk-quiz { padding: 30px 36px 32px; }
+.result.rk-quiz .sr-bg { stroke: var(--lamp-off); stroke-width: 6; }
+.result.rk-quiz .sr-fg { stroke: var(--lamp-acc); stroke-width: 6; }
+.result.rk-quiz .scorering { font-family: var(--mono); font-weight: 600; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.result.rk-quiz .badges {
+  display: inline-flex; gap: 0; margin: 16px auto 22px; overflow: hidden; border-radius: var(--radius-sm);
+  background: var(--well); border: 1px solid var(--glass-brd); box-shadow: var(--well-in);
+}
+.result.rk-quiz .badge { min-width: 96px; padding: 10px 18px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.result.rk-quiz .badge + .badge { border-left: 1px solid var(--glass-brd); }
+.result.rk-quiz .badge::after { content: none; }
+.result.rk-quiz .badge .n { font-size: 1.25rem; font-weight: 600; }
+.result.rk-quiz .miss-item { margin: 0; border: 0; border-bottom: 1px solid var(--glass-brd); border-radius: 0; background: none; }
+.result.rk-quiz .miss-item::after { content: none; }
+.result.rk-quiz details.miss-item > summary { display: flex; align-items: baseline; gap: 12px; padding: 13px 4px; font-weight: 600; }
+.result.rk-quiz details.miss-item > summary::before {
+  content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; transform: translateY(-1px);
+  background: var(--lamp, var(--lamp-off));
+}
+.result.rk-quiz details.miss-item > summary::after { margin-left: auto; }
+.result.rk-quiz .miss-item.wrong { --lamp: var(--bad); }
+.result.rk-quiz .miss-item.redeemed { --lamp: var(--good); }
+.result.rk-quiz .miss-item.learned { --lamp: var(--accent-2); }
+.result.rk-quiz .miss-group { margin-top: 20px; }
+.result.rk-quiz .miss-group + .miss-item { border-top: 1px solid var(--glass-brd); }
+.result.rk-quiz details.miss-item .miss-a { padding: 0 4px 4px 23px; }
+.result.rk-quiz details.miss-item .miss-deeper { margin: 4px 4px 13px 23px; }
+.result.rk-quiz .c-gaunt-banner { font: 0.8125rem var(--mono); }
+
+/* narrow: the card frame gives way to the full width */
+@media (max-width: 46.99rem) {
+  .rk-quiz .qcard, .result.rk-quiz { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+  .rk-quiz .qtop { margin-bottom: 18px; }
+}
+@media (max-width: 40rem) {
+  .rk-quiz .qtop { grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; }
+  .rk-quiz .qmeter { justify-self: end; }
+  .rk-quiz .qtop-title { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; }
+  .rk-quiz .qtext { font-size: 1.1875rem; }
+  .rk-quiz .qhint { display: none; }
+  .iv-intro.rk-quiz { padding: 32px 20px 28px; }
+  .boss-intro-card { padding: 26px 28px; }
+}
+@media (pointer: coarse), (max-width: 46.99rem) {
+  .rk-quiz :is(.qexit, .conf-btn, .skip, .grade, .next, .dd-yes, .dd-no) { min-height: 44px; }
+  .rk-quiz .ra-btn { min-width: 44px; min-height: 44px; }
+}
 /* [/RACK:quiz] */
 
 /* [RACK:tech] */
