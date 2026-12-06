@@ -1960,13 +1960,7 @@ function renderPractice(view) {
     b.addEventListener("click", () => go(b.dataset.route)));
 }
 
-/* ---------- [NAV] Today — a fixed three-slot contract ---------------------
-   Home used to emit up to twelve blocks of similar weight, which pushed the
-   primary CTA below the fold exactly on the days the coach had most to say.
-   Every derivation renderHome ever ran is still run here — dueReviews,
-   weakSections, rustiestSection, resumeSummary, confusions, fading, quests.
-   Only the PRESENTATION BUDGET changed: one primary action, at most two
-   waiting rows, and one disclosure for the remainder. Nothing is deleted. */
+/* ---------- Today: the morning status panel ---------- */
 function weekChartHTML() {
   const start = weekStart(todayISO());
   const today = todayISO();
@@ -1975,18 +1969,18 @@ function weekChartHTML() {
   for (let i = 0; i < 7; i++) {
     const iso = toISO(isoAdd(start, i));
     days.push({ iso, xp: hist.filter((h) => h.date === iso).reduce((s, h) => s + (h.xp || 0), 0),
-      label: new Date(iso + "T00:00:00").toLocaleDateString("en-US", { weekday: "narrow" }) });
+      label: new Date(iso + "T00:00:00").toLocaleDateString("en-US", { weekday: "short" }) });
   }
   const max = Math.max(DAILY_XP_GOAL, ...days.map((d) => d.xp));
-  return `<div class="side-card"><h3 class="side-h">This week</h3>
+  return `<section class="td-plate td-week"><div class="td-ph"><h2>This week</h2><span class="td-silk">XP per day</span></div>
     <div class="wk-chart">${days.map((d) => {
     // A zero-activity day is a 3px stub, never height:0 — the day must still
     // read as a day, or the week silently loses its shape.
-    const h = d.xp ? Math.max(6, Math.round((d.xp / max) * 62)) : 3;
-    return `<div class="wk-col" title="${d.iso}: ${d.xp} XP">
-        <span class="wk-bar${d.iso === today ? " today" : ""}" style="height:${h}px"></span>
+    const h = d.xp ? Math.max(6, Math.round((d.xp / max) * 56)) : 3;
+    return `<div class="wk-col${d.iso === today ? " today" : ""}" title="${d.iso}: ${d.xp} XP">
+        <span class="wk-n">${d.xp}</span><span class="wk-bar" style="height:${h}px"></span>
         <span class="wk-lbl">${d.label}</span></div>`;
-  }).join("")}</div></div>`;
+  }).join("")}</div></section>`;
 }
 
 function renderHome() {
@@ -2000,12 +1994,12 @@ function renderHome() {
   const whyChip = state.today && WHY_CHIP[state.today.why];
   const flash = deckMode() === "flash";
 
-  /* --- slot 1: exactly one primary action. Precedence: paused blitz >
+  /* --- exactly one primary action. Precedence: paused blitz >
      reboarding card > review-due > the coach's suggested section. --- */
   let primary;
   if (reboard) {
     primary = {
-      eyebrow: "Coach", cls: "",
+      head: "Coach",
       title: `It&rsquo;s been ${reboard.days} days.`,
       body: reboard.dueCount
         ? `Doesn&rsquo;t matter. The reviews kept your place. ${reboard.dueCount} ${reboard.dueCount === 1 ? "is" : "are"} waiting; the oldest ${Math.min(reboard.dueCount, deckLen())} take about ${estMinutes(deckLen())} minutes.`
@@ -2018,15 +2012,16 @@ function renderHome() {
     const take = Math.min(due.length, deckLen());
     const rounds = Math.ceil(due.length / deckLen());
     primary = {
-      eyebrow: "Spaced repetition", cls: "good",
+      head: "Review queue",
       title: `${due.length} due, cleared in ${rounds} round${rounds === 1 ? "" : "s"}`,
+      stats: [[due.length, "due"], [rounds, `round${rounds === 1 ? "" : "s"} of ${deckLen()}`], [take, "in this round"], [`~${estMinutes(take)} min`, "this round"]],
       body: `${take} of them come up in this round. Every one is a question you have already answered, resurfaced on the day it was about to fade. About ${estMinutes(take)} minutes.`,
       cta: "Start review", ctaSub: `${take} questions &middot; ${flash ? "flashcards" : "multiple choice"}`,
       run: () => startReview(),
     };
   } else {
     primary = {
-      eyebrow: whyChip ? `Coach &middot; ${esc(whyChip)}` : "Suggested for today", cls: "",
+      head: whyChip ? `Coach &middot; ${esc(whyChip)}` : "Suggested for today",
       title: esc(label(section)),
       body: `${esc((state.today && state.today.message) || `${deckLen()} questions pulled from your ${label(section)} notes.`)} All ${deckLen()} are new to this round, about ${estMinutes(deckLen())} minutes.`,
       cta: `Start ${deckLen()} questions`, ctaSub: `~${estMinutes(deckLen())} min &middot; ${flash ? "flashcards" : "multiple choice"}`,
@@ -2034,17 +2029,15 @@ function renderHome() {
     };
   }
 
-  /* --- slot 2 + 3: the waiting rows, ranked. Top two are shown; everything
-     below folds into ONE disclosure so the count is visible without the
-     stack. Rank order is fixed: today's pick (when a paused blitz takes the
+  /* --- the waiting rows, ranked: today's pick (when a paused blitz takes the
      primary slot) > gauntlet > debrief > fading > confusion > weak > rusty >
-     a sealed gauntlet. --- */
+     a sealed gauntlet. The top two render as units, the rest as nudges. --- */
   const rows = [];
   if (resume) {
-    rows.push({ id: "pick", mark: "&#9733;", short: "today's pick", verb: "Start",
-      title: `${primary.eyebrow}: ${primary.title}`, sub: primary.ctaSub, run: primary.run });
+    rows.push({ id: "pick", lamp: "g", verb: "Start",
+      title: `${primary.head}: ${primary.title}`, sub: primary.ctaSub, run: primary.run });
     primary = {
-      eyebrow: "Paused", cls: "good",
+      head: "Paused",
       title: `Resume your blitz &middot; ${resume.done}/${resume.total}`,
       body: `${resume.combo >= 2 ? `${resume.combo}x combo alive. ` : ""}Pick up where you left off.`,
       cta: "Resume", ctaSub: `${resume.total - resume.done} left`,
@@ -2054,12 +2047,12 @@ function renderHome() {
   const g = loadGauntlet();
   const sealed = !!(g && g.sealed);
   const gauntletRow = sealed
-    ? { id: "gauntlet", mark: "&#9670;", short: "gauntlet practice", verb: "Replay",
+    ? { id: "gauntlet", lamp: "b", verb: "Replay",
       title: `Gauntlet sealed &middot; ${g.score}/${(g.qids || []).length}`, sub: "Today's run is scored and closed. Replay it as unscored practice.", run: () => go("#/gauntlet") }
-    : { id: "gauntlet", mark: "&#9670;", short: "the daily gauntlet", verb: "Start",
+    : { id: "gauntlet", lamp: "b", verb: "Start",
       title: "Today's Gauntlet", sub: "Sealed &middot; 10 questions, one attempt, one score.", run: () => go("#/gauntlet") };
   if (!sealed) rows.push(gauntletRow);
-  if (debriefReady()) rows.push({ id: "debrief", mark: "&#9635;", short: "Weekly debrief", verb: "Open",
+  if (debriefReady()) rows.push({ id: "debrief", lamp: "b", verb: "Open",
     title: "Weekly debrief ready", sub: "Your week, summarized: deltas, a held-memory highlight, three quests for next week.", run: () => go("#/debrief") });
 
   const mstats = moduleStats(p);
@@ -2070,7 +2063,7 @@ function renderHome() {
     const ms = mstats[rv.module];
     if (ms && ms.retention < 0.5) { fadingIds.push(id); fadingMods.add(rv.module); }
   }
-  if (fadingIds.length >= 5) rows.push({ id: "fading", mark: "&#9671;", short: "fading questions", verb: "Refresh",
+  if (fadingIds.length >= 5) rows.push({ id: "fading", lamp: "a", verb: "Refresh",
     title: `Fading this week: ${fadingIds.length} questions across ${fadingMods.size} modules`,
     sub: "Retention is slipping on these. Refresh them before they are gone.", run: () => startRefresh(fadingIds) });
 
@@ -2079,78 +2072,107 @@ function renderHome() {
   for (const [k, n] of Object.entries(conf)) if (n >= 3 && (!topPair || n > topPair.n)) topPair = { k, n };
   if (topPair) {
     const [ma, mb] = topPair.k.split("|");
-    rows.push({ id: "confuse", mark: "&#8644;", short: "a confusion pair", verb: "Drill",
+    rows.push({ id: "confuse", lamp: "a", verb: "Drill",
       title: `You keep mixing up ${esc(modDisplay(ma))} and ${esc(modDisplay(mb))}`,
       sub: `Missed ${topPair.n}&times; by picking one when the other was right.`, run: () => startConfusionDrill(topPair.k) });
   }
   const worst = weakSections().filter((x) => x.acc < 0.7)[0];
-  if (worst) rows.push({ id: "weak", mark: "&#9662;", short: "weak spots", verb: "Drill",
+  if (worst) rows.push({ id: "weak", lamp: "r", verb: "Drill",
     title: "Drill your weak spots", sub: `Lowest accuracy: <b>${esc(label(worst.s))}</b> at ${Math.round(worst.acc * 100)}%.`, run: startWeakSpots });
   const rusty = rustiestSection();
-  if (rusty) rows.push({ id: "rusty", mark: "&#8635;", short: `${esc(label(rusty.s))} going rusty`, verb: "Practice",
+  if (rusty) rows.push({ id: "rusty", lamp: "", verb: "Practice",
     title: `${esc(label(rusty.s))} is getting rusty`, sub: `${rusty.days} days since you practiced it.`, run: () => startBlitz(rusty.s) });
   if (sealed) rows.push(gauntletRow);
 
-  const rowHTML = (r) => `<button class="wait-row" data-row="${r.id}">
-      <span class="wr-mark" aria-hidden="true">${r.mark}</span>
+  const rowHTML = (r, i) => `<button class="wait-row ${i < 2 ? "td-unit" : "td-nudge"}" data-row="${r.id}">
+      <span class="led" aria-hidden="true"><i${r.lamp ? ` class="on ${r.lamp}"` : ""}></i></span>
       <span class="wr-body"><span class="wr-title">${r.title}</span><span class="wr-sub">${r.sub}</span></span>
-      <span class="wr-go">${r.verb} &rarr;</span>
+      <span class="wr-go">${r.verb}${icon("lucide:arrow-right")}</span>
     </button>`;
-  const shown = rows.slice(0, 2), rest = rows.slice(2);
-  const disclosure = rest.length ? `
-    <details class="more-nudges">
-      <summary>${rest.length} more nudge${rest.length === 1 ? "" : "s"}: ${rest.map((r) => r.short).join(", ")}</summary>
-      <div class="nudge-body">${rest.map(rowHTML).join("")}</div>
-    </details>` : "";
+  const rowsHTML = rows.map(rowHTML);
+  const units = rowsHTML.slice(0, 2).join(""), nudges = rowsHTML.slice(2).join("");
 
-  /* --- right column --- */
-  const weak3 = weakSections().slice(0, 3);
-  const weakCard = weak3.length ? `<div class="side-card"><h3 class="side-h">Weakest sections</h3>
-      ${weak3.map((w) => {
-    const pct = Math.round(w.acc * 100);
-    return `<div class="weak-row"><span class="wr-name">${esc(label(w.s))}</span>
-        <span class="tbar"><i style="width:${pct}%"></i></span><span class="wr-pct">${pct}%</span></div>`;
-  }).join("")}</div>` : "";
+  /* --- section status: one row per played section, weakest first --- */
+  const secs = p.sections || {};
+  const dueBy = {};
+  for (const [, r] of due) { const s = String(r.module).split("/")[0]; dueBy[s] = (dueBy[s] || 0) + 1; }
+  const played = Object.entries(secs)
+    .filter(([s, st]) => st.seen && state.index.sections[s])
+    .map(([s, st]) => ({ s, st, acc: st.correct / st.seen }))
+    .sort((a, b) => a.acc - b.acc);
+  const idle = Object.keys(state.index.sections).filter((s) => !secs[s]?.seen).length;
+  const secRow = ({ s, st, acc }) => {
+    const pct = Math.round(acc * 100), n = dueBy[s] || 0, tier = sectionTier(st);
+    return `<button class="td-sec" data-sec="${s}" style="--hue:${sectionIdentity(s)?.accent || "var(--accent)"}"
+        aria-label="${esc(label(s))}: ${n} due, ${pct}% accuracy, ${st.seen} seen, ${tier || "no"} tier">
+      <span class="led" aria-hidden="true"><i${n ? ' class="on a"' : ""}></i><i class="on ${acc >= 0.7 ? "g" : "r"}"></i></span>
+      <span class="td-hue"></span><span class="td-name">${esc(label(s))}</span>
+      <span class="td-due n${n ? "" : " faint"}">${n}<small> due</small></span>
+      <span class="td-acc n">${pct}%</span>
+      <span class="td-seen n faint">${st.seen}<small> seen</small></span>
+      <span class="td-tier">${tier ? `<span class="tier ${tier.toLowerCase()}">${tier}</span>` : "none"}</span>
+      <span class="td-load"><i style="width:${pct}%"></i></span>
+    </button>`;
+  };
+  const secPanel = `<section class="td-cab td-secs">
+      <div class="td-ph"><h2>Section status</h2><span class="td-silk">weakest first &middot; lamp 1 due, lamp 2 green at 70%+ accuracy</span></div>
+      ${played.length ? `<div class="td-sec td-sec-h" aria-hidden="true"><span></span><span></span><span class="td-name">Section</span><span class="td-due">Due</span><span class="td-acc">Acc</span><span class="td-seen">Seen</span><span class="td-tier">Tier</span><span class="td-load">Accuracy</span></div>` : ""}
+      ${played.map(secRow).join("")}
+      ${idle ? `<div class="td-sec td-idle"><span class="led" aria-hidden="true"><i></i><i></i></span><span class="td-hue"></span><span class="td-name">${idle} section${idle === 1 ? "" : "s"} never opened</span></div>` : ""}
+    </section>`;
+
   const quests = ensureQuests();
-  const questCard = quests.length ? `<div class="side-card"><h3 class="side-h">Weekly quests</h3>${questChipsHTML(quests)}</div>` : "";
+  const questsDone = quests.filter((q) => { const { done, target } = questProgress(q); return done >= target; }).length;
+  const questCard = quests.length ? `<section class="td-plate td-quests"><div class="td-ph"><h2>Weekly quests</h2><span class="td-silk">${questsDone} of ${quests.length} done</span></div>${questChipsHTML(quests)}</section>` : "";
 
-  const freezeBit = freezes > 0 ? ` <span class="freeze-chip" title="Streak freezes auto-cover a single missed day">${ICON("snow", "i-snow")} ${freezes}</span>` : "";
+  const xp = todaysXp();
   const rd = p.reading || {};
   const readToday = rd.day === todayISO() ? (rd.count || 0) : 0;
-  const readChip = readToday > 0 ? ` <span class="read-chip">${ICON("scroll", "i-scroll")} ${readToday} read${rd.streak > 1 ? ` &middot; ${rd.streak}d` : ""}</span>` : "";
   const dateLine = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const streakLine = streak > 0 ? `You're on a <b>${streak}-day</b> streak. Keep it alive.` : `Start your streak today. It takes about ${estMinutes(deckLen())} minutes.`;
 
   app.innerHTML = `
-    <div class="today-grid"><div class="today-cols">
-      <div class="today-main">
-        <div class="hero today-hero">
-          <div class="hero-row"><div class="goal-wrap">${goalRing()}<span class="goal-cap" aria-hidden="true">XP today</span></div><div>
-            <div class="eyebrow date-eyebrow">${esc(dateLine)}</div>
-            <p>${streak > 0 ? `You're on a <b>${streak}-day</b> streak. Keep it alive.` : `Start your streak today. It takes about ${estMinutes(deckLen())} minutes.`}${freezeBit}${readChip}</p>
-          </div></div>
-        </div>
-        <div class="topic-card primary-card">
-          <div class="pc-head">
-            <div class="eyebrow ${primary.cls}">${primary.eyebrow}</div>
-            ${resume ? "" : `<div class="deckseg" role="radiogroup" aria-label="Deck mode">
-              <button role="radio" data-deck="quiz" aria-checked="${!flash}">Quiz</button>
-              <button role="radio" data-deck="flash" aria-checked="${flash}">Cards</button>
-            </div>`}
-          </div>
-          <h1 class="pc-title">${primary.title}</h1>
-          <p class="msg">${primary.body}</p>
+    <div class="rk-today today-grid">
+      <header class="td-head">
+        <div><h1>Today</h1><p class="td-sub">${esc(dateLine)} &middot; ${streakLine}</p></div>
+        <div class="td-act">
+          <button class="btn2" id="pickOther">Pick a different section</button>
           <button class="cta" id="startBtn">${primary.cta}<small>${primary.ctaSub}</small></button>
-          <button class="btn2 pc-alt" id="pickOther">Pick a different section</button>
         </div>
-        ${shown.map(rowHTML).join("")}
-        ${disclosure}
+      </header>
+      <div class="td-grid">
+        <div class="td-col">
+          <section class="td-plate td-screws td-primary">
+            <div class="td-ph"><h2>${primary.head}</h2>
+              ${resume ? "" : `<div class="deckseg" role="radiogroup" aria-label="Deck mode">
+                <button role="radio" data-deck="quiz" aria-checked="${!flash}">Quiz</button>
+                <button role="radio" data-deck="flash" aria-checked="${flash}">Cards</button>
+              </div>`}
+            </div>
+            ${primary.stats
+    ? `<div class="td-counts" role="img" aria-label="${primary.title}">${primary.stats.map(([v, k]) => `<div><span class="n">${v}</span><span class="td-silk">${k}</span></div>`).join("")}</div>`
+    : `<p class="td-title">${primary.title}</p>`}
+            <p class="td-msg">${primary.body}</p>
+          </section>
+          ${secPanel}
+        </div>
+        <aside class="td-col">
+          <section class="td-plate td-screws td-stat">
+            ${goalRing()}
+            <dl class="td-kv">
+              <div class="td-xp"><dt class="td-silk">XP today</dt><dd class="n">${xp} / ${DAILY_XP_GOAL}${xp >= DAILY_XP_GOAL ? ` <span class="led" aria-hidden="true"><i class="on g"></i></span><span class="td-met">goal met</span>` : ""}</dd></div>
+              <div><dt class="td-silk">Streak</dt><dd class="n">${streak}d</dd></div>
+              <div title="Streak freezes auto-cover a single missed day"><dt class="td-silk">Freezes</dt><dd class="n">${freezes} left</dd></div>
+              <div><dt class="td-silk">Reading</dt><dd class="n">${readToday} today${rd.streak > 1 ? ` &middot; ${rd.streak}d` : ""}</dd></div>
+            </dl>
+          </section>
+          ${units ? `<div class="td-units">${units}</div>` : ""}
+          ${nudges ? `<div class="td-nudges">${nudges}</div>` : ""}
+          ${questCard}
+          ${weekChartHTML()}
+        </aside>
       </div>
-      <aside class="today-side">
-        ${weekChartHTML()}
-        ${questCard}
-        ${weakCard}
-      </aside>
-    </div></div>`;
+    </div>`;
 
   el("#startBtn").addEventListener("click", primary.run);
   el("#pickOther").addEventListener("click", () => go("#/practice"));
@@ -2164,6 +2186,8 @@ function renderHome() {
   const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
   document.querySelectorAll(".wait-row").forEach((b) =>
     b.addEventListener("click", () => byId[b.dataset.row]?.run()));
+  document.querySelectorAll(".td-sec[data-sec]").forEach((b) =>
+    b.addEventListener("click", () => go(`#/study/${b.dataset.sec}`)));
   wireQuestChips();
 }
 
