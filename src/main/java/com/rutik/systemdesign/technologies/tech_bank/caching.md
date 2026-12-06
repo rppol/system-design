@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: caching -->
 
-The 62 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 101 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Caching** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -43,6 +43,24 @@ The library gives you one interface -- `SimpleMemoryCache`, `RedisCache`, `Memca
 
 Reach for it in an asyncio service that should move from a process-local cache in tests to Redis in production by changing configuration rather than code. Two practical points: the default serializer is JSON, so pickling arbitrary objects is an explicit choice with the security consequences that implies, and stampede protection is opt-in -- a lock helper exists but the decorator does not apply it, so a hot key expiring under load still sends every waiting request to the origin.
 
+### Akamai
+**Short:** Commercial CDN and edge platform with caching, delivery and security services.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Akamai Media Delivery
+**Short:** Akamai CDN product for video and OTT delivery, with streaming protocol support.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Amazon CloudFront signed URLs
+**Short:** CloudFront feature that gives time-limited access to one object through a signed URL.
+**Kind:** api
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1, security/authorization-and-policy @2
+
 ### Amazon ElastiCache
 **Short:** AWS's managed Redis and Valkey cache service, with Valkey the default and cheapest engine and cluster mode optional.
 **Kind:** tech
@@ -77,6 +95,12 @@ Reach for it when the data in Redis is the truth — session state that cannot b
 
 Data is partitioned across the heap or off-heap memory of every node, and you can send a compute task to the node that already holds the key instead of pulling rows to the client. That colocation of compute with data is the real difference from a plain cache. It also speaks SQL over those caches, supports ACID transactions, and can sit in front of a relational database as a read-through/write-through layer with a native persistence tier so the cluster survives a restart. Consider it when a JVM-heavy system needs an in-memory grid with queries and joins; the price is operational weight, including JVM and GC tuning and rebalancing when the topology changes, that a simpler key-value cache never charges you.
 
+### Apache Traffic Server
+**Short:** Apache caching proxy server used for CDN and forward and reverse proxy roles.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** caching/http-and-cdn-cache @1, traffic-edge/proxy-and-load-balancer @2
+
 ### async_lru
 **Short:** asyncio-safe lru_cache: memoizes coroutine results without caching an un-awaited future.
 **Kind:** tech
@@ -106,6 +130,38 @@ Reach for it for a read-mostly key-value workload where DynamoDB's single-digit 
 You choose an engine and AWS runs it: node provisioning, patching, backups, parameter groups, CloudWatch metrics, and for Redis or Valkey a replication group with automatic failover to a replica behind an endpoint that follows the primary. Cluster mode shards across several node groups behind a configuration endpoint, and a serverless option removes node sizing entirely. Data stays inside your VPC, with encryption in transit and at rest and IAM or AUTH-based access control.
 
 Reach for it when you want Redis or Memcached without owning failover, backups and version upgrades, which is most teams. The tradeoffs are the usual managed-service ones: no shell on the box, a restricted set of tunable parameters, no modules you did not get from AWS, and a premium over the same instances run yourself. It is still a cache, so plan for a cold cluster after a failover or a maintenance replacement.
+
+### AWS Elemental MediaPackage
+**Short:** AWS video packaging and origin service for OTT delivery.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Azure Front Door
+**Short:** Azure global CDN and application delivery service.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Azure Managed Redis
+**Short:** Microsoft managed Redis service on Redis Enterprise, with optional modules, for a hosted cache or data store on Azure.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @3
+**Link:** https://azure.microsoft.com/products/managed-redis/
+
+### Bunny.net
+**Short:** Low-cost CDN with edge storage, optimization and DNS services, for fast delivery of static and video content.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+**Link:** https://bunny.net/
+
+### Cache API
+**Short:** Browser API that stores Request and Response pairs for service workers.
+**Kind:** api
+**Lang:** js
+**Roles:** caching/http-and-cdn-cache @1
 
 ### cachetools
 **Short:** Pure-Python in-process cache library: LRU, LFU, TTL and RR caches plus method decorators, with no infrastructure.
@@ -157,6 +213,19 @@ The mechanics are DNS or anycast steering a client to a nearby point of presence
 
 Two wins, and the second is the bigger one: latency falls because bytes travel a shorter distance, and origin load collapses because one fetch serves many hits. Reach for it for anything static, for cacheable dynamic responses, and for TLS termination and attack absorption at the edge. The hard part is invalidation, which is why versioned or content-hashed URLs beat purging; personalized or authenticated responses need a deliberate cache-key design or they simply never cache.
 
+### Cedexis
+**Short:** Multi-CDN traffic steering service that routes users to a CDN by measured performance.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Cloud CDN
+**Short:** Google Cloud content delivery network that caches content at Google edge locations behind a load balancer.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+**Link:** https://cloud.google.com/cdn
+
 ### Cloudflare
 **Short:** Global edge network: CDN caching, TLS termination, WAF/DDoS mitigation, rate limiting, DNS and edge compute.
 **Kind:** tech
@@ -167,6 +236,19 @@ You point your domain's DNS at Cloudflare and it becomes a reverse proxy in fron
 
 Two consequences worth internalizing. Proxying means Cloudflare terminates your TLS and sees plaintext, which is a trust and compliance decision, not just a performance one. And the origin must be locked down — restricted to Cloudflare's address ranges, or reachable only through a tunnel — because an attacker who discovers its IP simply addresses it directly and every protection you configured is bypassed.
 
+### Cloudflare Cache Reserve
+**Short:** Cloudflare persistent upper-tier cache on R2 that keeps cacheable content longer, so fewer requests reach the origin.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+**Link:** https://developers.cloudflare.com/cache/advanced-configuration/cache-reserve/
+
+### Cloudflare Tiered Cache
+**Short:** Cloudflare feature that adds a mid-tier cache in front of the origin to cut duplicate misses.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
 ### CloudFront
 **Short:** AWS CDN that caches HTTP responses at edge PoPs and terminates TLS, WAF and edge compute there.
 **Kind:** tech
@@ -176,6 +258,12 @@ Two consequences worth internalizing. Proxying means Cloudflare terminates your 
 CloudFront is AWS's CDN. You define a distribution with one or more origins — an S3 bucket, a load balancer, any HTTP server — and a cache policy that says which headers, cookies and query strings form the cache key; requests then terminate at the nearest edge location, which serves from cache or fetches once from origin. TLS terminates at the edge with an ACM certificate, and AWS WAF and Shield attach there, so filtering happens before traffic reaches your region.
 
 CloudFront Functions run tiny JavaScript at the viewer edge for header rewrites and redirects, and Lambda@Edge handles heavier per-request logic. Reach for it to cut origin load and round-trip latency on anything cacheable; version your asset paths rather than relying on invalidations, which propagate asynchronously and are billed past a small free allowance.
+
+### CloudFront Origin Shield
+**Short:** CloudFront feature that adds one mid-tier cache in front of the origin to cut duplicate misses.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
 
 ### dogpile.cache
 **Short:** Python cache front-end with pluggable backends and dogpile locking so one worker recomputes an expired key.
@@ -217,6 +305,12 @@ Its edge is built on Varnish, which is why the configuration language is VCL and
 
 That combination is what lets you cache genuinely dynamic content: set a long TTL and purge on change rather than guessing a short one. Reach for it for news, commerce and API responses that change unpredictably but are read constantly. It is a developer-facing product with a matching learning curve, since VCL is a real language with a real deployment cycle, and its Compute platform runs WebAssembly at the edge for logic VCL cannot express.
 
+### Fastly shielding
+**Short:** Fastly feature that adds a mid-tier shield cache in front of the origin.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
 ### functools.cache
 **Short:** Python's unbounded memoisation decorator: `lru_cache(maxsize=None)` under a clearer name, added in 3.9.
 **Kind:** api
@@ -233,6 +327,19 @@ Reach for it for pure functions over a bounded input domain - parsing a config, 
 **Lang:** python
 **Roles:** caching/in-process-cache @1
 
+### Gemini context caching
+**Short:** Gemini API feature that stores reused prompt content, either implicitly or on request, so repeat calls cost less and run faster.
+**Kind:** api
+**Lang:** *
+**Roles:** caching/semantic-and-llm-cache @1
+**Link:** https://ai.google.dev/gemini-api/docs/caching
+
+### Google Cloud CDN
+**Short:** Google Cloud content delivery network.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
 ### GPTCache
 **Short:** Open-source semantic cache for LLM responses: exact and embedding-similarity lookup over pluggable backends.
 **Kind:** tech
@@ -240,6 +347,13 @@ Reach for it for pure functions over a bounded input domain - parsing a config, 
 **Roles:** caching/semantic-and-llm-cache @1
 
 A request is embedded, looked up in a vector store, and if the nearest cached question falls within a similarity threshold the stored response is returned without calling the model -- so paraphrases of the same question hit, which an exact-key cache never does. The pieces are pluggable (embedding model, vector index, cache storage, similarity evaluator) and it ships an adapter that stands in for the OpenAI client, so existing call sites do not change. The threshold is the entire design decision: set it too loose and two genuinely different questions share an answer, which is a correctness bug rather than a cost saving, so it suits FAQ-shaped and support traffic far better than open-ended generation. Reach for it when a large share of prompts are near-duplicates; if you already front models with a gateway, the gateway's own semantic cache is usually the shorter path.
+
+### groupcache
+**Short:** Go cache-filling library from Google that spreads cached values across peer processes and fills each key once, as a memcached replacement for some uses.
+**Kind:** tech
+**Lang:** go
+**Roles:** caching/in-process-cache @1, caching/distributed-cache @2
+**Link:** https://github.com/golang/groupcache
 
 ### Guava Cache
 **Short:** Google Guava's in-heap loading cache with size/time eviction; simpler and older than Caffeine.
@@ -301,6 +415,13 @@ The API is deliberately tiny - get, set, add, incr, delete, compare-and-swap, ea
 
 That is the whole proposition, and it is a good one when the workload really is a look-aside cache of opaque blobs in front of a database: fewer moving parts, nothing to fail over, nothing that can lose data because it never claimed to keep any. The moment you want sorted sets, pub/sub, streams, durability, replication or server-side scripting, the answer is Redis instead - and the slab allocator's fixed size classes mean wildly variable value sizes waste memory.
 
+### Memorystore
+**Short:** Google Cloud managed Valkey, Redis and Memcached, which gives an application a hosted in-memory cache.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/distributed-cache @1
+**Link:** https://cloud.google.com/memorystore
+
 ### methodtools
 **Short:** Python library giving per-instance lru_cache on methods through weak references, avoiding the leak of caching self.
 **Kind:** tech
@@ -311,11 +432,57 @@ Decorating a method with `functools.lru_cache` puts `self` in the cache key, so 
 
 Reach for it when memoizing per-instance computed state on objects that come and go -- request-scoped services, model wrappers, parsed configuration. The plain alternatives are `functools.cached_property`, which caches one value with no bound and no TTL, or an explicit dict on the instance, which is a few lines and makes the lifetime obvious. Choose the library when you want LRU bounds and decorator syntax without writing that plumbing.
 
+### moka
+**Short:** Concurrent in-memory cache for Rust, inspired by Caffeine, with size-based eviction, TTL and TinyLFU admission.
+**Kind:** tech
+**Lang:** rust
+**Roles:** caching/in-process-cache @1
+**Link:** https://github.com/moka-rs/moka
+
+### Momento
+**Short:** Serverless cache and pub/sub service with no clusters to size or manage, billed by use.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/distributed-cache @1
+**Link:** https://www.gomomento.com/
+
 ### Mooncake
 **Short:** Moonshot AI's KV-cache-centric serving stack for Kimi: a Transfer Engine for RDMA tensor moves and a distributed KV-cache store used by vLLM and SGLang.
 **Kind:** tech
 **Lang:** cpp
 **Roles:** caching/semantic-and-llm-cache @1, inference/inference-engine @2, gpu/multi-gpu-and-collectives @3
+
+### Netflix Open Connect
+**Short:** Netflix purpose-built video CDN.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Nginx proxy_cache
+**Short:** NGINX directive set for an on-disk response cache.
+**Kind:** api
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### node-cache
+**Short:** Simple in-memory key-value cache for Node.js with TTL expiry and a small API.
+**Kind:** tech
+**Lang:** js
+**Roles:** caching/in-process-cache @1
+**Link:** https://github.com/node-cache/node-cache
+
+### NS1
+**Short:** DNS and traffic steering service for multi-CDN setups.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Olric
+**Short:** Embeddable distributed in-memory key-value store and cache for Go, with partitioning and replication across nodes.
+**Kind:** tech
+**Lang:** go
+**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @3
+**Link:** https://github.com/olric-data/olric
 
 ### OpenAI Prompt Caching
 **Short:** OpenAI's automatic reuse of a repeated prompt prefix across requests, cutting input token cost and time to first token.
@@ -326,6 +493,19 @@ Reach for it when memoizing per-instance computed state on objects that come and
 There is nothing to enable. Requests are matched on their leading tokens, and a prefix seen recently and longer than a minimum length is served from cached state rather than recomputed, with the response reporting how many input tokens hit. Because the match is on an exact prefix, everything static -- system prompt, tool definitions, few-shot examples, retrieved documents that do not change -- must come before anything that varies per request, or the prefix diverges on the first differing token and nothing hits.
 
 The gain is a discount on cached input tokens and a shorter time to first token, which matters most for long-context agents and tool loops resending a large preamble every turn. Entries expire after a period of inactivity, so a low-traffic endpoint may never hit. Order the prompt deliberately and read the usage fields rather than assuming: a timestamp or request id accidentally placed near the top silently costs the entire saving.
+
+### Origin shield
+**Short:** Extra cache layer in front of the origin that collapses misses from edge nodes.
+**Kind:** concept
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Otter
+**Short:** Lock-free in-memory cache for Go with S3-FIFO eviction, TTL support and low memory overhead.
+**Kind:** tech
+**Lang:** go
+**Roles:** caching/in-process-cache @1
+**Link:** https://github.com/maypok86/otter
 
 ### Prompt caching dashboard
 **Short:** Console view of prompt-cache hit rate and savings, driven by the usage.cache_* fields on each response.
@@ -383,6 +563,13 @@ The architectural difference from open-source Redis is a shared-nothing proxy in
 
 Reach for it when you are consolidating many Redis instances onto one operated platform, or when the working set is far larger than affordable RAM. The costs are licence fees and a topology that is not the open-source one, so operational knowledge transfers only partly in either direction.
 
+### Redis LangCache
+**Short:** Managed Redis service that caches LLM responses by semantic similarity, to cut model calls and latency for repeated questions.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/semantic-and-llm-cache @1
+**Link:** https://redis.io/langcache/
+
 ### Redis SETNX
 **Short:** Atomic set-if-absent, the primitive behind Redis idempotency keys, dedup markers and distributed locks.
 **Kind:** api
@@ -401,6 +588,25 @@ Reach for it when you are consolidating many Redis instances onto one operated p
 **Lang:** java
 **Roles:** caching/distributed-cache @1, data-access/orm-and-data-mapping @2, apis-frameworks/design-patterns-and-principles @3
 
+### RedisVL SemanticCache
+**Short:** RedisVL class for a semantic cache over Redis.
+**Kind:** api
+**Lang:** python
+**Roles:** caching/semantic-and-llm-cache @1
+
+### request coalescing
+**Short:** Merges concurrent cache misses for one object into a single origin request.
+**Kind:** concept
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
+### Ristretto
+**Short:** Concurrent in-memory cache for Go with TinyLFU admission and cost-based eviction, which keeps hit ratio high under contention.
+**Kind:** tech
+**Lang:** go
+**Roles:** caching/in-process-cache @1
+**Link:** https://github.com/dgraph-io/ristretto
+
 ### Scissorhands
 **Short:** Reference implementation of KV-cache token eviction, keeping only persistently important tokens.
 **Kind:** tech
@@ -410,6 +616,12 @@ Reach for it when you are consolidating many Redis instances onto one operated p
 It rests on the observation that the tokens a model attends to are stable: one that mattered at an earlier decoding step tends to keep mattering, and one that was ignored tends to stay ignored. A running record of attention received therefore identifies a persistent set of important tokens, and the KV entries of everything outside it can be dropped, holding the cache at a fixed budget however long generation runs instead of growing with every token.
 
 The point is memory: the KV cache, not the weights, is what caps batch size and context length in long-form decoding, and a bounded cache raises both. The cost is that eviction is irreversible -- a discarded token can never be attended to again, so a later question about it silently gets a worse answer -- which suits long generation over a stable context better than retrieval-heavy prompts. Treat it as a reference implementation of the idea; production engines ship their own variants.
+
+### Shaka Packager
+**Short:** Google tool that packages media into HLS and DASH.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** caching/http-and-cdn-cache @1
 
 ### Spring Cache
 **Short:** Spring's declarative caching abstraction: @Cacheable/@CacheEvict proxies over Caffeine, Redis or any CacheManager.
@@ -440,6 +652,18 @@ What the abstraction cannot give you is what the backends do not share: TTL, evi
 It sits over the Lettuce or Jedis driver and gives you `RedisTemplate` with typed operation views -- `opsForValue`, `opsForHash`, `opsForList`, `opsForSet`, `opsForZSet`, `opsForStream` -- plus connection handling and exception translation into Spring's `DataAccessException` hierarchy. Above that sit `@RedisHash` repositories mapping an object into a hash with secondary indexes, a listener container for pub/sub, and `RedisCacheManager` so the same connection backs `@Cacheable`.
 
 Reach for it in any Spring application talking to Redis, which is close to automatic given the Boot starter. The decision that actually matters is serialization: the default is JDK serialization, which produces unreadable, Java-only, version-fragile bytes, so configure `StringRedisSerializer` for keys and a JSON serializer for values before anything reaches production. Prefer Lettuce as well, which is the default and is thread-safe over a single shared connection.
+
+### Spring Data Valkey
+**Short:** Spring Data fork for Valkey with the GLIDE driver and ValkeyTemplate.
+**Kind:** tech
+**Lang:** java
+**Roles:** caching/distributed-cache @1, data-access/orm-and-data-mapping @2
+
+### Spring NoOpCacheManager
+**Short:** Spring CacheManager that does no caching, for tests.
+**Kind:** api
+**Lang:** java
+**Roles:** caching/in-process-cache @1
 
 ### Spring Session
 **Short:** Moves HTTP session state into Redis or a database so any instance can serve a request without sticky sessions.
@@ -527,6 +751,19 @@ Reach for it when Hazelcast is already the clustering layer, particularly embedd
 **Lang:** java
 **Roles:** caching/distributed-cache @1, security/authentication-and-identity @2
 
+### Squid
+**Short:** Caching HTTP proxy that runs as a forward or reverse proxy, to cut bandwidth and speed up repeat requests.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+**Link:** https://www.squid-cache.org/
+
+### stale-if-error
+**Short:** Cache-Control extension that serves stale content when the origin errors.
+**Kind:** spec
+**Lang:** *
+**Roles:** caching/http-and-cdn-cache @1
+
 ### TTL
 **Short:** Time-to-live: the expiry stamped on a cache entry, session or idempotency/dedup key so stale state clears itself.
 **Kind:** concept
@@ -536,6 +773,12 @@ Reach for it when Hazelcast is already the clustering layer, particularly embedd
 An expiry attached to a stored value, after which it is treated as absent -- implemented either by deleting it on a timer or, more commonly, by stamping an expiry time and discarding the value lazily when something next reads it. That lazy form is why an expired key can still occupy memory, and why a store that must notify on expiry needs a separate sweep. It is the mechanism behind cache freshness, session timeout, idempotency windows and dedup markers.
 
 It is the pragmatic answer to cache invalidation: rather than proving when data changed, you bound how stale it may be, and the number you pick trades freshness directly against load on the origin. Two things bite. Many keys written together expire together and stampede the origin at the same moment, which is what jitter prevents. And an expiry alone cannot express correctness -- where a read must not be stale, explicit invalidation on write is the requirement.
+
+### Valkey Cluster
+**Short:** Valkey sharded deployment with 16,384 hash slots for horizontal scaling.
+**Kind:** tech
+**Lang:** *
+**Roles:** caching/distributed-cache @1
 
 ### Varnish
 **Short:** HTTP accelerator: a reverse-proxy cache for HTTP responses, programmed with the VCL configuration language.
@@ -552,3 +795,9 @@ It is the tool for a read-heavy site whose pages are largely identical across us
 **Kind:** api
 **Lang:** java
 **Roles:** caching/in-process-cache @1, apis-frameworks/design-patterns-and-principles @3
+
+### Workbox
+**Short:** Google service worker toolkit with caching strategies and a precache manifest.
+**Kind:** tech
+**Lang:** js
+**Roles:** caching/http-and-cdn-cache @1

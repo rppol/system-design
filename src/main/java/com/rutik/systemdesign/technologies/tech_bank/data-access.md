@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-access -->
 
-The 144 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 224 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Data access & DB ops** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -60,6 +60,19 @@ Reach for it for small, high-churn cluster state that must survive a partition: 
 A migration is a Python module with `upgrade()` and `downgrade()` functions and a `revision`/`down_revision` pair, so the history is a directed graph rather than a flat sequence — which is what lets two feature branches each add a revision and be merged later. The applied head is recorded in an `alembic_version` table in the target database, and `alembic revision --autogenerate` produces a first draft by diffing your SQLAlchemy metadata against the live schema.
 
 Treat autogenerate as a draft, never as output. It reliably sees tables, columns and indexes but misses or mangles server defaults, enum changes, and anything needing a data backfill. Review and edit every generated script, and write the data migration by hand alongside the DDL.
+
+### Always On Availability Groups
+**Short:** SQL Server high-availability feature that replicates a group of databases, including CDC tables, to secondary replicas.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
+### Amazon RDS Proxy
+**Short:** AWS managed connection pool in front of RDS and Aurora, to keep database connections low for serverless and bursty clients.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/drivers-and-connection-pooling @1, data-access/replication-ha-and-backup @3
+**Link:** https://aws.amazon.com/rds/proxy/
 
 ### Apache Kafka KRaft
 **Short:** Kafka's built-in Raft metadata quorum, replacing ZooKeeper for controller election and cluster metadata.
@@ -139,6 +152,12 @@ It is a control plane rather than a new backup mechanism. Backup plans define sc
 
 Reach for it when backup policy has to be provable across many services and accounts instead of configured per resource. It does not cover everything — service support varies, and application-consistent database backups may still need the engine's own tooling — and restore is per resource, so rehearse it rather than trusting a green job.
 
+### AWS Backup logically air-gapped vault
+**Short:** AWS Backup vault type that is logically air-gapped, so backups survive account compromise.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1, security/cloud-security-and-siem @3
+
 ### AWS Elastic Disaster Recovery
 **Short:** AWS service continuously replicating whole servers block-level into AWS so they relaunch seconds after a disaster.
 **Kind:** tech
@@ -189,6 +208,13 @@ Bitronix Transaction Manager implements JTA as an embeddable library: you regist
 
 Reach for it only where you already depend on it. Narayana and Atomikos are the mainstream JTA choices now, and the deeper point is that XA fits containers badly — the transaction log must outlive the process, and a stalled coordinator holds locks on every participant. Across service boundaries, a saga with explicit compensating actions is the pattern that survives.
 
+### Bytebase
+**Short:** Database change management tool with SQL review, approval workflow and GitOps, to control schema changes across many databases.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/schema-and-migration @1
+**Link:** https://www.bytebase.com/
+
 ### c3p0
 **Short:** Older JDBC connection pool with statement caching; largely superseded by HikariCP in modern Java stacks.
 **Kind:** tech
@@ -221,6 +247,25 @@ The alternative worth knowing is a unique index on the expression `lower(email)`
 **Lang:** *
 **Roles:** data-access/schema-and-migration @1, data-stores/relational @2
 
+### Dapper
+**Short:** Micro ORM for .NET that maps SQL query results to objects, with little overhead over raw ADO.NET.
+**Kind:** tech
+**Lang:** csharp
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://github.com/DapperLib/Dapper
+
+### database/sql
+**Short:** Go standard package database/sql: generic SQL interface with a built-in connection pool.
+**Kind:** api
+**Lang:** go
+**Roles:** data-access/drivers-and-connection-pooling @1
+
+### database/sql/driver
+**Short:** Go package database/sql/driver: interfaces that a database driver must implement.
+**Kind:** api
+**Lang:** go
+**Roles:** data-access/drivers-and-connection-pooling @1
+
 ### DBCP2
 **Short:** Apache Commons JDBC connection pool, the older alternative to HikariCP in Java applications.
 **Kind:** tech
@@ -230,6 +275,13 @@ The alternative worth knowing is a unique index on the expression `lower(email)`
 Commons DBCP 2 is a JDBC pool built on Commons Pool 2: a borrowed connection is wrapped in a proxy that returns the physical connection on `close()`, with eviction threads, validation queries and an optional `PreparedStatement` cache configured through a wide property set. Tomcat historically shipped a variant of it, which is why it appears in so many servlet deployments.
 
 For new applications HikariCP is the better default — smaller, faster, and what Spring Boot configures unless you exclude it. Keep DBCP2 where a container or legacy application already wires it, and if you do, set `testOnBorrow` with a validation query or enable `testWhileIdle`, because the default is to hand out whatever is in the pool and let the query fail against a connection the server already dropped.
+
+### dbmate
+**Short:** Framework-agnostic SQL migration tool shipped as one binary, with plain SQL files and support for several databases.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/schema-and-migration @1
+**Link:** https://github.com/amacneil/dbmate
 
 ### deadlock_timeout
 **Short:** PostgreSQL setting for how long a lock wait runs before the deadlock detector kicks in; default one second.
@@ -271,6 +323,18 @@ Model classes are assembled by a metaclass that turns declared fields into descr
 
 The performance traps follow from laziness. Touching a related object inside a loop issues one query per row unless you asked for `select_related`, which joins, or `prefetch_related`, which issues a second query; `.all()` on a large table materialises everything. Use `only`, `defer`, `iterator()` and `annotate` to keep work in the database, and drop to raw SQL when the query is the product.
 
+### Drizzle ORM
+**Short:** TypeScript ORM that defines schemas in code and builds SQL-like typed queries.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/orm-and-data-mapping @1
+
+### DynamoDB ConditionExpression
+**Short:** DynamoDB expression that makes a write conditional on item state.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1
+
 ### DynamoDB Global Tables
 **Short:** Multi-region active-active DynamoDB replication with sub-second lag and last-writer-wins conflict resolution.
 **Kind:** tech
@@ -281,6 +345,32 @@ Each participating region holds a full replica and accepts writes locally, and D
 
 Reach for it when users are spread across regions and you want local write latency plus a warm standby with no failover procedure. Design around the conflict rule: partition ownership by region, or model updates as commutative counters and appends, because anything needing read-modify-write across regions will lose data. Strongly consistent reads remain local to one region.
 
+### ElectricSQL
+**Short:** Sync engine that streams Postgres data into client apps over HTTP shapes; writes go through the app API.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/replication-ha-and-backup @1
+
+### Ent
+**Short:** Go entity framework that generates typed code from a schema defined as Go code, with graph-style queries across relations.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://entgo.io/
+
+### entgo.io/ent
+**Short:** Go entity framework with schema as code and generated typed query builders.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1
+
+### Entity Framework Core
+**Short:** Microsoft object-relational mapper for .NET with LINQ queries, change tracking and code-first migrations.
+**Kind:** tech
+**Lang:** csharp
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://learn.microsoft.com/ef/core/
+
 ### etcd
 **Short:** Raft-backed distributed key-value store for cluster state, service discovery, leader election and locking.
 **Kind:** tech
@@ -290,6 +380,13 @@ Reach for it when users are spread across regions and you want local write laten
 A cluster of three or five members runs Raft: one leader, and a write is acknowledged only once a majority has persisted it, so the cluster tolerates a minority failing and refuses writes rather than diverging when it loses quorum. Reads are linearizable by default through a ReadIndex round trip, with serializable local reads available when you prefer speed. Keys are versioned by a global revision with watch streams that can replay from any past revision, and leases plus compare-and-swap transactions are what distributed locks and leader election are built from.
 
 It holds all Kubernetes cluster state, which is why its disk fsync latency, not CPU, is usually what decides whether a cluster feels healthy. Reach for it for coordination, service registration, and small config or metadata; it is not a general-purpose database — keep values small, watch the total data size, and defragment and snapshot on a schedule.
+
+### Exposed
+**Short:** JetBrains Kotlin SQL library with a typed DSL layer and a DAO layer over JDBC and R2DBC.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://github.com/JetBrains/Exposed
 
 ### Flyway
 **Short:** Versioned SQL schema migration tool that applies ordered scripts and records them in a history table.
@@ -319,6 +416,30 @@ Instead of triggers, it creates a shadow copy of the table, copies rows into it,
 
 Reach for it for a large ALTER on a busy MySQL table that must stay online. It requires row-based binary logging, a suitable unique key, and no foreign keys pointing at the table, and the cutover is a brief lock, so schedule it rather than assume it is invisible.
 
+### github.com/georgysavva/scany
+**Short:** Go library that scans rows into structs for database/sql and pgx.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1
+
+### github.com/go-sql-driver/mysql
+**Short:** Go MySQL driver for database/sql.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/drivers-and-connection-pooling @1, data-stores/relational @3
+
+### github.com/jmoiron/sqlx
+**Short:** Go extension of database/sql with struct scanning and named queries.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1
+
+### github.com/Masterminds/squirrel
+**Short:** Go library that builds SQL queries by composition.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1
+
 ### go-redis
 **Short:** The de facto Go client for Redis and Valkey, covering cluster, sentinel, pipelining and context-aware commands.
 **Kind:** tech
@@ -328,6 +449,32 @@ Reach for it for a large ALTER on a busy MySQL table that must stay online. It r
 One package covers the standalone, sentinel, cluster and ring topologies behind a common interface, with a built-in connection pool, context deadlines on every call, pipelines and transactions, script helpers that fall back from a hash to the source when the server has forgotten it, and hooks for tracing and metrics.
 
 Reach for it as the default in Go. Two things to get right: give every call a context with a real deadline, since the pool will otherwise happily block, and size the pool against the server rather than the application, because a large fleet multiplying its default pool size is a common way to exhaust a Redis connection limit.
+
+### golang-migrate
+**Short:** Database migration CLI and Go library that applies versioned up and down migrations from files or embedded sources.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/schema-and-migration @1
+**Link:** https://github.com/golang-migrate/migrate
+
+### golang-migrate/migrate
+**Short:** Go tool with CLI and library for versioned up and down SQL migrations.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/schema-and-migration @1
+
+### GORM
+**Short:** Go object-relational mapper with associations, hooks, auto-migration and a chainable query API.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://gorm.io/
+
+### gorm.io/gorm
+**Short:** Go ORM with associations, hooks and auto-migration.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1
 
 ### hashicorp/raft
 **Short:** HashiCorp's battle-tested Go implementation of the Raft consensus protocol for replicated state machines.
@@ -359,6 +506,19 @@ Annotating an entity `@Audited` makes Envers register listeners on Hibernate's f
 
 Reach for it when the audit trail is about entity state and every writer goes through Hibernate. Its limits are real — bulk JPQL or native SQL bypasses the listeners entirely and is invisible, the audit tables roughly double write volume and grow without bound unless pruned, and every schema change must be applied twice. A change-data-capture stream off the database log catches everything instead.
 
+### Hibernate multi-tenancy SPI
+**Short:** Hibernate SPI that resolves the tenant identifier for ORM queries.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/orm-and-data-mapping @1
+
+### Hibernate Reactive
+**Short:** Non-blocking Hibernate ORM API that runs on Vert.x reactive SQL clients, for reactive stacks such as Quarkus.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://hibernate.org/reactive/
+
 ### HikariCP
 **Short:** Fastest JDBC connection pool and the Spring Boot default; its pool size is the real DB concurrency limit.
 **Kind:** tech
@@ -389,6 +549,12 @@ That number is the real ceiling on concurrent database work: the eleventh caller
 **Lang:** *
 **Roles:** data-access/transactions-and-consistency @1, observability/profiling-and-performance @3
 
+### InnoDB Cluster
+**Short:** MySQL HA setup with Group Replication, MySQL Router and MySQL Shell.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
 ### ioredis
 **Short:** The widely used Node.js Redis client, with cluster and sentinel support, pipelining and Lua script helpers.
 **Kind:** tech
@@ -398,6 +564,12 @@ That number is the real ceiling on concurrent database work: the eleventh caller
 It exposes commands as promise-returning methods, auto-pipelines commands issued in the same event-loop tick, handles cluster slot maps and redirects transparently, follows sentinel failovers, and lets you define a Lua script once as a named command with its own key count. Offline queueing buffers commands issued before the connection is ready, which is convenient and occasionally surprising.
 
 Reach for it as the default in Node. Watch the reconnect and retry settings, since the defaults keep retrying quietly and can turn a dead Redis into a slow application rather than a failing one, and disable offline queueing where you would rather fail fast than replay stale writes.
+
+### Jakarta Persistence Criteria API
+**Short:** Jakarta Persistence type-safe query API built from CriteriaBuilder.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/orm-and-data-mapping @1
 
 ### jakarta.persistence.EntityManagerFactory
 **Short:** JPA factory producing EntityManagers and their Query and transaction objects for one persistence unit.
@@ -427,6 +599,12 @@ Everything above it — Hibernate, jOOQ, Spring's `JdbcClient`, every connection
 **Lang:** java
 **Roles:** data-access/drivers-and-connection-pooling @1, data-access/orm-and-data-mapping @2
 
+### JdbcLockRegistry
+**Short:** Spring Integration lock registry stored in a JDBC table for cluster locks.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/transactions-and-consistency @1
+
 ### Jedis
 **Short:** Synchronous Java Redis client; needs commons-pool2 for connection pooling.
 **Kind:** tech
@@ -447,6 +625,12 @@ A code generator reads your live database schema and emits Java classes for tabl
 
 Reach for it when the queries are the hard part of the application, such as reporting or analytics, where JPA's entity model gets in the way; keep JPA for CRUD on an aggregate. Note the licensing model: it is free for open-source databases such as PostgreSQL and MySQL, and requires a commercial licence for Oracle, SQL Server and DB2.
 
+### JPA
+**Short:** Jakarta Persistence API: standard Java ORM specification with entities, JPQL and EntityManager.
+**Kind:** spec
+**Lang:** java
+**Roles:** data-access/orm-and-data-mapping @1
+
 ### JPA @Version
 **Short:** JPA optimistic-locking column: the update fails if another transaction bumped the version, preventing lost writes.
 **Kind:** api
@@ -462,6 +646,12 @@ Reach for it when the queries are the hard part of the application, such as repo
 The specification defines a boundary between three roles: application code demarcates through `UserTransaction` or a container annotation, a transaction manager coordinates, and each resource exposes an `XAResource` the coordinator can prepare, commit or roll back. Two-phase commit is the mechanism — every participant votes on prepare and only a unanimous yes leads to commit — with the coordinator's decision written to a durable log so a crash between the phases can be resolved on recovery.
 
 Reach for it when one JVM must make a database write and a message send atomic; Narayana and Atomikos are the implementations. Know the price first: locks are held across the whole prepare round, a coordinator that disappears leaves participants in doubt, and the log must outlive the container. Across services, sagas with compensating actions replaced it.
+
+### Kysely
+**Short:** Type-safe SQL query builder for TypeScript that infers result types.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/orm-and-data-mapping @1
 
 ### Lettuce
 **Short:** Netty-based, thread-safe async/reactive Redis client for the JVM; Spring Boot's default Redis driver.
@@ -499,11 +689,42 @@ The argument for it is compliance: it moves review of schema change from a human
 **Lang:** *
 **Roles:** data-access/schema-and-migration @1
 
+### LiteFS
+**Short:** FUSE filesystem that replicates SQLite across nodes with one leased writer.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/replication-ha-and-backup @1
+
+### Litestream
+**Short:** Streams the SQLite write-ahead log to object storage for backup and point-in-time restore.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/replication-ha-and-backup @1
+
 ### lock_timeout
 **Short:** PostgreSQL setting aborting a statement if a lock is not acquired within N ms; fail fast instead of piling up.
 **Kind:** api
 **Lang:** *
 **Roles:** data-access/transactions-and-consistency @1, data-stores/relational @3
+
+### LockRegistryLeaderInitiator
+**Short:** Spring Integration class that runs leader election on a lock registry.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/transactions-and-consistency @1
+
+### log_lock_waits
+**Short:** PostgreSQL setting that logs lock waits longer than deadlock_timeout, with holder and waiter PIDs.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1
+
+### Maelstrom
+**Short:** Workbench from the Jepsen project for writing and testing toy distributed systems against a simulated network, in any language.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1
+**Link:** https://github.com/jepsen-io/maelstrom
 
 ### Medusa
 **Short:** Cassandra backup and restore tool: ships each node's SSTables to object storage and coordinates that across the cluster.
@@ -595,6 +816,12 @@ The driver implements the MySQL client protocol in Java, and most of what people
 
 Streaming is the other trap: by default the driver buffers a whole result set in memory, and a genuine server-side cursor needs either `useCursorFetch` with a fetch size, or `Integer.MIN_VALUE` as the fetch size on a forward-only statement. Pair it with HikariCP and set a socket timeout so a wedged connection fails instead of hanging forever.
 
+### MySQL Group Replication
+**Short:** MySQL built-in HA with GTID-based membership.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
 ### MySQL performance_schema.data_lock_waits
 **Short:** MySQL system table showing which lock request is blocked by which holder, the direct way to diagnose a live lock wait.
 **Kind:** api
@@ -612,6 +839,13 @@ Streaming is the other trap: by default the driver buffers a whole result set in
 **Kind:** api
 **Lang:** *
 **Roles:** data-access/transactions-and-consistency @1, observability/profiling-and-performance @2, data-stores/relational @3
+
+### mysql2
+**Short:** MySQL client for Node.js with prepared statements, promises and connection pools.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/drivers-and-connection-pooling @1
+**Link:** https://sidorares.github.io/node-mysql2/docs
 
 ### mysqlcheck
 **Short:** MySQL client that analyzes, checks, optimizes and repairs tables and refreshes their index statistics.
@@ -633,11 +867,24 @@ It coordinates two-phase commit across XA resources - typically a JDBC datasourc
 
 Reach for it when you genuinely need atomicity across two transactional resources inside one application. Across services it is usually the wrong shape - 2PC holds locks while a coordinator waits and blocks when the coordinator disappears - and a saga with explicit compensating actions is the pattern that scales instead.
 
+### node-postgres
+**Short:** PostgreSQL client for Node.js with a connection pool, parameterized queries and cursor support.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/drivers-and-connection-pooling @1
+**Link:** https://node-postgres.com/
+
 ### nodetool status
 **Short:** Cassandra admin command showing node up/down state, token ownership and load across the ring.
 **Kind:** api
 **Lang:** *
 **Roles:** data-access/replication-ha-and-backup @1, data-stores/wide-column @2, observability/metrics-and-monitoring @3
+
+### NoSQL Workbench
+**Short:** AWS desktop tool for modeling DynamoDB tables and access patterns.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/schema-and-migration @1
 
 ### Odyssey
 **Short:** Yandex's multi-threaded PostgreSQL connection pooler and proxy, an alternative to PgBouncer at scale.
@@ -679,6 +926,13 @@ A proposer picks a ballot number and asks a majority of acceptors to promise not
 
 Single-decree Paxos agrees one value; Multi-Paxos runs it repeatedly to build a replicated log, which is what Chubby and Spanner do. Raft rearranged the same guarantees around an explicit leader and log-matching rules precisely because Paxos is notoriously hard to implement correctly, so for new work, implement Raft.
 
+### Peewee
+**Short:** Small Python ORM with a compact model API for SQLite, MySQL and PostgreSQL.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://docs.peewee-orm.com/
+
 ### Percona XtraBackup
 **Short:** Hot physical backup tool for MySQL/InnoDB that runs without table locks and supports point-in-time recovery.
 **Kind:** tech
@@ -711,6 +965,24 @@ Reach for it to seed a replica or take a one-off physical backup. It is not a ba
 **Lang:** *
 **Roles:** data-access/transactions-and-consistency @1, observability/profiling-and-performance @2, data-stores/relational @3
 
+### pg_combinebackup
+**Short:** PostgreSQL 17 tool that rebuilds a full backup from an incremental chain.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
+### pg_controldata
+**Short:** PostgreSQL tool that prints pg_control, with checkpoint and REDO location.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
+### pg_createsubscriber
+**Short:** PostgreSQL 17 tool that turns a physical standby into a logical subscriber.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
 ### pg_dump
 **Short:** PostgreSQL's logical backup CLI, writing a consistent snapshot as SQL or a restorable custom archive.
 **Kind:** tech
@@ -721,11 +993,23 @@ It runs inside a single repeatable-read transaction, so the output is a consiste
 
 That portability is the reason it exists, and it is not a recovery strategy for a large production database: it reads every row through the server, the restore has to rebuild every index, there is no point-in-time recovery, and it covers one database, with roles and other globals needing `pg_dumpall`. Use the physical tools for recovery and pg_dump for moving data.
 
+### pg_failover_slots
+**Short:** EDB extension for logical slot failover, native since PostgreSQL 17.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
 ### pg_locks
 **Short:** PostgreSQL system view listing locks currently held and awaited; join with pg_stat_activity to find the blocker.
 **Kind:** api
 **Lang:** *
 **Roles:** data-access/transactions-and-consistency @1, observability/profiling-and-performance @2
+
+### pg_locks.fastpath
+**Short:** PostgreSQL pg_locks column that shows whether a lock is in fast-path slots.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1
 
 ### pg_partman
 **Short:** PostgreSQL extension that creates, retains and drops time or serial partitions automatically.
@@ -753,11 +1037,47 @@ Reach for it to reclaim disk after a bulk delete or a spell of bloat, or to rebu
 **Lang:** *
 **Roles:** data-access/replication-ha-and-backup @1, observability/metrics-and-monitoring @3
 
+### pg_resetwal
+**Short:** PostgreSQL last-resort tool that discards WAL to start a damaged cluster.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
+### pg_restore
+**Short:** PostgreSQL tool that restores a pg_dump archive into a database.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1, data-stores/relational @2
+
+### pg_stat_archiver
+**Short:** PostgreSQL view of WAL archive successes and failures.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
+### pg_stat_checkpointer
+**Short:** PostgreSQL 17 view of timed and requested checkpoints.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
+### pg_stat_lock
+**Short:** PostgreSQL 19 view of cumulative statistics per lock type.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1
+
 ### pg_stat_replication
 **Short:** PostgreSQL view on the primary showing each connected replica's WAL send, flush and replay lag.
 **Kind:** api
 **Lang:** *
 **Roles:** data-access/replication-ha-and-backup @1, observability/metrics-and-monitoring @3
+
+### pg_stat_wal
+**Short:** PostgreSQL view of WAL records, full-page images and bytes generated.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
 
 ### pg_uuidv7 extension
 **Short:** PostgreSQL extension generating time-ordered UUIDv7 keys on versions where the function is not yet built in.
@@ -768,6 +1088,12 @@ Reach for it to reclaim disk after a bulk delete or a spell of bloat, or to rebu
 The extension supplies the generator function and helpers on server versions that do not yet have one built in. A v7 UUID is 48 bits of Unix millisecond timestamp followed by random bits, so values generated over time sort in roughly insertion order under an ordinary byte comparison — which is all a B-tree needs to keep new rows landing together.
 
 That matters because a random v4 key scatters inserts across the whole index, dirtying pages everywhere and destroying cache locality, while a time-ordered key appends near the right edge as a sequence does. Reach for it when you need client-generatable, non-guessable keys without that write amplification. Newer PostgreSQL releases ship `uuidv7()` natively, so check first and drop the extension on upgrade, and remember the embedded timestamp discloses creation time.
+
+### pg_waldump
+**Short:** PostgreSQL tool that decodes WAL records.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
 
 ### pgAdmin ERD
 **Short:** pgAdmin's entity-relationship designer, reverse-engineering a visual schema diagram and generating DDL from it.
@@ -795,6 +1121,25 @@ The pooling mode is the entire decision. Session mode holds a server connection 
 
 Reach for it whenever the application tier scales horizontally, because a Postgres backend is an OS process with real per-connection memory: connection count, not query volume, is often what falls over first. Operationally it is a single-threaded process, so a very busy deployment runs several instances behind a load balancer or with socket reuse, and its `SHOW POOLS` output is the first place to look when clients are queuing.
 
+### PgCat
+**Short:** Rust PostgreSQL pooler with replica load balancing and failover.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-access/drivers-and-connection-pooling @1
+
+### PgDog
+**Short:** Rust PostgreSQL pooler that parses SQL and routes queries by shard key.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-access/drivers-and-connection-pooling @1
+
+### pgEdge
+**Short:** Multi-master distributed PostgreSQL with active-active replication across regions, for low-latency writes and high availability.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+**Link:** https://www.pgedge.com/
+
 ### pgpool-II
 **Short:** Older PostgreSQL middleware combining connection pooling with load-balanced read routing and failover management.
 **Kind:** tech
@@ -804,6 +1149,24 @@ Reach for it whenever the application tier scales horizontally, because a Postgr
 It is several things in one process: a connection pool, a query-parsing proxy that sends writes to the primary and spreads reads across replicas, a watchdog giving the pgpool layer itself high availability with a virtual IP, and optional failover scripting for the PostgreSQL cluster beneath. Because routing decisions come from parsing SQL, it can also cache query results and recognise statements that must stay on the primary.
 
 That breadth is the tradeoff. Parsing-based routing is heuristic and surprises people — a read inside a transaction, a function with side effects, a session variable — and one component doing pooling, routing and failover fails in more ways than one doing pooling alone. The common modern shape is PgBouncer for pooling and Patroni for failover, with routing in the application or HAProxy; keep pgpool-II where it already works.
+
+### pgroll
+**Short:** PostgreSQL tool for zero-downtime schema changes with expand and contract steps, using versioned views.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/schema-and-migration @1
+
+### pgtyped
+**Short:** Tool that generates TypeScript types for SQL queries by running them on a live database.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/orm-and-data-mapping @1
+
+### Postgres advisory locks
+**Short:** PostgreSQL application-level locks used for distributed locks and leases.
+**Kind:** api
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1
 
 ### Postgres logical replication
 **Short:** PostgreSQL feature streaming row-level changes from a replication slot, the basis for CDC and selective replicas.
@@ -830,6 +1193,24 @@ The operational hazard is the slot: an inactive or lagging subscriber pins WAL o
 pgJDBC is pure Java speaking the PostgreSQL frontend and backend protocol, so there is nothing native to install. Two behaviours matter more than the rest: by default it buffers an entire result set in memory, and a real server-side cursor requires autocommit off plus `setFetchSize`; and it only promotes a statement to the server-side extended protocol after `prepareThreshold` executions, which is also what collides with a transaction-pooling PgBouncer unless prepared statements are handled explicitly.
 
 Beyond that it exposes the parts of PostgreSQL that JDBC has no vocabulary for — bulk load through `CopyManager`, `LISTEN`/`NOTIFY`, arrays and JSONB — and accepts several hosts in the URL with `targetServerType` for basic failover and read routing. Put HikariCP in front of it and set `socketTimeout` so a dead connection fails rather than hanging.
+
+### PowerSync
+**Short:** Sync layer from a backend database to client SQLite.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/replication-ha-and-backup @1
+
+### pressly/goose
+**Short:** Go migration tool with SQL or Go migrations and embedded filesystem support.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/schema-and-migration @1
+
+### Prisma
+**Short:** TypeScript ORM with a generated type-safe client, a schema file and a migration tool.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/orm-and-data-mapping @1
 
 ### ProxySQL
 **Short:** MySQL-protocol proxy providing connection pooling, query routing, read/write splitting and failover-aware topology.
@@ -906,6 +1287,12 @@ R2DBC above it. Expect a thinner experience than pgJDBC: fewer knobs, less battl
 handling of type and timeout edge cases, and failures arriving as reactive error signals
 rather than the exceptions the JDBC ecosystem is written around.
 
+### R2dbcTransactionManager
+**Short:** Spring transaction manager for reactive R2DBC, bound to the Reactor Context.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/transactions-and-consistency @1
+
 ### Raft
 **Short:** Leader-based consensus algorithm for replicating a log across a quorum; the basis of etcd, Consul and KRaft.
 **Kind:** concept
@@ -972,6 +1359,12 @@ In practice this is how a service acquires its distributed primitives — rate-l
 **Lang:** python
 **Roles:** data-access/drivers-and-connection-pooling @1, caching/distributed-cache @2, runtime-systems/concurrency-and-async @3, data-movement/message-broker @3
 
+### RedisLockRegistry
+**Short:** Spring Integration lock registry stored in Redis for cluster locks.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/transactions-and-consistency @1, caching/distributed-cache @2
+
 ### Redisson
 **Short:** Java Redis client exposing distributed objects: locks, semaphores, maps, caches and HTTP session storage.
 **Kind:** tech
@@ -997,6 +1390,12 @@ Reach for it for distributed locking around expensive work such as cache stamped
 repmgr is a command-line tool plus an optional daemon wrapped around PostgreSQL's own streaming replication. Cloning a standby wraps `pg_basebackup`, registering it records the node in a metadata schema on the cluster, and the switchover command performs the ordered dance of a planned role swap: stop writes, wait for the replica to catch up, promote, re-point the others. The `repmgrd` daemon adds monitoring and, if configured, automatic failover with witness nodes to avoid a split decision.
 
 Reach for it when you want scripted, auditable replication management and are content for failover to be a decision you or a simple daemon make. Patroni is the more common choice for fully automatic HA because leadership lives in a consensus store rather than in the tool's own view of the world, which is a much stronger defence against split-brain.
+
+### Reshape
+**Short:** PostgreSQL zero-downtime migration tool that uses versioned views.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-access/schema-and-migration @1
 
 ### Riak Data Types
 **Short:** Riak's built-in CRDTs (counters, sets, maps, flags) merging concurrent writes in an AP key-value store.
@@ -1044,6 +1443,13 @@ Reach for it when inheriting a database nobody documented, or run it from CI so 
 **Lang:** rust
 **Roles:** data-access/orm-and-data-mapping @1
 
+### SeaORM
+**Short:** Async ORM for Rust built on SQLx, with entity generation and a dynamic query builder.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://www.sea-ql.org/SeaORM/
+
 ### Seata
 **Short:** Distributed transaction framework offering AT, TCC, saga and XA modes with a central coordinator.
 **Kind:** tech
@@ -1075,6 +1481,12 @@ Reach for it in a microservice estate, usually Java or Spring Cloud, where you w
 The repository holds the desired state as plain `CREATE TABLE` statements, one file per table. Running a diff inspects the live database and computes the `ALTER` statements that would reconcile the two, and pushing applies them. Because the source of truth is the final shape rather than a chain of migrations, a new environment is built from the same files with no history to replay, and a pull brings an out-of-band change back into the repo.
 
 It knows which changes are destructive and refuses them unless explicitly allowed, and it can hand a large `ALTER` to gh-ost or pt-online-schema-change rather than running it directly. Reach for it on MySQL or MariaDB when schema review should be a diff of `CREATE` statements; a versioned tool like Flyway still fits better when a change needs a data backfill in the middle.
+
+### Spirit
+**Short:** Multi-threaded online schema change tool for MySQL 8.0 and later.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/schema-and-migration @1
 
 ### Spring @Transactional
 **Short:** Spring annotation opening a proxy-managed transaction with propagation and isolation; self-invocation bypasses it.
@@ -1172,6 +1584,19 @@ The abstraction has three parts. `PlatformTransactionManager` and its reactive s
 
 The proxy is where the surprises live: calling one method of a bean from another method of the same bean bypasses the proxy entirely and runs with no transaction, and by default only unchecked exceptions roll back, so a caught-and-logged exception commits partial work. `REQUIRES_NEW` really does take a second connection, which is how a pool of ten deadlocks under load.
 
+### spring-boot-starter-liquibase
+**Short:** Spring Boot starter that runs Liquibase schema migrations when the application starts.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-access/schema-and-migration @1
+
+### Sqitch
+**Short:** Dependency-based database change management tool that runs plain SQL scripts with deploy, revert and verify steps and no ORM.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/schema-and-migration @1
+**Link:** https://sqitch.org/
+
 ### SQLAlchemy
 **Short:** Python ORM and SQL toolkit; 2.0 Mapped[] models, Session as Unit of Work, and async engines for ASGI apps.
 **Kind:** tech
@@ -1204,6 +1629,12 @@ The extra pulls in greenlet, which is what actually makes async SQLAlchemy work:
 
 Install it when the application is ASGI and the driver is async — asyncpg, asyncmy, aiomysql or aiosqlite. Understand its ceiling: the database work itself is not parallelised, so async buys request concurrency in one process, not a faster query, and the choice between the default pool and `NullPool` matters in serverless deployments where a connection cannot outlive the invocation.
 
+### sqlc
+**Short:** Go generator that makes typed code from SQL files, checked against your schema.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/orm-and-data-mapping @1, devtools/compiler-toolchain-and-codegen @2
+
 ### SQLModel
 **Short:** Library where one class is both a SQLAlchemy table and a Pydantic model, removing duplicate schema definitions.
 **Kind:** tech
@@ -1224,17 +1655,60 @@ A class declared with `table=True` is registered as a SQLAlchemy mapped table wh
 **Lang:** rust
 **Roles:** data-access/schema-and-migration @1
 
+### Supavisor
+**Short:** Supabase multi-tenant PostgreSQL pooler written in Elixir.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/drivers-and-connection-pooling @1
+
+### Tendermint
+**Short:** Byzantine fault-tolerant consensus engine, the base of CometBFT.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/transactions-and-consistency @1
+
 ### tokio-postgres
 **Short:** Async PostgreSQL client for Rust on Tokio with query pipelining; the sync postgres crate wraps it.
 **Kind:** tech
 **Lang:** rust
 **Roles:** data-access/drivers-and-connection-pooling @1
 
+### Tortoise ORM
+**Short:** Async Python ORM with a Django-like API, for asyncio applications and web frameworks such as FastAPI.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-access/orm-and-data-mapping @1
+**Link:** https://tortoise.github.io/
+
+### TransactionalOperator
+**Short:** Spring reactive transaction operator, bound to the Reactor Context.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/transactions-and-consistency @1
+
 ### TransactionAwareCacheManagerProxy
 **Short:** Spring cache decorator deferring cache writes until after commit so a rolled-back transaction leaves no stale entry.
 **Kind:** api
 **Lang:** java
 **Roles:** data-access/transactions-and-consistency @1, caching/in-process-cache @2
+
+### Trino JDBC Driver
+**Short:** JDBC driver that connects BI tools and apps to Trino.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-access/drivers-and-connection-pooling @1
+
+### Trino Python Client
+**Short:** Official Python DB-API client for Trino.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-access/drivers-and-connection-pooling @1
+
+### TypeORM
+**Short:** Decorator-driven ORM for TypeScript.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/orm-and-data-mapping @1
 
 ### uuidv7
 **Short:** RFC 9562 time-ordered UUID: globally unique but sorted by creation time, so B-tree keys stop fragmenting.
@@ -1246,6 +1720,13 @@ The layout is what makes it useful: 48 bits of Unix epoch milliseconds in the mo
 
 That matters at the storage layer. A v4 key is uniformly random, so every insert lands on a different leaf page, the working set becomes the whole index, and in a clustered index such as InnoDB's it causes page splits and write amplification. A v7 key appends near the right-hand edge like a sequence while staying independently generatable — though it does disclose creation time, which is occasionally a reason to keep v4.
 
+### Valkey GLIDE
+**Short:** Official multi-language Valkey client with a Rust core, with automatic cluster topology handling and reconnection.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/drivers-and-connection-pooling @1, caching/distributed-cache @2
+**Link:** https://github.com/valkey-io/valkey-glide
+
 ### Vitess
 **Short:** Sharding and connection-pooling middleware in front of MySQL; runs YouTube- and Shopify-scale MySQL fleets.
 **Kind:** tech
@@ -1255,6 +1736,12 @@ That matters at the storage layer. A v4 key is uniformly random, so every insert
 It sits between the application and MySQL. `vtgate` speaks the MySQL wire protocol, so the app connects as if to one database, and uses a vschema describing how each table is sharded to route or scatter-gather a query; `vttablet` fronts each MySQL instance, pooling connections and enforcing query limits. Resharding, backups and cutover are online operations built into the toolchain.
 
 Reach for it when a MySQL fleet has to grow past a single write primary and rewriting the application is not on the table. The costs are a large operating surface -- topology store, several component types -- and SQL restrictions, since cross-shard joins and transactions are limited or expensive.
+
+### VTOrc
+**Short:** Vitess component that detects and repairs MySQL topology failures.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/replication-ha-and-backup @1
 
 ### WAL-G
 **Short:** Backup tool that archives PostgreSQL WAL and base backups to object storage for compressed PITR restore.
@@ -1266,6 +1753,12 @@ WAL-G is wired in as PostgreSQL's archive command, so each completed WAL segment
 
 Test the restore on a schedule rather than trusting that the archive command keeps succeeding. A backup you have never restored is a hypothesis, and this failure mode stays silent until the day it matters.
 
+### Yjs
+**Short:** CRDT library for shared documents, text and structured data.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/replication-ha-and-backup @1
+
 ### ZAB
 **Short:** ZooKeeper Atomic Broadcast: the leader-based total-order consensus protocol keeping ZooKeeper replicas identical.
 **Kind:** concept
@@ -1275,6 +1768,12 @@ Test the restore on a schedule rather than trusting that the archive command kee
 ZooKeeper Atomic Broadcast is not Paxos. It is a primary-backup protocol built around a total order of transactions identified by a `zxid` whose high bits are the leader epoch and low bits a counter within it. A leader is elected by a quorum, synchronises followers to its history, then broadcasts each write as a two-phase proposal — propose, quorum acknowledges, commit — with the guarantee ZooKeeper's semantics depend on: state changes are applied in exactly the order the leader issued them, and a new leader never drops a transaction a previous one committed.
 
 That prefix-ordering property is what lets ZooKeeper offer FIFO client order and linearizable writes, which locks and leader election are built from. It is worth knowing because the guarantee is much stronger than eventual agreement, and because ordering every write through one leader is also what bounds throughput.
+
+### Zero
+**Short:** Rocicorp sync engine that streams Postgres data to web clients with query-driven sync and optimistic client mutators.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-access/replication-ha-and-backup @1
 
 ### ZooKeeper
 **Short:** Zab-based coordination service for leader election, config, locks and service discovery in distributed systems.
