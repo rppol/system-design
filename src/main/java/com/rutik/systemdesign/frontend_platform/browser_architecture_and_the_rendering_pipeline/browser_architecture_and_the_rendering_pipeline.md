@@ -491,6 +491,76 @@ new PerformanceObserver(list => {
 `forcedStyleAndLayoutDuration` turns "the page feels slow" into a file and a function name,
 reported from real users rather than a lab run.
 
+### 6.9 The back/forward cache: keeping the whole page alive
+
+A pipeline run the browser skips costs nothing. When the user navigates away,
+the browser can keep the whole page in memory instead of tearing it down: the DOM, the
+computed styles, the layout and layer trees, and the JavaScript heap with every closure and
+pending timer. JavaScript execution is paused. Back or Forward then resumes that page
+without parsing, style, layout or script evaluation. The HTTP cache saves only the network
+fetch. The back/forward cache (bfcache) saves the whole pipeline. One navigation in 10 on
+desktop and one in 5 on mobile is a back or forward navigation, per Chrome's published
+data.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    Active --> Frozen: navigate away, pagehide persisted=true, freeze
+    Frozen --> Active: Back or Forward, resume, pageshow persisted=true
+    Frozen --> Discarded: memory pressure or timeout
+    Active --> Destroyed: not eligible, pagehide persisted=false
+    Discarded --> [*]
+    Destroyed --> [*]
+```
+
+The events tell the page what happened:
+
+```js
+addEventListener("pagehide", (e) => {
+  if (e.persisted) db.close();              // may enter bfcache: release what blocks it
+  sendBeacon("/rum", collectMetrics());     // last reliable moment to report
+});
+
+addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;                 // ordinary load
+  db = openDb();                            // restored from bfcache: reopen, then refresh
+  refreshStaleData();                       // prices, cart count, auth state
+});
+```
+
+`freeze` and `resume` (Chromium only) fire around the same transitions and also for a
+background tab that the browser freezes. A `pagehide` with `persisted: true` states the
+intent to cache, not a promise: the browser can still discard the page later.
+
+What makes a page ineligible is mostly a held resource that cannot be frozen safely:
+
+| Blocker | Fix |
+|---------|-----|
+| an `unload` listener | use `pagehide`. Firefox desktop excludes pages with one, and Chrome no longer fires `unload` outside iOS |
+| an open IndexedDB connection | close it in `pagehide`, reopen in `pageshow` |
+| an in-flight `fetch` or XHR at navigation time | let it finish, or move the report to `sendBeacon` |
+| an open WebSocket or WebRTC connection | blocks in some browsers; close it in `pagehide` when `persisted` |
+| a non-null `window.opener`, or `postMessage` between windows | `rel="noopener"` (the default for `target="_blank"`) |
+| `Cache-Control: no-store` on the document | browsers have historically refused to cache these pages; use `no-cache` for non-sensitive pages |
+
+To find the cause, open DevTools **Application > Back/forward cache** and select **Run
+test**. It navigates away and back and lists each blocking reason, marked **Actionable**
+when your code can fix it. In the field, Chrome adds `notRestoredReasons` to the navigation
+timing entry:
+
+```js
+const [nav] = performance.getEntriesByType("navigation");
+if (nav.type === "back_forward" && nav.notRestoredReasons) {
+  report(nav.notRestoredReasons.reasons.map((r) => r.reason));
+}
+```
+
+A restored page reports a near-instant LCP and pulls the field distribution toward good, so
+segment metrics by navigation type. The metric side is in
+[Web Performance and Core Web Vitals](../web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md),
+and closing realtime connections on `pagehide` is in
+[Realtime in the Browser](../realtime_in_the_browser/realtime_in_the_browser.md).
+
 ---
 
 ## 7. Real-World Examples
@@ -544,20 +614,42 @@ latency per touch on a mid-range Android device. `{ passive: true }` removed it 
 
 ## 9. When to Use / When NOT to Use
 
-**Promote to a layer when** an element genuinely animates `transform` or `opacity`, or is a
-video or canvas. Scope `will-change` to the interaction — a permanently promoted element pays
-its 8-14 MB for the whole session. **Use `content-visibility: auto` when** a long list
-renders far outside the viewport, always with `contain-intrinsic-size`. **Reach for a Web
-Worker when** the work is pure computation — parsing a 4 MB JSON payload, diffing, crypto.
+§6 explains what each technique does. This section is the decision: which one to reach for
+given a symptom, and the condition under which it makes things worse. Every row starts from
+a measurement, because the same technique fixes one trace and damages the next.
 
-**Do NOT** interleave geometry reads and style writes in a loop; that is the single most
-common front-end performance defect, and it is free to fix.
+| Symptom in the trace | Reach for | It backfires when | The number that decides |
+|----------------------|-----------|-------------------|-------------------------|
+| purple `Layout` blocks inside yellow script, red triangle | batch reads before writes (§6.4) | never; it is free | each forced layout costs a full layout pass |
+| an animation drops frames while the main thread is busy | animate `transform` and `opacity` only | the element is huge or there are hundreds of them | layer memory is `width * height * 4` bytes at device pixels: a 1440x900 layer at DPR 2 is 2880 x 1800 x 4, about 20.7 MB |
+| an element stutters at the start of each animation | `will-change: transform`, set just before the animation and removed after | it stays on permanently, or sits in a stylesheet rule that matches a list | one promoted card per list item multiplies the layer memory above by the item count |
+| a long list is slow on first render | `content-visibility: auto` with `contain-intrinsic-size` | the list must be searchable with find-in-page or the items have unknown heights | Baseline newly available since 2025-09-15, so check Safari 26 and Firefox 130 support |
+| a list of 10,000+ rows is slow even after that | virtualization: render only the visible rows | rows must stay in the DOM for find-in-page, anchors or screen readers | DOM size drops from every row to about the visible rows plus overscan |
+| style recalculation is broad after a small change | `contain: layout paint` on independent widgets | the widget must overflow its box (a tooltip, a dropdown) | Baseline widely available; clips paint at the box edge |
+| a long task is pure computation (parse, diff, crypto) | a Web Worker | the work reads or writes the DOM, or the transfer is larger than the work | the frame budget is 16.7 ms at 60 Hz and 8.3 ms at 120 Hz |
+| canvas drawing competes with input handling | `OffscreenCanvas` in a worker (`transferControlToOffscreen()`) | drawing depends on DOM layout read every frame | Baseline widely available (Safari 16.4, Firefox 105) |
 
-**Do NOT** sprinkle `translateZ(0)` as a general speed-up — it dates from a 2012 era of
-browsers that did not promote automatically, and today it mostly produces implicit layer
-explosion. **Do NOT** animate `width`, `height`, `top` or `left` in a loop of any size, and
-**do NOT** trust that a CSS-only change is cheap: `box-shadow` on 400 elements is a real
-raster cost.
+### Use these without measuring first
+
+- `defer` on every script that is not needed before first paint, because a plain script
+  blocks the parser for its download and its execution.
+- `transform` and `opacity` for any motion, because every other property schedules style,
+  layout or paint work on the main thread.
+- Read geometry once per frame inside `requestAnimationFrame`, then write. A loop that
+  alternates reads and writes is the most common rendering defect, and the fix is free.
+
+### Do NOT
+
+- **Add `translateZ(0)` or `will-change` as a general speed-up.** Browsers promote animated
+  elements by themselves. A blanket hack creates implicit layers for every element that
+  overlaps the promoted one, and on a phone the GPU memory runs out before the frame rate
+  improves.
+- **Move DOM work to a worker.** A worker has no DOM. It returns a result through
+  `postMessage`, and the main thread still applies it, so a slow render stays slow.
+- **Assume a CSS-only change is cheap.** `box-shadow` or `filter: blur()` on hundreds of
+  elements is raster work on every repaint, and nothing in the CSS file warns you.
+- **Leave a bfcache blocker from §6.9 in place.** An `unload` listener or a socket left open on
+  `pagehide` turns a free instant Back navigation into a full pipeline run.
 
 ---
 
@@ -737,6 +829,25 @@ A `touchstart` or `wheel` listener registered without `{ passive: true }` may ca
 non-fast scroll region, adding 90-140 ms per touch on mid-range Android. Mark every
 scroll-adjacent listener passive; the API is in
 [The DOM and Web APIs](../the_dom_and_web_apis/the_dom_and_web_apis.md).
+
+**Q: What does the back/forward cache keep, and what stops a page from entering it?**
+**Short:** It keeps the whole page frozen in memory, DOM, layout and JS heap included, and an `unload` listener, an open IndexedDB connection, an in-flight fetch or a `window.opener` link can block it.
+
+The HTTP cache saves only the network fetch. A bfcache restore skips parsing, style, layout
+and script evaluation, because the paused page resumes as it was. Back and forward are one
+navigation in 10 on desktop and one in 5 on mobile, per Chrome's data. Replace `unload` with
+`pagehide`, close IndexedDB and sockets in `pagehide` when `event.persisted` is true, and
+reopen them in `pageshow`. DevTools **Application > Back/forward cache > Run test** lists
+the blockers, and `notRestoredReasons` on the navigation entry reports them from the field.
+
+**Q: How does a page know it was restored from the bfcache, and what must it do then?**
+**Short:** `pageshow` fires with `event.persisted` set to true, and the page must refresh any state that went stale while it was frozen, such as prices, a cart count or the sign-in state.
+
+A restore does not fire `load` or `DOMContentLoaded`, and no script runs from the top, so
+initialization code does not repeat. Timers resume where they stopped, and data on screen is
+as old as the moment the user left. Re-validate the session, re-fetch volatile data, and
+reconnect what `pagehide` closed. Analytics must count the restore as a page view, and RUM
+should tag it, because its near-zero LCP shifts the field distribution.
 
 **Q: What is the preload scanner and what defeats it?**
 **Short:** A second lightweight parser scans ahead for subresource URLs while the primary parser is blocked, so downloads start early even behind a blocking script.

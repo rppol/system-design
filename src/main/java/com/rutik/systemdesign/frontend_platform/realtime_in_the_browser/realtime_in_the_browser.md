@@ -777,8 +777,8 @@ bus.onmessage = (e) => render(e.data);                 // followers: the sender 
 ```
 
 Prefer FIX B unless you need the worker for other reasons: `navigator.locks` handles the
-handover for free, where a SharedWorker still needs a per-port cleanup path and is
-unsupported in some mobile browsers. Either way the outbound path has to route through the
+handover for free, where a SharedWorker still needs a per-port cleanup path and reached
+Chrome for Android only in version 148. Either way the outbound path has to route through the
 leader too, or a follower tab's send has nowhere to go. The signature of the bug is a
 connection count that tracks tabs rather than users, and a fan-out cost that scales with a
 number nobody is measuring.
