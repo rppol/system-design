@@ -712,7 +712,7 @@ from your organization's default mode.
 | Spectral | JSON/YAML linter for OpenAPI, AsyncAPI, and Arazzo; style and required-field rules, custom rulesets |
 | Redocly CLI | Lint, bundle, and generate docs for OpenAPI/AsyncAPI/Arazzo descriptions; `redocly lint` |
 | oasdiff | OpenAPI diff and breaking-change detector; `oasdiff breaking` returns a CI-friendly exit code |
-| Buf + BSR | Protobuf build, lint, breaking-change detection, and a hosted schema registry; `buf breaking`, `buf generate` |
+| Buf + Buf Schema Registry | Protobuf build, lint, breaking-change detection, and a hosted schema registry; `buf breaking`, `buf generate` |
 | Arazzo | OpenAPI Initiative spec (1.1.0) for describing multi-step API *workflows* across operations, layered on OpenAPI; 1.1 steps can also reference AsyncAPI operations |
 | springdoc-openapi | Generates an OpenAPI 3.1 document from Spring Boot 4.x controller annotations at runtime or build time |
 | Confluent Schema Registry | Kafka schema storage and compatibility enforcement (Avro, Protobuf, JSON Schema); see [Kafka Deep Dive](../kafka_deep_dive/kafka_deep_dive.md) |

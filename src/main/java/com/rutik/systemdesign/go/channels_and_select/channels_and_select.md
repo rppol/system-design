@@ -1222,7 +1222,7 @@ recognised; a three-line change ended it. Keep `len(ch)` for metrics only.
 | **`go test -race`** | Happens-before race detector; proves a channel handoff is really synchronising | `go test -race ./...` |
 | **`go.uber.org/goleak`** | Fails a test that leaves a goroutine blocked on a channel | `defer goleak.VerifyNone(t)` |
 | **`goroutineleak` profile `[1.27]`** | GC-proven unblockable goroutines — the definitive channel-leak finder | `/debug/pprof/goroutineleak` |
-| **`net/http/pprof` goroutine profile** | Grouped stacks: thousands stopped at one `chansend` is your leak | `/debug/pprof/goroutine?debug=1` |
+| **`net/http/pprof`** | Grouped stacks: thousands stopped at one `chansend` is your leak | `/debug/pprof/goroutine?debug=1` |
 | **Block profile** | Where goroutines wait on channel operations, and for how long | `runtime.SetBlockProfileRate(1)` |
 | **`testing/synctest` `[1.25]`** | Deterministic tests for channel and timer code with a fake clock | `synctest.Test`, `synctest.Wait` |
 | **`golang.org/x/sync/errgroup`** | Bounded, cancellable fan-out with error propagation | `g.SetLimit(n)`; `g.Go(fn)` |

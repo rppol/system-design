@@ -725,7 +725,7 @@ cache. `[1.27]` fixes this for concrete methods. It does **not** fix it for inte
 | `staticcheck` | Flags a type parameter used exactly once (the "should be an interface" smell) and unused type parameters |
 | `golangci-lint` | Aggregates the above; `gocritic` carries generics-specific checks |
 | `go build -gcflags=-m` | Escape analysis output; shows when a dictionary-dispatched call blocks inlining |
-| `go tool compile -S` | Assembly per stencil — the ground truth for how many copies were emitted |
+| `go tool compile` | Assembly per stencil — the ground truth for how many copies were emitted |
 | `benchstat` | Compares the generic and concrete versions with p-values, so the "it's faster now" claim is testable |
 | `cmp` `[1.21]` | Stdlib `Ordered` constraint plus `Compare`, `Less`, `Or` |
 | `slices` / `maps` `[1.21]` | The generic collection algorithms; `maps.Keys`/`Values` return `iter.Seq` `[1.23]` |

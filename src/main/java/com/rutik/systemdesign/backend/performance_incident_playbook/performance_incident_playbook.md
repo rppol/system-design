@@ -551,10 +551,10 @@ kubectl delete pod -l app=payments
 | **`pg_stat_activity`** | `wait_event_type` and `wait_event` — the contention discriminator | one query separates lock waits from I/O from CPU |
 | **`pg_stat_statements`** | rows/call and mean-time deltas across the onset | detects a plan flip without an `EXPLAIN` |
 | **`jcmd Thread.print`** | `BLOCKED` counts and the contended monitor | ~1–2% pause; safe during an incident |
-| **`jcmd GC.heap_info`, GC logs** | rules the sawtooth in or out in 20 seconds | pairs with the onset shape in §5.2 |
+| **`jcmd GC.heap_info`** | rules the sawtooth in or out in 20 seconds | pairs with the onset shape in §5.2 |
 | **async-profiler** | CPU flame graph — step 7, rarely step 1 | needs a baseline to diff against to be useful |
 | **`offcputime` (bcc/bpftrace)** | where blocked time goes when CPU is idle | see [`off_cpu_and_ebpf_analysis`](../off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) |
-| **LaunchDarkly / OpenFeature audit log** | the change source that deploy logs miss | put it in the change-window script |
+| **LaunchDarkly / OpenFeature** | the change source that deploy logs miss | put it in the change-window script |
 | **Argo CD / `kubectl rollout history`** | deploy and GitOps sync timeline | `rollout undo` is the fastest rollback |
 | **Envoy / Istio outlier detection** | ejects a slow instance automatically | turns noisy-neighbour incidents into non-events |
 | **Resilience4j circuit breaker** | the dependency mitigation, pre-wired | see [`fault_tolerance_patterns`](../fault_tolerance_patterns/fault_tolerance_patterns.md) |

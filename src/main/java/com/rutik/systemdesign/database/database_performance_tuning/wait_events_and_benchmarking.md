@@ -436,7 +436,7 @@ without a platform check turns a routine deploy into an outage on any host that 
 | `pgbench` | Built-in PostgreSQL benchmark driver — TPC-B-like default, or a fully custom `-f` script |
 | `sysbench` | Cross-engine, Lua-scripted OLTP benchmark driver |
 | `HammerDB` | `TPROC-C` (TPC-C-derived OLTP) and `TPROC-H` (TPC-H-derived analytics) workload driver |
-| AWS RDS/Aurora Performance Insights | Managed ASH-style session sampler; DB load by wait event, SQL, user, host |
+| Amazon RDS Performance Insights | Managed ASH-style session sampler; DB load by wait event, SQL, user, host |
 | `pg_stat_io` / `pg_aios` | PostgreSQL 18 I/O statistics and in-flight async I/O handles |
 
 ---

@@ -435,7 +435,7 @@ tlsConfig := tlsconfig.MTLSServerConfig(source, source,
 | SPIRE (server, agent) | CNCF Graduated reference implementation of SPIFFE; issues and rotates SVIDs |
 | SPIRE Controller Manager | declarative registration entries as Kubernetes CRDs |
 | `spiffe-helper` | fetches SVIDs for workloads that cannot speak the Workload API; writes files and signals reload |
-| `go-spiffe`, `pyspiffe`, `java-spiffe` | Workload API client libraries with mTLS and authorization helpers |
+| `go-spiffe` / `pyspiffe` / `java-spiffe` | Workload API client libraries with mTLS and authorization helpers |
 | Kubernetes projected ServiceAccount tokens | the in-cluster primitive every cloud binding is built on |
 | EKS Pod Identity / IRSA | AWS Pod-to-IAM bindings; Pod Identity for new work, IRSA for Fargate |
 | Workload Identity Federation for GKE | GCP binding via the per-project `svc.id.goog` pool |

@@ -757,7 +757,7 @@ Training on the model's own production outputs without independent verification 
 | mergekit | Checkpoint merging (linear, SLERP, TIES, DARE, task arithmetic) | See [Knowledge Distillation and Model Merging](../knowledge_distillation_and_model_merging/knowledge_distillation_and_model_merging.md) |
 | EasyEdit | Research framework implementing ROME, MEMIT and other editors with evaluation | Use it to measure reliability, generalisation and locality before adopting an editor |
 | EleutherAI lm-evaluation-harness | Retention-suite runner on standard benchmarks | One config file per suite keeps baselines reproducible |
-| vLLM multi-LoRA serving | Serve many adapters over one base | Infrastructure side in [LoRA Adapter Serving and Lifecycle](../../mlops/lora_adapter_serving_and_lifecycle/lora_adapter_serving_and_lifecycle.md) |
+| vLLM | Serve many adapters over one base | Infrastructure side in [LoRA Adapter Serving and Lifecycle](../../mlops/lora_adapter_serving_and_lifecycle/lora_adapter_serving_and_lifecycle.md) |
 | Letta | Stateful agents with git-backed memory and dreaming | Memory-side alternative to weight updates |
 | Official research code | TTT-E2E, SEAL, AlphaEdit, ROME and sleep-time compute | Research code linked from each paper's arXiv abstract page, not production serving |
 | LLM eval and CI platforms | Gate runs, dashboards, baselines | See [LLM Testing Strategies](../llm_testing_strategies/llm_testing_strategies.md) and [Evaluation and Benchmarks](../evaluation_and_benchmarks/evaluation_and_benchmarks.md) |

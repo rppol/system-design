@@ -376,7 +376,7 @@ Purging history alone loops right back to `Compromised` — the secret is still 
 | GitHub / GitLab / Bitbucket | Hosting, PRs, protected branches, CODEOWNERS |
 | Bazel / Nx / Turborepo | Monorepo affected-target builds |
 | `git-lfs` | Large binary file storage |
-| SSH / GPG signing, `gpg.ssh.allowedSignersFile` | Sign and verify commits and tags |
+| SSH / GPG / `gpg.ssh.allowedSignersFile` | Sign and verify commits and tags |
 | gitsign (Sigstore) | Keyless commit signing with OIDC identity and a Rekor log entry |
 | `git refs migrate` | Convert a repository between `files` and `reftable` ref storage |
 

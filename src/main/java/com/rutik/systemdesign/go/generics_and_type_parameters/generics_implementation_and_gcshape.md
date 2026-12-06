@@ -668,11 +668,11 @@ the compiler output did not happen.
 
 | Tool | What it tells you about generics |
 |---|---|
-| `go build -gcflags='-m'` | Whether a method call on a type parameter inlined — read the *absence* of an `inlining call to` line, and the `[go.shape.*]` name in every diagnostic |
+| `go build -gcflags=-m` | Whether a method call on a type parameter inlined — read the *absence* of an `inlining call to` line, and the `[go.shape.*]` name in every diagnostic |
 | `go tool compile -S` | The `LEAQ main..dict.F[T](SB)` at the call site and the indirect `CALL` inside the stencil; ground truth for how the dictionary is passed |
 | `go tool nm` | Counts stencils (`grep '\[go\.shape'`) and dictionaries (`grep '\.\.dict\.'`) in a shipped binary |
 | `go tool pprof` | Shows generic frames under the stencil symbol; the flame graph `[1.26]` is how you split one stencil back into its callers |
-| `runtime/pprof` labels | The only reliable way to distinguish instantiations of a hot generic function in a profile |
+| `runtime/pprof` | The only reliable way to distinguish instantiations of a hot generic function in a profile |
 | `benchstat` | The p-value discipline that keeps a 3% "win" from being reported as one; see [benchmarking Go correctly](../case_studies/cross_cutting/benchmarking_go_correctly.md) |
 | `go test -bench` with `b.Loop()` `[1.24]` | Keeps the benchmark loop from being optimized away without `//go:noinline` distorting the shape you are measuring |
 | PGO (`-pgo`) `[1.21]` | Devirtualizes some indirect call sites; verify per site rather than assuming |

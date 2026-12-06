@@ -580,7 +580,7 @@ dynamically without a corresponding `close()`.
 | `concurrent.futures.InterpreterPoolExecutor` | Pool of sub-interpreters behind the standard executor API | 3.14+ | Subclass of `ThreadPoolExecutor` (verified via `__mro__`) |
 | `Py_NewInterpreter()` / `Py_EndInterpreter()` | C-API interpreter creation, the 20-year-old primitive underneath the stdlib module | All (C-API) | See `docs.python.org/3/c-api/subinterpreters.html` |
 | `PyInterpreterConfig` | C-API struct controlling `OWN_GIL`/`SHARED_GIL`/`DEFAULT_GIL` for an embedder | 3.12+ | Not reachable from pure Python; `concurrent.interpreters.create()` always requests its own GIL |
-| `Py_mod_multiple_interpreters` module slot | C-extension declares its own-GIL / shared-GIL / unsupported status | 3.12+ | Stable ABI since 3.12; unspecified defaults to `..._SUPPORTED` (shared-GIL only) |
+| `Py_mod_multiple_interpreters` | C-extension declares its own-GIL / shared-GIL / unsupported status | 3.12+ | Stable ABI since 3.12; unspecified defaults to `..._SUPPORTED` (shared-GIL only) |
 | `mod_wsgi` | Production embedder using per-application sub-interpreters for isolation | N/A | Predates the stdlib module by ~20 years |
 | `sys._is_gil_enabled()` | Confirms whether the *process's* GIL is disabled — a free-threading check, not a sub-interpreter one | 3.13+ | Do not confuse with per-interpreter GIL status |
 

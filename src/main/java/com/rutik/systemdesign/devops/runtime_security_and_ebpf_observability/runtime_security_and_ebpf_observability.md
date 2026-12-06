@@ -875,8 +875,8 @@ metrics: {enabled: true, interval: 15m}
 | `bpftool` | Inspect loaded BPF programs, maps and kernel feature support |
 | Pixie | Auto-instrumented Kubernetes observability, PxL queries |
 | Hubble | Flow-level network visibility (see [Cilium](../../technologies/cilium/cilium.md)) |
-| bpftrace, BCC | Ad hoc tracing for debugging (see [off_cpu_and_ebpf_analysis](../../backend/off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md)) |
-| kube-bench, Kyverno, Gatekeeper | Preventive posture and admission (see [policy_as_code_and_compliance](../policy_as_code_and_compliance/policy_as_code_and_compliance.md)) |
+| bpftrace / bcc | Ad hoc tracing for debugging (see [off_cpu_and_ebpf_analysis](../../backend/off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md)) |
+| kube-bench / Kyverno / Gatekeeper | Preventive posture and admission (see [policy_as_code_and_compliance](../policy_as_code_and_compliance/policy_as_code_and_compliance.md)) |
 
 ---
 

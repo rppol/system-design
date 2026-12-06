@@ -666,7 +666,7 @@ carried `billing:refund` in the first place.
 | **SPIFFE / SPIRE** | Workload identity issuance (SVIDs), mTLS between agent processes | Open source, CNCF graduated; `default_x509_svid_ttl` defaults to 1h, auto-rotated |
 | **Microsoft Entra Agent ID** | IdP-native agent identity registration | Distinct service-principal type; blueprint-issued federated credentials; sponsor field |
 | **Okta for AI Agents** | IdP-native agent identity registration | GA 2026-04-30; Universal Directory registration + dynamic credential rotation |
-| **Keycloak, Auth0, Okta (as OAuth AS)** | RFC 8693 token exchange endpoint | Any spec-compliant OAuth 2.0 authorization server supporting the token-exchange grant type |
+| **Keycloak / Auth0 / Okta** | RFC 8693 token exchange endpoint | Any spec-compliant OAuth 2.0 authorization server supporting the token-exchange grant type |
 | **HashiCorp Vault** | Private key / signing key storage for token minting | Also referenced in `agent_to_agent_protocols.md` §11 for the same role |
 | **PyJWT / python-jose** | Production JWT mint and verify (RS256) | The §6.2 verifier uses stdlib HMAC only to stay dependency-free for the demo; use one of these in real code |
 | **OpenTelemetry** | Propagate `traceparent` alongside the delegation chain | Ties the audit sentence in §6.4 to a distributed trace, same convention as `agent_to_agent_protocols.md` §11 |

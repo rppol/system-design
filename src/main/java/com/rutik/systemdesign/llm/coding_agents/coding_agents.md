@@ -447,7 +447,7 @@ if any(re.search(p, command) for p in DESTRUCTIVE_GIT):
 | Continue | VS Code agent | Open-source, model-agnostic |
 | Plandex | Terminal agent | Plan-first, checkpointing |
 | Copilot coding agent | GitHub-integrated | PR-flow native; issue-to-PR |
-| OpenAI Codex CLI / cloud | CLI agent + cloud containers | OS sandbox modes, `AGENTS.md`, parallel cloud attempts |
+| OpenAI Codex CLI | CLI agent + cloud containers | OS sandbox modes, `AGENTS.md`, parallel cloud attempts |
 | Gemini CLI / Antigravity CLI | CLI agent | `GEMINI.md`, MCP, Google model access |
 | `AGENTS.md` | Instruction-file format | One file read by 20+ agents; nearest file wins |
 | Terminal-Bench (Harbor) | Benchmark + harness | End-to-end terminal tasks scored on final container state |

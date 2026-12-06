@@ -795,7 +795,7 @@ worse than generated code that is not committed at all: it looks reviewed.
 | Node.js | Runtime, v26 Current, v24 Active LTS | The deployment target; `--env-file`, `--enable-source-maps` |
 | TypeScript | Checker and compiler, 7.0 | `tsc --noEmit` in CI is the only type gate |
 | Fastify | HTTP framework, 5.x | Schema-derived handler types and fast serialisation |
-| Express | HTTP framework, 5.x | Generics on the request; body stays `any` without a parse |
+| Express.js | HTTP framework, 5.x | Generics on the request; body stays `any` without a parse |
 | Hono | HTTP framework, 4.x | Typed route chain, one codebase on Node and edge |
 | NestJS | Opinionated framework, 11.x | DI and decorators; pins `experimentalDecorators` |
 | tRPC | End-to-end typed RPC, 11.19.0 | Client infers procedures; Standard Schema input |

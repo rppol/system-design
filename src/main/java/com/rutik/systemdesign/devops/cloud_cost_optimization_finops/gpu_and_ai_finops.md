@@ -356,7 +356,7 @@ avg(DCGM_FI_DEV_GPU_UTIL)                 # shown only for contrast
 | **OpenCost** v1.121.0 | K8s cost allocation | Namespace and workload cost; **inference cost tied to the vLLM token stream** since 2026-08-05 | CNCF **Incubating** since Oct 2024 |
 | **Kubecost 3.0** | K8s cost allocation | Multi-cluster federation, Turbonomic integration | IBM since Sept 2024, under Apptio |
 | **DCGM / dcgm-exporter** | Telemetry | `SM_ACTIVE`, `PIPE_TENSOR_ACTIVE`, `FB_USED` | `GPU_UTIL` is the misleading one |
-| **vLLM counters** | Unit-cost input | `vllm:generation_tokens_total`, `vllm:prompt_tokens_total` | The denominator for cost per token |
+| **vLLM** | Unit-cost input | `vllm:generation_tokens_total`, `vllm:prompt_tokens_total` | The denominator for cost per token |
 | **FOCUS 1.4** | Billing normalisation | Cross-provider schema; 1.4 adds invoice reconciliation | **AWS exports 1.2** — mind the gap |
 | **AWS Data Exports** | Billing | FOCUS 1.2 export, GA 2025-11-19 | Not yet 1.3 or 1.4 |
 | **Compute Optimizer** | Rightsizing | GPU idle and under-utilization classification | Idle threshold is >99% inactive over 14 days |

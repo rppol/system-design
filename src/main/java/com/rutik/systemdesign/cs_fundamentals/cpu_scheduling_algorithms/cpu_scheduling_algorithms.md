@@ -795,7 +795,7 @@ FIX: Use priority queue (health checks get higher priority) or
 | cgroup v2 `cpu.max` | Hard CPU limit — `"<quota_us> <period_us>"` | v1 names are `cpu.cfs_quota_us`/`cpu.cfs_period_us`; Docker `--cpus=0.5`. Still called CFS bandwidth control |
 | `schedtool` | Inspect/set scheduling policy per thread | Linux; `schedtool -I <pid>` for idle scheduling |
 | sched_ext (`CONFIG_SCHED_CLASS_EXT`) | Load a BPF scheduling policy at runtime (Linux 6.12+) | Schedulers in `sched-ext/scx` (`scx_lavd`, `scx_rusty`, `scx_layered`); `/sys/kernel/sched_ext/state` shows status; SysRq-S reverts to EEVDF |
-| `preempt=` boot parameter | Pick the kernel preemption model (`full`, `lazy`, and on older architectures `none`/`voluntary`) | Needs `CONFIG_PREEMPT_DYNAMIC` |
+| `preempt` | Pick the kernel preemption model (`full`, `lazy`, and on older architectures `none`/`voluntary`) | Needs `CONFIG_PREEMPT_DYNAMIC` |
 
 ---
 

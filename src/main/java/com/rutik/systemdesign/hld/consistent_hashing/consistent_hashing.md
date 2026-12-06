@@ -923,7 +923,7 @@ A network partition leaves each side with a plausible-looking ring covering the 
 |------|------------------------|-------|
 | **Apache Cassandra** | Partitioner (`Murmur3Partitioner`) places every partition key on a token ring; replicas are the next N nodes clockwise, skewed by the replication strategy | `num_tokens` is the vnode count; the token-allocation algorithm lets a low value (16) balance as well as the old 256 |
 | **Amazon DynamoDB / Riak** | Dynamo-lineage partitioning — the original consistent-hashing-plus-vnodes design | DynamoDB hides the ring entirely; you see only the partition key |
-| **memcached clients (ketama)** | Client-side ring; the server knows nothing | `libketama` is the de-facto compatible layout — mismatched client configuration is the classic cause of a silent cache-wide miss |
+| **Memcached** | Client-side ring; the server knows nothing | `libketama` is the de-facto compatible layout — mismatched client configuration is the classic cause of a silent cache-wide miss |
 | **Valkey / Redis Cluster** | **Not** a ring — 16,384 fixed hash slots explicitly assigned to nodes | Worth knowing as the counter-example: a directory of slots gives exact placement control at the cost of an explicit resharding step |
 | **Envoy** | `ring_hash` and `maglev` load-balancing policies; `hash_balance_factor` implements bounded loads (§10) | Maglev uses a 65,537-entry table instead of a ring — faster lookup, more disruption on membership change |
 | **HAProxy** | `hash-type consistent` with `hash-balance-factor` | Same bounded-load semantics as Envoy |

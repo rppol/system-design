@@ -454,7 +454,7 @@ spec:
 | OTel GenAI semconv | Observability | `invoke_agent`, `execute_tool`, token usage attributes | **All Development stability**; own repo now |
 | `ValidatingAdmissionPolicy` | Enforcement | CEL invariants without a webhook | GA since 1.30 |
 | `MutatingAdmissionPolicy` | Enforcement | CEL-based defaulting and injection | **GA in 1.36** |
-| Cilium `CiliumNetworkPolicy` | Egress | `toFQDNs` hostname allow-listing | Core NetworkPolicy cannot do this |
+| `CiliumNetworkPolicy` | Egress | `toFQDNs` hostname allow-listing | Core NetworkPolicy cannot do this |
 | `ClusterNetworkPolicy` | Egress | Cluster-scoped policy with an Admin or Baseline `tier`; replaced `AdminNetworkPolicy` and `BaselineAdminNetworkPolicy` | **Still alpha (`v1alpha2`)**; do not build on it |
 | EKS Pod Identity | Identity | Pod to AWS IAM | AWS's recommendation for new workloads; IRSA still needed for Fargate and Windows |
 | SPIFFE / SPIRE | Identity | X.509-SVID and JWT-SVID over the Workload API | CNCF graduated; socket at `/tmp/spire-agent/public/api.sock` |

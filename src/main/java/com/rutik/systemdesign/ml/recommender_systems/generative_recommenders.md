@@ -867,7 +867,7 @@ stale.
 | NVIDIA Merlin | GPU-accelerated recommendation training and serving infrastructure, applicable to both the tokenizer training and the sequence decoder |
 | RecBole | Benchmark harness covering 100+ classical models — useful as the incumbent baseline a generative retriever must be A/B tested against |
 | Triton Inference Server | Serving the beam-search decode loop at low latency; the sequential nature of decoding (Section 6) makes kernel fusion and batching here the main latency lever |
-| Sentence-Transformers / CLIP-style encoders | Producing the item content embedding (the 768-dim input in Section 6) that RQ-VAE quantizes into semantic IDs — the upstream dependency Section 3 and Section 10 Pitfall 2 both describe |
+| Sentence-Transformers / CLIP | Producing the item content embedding (the 768-dim input in Section 6) that RQ-VAE quantizes into semantic IDs — the upstream dependency Section 3 and Section 10 Pitfall 2 both describe |
 | LLM inference engines (vLLM, TensorRT-LLM) | Not built for recsys, but their beam-search and autoregressive-decode kernels are structurally the same problem as semantic-ID decoding (Section 6) and are a reasonable starting point for a team building the decode-serving path from scratch |
 
 ---

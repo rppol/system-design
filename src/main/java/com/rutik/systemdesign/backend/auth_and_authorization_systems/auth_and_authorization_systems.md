@@ -1134,7 +1134,7 @@ POST /access/v1/evaluations
 | SpiceDB (Authzed)                 | gRPC-first open-source Zanzibar implementation; ZedToken consistency; used by OpenAI for ChatGPT Enterprise |
 | Permify                           | Open-source Zanzibar-style relationship-based authorization service |
 | AWS Cedar + Verified Permissions  | Policy language (ABAC-flavoured, not relation-tuple ReBAC) and its managed AWS evaluation service |
-| OpenID AuthZEN Authorization API 1.0 | Final standard (January 12, 2026) for the PEP-to-PDP call: `/access/v1/evaluation`, batch `evaluations`, and subject/resource/action search |
+| OpenID AuthZEN Authorization API (1.0) | Final standard (January 12, 2026) for the PEP-to-PDP call: `/access/v1/evaluation`, batch `evaluations`, and subject/resource/action search |
 
 ---
 

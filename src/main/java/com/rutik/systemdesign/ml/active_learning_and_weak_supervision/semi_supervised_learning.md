@@ -647,7 +647,7 @@ A team reported that FixMatch on a ResNet-50 lifted a 250-label product classifi
 | Hugging Face + back-translation | UDA-style text augmentation | Consistency SSL for NLP |
 | PyTorch Geometric | Graph SSL / GNNs (learnable label propagation) | See `../graph_neural_networks/graph_neural_networks.md` |
 | cleanlab | Detect wrong pseudo-labels / label errors | Guards against confirmation bias |
-| DINOv2 / DINOv3, open_clip, timm | Frozen encoders for linear-probe and kNN baselines | Embed once, cache, fit scikit-learn on top |
+| DINOv2 / DINOv3 / open_clip / timm | Frozen encoders for linear-probe and kNN baselines | Embed once, cache, fit scikit-learn on top |
 
 ---
 

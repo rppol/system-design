@@ -843,7 +843,7 @@ The broken model fits better, which is why nobody questions it. `sessions_after_
 | grf (R) | Generalized Random Forests (CausalForest) | R ecosystem, Athey lab original |
 | doubleml (Python) | Double ML / PLM | Follows Chernozhukov et al. exactly |
 | statsmodels | DiD, IV (2SLS), propensity models | Econometrics baseline |
-| did (R), csdid (Python) | Callaway-Sant'Anna group-time ATTs and event-study aggregation | Staggered adoption with never- or not-yet-treated controls |
+| did / csdid | Callaway-Sant'Anna group-time ATTs and event-study aggregation | Staggered adoption with never- or not-yet-treated controls |
 | bacondecomp (R, Stata) | Goodman-Bacon decomposition of a TWFE coefficient | Shows the weight on forbidden comparisons |
 | synthdid (R) | Synthetic difference-in-differences | Few treated units, many controls |
 | pyfixest (Python) | Fast fixed-effects regression, `did2s` imputation estimator, event studies | Python port of R fixest |

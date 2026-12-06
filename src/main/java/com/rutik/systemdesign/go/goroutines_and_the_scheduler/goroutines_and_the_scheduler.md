@@ -919,7 +919,7 @@ goroutine is blocked on a primitive that no runnable goroutine can reach, nothin
 | **`goroutineleak` profile `[1.27]`** | Provably unblockable goroutines, GC-detected | `/debug/pprof/goroutineleak` |
 | **`runtime/trace`** | Per-goroutine timeline: why a goroutine did not run for 40 ms | `go tool trace trace.out` |
 | **`go test -race`** | Happens-before race detector, ~10x slowdown, ~5x memory | `go test -race ./...` |
-| **`go test -cpu=1,2,4,8`** | Runs the suite at several `GOMAXPROCS` values | Catches parallelism-dependent bugs |
+| **`go test -cpu`** | Runs the suite at several `GOMAXPROCS` values | Catches parallelism-dependent bugs |
 | **`delve`** | The Go debugger; `goroutines` and `goroutine N bt` list and enter goroutines | `dlv attach $(pgrep server)` |
 | **`uber-go/automaxprocs`** | Sets `GOMAXPROCS` from the cgroup on Go 1.24 and earlier | Blank import; unnecessary from `[1.25]` |
 | **`golang.org/x/sync/errgroup`** | Bounded, cancellable goroutine groups with error propagation | `g.SetLimit(n)` |

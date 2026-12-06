@@ -955,8 +955,8 @@ The projector exists so that the contrastive loss can discard information, such 
 | sentence-transformers | Contrastive learning for text embeddings | SimCSE, NLI supervision |
 | SimCSE | Contrastive sentence embeddings | Dropout as augmentation, strong baseline |
 | FAISS | ANN search for evaluating embedding quality | Used in retrieval benchmarks |
-| `facebookresearch/ijepa` | I-JEPA reference code and checkpoints | CC BY-NC 4.0 |
-| `facebookresearch/vjepa2` | V-JEPA 2 and V-JEPA 2-AC code and checkpoints | MIT license on the repository |
+| I-JEPA | I-JEPA reference code and checkpoints | CC BY-NC 4.0 |
+| V-JEPA 2 | V-JEPA 2 and V-JEPA 2-AC code and checkpoints | MIT license on the repository |
 | `facebookresearch/dinov3` | DINOv3 backbones (ViT and ConvNeXt), distilled sizes | DINOv3 License, read terms before commercial use |
 
 ---

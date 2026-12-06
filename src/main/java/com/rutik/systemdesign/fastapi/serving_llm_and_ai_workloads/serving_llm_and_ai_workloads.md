@@ -951,13 +951,13 @@ ships rather than at month end.
 | Tool / Library | Role | Notes |
 |---|---|---|
 | `fastapi.sse` | `EventSourceResponse`, `ServerSentEvent` | built in [FastAPI 0.135+]; `raw_data=` emits an unencoded `data:` payload such as `[DONE]` |
-| `AsyncIterable[Model]` return | JSON Lines streaming as `application/jsonl` | built in [FastAPI 0.134+]; the right shape for machine consumers |
+| FastAPI | JSON Lines streaming as `application/jsonl` | built in [FastAPI 0.134+]; the right shape for machine consumers |
 | `httpx2` | streaming upstream client | 2.14.0; Pydantic-maintained successor to `httpx` (last release 0.28.1, 2024-12-06), same API; `Timeout(default, read=...)` makes `read` a per-chunk idle gap |
 | `anyio` | `fail_after`, `CapacityLimiter` | already a FastAPI dependency; `CapacityLimiter` is resizable at runtime |
 | vLLM | self-hosted OpenAI-compatible server | 0.32.0 (2026-10-18); continuous batching by design, prefix caching on by default (`--no-enable-prefix-caching` disables it) |
 | Ollama | local/dev model server | native `/api/chat` plus an OpenAI-compatible layer at `:11434/v1` |
 | NVIDIA Triton | multi-framework model server | ships an OpenAI-compatible frontend; see [`../../technologies/nvidia_triton_inference_server/nvidia_triton_inference_server.md`](../../technologies/nvidia_triton_inference_server/nvidia_triton_inference_server.md) |
-| `anthropic` / `openai` SDKs | provider clients | 1.15.0 / 3.35.1; different streaming event shapes, so normalize at your boundary |
+| `anthropic` / `openai` | provider clients | 1.15.0 / 3.35.1; different streaming event shapes, so normalize at your boundary |
 | GPTCache | semantic cache | v0.1.44 (2024-08-01), no release since |
 | RedisVL `SemanticCache` | semantic cache over Redis | v0.28.0 (2026-10-09); Redis also offers LangCache as a managed service |
 | `prometheus-client` | TTFT / inter-token / token counters | label by model, never by tenant |

@@ -520,8 +520,8 @@ Seven pitfalls, but one root cause runs through four of them: (a), (b), (b'), an
 |---|---|
 | agentskills.io/specification | The canonical open Agent Skills specification — frontmatter fields, the three-level loading model, directory conventions |
 | github.com/anthropics/skills | Reference implementation repo — a bundled Claude API skill plus the `skills-ref` validation library |
-| `skills-ref validate ./my-skill` | CLI validator — checks frontmatter validity and naming conventions against the spec |
-| Claude Code `/skills` | Filesystem-based skill discovery and invocation — personal, project, and plugin skill locations, no upload step |
+| `skills-ref` | CLI validator — checks frontmatter validity and naming conventions against the spec |
+| Claude Code | Filesystem-based skill discovery and invocation — personal, project, and plugin skill locations, no upload step |
 | Claude API `/v1/skills` endpoints | Upload and manage custom skills for use with the code execution tool; also exposes the pre-built `pptx`/`xlsx`/`docx`/`pdf` skill ids |
 | Claude API code execution tool | The sandboxed container a Skill's scripts actually run in on the API surface — no network, no runtime package installs |
 | Claude Code plugins | A distribution channel for skills — a plugin can bundle `skills/<name>/SKILL.md`, namespaced `plugin-name:skill-name` so it cannot collide |

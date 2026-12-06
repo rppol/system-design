@@ -693,10 +693,10 @@ The right instrument for a 640k/sec function is a **sampling** profiler (it is o
 | Storage | `biolatency`, `biosnoop`, `biotop`, `ext4slower` / `xfsslower` / `btrfsslower`, `cachestat` | `biolatency` is below the filesystem, so it is ground truth about the device |
 | Network | `tcpretrans`, `tcpconnect`, `tcpconnlat`, `tcplife`, `tcptop`, `sockstat` | `tcplife` gives one line per closed connection with duration and bytes — excellent for connection-churn findings |
 | Syscalls / processes | `execsnoop`, `opensnoop`, `syscount`, `funclatency`, `argdist`, `trace` | `execsnoop` catches short-lived processes nothing else sees |
-| Application probes | **USDT** (`sys/sdt.h`, `systemtap-sdt-dev`), JVM `--enable-dtrace-probes`, CPython `--with-dtrace` | A `nop` when unattached; the correct way to expose your own internals |
-| Continuous / fleet | **Grafana Pyroscope `pyroscope.ebpf`**, **Parca**, **OpenTelemetry eBPF profiler** | The productionised form — see [Continuous Profiling](../../hld/observability/continuous_profiling.md) |
+| Application probes | User Statically-Defined Tracing, JVM DTrace probes, CPython | A `nop` when unattached; the correct way to expose your own internals |
+| Continuous / fleet | **Grafana Pyroscope**, **Parca**, **OpenTelemetry eBPF profiler** | The productionised form — see [Continuous Profiling](../../hld/observability/continuous_profiling.md) |
 | Non-tracing eBPF | **Cilium** (networking/policy), **Pixie** (auto-instrumented protocol tracing), **Falco** (runtime security) | Same VM, different hooks — evidence the platform outgrew observability |
-| Sampling (the other half) | `perf record -F 99 -g`, **async-profiler**, **JFR** | On-CPU is [Performance Profiling](../performance_profiling/performance_profiling.md)'s subject, not this file's |
+| Sampling (the other half) | `perf record`, **async-profiler**, **JFR** | On-CPU is [Performance Profiling](../performance_profiling/performance_profiling.md)'s subject, not this file's |
 
 **Kernel and privilege requirements, in one place.** eBPF tracing needs kernel 4.9+ as a floor, but the modern toolchain assumes **5.4+** and CO-RE assumes **5.2+ with `CONFIG_DEBUG_INFO_BTF=y`** (Ubuntu 20.10+, RHEL 8.2+, Amazon Linux 2023, and current COS/Bottlerocket all ship it). `fentry`/`fexit` need 5.5+ on x86-64. Privileges: `CAP_BPF` + `CAP_PERFMON` (5.8+) or `CAP_SYS_ADMIN` before that, plus `CAP_SYS_RESOURCE` for larger map limits on older kernels.
 

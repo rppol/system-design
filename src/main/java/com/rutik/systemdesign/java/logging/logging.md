@@ -729,8 +729,8 @@ The `OpenTelemetry Logs` row above and the correlation IDs taught by hand in §5
 
 | Path | Mechanism | Tradeoff |
 |------|-----------|----------|
-| stdout + collector (the default recommendation) | App writes JSON to stdout; a Filebeat/Fluent Bit sidecar or a collector `filelog` receiver tails and forwards it | Simplest; zero network dependency inside the app's own logging path; survives an OTLP endpoint outage because the collector retries independently of the application |
-| Direct OTLP appender | `opentelemetry-logback-appender-1.0` / `opentelemetry-log4j-appender-2.17` forwards each event straight to the OpenTelemetry Log SDK, which exports it over OTLP | Structured attributes and exact trace/span association at export time, at the cost of a network dependency sitting inside the logging path itself |
+| Filebeat / Fluent Bit / OpenTelemetry Collector | Stdout plus collector, the default recommendation: the app writes JSON to stdout; a Filebeat/Fluent Bit sidecar or a collector `filelog` receiver tails and forwards it | Simplest; zero network dependency inside the app's own logging path; survives an OTLP endpoint outage because the collector retries independently of the application |
+| opentelemetry-logback-appender / opentelemetry-log4j-appender | `opentelemetry-logback-appender-1.0` / `opentelemetry-log4j-appender-2.17` forwards each event straight to the OpenTelemetry Log SDK, which exports it over OTLP | Structured attributes and exact trace/span association at export time, at the cost of a network dependency sitting inside the logging path itself |
 
 ```xml
 <!-- logback.xml: ship records directly over OTLP instead of only to a file -->

@@ -457,17 +457,17 @@ Rephrasing into visually descriptive, web-common language is nearly free and oft
 | Tool | Role | License / Notes |
 |---|---|---|
 | `transformers` (`Owlv2ForObjectDetection`, `GroundingDinoForObjectDetection`) | HF inference wrapper for OWLv2 and Grounding DINO | Apache 2.0 (`transformers` itself); underlying checkpoints per model card |
-| [google-research/scenic](https://github.com/google-research/scenic) (`owl_vit` project) | Official OWL-ViT / OWLv2 training and inference code | Apache 2.0 |
-| [IDEA-Research/GroundingDINO](https://github.com/IDEA-Research/GroundingDINO) | Official Grounding DINO implementation | Apache 2.0 |
-| [facebookresearch/segment-anything](https://github.com/facebookresearch/segment-anything) | Official SAM implementation, `SamPredictor` | Apache 2.0 |
-| [facebookresearch/sam2](https://github.com/facebookresearch/sam2) | Official SAM 2 implementation, video predictor | Apache 2.0 |
-| [facebookresearch/sam3](https://github.com/facebookresearch/sam3) | Official SAM 3 and SAM 3.1 concept segmentation and tracking | SAM License (custom, commercial use allowed with restrictions) |
-| [facebookresearch/dinov3](https://github.com/facebookresearch/dinov3) | DINOv3 backbones and distilled students | DINOv3 License (custom) |
-| [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2) | Official DINOv2 code and base checkpoints | Apache 2.0 (base checkpoints; domain variants differ, see §8) |
-| [lyuwenyu/RT-DETR](https://github.com/lyuwenyu/RT-DETR) | Official RT-DETR (PaddlePaddle and PyTorch) | Apache 2.0 |
-| [IDEA-Research/DINO](https://github.com/IDEA-Research/DINO) | Official DINO detector implementation | ICLR 2023 reference implementation |
-| [autodistill/autodistill](https://github.com/autodistill/autodistill) | Auto-label-then-distill framework (§5, §7) | Apache 2.0 |
-| [IDEA-Research/Grounded-Segment-Anything](https://github.com/IDEA-Research/Grounded-Segment-Anything) | Reference Grounding DINO + SAM composition (§4F, §7) | Apache 2.0 |
+| [Scenic](https://github.com/google-research/scenic) (`owl_vit` project) | Official OWL-ViT / OWLv2 training and inference code | Apache 2.0 |
+| [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO) | Official Grounding DINO implementation | Apache 2.0 |
+| [segment-anything](https://github.com/facebookresearch/segment-anything) | Official SAM implementation, `SamPredictor` | Apache 2.0 |
+| [SAM 2](https://github.com/facebookresearch/sam2) | Official SAM 2 implementation, video predictor | Apache 2.0 |
+| [SAM 3](https://github.com/facebookresearch/sam3) | Official SAM 3 and SAM 3.1 concept segmentation and tracking | SAM License (custom, commercial use allowed with restrictions) |
+| [DINOv3](https://github.com/facebookresearch/dinov3) | DINOv3 backbones and distilled students | DINOv3 License (custom) |
+| [DINOv2](https://github.com/facebookresearch/dinov2) | Official DINOv2 code and base checkpoints | Apache 2.0 (base checkpoints; domain variants differ, see §8) |
+| [RT-DETR](https://github.com/lyuwenyu/RT-DETR) | Official RT-DETR (PaddlePaddle and PyTorch) | Apache 2.0 |
+| [DINO detector](https://github.com/IDEA-Research/DINO) | Official DINO detector implementation | ICLR 2023 reference implementation |
+| [Autodistill](https://github.com/autodistill/autodistill) | Auto-label-then-distill framework (§5, §7) | Apache 2.0 |
+| [Grounded-Segment-Anything](https://github.com/IDEA-Research/Grounded-Segment-Anything) | Reference Grounding DINO + SAM composition (§4F, §7) | Apache 2.0 |
 | Roboflow Supervision | Post-processing / visualization for detection and segmentation outputs | Apache 2.0 |
 
 ---

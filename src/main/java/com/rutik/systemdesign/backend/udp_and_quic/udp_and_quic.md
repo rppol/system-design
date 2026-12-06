@@ -472,7 +472,7 @@ The two questions that actually decide the protocol are loss tolerance and wheth
 | Wireshark | QUIC dissector (decrypts with key log file) |
 | qlog | Endpoint-written QUIC event log (`QLOGDIR` in quiche and quic-go, `--qlog-dir` in ngtcp2's examples) |
 | qvis | Browser visualizer for qlog: sequence diagram, congestion graph, stream multiplexing |
-| `ethtool -k` | Shows whether the NIC offers UDP segmentation offload (`tx-udp-segmentation`) |
+| `ethtool` | Shows whether the NIC offers UDP segmentation offload (`tx-udp-segmentation`) |
 | `QUIC Tracker` | QUIC interoperability test suite |
 | `curl --http3` | HTTP/3 client testing |
 

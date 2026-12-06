@@ -1100,7 +1100,7 @@ spring:
 | JDK AOT cache (`-XX:AOTCache`) | Startup: memoised class load/link | Java 25+; needs a training run and the extracted app form |
 | AppCDS (`-XX:ArchiveClassesAtExit`) | Startup: shared class archive | Java 17+; superseded by the AOT cache where the JDK allows |
 | CRaC | Startup: checkpoint/restore of a warmed process | Fastest restore; open-file and in-memory-secret hazards |
-| Spring AOT on the JVM (`process-aot`) | Build-time bean definitions | `spring.aot.enabled=true`; skips scanning and condition evaluation; bean set fixed at build |
+| Spring AOT | Build-time bean definitions | `spring.aot.enabled=true`; skips scanning and condition evaluation; bean set fixed at build |
 | Gatling / k6 | Load testing | Measure throughput, latency, saturation |
 | Hibernate Statistics | Query count, cache hits | Detect N+1, measure 2nd-level cache effectiveness |
 | Testcontainers | Real DB in tests | PostgreSQLContainer, RedisContainer, KafkaContainer |

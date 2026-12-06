@@ -610,15 +610,15 @@ pyroscope.TagWrapper(ctx, pyroscope.Labels("route", routeTemplate), func(ctx con
 |------|------|-------|
 | Grafana Pyroscope | Profile database | v2 storage on object storage, span profiles, OTLP profiles ingestion |
 | Grafana Alloy | Collector | `pyroscope.ebpf`, `pyroscope.scrape`, `pyroscope.java`, `pyroscope.write` |
-| Parca, Parca Agent | Profile database and eBPF agent | 19 Hz default, `parca-debuginfo` upload |
+| Parca / Parca Agent | Profile database and eBPF agent | 19 Hz default, `parca-debuginfo` upload |
 | OpenTelemetry eBPF profiler | Reference whole-system profiler | Collector receiver, `otelcol-ebpf-profiler`, Linux 5.10+ |
 | OpenTelemetry Collector | Pipeline | `profiles` pipelines behind `service.profilesSupport`, `k8s_attributes`, pprof receiver (alpha) |
-| Go `runtime/pprof`, `net/http/pprof` | In-process profiles | 100 Hz CPU, 512 KiB heap sample rate |
+| `runtime/pprof` / `net/http/pprof` | In-process profiles | 100 Hz CPU, 512 KiB heap sample rate |
 | `godeltaprof` | Delta heap, mutex, block for Go | Small uploads from long-running processes |
 | `grafana/otel-profiling-go` | Span labels for Go | Root-span scope by default |
 | async-profiler | JVM profiler | CPU, wall, alloc, lock without safepoint bias |
 | py-spy | Python sampling profiler | 100 samples/s default, attaches without code change |
-| `perf`, bpftrace | Ad hoc kernel-level profiling | See [`backend` off-CPU and eBPF analysis](../../backend/off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) |
+| `perf` / bpftrace | Ad hoc kernel-level profiling | See [`backend` off-CPU and eBPF analysis](../../backend/off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) |
 | Datadog, Elastic, Polar Signals, Grafana Cloud | Hosted backends | Compare on price per host or per GB and retention |
 | Google Cloud Profiler | GCP managed profiler | One sampled instance per deployment per minute |
 | `debuginfod` | Debug-info server | Symbolize distribution packages by build ID |

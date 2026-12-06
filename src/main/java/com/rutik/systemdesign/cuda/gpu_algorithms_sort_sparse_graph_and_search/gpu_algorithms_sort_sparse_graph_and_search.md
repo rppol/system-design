@@ -718,10 +718,10 @@ The same pattern fixes BFS: `atomicCAS(&dist[v], -1, level + 1)` makes exactly o
 | Thrust (CCCL 3.5) | STL-style `sort`, `sort_by_key`, `unique` | Dispatches to CUB radix sort for primitive keys |
 | cuSPARSE | SpMV, SpMM, SpGEMM, sparse solvers | Generic API: CSR, CSC, COO, Sliced-ELL, Blocked-ELL, BSR |
 | cuCollections (`cuco`) | `static_map`, `static_set`, multimap, bloom filter, HyperLogLog | Header-only, open addressing with cooperative-group probing |
-| cuGraph 26.10 | BFS, SSSP, PageRank, connected components, Louvain | Python API over cuDF edge lists |
+| cuGraph (26.10) | BFS, SSSP, PageRank, connected components, Louvain | Python API over cuDF edge lists |
 | Gunrock | Research GPU graph library | Frontier-centric programming model |
-| cuVS 26.10 | IVF-Flat, IVF-PQ, CAGRA, brute force, k-means | C, C++, Python, Rust bindings |
-| Faiss 1.16.1 | Vector search library | `GpuIndexCagra`, GPU IVF indexes |
+| cuVS (26.10) | IVF-Flat, IVF-PQ, CAGRA, brute force, k-means | C, C++, Python, Rust bindings |
+| FAISS (1.16.1) | Vector search library | `GpuIndexCagra`, GPU IVF indexes |
 | Milvus | Vector database | `GPU_CAGRA` and other `GPU_*` index types built on cuVS |
 | CuPy | NumPy/SciPy-style arrays | `cupy.sort`, `cupy.argsort`, `cupyx.scipy.sparse` |
 | PyTorch | Tensors on GPU | `torch.sort`, `torch.topk`, `torch.sparse` CSR and COO |

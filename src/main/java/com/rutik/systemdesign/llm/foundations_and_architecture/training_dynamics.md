@@ -1223,7 +1223,7 @@ def batch_size_schedule(
 | Tool | Purpose | Notes |
 |------|---------|-------|
 | `mup` (Microsoft Research) | muP implementation | pip install mup; MuAdamW, make_base_shapes |
-| Moonshot AI's distributed Muon | Muon at scale | Released with the Moonlight checkpoints (arXiv 2502.16982); hybrid by design — Muon on 2-D hidden matrices, AdamW on embeddings, LM head and 1-D params |
+| Muon | Muon at scale | Released with the Moonlight checkpoints (arXiv 2502.16982); hybrid by design — Muon on 2-D hidden matrices, AdamW on embeddings, LM head and 1-D params |
 | `wandb` | Training monitoring | Real-time loss, grad_norm, LR plots |
 | DeepSpeed | Mixed precision, ZeRO, gradient clipping | BF16 + FP32 optim states |
 | `torch.amp` | Autocast for BF16/FP16 | `torch.amp.autocast("cuda", dtype=torch.bfloat16)`; `torch.amp.GradScaler("cuda")` for FP16 only |

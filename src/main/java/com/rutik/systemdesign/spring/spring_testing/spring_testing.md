@@ -997,7 +997,7 @@ class OrderServiceTest {
 | `@ServiceConnection` | Wires a Testcontainer's connection details into the context | Replaces hand-maintained `@DynamicPropertySource` for supported containers |
 | `MockMvcTester` | AssertJ entry point for MockMvc | Framework 6.2+; injected by `@AutoConfigureMockMvc`/`@WebMvcTest` when AssertJ is present |
 | `@TestBean` | Replace a bean with a static factory's result | Framework 6.2+; Spring-only, no Mockito |
-| `SpringApplication.from(...).with(...)` | Run the app locally against Testcontainers | `bootTestRun` / `spring-boot:test-run`; `@ImportTestcontainers`, `@RestartScope` |
+| `SpringApplication.from` | Run the app locally against Testcontainers | `bootTestRun` / `spring-boot:test-run`; `@ImportTestcontainers`, `@RestartScope` |
 | spring-test | MVC test, context management, bean overrides | MockMvc, @Sql, @DirtiesContext, @MockitoBean, @MockitoSpyBean |
 | JUnit 6 (Jupiter) | Test runner | @Test, @ParameterizedTest, @BeforeEach, @ExtendWith |
 | Mockito | Mocking and verification | @Mock, @Spy, BDDMockito; the inline mock maker is the default since 5.0, so `final` classes mock with plain mockito-core |

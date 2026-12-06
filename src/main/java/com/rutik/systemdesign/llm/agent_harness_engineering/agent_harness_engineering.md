@@ -940,16 +940,16 @@ Ten pitfalls, three root causes. (a), (c), (f) and (g) are legibility and enforc
 | Tool / Resource | What it is | Notes |
 |---|---|---|
 | **AGENTS.md** (agents.md) | Open, plain-Markdown repo instruction file, "a README for agents" | No required fields. Nearest file to the edited path wins, explicit user prompts override all. Stewarded by the Agentic AI Foundation (Linux Foundation). Read by Codex, Cursor, Copilot coding agent, Devin, Aider, Gemini CLI, Jules and others |
-| `CLAUDE.md`, `GEMINI.md` | Vendor-specific instruction files | See [Coding Agents](../coding_agents/coding_agents.md) §4.9 for resolution rules |
+| `CLAUDE.md` / `GEMINI.md` | Vendor-specific instruction files | See [Coding Agents](../coding_agents/coding_agents.md) §4.9 for resolution rules |
 | Claude Agent SDK | Anthropic's general-purpose agent harness as a library, used for the long-running harness experiments | See [Claude Agent SDK](../agentic_frameworks/claude_agent_sdk.md) |
 | OpenAI Codex (CLI and cloud) | The agent OpenAI's team drove | See [Coding Agents](../coding_agents/coding_agents.md) §4.7 |
 | LangChain deepagents | LangChain's harness-building library (planning, sub-agents, filesystem) | Named in the LangChain harness post |
 | Chrome DevTools Protocol / DevTools MCP | Gives the agent DOM snapshots, screenshots, navigation and runtime events | OpenAI's UI legibility layer |
-| Playwright MCP, Puppeteer MCP | Browser automation tools for an evaluator or end-to-end verifier | Anthropic used Puppeteer for the coding agent and Playwright for the evaluator. See [Browser Agents](../browser_agents_deep_dive/browser_agents_deep_dive.md) |
-| LogQL, PromQL, TraceQL | Query languages for logs, metrics, traces | OpenAI exposed logs and metrics to the agent through the first two |
+| Playwright MCP / Puppeteer MCP | Browser automation tools for an evaluator or end-to-end verifier | Anthropic used Puppeteer for the coding agent and Playwright for the evaluator. See [Browser Agents](../browser_agents_deep_dive/browser_agents_deep_dive.md) |
+| LogQL / PromQL / TraceQL | Query languages for logs, metrics, traces | OpenAI exposed logs and metrics to the agent through the first two |
 | Linters and structural tools | ESLint, semgrep, dependency-cruiser, ArchUnit, OpenRewrite recipes, type checkers | Named by Böckeler as examples of computational guides and sensors |
 | `git worktree` | One checkout per agent session | OpenAI booted one app instance per worktree |
-| Terminal-Bench, SWE-bench Verified, Harbor | Benchmarks and the runner that scores model and agent pairs | See [Agent Evaluation and Benchmarking](../agents_and_tool_use/agent_evaluation_and_benchmarking.md) |
+| Terminal-Bench / SWE-bench Verified / Harbor | Benchmarks and the runner that scores model and agent pairs | See [Agent Evaluation and Benchmarking](../agents_and_tool_use/agent_evaluation_and_benchmarking.md) |
 | MCP servers as harness tools | The tool surface the harness exposes | Lifecycle, versioning and gating in [Agent Tool and MCP Server Lifecycle](../../mlops/agent_tool_and_mcp_server_lifecycle/agent_tool_and_mcp_server_lifecycle.md) |
 | Agent Skills | Packaged procedures loaded on demand | [Agent Skills and Progressive Disclosure](../agents_and_tool_use/agent_skills_and_progressive_disclosure.md) |
 

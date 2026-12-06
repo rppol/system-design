@@ -531,12 +531,12 @@ Covered in §6.6: a Git-pinned dependency that resolves fine with local `uv sync
 | `verifiers` (PyPI `0.3.1`, `verifiers.v1` namespace) | Framework | The taskset/task/harness/trace framework this file's mechanics section is built on; legacy `verifiers` (v0) is deprecated |
 | Prime Intellect Environments Hub + `prime` CLI | Registry | Community registry for packaged environments; `prime env init/push/install` |
 | `prime-rl` | Training | Training-side framework integrating Hub environments at 1000+ GPU scale; used to train INTELLECT-3, supports async off-policy rollout |
-| veRL, SkyRL, TRL `GRPOTrainer` | Training | Training-side RL frameworks named in [GRPO and RLVR §11](grpo_and_rlvr.md) — the optimizer this file's environment layer feeds |
+| veRL / SkyRL / `TRL GRPOTrainer` | Training | Training-side RL frameworks named in [GRPO and RLVR §11](grpo_and_rlvr.md) — the optimizer this file's environment layer feeds |
 | `vf-eval` | Dev loop | CLI for running a taskset against a harness/model without a full training loop — the fast local sanity-check loop from §6.6 |
 | Harnesses (Claude Code, Codex, `mini-swe-agent`) | Execution | The program the policy is actually run inside for full agentic environments; must advertise `SUPPORTS_MCP` to receive `Toolset` tools |
 | Sandbox runtimes (E2B, Daytona, Modal, seccomp) | Runtime | Where environment steps actually execute — full mechanics and pricing in [Sandboxed Code Execution](../agents_and_tool_use/sandboxed_code_execution.md) |
 | MCP | Protocol | Carries `Toolset` tools from environment to harness; see [MCP](../mcp_model_context_protocol/mcp_model_context_protocol.md) |
-| `prime env` CLI subcommands (`init`, `push`, `install`) | Packaging | The full author-to-consumer lifecycle walked through in §6.6 |
+| prime CLI | Packaging | The full author-to-consumer lifecycle walked through in §6.6 |
 | vLLM / SGLang | Rollout engine | The continuous-batching generation engines §6.7's caveat depends on, the same engines named for GRPO rollouts in [GRPO and RLVR §6.3](grpo_and_rlvr.md). vLLM moves trainer weights into the rollout engine over NCCL: stateful trainer send in v0.28.0, a sharding-aware M2N backend in v0.31.0 |
 | TitanRL (`torchtitan/rl`, August 2026) | Training + rollout | PyTorch's RL stack on TorchTitan: one model definition and one set of kernels shared by the trainer and vLLM generation. In batch-invariant mode, supported configurations produce bitwise-identical log-probs in the trainer and the generator, which removes the [rollout/train engine mismatch](grpo_and_rlvr.md) at a throughput cost; use it to debug and to run controlled on-policy studies |
 

@@ -1078,8 +1078,8 @@ Slack notification.
 | Dramatiq | Redis/RabbitMQ | Thread/prefork | Yes (`async def` actors via `AsyncIO` middleware, 1.15.0+) | pipeline/group | APScheduler | dramatiq-dashboard |
 | RQ (Redis Queue) | Redis only | Sync prefork | No | No | rq-scheduler | rq-dashboard |
 | Huey | Redis/SQLite/file | Sync/async | Partial | pipeline | Built-in | None |
-| Procrastinate 3.10 | Postgres | asyncio worker | Yes | No | Periodic tasks | CLI, Django admin integration |
-| PGQueuer 1.6 | Postgres | asyncio worker | Yes | No | Cron-style schedules | Prometheus metrics, live dashboard |
+| Procrastinate (3.10) | Postgres | asyncio worker | Yes | No | Periodic tasks | CLI, Django admin integration |
+| PGQueuer (1.6) | Postgres | asyncio worker | Yes | No | Cron-style schedules | Prometheus metrics, live dashboard |
 | pgmq (Python client 1.1.4) | Postgres extension | Your own consumer loop | Yes (async client) | No | `delay` on send | SQL (`pgmq.metrics`) |
 | Temporal (`temporalio` 1.34) | Temporal Service | Worker processes | Yes | Workflows as code | Schedules | Temporal Web UI |
 | DBOS (`dbos` 3.3) | Your Postgres | In-process | Yes | Workflows as code | Scheduled workflows | DBOS Conductor (optional) |

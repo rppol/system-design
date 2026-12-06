@@ -828,7 +828,7 @@ confirmed with `go build -gcflags=-m` printing `escapes to heap`.
 | `gopls` | "Go to implementations" and "go to interface" — the answer to implicit satisfaction's discoverability cost |
 | `golangci-lint` | Aggregates `ireturn` (flags returning an interface), `interfacebloat` (default limit: 10 methods), `nilnil`, `errcheck` |
 | `go build -gcflags=-m` | Prints escape-analysis decisions, including which interface conversions box to the heap |
-| `go test -bench=. -benchmem` | `B/op` and `allocs/op` are the only honest way to judge boxing cost |
+| `go test -bench` | `B/op` and `allocs/op` are the only honest way to judge boxing cost |
 | `benchstat` | Compares two benchmark runs with a p-value, so "the interface is slower" becomes a number |
 | `mockgen` (`go.uber.org/mock`) | Generates a mock implementing an interface; `//go:generate` keeps it in sync |
 | `counterfeiter` | Alternative fake generator; generates a struct with call-recording fields |

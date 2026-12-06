@@ -305,7 +305,7 @@ Test both families explicitly (`curl -4` and `curl -6`) before publishing AAAA r
 | NAT gateway (NAT64) + Route 53 Resolver (DNS64) | IPv6-only workloads reaching IPv4 services |
 | Amazon VPC CNI (prefix mode) | EKS IPv6 clusters, /80 per node |
 | AWS Load Balancer Controller (IP mode) | ALB/NLB to IPv6 Pods |
-| Cilium, Calico | Dual-stack and IPv6 Pod networking on self-managed clusters |
+| Cilium / Calico | Dual-stack and IPv6 Pod networking on self-managed clusters |
 | `kubectl get svc -o wide`, `dig AAAA`, `curl -6` | Verify families end to end |
 
 ---

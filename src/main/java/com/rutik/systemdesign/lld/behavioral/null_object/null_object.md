@@ -481,8 +481,8 @@ A: If `PaymentGateway.charge()` promises money moves or an exception is thrown, 
 |-----------|-------------------|---------------------|
 | `Objects.requireNonNullElse` (JDK 9) | Converts `null` to a default in one call at the boundary | Constructors that accept an optional collaborator |
 | `OutputStream.nullOutputStream()` and siblings (JDK 11) | Byte and char sinks and sources that do nothing | Optional diagnostic output |
-| `List.of()`, `Collections.emptyList()` | Immutable empty collections | Every method that returns a collection |
+| `List.of` / `Collections.emptyList` | Immutable empty collections | Every method that returns a collection |
 | SLF4J `NOPLogger` | No-op logging | Libraries that log only when the host provides a backend |
-| OpenTelemetry `OpenTelemetry.noop()` | No-op tracer and meter providers | Instrumented libraries used by apps without an SDK |
+| `OpenTelemetry.noop` | No-op tracer and meter providers | Instrumented libraries used by apps without an SDK |
 | Spring `NoOpCacheManager` | Caching disabled without code changes | Tests or environments with no cache |
 | `sealed` interfaces + `switch` (JDK 17 / 21) | Named special cases with compiler-checked handling | When some callers must distinguish the absent case |

@@ -783,13 +783,13 @@ worker threads.
 | `importlib.resources` (stdlib) | `files()`, reads non-code data bundled inside an installed package | Works uniformly whether the package sits on disk or inside a zip/wheel |
 | `pkgutil` (stdlib) | `iter_modules()`, `walk_packages()` | Enumerates submodules of a namespace or regular package without importing them all |
 | `sys` (stdlib) | `sys.modules`, `sys.meta_path`, `sys.path`, `sys.path_hooks`, `sys.path_importer_cache` | The actual mutable state every finder and loader reads and writes; §6.8 |
-| `importlib.invalidate_caches()` (stdlib) | Clears `sys.path_importer_cache` and per-finder caches | Call after creating packages on disk at runtime so they become importable immediately |
+| `importlib.invalidate_caches` | Clears `sys.path_importer_cache` and per-finder caches | Call after creating packages on disk at runtime so they become importable immediately |
 | `zipimport` (stdlib) | Imports modules straight out of `.zip`/`.whl` archives on `sys.path` | Registered first in `sys.path_hooks`; §6.8 |
 | `importlib.util.LazyLoader` (stdlib, 3.5+) | Wraps a loader so a module executes on first attribute access | The pre-3.15 hand-rolled equivalent of PEP 810 `lazy import`; §6.7 |
 | `-X importtime` (CLI flag) | Per-module self/cumulative import time to stderr, in microseconds | `python -X importtime script.py 2> log`; §6.5 |
 | `-X lazy_imports=<mode>` `[3.15]` | Forces `normal`/`all`/`none` lazy-import behavior process-wide | Also `PYTHON_LAZY_IMPORTS` env var; §6.6 |
 | `tuna` | Flame-chart visualizer for `-X importtime` output | `python -X importtime script.py 2> t.log && tuna t.log` |
-| `python -v` | Verbose import trace to stderr — every finder consulted, every file touched | Noisier and lower-level than `-X importtime`; useful for debugging *which finder* served a module |
+| Python | Verbose import trace to stderr — every finder consulted, every file touched | Noisier and lower-level than `-X importtime`; useful for debugging *which finder* served a module |
 | `name.start` files `[3.15]` | `pkg.mod:callable` entry points that `site` calls at startup | PEP 829; replaces `import` lines in `.pth` files; §6.10 |
 
 ---

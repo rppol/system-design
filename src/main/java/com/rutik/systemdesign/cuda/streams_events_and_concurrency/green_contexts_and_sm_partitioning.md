@@ -519,7 +519,7 @@ TierPool fixed_build_tier_pool(CUdevice device) {
 | `cudaGreenCtxCreate` / `cudaExecutionCtxStreamCreate` (CUDA 13.1+) | Runtime-API equivalents of the driver-API calls above | **NVIDIA's recommended surface going forward** |
 | CUDA Graphs (CUDA 13.4+) | Bind a green context to event-record, host, external-semaphore, and kernel nodes | Keeps per-node SM partitioning across graph replay; see §6.6 |
 | cuBLAS (CUDA 13.3+) | GEMMs on a green-context stream | cuBLAS 13.3 added green-context support, so library GEMMs respect the partition |
-| `cuda.core` 1.0 (CUDA 13.3) | Python surface for green contexts | Splits a GPU's SMs into disjoint partitions, each with its own context and streams, without writing driver-API bindings |
+| `cuda.core` (1.0, CUDA 13.3) | Python surface for green contexts | Splits a GPU's SMs into disjoint partitions, each with its own context and streams, without writing driver-API bindings |
 | Nsight Systems / Nsight Compute | Check green-context use in a profile | Nsight Systems shows kernels from different green contexts under separate Green Context rows of the CUDA HW timeline; Nsight Compute's Session page has a Green Context Resources view with a bitmask of provisioned SMs. The Programming Guide says these verify use "to some extent," not as proof |
 | MPS control daemon | Alternative multi-process spatial-sharing mechanism | Out of scope here — see §4.2 and [`devops/ml_platform_and_gpu_infrastructure`](../../devops/ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) |
 | MIG (via GPU Operator / Kubernetes device plugin) | Hardware-level multi-tenant partitioning (SMs + memory + L2) | Fully out of scope here — operator concern, not a kernel-author API |

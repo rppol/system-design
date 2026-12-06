@@ -1027,16 +1027,16 @@ systemd-run --scope -p IOWeight=10 -p CPUWeight=10 pg_dump ...
 | Category | Tools | Notes |
 |---|---|---|
 | Latency histograms | `bpftrace`, `funclatency`, `biolatency`, `runqlat` | Distributional answers with in-kernel aggregation — see [Off-CPU Analysis](../off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) |
-| Syscall counting | `strace -c -f` (dev only), `perf trace`, `syscount`, `bpftrace` on `raw_syscalls` | `strace` is 10-100x overhead — never on a production latency-sensitive process |
-| Syscall / switch microbenchmarks | `perf bench syscall basic`, `perf bench sched pipe`, `perf bench mem memcpy` | The fastest way to characterize an unfamiliar instance type |
-| Storage benchmarking | `fio` (`--fdatasync=1` for commit latency), `ioping`, `dd oflag=direct` | `fio` with `--fdatasync=1` is the ground truth for a database's commit floor |
-| Page cache inspection | `cachestat`, `vmtouch`, `/proc/meminfo` (`Dirty`, `Writeback`), `free -m` | `vmtouch -v <file>` shows exactly which pages of a file are resident |
-| I/O below the filesystem | `biolatency`, `biosnoop`, `iostat -x 1`, `blktrace` | `iostat`'s `await` and `aqu-sz` distinguish device latency from queueing |
+| Syscall counting | `strace`, `perf trace`, `syscount`, `bpftrace` | `strace` is 10-100x overhead — never on a production latency-sensitive process |
+| Syscall / switch microbenchmarks | `perf bench` (`syscall basic`, `sched pipe`, `mem memcpy`) | The fastest way to characterize an unfamiliar instance type |
+| Storage benchmarking | `fio` (`--fdatasync=1` for commit latency), `ioping`, `dd` | `fio` with `--fdatasync=1` is the ground truth for a database's commit floor |
+| Page cache inspection | `cachestat`, `vmtouch`, `/proc/meminfo` (`Dirty`, `Writeback`), `free` | `vmtouch -v <file>` shows exactly which pages of a file are resident |
+| I/O below the filesystem | `biolatency`, `biosnoop`, `iostat`, `blktrace` | `iostat`'s `await` and `aqu-sz` distinguish device latency from queueing |
 | CPU pressure and throttling | `/sys/fs/cgroup/cpu.stat`, PSI (`/proc/pressure/*`), `cAdvisor`, `runqlat` | PSI is free, always on, and almost never scraped |
-| Network | `tcpdump -ttt`, `ss -tmi`, `tcpretrans`, `tcplife`, `mtr`, `iperf3` | `ss -tmi` shows per-socket RTT, cwnd, retransmits, and buffer occupancy |
-| NUMA | `numactl --hardware`, `numastat -p <pid>`, `lscpu` | Mostly a large-instance and bare-metal concern |
-| CPU scheduler | `/sys/kernel/debug/sched/base_slice_ns`, `chrt`, `sched_setattr()`, `/sys/kernel/sched_ext/state`, `scx_*` from `sched-ext/scx` | EEVDF slice per task from 6.12; sched_ext loads a BPF scheduler without a reboot |
-| Kernel tunables | `sysctl -a`, `/sys/kernel/mm/transparent_hugepage/*`, `/sys/block/*/queue/*` | Persist in `/etc/sysctl.d/`; in Kubernetes via a privileged init container or node config |
+| Network | `tcpdump`, `ss`, `tcpretrans`, `tcplife`, `mtr`, `iperf3` | `ss -tmi` shows per-socket RTT, cwnd, retransmits, and buffer occupancy |
+| NUMA | `numactl`, `numastat`, `lscpu` | Mostly a large-instance and bare-metal concern |
+| CPU scheduler | EEVDF `base_slice_ns`, `chrt`, `sched_setattr()`, `/sys/kernel/sched_ext/state`, `sched-ext/scx` | EEVDF slice per task from 6.12; sched_ext loads a BPF scheduler without a reboot |
+| Kernel tunables | `sysctl`, `/sys/kernel/mm/transparent_hugepage/*`, `/sys/block/*/queue/*` | Persist in `/etc/sysctl.d/`; in Kubernetes via a privileged init container or node config |
 | Memory pressure | `/sys/fs/cgroup/memory.pressure`, `memory.high`, `vmstat 1` | `memory.high` turns an OOM kill into a stall, which is often preferable |
 
 ---

@@ -961,8 +961,8 @@ def build_prompt(history: list[str], user_msg: str, summary: str) -> str:
 
 | Model | Params | License | Strengths | HuggingFace |
 |---|---|---|---|---|
-| Gemma 4 E2B / E4B | 2.3B / 4.5B effective | Apache 2.0 | On-device multimodal (text, image, audio), 128K context; QAT and LiteRT-LM builds | google/gemma-4-E2B-it |
-| Qwen3.5 0.8B-9B | 0.8B-9B | Apache 2.0 | Natively multimodal, 262K context, MTP heads | Qwen/Qwen3.5-9B |
+| Gemma 4 E2B / Gemma 4 E4B | 2.3B / 4.5B effective | Apache 2.0 | On-device multimodal (text, image, audio), 128K context; QAT and LiteRT-LM builds | google/gemma-4-E2B-it |
+| Qwen3.5 (0.8B-9B) | 0.8B-9B | Apache 2.0 | Natively multimodal, 262K context, MTP heads | Qwen/Qwen3.5-9B |
 | Ministral 3 | 3B, 8B, 14B | Apache 2.0 | Vision, 256K context, edge-focused | mistralai/Ministral-3-8B-Instruct-2512 |
 | LFM3-1.7B | 1.7B | LFM 1.0 (not OSI) | About 1 GB at 4-bit, 256K context, agent-harness post-training | LiquidAI/LFM3-1.7B |
 | Aion-1.0-Instruct | 2.3B | MIT | On-device and ONNX-WebGPU build; Edge's built-in model | microsoft/Aion-1.0-Instruct-2.3B |

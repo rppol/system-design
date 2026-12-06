@@ -683,7 +683,7 @@ def max_sum_k_fixed(arr: list[int], k: int) -> int:
 | `defaultdict` | Python | Auto-init missing keys |
 | `Counter` | Python | Frequency map, arithmetic, `most_common(k)` |
 | `set` | Python | Hash-set, same O(1) ops as dict |
-| `frozenset`, `frozendict` | Python | Immutable, hashable set and mapping (`frozendict` built in since 3.15, PEP 814; hashable when its keys and values are); usable as dict keys and cache keys |
+| `frozenset` / `frozendict` | Python | Immutable, hashable set and mapping (`frozendict` built in since 3.15, PEP 814; hashable when its keys and values are); usable as dict keys and cache keys |
 | `absl::flat_hash_map` | C++ | SwissTable: 16-slot groups, SSE2 control-byte match, max load 7/8 |
 | `HashMap` (`hashbrown`) | Rust | SwissTable port; SipHash-1-3 by default for hash-flooding resistance |
 | `map` | Go | SwissTable since Go 1.24; 8-slot groups, tables of at most 1024 entries |

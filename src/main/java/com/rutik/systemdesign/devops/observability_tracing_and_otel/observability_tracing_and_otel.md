@@ -564,7 +564,7 @@ resp = http_client.post(downstream_url, json=payload, headers=headers)
 | Grafana | Unified trace/metric/log correlation UI |
 | TraceQL | Tempo's query language: span conditions, structural operators (`>>`, `>`, `<<`, `~`), and TraceQL metrics (`rate()`, `quantile_over_time()`) |
 | ClickHouse | Columnar store used as a Jaeger v2 backend and by ClickHouse-based tracing tools; SQL over span columns |
-| Istio / Envoy sidecars | Emit a span per proxied request; the application must still forward trace headers |
+| Istio / Envoy | Emit a span per proxied request; the application must still forward trace headers |
 
 ---
 

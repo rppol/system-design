@@ -305,7 +305,7 @@ try (var scope = StructuredTaskScope.open()) {
 | `ScopedValue` | Immutable context propagation | Final — JDK 25, JEP 506 |
 | `StructuredTaskScope` | Structured fan-out/fan-in with automatic cancellation | Integrated for JDK 28 (JEP 543, final, no change from JEP 533); preview JDK 21-27: JEP 505 (JDK 25, introduced `open()` + `Joiner`), JEP 525 (JDK 26), JEP 533 (JDK 27, added the `R_X` exception type parameter) |
 | JFR `jdk.VirtualThreadPinned` event | Diagnose which operation pinned a carrier | Stable, JDK 21+ |
-| Tomcat / Jetty virtual-thread connector executor | Server-side request handling on virtual threads | Shipping, Tomcat 10.1+, Jetty 12+ |
+| Tomcat / Jetty | Server-side request handling on virtual threads | Shipping, Tomcat 10.1+, Jetty 12+ |
 | `spring.threads.virtual.enabled` | Switch Spring Boot's request + `@Async` executors to virtual threads | Spring Boot 3.2+ |
 | `--enable-preview` (compiler + runtime flag) | Required to compile and run any `StructuredTaskScope` code today | Needed through JDK 27; not needed from JDK 28, where JEP 543 makes the API final |
 

@@ -775,7 +775,7 @@ discipline is to copy the trace file to a workstation and open it there.
 | `gotraceui` | A third-party trace viewer, faster than the built-in timeline on large traces |
 | OpenTelemetry Go SDK | Distributed tracing — the complementary tool for cross-service latency |
 | `perf` / `bpftrace` / `offcputime` | The escalation below the runtime boundary |
-| Grafana Pyroscope, Parca | Continuous profiling stores, the pprof-side counterpart to the flight recorder |
+| Grafana Pyroscope / Parca | Continuous profiling stores, the pprof-side counterpart to the flight recorder |
 
 ---
 

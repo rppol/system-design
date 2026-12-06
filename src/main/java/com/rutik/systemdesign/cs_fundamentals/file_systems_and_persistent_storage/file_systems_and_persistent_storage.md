@@ -713,19 +713,19 @@ A write-heavy service on SSDs slows by an order of magnitude after months in pro
 
 | Tool / Command | Purpose | Notes |
 |----------------|---------|-------|
-| `stat`, `ls -i` | Show inode number, link count, size, blocks | Hard links share an inode number |
-| `debugfs`, `dumpe2fs` | Inspect ext4 on-disk structures | Read-only use on a mounted fs |
-| `filefrag -v` | Show a file's extents | Reveals fragmentation and CoW scattering |
-| `xfs_info`, `xfs_db` | XFS geometry and debugging | Shows allocation groups and log size |
-| `zpool status`, `zpool scrub` | ZFS pool health, checksum errors, scrub | Scrub reads every block and repairs |
-| `btrfs scrub`, `btrfs device stats` | btrfs checksum verification and error counters | |
+| `stat` / `ls` | Show inode number, link count, size, blocks | Hard links share an inode number |
+| `debugfs` / `dumpe2fs` | Inspect ext4 on-disk structures | Read-only use on a mounted fs |
+| `filefrag` | Show a file's extents | Reveals fragmentation and CoW scattering |
+| `xfs_info` / `xfs_db` | XFS geometry and debugging | Shows allocation groups and log size |
+| `zpool status` / `zpool scrub` | ZFS pool health, checksum errors, scrub | Scrub reads every block and repairs |
+| `btrfs` | btrfs checksum verification and error counters | |
 | `fio` | Synthetic I/O benchmarking | `--fsync=1`, `--direct=1`, `--rw=randwrite` |
-| `iostat -x`, `blktrace`, `biolatency` (bcc) | Device utilisation, queue depth, latency histograms | |
+| `iostat` / `blktrace` / `biolatency` | Device utilisation, queue depth, latency histograms | |
 | `fstrim` | Issue TRIM for free space | Commonly a weekly systemd timer |
-| `smartctl`, `nvme smart-log` | Device health, media errors, wear | Watch percentage used and media errors |
-| `dm-flakey`, `dm-log-writes` | Inject I/O errors, record and replay write ordering | How you test crash consistency |
-| `strace -e trace=fsync,fdatasync,rename` | See what an application actually flushes | First step when auditing durability |
-| `mdadm`, OpenZFS, Ceph, MinIO | Software RAID, CoW pools, distributed and erasure-coded storage | |
+| `smartctl` / `nvme smart-log` | Device health, media errors, wear | Watch percentage used and media errors |
+| `dm-flakey` / `dm-log-writes` | Inject I/O errors, record and replay write ordering | How you test crash consistency |
+| `strace` | See what an application actually flushes | First step when auditing durability |
+| `mdadm` / OpenZFS / Ceph / MinIO | Software RAID, CoW pools, distributed and erasure-coded storage | |
 
 ---
 

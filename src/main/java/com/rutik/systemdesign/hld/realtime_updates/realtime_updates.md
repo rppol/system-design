@@ -457,9 +457,9 @@ A mobile client moving from WiFi to cellular gets a new IP address mid-session; 
 | AWS API Gateway (WebSocket APIs), Envoy, nginx, HAProxy | Gateway / edge layer — terminates the Upgrade handshake, proxies frames upstream | A proxying gateway needs 2 file descriptors per logical connection (§6.1) — client-facing plus upstream |
 | MQTT (Mosquitto, EMQX, HiveMQ) | Lightweight pub/sub protocol for constrained or unreliable networks (IoT, mobile telemetry) | QoS 0/1/2 levels map directly to the delivery-guarantee choice in §3 Principle 6 |
 | Centrifugo | Self-hostable realtime server purpose-built as the pub-sub/gateway layer of §4.3 | Speaks WebSocket/SSE/WebTransport to clients, Redis/Kafka/NATS internally |
-| Ably, Pusher | Managed realtime platforms owning the entire gateway + bus + presence + reconnect-with-replay stack | Trades operational ownership for a per-message/per-connection bill |
+| Ably / Pusher | Managed realtime platforms owning the entire gateway + bus + presence + reconnect-with-replay stack | Trades operational ownership for a per-message/per-connection bill |
 | AWS ALB vs. NLB | L7 vs. L4 load balancing in front of the gateway tier | ALB: HTTP-aware routing, 60s default idle timeout. NLB: raw TCP, 350s default idle timeout, lower per-connection overhead (§10 pitfall 2) |
-| SSE over HTTP/2 | Multiplexes many SSE streams over one TCP connection, no per-origin connection cap | Bounded by `SETTINGS_MAX_CONCURRENT_STREAMS` (RFC 7540 recommends >=100; nginx default 128) |
+| SSE | Multiplexes many SSE streams over one TCP connection, no per-origin connection cap | Bounded by `SETTINGS_MAX_CONCURRENT_STREAMS` (RFC 7540 recommends >=100; nginx default 128) |
 | Redis / Valkey Pub/Sub | Fire-and-forget fan-out bus, near-zero latency | `PUBLISH` is O(subscribers); no replay — a poor fit for anything that must survive a gap (§4.3, §6.7) |
 | Kafka | Durable, replayable fan-out bus | Single-broker benchmarks span roughly 400K to several million small messages/sec depending on config; makes §6.5's gap-fill possible (§6.7) |
 | Socket.IO | Client/server library layered on WebSocket, falls back to long polling | Convenience layer (reconnection, rooms, acks) — not a replacement for the connection-budget and fan-out decisions in this module |

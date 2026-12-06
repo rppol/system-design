@@ -809,18 +809,18 @@ test time to 6 s.
 
 | Tool | What it enforces or reveals |
 |------|-----------------------------|
-| `go doc ./...` | Renders your package exactly as users will read it. The cheapest API review that exists |
+| `go doc` | Renders your package exactly as users will read it. The cheapest API review that exists |
 | `go vet` | Ships with the toolchain; catches struct-tag errors, `copylocks`, printf mismatches |
 | `golangci-lint` | Meta-linter; enable `revive`, `stylecheck`, `errcheck`, `depguard` |
 | `revive` / `stylecheck` | Naming conventions, stuttering, missing doc comments on exported symbols |
 | `depguard` | Fails the build when a package imports something the layering forbids — the only automated defence against layer erosion |
-| `go-arch-lint`, `import-boss` | Declarative import-graph rules for large repos, beyond what `internal/` expresses |
+| `go-arch-lint` / `import-boss` | Declarative import-graph rules for large repos, beyond what `internal/` expresses |
 | `golang.org/x/exp/apidiff` | Reports whether a change to a package is breaking. Run it in CI on every release PR |
 | `github.com/google/wire` | Compile-time dependency injection: generates the wiring code, so there is no reflection and no runtime graph |
-| `gomock`, `mockery`, `moq` | Mock generators — useful for wide third-party interfaces, and a signal your own interfaces are too wide |
-| `go mod graph`, `godepgraph` | Visualise the import graph before the cycle appears |
+| `gomock` / `mockery` / `moq` | Mock generators — useful for wide third-party interfaces, and a signal your own interfaces are too wide |
+| `go mod graph` / `godepgraph` | Visualise the import graph before the cycle appears |
 | `pkg.go.dev` | Where your documentation actually lands; check the rendering of a tagged version |
-| `golangci-lint run --enable=godot,misspell` | Small doc-comment hygiene checks that keep godoc readable |
+| `golangci-lint` | Small doc-comment hygiene checks that keep godoc readable |
 
 ---
 

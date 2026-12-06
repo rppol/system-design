@@ -340,11 +340,11 @@ aws eks list-insights --cluster-name prod-eu-1 --filter categories=UPGRADE_READI
 | `aws eks update-cluster-version`, managed node group `updateConfig` | EKS control plane and node pool upgrades |
 | EKS upgrade insights | Deprecated API usage, add-on and node readiness before an upgrade |
 | GKE release channels and maintenance windows | Automatic, scheduled upgrades |
-| `az aks upgrade`, node pool `--max-surge` | AKS upgrades |
+| `az aks upgrade` | AKS upgrades |
 | `apiserver_requested_deprecated_apis` metric | Live deprecated-API usage, labelled with `removed_release` |
-| Pluto (Fairwinds), kube-no-trouble (`kubent`) | Scan manifests, Helm releases and live objects for deprecated APIs |
-| Cluster API (v1.14), ClusterClass | Declarative cluster and fleet lifecycle |
-| Karmada, Open Cluster Management | Multi-cluster placement and policy across a fleet |
+| Pluto / kube-no-trouble | Scan manifests, Helm releases and live objects for deprecated APIs |
+| Cluster API (v1.14) / ClusterClass | Declarative cluster and fleet lifecycle |
+| Karmada / Open Cluster Management | Multi-cluster placement and policy across a fleet |
 | Argo CD ApplicationSet | Deploy the same workloads to a new (blue-green) cluster |
 
 ---

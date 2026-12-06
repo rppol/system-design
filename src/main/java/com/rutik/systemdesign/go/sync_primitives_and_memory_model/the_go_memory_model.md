@@ -725,14 +725,14 @@ knob.
 | Tool | What it does for the memory model |
 |------|----------------------------------|
 | `go build -race` / `go test -race` | ThreadSanitizer with vector clocks over exactly the edges §4.1 names. The only automated race finder Go ships |
-| `go test -race -count=N -cpu=1,4,16` | Varies `GOMAXPROCS` and repetition to broaden the set of interleavings actually explored |
+| `go test -race` | Varies `GOMAXPROCS` and repetition to broaden the set of interleavings actually explored |
 | `testing/synctest` `[1.25]` | Deterministic bubble with a fake clock, so a named interleaving becomes a repeatable assertion rather than a hope |
 | `go vet` (`copylocks`, `loopclosure`) | Catches the two structural mistakes that manufacture races: a copied lock and a shared loop variable |
-| `staticcheck` SA-series | `SA2000` and neighbours flag `WaitGroup.Add` inside a goroutine and similar edge-deleting patterns |
+| `staticcheck` | `SA2000` and neighbours flag `WaitGroup.Add` inside a goroutine and similar edge-deleting patterns |
 | `goroutineleak` profile `[1.27]` | Finds goroutines permanently blocked on a primitive nothing can unblock — the failure mode of a *missing* edge rather than an absent one |
-| `go tool compile -m` | Shows what escaped and what was inlined; useful when arguing about whether a load could have been hoisted |
-| `GOARCH=arm64 go test` under emulation | Does not reproduce hardware reordering, but it does catch build-tag and alignment assumptions before the migration |
-| The specification itself, `go.dev/ref/mem` | 3,000 words. Read it once end to end; it is shorter than this page |
+| `go tool compile` | Shows what escaped and what was inlined; useful when arguing about whether a load could have been hoisted |
+| go test | Does not reproduce hardware reordering, but it does catch build-tag and alignment assumptions before the migration |
+| Go memory model | 3,000 words. Read it once end to end; it is shorter than this page |
 
 ---
 

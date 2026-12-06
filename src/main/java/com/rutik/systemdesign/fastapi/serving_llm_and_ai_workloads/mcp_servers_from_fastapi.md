@@ -843,7 +843,7 @@ a deletion attributed to "the MCP server" is not an audit trail.
 | Pydantic | tool argument and result schemas | constraints (`ge`, `le`, `Literal`) are how a bad call fails early |
 | `itsdangerous` | signing server-minted handles | already a common dependency; any signed-token library works |
 | OpenTelemetry | trace context via `_meta` | the spec documents `traceparent`, `tracestate`, `baggage` |
-| An OAuth 2.1 authorization server | token issuance | RFC 9728 protected-resource metadata is a MUST for HTTP servers |
+| OAuth 2.1 | token issuance | RFC 9728 protected-resource metadata is a MUST for HTTP servers |
 
 ---
 

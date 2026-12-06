@@ -848,7 +848,7 @@ spec:
 
 | Tool | Role | Notes |
 |------|------|-------|
-| `ResourceQuota`, `LimitRange` | Namespace ceilings and defaults | Built in; quota scopes per priority, QoS and termination |
+| `ResourceQuota` / `LimitRange` | Namespace ceilings and defaults | Built in; quota scopes per priority, QoS and termination |
 | `PriorityClass` | Order and preemption | Built-in `system-*` classes; `preemptionPolicy: Never` |
 | `PodDisruptionBudget` | Voluntary-disruption cap | `unhealthyPodEvictionPolicy: AlwaysAllow` recommended |
 | kubelet Node Allocatable | `kubeReserved`, `systemReserved`, `evictionHard` | `enforceNodeAllocatable: [pods]` first |
@@ -858,9 +858,9 @@ spec:
 | kube-state-metrics | `kube_resourcequota`, node allocatable, pod phases | Source for quota and capacity alerts |
 | AWS Service Quotas | Per-Region quotas, increase API, CloudWatch alarms | vCPU-based EC2 quotas; `ListServiceQuotas`, `RequestServiceQuotaIncrease` |
 | GCP Cloud Quotas | Project, folder and org quotas, quota adjuster, alerts | Allocation, rate and concurrent quota types |
-| ValidatingAdmissionPolicy, Kyverno | Protect quota objects, restrict priority classes | See [policy as code](../policy_as_code_and_compliance/policy_as_code_and_compliance.md) |
-| Kueue, Volcano, KAI Scheduler | GPU and batch queueing, borrowing, fair share | Owned by mlops; see [GPU Cluster Scheduling and Quotas](../../mlops/gpu_cluster_scheduling_and_quotas/gpu_cluster_scheduling_and_quotas.md) |
-| Cluster API, fleet tooling | Spreading capacity across clusters | See [multi-cluster and fleet management](../multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md) |
+| ValidatingAdmissionPolicy / Kyverno | Protect quota objects, restrict priority classes | See [policy as code](../policy_as_code_and_compliance/policy_as_code_and_compliance.md) |
+| Kueue / Volcano / KAI Scheduler | GPU and batch queueing, borrowing, fair share | Owned by mlops; see [GPU Cluster Scheduling and Quotas](../../mlops/gpu_cluster_scheduling_and_quotas/gpu_cluster_scheduling_and_quotas.md) |
+| Cluster API | Spreading capacity across clusters | See [multi-cluster and fleet management](../multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md) |
 
 ---
 

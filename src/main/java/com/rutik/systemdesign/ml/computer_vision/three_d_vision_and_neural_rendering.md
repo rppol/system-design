@@ -538,10 +538,10 @@ The matrix multiplies on the right because the flip changes the camera's local a
 | PyTorch3D | Differentiable rendering, 3D losses, camera utilities | Has its own camera convention, check it |
 | nerfstudio | Modular NeRF and Gaussian splatting training (`splatfacto`) | Converts between data conventions |
 | gsplat | CUDA rasteriser library for Gaussian splatting | Used by nerfstudio's splatfacto |
-| graphdeco-inria/gaussian-splatting | Official 3DGS implementation | Reference for the PLY layout (log scales, logit opacity) |
+| 3D Gaussian Splatting | Official 3DGS implementation | Reference for the PLY layout (log scales, logit opacity) |
 | instant-ngp (NVIDIA) | Hash-grid NeRF training and viewer | Fast captures and previews |
-| OpenPCDet, MMDetection3D | LiDAR and multi-modal 3D detection model zoos | PointPillars, sparse-conv detectors, BEV models |
-| Depth Anything V2, Depth Pro / Depth Pro 2 | Monocular depth | Check licenses: Depth Anything V2 Base and larger are CC-BY-NC-4.0 |
+| OpenPCDet / MMDetection3D | LiDAR and multi-modal 3D detection model zoos | PointPillars, sparse-conv detectors, BEV models |
+| Depth Anything V2 / Depth Pro / Depth Pro 2 | Monocular depth | Check licenses: Depth Anything V2 Base and larger are CC-BY-NC-4.0 |
 | VGGT | Feed-forward poses, depth and point maps | Public code and weights |
 
 ---

@@ -622,12 +622,12 @@ __global__ void block_sum(const float* x, float* out, int n) {
 | `rocminfo` | Agents, `gfx` name, CU count, SIMDs per CU, wavefront size (`rocminfo \| grep "Wavefront Size"`) |
 | `amd-smi` | Partition mode, memory, power, link topology; 27.2.0 in ROCm 10.2 adds `amdsmi_get_link_topology()` |
 | `hipDeviceProp_t` / `hipDeviceGetAttribute` | `gcnArchName`, `multiProcessorCount`, `warpSize`, `sharedMemPerBlock` at runtime |
-| `amdclang++ --offload-arch=` | Selects the `gfx` target(s); `--offload-arch=native` targets the build machine's GPUs |
+| `amdclang++` | Selects the `gfx` target(s); `--offload-arch=native` targets the build machine's GPUs |
 | `llvm-objdump` | Disassembles code objects to GFX ISA (`v_mfma_*`, `s_barrier`, VGPR counts) |
 | `rocprofv3` | Counters and traces per kernel; PC sampling on `gfx94x`, `gfx95x` |
 | `rocprof-compute` | Roofline (MXFP8 on MI350 Series in ROCm 10.2), memory chart with LDS and per-channel HBM on MI350 |
 | rocWMMA | Portable matrix-core API across `gfx9`, `gfx11`, `gfx12` |
-| Composable Kernel, hipBLASLt | Tuned MFMA kernels per target |
+| Composable Kernel / hipBLASLt | Tuned MFMA kernels per target |
 
 ---
 

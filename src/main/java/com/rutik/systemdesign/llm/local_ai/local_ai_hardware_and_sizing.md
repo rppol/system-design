@@ -565,11 +565,11 @@ stack.
 |------|---------|-------|
 | `llama-bench` | Prefill and decode benchmarks for GGUF models | `-fa 1 -p 2048 -n 32 -ub 2048` reproduces llama.cpp's published benches; `-d` sets KV depth; `--n-cpu-moe` sweeps offload |
 | `mlx_lm.benchmark` | MLX prefill and decode benchmarks | Used by Apple for the M5 Ultra numbers |
-| `llama-server --metrics` | Prometheus metrics from a running server | Watch throughput under real concurrency |
+| `llama-server` | Prometheus metrics from a running server | Watch throughput under real concurrency |
 | `ollama ps` | Loaded models, memory split between GPU and CPU, allocated context | First check when Ollama feels slow |
 | `nvidia-smi` | VRAM use and power on NVIDIA GPUs and DGX Spark | Confirms whether layers spilled to the CPU |
-| LiteRT-LM benchmark table | Cross-device reference for Gemma 4 E2B | Google publishes it in the LiteRT-LM overview |
-| `config.json` on the model card | Layers, KV heads, head dimension, experts per token | The input to every KV and offload calculation |
+| LiteRT-LM | Cross-device reference for Gemma 4 E2B | Google publishes it in the LiteRT-LM overview |
+| `Hugging Face config.json` | Layers, KV heads, head dimension, experts per token | The input to every KV and offload calculation |
 
 ---
 

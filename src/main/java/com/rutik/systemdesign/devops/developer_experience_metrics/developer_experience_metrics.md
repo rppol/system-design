@@ -540,11 +540,11 @@ GROUP BY service;
 | GitLab DORA metrics | Built-in (Ultimate) | Merge-based lead time, all-incidents change failure rate |
 | GitHub deployments API | Deployment records from Actions environments | `deployment_status` webhook for the collector |
 | Argo CD Notifications | Deploy-finished events | `on-deployed` trigger, webhook service |
-| PagerDuty, incident.io and similar | Incident events | Add a "caused by deploy" field to the postmortem template |
+| PagerDuty / incident.io | Incident events | Add a "caused by deploy" field to the postmortem template |
 | Backstage catalog | Service-to-owner and repo mapping | Required for per-team views, see [Platform Engineering & IDP](../platform_engineering_and_idp/platform_engineering_and_idp.md) |
 | Data warehouse (BigQuery, Snowflake, Postgres) | Raw events and derived tables | Definitions as versioned SQL |
-| Grafana, Looker Studio | Dashboards | Show counts next to rates |
-| DX, LinearB, Jellyfish, Swarmia, Faros | Commercial engineering-intelligence platforms | Check their definitions against dora.dev |
+| Grafana / Looker Studio | Dashboards | Show counts next to rates |
+| DX / LinearB / Jellyfish / Swarmia / Faros | Commercial engineering-intelligence platforms | Check their definitions against dora.dev |
 | Survey tools (internal forms, vendor DevEx surveys) | Perceptual data | Anonymity threshold of five per team |
 
 ---

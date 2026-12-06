@@ -936,20 +936,20 @@ change, not a code change: `any` in a struct field on a hot path is an allocatio
 
 | Tool | What it answers |
 |------|-----------------|
-| `go build -gcflags='-m'` | Which values escape, which functions inline. Zero setup, first thing to run |
-| `go build -gcflags='-m=2'` | The assignment chain that caused a specific escape |
-| `go build -gcflags='all=-m'` | Same, including dependencies — for when the escape is in a library |
+| `go build -gcflags=-m` | Which values escape, which functions inline. Zero setup, first thing to run |
+| `go build -gcflags=-m=2` | The assignment chain that caused a specific escape |
+| `go build -gcflags=all=-m` | Same, including dependencies — for when the escape is in a library |
 | `go build -gcflags='-d=ssa/check_bce/debug=1'` | Every bounds check that survived, with file and line |
-| `go build -gcflags='-l'` | Inlining off, to measure what inlining was worth |
+| `go build -gcflags=-l` | Inlining off, to measure what inlining was worth |
 | `go build -gcflags=all=-d=variablemakehash=n` | Turn off `[1.26]` slice-backing-store stack allocation to A/B it |
 | `GOEXPERIMENT=nosizespecializedmalloc` | Turn off `[1.27]` size-specialized allocation to A/B it |
-| `go test -bench=. -benchmem` | ns/op, B/op and allocs/op — the three numbers this module lives on |
+| `go test -bench` | ns/op, B/op and allocs/op — the three numbers this module lives on |
 | `golang.org/x/perf/cmd/benchstat` | Whether the difference between two benchmark runs is real |
-| `go tool pprof -alloc_objects` | Which call sites allocate most *often* — usually more useful than `-alloc_space` |
-| `go tool pprof -http=:8080` | Flame graph by default `[1.26]`; the allocation flame graph is where to start |
+| `go tool pprof` | Which call sites allocate most *often* — usually more useful than `-alloc_space` |
+| `go tool pprof` | Flame graph by default `[1.26]`; the allocation flame graph is where to start |
 | `go build -pgo=off` | Build without the committed profile, to measure PGO's contribution |
 | `golangci-lint` (`makezero`, `prealloc`, `perfsprint`) | Catches `make([]T, n)`-plus-append, missing preallocation, and `fmt` where `strconv` belongs |
-| `go tool compile -S` | The generated assembly, when `-m` and the benchmark disagree |
+| `go tool compile` | The generated assembly, when `-m` and the benchmark disagree |
 | `GOEXPERIMENT=simd` (`simd`, `simd/archsimd`) `[1.27]` | Experimental vector types from Go code instead of hand-written assembly; `GODEBUG=simd=0\|128\|256\|512` picks the vector width at run time |
 | `benchdiff` / `perflock` | Reduces machine noise so `benchstat` p-values mean something |
 

@@ -969,12 +969,12 @@ A queue worker with a default "if no answer in 15 minutes, proceed" is a silent 
 | Gmail API push (`users.watch` plus Cloud Pub/Sub) | Server push for mailbox changes, 7-day renewal rule, `historyId` reconcile |
 | Google Calendar push notifications | Watch channels with expiry and per-channel tokens for spoof checks |
 | OAuth 2.0 Token Exchange (RFC 8693), Rich Authorization Requests (RFC 9396), Token Revocation (RFC 7009) | Delegation (`act`, `may_act`), fine-grained grants (`authorization_details`), kill-by-grant |
-| OpenID CIBA Core 1.0 | Out-of-band approval on a separate authentication device, poll, ping or push |
+| OpenID CIBA Core (1.0) | Out-of-band approval on a separate authentication device, poll, ping or push |
 | MCP authorization (OAuth 2.1 profile) | How tool servers authenticate in the agent's tool chain, see [MCP Security](../mcp_model_context_protocol/mcp_security.md) |
 | Agents Rule of Two (Meta), lethal trifecta (Willison) | The mental models for deciding which sessions may hold which capabilities |
 | CaMeL (Debenedetti et al., arXiv 2503.18813) | Control and data flow separation with capabilities, code released at `google-research/camel-prompt-injection` |
-| AgentDojo, tau-bench | Benchmarks for injection robustness (97 tasks, 629 security cases) and repeated-trial reliability (pass^k) |
-| Ollama, llama.cpp, LM Studio | Local model servers a personal agent can sit on, see [Local AI](../local_ai/local_ai.md) |
+| AgentDojo / τ³-bench | Benchmarks for injection robustness (97 tasks, 629 security cases) and repeated-trial reliability (pass^k) |
+| Ollama / llama.cpp / LM Studio | Local model servers a personal agent can sit on, see [Local AI](../local_ai/local_ai.md) |
 | agentskills.io standard | Portable skills format used by Hermes Agent, see [Agent Skills](../agents_and_tool_use/agent_skills_and_progressive_disclosure.md) |
 
 Where each sits: the first two rows are complete agents you can run. Rows 3 to 5 are vendor products that define user expectations. The next four are the plumbing (triggers, tokens, consent). The last four are the safety and evaluation toolkit.

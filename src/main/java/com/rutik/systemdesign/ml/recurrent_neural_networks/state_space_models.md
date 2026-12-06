@@ -535,7 +535,7 @@ or `C` from the input.
 | `mamba-ssm` (PyPI) | Official Mamba/Mamba-2/Mamba-3 package from the `state-spaces/mamba` repo (`Mamba`, `Mamba2`, `Mamba3` modules; `Mamba3(is_mimo=True, mimo_rank=4)` for MIMO). Linux only. Mamba-2 and Mamba-3 run on Triton kernels; the Mamba-1 CUDA/HIP `selective_scan_cuda` extension is opt-in (`MAMBA_KEEP_CUDA_BUILD=TRUE`) |
 | `causal_conv1d` | Companion package providing the fused causal 1D convolution Mamba uses before the scan; required alongside `mamba-ssm` for the optimized path |
 | `transformers` (Hugging Face) | `MambaConfig`/`MambaForCausalLM`, `Mamba2Config`, and `JambaForCausalLM` ship in the library, giving Mamba/Mamba-2/Jamba the same `from_pretrained`/`generate` API as any Transformer checkpoint |
-| `state-spaces/mamba` (GitHub) | Upstream reference implementation and pretrained checkpoint releases (`mamba-130m` through `mamba-2.8b`, plus `-hf` variants for `transformers`) |
+| Mamba | Upstream reference implementation and pretrained checkpoint releases (`mamba-130m` through `mamba-2.8b`, plus `-hf` variants for `transformers`) |
 | `xlstm` (PyPI, `NX-AI/xlstm`) | Official xLSTM implementation (sLSTM + mLSTM blocks); `mlstm_kernels` provides fast kernels for the large xLSTM checkpoints |
 | `flash-linear-attention` (`fla`) | Community library of fused Triton kernels for linear-attention-family models, including SSM/SSD-style recurrences, useful when the official CUDA kernel is unavailable |
 | Long Range Arena (LRA) | The standard long-sequence benchmark suite S4 was designed against (Path-X, ListOps, byte-level text, etc.) — still the reference benchmark for comparing sequence-mixing architectures on raw long-range capability |

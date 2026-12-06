@@ -1123,8 +1123,8 @@ point at which you give up is the one that tells you that you are giving up.
 | **`otlptracegrpc` / `otlpmetricgrpc`** | OTLP exporters over gRPC; HTTP variants exist for environments that block gRPC. |
 | **`otelhttp`** | `NewHandler` and `NewTransport` — inbound and outbound `net/http` instrumentation in two lines. |
 | **`otelgrpc`** v0.72.0 | `NewServerHandler` / `NewClientHandler`, wired with `grpc.StatsHandler`. |
-| **`otelc`** v1 | Compile-time instrumentation: `otelc go build` injects OTel spans and runtime metrics into app code, dependencies and the standard library through `-toolexec`, with no runtime agent. |
-| **`otelslog`** v0.21.0 | Bridges `slog` records into the OTel logs pipeline via `NewHandler(name, WithLoggerProvider(lp))`. |
+| `otelc` (v1) | Compile-time instrumentation: `otelc go build` injects OTel spans and runtime metrics into app code, dependencies and the standard library through `-toolexec`, with no runtime agent. |
+| `otelslog` (v0.21.0) | Bridges `slog` records into the OTel logs pipeline via `NewHandler(name, WithLoggerProvider(lp))`. |
 | **`runtime/metrics`** | The stable, self-describing runtime metric interface, with histograms and no stop-the-world. |
 | **`runtime/pprof`** | Profiles plus `pprof.Do`/`pprof.Labels` for attributing CPU. Labels appear in tracebacks `[1.27]`. |
 | **`expvar`** | `/debug/vars`: a JSON dump of published variables and `memstats`, for near-zero effort. |

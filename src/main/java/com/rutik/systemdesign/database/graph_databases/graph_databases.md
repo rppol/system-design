@@ -709,7 +709,7 @@ Neo4j without indexes on node properties is equivalent to a full graph scan for 
 | Memgraph | In-memory graph database |
 | ArangoDB | Multi-model (graph + document + KV) |
 | Apache AGE | PostgreSQL extension for graph queries |
-| Oracle AI Database 26ai SQL/PGQ | In-core property-graph pattern matching over existing tables with `CREATE PROPERTY GRAPH` and `GRAPH_TABLE`, no extension. Not in PostgreSQL 19: the feature was reverted from `REL_19_STABLE` on 7 September 2026 |
+| SQL/PGQ | In-core property-graph pattern matching over existing tables with `CREATE PROPERTY GRAPH` and `GRAPH_TABLE`, no extension. Not in PostgreSQL 19: the feature was reverted from `REL_19_STABLE` on 7 September 2026 |
 | APOC | Neo4j procedures library (utility functions) |
 | Neo4j vector index | Approximate nearest-neighbour search over embedding properties. The index setting `vector.quantization.type` defaults to `binary` (one bit per dimension) from 2026.08; with `vector.default_search_expansion_factor` above 1.0 the candidates are re-scored with the unquantized vectors. 2026.09 cut the latency of re-scored binary search about 5x and raised its throughput about 5x. Re-create indexes built before 2026.08 that are not updated often, or they do not get the speed-up |
 | GQL (ISO/IEC 39075:2024) | The ISO standard graph query language every engine is converging on |

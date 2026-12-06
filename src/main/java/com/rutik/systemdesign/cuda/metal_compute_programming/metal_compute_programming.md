@@ -871,13 +871,13 @@ pair in a serial encoder.
 |------|---------|-------|
 | Metal framework | Host API (Metal 3 and Metal 4 models) | Swift and Objective-C |
 | Metal Shading Language | Kernel language | Spec 4.1, 2026-06-04 |
-| `xcrun metal`, `metal-ar` | Offline compile to IR, archive, link to `.metallib` | Also shipped as Windows command-line tools |
+| `xcrun metal` / `metal-ar` | Offline compile to IR, archive, link to `.metallib` | Also shipped as Windows command-line tools |
 | `MTLCompileOptions` | Run-time compile settings | `mathMode`, language version |
 | Metal Performance Primitives | Tensor ops in MSL (`matmul2d`, `convolution2d`) | Metal 4 |
 | Metal Performance Shaders / MPSGraph | Library kernels and graph runtime | No custom kernel needed |
-| Xcode Metal debugger and shader profiler | Inspect dispatches, per-line cost, validation | See [Metal Profiling and Debugging](../metal_profiling_and_debugging/metal_profiling_and_debugging.md) |
-| Metal API and shader validation | Catch binding, bounds and barrier misuse in development | Enable in the scheme |
-| MLX `mx.fast.metal_kernel` | JIT custom MSL from Python | Covered in the MPS/MLX module |
+| Xcode Metal debugger | Inspect dispatches, per-line cost, validation | See [Metal Profiling and Debugging](../metal_profiling_and_debugging/metal_profiling_and_debugging.md) |
+| Metal API Validation / Metal Shader Validation | Catch binding, bounds and barrier misuse in development | Enable in the scheme |
+| `mx.fast.metal_kernel` | JIT custom MSL from Python | Covered in the MPS/MLX module |
 
 ---
 

@@ -892,14 +892,14 @@ manifestWorkTemplate:
 | Karmada (`karmadactl`) | Multi-cluster placement, overrides, failover, federated quota and autoscaling |
 | Open Cluster Management (`clusteradm`) | Hub and klusterlet, `Placement`, `ManifestWork`, add-ons, governance policy |
 | KubeFleet | Multi-cluster resource placement with progressive rollout |
-| Argo CD ApplicationSets, `argocd-agent` | Per-cluster Application generation, progressive syncs, pull-based agent |
+| Argo CD ApplicationSet / `argocd-agent` | Per-cluster Application generation, progressive syncs, pull-based agent |
 | Flux (`Kustomization` `spec.kubeConfig`) | Per-cluster or remote-cluster GitOps |
 | MCS API (`ServiceExport`, `ServiceImport`) | Portable cross-cluster Service discovery |
 | ClusterProfile / Cluster Inventory API | Common cluster inventory for tools |
 | Cilium ClusterMesh, Submariner, Antrea Multi-cluster | Cross-cluster connectivity and MCS implementations |
 | Istio (multi-primary, primary-remote, ambient multi-network) | Mesh-wide identity, L7 routing and failover across clusters |
 | Kyverno, Gatekeeper, OCM governance policy framework | Policy distribution and compliance reporting |
-| Prometheus `external_labels`, remote write | A `cluster` identity on every metric |
+| `Prometheus external_labels` / Prometheus remote write | A `cluster` identity on every metric |
 | GKE fleets, AKS Fleet Manager, EKS Capabilities | Provider-managed fleet features |
 | Kueue MultiKueue | Dispatch batch jobs across clusters (see the mlops page) |
 

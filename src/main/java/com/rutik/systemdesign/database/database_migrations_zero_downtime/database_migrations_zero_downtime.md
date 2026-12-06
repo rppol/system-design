@@ -543,7 +543,7 @@ A migration created a new NOT NULL column. The deployment was rolled back due to
 | Skeema | MySQL schema management as code (git-workflow) |
 | pgroll | PostgreSQL expand-contract with versioned schema views (14+) |
 | Spirit | Multi-threaded online schema change for MySQL 8.0+ |
-| `pg_upgrade --swap` | PostgreSQL 18 major upgrade by directory swap, planner statistics kept |
+| `pg_upgrade` | PostgreSQL 18 major upgrade by directory swap, planner statistics kept |
 | `pg_createsubscriber` | PostgreSQL 17+: turn a physical standby into a logical subscriber |
 
 ---

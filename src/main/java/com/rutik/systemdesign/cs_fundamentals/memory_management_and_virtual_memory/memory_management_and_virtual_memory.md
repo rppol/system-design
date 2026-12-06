@@ -675,7 +675,7 @@ The same assumption hides in guard-page arithmetic, custom allocators that round
 | `mlock` / `mlockall` | Pin pages to RAM (prevent swap) | Requires root or CAP_IPC_LOCK |
 | `madvise` | Hint to OS about access patterns | MADV_SEQUENTIAL, MADV_RANDOM, MADV_WILLNEED |
 | `numactl` | NUMA memory policy (bind to node) | For multi-socket servers; latency-critical processes |
-| `getconf PAGESIZE` / `sysconf(_SC_PAGESIZE)` | Report the running kernel's page size | Use instead of a 4096 constant; returns 16384 on 16 KB Android and Apple Silicon |
+| `getconf` / `sysconf(_SC_PAGESIZE)` | Report the running kernel's page size | Use instead of a 4096 constant; returns 16384 on 16 KB Android and Apple Silicon |
 | `/sys/kernel/mm/numa/demotion_enabled` | Demote cold pages to a slower memory tier (CXL) during reclaim | Pair with `sysctl kernel.numa_balancing=2` to promote hot pages back |
 | `sysctl vm.swappiness` | Control swap tendency (0–200 since Linux 5.8; 0–100 before) | 0 = avoid swap until reclaim has no alternative; 60 = default; >100 favours evicting anonymous pages over page cache |
 

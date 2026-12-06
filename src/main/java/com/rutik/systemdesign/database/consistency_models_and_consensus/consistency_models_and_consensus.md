@@ -623,7 +623,7 @@ Row 2 versus row 4 is the reason etcd widened the range beyond the paper's sugge
 | Cassandra    | None/Paxos(LWT)| Eventual (tunable with CL)  |
 | DynamoDB     | Quorum-based | Eventual (ConsistentRead=false) or Strong |
 | Redis        | None (async) | Eventual (replica reads)     |
-| Cassandra 6.0 (alpha) | Accord (leaderless) | Strict serializable transactions |
+| Cassandra (6.0, alpha) | Accord (leaderless) | Strict serializable transactions |
 
 ---
 

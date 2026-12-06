@@ -723,19 +723,19 @@ review forward and assumes the terms are identical.
 
 | Tool or resource | Role |
 |------------------|------|
-| **V-JEPA 2 and V-JEPA 2-AC** (`facebookresearch/vjepa2`) | Open 1.2B video encoder and action-conditioned predictor, code and checkpoints for commercial and research use |
-| **IntPhys 2, MVPBench, CausalVQA** (Meta) | Benchmarks for intuitive physics, minimal-pair physical video QA, and counterfactual and anticipation questions |
+| V-JEPA 2 / V-JEPA 2-AC | Open 1.2B video encoder and action-conditioned predictor, code and checkpoints for commercial and research use |
+| IntPhys 2 / MVPBench / CausalVQA | Benchmarks for intuitive physics, minimal-pair physical video QA, and counterfactual and anticipation questions |
 | **NVIDIA Cosmos** (`NVIDIA/Cosmos`, Hugging Face `nvidia/cosmos3`) | Open world foundation models: Cosmos 3 Super 64B, Nano 16B, Edge 4B |
-| **Cosmos-Predict2.5 and Transfer2.5** | 2B and 14B flow-based video world models and a Sim2Real or Real2Real translator |
-| **Cosmos Curator, Data Factory, Evaluator** | Curate and filter video, generate data with agentic blueprints, score generated video |
+| **Cosmos-Predict2.5 / Cosmos-Transfer2.5** | 2B and 14B flow-based video world models and a Sim2Real or Real2Real translator |
+| **Cosmos Curator / Cosmos Data Factory / Cosmos Evaluator** | Curate and filter video, generate data with agentic blueprints, score generated video |
 | **NVIDIA Isaac Sim, Isaac Lab, Omniverse NuRec** | Physics simulation, policy training, and real-scene neural reconstruction that pair with Cosmos |
 | **GR00T-Dreams** (`NVIDIA/GR00T-Dreams`) | Code for the DreamGen pipeline |
 | **Project Genie, Gemini API, Google AI Studio** | Hosted access to Genie 4 |
 | **DreamerV3** (`danijar.com/dreamerv3`) | Reference single-configuration latent world-model agent |
 | **Physics-IQ** (`google-deepmind/physics-IQ-benchmark`) | Physical-understanding benchmark for video models |
 | **WorldScore** | 3,000 test examples scored on controllability, quality and dynamics across 19 models |
-| **PAI-Bench, R-Bench, RoboLab, RoboArena** | Leaderboards cited in the Cosmos 3 launch for world generation and action policy quality |
-| **LeRobot, MuJoCo, ROS2, MoveIt** | Policy training library, physics simulation, robot middleware and motion planning, see the parent page |
+| **PAI-Bench / R-Bench / RoboLab / RoboArena** | Leaderboards cited in the Cosmos 3 launch for world generation and action policy quality |
+| **LeRobot / MuJoCo / ROS2 / MoveIt** | Policy training library, physics simulation, robot middleware and motion planning, see the parent page |
 
 ---
 

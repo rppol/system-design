@@ -981,14 +981,14 @@ AdaBoost assigns exponentially growing weights to misclassified samples. If trai
 |------|---------------------|
 | sklearn GradientBoostingClassifier | Reference implementation; slow for large data |
 | sklearn HistGradientBoostingClassifier | Histogram-based, fast, native NaN handling |
-| XGBoost 3.0+ | GPU hist (`device="cuda"`), regularised objective, multi-output support |
+| XGBoost (3.0+) | GPU hist (`device="cuda"`), regularised objective, multi-output support |
 | LightGBM 4.0+ | EFB, histogram binning, fastest CPU training, categorical support; GOSS opt-in via `data_sample_strategy="goss"` |
 | CatBoost 1.2+ | Ordered boosting, native categoricals, symmetric trees |
 | SHAP 0.44+ | TreeSHAP: O(TLD^2) Shapley values; works on all tree ensembles |
-| Optuna 5.0+ | Hyperparameter search with pruning (stops unpromising trials early) |
-| MLflow 3.0+ | GBDT auto-logging: params, metrics, model artifact |
+| Optuna (5.0+) | Hyperparameter search with pruning (stops unpromising trials early) |
+| MLflow (3.0+) | GBDT auto-logging: params, metrics, model artifact |
 | TabICL / TabPFN | Tabular foundation models, scikit-learn API, one forward pass per fit-and-predict; TabPFN-2.5+ weights are non-commercial |
-| pytabkit (RealMLP), tabm | Strong deep tabular baselines with tuned defaults |
+| pytabkit / tabm | Strong deep tabular baselines with tuned defaults |
 | TabArena | Living benchmark of tuned, ensembled tabular models and TFMs |
 | Optuna `GPSampler` / BoTorch | Gaussian-process Bayesian optimisation for GBDT hyperparameters; `GPSampler` is a stable API since Optuna 5.0 |
 

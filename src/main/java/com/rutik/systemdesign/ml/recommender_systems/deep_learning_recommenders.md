@@ -1083,7 +1083,7 @@ An item that appears in 1% of batches is used as a negative for every other user
 | PyTorch Geometric | Graph-based models (PinSage) |
 | Merlin (NVIDIA) | GPU-accelerated recommendation training (DLRM at scale) |
 | TorchRec (PyTorch) | Sharded embedding tables; `CrossNet`, `LowRankCrossNet`, `LowRankMixtureCrossNet` in `torchrec.modules.crossnet` for DCN-V2 |
-| TFRS `tfrs.layers.dcn.Cross` | DCN-V2 cross layer; `projection_dim` sets the low-rank size (docs note `d/4` kept accuracy) |
+| `tfrs.layers.dcn.Cross` | DCN-V2 cross layer; `projection_dim` sets the low-rank size (docs note `d/4` kept accuracy) |
 | Triton Inference Server | Serving deep models at low latency |
 | Feast / Tecton | Feature stores for user and item dense features |
 | Weights & Biases | Experiment tracking for hyperparameter search |

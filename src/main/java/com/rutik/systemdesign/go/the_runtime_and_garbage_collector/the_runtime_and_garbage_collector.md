@@ -771,11 +771,11 @@ object passes silently.
 | `GODEBUG=gctrace=1` | One line per cycle: pauses, CPU split, heap sizes, goal. First thing to reach for, zero setup |
 | `GODEBUG=scavtrace=1` | What the background scavenger is returning to the OS, and how fast |
 | `runtime/metrics` | Stable, pause-free metric names for dashboards. Preferred over `runtime.MemStats` |
-| `net/http/pprof` heap profile | Which call sites allocate. `-alloc_space` for total churn, `-inuse_space` for what is live |
-| `go tool pprof -http=:8080` | Flame-graph web UI by default `[1.26]`; graph view at `/ui/graph` |
-| `runtime/trace` and `go tool trace` | Where GC phases fall relative to your goroutines; why a request waited |
+| `net/http/pprof` | Which call sites allocate. `-alloc_space` for total churn, `-inuse_space` for what is live |
+| `go tool pprof` | Flame-graph web UI by default `[1.26]`; graph view at `/ui/graph` |
+| `runtime/trace` / `go tool trace` | Where GC phases fall relative to your goroutines; why a request waited |
 | `runtime/debug` | `SetGCPercent`, `SetMemoryLimit`, `FreeOSMemory`, `ReadGCStats` — the programmatic knobs |
-| `runtime.AddCleanup`, `weak`, `unique` | Post-collection cleanup and non-retaining references `[1.24]`; `unique` interns comparable values `[1.23]` |
+| `runtime.AddCleanup` / `weak` / `unique` | Post-collection cleanup and non-retaining references `[1.24]`; `unique` interns comparable values `[1.23]` |
 | `GOEXPERIMENT=nogreenteagc` | A/B the `[1.26]` collector against the previous one on your own workload |
 | `GOEXPERIMENT=nosizespecializedmalloc` | A/B the `[1.27]` small-allocation fast paths |
 | `GOEXPERIMENT=norandomizedheapbase64` | Disable heap base address randomization `[1.26]`; only relevant if a test depends on address layout |

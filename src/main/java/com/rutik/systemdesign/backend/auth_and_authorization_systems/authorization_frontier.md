@@ -515,11 +515,11 @@ public final class RarValidatingParAuthenticationProvider implements Authenticat
 | Spring Authorization Server (part of Spring Security 7.x) | Native RFC 9126 PAR support (`pushedAuthorizationRequestEndpoint`) and RFC 8693 Token Exchange grant; RAR `authorization_details` needs a custom `AuthenticationProvider` |
 | openid4vc / sd-jwt libraries (e.g. `sd-jwt-js`, `authlete` SD-JWT libraries) | SD-JWT issuance, disclosure selection, and verification |
 | OpenID Foundation FAPI conformance suite | Certification test suite for FAPI 2.0 Security Profile compliance, including mandatory-PAR enforcement |
-| SCIM client/server libraries (e.g. `pingidentity/scim2-sdk-java`) | RFC 7643/7644-compliant SCIM implementations for both provisioning sources and downstream apps |
+| SCIM | RFC 7643/7644-compliant SCIM implementations for both provisioning sources and downstream apps |
 | Transaction Tokens (`draft-ietf-oauth-transaction-tokens-11`) | Internet-Draft for short-lived, trust-domain-scoped JWTs (`typ: txntoken+jwt`) carried in the `Txn-Token` header across internal hops |
 | ID-JAG (`draft-ietf-oauth-identity-assertion-authz-grant-04`) | Internet-Draft for Cross-App Access: trade an SSO identity assertion at the IdP for a JWT grant another app's authorization server accepts |
 | Kubernetes pod certificates (stable in 1.37) | `podCertificate` projected volume and `PodCertificateRequest`: kubelet-generated keys and signer-issued X.509 chains for pod mTLS |
-| MCP SDKs (TypeScript, Python) | Reference implementations of the MCP authorization flow — Protected Resource Metadata discovery, Client ID Metadata Documents, RFC 8707 resource binding |
+| MCP TypeScript SDK / mcp Python SDK | Reference implementations of the MCP authorization flow — Protected Resource Metadata discovery, Client ID Metadata Documents, RFC 8707 resource binding |
 
 ---
 

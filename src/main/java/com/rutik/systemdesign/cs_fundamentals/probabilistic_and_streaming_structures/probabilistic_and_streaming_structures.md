@@ -791,7 +791,7 @@ itself catches it.
 - **ClickHouse `uniqCombined`** — ClickHouse's adaptive cardinality estimator, which starts
   exact for small cardinalities and automatically switches to a HyperLogLog-family sketch past
   a size threshold, so small queries stay exact and large ones stay cheap.
-- **Presto / Trino `approx_distinct`** — a HyperLogLog-backed SQL aggregate function for
+- **PrestoDB / Trino `approx_distinct`** — a HyperLogLog-backed SQL aggregate function for
   approximate `COUNT(DISTINCT ...)` at a configurable standard error, avoiding the shuffle-heavy
   exact distinct-count query plan on very large tables.
 

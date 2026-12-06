@@ -637,7 +637,7 @@ Grep the repository for `kueue.x-k8s.io/v1beta1` and run the migration script be
 | EC2 Capacity Blocks for ML | Capacity | 1–64 instances, 1–14 days or 7-day multiples to 182 days | Non-cancelable; book up to 8 weeks ahead |
 | LeaderWorkerSet v1.0.0 | Workload API | One model replica = leader + workers; group-level scale, rollout, restart, exclusive topology | `leaderworkerset.x-k8s.io/v1`; built on two tiers of StatefulSets |
 | Kubernetes AI Conformance | Certification | CNCF checklist per Kubernetes minor: 8 MUST, 7 SHOULD in v1.37 | Certifies building blocks are installable, not that they are configured |
-| EFA + NCCL | Interconnect | Up to 3,200 Gbps on P6-B200; 28.8 Tbps aggregate on GB200 UltraServers | Requires `vpc.amazonaws.com/efa` in limits |
+| Amazon EFA + NCCL | Interconnect | Up to 3,200 Gbps on P6-B200; 28.8 Tbps aggregate on GB200 UltraServers | Requires `vpc.amazonaws.com/efa` in limits |
 
 ---
 

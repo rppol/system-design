@@ -469,7 +469,7 @@ The proxy stops at `(1024 - 20) / 2 = 502` brokered connections, not 5000, becau
 | `systemctl` | Service management | Start/stop/status on VMs |
 | `nsenter` | Enter a process's namespaces | Debug a container from the host |
 | `vmstat` / `iostat` / `mpstat` | Memory / I/O / per-CPU stats | Saturation triage |
-| `/proc/pressure/*`, `*.pressure` | PSI stall time per resource, node and cgroup | Contention before OOM or visible throttling |
+| PSI | PSI stall time per resource, node and cgroup | Contention before OOM or visible throttling |
 | systemd-oomd | Kills by cgroup memory pressure (default 60% `full` for 30 s) | Desktop and VM hosts that should act before the kernel OOM killer |
 | `sched-ext/scx` (`scx_rusty`, `scx_lavd`, `scx_layered`) | BPF CPU schedulers loaded at runtime | Testing a scheduling policy on Linux 6.12+ |
 

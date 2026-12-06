@@ -481,7 +481,7 @@ Any MVCC engine must keep every row version that the oldest live snapshot might 
 | AP NoSQL | Cassandra, DynamoDB, Riak | Tunable consistency |
 | CP NoSQL | HBase, MongoDB (`w:"majority"` + `readConcern:"majority"`), etcd | Consistency over availability |
 | Coordination | ZooKeeper, etcd | Linearizable KV, leader election |
-| Testing isolation | PostgreSQL's `isolationtester` permutation specs, Jepsen with Elle | Elle checks histories for Adya cycles (G0 to G2, G-single, G-nonadjacent) and names the anomaly it finds |
+| Testing isolation | PostgreSQL's `isolationtester` permutation specs, Jepsen / Elle | Elle checks histories for Adya cycles (G0 to G2, G-single, G-nonadjacent) and names the anomaly it finds |
 
 ---
 

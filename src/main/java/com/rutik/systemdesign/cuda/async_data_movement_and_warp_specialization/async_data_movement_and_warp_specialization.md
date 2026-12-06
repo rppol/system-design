@@ -970,17 +970,17 @@ pool has enough registers, so the producer must run its `.dec` first or the cons
 
 | Tool / API | What it is | Notes |
 |------------|-----------|-------|
-| `cp.async`, `__pipeline_memcpy_async` (`<cuda_pipeline.h>`) | per-thread async global-to-shared copy | sm_80+; 4/8/16 B; `.cg` only 16 B |
-| `cuda::pipeline`, `cuda::memcpy_async` (libcu++) | stage queue with producer and consumer roles | unified or partitioned; `pipeline_shared_state<scope, stages>` |
+| `cp.async` / pipeline_memcpy_async | per-thread async global-to-shared copy | sm_80+; 4/8/16 B; `.cg` only 16 B |
+| `cuda::pipeline` / `cuda::memcpy_async` | stage queue with producer and consumer roles | unified or partitioned; `pipeline_shared_state<scope, stages>` |
 | `cuda::barrier`, `cuda::device::barrier_arrive_tx` | C++ wrapper over `mbarrier` with tx support | simple TMA kernels |
 | `cuda::ptx` (libcu++) | one-to-one PTX wrappers | `cp_async_bulk_tensor`, `fence_proxy_async`, `cp_async_bulk_commit_group` |
 | `cuTensorMapEncodeTiled` / `cuTensorMapEncodeIm2col` (driver API) | encode a `CUtensorMap` | 16 B address and stride alignment; `boxDim` 1-256 |
 | `cooperative_groups::this_cluster()` | cluster rank, `map_shared_rank`, `sync` | DSMEM access |
 | `__cluster_dims__`, `cudaLaunchAttributeClusterDimension` | set cluster shape | `cudaOccupancyMaxActiveClusters` checks feasibility |
 | `cudaLaunchAttributeProgrammaticStreamSerialization` | enable PDL on a launch | kernel side: `cudaGridDependencySynchronize`, `cudaTriggerProgrammaticLaunchCompletion` |
-| CUTLASS 4.8.1 / CuTe | `PipelineTmaAsync`, `KernelTmaWarpSpecialized{,Cooperative,Pingpong}`, SM100 kernels | production GEMM, the reference implementation of every protocol here |
+| CUTLASS / CuTe | `PipelineTmaAsync`, `KernelTmaWarpSpecialized{,Cooperative,Pingpong}`, SM100 kernels | production GEMM, the reference implementation of every protocol here |
 | CuTe DSL | Python DSL over CuTe | FlashAttention-4 is written in it; public beta per the CUTLASS 4.8.0 notes |
-| Triton 3.9.0 | `tl.make_tensor_descriptor`, `tl.range(num_stages, warp_specialize)` | warp specialization on Blackwell matmul loops only |
+| OpenAI Triton (3.9.0) | `tl.make_tensor_descriptor`, `tl.range(num_stages, warp_specialize)` | warp specialization on Blackwell matmul loops only |
 | Nsight Compute | per-kernel stall reasons | long-scoreboard and barrier stalls show a starved consumer; see [profiling_and_performance_analysis](../profiling_and_performance_analysis/profiling_and_performance_analysis.md) |
 | `compute-sanitizer --tool racecheck` / `synccheck` | shared-memory race and barrier misuse detection | run on small shapes before tuning |
 

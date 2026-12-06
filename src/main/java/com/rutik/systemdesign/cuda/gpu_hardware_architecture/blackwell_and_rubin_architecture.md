@@ -346,7 +346,7 @@ Read down the NVLink row: bandwidth doubles Hopper->Blackwell, then grows by abo
 | CUDA Programming Guide compute-capability tables and the Blackwell Tuning Guide (docs.nvidia.com) | Primary sources for per-compute-capability SM resource limits (warps/SM, blocks/SM, shared memory/SM) | The two disagree on 12.x blocks/SM and shared memory/SM — see §4.3 |
 | NVIDIA Vera Rubin NVL72 product page (nvidia.com) | Primary source for Rubin/VR200 specs | Re-check before citing any Rubin figure in new work, and record the date you read it |
 | `developer.nvidia.com/cuda-gpus` | NVIDIA's per-product compute-capability listing | Confirms 10.0, 10.3, 11.0 (Jetson T5000/T4000), 12.0 and 12.1 assignments; for Rubin's 10.7, check the Programming Guide compute-capability tables and the CUDA 13.4/13.5 release notes |
-| `nvcc -arch=` / `-gencode` flags | Target a specific compute capability (or several, via a fat binary) at build time | See [cuda_toolkit_and_compilation](../cuda_toolkit_and_compilation/cuda_toolkit_and_compilation.md) for the full compilation-pipeline treatment this file does not repeat |
+| `nvcc` / `-gencode` flags | Target a specific compute capability (or several, via a fat binary) at build time | See [cuda_toolkit_and_compilation](../cuda_toolkit_and_compilation/cuda_toolkit_and_compilation.md) for the full compilation-pipeline treatment this file does not repeat |
 | Nsight Compute | L2 cache table, including the "L2 Fabric" row for operations crossing between the two L2 partitions | The tool that turns §6.2's partition-locality question into a measurement |
 
 ---

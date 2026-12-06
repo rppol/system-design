@@ -330,7 +330,7 @@ Signatures attach as referring artifacts, exactly like SOCI indexes. **Docker Co
 | `soci-snapshotter` | AWS project: index-beside-image lazy pulling, Index Manifest v2 |
 | `nydus` / `nydus-snapshotter` | RAFS filesystem image format with cross-image dedup; Dragonfly sub-project |
 | Dragonfly | P2P image and file distribution; CNCF Graduated, January 2026 |
-| `containers/storage`, `containers/image` | the Podman/CRI-O stack implementing zstd:chunked |
+| `containers/storage` / `containers/image` | the Podman/CRI-O stack implementing zstd:chunked |
 | Sigstore `cosign` | keyless signing and verification, attached as referring artifacts |
 | Notation | CNCF Notary v2 signing, the successor to Docker Content Trust |
 | `syft` / `trivy` | SBOM generation and scanning; SBOMs attach via `subject` like everything else |

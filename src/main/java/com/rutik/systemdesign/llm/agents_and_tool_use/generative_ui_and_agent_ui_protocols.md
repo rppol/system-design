@@ -708,11 +708,11 @@ state = jsonpatch.apply_patch(state, event["delta"])   # raises, UI crashes, or 
 | AG-UI (`@ag-ui/client`, `ag-ui-protocol` on PyPI) | Event protocol, `HttpAgent`, SSE encoder | Docs at docs.ag-ui.com; AG-UI Dojo has feature demos |
 | A2UI (`@a2ui/react`, `@a2ui/lit`, `@a2ui/angular`, `a2ui_flutter`, `a2ui-agent-sdk`, `@a2ui/agent`) | Declarative renderers and agent SDKs | A2UI Composer and Playground for authoring surfaces |
 | `@a2ui/catalog-mcp` | `McpApp` component and MCP tool calls from A2UI | Needs the sandbox relay files served at `/a2ui-sandbox/` |
-| `@modelcontextprotocol/ext-apps` 2.0.4 | MCP Apps `App` class, `app-bridge` for hosts, React helpers, server helpers | MIT; spec in `specification/2026-01-26` |
+| `@modelcontextprotocol/ext-apps` (2.0.4) | MCP Apps `App` class, `app-bridge` for hosts, React helpers, server helpers | MIT; spec in `specification/2026-01-26` |
 | `@mcp-ui/client` | React components that render MCP Apps views | Alternative to building on AppBridge |
 | CopilotKit | React hooks (`useComponent`, `useFrontendTool`, `useRenderToolCall`), AG-UI runtime, A2UI middleware | Dynamic and fixed schema modes |
 | Vercel AI SDK (`useChat`, tool parts) | Static tool-to-component rendering | Typed `tool-<name>` parts with `state` |
-| `jsonpatch`, `jsonschema` (Python) | Apply RFC 6902 deltas, validate `responseSchema` | Used in section 6 |
+| `jsonpatch` / `jsonschema` | Apply RFC 6902 deltas, validate `responseSchema` | Used in section 6 |
 
 Related catalogs: [MCP Registries and Ecosystem](../mcp_model_context_protocol/mcp_registries_and_ecosystem.md), [Agent to Agent Protocols](../multi_agent_systems/agent_to_agent_protocols.md) (A2A is a different layer; A2UI can ride on it), [OpenAI Agents SDK](../agentic_frameworks/openai_agents_sdk.md).
 

@@ -517,7 +517,7 @@ There is no benchmark column, on purpose. HumanEval no longer discriminates (fro
 | **Tabby** | Self-hosted Copilot | Open source; privacy; multiple models |
 | **Claude Code (Anthropic)** | Terminal agent | Autonomous coding; file editing |
 | **StarCoder2** | Open code model | HuggingFace; strong base model |
-| **DeepSeek V4 Pro/Flash** | Open code model | Strongest open coding family; Flash is the cheaper tier |
+| **DeepSeek V4 Pro / DeepSeek V4 Flash** | Open code model | Strongest open coding family; Flash is the cheaper tier |
 | **Qwen3-Coder** | Open code model | Standard local/self-hosted pick; Qwen 3.6-27B for smaller deployments |
 | **SWE-agent** | Autonomous bug fixing | Princeton; SWE-bench |
 | **aider** | Terminal AI coding | Open source; Claude/GPT backend |

@@ -871,7 +871,7 @@ nvcc -gencode arch=compute_80,code=sm_80 \
 | `nvrtc` | Runtime CUDA C++ -> PTX compiler | Library, not a CLI; underlies CuPy/Numba/PyTorch JIT kernel paths |
 | `cuobjdump` | Inspect fatbinaries/object files | `-sass` for disassembly, `--dump-elf`/`-lelf` for embedded arch list |
 | `nvJitLink` (CUDA 12.0+) | Runtime device linker with LTO | `nvJitLinkCreate` / `AddData` / `Complete` / `GetLinkedCubin`; `-arch=sm_XX` required, `-lto` for LTO; LTO-IR links only within one major release |
-| `nvcc -dlto` | Offline device link-time optimization | Pass at compile (`-dc -dlto`) and at link; stores `lto_NN` IR in the object |
+| `nvcc` | Offline device link-time optimization | Pass at compile (`-dc -dlto`) and at link; stores `lto_NN` IR in the object |
 | `CUDA_MODULE_LOADING` | Lazy vs eager module loading | `LAZY` default on all platforms since CUDA 12.3; `EAGER` restores load-at-init |
 | `nvdisasm` | Standalone SASS disassembler | Works directly on `.cubin` files, independent of `cuobjdump` |
 | `fatbinary` | Bundles multiple cubins/PTX | Invoked internally by `nvcc`; rarely called directly |
@@ -879,10 +879,10 @@ nvcc -gencode arch=compute_80,code=sm_80 \
 | Nsight Compute / Nsight Systems | Profiling | Consumes `-lineinfo` builds for source correlation |
 | CUDA Driver API (`cuda.h`) | Low-level context/module/launch | What `nvrtc`-compiled PTX is ultimately loaded and launched through |
 | CompileIQ (CUDA 13.3) | Compiler autotuning framework | Searches PTXAS and NVCC Advanced Controls against your own kernel benchmark and writes an Advanced Control File (ACF), applied with `nvcc --apply-controls=<file>`; covers CUDA C++, Triton, and Helion kernels; not supported in NVRTC |
-| C++ dialect and host compilers | Language level `nvcc`/`nvrtc` accept | CUDA 13.3 adds full C++23 in `nvcc` and `nvrtc`; CUDA 13.4 adds GCC 16 and Clang 22 as host compilers |
-| PTX ISA 9.4 (CUDA 13.4) | Virtual ISA version | The PTX version a 13.4 `nvcc` emits; a driver older than the toolkit cannot JIT it |
+| nvcc | Language level `nvcc`/`nvrtc` accept | CUDA 13.3 adds full C++23 in `nvcc` and `nvrtc`; CUDA 13.4 adds GCC 16 and Clang 22 as host compilers |
+| PTX ISA (9.4, CUDA 13.4) | Virtual ISA version | The PTX version a 13.4 `nvcc` emits; a driver older than the toolkit cannot JIT it |
 | Windows on Arm (CUDA 13.4) | Platform support | Toolkit support for Windows on Arm on RTX Spark devices |
-| CUDA 13.5 (November 2026, current; driver branch R620) | Toolkit release | PTX ISA 9.5; CCCL 3.5; cuda.core 1.2; GA support for Vera Rubin (`sm_107`); CUDA Tile C++ adds `ct::scaled_mma()` for block-scaled MMA; NVCC/PTXAS `-pic` (`--position-independent-code`) deprecated; `nvprune --precompile` compiles embedded PTX/Tile IR to SASS during pruning; device-side control of TMA out-of-bounds addressing; 1-, 2- and 16-byte atomics with explicit memory ordering and scope on compute capability 10.0 and higher |
+| CUDA Toolkit (13.5, November 2026, current; driver branch R620) | Toolkit release | PTX ISA 9.5; CCCL 3.5; cuda.core 1.2; GA support for Vera Rubin (`sm_107`); CUDA Tile C++ adds `ct::scaled_mma()` for block-scaled MMA; NVCC/PTXAS `-pic` (`--position-independent-code`) deprecated; `nvprune --precompile` compiles embedded PTX/Tile IR to SASS during pruning; device-side control of TMA out-of-bounds addressing; 1-, 2- and 16-byte atomics with explicit memory ordering and scope on compute capability 10.0 and higher |
 
 ---
 

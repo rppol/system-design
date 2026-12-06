@@ -538,9 +538,9 @@ The broken version is correct algebra and wrong arithmetic. It fails only for la
 
 | Tool | Where it shows up | Note |
 |------|-------------------|------|
-| CoderPad, HackerRank, CodeSignal | Live coding rounds | Ask whether you can run code. Some rounds disable execution |
+| CoderPad / HackerRank / CodeSignal | Live coding rounds | Ask whether you can run code. Some rounds disable execution |
 | NumPy | ML coding from scratch | Know broadcasting, `argsort`, `einsum`, `np.logaddexp` |
-| PyTorch tensors | ML coding for deep learning roles | Some rounds allow `torch` but not `torch.nn` |
+| PyTorch | ML coding for deep learning roles | Some rounds allow `torch` but not `torch.nn` |
 | Jupyter / Colab | Take-homes | Submit a clean notebook plus a script that reproduces the result |
 | scikit-learn | Take-homes, design discussions | Fine to use unless the prompt says "from scratch" |
 | Whiteboard tools (Excalidraw, Miro, a shared doc) | System design over video | Practice drawing a pipeline fast in the tool the company uses |

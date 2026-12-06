@@ -475,15 +475,15 @@ resilience4j:
 | Tool | Role in budgeting |
 |---|---|
 | OpenTelemetry + Jaeger / Tempo | Per-span durations — the only way to see actual line items against the budget |
-| Prometheus histograms + `histogram_quantile` | Correct fleet percentiles; put your SLO thresholds on bucket boundaries |
+| Prometheus + `histogram_quantile` | Correct fleet percentiles; put your SLO thresholds on bucket boundaries |
 | Micrometer `Timer.builder(...).publishPercentileHistogram()` | Emits the buckets the above needs; `serviceLevelObjectives()` adds exact SLO boundaries |
 | Sloth / OpenSLO / Pyrra | Generate SLO recording rules and burn-rate alerts from a declarative spec |
-| gRPC deadlines (`withDeadlineAfter`, `Context`) | Native absolute-deadline propagation |
+| gRPC | Native absolute-deadline propagation |
 | Envoy / Istio (`x-envoy-expected-rq-timeout-ms`, retry budgets) | Enforce per-hop timeouts and cap retry amplification at the mesh |
 | Resilience4j `TimeLimiter` + `Retry` | Per-hop budget enforcement inside the JVM |
-| `ping`, `mtr`, `iperf3` | Measure the actual RTT floor of your topology before assuming it |
-| CloudPing / AWS inter-region latency dashboards | Published region-pair RTTs for design-time budgeting |
-| k6 / Gatling with open-model arrival | Validate the budget under load without coordinated omission |
+| `ping` / `mtr` / `iperf3` | Measure the actual RTT floor of your topology before assuming it |
+| CloudPing | Published region-pair RTTs for design-time budgeting |
+| k6 / Gatling | Validate the budget under load without coordinated omission |
 | `EXPLAIN (ANALYZE, BUFFERS)` | Prove a DB line item is achievable, not aspirational |
 
 ---

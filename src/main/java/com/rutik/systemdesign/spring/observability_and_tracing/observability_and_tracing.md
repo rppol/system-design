@@ -614,7 +614,7 @@ active. Running the bridge: do not attach `-javaagent` at all.
 | `logstash-logback-encoder` | 7.x | JSON structured logging for Logback |
 | `logging.structured.format.console=ecs` | Spring Boot 3.4+ | Native ECS structured JSON logging |
 | `management.tracing.sampling.probability` | Spring Boot 4.x | Head-based sampling rate (0.0–1.0), honoured by the OTel ratio samplers |
-| `management.opentelemetry.enabled` / `.tracing.sampler` / `.tracing.limits.*` / `.logging.limits.*` | Spring Boot 4.1+ | OTel SDK enable/disable, sampler selection, span/log attribute limits |
+| `management.opentelemetry.enabled` / `management.opentelemetry.tracing.sampler` / `management.opentelemetry.tracing.limits.*` / `management.opentelemetry.logging.limits.*` | Spring Boot 4.1+ | OTel SDK enable/disable, sampler selection, span/log attribute limits |
 | Grafana Tempo | Open source | Distributed trace backend (OTLP ingestion) |
 | Jaeger | Open source | Alternative distributed trace backend |
 | Prometheus | Open source | Metrics time-series database |

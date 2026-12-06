@@ -700,7 +700,7 @@ A team upgraded from Spring Boot 3.5 to 4.0 by bumping the parent version and le
 | Flyway Community 12.x / 13.x | SQL-first migrations, `flyway_schema_history`, callbacks; the paid Teams and Enterprise tiers add undo migrations, drift detection and dry-run scripting. Boot 4.1.1 manages 12.4.0; the upstream line is 13.x (13.0.0 on 2026-07-20, 13.10.3 on 2026-10-15) |
 | Liquibase Community 5.x | Declarative changesets, built-in rollback, preconditions; Functional Source License (FSL-1.1-ALv2: each release converts to Apache 2.0 two years after it ships); the CLI ships without extensions or drivers, installed with `liquibase lpm`; Boot 4.1.1 manages 5.0.3 |
 | Liquibase Secure | Commercial edition: quality/policy checks, structured drift reporting |
-| Spring Boot `spring-boot-starter-flyway` / `spring-boot-starter-liquibase` | Required on the classpath since Boot 4.0 — a bare `flyway-core`/`liquibase-core` dependency no longer triggers autoconfiguration (Section 10, Pitfall 7) |
+| `spring-boot-starter-flyway` / `spring-boot-starter-liquibase` | Required on the classpath since Boot 4.0 — a bare `flyway-core`/`liquibase-core` dependency no longer triggers autoconfiguration (Section 10, Pitfall 7) |
 | Spring Boot `spring-boot-starter-data-jpa` | Auto-wires `EntityManagerFactory` as `@DependsOn` the migration bean |
 | Testcontainers 2.0.x | Real Postgres/MySQL in CI for migration-apply tests |
 | JUnit Jupiter 6.0.x | Test runner driving the migration CI gate |

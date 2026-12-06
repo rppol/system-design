@@ -543,7 +543,7 @@ Fix: Add a query classifier that routes simple queries to standard RAG and compl
 | **RAGAS** | Evaluate agentic RAG quality | Faithfulness, context recall across iterations |
 | **Arize Phoenix** | Trace agentic loops | Critical for debugging multi-step retrieval |
 | **LangSmith** | Trace + evaluate agentic runs | End-to-end tracing for LangGraph pipelines |
-| **Search-R1 / R1-Searcher codebases** | Train a search policy with RL | PPO/GRPO with retrieved-token masking; outcome reward on QA |
+| **Search-R1 / R1-Searcher** | Train a search policy with RL | PPO/GRPO with retrieved-token masking; outcome reward on QA |
 | **verl** | RL training framework | Rollout engine and trainer that Search-R1 is built on |
 
 ---

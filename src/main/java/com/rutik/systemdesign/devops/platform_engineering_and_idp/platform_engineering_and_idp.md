@@ -528,7 +528,7 @@ Treat the platform API like any public API: the old version keeps working while 
 | Backstage + Kubernetes plugin | Observability surface | OSS | Per-service pod/deploy view | Ties catalog to runtime |
 | Composition functions (function-patch-and-transform, function-go-templating) | Crossplane composition logic | OSS packages | Every v2 Composition is a pipeline of these | Installed as `pkg.crossplane.io/v1` `Function` objects |
 | `techdocs-cli` | Docs build and publish | OSS | `generate` and `publish` in CI for the external builder | Publishes to S3, GCS, Azure Blob or Swift |
-| `crossplane beta upgrade check` (v1.20 CLI) | Upgrade audit | OSS | Lists removed v1 features still in use | Run before moving a control plane to v2 |
+| Crossplane | Upgrade audit | OSS | Lists removed v1 features still in use | Run before moving a control plane to v2 |
 
 GCP/Azure context: the portal layer is cloud-agnostic (Backstage runs anywhere); Crossplane has first-class providers for AWS, GCP, and Azure, so the same XR abstraction can target any cloud by swapping the Composition.
 

@@ -604,7 +604,7 @@ design-review mistake (§12 Q6).
 | Per-cell compute isolation | **Kubernetes (one cluster or namespace set per cell), AWS accounts/VPCs per cell** | Gives each cell its own blast-radius-relevant boundary at the infrastructure level, not just the application level. |
 | Shuffle-sharding reference implementation | **AWS Route 53 Infima (open source)** | The library AWS itself uses; several shuffle-sharding strategies (simple signature-based, weighted) ready to reuse rather than re-derive. |
 | Chaos / failover validation | **AWS Fault Injection Service, Gremlin** | Used to actually exercise a cell drain or an AZ failure rather than trusting the design on paper — see [Resilience Patterns §12 Q20](../resilience_patterns/resilience_patterns.md) on why an unexercised failover is an untested hypothesis. |
-| Deployment-wave orchestration | **AWS CodeDeploy / CodePipeline stages, Spinnaker, Argo Rollouts** | Owns the per-cell canary and bake-time mechanics — depth in [DevOps: Disaster Recovery and Resilience](../../devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md). |
+| Deployment-wave orchestration | **AWS CodeDeploy / AWS CodePipeline, Spinnaker, Argo Rollouts** | Owns the per-cell canary and bake-time mechanics — depth in [DevOps: Disaster Recovery and Resilience](../../devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md). |
 
 ---
 

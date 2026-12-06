@@ -798,13 +798,13 @@ print(len(sorted_raw_gz), len(sorted_delta_gz))         # -> 3503  2739  (delta 
 | `reedsolo` | Pure-Python Reed-Solomon encode/decode implementation |
 | `scipy.stats.entropy` | Shannon entropy and KL divergence computation from a frequency array |
 | `sklearn.metrics.mutual_info_score` | Mutual information between two label arrays |
-| `zstd --train` | Trains a small (KB-scale) reusable dictionary from a corpus of representative small messages, so a per-message stream can reference it the way Brotli references its own built-in dictionary — the fix for entropy coding underperforming on messages too short to build up their own internal repetition |
+| `zstd` | Trains a small (KB-scale) reusable dictionary from a corpus of representative small messages, so a per-message stream can reference it the way Brotli references its own built-in dictionary — the fix for entropy coding underperforming on messages too short to build up their own internal repetition |
 | FLAC / Opus | Lossless (FLAC) and lossy (Opus) audio codecs — FLAC applies linear prediction plus entropy coding for exact reconstruction; Opus uses psychoacoustic masking and a much lower bitrate for perceptual transparency |
 | `libjpeg-turbo` / Pillow | JPEG's DCT-plus-quantization pipeline (§4) as a practical library and its Python bindings |
 | `parquet-tools` / `orc-tools` | Inspect per-column encoding and compression choices actually used in a Parquet/ORC file |
 | `7z` / `p7zip` | Archiving CLI wrapping LZMA/LZMA2, PPMd, and BWT-family filters behind one interface |
 | `numpy` | Used here for the DCT/quantization worked example (§6.9); linear-algebra backbone for most transform-coding math |
-| `Use-As-Dictionary` / `Available-Dictionary` headers, `dcb` / `dcz` codings | HTTP shared-dictionary compression (RFC 9842); a server returns a delta against a resource the client already cached |
+| Compression Dictionary Transport | HTTP shared-dictionary compression (RFC 9842); a server returns a delta against a resource the client already cached |
 | OpenZL (Meta) | Format-aware compressor: trained transform plans described with SDDL, one universal decoder for every plan |
 
 ---

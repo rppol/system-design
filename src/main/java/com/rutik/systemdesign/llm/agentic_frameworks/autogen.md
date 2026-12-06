@@ -491,7 +491,7 @@ Code that raises uncaught exceptions returns a stack trace to the LLM. Most mode
 | `autogen-agentchat` | Framework (current line) | `pip install autogen-agentchat`; the canonical 0.4+ package name — `pyautogen` was never versioned "0.4.x" |
 | `autogen-core` | Actor runtime | Low-level message-passing runtime `AgentChat` is built on |
 | `autogen-ext` | Extensions | Model clients, tools, executors |
-| `agent-framework` | Successor | Microsoft Agent Framework 1.0 — where new Microsoft-stack agent work goes |
+| Microsoft Agent Framework | Successor | Microsoft Agent Framework 1.0 — where new Microsoft-stack agent work goes |
 | Docker | Code execution sandbox | Required for production code execution |
 | OpenTelemetry | Observability | `autogen-core` emits OTel spans natively; no LangChain dependency required |
 

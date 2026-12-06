@@ -878,7 +878,7 @@ be wrong, because none of your observability exists yet.
 | `debug.Stack()` | The only way to keep the panic stack — the runtime discards it once `recover` returns |
 | `runtime/debug.SetPanicOnFault` | Turns an unexpected fault on a mapped address into a recoverable panic; for `mmap` code only |
 | `goroutineleak` profile `[1.27]` | GA; finds goroutines permanently blocked on a primitive — the leak that a swallowed panic often leaves behind |
-| Sentry / Rollbar Go SDKs | Wrap a recover to ship the panic value plus stack; use their `RecoverWithContext` at a request boundary |
+| Sentry / Rollbar | Wrap a recover to ship the panic value plus stack; use their `RecoverWithContext` at a request boundary |
 | `golang.org/x/sync/errgroup` | First-error collection with context cancellation and `SetLimit`; does not recover panics by design |
 
 ---

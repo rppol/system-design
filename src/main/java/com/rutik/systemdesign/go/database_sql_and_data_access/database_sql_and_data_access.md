@@ -978,7 +978,7 @@ lets the client refuse authentication methods it did not ask for, for example
 |------|--------------------------------|
 | `database/sql` | The pool, the query API, `Null*` types, `ConvertAssign` `[1.27]` |
 | `database/sql/driver` | The driver contract; `RowsColumnScanner` `[1.27]` lets a driver own a column's scan |
-| `github.com/jackc/pgx/v5` v5.11.0 | The Postgres driver; `stdlib` sub-package for `database/sql` (implements `RowsColumnScanner` `[1.27]`), `pgxpool` for native; libpq-exact DSN parsing |
+| `github.com/jackc/pgx/v5` (v5.11.0) | The Postgres driver; `stdlib` sub-package for `database/sql` (implements `RowsColumnScanner` `[1.27]`), `pgxpool` for native; libpq-exact DSN parsing |
 | `github.com/go-sql-driver/mysql` | The MySQL driver; needs `parseTime=true` and `loc` in the DSN |
 | `modernc.org/sqlite` | Pure-Go SQLite — no cgo, so `CGO_ENABLED=0` static builds keep working |
 | `github.com/jmoiron/sqlx` | `StructScan`, `Get`, `Select`, `In`, `Rebind` over an unmodified `*sql.DB` |
@@ -989,12 +989,12 @@ lets the client refuse authentication methods it did not ask for, for example
 | `github.com/Masterminds/squirrel` | Composable SQL builder for genuinely dynamic queries |
 | `golang-migrate/migrate` | Versioned up/down migrations as SQL files; CLI and library |
 | `pressly/goose` | Migrations as SQL or Go functions, with embedded-FS support |
-| `rowserrcheck`, `sqlclosecheck`, `gosec` (in `golangci-lint`) | Catch a missing `rows.Err()`, a missing `Close`, and a built-string query statically |
+| `rowserrcheck` / `sqlclosecheck` / `gosec` | Catch a missing `rows.Err()`, a missing `Close`, and a built-string query statically |
 | `github.com/DATA-DOG/go-sqlmock` | Driver-level mocking for `database/sql`; asserts on the exact SQL issued |
 | `testcontainers-go` | A real Postgres in a container per test suite; the honest alternative to mocking |
 | `github.com/XSAM/otelsql` | OpenTelemetry spans and pool metrics for any `database/sql` driver |
 | PgBouncer / RDS Proxy | Shared server-side pooling when `replicas x MaxOpenConns` outgrows `max_connections` |
-| `runtime/pprof` labels | Attribute CPU and block time to a named query; the only way to see pool queue time on-profile |
+| `runtime/pprof` | Attribute CPU and block time to a named query; the only way to see pool queue time on-profile |
 
 ---
 

@@ -655,19 +655,19 @@ __device__ int count_lanes_below_matching(int pred) {
 
 | Tool | Role |
 |---|---|
-| HIP 7.17.0 | runtime API and kernel language (ROCm 10.2.0) |
+| HIP (7.17.0) | runtime API and kernel language (ROCm 10.2.0) |
 | `amdclang++` | HIP-Clang compiler; `--offload-arch=gfxNNNN` or `native` |
-| `hipcc`, `hipconfig` | legacy wrappers; `--hipcc-verbose=7` shows the real command |
+| `hipcc` / `hipconfig` | legacy wrappers; `--hipcc-verbose=7` shows the real command |
 | CMake 3.21+ | `enable_language(HIP)`, `find_package(hip CONFIG)`, `CMAKE_HIP_ARCHITECTURES` |
 | `hipify-clang` | AST-based CUDA to HIP translator, CUDA up to 13.2.0 |
 | `hipify-perl` | pattern-based translator, no CUDA install needed |
-| `hipexamine.sh`, `hipexamine-perl.sh` | dry-run statistics per file and per directory |
+| `hipexamine.sh` / `hipexamine-perl.sh` | dry-run statistics per file and per directory |
 | hipRTC | runtime compilation (separate library since HIP 7.0) |
 | `clang-offload-bundler` | bundles per-target code objects into `__hip_fatbin` |
-| `rocminfo`, `amd-smi` | device and partition inspection |
-| `rocgdb`, `rocprofv3` | debugging and profiling (see the profiling module) |
-| hipBLAS / rocBLAS, MIOpen, hipFFT, hipCUB, hipRAND / rocRAND, hipSOLVER, hipSPARSE / rocSPARSE, hipTensor, hipFile | library targets HIPIFY maps CUDA libraries onto |
-| PyTorch 2.15 (ROCm build) | `torch.cuda` on AMD; `torch.version.hip` identifies it |
+| `rocminfo` / `amd-smi` | device and partition inspection |
+| ROCgdb / `rocprofv3` | debugging and profiling (see the profiling module) |
+| hipBLAS / rocBLAS / MIOpen / hipFFT / hipCUB / hipRAND / rocRAND / hipSOLVER / hipSPARSE / rocSPARSE / hipTensor / hipFile | library targets HIPIFY maps CUDA libraries onto |
+| PyTorch (2.15, ROCm build) | `torch.cuda` on AMD; `torch.version.hip` identifies it |
 
 ---
 

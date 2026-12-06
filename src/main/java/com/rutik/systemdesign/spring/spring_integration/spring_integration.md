@@ -531,7 +531,7 @@ reach for `spring_messaging` when the hard part is *throughput through one broke
 | Core | `spring-integration-core`, `@EnableIntegration`, `IntegrationFlow` Java DSL |
 | Adapters | `spring-integration-file`, `-ftp`/`-sftp`, `-jms`, `-amqp`, `-http`, `-ip` (TCP/UDP), `-mqtt`, `-jdbc`, `-mail`, `-kafka` |
 | Message stores | `JdbcMessageStore`, `RedisMessageStore`, `MongoDbMessageStore` (durable groups/claim check) |
-| Cluster coordination | `JdbcLockRegistry`, `RedisLockRegistry`, ZooKeeper lock registry, `LockRegistryLeaderInitiator`, `JdbcMetadataStore`/`RedisMetadataStore` |
+| Cluster coordination | `JdbcLockRegistry`, `RedisLockRegistry`, ZookeeperLockRegistry, `LockRegistryLeaderInitiator`, `JdbcMetadataStore` / `RedisMetadataStore` |
 | SI 7.1 modules | `spring-integration-grpc` (`GrpcInboundGateway`, `GrpcOutboundGateway`), `spring-integration-cloudevents` (`ToCloudEventTransformer`, `FromCloudEventTransformer`) |
 | Higher layers | Spring Cloud Stream (binder model on SI), Spring Batch (pairs for chunk work) |
 | Testing | `spring-integration-test`, `MockIntegration`, `@SpringIntegrationTest` |

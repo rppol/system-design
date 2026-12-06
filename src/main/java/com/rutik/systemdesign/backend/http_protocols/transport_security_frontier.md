@@ -277,15 +277,15 @@ openssl s_client -connect lb.example.com:443 -groups X25519MLKEM768 -tls1_3 </de
 
 | Tool | Purpose |
 |---|---|
-| `openssl s_client -groups <name>` | Force and inspect a specific TLS key-exchange group, confirm PQ negotiation |
-| `curl --curves <name>` | curl-level equivalent, useful for scripted verification in CI |
-| Cloudflare's PQ test endpoint (`pq.cloudflareresearch.com`) | Quick browser/curl check of whether a client negotiates post-quantum |
+| `openssl s_client` | Force and inspect a specific TLS key-exchange group, confirm PQ negotiation |
+| `curl` | curl-level equivalent, useful for scripted verification in CI |
+| `pq.cloudflareresearch.com` | Quick browser/curl check of whether a client negotiates post-quantum |
 | Cloudflare Radar | Live, dated adoption statistics for PQ TLS and ECH across Cloudflare's network — the primary source to cite for a current percentage, not a cached blog post |
 | tldr.fail | Public tracker of middlebox/server incompatibilities with oversized (PQ) ClientHellos, with vendor names and patch dates |
-| JDK 27 JSSE (JEP 527) | `X25519MLKEM768` first in the default named groups for `javax.net.ssl`; JDK 25 LTS lacks it |
-| OpenSSL 3.2+ / BoringSSL | TLS libraries with ML-KEM / hybrid group support; the terminator's library is almost always what needs upgrading |
+| JSSE | `X25519MLKEM768` first in the default named groups for `javax.net.ssl`; JDK 25 LTS lacks it |
+| OpenSSL (3.2+) / BoringSSL | TLS libraries with ML-KEM / hybrid group support; the terminator's library is almost always what needs upgrading |
 | ACME clients (Certbot, `acme.sh`, cloud-native ACME integrations) with ARI (RFC 9773) | Automated certificate issuance and renewal, with the renewal time taken from the CA's ARI window instead of a fixed timer |
-| `dig HTTPS <hostname>` / `dig SVCB <hostname>` | Inspect the DNS record type (RFC 9460) that carries an ECH config |
+| `dig` | Inspect the DNS record type (RFC 9460) that carries an ECH config |
 
 ---
 

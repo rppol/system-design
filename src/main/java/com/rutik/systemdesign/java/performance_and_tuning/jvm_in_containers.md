@@ -434,9 +434,9 @@ A service used an async Logback appender with a large ring buffer and a shutdown
 | `container_cpu_cfs_throttled_seconds_total` | cAdvisor metric; the only direct evidence of CFS throttling. Alert on `rate()` of it, not on utilisation |
 | `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total` | Throttled-period ratio — more actionable than the seconds counter |
 | `kubectl describe pod` | `Last State: Terminated`, `Reason`, `Exit Code`, `OOMKilled` — distinguishes 137-with-OOM from 137-grace-timeout |
-| `/sys/fs/cgroup/cpu.max`, `memory.max` | cgroup v2 ground truth, readable from inside the container |
-| `tini` / `docker run --init` | A proper PID 1 that forwards signals and reaps zombies, when a wrapper process is unavoidable |
-| `jlink`, `jdeps` | Custom runtime images; see [JPMS](../java_platform_module_system/java_platform_module_system.md) |
+| `/sys/fs/cgroup/cpu.max` / `/sys/fs/cgroup/memory.max` | cgroup v2 ground truth, readable from inside the container |
+| `tini` / `docker run` | A proper PID 1 that forwards signals and reaps zombies, when a wrapper process is unavoidable |
+| `jlink` / `jdeps` | Custom runtime images; see [JPMS](../java_platform_module_system/java_platform_module_system.md) |
 | `startupProbe` | The correct fix for a slow-booting JVM in a liveness restart loop |
 
 ---

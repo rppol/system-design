@@ -430,10 +430,10 @@ Complexity is `O((log N)²·log log N·log log log N)` — **polynomial in the n
 | Miller-Rabin / Solovay-Strassen | probabilistic primality; the co-RP algorithm inside every keygen |
 | AKS primality | the deterministic polynomial-time test (2002); theoretically decisive, practically slower |
 | Schwartz-Zippel / randomized PIT | polynomial identity testing; the flagship open derandomization problem |
-| Chernoff and Hoeffding bounds | the quantitative core of every amplification argument |
-| Qiskit, Cirq | quantum circuit construction and simulation; where Grover and Shor are actually written |
+| Chernoff bound / Hoeffding bound | the quantitative core of every amplification argument |
+| Qiskit / Cirq | quantum circuit construction and simulation; where Grover and Shor are actually written |
 | `liboqs` / Open Quantum Safe | reference implementations of PQC algorithms for experimentation |
-| OpenSSL 3.x, BoringSSL | ship hybrid groups such as `X25519MLKEM768` in production TLS |
+| OpenSSL / BoringSSL | ship hybrid groups such as `X25519MLKEM768` in production TLS |
 | NIST FIPS 203 / 204 / 205 | the ratified standards: ML-KEM, ML-DSA, SLH-DSA |
 | Universal hashing families | randomization as an adversarial-input defence, not a speed trick |
 | Randomized data structures (treaps, skip lists) | expected-case guarantees without balancing logic |

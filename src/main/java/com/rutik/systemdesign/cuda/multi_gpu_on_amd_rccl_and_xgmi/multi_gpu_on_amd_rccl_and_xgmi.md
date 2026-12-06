@@ -679,7 +679,7 @@ HIP_CHECK(hipMemcpyPeer(dst_on_gpu1, 1, src_on_gpu0, 0, bytes));
 | **amd-smi** | `amd-smi topology`, `amd-smi xgmi`, and partition control with `amd-smi set --compute-partition` / `--memory-partition` |
 | **NPKit** | Fine-grained trace events inside RCCL collective kernels |
 | **ROCm Kubernetes device plugin** | Allocates `amd.com/gpu` and scores GPU subsets by NUMA node and xGMI connectivity |
-| **PyTorch on ROCm** | `torch.distributed` with the `"nccl"` backend, which loads RCCL |
+| **PyTorch** | `torch.distributed` with the `"nccl"` backend, which loads RCCL |
 
 The order of use matters. Start with `amd-smi topology` and TransferBench to prove the hardware. Then run rccl-tests to prove the library. Profile the application only after both match the arithmetic in §6. Use the RCCL Replayer when the application hangs and the benchmarks do not.
 

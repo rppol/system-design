@@ -420,11 +420,11 @@ If your rollback is `kubectl rollout undo`, you have a second mechanism that byp
 | Argo CD | the sync engine promotion writes for; 3.5.x current, 3.5.4 or later for the CVE-2026-55797 fix |
 | Argo CD ApplicationSet | generates per-environment/per-cluster Applications (`git`, `cluster`, `matrix`, `merge`, `pull request`, `SCM provider`, `plugin`) |
 | Argo CD Image Updater | writes new image references back to Git |
-| Flux `ImageUpdateAutomation` + image reflector/policy | Flux's registry-watching auto-promotion, current in 2.9 |
+| Flux `ImageUpdateAutomation` + Flux ImageRepository / Flux ImagePolicy | Flux's registry-watching auto-promotion, current in 2.9 |
 | Argo Rollouts | within-environment progressive delivery; Gateway API via the `argoproj-labs` traffic-router plugin |
 | `AnalysisTemplate` (Argo Rollouts) | the measured gate; reused by Kargo for Stage verification |
 | Kustomize / Helm | the per-environment configuration layer promotion writes into |
-| `yq`, `kustomize edit set image` | the two commands most hand-rolled promotion scripts are built from |
+| `yq` / `kustomize` | the two commands most hand-rolled promotion scripts are built from |
 | CODEOWNERS + branch protection | where the "who may promote" policy lives when there is no controller |
 | Sigstore cosign + policy admission | asserts the promoted digest is the one CI signed, closing the loop |
 

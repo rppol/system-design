@@ -706,7 +706,7 @@ ack_to_client();
 | `pg_stat_wal` | WAL records, full-page images and bytes generated |
 | `pg_stat_archiver` | Archive successes and failures, the early warning for a filling `pg_wal` |
 | `pg_resetwal` | Last-resort tool that discards WAL to start a damaged cluster; loses data |
-| InnoDB `SHOW ENGINE INNODB STATUS` | `LOG` section shows the current LSN, flushed LSN and last checkpoint LSN |
+| `SHOW ENGINE INNODB STATUS` | `LOG` section shows the current LSN, flushed LSN and last checkpoint LSN |
 | RocksDB `ldb` | Inspects a RocksDB database, including dumping WAL files and the MANIFEST |
 | SQLite `PRAGMA wal_checkpoint` | Runs a WAL checkpoint on demand and reports frames checkpointed |
 | fio | Measures device `fsync` and `fdatasync` latency, the floor under commit latency |

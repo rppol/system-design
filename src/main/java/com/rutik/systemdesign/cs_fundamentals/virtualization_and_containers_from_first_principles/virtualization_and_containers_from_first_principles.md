@@ -589,17 +589,17 @@ A database VM shows high CPU with low throughput. Its working set is 200 GiB of 
 | QEMU | Full-featured user-space VMM and device emulator | Wide device and architecture support |
 | Firecracker | Minimal Rust VMM for microVMs | Under 125 ms boot, under 5 MiB overhead, jailer |
 | Cloud Hypervisor | Rust VMM for modern cloud workloads | Used by Kata Containers |
-| Xen, VMware ESXi, Hyper-V | Type 1 hypervisors | |
+| Xen / VMware ESXi / Hyper-V | Type 1 hypervisors | |
 | virtio | Paravirtual device standard (OASIS) | net, block, vsock, fs, balloon |
-| VFIO, SR-IOV | Device passthrough with IOMMU protection | Near-native I/O, harder migration |
-| runc, crun | OCI runtimes that build containers from namespaces and cgroups | Details in the devops runtimes page |
+| VFIO / SR-IOV | Device passthrough with IOMMU protection | Near-native I/O, harder migration |
+| runc / crun | OCI runtimes that build containers from namespaces and cgroups | Details in the devops runtimes page |
 | gVisor (`runsc`) | User-space kernel sandbox, OCI-compatible | Platforms: systrap (default), KVM, ptrace |
 | Kata Containers | OCI runtime that runs pods in lightweight VMs | QEMU, Cloud Hypervisor, Firecracker, Dragonball |
-| `unshare`, `nsenter`, `lsns` | Create, enter and list namespaces | `lsns` shows every namespace on the host |
+| `unshare` / `nsenter` / `lsns` | Create, enter and list namespaces | `lsns` shows every namespace on the host |
 | `systemd-cgls`, `systemd-run --scope -p MemoryMax=` | Inspect and create cgroups | |
-| `capsh`, `getpcaps`, `pscap` | Inspect capabilities | |
-| libseccomp, `strace -f` | Build seccomp filters, discover needed syscalls | |
-| `perf kvm stat` | Count VM exits by reason | First tool for VM performance problems |
+| `capsh` / `getpcaps` / `pscap` | Inspect capabilities | |
+| libseccomp / `strace` | Build seccomp filters, discover needed syscalls | |
+| `perf` | Count VM exits by reason | First tool for VM performance problems |
 
 ---
 

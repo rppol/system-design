@@ -976,7 +976,7 @@ and a graph.
 | `golang.org/x/sync/singleflight` | Collapses concurrent identical requests into one call — the standard cache-stampede fix |
 | `go.uber.org/goleak` | Fails a test that leaves a goroutine behind; `VerifyTestMain(m)` covers a whole package |
 | `goroutineleak` profile `[1.27]` | GA: finds goroutines blocked on a primitive that can never be unblocked, via `runtime/pprof` and `/debug/pprof/goroutineleak` |
-| `net/http/pprof` goroutine profile | `?debug=2` prints every goroutine's stack — the 3am tool for finding what they are all blocked on |
+| `net/http/pprof` | `?debug=2` prints every goroutine's stack — the 3am tool for finding what they are all blocked on |
 | `runtime/metrics` `[1.26]` | `/sched/goroutines`, `/sched/goroutines-created:goroutines` — export both; a rising first with a flat rate is a leak |
 | `go test -race` | Catches unsynchronised access on the interleavings it actually observes; run it in CI on every package |
 | `testing/synctest` `[1.25]` | A fake clock and deterministic scheduling inside a bubble; `synctest.Sleep` `[1.27]` advances and settles |

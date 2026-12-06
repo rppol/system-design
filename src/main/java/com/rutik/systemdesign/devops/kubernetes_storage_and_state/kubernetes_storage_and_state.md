@@ -656,7 +656,7 @@ FIX 2 is often the better default: a rolling update gives every Pod the same con
 | EFS / Filestore / Azure Files CSI | Shared filesystems (RWX) |
 | CSI snapshot controller | Volume snapshots/restore (control-plane controller plus the snapshot CRDs and webhook, installed by the distribution) |
 | CSI sidecars (`external-provisioner`, `external-attacher`, `external-resizer`, `external-snapshotter`, `node-driver-registrar`, `livenessprobe`) | Standard containers shipped with a CSI driver; they watch the API and call the driver's gRPC services |
-| `kubectl get csidrivers,csinodes` | Which drivers are installed and which are registered on each node |
+| `kubectl` | Which drivers are installed and which are registered on each node |
 | Velero | PVC + object backup/restore, DR |
 | OpenEBS / Rook-Ceph / Longhorn | Software-defined storage in-cluster |
 | `kubectl get pv,pvc,sc` | Inspect storage bindings |

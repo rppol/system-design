@@ -487,8 +487,8 @@ int main() {
 | `CUDA_MPS_SM_PARTITION` | Bind a client to a static partition | Required for every client in static mode |
 | `CUDA_MPS_CLIENT_PRIORITY` | `0` normal, `1` below normal | Maps stream priorities to a lower internal range, a hint only |
 | `cuCtxCreate` + `CU_EXEC_AFFINITY_TYPE_SM_COUNT` | Programmatic SM limit | Volta+ MPS only, rounds up, check with `cuCtxGetExecAffinity` |
-| `nvidia-smi -c EXCLUSIVE_PROCESS` | Compute mode | Recommended so the MPS server is the single arbiter |
-| `nvidia-smi memory-limits` / NVML | MPS v3 cgroup memory limits | CUDA 13.4+, cgroup v2, non-MIG |
+| `nvidia-smi` | Compute mode | Recommended so the MPS server is the single arbiter |
+| `nvidia-smi` / NVML | MPS v3 cgroup memory limits | CUDA 13.4+, cgroup v2, non-MIG |
 | NVIDIA k8s-device-plugin | `sharing.timeSlicing` or `sharing.mps` replicas | Mutually exclusive, MPS sharing experimental, not on MIG devices |
 | MIG (`nvidia-smi mig`) | Hardware partitions | Up to seven instances, supports MPS on top |
 

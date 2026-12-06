@@ -614,15 +614,15 @@ requirement before treating SQL/PGQ as a drop-in replacement for a variable-leng
 
 | Tool / Spec | Family | Role |
 |---|---|---|
-| Cypher 25 / GQL (ISO/IEC 39075:2024) | Declarative | Native property-graph query — full coverage in the parent module |
+| Cypher / GQL (ISO/IEC 39075:2024) | Declarative | Native property-graph query — full coverage in the parent module |
 | openCypher | Declarative | Multi-vendor Cypher dialect, now converging implementors toward GQL |
-| Apache TinkerPop 3.8.1 / Gremlin | Imperative | Vendor-neutral traversal API and bytecode protocol |
+| Apache TinkerPop (3.8.1) / Gremlin | Imperative | Vendor-neutral traversal API and bytecode protocol |
 | Gremlin Server | Imperative | Reference server executing Gremlin bytecode over any TinkerPop-compliant graph |
 | Apache Jena / ARQ | RDF | Java RDF framework and SPARQL engine; source of the `{n,m}` nonstandard path extension |
-| SPARQL 1.1 (W3C Recommendation, 2013) | RDF | Query, Update, Federated Query, and 8 further Recommendations |
-| SPARQL 1.2 / RDF 1.2 (W3C Working Draft / Candidate Recommendation, 2026) | RDF | In-progress standardization of RDF-star / SPARQL-star triple terms |
+| SPARQL (1.1, W3C Recommendation, 2013) | RDF | Query, Update, Federated Query, and 8 further Recommendations |
+| SPARQL (1.2) / RDF (1.2, W3C Working Draft / Candidate Recommendation, 2026) | RDF | In-progress standardization of RDF-star / SPARQL-star triple terms |
 | SQL/PGQ (ISO SQL:2023 Part 16) | SQL-embedded | Graph pattern matching inside standard SQL — `CREATE PROPERTY GRAPH`, `GRAPH_TABLE` |
-| Oracle PGQL 2.1 (PGX 25.4) | SQL-embedded | Oracle's SQL-like predecessor to SQL/PGQ, still supported |
+| PGQL (2.1, PGX 25.4) | SQL-embedded | Oracle's SQL-like predecessor to SQL/PGQ, still supported |
 | TigerGraph GSQL | Vendor | Native SQL-flavored distributed graph language, plus openCypher translation |
 | ArangoDB AQL | Vendor | Native multi-model query language, independent of GQL/SQL-PGQ convergence |
 | NebulaGraph nGQL | Vendor | Native language plus a partial openCypher-compatible subset |

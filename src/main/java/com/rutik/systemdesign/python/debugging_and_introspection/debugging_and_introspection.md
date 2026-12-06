@@ -553,7 +553,7 @@ whose shutdown commits work.
 | `debugpy` | PyPI | Debug Adapter Protocol server used by VS Code |
 | `py-spy` | PyPI (Rust) | `dump` and `--native` read stacks without running code in the target |
 | `gdb` + `python-gdb.py` | Native | `py-bt`, `py-list`, `py-locals`; needs CPython debug symbols |
-| `pytest --pdb` / `--trace` | Test runner | Post-mortem on failure / stop at test start |
+| `pytest` / `--trace` | Test runner | Post-mortem on failure / stop at test start |
 
 ---
 

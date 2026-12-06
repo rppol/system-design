@@ -423,7 +423,7 @@ A team reported "no improvement" from the AOT cache. Their benchmark measured `t
 | `-Xlog:cds` , `-Xlog:cds+lambda=debug` | The same for classic CDS |
 | `-Xlog:class+load` | Per-class origin — `source: shared objects file` means it came from the cache |
 | `jcmd <pid> VM.flags -all` | Confirm which cache flags a running JVM actually has |
-| Spring Boot `-Djarmode=tools ... extract` | Explode a fat jar so its classes are cacheable |
+| Spring Boot | Explode a fat jar so its classes are cacheable |
 | `-Dspring.context.exit=onRefresh` | Make a Spring training run terminate after context refresh |
 
 ---

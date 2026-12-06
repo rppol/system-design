@@ -652,16 +652,16 @@ An engineer adds "ACK of the ACK" to make two services commit together over an u
 
 | Tool / System | What it embodies | Notes |
 |---------------|-----------------|-------|
-| etcd, Consul | Raft replicated state machine | Linearizable reads via ReadIndex or leases |
+| etcd / Consul | Raft replicated state machine | Linearizable reads via ReadIndex or leases |
 | Apache ZooKeeper | Zab atomic broadcast | Linearizable writes; reads are sequentially consistent unless you `sync` |
 | Google Spanner | Paxos + TrueTime | External consistency via commit wait |
-| CockroachDB, YugabyteDB | Raft per range + HLC | Uncertainty intervals instead of atomic clocks |
-| Cassandra, Riak | Leaderless replication, tunable quorums | Phi accrual failure detection in Cassandra |
-| Tendermint / CometBFT, HotStuff | Byzantine fault-tolerant consensus | 3f + 1 validators |
-| Jepsen, Knossos, Elle | History checkers for linearizability and transactional anomalies | Used to audit real databases |
+| CockroachDB / YugabyteDB | Raft per range + HLC | Uncertainty intervals instead of atomic clocks |
+| Cassandra / Riak | Leaderless replication, tunable quorums | Phi accrual failure detection in Cassandra |
+| Tendermint / CometBFT / HotStuff | Byzantine fault-tolerant consensus | 3f + 1 validators |
+| Jepsen / Knossos / Elle | History checkers for linearizability and transactional anomalies | Used to audit real databases |
 | Porcupine | Fast linearizability checker (Go) | Used in MIT 6.5840 lab tests |
 | TLA+ / PlusCal | Model checking protocol designs | Used for Paxos, Raft and at AWS |
-| FoundationDB simulation, Antithesis | Deterministic simulation testing | Replays every interleaving and fault deterministically |
+| FoundationDB simulation / Antithesis | Deterministic simulation testing | Replays every interleaving and fault deterministically |
 
 ---
 

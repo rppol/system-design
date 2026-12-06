@@ -683,10 +683,10 @@ installers. Serve and consume `application/vnd.pypi.simple.v1+json`.
 | `pypi-attestations` | Attestation tooling | CLI/library to sign, verify, and inspect PEP 740 / Sigstore attestations | Also converts between raw Sigstore bundles and PEP 740 objects |
 | `gh-action-pypi-publish` | Trusted publishing | GitHub Action that exchanges a job's OIDC token for a scoped PyPI upload token and attaches an attestation | Covered mechanically in the parent module, §6 |
 | PyPI Integrity API | Provenance lookup | Exposes signing identity and source workflow per uploaded file | Consumer-side programmatic verification target |
-| PyPI Project Quarantine | Index-level containment | Reversible "hidden from install, not deleted" state for a suspected-malicious project | In active use since August 2024 |
-| PyPI 14-day upload window | Index-level containment | Rejects new files on any release older than 14 days, so stale releases cannot be poisoned | Merged 2026-07-08; no API yet to query a release's state (PEP 694) |
+| PyPI | Index-level containment | Project Quarantine: a reversible "hidden from install, not deleted" state for a suspected-malicious project | In active use since August 2024 |
+| PyPI | Index-level containment | 14-day upload window: rejects new files on any release older than 14 days, so stale releases cannot be poisoned | Merged 2026-07-08; no API yet to query a release's state (PEP 694) |
 | PEP 691 JSON simple API | Index protocol | Machine-readable index format that receives all new index metadata | PEP 833 froze the HTML (PEP 503) form on PyPI in August 2026; mirrors should serve and consume JSON |
-| PyPI Organizations | Account/access management | Team-managed ownership of a project collection | Namespace *reservation*: PEP 752 (repository namespaces) was accepted 2026-06-29; PEP 755 (the PyPI grant policy) was withdrawn 2026-10-02 |
+| PyPI | Account/access management | Organizations: team-managed ownership of a project collection | Namespace *reservation*: PEP 752 (repository namespaces) was accepted 2026-06-29; PEP 755 (the PyPI grant policy) was withdrawn 2026-10-02 |
 | Dependency-Track | SBOM platform | Continuously matches an org's SBOMs against vulnerability feeds | Common CycloneDX-ecosystem consumer |
 
 ---

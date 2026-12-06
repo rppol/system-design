@@ -838,7 +838,7 @@ Any test or alert that matches a `func1` symbol name needs updating.
 | speedscope | Standalone flame-graph viewer that reads pprof protobufs |
 | Graphviz | Required by `go tool pprof`'s `web` and `-http` graph view |
 | Delve | The Go debugger — needs the DWARF that `-w` strips |
-| `perf` / eBPF profilers | Whole-machine profiling that sees the kernel side Go's profiler cannot |
+| `perf` / Parca / Grafana Pyroscope | Whole-machine profiling that sees the kernel side Go's profiler cannot |
 | `govulncheck` | Not a profiler, but the other thing to run before exposing an admin endpoint |
 
 ---

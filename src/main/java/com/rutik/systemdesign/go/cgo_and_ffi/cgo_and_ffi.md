@@ -664,10 +664,10 @@ binary actually chose.
 | `musl-gcc` / Alpine | The practical route to a genuinely static cgo binary, since fully static glibc is unsupported |
 | `github.com/ebitengine/purego` | Calls into a shared library via `dlopen`/`dlsym` with no C compiler at build time |
 | `github.com/tetratelabs/wazero` | A pure-Go WebAssembly runtime; runs a C library compiled to `wasm32-wasi` in-process with `CGO_ENABLED=0` intact |
-| `modernc.org/sqlite`, `modernc.org/libc` | Machine-translated C-to-Go libraries; the existence proof that "there is no pure-Go option" is often false |
-| `gdb`, `lldb`, `delve` | `delve` handles the Go side; a C segfault needs a native debugger and a core dump |
-| `perf`, `valgrind`, ASan/UBSan | The only way to profile or memory-check the C half; Go's own tools stop at the boundary |
-| `GODEBUG=cgocheck=1`, `GOEXPERIMENT=cgocheck2` | The default cheap pointer check, and the thorough expensive one for CI |
+| `modernc.org/sqlite` / `modernc.org/libc` | Machine-translated C-to-Go libraries; the existence proof that "there is no pure-Go option" is often false |
+| `gdb` / `lldb` / `delve` | `delve` handles the Go side; a C segfault needs a native debugger and a core dump |
+| `perf` / `valgrind` / ASan / UBSan | The only way to profile or memory-check the C half; Go's own tools stop at the boundary |
+| `GODEBUG=cgocheck=1` / `GOEXPERIMENT=cgocheck2` | The default cheap pointer check, and the thorough expensive one for CI |
 | `GODEBUG=netdns=2` | Logs which DNS resolver the binary selected — the fastest way to diagnose §10.7 |
 | `govulncheck` | Scans Go dependencies only; C dependencies need OS package scanning, which is extra CI you now own |
 

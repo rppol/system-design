@@ -1006,7 +1006,7 @@ prompt and append dynamic data at the end (see the agents sub-file).
 | `llama-quantize` | k-quants, i-quants, MXFP4, NVFP4; `--target-bpw` and `--target-size` for automatic mixed precision |
 | `mlx_lm.convert` | `--q-mode` takes affine, mxfp4, nvfp4 or mxfp8; mixed-bit recipes; DWQ, AWQ, GPTQ in mlx-lm |
 | llm-compressor | v0.10.0.5; GPTQ, AWQ, FP8, NVFP4, MXFP4 for vLLM (AutoAWQ is archived) |
-| Unsloth Dynamic v3.1 | Per-layer GGUF quants with an agentic imatrix (vendor-measured quality) |
+| Unsloth Dynamic (v3.1) | Per-layer GGUF quants with an agentic imatrix (vendor-measured quality) |
 
 ---
 

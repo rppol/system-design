@@ -477,13 +477,13 @@ kubectl get resourceclaims -A -o json | jq -r '
 
 | Tool | Category | Role | Note |
 |---|---|---|---|
-| NVIDIA DRA Driver for GPUs | Driver | Publishes GPUs, MIG slices, IMEX channels; dynamic MIG, MPS, ComputeDomain | The reference implementation; required for GB200 multi-node NVLink |
+| Dynamic Resource Allocation | Driver | Publishes GPUs, MIG slices, IMEX channels; dynamic MIG, MPS, ComputeDomain | The reference implementation; required for GB200 multi-node NVLink |
 | Intel resource drivers for Kubernetes | Driver | GPU, Gaudi and QAT through one API | Proof the vendor-neutral contract works |
 | NVIDIA GPU Operator | Node lifecycle | Installs driver, toolkit, DCGM, and the DRA driver | Owns node bring-up; see [gpu_node_lifecycle](../case_studies/cross_cutting/gpu_node_lifecycle.md) |
 | Kueue | Quota and gang admission | Queues DRA-backed jobs, enforces per-team quota | TAS does **not** account for DRA devices — §10 |
 | Volcano 1.15 | Batch scheduler | DRA queue quota in the capacity plugin | Replaces the default scheduler for its Pods |
 | `kubectl get resourceslices` | Inspection | Ground truth for what the driver published | Empty output means no driver, not no DRA |
-| CDI (Container Device Interface) | Runtime | The format `NodePrepareResources` returns | Applied by containerd/CRI-O before container start |
+| Container Device Interface | Runtime | The format `NodePrepareResources` returns | Applied by containerd/CRI-O before container start |
 | `DeviceTaintRule` | Fencing | Declarative device-level taints from a health controller | GA and on by default in 1.37; Beta and **off by default** in 1.36 |
 
 ---

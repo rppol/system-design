@@ -718,13 +718,13 @@ The broken run looks complete in the UI: it has a data parameter and the right m
 | MLflow Model Registry | Model lifecycle | Version aliases (`@champion`, `@challenger`) + version tags |
 | Weights & Biases | Experiment tracking | Rich visualization, Sweeps, Artifacts |
 | Comet ML | Experiment tracking | Auto code capture, diff logging |
-| Optuna 5.x | HPO | TPE sampler (multivariate by default), stable `GPSampler`, Hyperband pruner, PED-ANOVA importance, distributed via shared storage |
+| Optuna (5.x) | HPO | TPE sampler (multivariate by default), stable `GPSampler`, Hyperband pruner, PED-ANOVA importance, distributed via shared storage |
 | Ray Tune | HPO | Distributed HPO, PBT, integrates with all trackers |
 | Hyperopt | HPO | No longer maintained upstream — use Optuna |
 | DVC | Data + pipeline versioning | Git-native, content-addressable storage |
 | DVCLive | Metric logging for DVC | Integrates with DVC pipelines |
 | uv (`uv.lock`) | Environment locking | Universal cross-platform lock with hashes; `uv sync --locked` fails on drift; exports PEP 751 `pylock.toml` |
-| pip-tools / `pip lock` | Environment locking | `pip-compile --generate-hashes` for requirements files; `pip lock` (pip 25.1+, experimental) writes `pylock.toml` |
+| pip-tools / `pip` | Environment locking | `pip-compile --generate-hashes` for requirements files; `pip lock` (pip 25.1+, experimental) writes `pylock.toml` |
 | Delta Lake | Data versioning | ACID Parquet, time travel queries |
 | Git LFS | Large file versioning | Simple but not ML-optimized |
 | Pachyderm (HPE) | Data versioning | Kubernetes-native, strong lineage; open-source repo inactive since its last release, v2.12.2 (2025-01-15, checked 2026-11-25), so treat it as legacy and prefer DVC or lakeFS for new work |

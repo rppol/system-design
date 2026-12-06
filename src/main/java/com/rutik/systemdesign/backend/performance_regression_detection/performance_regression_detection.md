@@ -941,13 +941,13 @@ everything. Detection latency is almost always the cheaper thing to spend.
 | **`hyperfine`** | Benchmark runner | `--export-json` output feeds straight into a result store. Warm-up and outlier detection built in |
 | **Criterion.rs / JMH / pyperf** | Language harnesses | Emit JSON per run. Store the samples, not the summary |
 | **k6 / Gatling** | Service-level load | Threshold gates for the *wide* pre-merge check. See [`load_and_performance_testing.md`](../load_and_performance_testing/load_and_performance_testing.md) |
-| **TimescaleDB / Prometheus + long-term store / ClickHouse** | Result time series | Any of these works. Retention is the requirement, not the engine. Do not put this in an ephemeral CI artifact store |
+| **TimescaleDB / Prometheus / ClickHouse** | Result time series | Any of these works. Retention is the requirement, not the engine. Do not put this in an ephemeral CI artifact store |
 | **Grafana** | Series visualisation | Overlay detected change points and ratcheted baselines on the raw series. The overlay is what makes triage fast |
 | **`git bisect run`** | Attribution | Only with a statistical predicate and a working `125` skip path (§6.5) |
 | **Spinnaker / Kayenta** | Automated canary analysis | Concurrent-baseline comparison with statistical scoring |
 | **Argo Rollouts / Flagger** | Progressive delivery | Kubernetes-native canary with metric-based analysis and automatic rollback |
 | **Parca / Grafana Pyroscope** | Continuous profiling | The differential-profile follow-up. See [`continuous_profiling.md`](../../hld/observability/continuous_profiling.md) |
-| **`cpupower`, `taskset`, `cset`, cgroup v2** | Noise reduction | The cheapest sensitivity you will ever buy (§6.4) |
+| **`cpupower` / `taskset` / `cset`** | Noise reduction | The cheapest sensitivity you will ever buy (§6.4) |
 
 ---
 

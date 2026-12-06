@@ -942,13 +942,13 @@ once when you change a tiler.
 |------|------|
 | CUTLASS 4.8.1 (C++) | CuTe headers under `include/cute/`: `Layout`, `Tensor`, layout algebra, MMA and copy atoms for sm_80 to sm_100 |
 | `nvidia-cutlass-dsl` (pip) | CuTe DSL: `cutlass.cute`, `cutlass.cute.nvgpu` (warp, `cpasync`, `tcgen05`), `cutlass.pipeline`, `cutlass.utils` |
-| `cute::print`, `print_layout`, `print_latex` | Print a layout as text, as a 2-D table, or as LaTeX for a TV-layout picture |
+| `cute::print` / `cute::print_layout` / `cute::print_latex` | Print a layout as text, as a 2-D table, or as LaTeX for a TV-layout picture |
 | `cute.printf` | Device-side print of resolved DSL values |
-| `cute.compile` options (`KeepPTX`, `KeepSASS`, `GenerateLineInfo`) | Inspect the PTX and SASS a DSL kernel produced |
+| `cute.compile` | Inspect the PTX and SASS a DSL kernel produced |
 | Nsight Compute (`ncu`) | Bank-conflict counters, memory throughput, Tensor Core utilization. See [Profiling & Performance Analysis](../profiling_and_performance_analysis/profiling_and_performance_analysis.md) |
 | `compute-sanitizer` | Out-of-bounds tail tiles and shared-memory races |
 | CUTLASS `examples/cute/tutorial/` and `examples/python/CuTeDSL/cute/notebooks/` | The SGEMM tutorial series and the layout-algebra notebooks |
-| Triton, cuTile, ThunderKittens, TileLang | Alternative tile languages. See [Triton & Kernel DSLs](../triton_and_kernel_dsls/triton_and_kernel_dsls.md) |
+| Triton / cuTile / ThunderKittens / TileLang | Alternative tile languages. See [Triton & Kernel DSLs](../triton_and_kernel_dsls/triton_and_kernel_dsls.md) |
 
 ---
 

@@ -1067,7 +1067,7 @@ not derived from the step-count ratio alone. Always benchmark, never extrapolate
 |---|---|
 | **LLaDA (open weights + code)** | Reference implementation of an 8B masked diffusion LM; basis for most open research replication |
 | **Mercury / Mercury Coder API (Inception Labs)** | Commercial hosted diffusion-LM, primarily for code completion integrations |
-| **SGLang diffusion-LM serving** | Native serving for LLaDA2.0, SDAR and DiffusionGemma; `--dllm-algorithm` picks the commit rule, FDFO scheduling lets converged requests leave the batch early |
+| **SGLang** | Native serving for LLaDA2.0, SDAR and DiffusionGemma; `--dllm-algorithm` picks the commit rule, FDFO scheduling lets converged requests leave the batch early |
 | **Gemini Diffusion (Google DeepMind, experimental)** | Closed experimental access; benchmarked via Google's API preview program |
 | **HuggingFace `diffusers`** | Primarily an image/audio diffusion library, but increasingly used as a reference for discrete-diffusion samplers ported to text |
 | **PyTorch / `transformers`** | Standard backbone for implementing the bidirectional transformer used by LLaDA/SEDD-style models — same architecture class as BERT, but with the masked-diffusion training loop (§6.2) instead of static 15% MLM |

@@ -841,10 +841,10 @@ Default chunk_time_interval=7 days may be wrong. For high-write workloads (1B ro
 | `TimescaleDB` | PostgreSQL extension for time-series (hypertables, compression, continuous aggs) — open-source name unchanged |
 | Tiger Cloud | Managed `TimescaleDB` platform from Tiger Data (formerly Timescale Cloud); adds Hypercore hybrid row-columnar storage |
 | pg_partman | Automated partition management for PostgreSQL |
-| InfluxDB 3 Core / Enterprise | Purpose-built TSDB, GA April 2025 — Rust on Arrow/DataFusion/Parquet/Flight, unlimited cardinality; Enterprise adds HA/security/scale |
+| InfluxDB 3 Core / InfluxDB 3 Enterprise | Purpose-built TSDB, GA April 2025 — Rust on Arrow/DataFusion/Parquet/Flight, unlimited cardinality; Enterprise adds HA/security/scale |
 | Telegraf | Agent for collecting metrics (InfluxDB ecosystem) |
 | ClickHouse | Columnar OLAP with time-series strengths |
-| Prometheus 3.x | Pull-based metrics (PromQL, Alertmanager); opt-in Remote-Write 2.0 + native histograms (stable `[3.8]`) |
+| Prometheus (3.x) | Pull-based metrics (PromQL, Alertmanager); opt-in Remote-Write 2.0 + native histograms (stable `[3.8]`) |
 | Thanos | Long-term storage and multi-cluster Prometheus |
 | VictoriaMetrics | Prometheus-compatible (PromQL + MetricsQL) long-term store; lower memory/disk footprint than Prometheus at the same series count |
 | QuestDB | Column-oriented SQL TSDB for extreme ingest; `ASOF JOIN`/`SAMPLE BY`/`LATEST ON`, InfluxDB line-protocol ingest |

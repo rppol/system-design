@@ -728,19 +728,19 @@ return TrainState(new_params, opt_state, key), loss
 
 | Tool | Purpose | Notes |
 |---|---|---|
-| JAX 0.12.1 | Transformations, sharding, compilation | Python 3.12+, NumPy 2.2+ |
+| JAX (0.12.1) | Transformations, sharding, compilation | Python 3.12+, NumPy 2.2+ |
 | `jax.make_jaxpr`, `jit(...).trace/lower/compile` | Inspect each compilation stage | `compiled.cost_analysis()["flops"]`, `compiled.memory_analysis()` |
-| `jax_log_compiles`, `jax_explain_cache_misses` | Find recompilation and its cause | Turn both on in the first run of any new training script |
-| Persistent compilation cache | Reuse executables across processes | `jax_compilation_cache_dir`; writes entries that took over 1.0 s to compile by default |
+| `jax_log_compiles` / `jax_explain_cache_misses` | Find recompilation and its cause | Turn both on in the first run of any new training script |
+| JAX | Reuse executables across processes | `jax_compilation_cache_dir`; writes entries that took over 1.0 s to compile by default |
 | `jax.profiler` | Device traces | View in Perfetto or TensorBoard |
-| `XLA_FLAGS=--xla_dump_to=DIR` | Dump HLO before and after passes | Read fusion decisions and inserted collectives |
+| `XLA_FLAGS` | Dump HLO before and after passes | Read fusion decisions and inserted collectives |
 | `jax.debug.print`, `jax.debug.breakpoint`, `jax.disable_jit()` | Debug inside compiled code | `disable_jit` runs ops eagerly for pdb |
 | `jax.experimental.checkify` | Runtime checks (NaN, out-of-bounds) inside `jit` | Adds error values to the program |
 | Optax | Optimizers and gradient transforms | `chain`, `clip_by_global_norm`, `adamw`, schedules |
 | Flax NNX | Module system | Recommended for new Flax users, Linen stays supported |
 | Orbax | Checkpointing sharded pytrees | Multi-host, async saves |
 | Pallas | Custom kernels in JAX | `jax.pallas` or `jax.experimental.pallas`; TPU via Mosaic, GPU via Triton or Mosaic GPU |
-| MaxText, AXLearn | Reference large-model training code | Pure JAX, sharding-annotation style |
+| MaxText / AXLearn | Reference large-model training code | Pure JAX, sharding-annotation style |
 
 ---
 

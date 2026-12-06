@@ -474,7 +474,7 @@ A: Specifications describe WHERE clauses: which rows match. "Top 10 customers by
 
 | Technology | What it gives you | When to reach for it |
 |-----------|-------------------|---------------------|
-| Spring Data JPA `Specification<T>` + `JpaSpecificationExecutor<T>` | Criteria-API specs with `and`/`or` and `findAll(spec)` | Optional search criteria over JPA repositories |
+| Spring Data JPA Specification + `JpaSpecificationExecutor` | Criteria-API specs with `and`/`or` and `findAll(spec)` | Optional search criteria over JPA repositories |
 | Spring Data JPA 4.0+ `PredicateSpecification<T>`, `UpdateSpecification<T>`, `DeleteSpecification<T>` | Query-type-agnostic predicates and bulk update/delete specs | New code on Spring Data JPA 4.x |
 | Querydsl | Type-safe predicates from generated Q-classes; `QuerydslPredicateExecutor` | Compile-checked field paths in large JPA codebases |
 | `java.util.function.Predicate` | `and`, `or`, `negate`, `Predicate.not` | In-memory filtering with no query translation |

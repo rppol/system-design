@@ -533,13 +533,13 @@ print(torch.equal(x[0, 0, 1], clip[0, 1, 0]))  # True
 |------|---------|------|
 | TorchCodec | Video and audio decoding to PyTorch tensors on CPU or CUDA | `VideoDecoder`, time-based access with `get_frames_played_at`. Replaces torchvision's deprecated video decoding |
 | FFmpeg | Transcode, resize, cut, extract frames | The decoder under most Python libraries |
-| PyAV, decord | Python decoding libraries | Common in older training code |
+| PyAV / decord | Python decoding libraries | Common in older training code |
 | NVIDIA DALI | GPU decode and augmentation pipelines | Moves decode off the CPU |
 | Hugging Face `transformers` | VideoMAE, TimeSformer, ViViT, V-JEPA 2, video VLMs | `AutoVideoProcessor` handles frame sampling for newer models |
 | MMAction2 (OpenMMLab) | Recognition, localization and spatio-temporal detection model zoo | Configs for TSN, TSM, SlowFast, VideoMAE and more |
 | PyTorchVideo | Model zoo and transforms for SlowFast, X3D and others | Reference implementations from the SlowFast authors' group |
 | SAM 2 / SAM 3 | Promptable video segmentation and tracking | See the open-vocabulary deep dive |
-| Gemini API, other video VLMs | Video question answering, captions, zero-shot labeling | Cost scales with sampled frames times tokens per frame |
+| Gemini API | Video question answering, captions, zero-shot labeling | Cost scales with sampled frames times tokens per frame |
 
 ---
 

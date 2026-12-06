@@ -852,16 +852,16 @@ A shuffled-labels control is the cheap cross-check: fit the same classifier on r
 
 | Tool | Purpose | Notes |
 |---|---|---|
-| PyTorch `torch.optim` parameter groups | Per-stage learning rates and weight decay | A param-group dict may carry its own `lr`; PyTorch 2.15 docs checked |
+| `torch.optim` | Per-stage learning rates and weight decay | A param-group dict may carry its own `lr`; PyTorch 2.15 docs checked |
 | `torch.optim.lr_scheduler.OneCycleLR` | Warmup then decay, one `max_lr` per group | Set `div_factor=32`, `final_div_factor=1`, `pct_start=0.1`, `anneal_strategy="linear"` for an STLR shape |
-| torchvision model weights | Pretrained backbones with matching transforms | `ResNet50_Weights.IMAGENET1K_V2`: 80.858 top-1, 25,557,032 params, 4.09 GFLOPS |
+| torchvision | Pretrained backbones with matching transforms | `ResNet50_Weights.IMAGENET1K_V2`: 80.858 top-1, 25,557,032 params, 4.09 GFLOPS |
 | `torch.nn.BatchNorm2d` | Source of both the adaptation problem and the TTA lever | Default `momentum=0.1`; `momentum=None` gives a cumulative average; buffers set to `None` force batch statistics |
 | `torch.autograd.Function` | Custom backward for gradient reversal | Custom autograd functions are documented in the autograd notes |
-| `scipy.stats.ks_2samp`, `chi2_contingency` | Univariate and categorical two-sample tests | `ks_2samp` is exact when both samples have fewer than 10,000 points under `method="auto"` |
+| `scipy.stats.ks_2samp` / `scipy.stats.chi2_contingency` | Univariate and categorical two-sample tests | `ks_2samp` is exact when both samples have fewer than 10,000 points under `method="auto"` |
 | scikit-learn `cross_val_predict`, `LogisticRegression` | Out-of-fold domain classifier | The classifier-two-sample-test detector of Rabanser et al. |
 | DomainBed | Domain generalization testbed (seven datasets, nine baselines, three selection criteria) | Released with Gulrajani and Lopez-Paz; use it to see ERM as a baseline |
 | WILDS | In-the-wild distribution-shift benchmark, 10 datasets | Open-source package with data loading and standard evaluation (wilds.stanford.edu) |
-| LoRA, QLoRA, PEFT adapters | Parameter-efficient transfer for large models | See [LoRA](../../llm/fine_tuning/lora.md), [QLoRA](../../llm/fine_tuning/qlora.md), [PEFT Methods](../../llm/fine_tuning/peft_methods.md) |
+| LoRA / QLoRA / PEFT | Parameter-efficient transfer for large models | See [LoRA](../../llm/fine_tuning/lora.md), [QLoRA](../../llm/fine_tuning/qlora.md), [PEFT Methods](../../llm/fine_tuning/peft_methods.md) |
 | Drift detectors (MMD, classifier drift, PSI) | Production detection | See [Monitoring and Drift Detection](../monitoring_and_drift_detection/monitoring_and_drift_detection.md) and [Production Quality Monitoring and Drift](../../mlops/production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md) |
 
 ---

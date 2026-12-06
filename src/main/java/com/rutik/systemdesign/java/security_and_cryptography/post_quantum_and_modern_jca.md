@@ -539,7 +539,7 @@ The two-provider split in the table below (`SunJCE` for KEM/ML-KEM, `SUN` for ML
 | `Security.getProviders(String filter)` | Runtime check of which provider actually answers a given algorithm — the §6 pattern for never assuming |
 | `PEMEncoder` / `PEMDecoder` (JEP 470/524/538, preview through JDK 27) | Standard PEM read/write once it exits preview, replaces hand-rolled Base64 framing of keys and certs |
 | `SSLParameters.setNamedGroups(String[])` | Same negotiation control as `jdk.tls.namedGroups`, scoped to one connection instead of the whole JVM |
-| `keytool -importkeystore` | Migrate a legacy JKS store forward while also planning for PQ-signed certificate chains |
+| `keytool` | Migrate a legacy JKS store forward while also planning for PQ-signed certificate chains |
 | Java Flight Recorder (JFR) | Profile the actual CPU cost of a KEM/KDF swap under load rather than assuming from §8's table alone |
 
 ---

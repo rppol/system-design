@@ -397,13 +397,13 @@ Akka moved from Apache 2.0 to the Business Source License 1.1 with version 2.7 i
 | Tool | Pattern | Notes |
 |------|---------|-------|
 | `java.util.concurrent.locks.ReentrantLock`, `Condition` | Monitor, Guarded Suspension | Multiple condition queues, timed and interruptible waits |
-| `ArrayBlockingQueue`, `LinkedBlockingQueue` | Monitor + Guarded Suspension | Ready-made bounded buffer |
+| `ArrayBlockingQueue` / `LinkedBlockingQueue` | Monitor + Guarded Suspension | Ready-made bounded buffer |
 | `AtomicBoolean.compareAndSet` | Balking | Lock-free state guard |
 | `ExecutorService.shutdown` / `awaitTermination` / `close` | Two-Phase Termination | `close()` from JDK 19 |
-| `CompletableFuture` + single-thread executor | Active Object | Future-returning proxy |
+| `CompletableFuture` + Executors.newSingleThreadExecutor | Active Object | Future-returning proxy |
 | `java.nio.channels.Selector` | Reactor | `epoll` (Linux), `kqueue` (macOS) |
 | `AsynchronousSocketChannel`, `CompletionHandler` | Proactor API | NIO.2, JDK 7 |
-| Netty, Vert.x, Reactor Netty | Multiple Reactors | Production event loops |
+| Netty / Vert.x / Reactor Netty | Multiple Reactors | Production event loops |
 | Apache Pekko, Akka, Erlang/OTP, Microsoft Orleans | Actor | Supervision, clustering, virtual actors (Orleans) |
 | Spring Boot graceful shutdown | Two-Phase Termination | On by default; bounded by `spring.lifecycle.timeout-per-shutdown-phase` |
 

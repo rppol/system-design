@@ -913,7 +913,7 @@ A team swapped SDXL for SDXL-Turbo to cut latency and kept the pipeline's `guida
 | `torchvision.utils.make_grid` | Visualize generated image grids |
 | `pytorch-fid` | Compute FID score for generated images |
 | `clean-fid` | More accurate FID (proper resize filters) |
-| `diffusers` LCM / Turbo pipelines | `LCMScheduler`, `load_lora_weights` for LCM-LoRA, SDXL-Turbo and FLUX.1 [schnell] few-step pipelines |
+| `diffusers` | `LCMScheduler`, `load_lora_weights` for LCM-LoRA, SDXL-Turbo and FLUX.1 [schnell] few-step pipelines |
 | VAR (FoundationVision/VAR) | Reference next-scale autoregressive image generation |
 | `StyleGAN2-ADA` (NVIDIA) | Reference StyleGAN2 implementation with limited data augmentation |
 | `accelerate` (HuggingFace) | Multi-GPU/TPU training for diffusion models |

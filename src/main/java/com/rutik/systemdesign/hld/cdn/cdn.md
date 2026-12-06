@@ -819,11 +819,11 @@ A CDN outage is global and yours to explain. Decide in advance whether the origi
 | Category | Tools | Notes |
 |---|---|---|
 | General-purpose CDN | Cloudflare, Amazon CloudFront, Fastly, Akamai, Google Cloud CDN, Azure Front Door | Fastly's instant purge (sub-second, globally) and Cloudflare's flat egress pricing are the two differentiators most often decided on |
-| Edge compute | Cloudflare Workers, Fastly Compute, AWS Lambda@Edge and CloudFront Functions, Deno Deploy | CloudFront Functions run in microseconds for header rewriting; Lambda@Edge is heavier but can do full request handling |
+| Edge compute | Cloudflare Workers, Fastly Compute, AWS Lambda@Edge / CloudFront Functions, Deno Deploy | CloudFront Functions run in microseconds for header rewriting; Lambda@Edge is heavier but can do full request handling |
 | Purpose-built video / OTT | Netflix Open Connect, Akamai Media Delivery, AWS Elemental MediaPackage | Open Connect is Netflix's own appliance placed inside ISP networks — the extreme end of "move the bytes closer" |
-| Multi-CDN steering | NS1, Cedexis (Citrix ITM), Route 53 latency and weighted routing | Steer by real-user measurements, not by static weights |
+| Multi-CDN steering | NS1, Cedexis (Citrix ITM), Route 53 | Steer by real-user measurements, not by static weights |
 | Origin protection | Origin shield (Cloudflare / CloudFront), request coalescing, `stale-if-error` | The difference between a cold cache and an origin outage |
-| Edge security | Cloudflare WAF, AWS WAF plus Shield Advanced, Akamai Kona | DDoS absorption is a capacity argument for a CDN independent of caching |
+| Edge security | Cloudflare WAF, AWS WAF / AWS Shield Advanced, Akamai Kona | DDoS absorption is a capacity argument for a CDN independent of caching |
 | Self-hosted caching proxy | Varnish, Nginx `proxy_cache`, Apache Traffic Server | The right answer for an internal or single-region cache tier where a global CDN is overkill |
 
 ---

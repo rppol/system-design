@@ -509,11 +509,11 @@ flowchart LR
 | Envoy Gateway / kgateway | Gateway API implementations that plug in the Inference Extension's endpoint picker | The concrete gateway product to deploy the extension against, rather than hand-rolling routing logic |
 | vLLM | Model server with continuous batching and its own request queue | The model-serving layer this module's admission queue sits in front of; see [vLLM Deep Dive](../../llm/vllm_deep_dive/vllm_deep_dive.md) |
 | KEDA | Kubernetes event-driven autoscaler | Scaling GPU replica count directly off a queue-depth metric (`vllm:num_requests_waiting`) instead of CPU/memory |
-| A semantic/prompt cache | Cache keyed on prompt similarity, not exact match | Cutting TTFT and GPU load for repeated or near-duplicate prompts; see [LLM Caching](../../llm/llm_caching/llm_caching.md) |
+| Semantic cache | Cache keyed on prompt similarity, not exact match | Cutting TTFT and GPU load for repeated or near-duplicate prompts; see [LLM Caching](../../llm/llm_caching/llm_caching.md) |
 | OpenTelemetry GenAI semantic conventions | Standardized span/attribute names for LLM calls (`gen_ai.*`) | Wiring TTFT, TPOT, and token counts into existing OTel tracing/metrics instead of inventing ad hoc attribute names |
 | llm-d | CNCF Sandbox, Kubernetes-native distributed inference on vLLM/SGLang with prefill/decode disaggregation and an inference scheduler that plugs into the Gateway API Inference Extension | Disaggregated serving on Kubernetes without writing the routing and KV-transfer plumbing yourself |
 | NVIDIA Dynamo | Apache 2.0 serving framework over vLLM, SGLang, or TensorRT-LLM: KV-aware router, separate prefill/decode pools, KV Block Manager offload | Multi-node disaggregated serving where KV reuse across requests and cache offload to CPU/SSD matter |
-| A LiteLLM-style proxy | A unified HTTP proxy in front of multiple model providers/deployments | Centralizing the admission, budget, and routing logic in one place instead of duplicating it per service |
+| LiteLLM | A unified HTTP proxy in front of multiple model providers/deployments | Centralizing the admission, budget, and routing logic in one place instead of duplicating it per service |
 
 ---
 

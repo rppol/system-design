@@ -803,15 +803,15 @@ Translating a query rectangle into one range `[z(min corner), z(max corner)]` re
 | Tool / Library | Purpose | Notes |
 |----------------|---------|-------|
 | SciPy `scipy.spatial.KDTree`, scikit-learn `KDTree` / `BallTree` | In-memory k-NN and range search | Ball trees handle more dimensions and metrics than k-d trees |
-| `rtree` (libspatialindex), Shapely `STRtree` | R-trees in Python | `STRtree` is bulk-loaded with Sort-Tile-Recursive |
-| PostGIS (GiST R-tree), SQLite R\*Tree | Spatial indexes in databases | Filter on boxes, refine with exact geometry |
+| `rtree` / Shapely | R-trees in Python | `STRtree` is bulk-loaded with Sort-Tile-Recursive |
+| PostGIS / SQLite R*Tree | Spatial indexes in databases | Filter on boxes, refine with exact geometry |
 | Redis `GEOADD` / `GEOSEARCH` | Geohash points in a sorted set | 52-bit interleaved integer scores |
 | S2 Geometry (C++, Java, Go, Python bindings) | Sphere cells, coverings, 64-bit IDs | Levels 0-30 |
 | H3 (C core, many bindings) | Hexagonal cells | Resolutions 0-15, 122 base cells |
 | Lucene BKD tree (Elasticsearch, OpenSearch) | Block k-d tree for points | Numeric ranges and geo points |
 | `pyrsistent`, Clojure, Scala, Immutable.js, Immer | Persistent collections | Immer uses structural sharing on plain JS objects |
 | Haskell `containers` (`Data.Map`, `Data.Sequence`) | Persistent maps and finger trees | |
-| TokuDB, BetrFS (research and archived products) | B^epsilon-tree storage | Fractal-tree indexes |
+| TokuDB / BetrFS | B^epsilon-tree storage | Fractal-tree indexes |
 
 ---
 

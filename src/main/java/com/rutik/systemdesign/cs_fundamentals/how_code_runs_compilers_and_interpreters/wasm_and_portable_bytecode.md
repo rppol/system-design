@@ -506,7 +506,7 @@ spec:
 | `jco` | JavaScript/TypeScript tooling for components |
 | `wasi-sdk` | a Clang toolchain preconfigured for the WASI targets |
 | Emscripten | the C/C++ toolchain for browser-targeted Wasm with JS glue |
-| `runwasi` + containerd shims | run `.wasm` as a Kubernetes workload behind a `RuntimeClass` |
+| `runwasi` | run `.wasm` as a Kubernetes workload behind a `RuntimeClass` |
 | MLIR (LLVM sub-project) | multi-level IR framework; dialects and progressive lowering |
 | Computed goto (`&&label`) | GCC/Clang extension for threaded interpreter dispatch |
 

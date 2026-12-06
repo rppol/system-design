@@ -947,10 +947,10 @@ a `grep -r 'time.Time.*omitempty'` across a codebase is worth running today.
 | `encoding/json` | The reflection-based standard codec; `Marshal`, `Unmarshal`, `Decoder`, `Encoder`, `RawMessage`, `Number` |
 | `encoding/json/v2` `[1.27]` | Options-based API with stricter defaults; `MarshalWrite`/`UnmarshalRead` avoid the intermediate buffer entirely |
 | `encoding/json/jsontext` `[1.27]` | Token and value layer for transforming JSON without materialising Go values |
-| `go doc encoding/json/v2` | The authoritative option list for the toolchain you actually have installed |
+| `go doc` (v2) | The authoritative option list for the toolchain you actually have installed |
 | `musttag` (in `golangci-lint`) | Fails a build when a struct reaching a marshal call has untagged fields |
 | `tagliatelle` (in `golangci-lint`) | Enforces one tag naming convention (`snake_case`, `camelCase`) across a codebase |
-| `govet`'s `structtag` analyzer | Catches a malformed tag literal and duplicate JSON names; runs by default under `go test` |
+| `go vet structtag` | Catches a malformed tag literal and duplicate JSON names; runs by default under `go test` |
 | `github.com/tidwall/gjson` | Reads one path out of a JSON document without unmarshalling it; the right tool for routing on a single field |
 | `github.com/mailru/easyjson` | Generates reflection-free `MarshalJSON`/`UnmarshalJSON` per type when a profile says JSON is the bottleneck |
 | `google.golang.org/protobuf` | Schema-first binary encoding; the destination when JSON stops paying off |

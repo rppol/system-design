@@ -905,7 +905,7 @@ The shuffled folds give a higher, stable score, which is exactly what makes them
 | Training framework | PyTorch, TensorFlow, JAX | Deep learning models |
 | Tabular ML | XGBoost, LightGBM, CatBoost | Structured data |
 | Feature store | Feast, Tecton, Agent Platform Feature Store | Training-serving consistency |
-| Experiment tracking | MLflow, Weights & Biases, Comet | Hyperparameter and metric logging |
+| Experiment tracking | MLflow, Weights & Biases, Comet ML | Hyperparameter and metric logging |
 | Model serving | BentoML, NVIDIA Triton, Ray Serve | Production inference |
 | Pipeline orchestration | Airflow, Prefect, Kubeflow | Training pipelines |
 | Monitoring | Evidently AI, Arize Phoenix | Drift detection |

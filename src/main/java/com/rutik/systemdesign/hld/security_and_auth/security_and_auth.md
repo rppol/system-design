@@ -681,7 +681,7 @@ A database connection string, including a plaintext password, was committed to a
 | Service mesh / mTLS | Istio, Linkerd, Amazon VPC Lattice / ECS Service Connect | Automatic mTLS, workload identity, traffic policy |
 | Policy engines (ABAC) | Open Policy Agent (OPA), AWS Cedar | Externalized, declarative authorization rules |
 | Password hashing | bcrypt, scrypt, Argon2 | Argon2id is the current OWASP-recommended default |
-| Passkeys / WebAuthn (§4.7) | SimpleWebAuthn (Node), java-webauthn-server (Yubico), py_webauthn, webauthn4j; Passkey support is built into Auth0, Okta, Cognito, Entra ID and Keycloak | Server side is a challenge store plus signature verification — do not hand-roll it. Use the FIDO Alliance passkey UX guidelines for the enrollment prompt |
+| Passkeys / WebAuthn (§4.7) | SimpleWebAuthn (Node), java-webauthn-server (Yubico), py_webauthn, webauthn4j; Auth0, Okta, Cognito, Microsoft Entra ID / Keycloak | Server side is a challenge store plus signature verification — do not hand-roll it. Use the FIDO Alliance passkey UX guidelines for the enrollment prompt |
 
 > See [Spring Security Architecture](../../spring/spring_security_architecture/spring_security_architecture.md) and [Spring Security: JWT & OAuth2](../../spring/spring_security_jwt_oauth/spring_security_jwt_oauth.md) for filter-chain implementation details, and [Backend: Auth & Authorization Systems](../../backend/auth_and_authorization_systems/auth_and_authorization_systems.md) and [Backend Security & OWASP](../../backend/backend_security_owasp/backend_security_owasp.md) for the full OWASP Top 10 treatment and production-grade implementation patterns.
 

@@ -518,7 +518,7 @@ controller.submit("order-1");
 - **`jakarta.inject`** (`jakarta.inject:jakarta.inject-api`, package `jakarta.inject`) — the vendor-neutral `@Inject`/`@Qualifier`/`@Singleton`/`@Named` annotation standard (originally JSR-330), recognized by Spring, Guice, and Dagger alike.
 - **Spring Framework** — reflection-based container; see [`spring/dependency_injection/dependency_injection.md`](../../spring/dependency_injection/dependency_injection.md).
 - **Google Guice** — standalone reflection-based injector; binding DSL via `Module`/`AbstractModule`.
-- **Dagger** — compile-time annotation-processed injector; dominant on Android.
+- **Dagger/Hilt** — compile-time annotation-processed injector; dominant on Android.
 - **Mockito** — the default JVM mocking library; its inline mock maker (default mock maker since Mockito 5) mocks final classes, final methods, static methods, and constructors without a separate opt-in. API depth: [`java/testing_junit_mockito/testing_junit_mockito.md`](../../java/testing_junit_mockito/testing_junit_mockito.md).
 - **JUnit 6** — test runner; supports constructor/parameter injection of its own extensions, a mechanism distinct from but often confused with application DI.
 - **`java.util.ServiceLoader`** — JDK-native provider lookup; see §7.

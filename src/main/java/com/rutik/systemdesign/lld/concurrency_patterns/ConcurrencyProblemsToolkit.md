@@ -631,7 +631,7 @@ public void bar(Runnable printBar) throws InterruptedException {
 | Tool | Problem it solves | Notes |
 |------|-------------------|-------|
 | `ReentrantLock` | Mutex, reentrancy, try-lock | `newCondition()` for multiple wait queues; optional fairness |
-| `Semaphore` | Token passing, concurrency limits | No owner; `tryAcquire(timeout, unit)` for bounded waits |
+| `java.util.concurrent.Semaphore` | Token passing, concurrency limits | No owner; `tryAcquire(timeout, unit)` for bounded waits |
 | `CountDownLatch` | One-shot ordering | Cannot be reset |
 | `CyclicBarrier` | Grouping (H2O), phased work | Optional barrier action runs once per trip |
 | `Phaser` | Barriers with a changing party count | Generalizes latch and barrier |
@@ -644,7 +644,7 @@ public void bar(Runnable printBar) throws InterruptedException {
 | Caffeine | TTL and size-bounded caches | `Ticker` for tests, `Scheduler` for prompt expiry |
 | Guava `BloomFilter` | Probabilistic membership | Lock-free since Guava 23.0 |
 | jcstress | Testing concurrent code for memory-model violations | OpenJDK harness for small concurrency tests |
-| `jstack`, `jcmd Thread.print` | Diagnosing deadlock and livelock | Deadlocks are reported; livelock shows as RUNNABLE threads in retry loops |
+| `jstack` / `jcmd Thread.print` | Diagnosing deadlock and livelock | Deadlocks are reported; livelock shows as RUNNABLE threads in retry loops |
 
 ---
 

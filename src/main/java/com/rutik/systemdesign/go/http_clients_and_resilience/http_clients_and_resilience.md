@@ -1045,7 +1045,7 @@ one `GotConn` log line, would have found it in ten minutes.
 
 | Tool | What it is | When you want it |
 |------|-----------|------------------|
-| `net/http` `Client`/`Transport` | the client and its connection pool | always |
+| `net/http` | the client and its connection pool | always |
 | `net/http/httptrace` | per-phase hooks: DNS, connect, TLS, first byte, connection reuse | latency attribution and proving pool health |
 | `net/http/httptest` | in-process servers and `NewTestServer` `[1.27]` | testing client behaviour without a network |
 | `testing/synctest` `[1.25]` | virtual clock for deterministic concurrency tests | testing backoff, timeouts and hedging instantly |
@@ -1057,9 +1057,9 @@ one `GotConn` log line, would have found it in ten minutes.
 | `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp` | a tracing `RoundTripper` | spans and metrics per outbound call |
 | `golang.org/x/net/http2` | direct HTTP/2 transport configuration | ping intervals and connection health checks |
 | `github.com/prometheus/client_golang` | `InstrumentRoundTripperDuration`, `InstrumentRoundTripperInFlight` | RED metrics per dependency |
-| `ss -tan state time-wait` | socket-state inspection | confirming a connection-churn diagnosis |
-| `GODEBUG=netdns=1`, `http2debug=1` | runtime diagnostics for resolver choice and HTTP/2 frames | when the layer below your code is the suspect |
-| `oha`, `vegeta` | load generators | validating pool and timeout settings under real concurrency |
+| `ss` | socket-state inspection | confirming a connection-churn diagnosis |
+| `GODEBUG=netdns=1` / `GODEBUG=http2debug=1` | runtime diagnostics for resolver choice and HTTP/2 frames | when the layer below your code is the suspect |
+| `oha` / Vegeta | load generators | validating pool and timeout settings under real concurrency |
 
 ---
 

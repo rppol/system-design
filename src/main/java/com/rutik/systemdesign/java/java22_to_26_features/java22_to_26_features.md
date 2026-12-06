@@ -529,7 +529,7 @@ A capacity model sized a cache from a per-entry footprint computed with a 12-byt
 | `--enable-native-access=<modules>` / `--illegal-native-access=allow\|warn\|deny` | Restricted native access policy (JEP 472) |
 | `-XX:+UseCompactObjectHeaders` | 8-byte object headers; product feature from JDK 25, default in 27 |
 | `jdk.VirtualThreadPinned` JFR event | Find remaining virtual-thread pinning. On by default at 20 ms. Replaces `jdk.tracePinnedThreads`, which JEP 491 removed in Java 24 |
-| `java Foo.java` | Run a single source file directly, including a compact source file |
+| `java` | Run a single source file directly, including a compact source file |
 | JDK Early-Access builds (`jdk.java.net`) | The only way to evaluate JDK 28 features (Value Objects preview, final Structured Concurrency) before GA |
 
 ---

@@ -375,7 +375,7 @@ The second line is the answer to "why can't service A reach service B" in one co
 | `bpftrace` | ad-hoc eBPF tracing for the questions Hubble does not answer |
 | Cilium Gateway API | Gateway API implementation in the same dataplane; conformance version tracks the Cilium release |
 | OpenTelemetry eBPF Instrumentation (OBI) | zero-code eBPF auto-instrumentation, upstream of Grafana Beyla |
-| kube-proxy nftables mode | the in-tree O(1) alternative when you do not want a new component |
+| kube-proxy | the in-tree O(1) alternative when you do not want a new component |
 
 ---
 

@@ -476,11 +476,11 @@ public List<Order> findByUser(long userId) {
 | Micrometer | 2-3 | `Timer` with `publishPercentileHistogram()` — the correct cheap instrument |
 | `jcmd Thread.print` / `jstack` | 3 | Free thread-state analysis, no agent, works everywhere |
 | async-profiler (`-e wall`, `-e cpu`, `-e lock`) | 3-4 | Wall-clock is the one that partitions the problem |
-| JDK Flight Recorder + JMC | 3-4 | Continuous ring buffer; the recording you wish you had started |
-| `vmstat` / `mpstat` / `iostat -x` / `ss -ti` | 5 | USE on kernel resources; run queue and queue depth, not `%util` |
+| JDK Flight Recorder + JDK Mission Control | 3-4 | Continuous ring buffer; the recording you wish you had started |
+| `vmstat` / `mpstat` / `iostat` / `ss` | 5 | USE on kernel resources; run queue and queue depth, not `%util` |
 | `bpftrace` / `bcc` | 5 | Syscall and scheduler latency when layer 3-4 is clean |
 | `perf stat` / `perf c2c` | 6 | Cache miss and false-sharing counters — the layer-6 entry evidence |
-| `pg_stat_statements`, `EXPLAIN (ANALYZE, BUFFERS)` | 2-3 | Proving the DB innocent or guilty with a number |
+| `pg_stat_statements` / `EXPLAIN` | 2-3 | Proving the DB innocent or guilty with a number |
 | k6 / Gatling | — | Reproducing under control; watch for coordinated omission |
 
 ---

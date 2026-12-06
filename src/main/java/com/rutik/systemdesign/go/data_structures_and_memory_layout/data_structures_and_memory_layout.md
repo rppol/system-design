@@ -898,10 +898,10 @@ about your file format.
 | `fieldalignment` | `x/tools` analyzer for struct padding | Reports and with `-fix` rewrites field order; also available inside `golangci-lint` as `govet`'s `fieldalignment` |
 | `go build -gcflags=-m` | Escape-analysis output | Shows which slices and conversions escape to the heap and which stay on the stack |
 | `benchstat` | Compares benchmark runs with p-values | The only honest way to claim a layout change helped |
-| `go test -bench . -benchmem` | Allocations and bytes per operation | `allocs/op` is the number the `strings.Builder` and pre-sizing changes move |
+| `go test -bench` | Allocations and bytes per operation | `allocs/op` is the number the `strings.Builder` and pre-sizing changes move |
 | `unsafe.Sizeof` / `Alignof` / `Offsetof` | Compile-time layout constants | Assert layout in a test so a future field insertion fails loudly |
 | `go vet` `copylocks` | Flags copying a value containing a `sync.Locker` | Catches a `sync.Mutex` or a struct embedding one copied by a value receiver; it does NOT see `strings.Builder`, which self-polices at run time |
-| `slices` / `maps` packages | `Clone`, `Grow`, `Delete`, `Sorted`, `Keys` | Correct implementations of the operations most often hand-written wrong |
+| `slices` / `maps` | `Clone`, `Grow`, `Delete`, `Sorted`, `Keys` | Correct implementations of the operations most often hand-written wrong |
 | `unique` `[1.23]` | Process-wide value interning | Collapses high-duplication strings to one canonical copy with pointer-speed equality |
 | `-race` | Data-race detector | A shared backing array mutated from two goroutines is a race even though both slices are "separate" |
 

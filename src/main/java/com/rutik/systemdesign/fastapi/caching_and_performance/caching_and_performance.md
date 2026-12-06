@@ -1091,7 +1091,7 @@ async def get_user(user_id: int) -> dict:
 | `orjson` | Fast JSON serializer | 3-5x faster than stdlib; handles `datetime`/`UUID` natively | Requires Rust toolchain for source install |
 | `ujson` | Fast JSON serializer | 2-3x faster than stdlib; drop-in replacement | Known float precision edge cases |
 | `dogpile.cache` | Anti-stampede + multi-backend | `dogpile` locking prevents stampede natively | Sync-first; async support is limited |
-| `python -m asyncio ps` / `pstree` | Live async task introspection (Python 3.14+) | Shows every task's await chain in a running worker; detects await cycles | Needs ptrace rights (root on macOS); target and tool must both be 3.14 |
+| `python -m asyncio` | Live async task introspection (Python 3.14+) | Shows every task's await chain in a running worker; detects await cycles | Needs ptrace rights (root on macOS); target and tool must both be 3.14 |
 | `py-spy` | Sampling profiler for a live process | No code change; `dump` and `top` show running frames, flame graphs | Sees thread stacks only; suspended coroutines are invisible |
 
 ---

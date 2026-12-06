@@ -1101,7 +1101,7 @@ allowlisted by pattern-match during a release crunch. The gate had trained every
 | Tool | What it does | When you need it |
 |------|--------------|------------------|
 | `go build` | Produces the binary | Always |
-| `go version -m` | Reads module list, VCS revision and build settings from a binary | Incident response, provenance checks |
+| `go version` | Reads module list, VCS revision and build settings from a binary | Incident response, provenance checks |
 | `govulncheck` | Reachability-based vulnerability analysis, source or binary mode | Every CI run, as a blocking gate |
 | `goreleaser` | Cross-platform release automation: binaries, archives, images, SBOMs, signatures | Any project with a public release |
 | `ko` | Builds and pushes a Go container image with no Dockerfile | Kubernetes controllers and operators |
