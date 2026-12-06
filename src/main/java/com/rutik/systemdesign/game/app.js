@@ -463,8 +463,8 @@ const STUDY_ORDER = {
   ],
   typescript: [
     "typescript/typescript_fundamentals_and_tsconfig","typescript/structural_typing_and_assignability","typescript/unions_narrowing_and_exhaustiveness","typescript/generics_and_type_parameters","typescript/conditional_and_mapped_types","typescript/template_literal_types_and_type_level_programming",
-    "typescript/classes_decorators_and_resource_management","typescript/modules_resolution_and_package_exports","typescript/declaration_files_and_library_authoring","typescript/runtime_validation_and_parse_dont_validate","typescript/typescript_at_runtime_node_deno_bun",
-    "typescript/the_typescript_compiler_and_type_performance","typescript/typescript_for_node_and_backend_services","typescript/typescript_in_large_codebases",
+    "typescript/classes_decorators_and_resource_management","typescript/asynchrony_in_the_type_system","typescript/modules_resolution_and_package_exports","typescript/declaration_files_and_library_authoring","typescript/runtime_validation_and_parse_dont_validate","typescript/typescript_at_runtime_node_deno_bun",
+    "typescript/the_typescript_compiler_and_type_performance","typescript/typescript_for_node_and_backend_services","typescript/typescript_in_large_codebases","typescript/typed_javascript_and_jsdoc","typescript/compiler_api_and_codemods",
     "typescript/testing_typed_code","typescript/typescript_patterns_and_antipatterns",
   ],
   frontend_platform: [

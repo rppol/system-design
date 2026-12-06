@@ -179,7 +179,7 @@ flowchart LR
     a(["export function<br/>with no return type"]) --> off("isolatedDeclarations<br/>off")
     a --> on("isolatedDeclarations<br/>on")
     off --> infer("whole-program<br/>inference runs") --> maybe(["a correct type,<br/>a huge inline type,<br/>or any"])
-    on --> stop(["ts 9006 at build time:<br/>add an explicit annotation"])
+    on --> stop(["TS9007 or TS9013<br/>at build time:<br/>add an explicit annotation"])
     stop --> fast(["each file emits alone,<br/>parallel and cacheable"])
     class a src
     class off,on,infer,stop step
@@ -303,9 +303,8 @@ module "/src/api" but cannot be named.
 error TS4053: Return type of public method from exported class has or is using name
 'Envelope' from external module "/src/types" but cannot be named.
 
-error TS9006: Declaration emit for this file requires adding a type annotation on the
-return type of exported function 'fetchUser'. Add a type annotation or move the expression
-to a separate file.
+error TS9007: Function must have an explicit return type annotation with
+--isolatedDeclarations.
 ```
 
 `ts(4023)` and `ts(4053)` are the loud form, fixed by adding the `export`. The dangerous form
@@ -313,9 +312,10 @@ is where the emitter has a fallback: an inferred type that resolved to `any` ups
 propagates outward, the declaration is written with `any` in it, and **no error is produced
 at all** — every runtime test passes, because the values were always correct.
 `../testing_typed_code/testing_typed_code.md` §14 tells that story from the consumer's side;
-§10 below tells it from yours. `ts(9006)` is the third message above: what
+§10 below tells it from yours. `ts(9007)` is the third message above: what
 `isolatedDeclarations` `[5.5]` reports instead, by refusing to infer at a declaration
-boundary at all.
+boundary at all. That is the `tsc6` code for a function; a method gets `ts(9008)`, and the
+7.0 compiler reports both as `ts(9013)`, "Expression type can't be inferred".
 
 ```ts
 // FIX — export the type and annotate the boundary
@@ -327,7 +327,7 @@ export function fetchUser(id: string): Promise<Envelope<User>> {
 
 The flag's headline benefit is that each file's declaration can be produced from that file
 alone — parallelisable, cacheable, and implementable by non-`tsc` tools, which is why
-esbuild-based and Rust-based emitters require it. Its value to a library author is `ts(9006)`
+esbuild-based and Rust-based emitters require it. Its value to a library author is that error
 itself: an annotation you wanted anyway, demanded at the moment you skip it. The cost is
 churn — a 900-file package typically needs 300-500 new annotations.
 
@@ -546,7 +546,7 @@ packages state a floor and raise it in a major instead.
 ### Turning on `isolatedDeclarations` in a 640-file package
 
 A design-system package, 640 source files, 210 public exports, 41-second declaration emit.
-Enabling the flag produced **387 `ts(9006)` errors** in one run. The team split them:
+Enabling the flag produced **387 `ts(9007)` and `ts(9008)` errors** in one run. The team split them:
 
 1. 291 were mechanical — an obvious return type; the codemod annotated them in one commit.
 2. 78 needed a local `type` alias exported, which is the bug the flag exists to find. Three
@@ -708,10 +708,12 @@ has a fallback it writes `any` quietly, so tests stay green while every consumer
 autocomplete. Export the type, annotate the boundary, and assert `not.toBeAny()` against `dist`.
 
 **Q: What does `isolatedDeclarations` actually buy a library author?**
-**Short:** Explicit annotations on every export are required, which turns an inferred type that would have shipped as any into a build error instead.
+**Short:** Every export needs an explicit annotation, so an inferred type that would have shipped as any becomes a build error: TS9007 or TS9008 on tsc6, TS9013 on 7.0.
 
-`[5.5]` It refuses to infer at a declaration boundary and reports `ts(9006): Declaration emit
-for this file requires adding a type annotation`. The advertised win is that each file's
+`[5.5]` It refuses to infer at a declaration boundary. `tsc6` reports `ts(9007)` for a
+function and `ts(9008)` for a method, "must have an explicit return type annotation with
+--isolatedDeclarations"; the 7.0 compiler reports `ts(9013)`, "Expression type can't be
+inferred". The advertised win is that each file's
 `.d.ts` comes from that file alone — parallel, cacheable, roughly 4x on emit time in a 640-file
 package. The real win is that silent widening is impossible; the cost is 300-500 annotations.
 
@@ -868,7 +870,7 @@ sources together or neither — a dangling map is a broken jump, and only `publi
 1. **Generate every declaration for code you own.** `declaration: true`, and never a
    hand-written `.d.ts` beside your own `.ts`.
 2. **Turn on `isolatedDeclarations` `[5.5]` before the package has consumers** — the
-   annotation debt only grows, and `ts(9006)` is the cheapest place to meet it.
+   annotation debt only grows, and an `isolatedDeclarations` error is the cheapest place to meet it.
 3. **Annotate every exported function's return type**, even where inference is correct today —
    the annotation is the contract; inference is a detail of the current body.
 4. **Export every type that appears in a public signature.** If it is in your API, it is API.
