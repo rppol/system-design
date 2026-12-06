@@ -345,7 +345,7 @@ the swizzled shared layout must match the Tensor Core's expected atom exactly.
 
 ---
 
-## 6. How It Works — Detailed Mechanics
+## 6. How It Works - Detailed Mechanics
 
 ### 6.1 Evaluating a layout by hand, and a checker you can run
 

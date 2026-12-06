@@ -352,9 +352,9 @@ const STUDY_ORDER = {
   cuda: [
     "cuda/gpu_computing_foundations","cuda/gpu_hardware_architecture","cuda/cuda_toolkit_and_compilation",
     "cuda/cuda_programming_model_and_kernels","cuda/warps_and_simt_execution","cuda/cuda_memory_model_and_hierarchy","cuda/memory_management_and_data_transfer",
-    "cuda/memory_coalescing_and_access_patterns","cuda/shared_memory_and_bank_conflicts","cuda/occupancy_and_launch_configuration","cuda/synchronization_and_atomics","cuda/parallel_patterns_reduction_scan_histogram","cuda/warp_level_primitives_and_cooperative_groups",
-    "cuda/streams_events_and_concurrency","cuda/cuda_graphs","cuda/multi_gpu_programming_and_nccl","cuda/dynamic_parallelism_and_advanced_kernels",
-    "cuda/tensor_cores_and_mixed_precision","cuda/cuda_math_and_dnn_libraries","cuda/python_gpu_ecosystem","cuda/triton_and_kernel_dsls",
+    "cuda/memory_coalescing_and_access_patterns","cuda/shared_memory_and_bank_conflicts","cuda/occupancy_and_launch_configuration","cuda/synchronization_and_atomics","cuda/parallel_patterns_reduction_scan_histogram","cuda/warp_level_primitives_and_cooperative_groups","cuda/gpu_algorithms_sort_sparse_graph_and_search",
+    "cuda/streams_events_and_concurrency","cuda/cuda_graphs","cuda/multi_gpu_programming_and_nccl","cuda/dynamic_parallelism_and_advanced_kernels","cuda/async_data_movement_and_warp_specialization",
+    "cuda/tensor_cores_and_mixed_precision","cuda/cute_layout_algebra","cuda/cuda_math_and_dnn_libraries","cuda/python_gpu_ecosystem","cuda/triton_and_kernel_dsls",
     "cuda/profiling_and_performance_analysis","cuda/debugging_correctness_and_numerics",
     "cuda/amd_gpu_architecture_cdna_and_rdna","cuda/hip_programming_and_porting","cuda/rocm_libraries_and_kernel_dsls","cuda/rocm_profiling_and_debugging","cuda/multi_gpu_on_amd_rccl_and_xgmi",
     "cuda/apple_silicon_gpu_architecture","cuda/metal_compute_programming","cuda/metal_performance_shaders_mlx_and_pytorch_mps","cuda/metal_profiling_and_debugging",

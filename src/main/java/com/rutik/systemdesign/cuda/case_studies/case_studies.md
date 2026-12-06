@@ -1,8 +1,8 @@
 # GPGPU Case Studies — Learning Path
 
-11 principal-grade case studies + 6 cross-cutting kernel-engineering deep-dives. Eight are CUDA-native; three carry a kernel to AMD MI300X, to Apple silicon, and to all three vendors at once. Every case study uses the **11-section principal template** (Intuition + §1–11); reference file: [`../../llm/case_studies/design_gpu_inference_platform.md`](../../llm/case_studies/design_gpu_inference_platform.md). These are *kernel-optimization* walkthroughs — the "optimize X" counterpart to the module READMEs' "understand X".
+13 principal-grade case studies + 6 cross-cutting kernel-engineering deep-dives. Ten are CUDA-native; three carry a kernel to AMD MI300X, to Apple silicon, and to all three vendors at once. Every case study uses the **11-section principal template** (Intuition + §1-11); reference file: [`../../llm/case_studies/design_gpu_inference_platform.md`](../../llm/case_studies/design_gpu_inference_platform.md). These are *kernel-optimization* walkthroughs, the "optimize X" counterpart to the module READMEs' "understand X".
 
-> **Build status:** COMPLETE - all 11 case studies and 6 cross-cutting primitives authored. Case-study Q&As are intentionally excluded from the game quiz bank (the `case_studies/` path is skipped by `extract.py`), but every file is reachable in the reader via relative links.
+> **Build status:** COMPLETE - all 13 case studies and 6 cross-cutting primitives authored. Case-study Q&As are intentionally excluded from the game quiz bank (the `case_studies/` path is skipped by `extract.py`), but every file is reachable in the reader via relative links.
 
 ---
 
@@ -62,6 +62,15 @@ Read the paired Phase 7-10 modules first ([../README.md](../README.md) §4), and
 | [Run LLM Inference on Apple Silicon](run_llm_inference_on_apple_silicon.md) | A bandwidth ceiling with a shared memory-capacity ceiling on top | On-device decode on M-series with MLX and a custom Metal kernel: the unified-memory budget shared with every other app, 4-bit quantized matmul, and the SIMD-group matrix path; decode is capped by 153 GB/s on an M5 and 614 GB/s on an M5 Max. |
 | [Ship One Kernel Across NVIDIA, AMD and Apple](ship_one_kernel_across_nvidia_amd_and_apple.md) | Portability as a property of the test matrix | One fused residual-add plus RMSNorm kernel in Triton, HIP and MSL; the warp width as a template parameter, a per-vendor correctness and performance matrix, and multi-vendor CI with pinned toolchains. |
 
+### Phase F - GPU Algorithms
+
+Read [gpu_algorithms_sort_sparse_graph_and_search](../gpu_algorithms_sort_sparse_graph_and_search/gpu_algorithms_sort_sparse_graph_and_search.md) first.
+
+| Case Study | Primary Concern | What It Teaches |
+|---|---|---|
+| [Implement GPU Radix Sort and Top-K](implement_gpu_radix_sort_and_top_k.md) | Stable digit passes as the hard part | LSD radix sort with stable warp-match ranking, Onesweep decoupled look-back (3n to 2n traffic), float key transform, radix select versus warp select for top-k. |
+| [Build a GPU ANN Search Kernel](build_a_gpu_ann_search_kernel.md) | Memory layout sets the speed of vector search | CAGRA-style graph walk with team distances and a shared-memory visited hash, IVF-PQ scan with the LUT in shared memory, refine with k0 = 4k, single-CTA versus multi-CTA. Links cuda to RAG and vector DBs. |
+
 ## Cross-Cutting Infrastructure Files
 
 Shared primitives reused across the case studies. Read them when the referenced concern first appears.
@@ -87,6 +96,12 @@ cuda_memory_hierarchy_reference
 optimize_matrix_multiplication_kernel   (the flagship — all perf concepts)
         |
         +--> implement_high_performance_reduction   (reduction/warp-shuffle)
+        |            |
+        |            v
+        |    implement_gpu_radix_sort_and_top_k      (scan + stable ranking + look-back)
+        |            |
+        |            v
+        |    build_a_gpu_ann_search_kernel           (needs radix select; coalescing + shared mem)
         |
         +--> accelerate_2d_convolution_and_stencil  (shared-mem tiling + halos)
         |
@@ -131,5 +146,7 @@ Map a likely interview prompt to the case study that rehearses it.
 | "Port this CUDA attention or GEMM kernel to an MI300X." | [Port an LLM Kernel to AMD MI300X](port_an_llm_kernel_to_amd_mi300.md) |
 | "Run an LLM locally on a Mac — what limits tokens per second?" | [Run LLM Inference on Apple Silicon](run_llm_inference_on_apple_silicon.md) |
 | "Ship one kernel on NVIDIA, AMD and Apple — how do you keep it correct and fast?" | [Ship One Kernel Across NVIDIA, AMD and Apple](ship_one_kernel_across_nvidia_amd_and_apple.md) |
+| "Implement a fast GPU sort / top-k for LLM sampling." | [Implement GPU Radix Sort and Top-K](implement_gpu_radix_sort_and_top_k.md) |
+| "Design GPU vector search for RAG (CAGRA vs IVF-PQ)." | [Build a GPU ANN Search Kernel](build_a_gpu_ann_search_kernel.md) |
 
 **Maintenance rule:** update this file every time a case study is added — flip its marker, place it in the correct phase group, update the Dependency Map, and add an Interview Prep Shortcut row. Same commit, no exceptions.

@@ -59,42 +59,45 @@ This section is deliberately scoped to the **kernel author's** view of the GPU a
 
 | # | Module Directory | Phase | Difficulty | Key Topics |
 |---|-----------------|-------|------------|------------|
-| 1 | [gpu_computing_foundations](gpu_computing_foundations/gpu_computing_foundations.md) | 1 — GPU Foundations | Beginner | Throughput vs latency, SIMT vs SIMD, Amdahl/Gustafson, host/device model, PCIe vs NVLink, when the GPU wins |
-| 2 | [gpu_hardware_architecture](gpu_hardware_architecture/gpu_hardware_architecture.md) | 1 — GPU Foundations | Intermediate | SM anatomy, CUDA cores, warp schedulers, register file, L1/L2/HBM, generations (Volta→Blackwell), compute capability, Tensor Cores |
-| 3 | [cuda_toolkit_and_compilation](cuda_toolkit_and_compilation/cuda_toolkit_and_compilation.md) | 1 — GPU Foundations | Intermediate | nvcc pipeline, PTX vs SASS, fatbin/JIT, `compute_XX`/`sm_XX`, `__CUDA_ARCH__`, driver vs runtime API, nvrtc, CMake |
-| 4 | [cuda_programming_model_and_kernels](cuda_programming_model_and_kernels/cuda_programming_model_and_kernels.md) | 2 — Core CUDA | Beginner | `<<<grid,block>>>`, thread hierarchy, `threadIdx`/`blockIdx`, 1D/2D/3D indexing, grid-stride loops, `__global__`/`__device__`/`__host__` |
-| 5 | [warps_and_simt_execution](warps_and_simt_execution/warps_and_simt_execution.md) | 2 — Core CUDA | Intermediate | warp=32, lockstep, warp scheduling, divergence + predication, `__syncwarp`, active mask, independent thread scheduling |
-| 6 | [cuda_memory_model_and_hierarchy](cuda_memory_model_and_hierarchy/cuda_memory_model_and_hierarchy.md) | 2 — Core CUDA | Intermediate | global/shared/local/constant/texture/register, scope + lifetime, unified virtual addressing, L1/L2/HBM, `__restrict__` |
-| 7 | [memory_management_and_data_transfer](memory_management_and_data_transfer/memory_management_and_data_transfer.md) | 2 — Core CUDA | Intermediate | `cudaMalloc`/`cudaMemcpy`, pinned vs pageable, unified memory (prefetch/advise), zero-copy, async copy, error checking |
-| 8 | [memory_coalescing_and_access_patterns](memory_coalescing_and_access_patterns/memory_coalescing_and_access_patterns.md) | 3 — Performance Engineering | Advanced | Coalesced vs strided, 128-byte transactions, alignment, AoS vs SoA, vectorized loads (`float4`), the transpose problem |
-| 9 | [shared_memory_and_bank_conflicts](shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) | 3 — Performance Engineering | Advanced | Tiling, 32 banks, conflicts + padding, broadcast, dynamic shared memory, shared-mem GEMM tile |
-| 10 | [occupancy_and_launch_configuration](occupancy_and_launch_configuration/occupancy_and_launch_configuration.md) | 3 — Performance Engineering | Advanced | Occupancy, register/shared-mem limits, occupancy calculator, block-size tuning, latency hiding, register spilling, `__launch_bounds__` |
-| 11 | [synchronization_and_atomics](synchronization_and_atomics/synchronization_and_atomics.md) | 3 — Performance Engineering | Advanced | `__syncthreads`, races, `atomicAdd`/CAS, memory fences, atomic contention, `cuda::atomic`, cooperative-groups intro |
-| 12 | [parallel_patterns_reduction_scan_histogram](parallel_patterns_reduction_scan_histogram/parallel_patterns_reduction_scan_histogram.md) | 3 — Performance Engineering | Advanced | Reduction ladder, scan/prefix-sum, histogram, the canonical optimization walkthroughs |
-| 13 | [warp_level_primitives_and_cooperative_groups](warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md) | 3 — Performance Engineering | Advanced | `__shfl_*_sync`, vote/ballot, warp-aggregated atomics, cooperative groups, grid sync, warp reduction |
-| 14 | [streams_events_and_concurrency](streams_events_and_concurrency/streams_events_and_concurrency.md) | 4 — Advanced Execution | Advanced | Streams, async, events/timing, overlap compute+transfer, default vs per-thread-default stream, priorities, callbacks |
-| 15 | [cuda_graphs](cuda_graphs/cuda_graphs.md) | 4 — Advanced Execution | Advanced | Graph capture, instantiate, launch-overhead reduction, graph update, when it wins |
-| 16 | [multi_gpu_programming_and_nccl](multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | 4 — Advanced Execution | Advanced | P2P, NVLink/NVSwitch, GPUDirect, device selection, NCCL collectives, data/model decomposition |
-| 17 | [dynamic_parallelism_and_advanced_kernels](dynamic_parallelism_and_advanced_kernels/dynamic_parallelism_and_advanced_kernels.md) | 4 — Advanced Execution | Advanced | Device-side launch, nested parallelism, persistent kernels, producer-consumer, when it helps vs hurts |
-| 18 | [tensor_cores_and_mixed_precision](tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md) | 5 — Libraries & Tensor Cores | Advanced | WMMA/`mma`, `wgmma`/`tcgen05` + Tensor Memory, FP16/BF16/TF32/FP8, block-scaled NVFP4, loss scaling, cuBLAS/cuDNN TC paths |
-| 19 | [cuda_math_and_dnn_libraries](cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md) | 5 — Libraries & Tensor Cores | Intermediate | cuBLAS, cuDNN, CUTLASS, cuFFT, cuSPARSE, cuRAND, Thrust; library-vs-custom-kernel; CUTLASS templating |
-| 20 | [python_gpu_ecosystem](python_gpu_ecosystem/python_gpu_ecosystem.md) | 5 — Libraries & Tensor Cores | Intermediate | CuPy, Numba CUDA, PyCUDA, PyTorch custom CUDA/C++ extensions, `torch.compile`/Inductor, DLPack |
-| 21 | [triton_and_kernel_dsls](triton_and_kernel_dsls/triton_and_kernel_dsls.md) | 5 — Libraries & Tensor Cores | Advanced | Triton programming model, block-level abstraction, autotuning, Triton vs CUDA C++, where Triton wins/loses |
-| 22 | [profiling_and_performance_analysis](profiling_and_performance_analysis/profiling_and_performance_analysis.md) | 6 — Profiling & Production | Advanced | Nsight Systems vs Compute, roofline, achieved occupancy, DRAM throughput, warp-stall reasons, guided analysis |
-| 23 | [debugging_correctness_and_numerics](debugging_correctness_and_numerics/debugging_correctness_and_numerics.md) | 6 — Profiling & Production | Advanced | cuda-gdb, compute-sanitizer (memcheck/racecheck/synccheck/initcheck), error macros, FP/FMA, determinism, fast-math |
-| 24 | [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) | 7 — AMD ROCm & HIP | Intermediate | CDNA 3/4 (MI300X, MI325X, MI355X), RDNA 4, XCD chiplets, wave64 vs wave32, CU/SIMD layout, LDS, MFMA Matrix Cores, Infinity Cache, `gfx` targets |
-| 25 | [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md) | 7 — AMD ROCm & HIP | Advanced | HIP runtime API, `amdclang++`/hipcc, hipify-clang vs hipify-perl, `warpSize`-64 traps, 64-bit ballot masks, code objects and `--offload-arch`, HIP on NVIDIA |
-| 26 | [rocm_libraries_and_kernel_dsls](rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md) | 7 — AMD ROCm & HIP | Advanced | hipBLASLt, rocBLAS, MIOpen, rocPRIM/hipCUB, rocWMMA, Composable Kernel, AITER, Triton on AMD, PyTorch on ROCm |
-| 27 | [rocm_profiling_and_debugging](rocm_profiling_and_debugging/rocm_profiling_and_debugging.md) | 7 — AMD ROCm & HIP | Advanced | rocprofv3, rocprof-compute roofline, ROCm Systems Profiler, rocgdb, amd-smi, counters vs Nsight equivalents |
-| 28 | [multi_gpu_on_amd_rccl_and_xgmi](multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md) | 7 — AMD ROCm & HIP | Advanced | RCCL, xGMI / Infinity Fabric full mesh, per-direction link bandwidth, rocSHMEM, peer access, partition modes |
-| 29 | [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) | 8 — Apple Silicon & Metal | Intermediate | Unified memory, TBDR, SIMD-groups (32 wide), threadgroup memory, Dynamic Caching, GPU vs Neural Engine vs CPU matrix units, GPU families |
-| 30 | [metal_compute_programming](metal_compute_programming/metal_compute_programming.md) | 8 — Apple Silicon & Metal | Advanced | MSL, `MTLDevice`/command queues/command buffers/compute encoders, pipelines, threadgroups, SIMD-group functions, `simdgroup_matrix`, Metal 4 tensors, storage modes |
-| 31 | [metal_performance_shaders_mlx_and_pytorch_mps](metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md) | 8 — Apple Silicon & Metal | Intermediate | MPS, MPSGraph, MLX arrays and `mx.fast.metal_kernel`, PyTorch MPS backend, Core ML hand-off |
-| 32 | [metal_profiling_and_debugging](metal_profiling_and_debugging/metal_profiling_and_debugging.md) | 8 — Apple Silicon & Metal | Intermediate | Xcode GPU capture, Metal System Trace, shader profiler and cost graph, API and shader validation |
-| 33 | [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | 9 — Vulkan Compute | Intermediate | Instance/device/queues, compute pipelines, descriptor sets, push constants, memory types and heaps, barriers, timeline semaphores, GLSL/HLSL/Slang to SPIR-V |
-| 34 | [vulkan_compute_advanced_and_ecosystem](vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) | 9 — Vulkan Compute | Advanced | Subgroup ops, cooperative matrix, integer dot product, buffer device address, MoltenVK/KosmicKrisp, llama.cpp/IREE/ncnn backends, RenderDoc and vendor profilers |
-| 35 | [cross_vendor_gpu_concept_map](cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) | 10 — Cross-Vendor | Intermediate | warp / wavefront / SIMD-group / subgroup; shared / LDS / threadgroup / workgroup memory; matrix units; queues; barriers, atomics and scopes per API |
-| 36 | [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | 10 — Cross-Vendor | Intermediate | Portability survey: SYCL/oneAPI, OpenCL, WebGPU, ZLUDA/SCALE/chipStar, `hipify`, portability-vs-peak-performance tradeoff |
+| 1 | [gpu_computing_foundations](gpu_computing_foundations/gpu_computing_foundations.md) | 1 - GPU Foundations | Beginner | Throughput vs latency, SIMT vs SIMD, Amdahl/Gustafson, host/device model, PCIe vs NVLink, when the GPU wins |
+| 2 | [gpu_hardware_architecture](gpu_hardware_architecture/gpu_hardware_architecture.md) | 1 - GPU Foundations | Intermediate | SM anatomy, CUDA cores, warp schedulers, register file, L1/L2/HBM, generations (Volta→Blackwell), compute capability, Tensor Cores |
+| 3 | [cuda_toolkit_and_compilation](cuda_toolkit_and_compilation/cuda_toolkit_and_compilation.md) | 1 - GPU Foundations | Intermediate | nvcc pipeline, PTX vs SASS, fatbin/JIT, `compute_XX`/`sm_XX`, `__CUDA_ARCH__`, driver vs runtime API, nvrtc, CMake |
+| 4 | [cuda_programming_model_and_kernels](cuda_programming_model_and_kernels/cuda_programming_model_and_kernels.md) | 2 - Core CUDA | Beginner | `<<<grid,block>>>`, thread hierarchy, `threadIdx`/`blockIdx`, 1D/2D/3D indexing, grid-stride loops, `__global__`/`__device__`/`__host__` |
+| 5 | [warps_and_simt_execution](warps_and_simt_execution/warps_and_simt_execution.md) | 2 - Core CUDA | Intermediate | warp=32, lockstep, warp scheduling, divergence + predication, `__syncwarp`, active mask, independent thread scheduling |
+| 6 | [cuda_memory_model_and_hierarchy](cuda_memory_model_and_hierarchy/cuda_memory_model_and_hierarchy.md) | 2 - Core CUDA | Intermediate | global/shared/local/constant/texture/register, scope + lifetime, unified virtual addressing, L1/L2/HBM, `__restrict__` |
+| 7 | [memory_management_and_data_transfer](memory_management_and_data_transfer/memory_management_and_data_transfer.md) | 2 - Core CUDA | Intermediate | `cudaMalloc`/`cudaMemcpy`, pinned vs pageable, unified memory (prefetch/advise), zero-copy, async copy, error checking |
+| 8 | [memory_coalescing_and_access_patterns](memory_coalescing_and_access_patterns/memory_coalescing_and_access_patterns.md) | 3 - Performance Engineering | Advanced | Coalesced vs strided, 128-byte transactions, alignment, AoS vs SoA, vectorized loads (`float4`), the transpose problem |
+| 9 | [shared_memory_and_bank_conflicts](shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) | 3 - Performance Engineering | Advanced | Tiling, 32 banks, conflicts + padding, broadcast, dynamic shared memory, shared-mem GEMM tile |
+| 10 | [occupancy_and_launch_configuration](occupancy_and_launch_configuration/occupancy_and_launch_configuration.md) | 3 - Performance Engineering | Advanced | Occupancy, register/shared-mem limits, occupancy calculator, block-size tuning, latency hiding, register spilling, `__launch_bounds__` |
+| 11 | [synchronization_and_atomics](synchronization_and_atomics/synchronization_and_atomics.md) | 3 - Performance Engineering | Advanced | `__syncthreads`, races, `atomicAdd`/CAS, memory fences, atomic contention, `cuda::atomic`, cooperative-groups intro |
+| 12 | [parallel_patterns_reduction_scan_histogram](parallel_patterns_reduction_scan_histogram/parallel_patterns_reduction_scan_histogram.md) | 3 - Performance Engineering | Advanced | Reduction ladder, scan/prefix-sum, histogram, the canonical optimization walkthroughs |
+| 13 | [warp_level_primitives_and_cooperative_groups](warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md) | 3 - Performance Engineering | Advanced | `__shfl_*_sync`, vote/ballot, warp-aggregated atomics, cooperative groups, grid sync, warp reduction |
+| 14 | [gpu_algorithms_sort_sparse_graph_and_search](gpu_algorithms_sort_sparse_graph_and_search/gpu_algorithms_sort_sparse_graph_and_search.md) | 3 - Performance Engineering | Advanced | Onesweep radix sort, segmented sort, top-k, CSR/ELL/SELL SpMV and SpMM, frontier BFS, GPU hash tables, CAGRA and IVF-PQ |
+| 15 | [streams_events_and_concurrency](streams_events_and_concurrency/streams_events_and_concurrency.md) | 4 - Advanced Execution | Advanced | Streams, async, events/timing, overlap compute+transfer, default vs per-thread-default stream, priorities, callbacks |
+| 16 | [cuda_graphs](cuda_graphs/cuda_graphs.md) | 4 - Advanced Execution | Advanced | Graph capture, instantiate, launch-overhead reduction, graph update, when it wins |
+| 17 | [multi_gpu_programming_and_nccl](multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | 4 - Advanced Execution | Advanced | P2P, NVLink/NVSwitch, GPUDirect, device selection, NCCL collectives, data/model decomposition |
+| 18 | [dynamic_parallelism_and_advanced_kernels](dynamic_parallelism_and_advanced_kernels/dynamic_parallelism_and_advanced_kernels.md) | 4 - Advanced Execution | Advanced | Device-side launch, nested parallelism, persistent kernels, producer-consumer, when it helps vs hurts |
+| 19 | [async_data_movement_and_warp_specialization](async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) | 4 - Advanced Execution | Advanced | cp.async, TMA and multicast, mbarrier phase/parity, `cuda::pipeline`, producer/consumer warp specialization with `setmaxnreg`, warpgroups and `wgmma`, clusters and DSMEM, PDL, Blackwell `tcgen05` and Tensor Memory |
+| 20 | [tensor_cores_and_mixed_precision](tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md) | 5 - Libraries & Tensor Cores | Advanced | WMMA/`mma`, `wgmma`/`tcgen05` + Tensor Memory, FP16/BF16/TF32/FP8, block-scaled NVFP4, loss scaling, cuBLAS/cuDNN TC paths |
+| 21 | [cute_layout_algebra](cute_layout_algebra/cute_layout_algebra.md) | 5 - Libraries & Tensor Cores | Advanced | CuTe layouts (shape:stride), composition, complement, logical divide/product, `local_tile`/partition, swizzles (SW32/64/128), TiledCopy and TiledMMA across sm_80/90/100, CuTe DSL |
+| 22 | [cuda_math_and_dnn_libraries](cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md) | 5 - Libraries & Tensor Cores | Intermediate | cuBLAS, cuDNN, CUTLASS, cuFFT, cuSPARSE, cuRAND, Thrust; library-vs-custom-kernel; CUTLASS templating |
+| 23 | [python_gpu_ecosystem](python_gpu_ecosystem/python_gpu_ecosystem.md) | 5 - Libraries & Tensor Cores | Intermediate | CuPy, Numba CUDA, PyCUDA, PyTorch custom CUDA/C++ extensions, `torch.compile`/Inductor, DLPack |
+| 24 | [triton_and_kernel_dsls](triton_and_kernel_dsls/triton_and_kernel_dsls.md) | 5 - Libraries & Tensor Cores | Advanced | Triton programming model, block-level abstraction, autotuning, Triton vs CUDA C++, where Triton wins/loses |
+| 25 | [profiling_and_performance_analysis](profiling_and_performance_analysis/profiling_and_performance_analysis.md) | 6 - Profiling & Production | Advanced | Nsight Systems vs Compute, roofline, achieved occupancy, DRAM throughput, warp-stall reasons, guided analysis |
+| 26 | [debugging_correctness_and_numerics](debugging_correctness_and_numerics/debugging_correctness_and_numerics.md) | 6 - Profiling & Production | Advanced | cuda-gdb, compute-sanitizer (memcheck/racecheck/synccheck/initcheck), error macros, FP/FMA, determinism, fast-math |
+| 27 | [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) | 7 - AMD ROCm & HIP | Intermediate | CDNA 3/4 (MI300X, MI325X, MI355X), RDNA 4, XCD chiplets, wave64 vs wave32, CU/SIMD layout, LDS, MFMA Matrix Cores, Infinity Cache, `gfx` targets |
+| 28 | [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md) | 7 - AMD ROCm & HIP | Advanced | HIP runtime API, `amdclang++`/hipcc, hipify-clang vs hipify-perl, `warpSize`-64 traps, 64-bit ballot masks, code objects and `--offload-arch`, HIP on NVIDIA |
+| 29 | [rocm_libraries_and_kernel_dsls](rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md) | 7 - AMD ROCm & HIP | Advanced | hipBLASLt, rocBLAS, MIOpen, rocPRIM/hipCUB, rocWMMA, Composable Kernel, AITER, Triton on AMD, PyTorch on ROCm |
+| 30 | [rocm_profiling_and_debugging](rocm_profiling_and_debugging/rocm_profiling_and_debugging.md) | 7 - AMD ROCm & HIP | Advanced | rocprofv3, rocprof-compute roofline, ROCm Systems Profiler, rocgdb, amd-smi, counters vs Nsight equivalents |
+| 31 | [multi_gpu_on_amd_rccl_and_xgmi](multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md) | 7 - AMD ROCm & HIP | Advanced | RCCL, xGMI / Infinity Fabric full mesh, per-direction link bandwidth, rocSHMEM, peer access, partition modes |
+| 32 | [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) | 8 - Apple Silicon & Metal | Intermediate | Unified memory, TBDR, SIMD-groups (32 wide), threadgroup memory, Dynamic Caching, GPU vs Neural Engine vs CPU matrix units, GPU families |
+| 33 | [metal_compute_programming](metal_compute_programming/metal_compute_programming.md) | 8 - Apple Silicon & Metal | Advanced | MSL, `MTLDevice`/command queues/command buffers/compute encoders, pipelines, threadgroups, SIMD-group functions, `simdgroup_matrix`, Metal 4 tensors, storage modes |
+| 34 | [metal_performance_shaders_mlx_and_pytorch_mps](metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md) | 8 - Apple Silicon & Metal | Intermediate | MPS, MPSGraph, MLX arrays and `mx.fast.metal_kernel`, PyTorch MPS backend, Core ML hand-off |
+| 35 | [metal_profiling_and_debugging](metal_profiling_and_debugging/metal_profiling_and_debugging.md) | 8 - Apple Silicon & Metal | Intermediate | Xcode GPU capture, Metal System Trace, shader profiler and cost graph, API and shader validation |
+| 36 | [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | 9 - Vulkan Compute | Intermediate | Instance/device/queues, compute pipelines, descriptor sets, push constants, memory types and heaps, barriers, timeline semaphores, GLSL/HLSL/Slang to SPIR-V |
+| 37 | [vulkan_compute_advanced_and_ecosystem](vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) | 9 - Vulkan Compute | Advanced | Subgroup ops, cooperative matrix, integer dot product, buffer device address, MoltenVK/KosmicKrisp, llama.cpp/IREE/ncnn backends, RenderDoc and vendor profilers |
+| 38 | [cross_vendor_gpu_concept_map](cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) | 10 - Cross-Vendor | Intermediate | warp / wavefront / SIMD-group / subgroup; shared / LDS / threadgroup / workgroup memory; matrix units; queues; barriers, atomics and scopes per API |
+| 39 | [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | 10 - Cross-Vendor | Intermediate | Portability survey: SYCL/oneAPI, OpenCL, WebGPU, ZLUDA/SCALE/chipStar, `hipify`, portability-vs-peak-performance tradeoff |
 
 ---
 
@@ -167,15 +170,15 @@ flowchart TB
     end
     subgraph SG3["Phase 3 - Performance Engineering (interview core)"]
         direction TB
-        m3("memory_coalescing_and_access_patterns<br/>shared_memory_and_bank_conflicts<br/>occupancy_and_launch_configuration<br/>synchronization_and_atomics<br/>parallel_patterns_reduction_scan_histogram<br/>warp_level_primitives_and_cooperative_groups")
+        m3("memory_coalescing_and_access_patterns<br/>shared_memory_and_bank_conflicts<br/>occupancy_and_launch_configuration<br/>synchronization_and_atomics<br/>parallel_patterns_reduction_scan_histogram<br/>warp_level_primitives_and_cooperative_groups<br/>gpu_algorithms_sort_sparse_graph_and_search")
     end
     subgraph SG4["Phase 4 - Advanced Execution"]
         direction TB
-        m4("streams_events_and_concurrency<br/>cuda_graphs<br/>multi_gpu_programming_and_nccl<br/>dynamic_parallelism_and_advanced_kernels")
+        m4("streams_events_and_concurrency<br/>cuda_graphs<br/>multi_gpu_programming_and_nccl<br/>dynamic_parallelism_and_advanced_kernels<br/>async_data_movement_and_warp_specialization")
     end
     subgraph SG5["Phase 5 - Libraries & Tensor Cores"]
         direction TB
-        m5("tensor_cores_and_mixed_precision<br/>cuda_math_and_dnn_libraries<br/>python_gpu_ecosystem<br/>triton_and_kernel_dsls")
+        m5("tensor_cores_and_mixed_precision<br/>cute_layout_algebra<br/>cuda_math_and_dnn_libraries<br/>python_gpu_ecosystem<br/>triton_and_kernel_dsls")
     end
     subgraph SG6["Phase 6 - Profiling & Correctness"]
         direction TB
@@ -269,9 +272,12 @@ parallel_patterns_reduction_scan_histogram
   parallel_patterns_reduction_scan_histogram.md  senior
 warp_level_primitives_and_cooperative_groups
   warp_level_primitives_and_cooperative_groups.md  senior
+gpu_algorithms_sort_sparse_graph_and_search
+  gpu_algorithms_sort_sparse_graph_and_search.md  -
 streams_events_and_concurrency
   streams_events_and_concurrency.md  senior
   green_contexts_and_sm_partitioning.md  senior
+  mps_and_gpu_sharing.md  -
 cuda_graphs
   cuda_graphs.md  -
   conditional_nodes_and_device_graph_launch.md  -
@@ -280,8 +286,12 @@ multi_gpu_programming_and_nccl
   device_initiated_communication.md  senior
 dynamic_parallelism_and_advanced_kernels
   dynamic_parallelism_and_advanced_kernels.md  -
+async_data_movement_and_warp_specialization
+  async_data_movement_and_warp_specialization.md  senior
 tensor_cores_and_mixed_precision
   tensor_cores_and_mixed_precision.md  senior
+cute_layout_algebra
+  cute_layout_algebra.md  -
 cuda_math_and_dnn_libraries
   cuda_math_and_dnn_libraries.md  -
 python_gpu_ecosystem
@@ -330,17 +340,19 @@ case_studies
   port_an_llm_kernel_to_amd_mi300.md  -
   run_llm_inference_on_apple_silicon.md  -
   ship_one_kernel_across_nvidia_amd_and_apple.md  -
+  implement_gpu_radix_sort_and_top_k.md  -
+  build_a_gpu_ann_search_kernel.md  -
 -->
 ## Learning Paths
 
-This section is exhaustive by design — 36 modules from the SIMT model and GPU hardware through the full performance-engineering discipline, advanced execution, the library/Tensor-Core ecosystem, profiling and correctness, the AMD ROCm, Apple Metal and Vulkan compute phases, and the cross-vendor concept map and portability survey. That is the right depth for a reference and the wrong shape for someone two weeks from an interview. So there are **two ways through it**; the browser learning game's **Study** view surfaces both as a **Full / Interview** toggle (Full is the default).
+This section is exhaustive by design: 39 modules from the SIMT model and GPU hardware through the full performance-engineering discipline, advanced execution, the library/Tensor-Core ecosystem, profiling and correctness, the AMD ROCm, Apple Metal and Vulkan compute phases, and the cross-vendor concept map and portability survey. That is the right depth for a reference and the wrong shape for someone two weeks from an interview. So there are **two ways through it**; the browser learning game's **Study** view surfaces both as a **Full / Interview** toggle (Full is the default).
 
-### Full Path (36 modules)
+### Full Path (39 modules)
 
 The complete curriculum in the order above — see [10-Phase Learning Path](#4-10-phase-learning-path). Use it for genuine mastery: foundations, core CUDA, the full performance-engineering phase, advanced execution (graphs, multi-GPU, dynamic parallelism), the complete library and Python/Triton ecosystem, profiling and correctness, all three non-NVIDIA vendor phases, and the cross-vendor map and portability survey. Nothing is dropped.
 
 <!-- study-path-table senior -->
-### Senior Path (23 modules)
+### Senior Path (24 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -356,19 +368,20 @@ The complete curriculum in the order above — see [10-Phase Learning Path](#4-1
 | 11 | [synchronization_and_atomics](synchronization_and_atomics/synchronization_and_atomics.md) | module page only |
 | 12 | [parallel_patterns_reduction_scan_histogram](parallel_patterns_reduction_scan_histogram/parallel_patterns_reduction_scan_histogram.md) | module page only |
 | 13 | [warp_level_primitives_and_cooperative_groups](warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md) | module page only |
-| 14 | [streams_events_and_concurrency](streams_events_and_concurrency/streams_events_and_concurrency.md) | 2 files |
-| 16 | [multi_gpu_programming_and_nccl](multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | 2 files |
-| 18 | [tensor_cores_and_mixed_precision](tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md) | module page only |
-| 22 | [profiling_and_performance_analysis](profiling_and_performance_analysis/profiling_and_performance_analysis.md) | module page only |
-| 23 | [debugging_correctness_and_numerics](debugging_correctness_and_numerics/debugging_correctness_and_numerics.md) | module page only |
-| 24 | [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) | module page only |
-| 25 | [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md) | module page only |
-| 29 | [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) | module page only |
-| 30 | [metal_compute_programming](metal_compute_programming/metal_compute_programming.md) | module page only |
-| 33 | [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | module page only |
-| 35 | [cross_vendor_gpu_concept_map](cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) | module page only |
+| 15 | [streams_events_and_concurrency](streams_events_and_concurrency/streams_events_and_concurrency.md) | 2 files |
+| 17 | [multi_gpu_programming_and_nccl](multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | 2 files |
+| 19 | [async_data_movement_and_warp_specialization](async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) | module page only |
+| 20 | [tensor_cores_and_mixed_precision](tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md) | module page only |
+| 25 | [profiling_and_performance_analysis](profiling_and_performance_analysis/profiling_and_performance_analysis.md) | module page only |
+| 26 | [debugging_correctness_and_numerics](debugging_correctness_and_numerics/debugging_correctness_and_numerics.md) | module page only |
+| 27 | [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) | module page only |
+| 28 | [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md) | module page only |
+| 32 | [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) | module page only |
+| 33 | [metal_compute_programming](metal_compute_programming/metal_compute_programming.md) | module page only |
+| 36 | [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | module page only |
+| 38 | [cross_vendor_gpu_concept_map](cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) | module page only |
 
-**Not in this path** (13 of 36, Full Path only): `cuda_toolkit_and_compilation`, `cuda_graphs`, `dynamic_parallelism_and_advanced_kernels`, `cuda_math_and_dnn_libraries`, `python_gpu_ecosystem`, `triton_and_kernel_dsls`, `rocm_libraries_and_kernel_dsls`, `rocm_profiling_and_debugging`, `multi_gpu_on_amd_rccl_and_xgmi`, `metal_performance_shaders_mlx_and_pytorch_mps`, `metal_profiling_and_debugging`, `vulkan_compute_advanced_and_ecosystem`, `gpu_portability_hip_sycl_and_beyond`
+**Not in this path** (15 of 39, Full Path only): `cuda_toolkit_and_compilation`, `gpu_algorithms_sort_sparse_graph_and_search`, `cuda_graphs`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `cuda_math_and_dnn_libraries`, `python_gpu_ecosystem`, `triton_and_kernel_dsls`, `rocm_libraries_and_kernel_dsls`, `rocm_profiling_and_debugging`, `multi_gpu_on_amd_rccl_and_xgmi`, `metal_performance_shaders_mlx_and_pytorch_mps`, `metal_profiling_and_debugging`, `vulkan_compute_advanced_and_ecosystem`, `gpu_portability_hip_sycl_and_beyond`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior GPU / CUDA / ML-infra interview** actually probes, anchored on the performance-engineering core. Same learning order, a strict subset of the Full Path. Each group below says why it earns senior time. Membership comes from the `<!-- study-paths -->` block above; order comes from `STUDY_ORDER.cuda` in `game/app.js`.
@@ -508,7 +521,7 @@ Constants worth memorizing (used throughout): **warp = 32 threads** (an AMD CDNA
 
 ## 8. Build Status & Implementation Tracker
 
-> **BUILD COMPLETE.** All 36 modules (24 CUDA modules in Phases 1-6, 12 multi-vendor modules in Phases 7-10, with `gpu_portability_hip_sycl_and_beyond` moved to Phase 10) + 4 deep-dive sub-files + 11 principal case studies + 6 cross-cutting primitives authored. `game/extract.py` extracts the MCQs from all 36 modules and the 4 sub-files; `game/app.js` wiring (`SECTION_LABELS.cuda = "GPGPU Programming"`, `STUDY_ORDER.cuda`) and root `README.md`/`CLAUDE.md` registration are in place. No NEXT UP pointer remains. Future additions should follow the "Adding a New CUDA Module" steps in `CLAUDE.md` and flip new rows below.
+> **BUILD COMPLETE.** All 39 modules (27 CUDA modules in Phases 1-6, 12 multi-vendor modules in Phases 7-10, with `gpu_portability_hip_sycl_and_beyond` moved to Phase 10) + 5 deep-dive sub-files + 13 principal case studies + 6 cross-cutting primitives authored. `game/extract.py` extracts the MCQs from all 39 modules and the 5 sub-files; `game/app.js` wiring (`SECTION_LABELS.cuda = "GPGPU Programming"`, `STUDY_ORDER.cuda`) and root `README.md`/`CLAUDE.md` registration are in place. No NEXT UP pointer remains. Future additions should follow the "Adding a New CUDA Module" steps in `CLAUDE.md` and flip new rows below.
 >
 > Authoring convention reminder for future chunks: follow the Conventions Reminder below; flip each new file `pending` → `done` on completion.
 
@@ -526,6 +539,7 @@ Constants worth memorizing (used throughout): **warp = 32 threads** (an AMD CDNA
 | **7** | Case studies 1–6 + finalize `case_studies/case_studies.md` | done |
 | **8** | Finalize Learning Paths / Knowledge-Question Map / Study Plan; root counts; memory; verification | done |
 | **9 — GPGPU multi-vendor (2026-11-25)** | Phases 7-10: 12 new modules, 3 case studies, `vendor_terminology_and_numbers_reference.md`; "On other vendors" tables in 10 CUDA modules; portability module trimmed to the survey level and moved to Phase 10 | done |
+| **10 - AI/infra gap backlog (2026-12-06)** | `gpu_algorithms_sort_sparse_graph_and_search` (Phase 3), `async_data_movement_and_warp_specialization` (Phase 4), `cute_layout_algebra` (Phase 5), `streams_events_and_concurrency/mps_and_gpu_sharing.md`, 2 case studies (radix sort and top-k, GPU ANN search) | done |
 
 ### Module File Status
 
@@ -567,6 +581,9 @@ Constants worth memorizing (used throughout): **warp = 32 threads** (an AMD CDNA
 | 34 | `vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md` | 9 | 9 | done | 15 |
 | 35 | `cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md` | 10 | 9 | done | 18 |
 | 36 | `gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md` | 10 | 6 | done | 15 |
+| 37 | `gpu_algorithms_sort_sparse_graph_and_search/gpu_algorithms_sort_sparse_graph_and_search.md` | 3 | 10 | done | 15 |
+| 38 | `async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md` | 4 | 10 | done | 15 |
+| 39 | `cute_layout_algebra/cute_layout_algebra.md` | 5 | 10 | done | 15 |
 
 ### Case Study & Cross-Cutting File Status
 
@@ -589,6 +606,8 @@ Constants worth memorizing (used throughout): **warp = 32 threads** (an AMD CDNA
 | `case_studies/port_an_llm_kernel_to_amd_mi300.md` | 9 | done |
 | `case_studies/run_llm_inference_on_apple_silicon.md` | 9 | done |
 | `case_studies/ship_one_kernel_across_nvidia_amd_and_apple.md` | 9 | done |
+| `case_studies/implement_gpu_radix_sort_and_top_k.md` | 10 | done |
+| `case_studies/build_a_gpu_ann_search_kernel.md` | 10 | done |
 
 ### Conventions Reminder (for future chunk agents)
 
@@ -600,7 +619,7 @@ MODULE TEMPLATE — 14-section canonical scheme (matches the rest of the repo):
   ## 4. Types / Architectures / Strategies
   ## 5. Architecture Diagrams        (Mermaid for flows/lifecycles; ASCII grids for
                                       coalescing/bank-conflict/warp-mask/tiling layouts)
-  ## 6. How It Works — Detailed Mechanics   (real CUDA C++ / PTX / Python; concrete numbers)
+  ## 6. How It Works - Detailed Mechanics   (real CUDA C++ / PTX / Python; concrete numbers)
   ## 7. Real-World Examples
   ## 8. Tradeoffs                    (comparison tables)
   ## 9. When to Use / When NOT to Use
@@ -626,7 +645,7 @@ QUALITY BAR:
   - Diagrams: Mermaid preferred for flows/lifecycles; ASCII (fenced, no lang tag) for
     coalescing grids, bank-conflict maps, warp-divergence masks, tiling layouts.
     Validate ASCII with .claude/skills/visual-intuition-diagrams/diagram_tools.py check
-  - No emojis; --- between every top-level section; em-dash in §6 heading
+  - No emojis; --- between every top-level section; hyphen in the §6 heading of new files
   - Cross-link via relative paths: ../ml/..., ../llm/..., ../cs_fundamentals/...
 
 CASE STUDY TEMPLATE — 11-section principal template (matches llm/ml):
