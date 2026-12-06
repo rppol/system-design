@@ -482,6 +482,101 @@ DNS, opens a socket, sends nothing, and is neither online nor offline for 90 sec
 Reproduce it at 20 kbps with 2,000 ms latency and 40% packet loss; every timeout in your
 worker is untested until you do.
 
+### 6.9 Web Push and VAPID
+
+Web Push lets your server wake the service worker when no tab is open. Four parties take
+part: the page, the browser's push service (one per browser vendor, which you do not
+choose), your application server, and the service worker that shows the notification.
+
+```mermaid
+sequenceDiagram
+    participant P as Page
+    participant B as Browser
+    participant PS as Push service
+    participant AS as App server
+    participant SW as Service worker
+    P->>B: Notification.requestPermission() on a click
+    P->>B: pushManager.subscribe(VAPID public key)
+    B->>PS: register
+    PS-->>P: subscription endpoint and keys
+    P->>AS: POST the subscription JSON
+    AS->>PS: encrypted payload, signed VAPID JWT
+    PS->>SW: push event, even with no tab open
+    SW->>B: showNotification()
+```
+
+The page subscribes once, after a user action:
+
+```js
+// Page: runs in a click handler, after the user asked for alerts
+const reg = await navigator.serviceWorker.ready;
+if ((await Notification.requestPermission()) !== "granted") return;
+const sub = await reg.pushManager.subscribe({
+  userVisibleOnly: true,                              // every push must show a notification
+  applicationServerKey: VAPID_PUBLIC_KEY_BASE64URL,   // P-256 public key
+});
+await fetch("/api/push-subscriptions", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(sub),   // { endpoint, keys: { p256dh, auth } }
+});
+```
+
+The `endpoint` is a capability URL on the push service. The `p256dh` and `auth` keys let
+your server encrypt the payload so that the push service cannot read it. Treat the whole
+subscription as a secret.
+
+Two RFCs define what the server sends. VAPID (RFC 8292) is a JWT that your server signs with
+its P-256 private key. It names your origin in `aud` and a contact in `sub`, and it proves to
+the push service that the sender owns the key the page subscribed with. Message encryption
+(RFC 8291) encrypts the payload with the subscription keys, using the `aes128gcm` content
+coding. Use a maintained library such as `web-push` for Node rather than writing the
+cryptography. A push service must accept payloads of at least 4096 bytes, so send an id and
+let the worker fetch the rest.
+
+```js
+// sw.js
+// BROKEN: the promise is not passed to waitUntil, so the browser can stop the worker
+// before showNotification runs, and Chrome then shows its own generic notification
+self.addEventListener("push", (event) => {
+  const data = event.data.json();
+  self.registration.showNotification(data.title, { body: data.body });
+});
+
+// FIX: keep the worker alive until the notification is shown
+self.addEventListener("push", (event) => {
+  const data = event.data?.json() ?? { title: "New activity", url: "/" };
+  event.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body,
+    tag: data.thread,          // a new push with the same tag replaces the old one
+    data: { url: data.url },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const all = await clients.matchAll({ type: "window", includeUncontrolled: true });
+    const open = all.find((c) => new URL(c.url).pathname === event.notification.data.url);
+    return open ? open.focus() : clients.openWindow(event.notification.data.url);
+  })());
+});
+```
+
+The platform rules that decide the design:
+
+| Rule | Consequence |
+|------|-------------|
+| `userVisibleOnly: true` is required in Chrome | no silent push; every push must call `showNotification()` |
+| the push service answers `404` or `410` for an expired subscription | delete that subscription from your database, or the list grows without limit |
+| a permission prompt on page load is usually denied | Chrome shows a quieter prompt for sites with low accept rates, and Firefox shows the prompt only after a user gesture; ask after an action that implies interest |
+| iOS and iPadOS 16.4+ allow Web Push only for a web app added to the Home Screen | a Safari tab on iPhone cannot subscribe; the install flow in §6.7 comes first |
+| Declarative Web Push: iOS and iPadOS 18.4, Safari 18.5 on macOS | a JSON payload with `"web_push": 8030` and a `notification` object (title and navigate URL) is shown by the browser without running the worker; other browsers still need the `push` handler |
+
+A denied permission is close to permanent. The page cannot ask again, and the user must find
+the site settings to undo it. Design a pre-prompt in your own UI, and call
+`Notification.requestPermission()` only when the user accepts that.
+
 ---
 
 ## 7. Real-World Examples
@@ -772,6 +867,26 @@ The app opens in its own window under `display: standalone`, gets a launcher ico
 use shortcuts, share targets and file handlers. Storage is unchanged — same origin, same
 IndexedDB — though eviction pressure drops, since installation feeds the heuristic behind
 `persist()`. Losing the URL bar means you own back navigation and every offline message.
+
+**Q: Why does a `push` handler need `event.waitUntil()`, and what happens without it?**
+**Short:** The browser may stop the worker as soon as the handler returns, so the notification never shows, and Chrome then shows its own generic notification because every push must be visible.
+
+A `push` event wakes a worker that has no open tab. Without `waitUntil`, nothing keeps it
+alive while `showNotification()` resolves, so the result depends on timing. Chrome requires
+`userVisibleOnly: true`, so a push that shows nothing makes Chrome show a default message
+for the site. Pass the whole chain, including any `fetch` for the message body, to
+`event.waitUntil()`, and set a `tag` so a newer push replaces an older one.
+
+**Q: What are VAPID keys, and what does each part of a push subscription do?**
+**Short:** VAPID is a P-256 key pair whose signed JWT proves to the push service that your server sent the message, and the subscription's endpoint and keys address and encrypt it.
+
+The page passes the VAPID public key as `applicationServerKey` to
+`pushManager.subscribe()`. The server signs a JWT (RFC 8292) with the private key for every
+request to the push service. The subscription holds an `endpoint`, a capability URL on the
+browser vendor's push service, and `p256dh` and `auth`, which the server uses to encrypt the
+payload (RFC 8291) so the push service cannot read it. A `404` or `410` from the endpoint
+means the subscription is dead: delete it. On iPhone, only a Home Screen web app on iOS
+16.4 or later can subscribe.
 
 ---
 
