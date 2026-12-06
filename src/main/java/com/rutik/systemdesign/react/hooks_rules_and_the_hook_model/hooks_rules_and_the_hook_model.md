@@ -506,7 +506,7 @@ The restrictions that *do* apply: `use()` must still be called during render, ne
 | `react-hooks/refs` | Reading or writing `ref.current` during render, which breaks purity |
 | `react-hooks/purity` | A render body calling `Date.now()`, `Math.random()` or mutating a prop |
 
-Since 7.0 the `recommended` preset turns the whole set on, and `recommended-latest` adds the experimental compiler rules on top. These are static checks over the same analysis the compiler runs, so a file that passes them is a file the compiler can memoize; a file that fails often gets a compiler bailout instead of an error, which is worse because it is silent. `useMemo` and `useCallback` still exist as escape hatches; [The React Compiler](../the_react_compiler/the_react_compiler.md) owns when to keep them.
+Since 7.0 the `recommended` preset turns the whole set on, and `recommended-latest` adds the experimental compiler rules on top. These are static checks over the same analysis the compiler runs, so a file that passes them is a file the compiler can memoize; a file that fails often gets a compiler bailout instead of an error, which is worse because it is silent. Wiring the plugin into a flat config, running it in CI and pre-commit, and keeping it fast on a large repo are tooling questions that [Linting, Formatting and Code Quality](../../frontend_platform/linting_formatting_and_code_quality/linting_formatting_and_code_quality.md) owns. `useMemo` and `useCallback` still exist as escape hatches; [The React Compiler](../the_react_compiler/the_react_compiler.md) owns when to keep them.
 
 ---
 
@@ -591,11 +591,99 @@ function Report({ data }: { data: Row[] | null }) {
 
 **Writing `ref.current` during render.** `react-hooks/refs` flags it because the render pass may be discarded and re-run, so a counter incremented in the body counts abandoned attempts. Write refs in effects or in event handlers.
 
+```tsx
+// BROKEN: counts render attempts, not commits. Under StrictMode the body runs
+// twice per render, and an interrupted transition adds more, so 3 visible
+// updates can log renders=8.
+function Panel() {
+  const renders = useRef(0);
+  renders.current += 1;
+  return <p>renders={renders.current}</p>;
+}
+
+// FIX: write the ref after React commits. One increment per committed render.
+function Panel() {
+  const commits = useRef(0);
+  useEffect(() => { commits.current += 1; });
+  return <p>see DevTools for the count</p>;
+}
+```
+
+The "latest value" pattern has the same problem in disguise: `latestCb.current = onChange` in the body is a write during render. Move it into `useLayoutEffect`, or replace the whole pattern with `useEffectEvent`.
+
+**A hook in a loop over an array.** The hook count equals the array length, so it holds only until the array changes size.
+
+```tsx
+// BROKEN: 3 filters render 3 useState slots. Remove one and the next render
+// finds 2. Error: Rendered fewer hooks than expected. This may be caused by an
+// accidental early return statement.
+function FilterBar({ filters }: { filters: Filter[] }) {
+  const values = filters.map((f) => useState(f.initial));
+  return <>{values.map(([v, setV], i) => <Input key={filters[i].id} value={v} onChange={setV} />)}</>;
+}
+
+// FIX A: one hook holding a keyed map. The slot count is 1 for any length.
+function FilterBar({ filters }: { filters: Filter[] }) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(filters.map((f) => [f.id, f.initial])));
+  return <>{filters.map((f) => (
+    <Input key={f.id} value={values[f.id] ?? f.initial}
+      onChange={(v) => setValues((m) => ({ ...m, [f.id]: v }))} />
+  ))}</>;
+}
+
+// FIX B: push the hook into a child component. Each child owns one fiber,
+// and the key gives each filter its own hook list.
+function FilterBar({ filters }: { filters: Filter[] }) {
+  return <>{filters.map((f) => <FilterInput key={f.id} filter={f} />)}</>;
+}
+```
+
+**Renaming a custom hook so the linter stops complaining.** The linter decides "this is a hook" from the `use` prefix alone. Rename `useRowFormatter` to `getRowFormatter` and every rule goes quiet, while the function still calls `useContext` inside.
+
+```tsx
+// BROKEN: still a hook, now invisible to rules-of-hooks. The conditional call
+// below passes lint and shifts every later slot when `compact` flips.
+function getRowFormatter() {
+  const theme = useContext(ThemeContext);
+  return (r: Row) => format(r, theme);
+}
+function Table({ rows, compact }: Props) {
+  const fmt = compact ? null : getRowFormatter();
+  // ...
+}
+
+// FIX: if it calls a hook, it is a hook. Keep the name and call it unconditionally.
+function useRowFormatter() {
+  const theme = useContext(ThemeContext);
+  return (r: Row) => format(r, theme);
+}
+function Table({ rows, compact }: Props) {
+  const fmt = useRowFormatter();
+  // use `compact` when rendering, not when deciding whether to call the hook
+}
+```
+
+The opposite mistake costs less but still costs: a `useX` name on a function that calls no hook makes the linter enforce rules that do not apply, and stops callers from using it inside a loop or a condition.
+
 **Calling a hook from a plain helper.** `function formatRow() { const t = useContext(ThemeContext); ... }` works until someone calls `formatRow()` inside an `if`. Rename it `useRowFormatter` so the linter treats it as a hook, or pass the theme in as an argument.
 
 **Expecting a custom hook to share state.** Two `useAuth()` calls give two independent states. This is the most common reason a "global" flag flips in one component and not the other. Put the value in context or a store.
 
 **Putting a setter in a dependency array and thinking it matters.** `dispatch` and `setState` are created once on mount and stored on the hook node, so they never change. Listing them is harmless noise; the linter omits them for that reason.
+
+**Two copies of React in one bundle.** The third cause of `Invalid hook call. Hooks can only be called inside of the body of a function component.` Rules are followed and versions match, but the component imports one `react` while `react-dom` imports another, so the dispatcher the component reads was never set. `npm ls react` shows it:
+
+```
+my-app@1.0.0 /app
+├─┬ legacy-charts@2.3.0
+│ └── react@18.3.1
+├─┬ react-dom@19.2.1
+│ └── react@19.2.1 deduped
+└── react@19.2.1
+```
+
+Illustrative output. `legacy-charts` lists `react` under `dependencies` instead of `peerDependencies`, so npm installs a nested 18.3.1 copy, and every hook inside the chart reads a null dispatcher. Three fixes, best first: the library moves `react` to `peerDependencies`; the app forces one version with an `overrides` entry in `package.json` (npm) or `resolutions` (Yarn); the bundler aliases the import with Vite `resolve.dedupe: ["react", "react-dom"]`. `npm link` during library development produces the same symptom, because the linked folder brings its own `node_modules/react`.
 
 **An impure updater function.** `setRows(rs => { rs.push(row); return rs; })` mutates and returns the same reference, so `Object.is` reports no change and nothing renders. Worse, `baseQueue` replay means React may call the updater twice on the same render, so even a correct-looking `rs => [...rs, row]` that also increments a module counter double-counts.
 

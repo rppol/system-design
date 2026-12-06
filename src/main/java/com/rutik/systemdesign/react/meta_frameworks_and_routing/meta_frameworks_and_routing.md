@@ -385,7 +385,7 @@ export async function renameCategory(id: string, name: string) {
 
 ### 6.6 `proxy.ts` — code that runs before routing
 
-Next.js 16 renamed `middleware.ts` to **`proxy.ts`** and runs it on the **Node runtime**, which is the more consequential half of the change: the old edge-runtime middleware could not use most of the Node standard library, so a session check that needed a database driver or a crypto library had to be duplicated or deferred. `middleware.ts` still works on the edge runtime, but new code goes in `proxy.ts`.
+Next.js 16 renamed `middleware.ts` to **`proxy.ts`** and runs it on the **Node runtime**, which is the more consequential half of the change: the old edge-runtime middleware could not use most of the Node standard library, so a session check that needed a database driver or a crypto library had to be duplicated or deferred. `middleware.ts` still works on the edge runtime, but new code goes in `proxy.ts`. What each runtime can and cannot do, cold-start cost, and which Node APIs are missing on the edge are compared in [The Node and Edge Runtimes](../../frontend_platform/the_node_and_edge_runtimes/the_node_and_edge_runtimes.md).
 
 ```ts
 // proxy.ts — project root, alongside app/
@@ -580,6 +580,8 @@ new Intl.PluralRules("ru").select(3);                                       // "
 | SPA with a data router | no server tier, no adapter, deploy to a bucket | no SEO, no first-paint story, no RSC |
 | Astro islands | zero JavaScript by default for prose pages | React is a guest, not the application model |
 | Locale path segment | one deployment, one cookie jar | a weaker geo-ranking signal than a country domain |
+
+The runtime row hides a second choice. Node gives the full standard library and database drivers, and the edge gives lower latency near the user with a smaller API surface; [The Node and Edge Runtimes](../../frontend_platform/the_node_and_edge_runtimes/the_node_and_edge_runtimes.md) weighs that trade for each kind of route code.
 
 ---
 

@@ -280,7 +280,7 @@ A form doing custom validation should also carry `noValidate` so the browser's o
 
 ### 6.3 One schema, shared, behind Standard Schema
 
-The schema is an ordinary Zod 4.5.4 object in code both runtimes import.
+The schema is an ordinary Zod 4.5.4 object in code both runtimes import. Parsing at the boundary into a typed value, rather than checking and passing the raw input on, is the rule this section applies to forms. [Runtime Validation and Parse, Don't Validate](../../typescript/runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) teaches it for every trust boundary.
 
 ```ts
 // shared/order-schema.ts — imported by the client form and the server handler.

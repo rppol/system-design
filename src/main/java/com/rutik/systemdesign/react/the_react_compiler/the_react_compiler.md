@@ -287,7 +287,7 @@ Every slot in a fresh array is initialised to that symbol, so the first render a
 
 ### 6.4 Mutability and aliasing analysis — the part that does the work
 
-The analysis in the middle of the pipeline is deciding one thing: **for each value, over what range of instructions can it still be mutated, and which other names alias it.** A value can be cached only from the point its mutation range closes.
+Section 6.10 shows how the source becomes the HIR and SSA form this pass reads, and §6.11 shows how its output becomes cache slots. The analysis in the middle of the pipeline is deciding one thing: **for each value, over what range of instructions can it still be mutated, and which other names alias it.** A value can be cached only from the point its mutation range closes.
 
 ```tsx
 function Report({ rows, sort }: Props) {
@@ -441,7 +441,7 @@ On v0, the Rust path cut the time from `next dev` to a ready page by 34% on a co
 
 ### 6.9 Adoption: what to do with the memoization you already have
 
-Leave it. A `useMemo` in an existing codebase composes with the compiler — the compiled output keeps the hook call and caches around it — so nothing is broken by inaction.
+Leave it. The `DropManualMemoization` pass removes each `useMemo` and `useCallback` call before analysis, and the compiler then memoizes the same value with its own cache slot. `ValidatePreservedManualMemoization` checks that the result is at least as stable as the hand-written version. If the compiler cannot prove that, it skips the whole function and the `preserve-manual-memoization` lint rule reports it, so nothing is broken by inaction.
 
 ```tsx
 // KEEP THIS. The compiler guarantees the same rendered output, not any particular
@@ -452,6 +452,130 @@ useChartLibrary(series);   // library caches on the identity of `series`
 ```
 
 The rule of thumb that holds up: **new code relies on the compiler and adds no memoization; existing memoization is removed only when someone measures before and after.** A hand-written `useMemo` may be load-bearing for a reason no analysis can see — a referential identity a library keys on, a dependency array deliberately narrower than the true one, a value that must survive a `memo` boundary in a specific way. Bulk-deleting them across 300 sites as "cleanup" is the single most common way a compiler migration produces a regression.
+
+### 6.10 Inside the pipeline: HIR and SSA
+
+§1 promises that the compiler *proves* a value is safe to cache. The proof runs on two intermediate forms, and every later pass depends on both.
+
+**HIR, the high-level intermediate representation.** The `HIR` pass (`BuildHIR`) lowers the Babel AST of one component or hook into a **control-flow graph of basic blocks**. A block is a straight list of instructions with no branch inside it, and it ends in exactly one *terminal*: `if`, `branch`, `return`, `goto`, `for`, `while`, `logical`, `ternary`, `optional` and a few more. Each instruction does one operation and writes one place, so a nested expression becomes a chain of temporaries.
+
+```tsx
+function Price({ item, currency }: Props) {
+  let label = format(item.price);
+  if (currency !== "USD") {
+    label = convert(label, currency);
+  }
+  return <span title={item.name}>{label}</span>;
+}
+```
+
+```
+bb0:
+  [1] $0 = LoadLocal item
+  [2] $1 = PropertyLoad $0.price
+  [3] $2 = Call format($1)
+  [4] label = StoreLocal $2
+  [5] $3 = BinaryExpression currency !== "USD"
+      If $3 then bb1 else bb2
+bb1:
+  [6] $4 = Call convert(label, currency)
+  [7] label = StoreLocal $4
+      Goto bb2
+bb2:
+  [8] $5 = PropertyLoad item.name
+  [9] $6 = JSX <span title={$5}>{label}</span>
+      Return $6
+```
+
+Caption: simplified HIR for `Price`. The bracketed numbers are instruction ids, which the mutable ranges in §6.4 are measured in. Real output from the compiler's debug mode carries types and effects on every operand.
+
+The CFG matters because JavaScript hides control flow inside expressions. `a && b`, `x ?? y`, `obj?.prop` and a ternary each become explicit branches, so the analysis knows which instructions run on which path. An early return is a terminal, not a statement in the middle of a list.
+
+**SSA, static single assignment.** The `SSA` pass (`EnterSSA`) renames every write so each identifier is assigned exactly once. Where two paths join, a **phi node** picks the version that arrived:
+
+```
+bb0:  label$1 = StoreLocal $2
+bb1:  label$2 = StoreLocal $4
+bb2:  label$3 = phi(bb0: label$1, bb1: label$2)
+      $6 = JSX <span ...>{label$3}</span>
+```
+
+With one write per name, "which value is this" has one answer, so a mutable range and a dependency can attach to an identifier instead of to a variable that changes meaning halfway through the function. `EliminateRedundantPhi` then deletes phis whose inputs are all the same version, `ConstantPropagation` folds literals, and `InferTypes` marks what it knows: a `useState` result is a `[state, setter]` pair, the setter is stable, a JSX value is frozen once created, a primitive cannot be mutated.
+
+**The pass order, grouped.** `Pipeline.ts` runs several dozen named passes, counting validations and assertions. The ones that carry the design:
+
+| Stage | Passes | What it decides |
+|-------|--------|-----------------|
+| Lower | `HIR`, `DropManualMemoization`, `InlineImmediatelyInvokedFunctionExpressions`, `MergeConsecutiveBlocks` | The CFG, with existing `useMemo` and `useCallback` removed so the compiler can memoize those values itself |
+| SSA and types | `SSA`, `EliminateRedundantPhi`, `ConstantPropagation`, `InferTypes` | One write per name, plus what each value is |
+| Effects | `AnalyseFunctions`, `InferMutationAliasingEffects`, `InferMutationAliasingRanges` | What each instruction does to each value, and each value's mutable range |
+| Validate | `ValidateHooksUsage`, `ValidateNoRefAccessInRender`, `ValidateNoSetStateInRender`, `ValidateNoJSXInTryStatement`, and others | Whether the function obeys the Rules of React. A failure here is a bail-out |
+| Reactivity | `InferReactivePlaces`, `InferReactiveScopeVariables` | Which values can change between renders, and which values must be cached together |
+| Shape scopes | `AlignReactiveScopesToBlockScopesHIR`, `MergeOverlappingReactiveScopesHIR`, `FlattenReactiveLoopsHIR`, `FlattenScopesWithHooksOrUseHIR`, `PropagateScopeDependenciesHIR` | Scope boundaries that are legal JavaScript blocks, and each scope's dependency list |
+| Prune | `PruneNonEscapingScopes`, `PruneNonReactiveDependencies`, `MergeReactiveScopesThatInvalidateTogether`, `PruneAlwaysInvalidatingScopes` | Which scopes are worth a cache slot at all |
+| Emit | `ValidatePreservedManualMemoization`, `Codegen` | The `_c(n)` cache array and the guarded blocks of §6.2 |
+
+**The effect vocabulary.** `InferMutationAliasingEffects` describes every instruction with a small set of effects from `AliasingEffects.ts`. `Create` makes a new value. `Mutate` changes a value and its direct aliases, and `MutateTransitive` also changes whatever it captured. `Capture` records that `b` now holds `a` without mutation of `b` reaching `a`, as in `array.push(item)`. `Alias` records that mutating `b` might mutate `a`, which is what the compiler must assume for `c = identity(a)` when it cannot see `identity`. `Freeze` marks a value React now owns, such as a prop, a hook argument or a JSX child, and a later `Mutate` of a frozen value becomes a `MutateFrozen` error, which the `immutability` rule reports. `InferMutationAliasingRanges` turns those effects into each identifier's `[start, end)` range of instruction ids.
+
+### 6.11 Reactive-scope inference
+
+A **reactive scope** is a group of instructions whose outputs are computed together and cached together. Codegen turns each surviving scope into one `if ($[i] !== dep) { ... }` block. Getting from ranges to scopes takes four decisions.
+
+1. **What is reactive.** `InferReactivePlaces` starts from props, state, context and hook results, and marks every value derived from them. A value built only from literals and module constants is not reactive, so its scope needs no dependency check, only the sentinel test of §6.3.
+2. **What must be cached together.** `InferReactiveScopeVariables` puts two identifiers in one scope when their mutable ranges overlap. If `summary` is still being written while `byOwner` is created and filled, as in §6.4, caching one without the other would hand out a half-built object. Overlap is a union-find: overlap is transitive, so a chain of overlapping values becomes one scope.
+3. **Where a scope may begin and end.** A cache check is an `if` block, so a scope cannot start inside one branch of an `if` and end outside it. `AlignReactiveScopesToBlockScopesHIR` widens each scope to the nearest enclosing block, and `MergeOverlappingReactiveScopesHIR` merges scopes that now intersect. Two scopes are flattened away entirely: a scope inside a loop body (`FlattenReactiveLoopsHIR`), because one cache slot cannot hold a value per iteration, and a scope that contains a hook call or `use()` (`FlattenScopesWithHooksOrUseHIR`), because a hook must run on every render and cannot sit behind a cache check.
+4. **What each scope depends on.** `PropagateScopeDependenciesHIR` collects the reactive values a scope reads from outside itself, at the narrowest path it can prove safe: `props.user.id`, not `props`, when only the id is read and the access cannot throw. That narrow path is why a compiled component often skips work that a hand-written `useMemo(..., [props.user])` would redo.
+
+Then the pruning passes remove scopes that cost more than they save. `PruneNonEscapingScopes` drops a scope whose value never reaches the return value, a hook argument or JSX, because nobody downstream can observe its identity. `PruneNonReactiveDependencies` removes dependencies that turned out to be stable, such as a `useState` setter. `MergeReactiveScopesThatInvalidateTogether` joins consecutive scopes with the same dependencies into one check. `PruneAlwaysInvalidatingScopes` drops a scope that depends on a value created fresh in every render outside any scope, since its check could never pass.
+
+```tsx
+function Badge({ user, compact }: Props) {
+  const name = `${user.first} ${user.last}`;             // scope A, deps [user.first, user.last]
+  const style = { padding: compact ? 2 : 8 };              // scope B, deps [compact]
+  const tooltip = useTooltip(name);                        // hook: never inside a scope
+  return <span style={style} {...tooltip}>{name}</span>;  // scope C, deps [style, tooltip, name]
+}
+```
+
+Caption: the scopes the passes above would form for `Badge`. A change to `user.email` invalidates none of them. A change to `compact` re-runs B and C and leaves A cached.
+
+### 6.12 The bail-out catalogue
+
+A bail-out leaves the original function untouched and continues the build, because the default `panicThreshold` is `"none"`. `"critical_errors"` and `"all_errors"` fail the build instead, which suits a CI job that must prove coverage. The table lists the common triggers with the `eslint-plugin-react-hooks` rule that reports each one, so the editor shows the same reason the compiler acted on.
+
+| Trigger | Rule | Fix |
+|---------|------|-----|
+| A prop, state value or other frozen value is mutated | `immutability` | Copy, then change the copy: `toSorted`, spread, `structuredClone` |
+| A module-level variable is assigned or mutated during render | `globals` | Move the write into an effect or a handler, or into state |
+| `ref.current` is read or written during render | `refs` | Keep render-visible values in state, write refs in effects and handlers |
+| `setState` is called unconditionally during render | `set-state-in-render` | Derive the value during render instead of storing it |
+| A known impure function such as `Date.now()` or `Math.random()` runs in render | `purity` | Read it in an effect or a handler, or pass it in as a prop |
+| A hook is called conditionally or in a loop | `rules-of-hooks` | Call it unconditionally at the top level |
+| A component is defined inside another component | `static-components` | Hoist it to module scope |
+| JSX is built inside a `try` block | `error-boundaries` | Use an error boundary for render errors |
+| A library with interior mutability is used, such as `watch` from react-hook-form or `useReactTable` from TanStack Table | `incompatible-library` | The compiler skips the component on purpose. Isolate the library call in a small component so the rest still compiles |
+| An existing `useMemo` or `useCallback` cannot be preserved as stable | `preserve-manual-memoization` | Fix the dependency list, or remove the manual memo if a profile says it is not needed |
+| `eval` or a `with` statement | `unsupported-syntax` | Remove it. Static analysis cannot see through either |
+| A syntax form the lowering does not handle yet | a `Todo` diagnostic from `BuildHIR` | Rewrite the construct, usually a rare statement form |
+| `"use no memo"` is the first statement | none, an explicit opt-out | Delete it once the underlying bug is fixed |
+
+```tsx
+// BROKEN: the module counter is a global write during render.
+// The compiler skips Row, and the globals rule reports the line.
+let rendered = 0;
+function Row({ item }: { item: Item }) {
+  rendered += 1;
+  return <li>{item.label}</li>;
+}
+
+// FIX: count commits, not render attempts, outside the render body.
+function Row({ item }: { item: Item }) {
+  useEffect(() => { metrics.increment("row_commit"); });
+  return <li>{item.label}</li>;
+}
+```
+
+Two facts make the catalogue usable. A bail-out is per function, so one violation costs one component its memoization, not the file. And a bail-out is silent at runtime: the component works, it is just not memoized. The DevTools `Memo` badge and the lint rules are the only signals, which is why §13 says to reach zero violations before enabling the plugin.
 
 ---
 
@@ -699,7 +823,7 @@ An effect with a genuinely missing dependency is still stale after compilation, 
 
 ## 13. Best Practices
 
-- Run `eslint-plugin-react-hooks` with the Rules of React rules to zero violations **before** enabling the plugin, not after.
+- Run `eslint-plugin-react-hooks` with the Rules of React rules to zero violations **before** enabling the plugin, not after. Running the linter in CI, pre-commit and the editor with one shared config is covered in [Linting, Formatting and Code Quality](../../frontend_platform/linting_formatting_and_code_quality/linting_formatting_and_code_quality.md).
 - Enable the compiler and delete manual memoization in two separate changes, with a profile between them.
 - Check the DevTools `Memo` badge on the components you care about; a silent bail-out looks exactly like success.
 - Treat `"use no memo"` as a bandage with a ticket number beside it, and review the count of them in the codebase every quarter.

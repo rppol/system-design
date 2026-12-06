@@ -643,6 +643,11 @@ Conceding the point first matters, because a 14-utility button really is unreada
 
 The timeline is what makes it unavoidable in React: server HTML paints at roughly 120 ms, the bundle downloads and parses, client hydration runs at roughly 430 ms, and an effect reading `localStorage` runs after that — a 310 ms white flash for every dark-mode user. `useLayoutEffect` does not help because it is still after client hydration, and reading `localStorage` during render does not help because the server rendered the markup and had no access to it. A 380-byte synchronous script setting `documentElement.dataset.theme`, wrapped in `try/catch` because `localStorage` throws in some privacy modes, is the whole fix. React then only persists the choice.
 
+**Q: How do cascade layers stop a component library and app CSS from fighting over specificity?**
+**Short:** A rule in a later @layer beats a rule in an earlier one whatever their selector specificity, so declaring the layer order once decides every conflict up front.
+
+Without layers, a library's `.btn.btn-primary` beats an app's `.my-button`, and teams answer with `!important` or longer selectors. With `@layer reset, library, app;` at the top of the entry stylesheet, any rule in `app` wins over any rule in `library`, even `.x` against `#id .y .z`, because layer order is compared before specificity. Unlayered styles beat every layer, which is the trap: one stray unlayered stylesheet overrides the whole system. Tailwind v4 already emits its output into the native layers `theme`, `base`, `components` and `utilities`, so a component library should put its own CSS in a layer ordered before `utilities`, and a utility class passed through `className` then wins without `!important`. `!important` reverses the order: an important declaration in an earlier layer beats one in a later layer.
+
 **Q: What is the difference between a primitive and a semantic token, and why does it matter?**
 **Short:** Primitive tokens name a value while semantic tokens name a role, and only the role survives a rebrand because every consumer references intent rather than a colour.
 
@@ -692,6 +697,11 @@ Write `className="w-[var(--pct)]"` and `style={{ "--pct": \`${percent}%\` }}` �
 **Short:** Custom properties are resolved by the browser's style engine, so flipping one attribute on the root restyles the whole tree without React re-rendering a single component.
 
 A theme object in context re-renders every consumer on change — 40-90 ms of scripting on a 3,000-node page to achieve what one attribute flip plus a style recalculation does for free. Variables also inherit, so a scoped override on a subtree themes just that subtree with no provider nesting. The costs are honest: no type checking on a variable name, so a typo silently inherits, and no JavaScript access to the resolved value without `getComputedStyle`. Keep context for the current theme *name* if some UI must display it.
+
+**Q: How should a design system handle motion and reduced-motion preferences?**
+**Short:** Ship durations and easings as tokens, and redefine those tokens under prefers-reduced-motion, so every component honours the setting without its own media query.
+
+`--motion-duration-fast: 120ms`, `--motion-duration-slow: 320ms` and an easing token sit beside the colour tokens, and components use only those. A single block, `@media (prefers-reduced-motion: reduce) { :root { --motion-duration-fast: 0ms; --motion-duration-slow: 0ms; } }`, then turns motion off across the library. Reduced motion does not mean no feedback: keep opacity and colour changes, which do not trigger vestibular symptoms, and remove movement such as slides, parallax and zoom. A component whose JavaScript reads a duration, for example to wait for an exit transition, must read the token through `getComputedStyle` or a `matchMedia` check, or it will wait 320 ms for an animation that no longer runs. The CSS mechanics of transitions and the browser APIs behind them are covered in [CSS Animation and Motion](../../frontend_platform/css_animation_and_motion/css_animation_and_motion.md).
 
 **Q: How do you rename or remove a design token without breaking consumers?**
 **Short:** Deprecating a token means aliasing it to its replacement for a full minor release, logging every remaining usage in the build, and removing it only at the next major.

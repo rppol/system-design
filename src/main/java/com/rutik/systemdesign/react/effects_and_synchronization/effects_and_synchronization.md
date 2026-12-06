@@ -34,7 +34,7 @@ This module assumes [Hooks Rules and the Hook Model](../hooks_rules_and_the_hook
 - **If the code has no external system, it does not belong in an effect.** Derivation belongs in render, resets belong to `key`, user-initiated work belongs in the handler.
 - **StrictMode's double invocation is a test of your cleanup, and it is development-only.** Production mounts once. A ref guard added to silence it hides the defect it found.
 - **Effect timing is a spectrum, not a choice of style.** `useInsertionEffect` before layout reads, `useLayoutEffect` before paint, `useEffect` after paint. Moving up the list costs frame time.
-- **Cleanups run child-first before any of the next setups run parent-first.** No effect may assume another effect has already executed.
+- **Cleanups run child-first, and all of them finish before any setup runs, also child-first.** No effect may assume another effect has already executed.
 - **Any effect that only calls `setState` from props or state is a rendering bug wearing effect clothing.** It costs a full extra commit and briefly paints a value that is wrong.
 
 ---
@@ -193,12 +193,12 @@ flowchart TD
     T(["commit walks the tree<br/>Page then Panel then Chart"]):::treeC --> D1(["cleanup Chart"]):::downC
     D1 --> D2(["cleanup Panel"]):::downC
     D2 --> D3(["cleanup Page"]):::downC
-    D3 --> S1(["setup Page"]):::upC
+    D3 --> S1(["setup Chart"]):::upC
     S1 --> S2(["setup Panel"]):::upC
-    S2 --> S3(["setup Chart"]):::upC
+    S2 --> S3(["setup Page"]):::upC
 ```
 
-All cleanups complete before any setup begins. So `Chart`'s setup may read a ref that `Page`'s setup wrote, but `Page`'s setup may never read one that `Chart` wrote — and that asymmetry is why cross-effect ref communication is fragile.
+All cleanups complete before any setup begins, and both passes run children before parents. So `Page`'s setup can read a ref that `Chart`'s setup wrote in the same commit, but `Chart`'s setup never sees one that `Page` writes. Even the working direction breaks once a boundary splits the two into separate commits, which is why cross-effect ref communication is fragile.
 
 ---
 
@@ -452,17 +452,86 @@ Every reactive value read in the setup body must be listed — props, state, con
 
 The object-identity trap is the same one the hook module covers, with a sharper consequence here: an effect keyed on an object literal re-synchronizes on every render, which for a socket means disconnect-and-reconnect at render frequency. If the object is only used inside the effect, **move its construction inside the setup** and depend on the primitives — the cleanest fix, and one the linter accepts without argument.
 
+```tsx
+// BROKEN: `options` is a new object every render, so the socket reconnects on every render.
+function Room({ roomId, serverUrl }: { roomId: string; serverUrl: string }) {
+  const options = { serverUrl, roomId };
+  useEffect(() => {
+    const conn = createConnection(options);
+    conn.connect();
+    return () => conn.disconnect();
+  }, [options]);
+}
+
+// FIX: build the object inside the setup and depend on the two strings.
+// The socket now reconnects only when roomId or serverUrl actually changes.
+function Room({ roomId, serverUrl }: { roomId: string; serverUrl: string }) {
+  useEffect(() => {
+    const conn = createConnection({ serverUrl, roomId });
+    conn.connect();
+    return () => conn.disconnect();
+  }, [roomId, serverUrl]);
+}
+```
+
 A function prop is the same problem: `useEffect(fn, [onDone])` re-fires whenever the parent re-renders with a fresh arrow. Three exits, in order — move the call into `useEffectEvent` if the function is not part of the claim; let the React Compiler stabilize it in an application codebase; wrap it in `useCallback` in a published library that cannot assume its consumers compile.
 
 ### 6.8 Cleanup ordering
 
-Within one commit, React runs **every cleanup for the whole tree before any setup runs**. Cleanups go bottom-up (child before parent); setups go top-down (parent before child). Both orders are stable, and both matter.
+Within one commit, React runs **every passive cleanup for the whole tree before any setup runs**. `flushPassiveEffects` calls `commitPassiveUnmountEffects` and then `commitPassiveMountEffects`, so no new setup ever sees an old subscription that is still live. Inside each pass the walk is depth-first, and the direction depends on why the effect is running:
 
-The consequence people trip over: an effect cannot rely on another effect having run. A parent effect that writes `mapRef.current = new Map()` runs *before* its children's setups, so a child reading it works — until someone extracts the child into a sibling, or wraps it in a `<Suspense>` boundary that lets it commit in a different pass. A child effect that writes a ref its parent's effect reads never works at all, because the parent's setup already ran.
+| Pass | Order | Source |
+|------|-------|--------|
+| Setup | child before parent | the fiber's own effects run after `recursivelyTraversePassiveMountEffects` returns from its children |
+| Cleanup on a dependency change | child before parent | same post-order walk in `commitPassiveUnmountOnFiber` |
+| Cleanup of a deleted subtree | parent before child | `commitPassiveUnmountEffectsInsideOfDeletedTree_begin`, commented "Deletion effects fire in parent -> child order" |
+
+```tsx
+function Child({ id }: { id: number }) {
+  useEffect(() => {
+    console.log(`child setup ${id}`);
+    return () => console.log(`child cleanup ${id}`);
+  }, [id]);
+  return null;
+}
+
+function Parent({ id }: { id: number }) {
+  useEffect(() => {
+    console.log(`parent setup ${id}`);
+    return () => console.log(`parent cleanup ${id}`);
+  }, [id]);
+  return <Child id={id} />;
+}
+
+// Mount with id=1:      child setup 1, parent setup 1
+// Re-render with id=2:  child cleanup 1, parent cleanup 1, child setup 2, parent setup 2
+// Unmount Parent:       parent cleanup 2, child cleanup 2
+```
+
+The consequence people trip over: an effect cannot rely on a sibling or an ancestor effect having run first. A parent effect that writes `registry.current = new Set()` runs *after* its children's setups on mount, so a child effect that reads the ref sees `null`. The reverse, a child writing a ref the parent reads, works today but breaks the moment someone wraps the child in a `<Suspense>` boundary that lets it commit in a later pass.
+
+```tsx
+// BROKEN: on mount the child's effect runs first, and the registry does not exist yet.
+function MapView() {
+  const registry = useRef<Set<string> | null>(null);
+  useEffect(() => { registry.current = new Set(); }, []);
+  return <Marker id="hq" registry={registry} />;
+}
+function Marker({ id, registry }: { id: string; registry: RefObject<Set<string> | null> }) {
+  useEffect(() => { registry.current!.add(id); }, [id, registry]);  // TypeError: Cannot read properties of null
+  return null;
+}
+
+// FIX: create the shared object during the first render, so it exists before any effect.
+function MapView() {
+  const [registry] = useState(() => new Set<string>());
+  return <Marker id="hq" registry={registry} />;
+}
+```
 
 The robust patterns are the ordinary ones: pass the value down as a prop, put it in context, or subscribe through `useSyncExternalStore`. If two effects genuinely must coordinate, that is one effect in the common ancestor, not two effects and a ref.
 
-The bottom-up teardown also explains a class of "cannot read property of null" errors during unmount. A child's cleanup that calls into a parent-owned object is safe; a parent's cleanup that expects a child's DOM node is not, because by the time it runs the child has already torn itself down.
+DOM timing is a separate axis. The mutation phase removes deleted DOM nodes and detaches their refs before any passive effect runs, so a `useEffect` cleanup that reads `ref.current` on unmount reads `null`, parent or child. If teardown needs the node, copy it into a local variable during setup and close over that.
 
 ---
 
@@ -534,17 +603,87 @@ function Row({ user }: { user: User }) {
 
 **A `didInit` ref to silence StrictMode.** The guard makes the second setup a no-op without adding a cleanup, so the leak simply waits for the first real dependency change in production. Write the cleanup instead.
 
-**Forgetting the `AbortError` filter.** `ac.abort()` rejects the fetch promise, so a bare `.catch(setError)` renders an error banner on every keystroke of a typeahead. Filter on `e.name !== "AbortError"`.
+```tsx
+// BROKEN: dev logs one subscription, so it looks fixed. In production, every
+// channel change adds a listener and none is removed. After 10 switches: 10 handlers.
+const didInit = useRef(false);
+useEffect(() => {
+  if (didInit.current) return;
+  didInit.current = true;
+  bus.on(channel, onMessage);
+}, [channel]);
+
+// FIX: the inverse. StrictMode now shows on, off, on, and production stays at 1 handler.
+useEffect(() => {
+  bus.on(channel, onMessage);
+  return () => bus.off(channel, onMessage);
+}, [channel]);
+```
+
+Note the second bug the guard hides: after the first run, a changed `channel` never subscribes at all, because the ref is still `true`.
+
+**Forgetting the `AbortError` filter.** `ac.abort()` rejects the fetch promise, so a bare `.catch(setError)` renders an error banner on every keystroke of a typeahead.
+
+```tsx
+// BROKEN: typing "react" aborts 4 requests. Each abort lands in .catch, so the
+// error banner flashes 4 times before results appear.
+useEffect(() => {
+  const ac = new AbortController();
+  fetch(`/api/search?q=${q}`, { signal: ac.signal })
+    .then((r) => r.json()).then(setRows)
+    .catch(setError);
+  return () => ac.abort();
+}, [q]);
+
+// FIX: an abort is the cleanup working, not a failure. Drop it.
+    .catch((e) => { if (e.name !== "AbortError") setError(e); });
+```
+
+The rejection is a `DOMException` named `AbortError` when `abort()` gets no argument. Pass a reason, `ac.abort("superseded")`, and the promise rejects with that string instead, so a `name` check no longer matches. Pick one convention per codebase.
 
 **An effect with no dependency array that sets state.** This is the infinite loop, and React reports it as `Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render.` The second clause is the more common cause — an object dependency built in the body.
+
+```tsx
+// BROKEN: `filters` is new every render. Effect runs, sets state, renders,
+// new `filters`, effect runs again. React gives up after 50 nested updates.
+function Results({ status }: { status: string }) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const filters = { status, limit: 50 };
+  useEffect(() => { setRows(applyFilters(allRows, filters)); }, [filters]);
+  return <Table rows={rows} />;
+}
+
+// FIX: this was derived data, not synchronization. Compute it during render.
+function Results({ status }: { status: string }) {
+  const rows = applyFilters(allRows, { status, limit: 50 });
+  return <Table rows={rows} />;
+}
+```
 
 **Treating cleanup as unmount code.** `return () => analytics.endSession()` in an effect with `[userId]` ends the session on every user change, not at unmount. If the work truly belongs to the component's whole life, its dependency array must be `[]` and the body must read nothing reactive.
 
 **Reaching for `useLayoutEffect` because it "runs earlier".** It blocks paint. Measured on a 200-row table, moving a 12 ms measurement pass from `useEffect` to `useLayoutEffect` took the interaction from 0 dropped frames to 1 dropped frame per scroll step, for no visual benefit.
 
+```tsx
+// BROKEN: the analytics read changes nothing on screen, yet paint waits for it.
+// 12 ms of layout reads plus React's own commit pushes the frame past 16.7 ms.
+useLayoutEffect(() => {
+  const widths = rowRefs.current.map((el) => el.getBoundingClientRect().width);
+  track("table_widths", widths);
+}, [rows]);
+
+// FIX: nothing visible depends on it, so let the browser paint first.
+useEffect(() => {
+  const widths = rowRefs.current.map((el) => el.getBoundingClientRect().width);
+  track("table_widths", widths);
+}, [rows]);
+```
+
+The test is one question: would the user see a wrong frame if this ran after paint? Only a yes, as with the tooltip in §6.5, earns `useLayoutEffect`.
+
 **Passing a `useEffectEvent` function to a child or a library.** It throws `A function wrapped in useEffectEvent can't be called during rendering.` when called at the wrong time, and its whole guarantee — always the latest render's values — is only meaningful inside the owning component's effect.
 
-**Assuming a parent effect ran before a child's.** Setups run parent-first only within one commit, and a `<Suspense>` boundary or a code-split child can commit in a different pass. Pass the value as a prop rather than through a ref.
+**Assuming a parent effect ran before a child's.** Setups run child-first within one commit, and a `<Suspense>` boundary or a code-split child can commit in a different pass, so neither order is a contract. Section 6.8 shows the trace. Pass the value as a prop rather than through a ref.
 
 ---
 
@@ -614,9 +753,9 @@ Writing `useEffect(() => { setDraft(""); setError(null); }, [userId])` resets ex
 If the setup body reads a prop, a state value, a context value or anything derived from them, `[]` is a false claim and the effect will keep using values captured at render 0. The linter reporting a missing dependency is reporting a falsehood, not a style preference. Honest `[]` cases exist — a `window` listener, a one-time third-party initialization — and share the property that nothing inside the body is reactive. Under StrictMode the effect still runs setup, cleanup and setup again, because `[]` never meant "once".
 
 **Q: In what order do cleanups and setups run across a component tree?**
-**Short:** Teardown walks child-first and completes for the entire tree before any setup begins, and setups then walk parent-first.
+**Short:** Every cleanup in the tree finishes before any setup begins, and both passes walk children before parents, except a deleted subtree, whose cleanups run parent first.
 
-So in a Page/Panel/Chart tree, a commit runs cleanup Chart, cleanup Panel, cleanup Page, then setup Page, setup Panel, setup Chart. The practical consequence is asymmetric: a child's setup may read a ref a parent's setup wrote, but a parent's setup can never see one a child wrote. Even the working direction is fragile, because a `<Suspense>` boundary or a code-split child can commit in a separate pass. Pass the value as a prop, put it in context, or collapse the two effects into one in the common ancestor.
+So in a Page/Panel/Chart tree, a dependency change runs cleanup Chart, cleanup Panel, cleanup Page, then setup Chart, setup Panel, setup Page. Unmounting the whole tree reverses the cleanup walk: Page, then Panel, then Chart. The practical consequence is asymmetric: a parent's setup may read a ref a child's setup wrote in the same commit, but a child's setup can never see one its parent writes. Even the working direction is fragile, because a `<Suspense>` boundary or a code-split child can commit in a separate pass. Pass the value as a prop, put it in context, or collapse the two effects into one in the common ancestor.
 
 **Q: Which is better, the ignore flag or AbortController?**
 **Short:** The ignore flag only prevents a stale write while AbortController also cancels the in-flight request, saving the round trip and the backend query.

@@ -57,7 +57,7 @@ Scope boundaries: [Fiber and Reconciliation](../fiber_and_reconciliation/fiber_a
 |------------|------|--------------|----------|
 | React DevTools Profiler | Commits, per-component render duration, why-did-this-render, interaction ranking | Browser layout, style recalculation, paint, GC, network | You know the jank is React's and need the component |
 | React Performance Tracks `[19.2]` | Scheduler priority lanes, component work inline with browser work on one timeline | Per-component prop diffs, changed-props reasons | You do not yet know whether React is even the problem |
-| `<Profiler>` API | Programmatic `actualDuration` per commit, in production builds | Anything you did not wrap | You need numbers in CI or in real user monitoring |
+| `<Profiler>` API | Programmatic `actualDuration` per commit, in development and profiling builds | Anything you did not wrap | You need numbers in CI or in real user monitoring |
 | `react-scan` | A live overlay outlining every re-rendering element | Precise timings | Fast triage of "is this re-rendering?" without a recording |
 | `web-vitals` | Field INP, LCP, CLS attribution from real users | Which component caused it | Deciding whether the lab finding matters in production |
 
@@ -208,17 +208,38 @@ Two views of the same commit, and they answer different questions:
 
 The **why did this render** field is the most valuable and the most missed, because it is off by default. Open the Profiler's settings gear, tick **Record why each component rendered while profiling**, then record. React stores the reason per commit and DevTools shows one of: `Props changed: (rows, onSelect)`, `Hook 3 changed`, `Context changed`, or `The parent component rendered`. That last one is the diagnosis for an entire class of problem — the component had no reason of its own, it was simply swept along.
 
-For numbers outside DevTools, the `<Profiler>` component works in production builds:
+For numbers outside DevTools, use the `<Profiler>` component. It runs in development builds and in the **profiling build**. The plain production build compiles it out, so `onRender` never fires there. To get production-speed numbers, alias `react-dom/client` to `react-dom/profiling` at build time:
+
+```ts
+// vite.config.ts: a profiling build for a perf CI job or a canary slice of users.
+export default defineConfig(({ mode }) => ({
+  resolve: {
+    alias: mode === "profiling" ? { "react-dom/client": "react-dom/profiling" } : {},
+  },
+}));
+```
+
+React calls `onRender` once per commit for every `<Profiler>` whose subtree rendered, with six arguments:
+
+| Argument | Type | Meaning |
+|----------|------|---------|
+| `id` | `string` | The `id` prop, so one callback can serve many profilers |
+| `phase` | `"mount" \| "update" \| "nested-update"` | First render, a re-render, or a re-render caused by an update scheduled inside a layout effect of the same commit |
+| `actualDuration` | `number` | Milliseconds spent rendering this subtree in this commit. Memoization makes it smaller |
+| `baseDuration` | `number` | Milliseconds the whole subtree would take with no bailouts, from each component's most recent render time |
+| `startTime` | `number` | Timestamp when React began rendering this update |
+| `commitTime` | `number` | Timestamp when React committed this update. Every profiler in one commit gets the same value, so it groups results |
 
 ```tsx
 import { Profiler, type ProfilerOnRenderCallback } from "react";
 
-const onRender: ProfilerOnRenderCallback = (id, phase, actualDuration, baseDuration) => {
-  // phase: "mount" | "update" | "nested-update"
-  // actualDuration: ms spent rendering this subtree for THIS commit
-  // baseDuration: ms it would cost with no memoization at all
+const onRender: ProfilerOnRenderCallback = (
+  id, phase, actualDuration, baseDuration, startTime, commitTime,
+) => {
+  // commitTime - startTime includes time the render spent yielded to the browser,
+  // so for a transition it can be far larger than actualDuration.
   if (actualDuration > 16) {
-    reportSlowCommit({ id, phase, actualDuration, baseDuration });
+    reportSlowCommit({ id, phase, actualDuration, baseDuration, wall: commitTime - startTime });
   }
 };
 
@@ -226,6 +247,8 @@ const onRender: ProfilerOnRenderCallback = (id, phase, actualDuration, baseDurat
   <OrderTable rows={rows} />
 </Profiler>
 ```
+
+A `nested-update` phase is a finding by itself. It means a layout effect set state and forced a second synchronous render before paint, the cascade the Performance Tracks label "Cascading update".
 
 `baseDuration` is the number people ignore and should not. The ratio `actualDuration / baseDuration` is the measured payoff of every memo in that subtree: at 0.94 the memoization saved 6% and is not carrying its weight. Aggregate it rather than reading single commits:
 
@@ -249,6 +272,49 @@ React 19.2 emits its own tracks into the **Chrome DevTools performance panel**, 
 - **Components** — the component tree work inside each of those units, nested, with render and effect phases distinguishable.
 
 What this shows that the Profiler cannot: **everything that is not React.** The Profiler records a 90 ms commit and stops there. The performance panel shows that same 90 ms sitting inside a 340 ms long task alongside 120 ms of style recalculation triggered by a class change and 80 ms of JSON parsing in a network callback — and that the input event arrived 200 ms before the handler ran because the task was already in flight. The Profiler measures React; the tracks measure the user's experience of React.
+
+Enabling the tracks takes no code in development. In a profiling build, the Scheduler track is on by default, and the Components track lists only components inside a `<Profiler>` unless the React DevTools extension is installed. A minimal repro shows the shape you are looking for:
+
+```tsx
+// Type into the box with the Performance panel recording.
+function SlowList({ q }: { q: string }) {
+  const start = performance.now();
+  while (performance.now() - start < 2) {}   // 2 ms per row, on purpose
+  return <li>{q}</li>;
+}
+
+export function Repro() {
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  return (
+    <>
+      <input value={text} onChange={(e) => {
+        setText(e.target.value);                       // Scheduler > Blocking
+        startTransition(() => setQuery(e.target.value)); // Scheduler > Transition
+      }} />
+      <ul>{Array.from({ length: 100 }, (_, i) => <SlowList key={i} q={query} />)}</ul>
+    </>
+  );
+}
+```
+
+```
+ Scheduler  Blocking    [Update][Render 0.3][Commit]           [Update][Render][Commit]
+            Transition  [Update][Render ~200 ms .... interrupted]      [Render ~200 ms][Commit]
+ Components             Repro                                          Repro > SlowList x100
+```
+
+Caption: an illustrative trace for one keystroke followed by a second keystroke. Each Scheduler entry splits into the Update, Render, Commit and Remaining Effects phases. The second keystroke's Blocking entry cuts into the Transition render, which restarts and commits once. Clicking a Components entry in a development build shows which props changed.
+
+Your own work can join the same timeline. `performance.measure` with a `devtools` detail object writes to a custom track through the Chrome DevTools extensibility API, which React's tracks use too:
+
+```ts
+performance.measure("parse orders", {
+  start: t0,
+  end: performance.now(),
+  detail: { devtools: { dataType: "track-entry", track: "App", color: "tertiary" } },
+});
+```
 
 **Reading a long commit** is a specific skill. Line up three things:
 
@@ -386,7 +452,7 @@ function Tabs({ active }: { active: TabId }) {
 
 While `hidden`, React unmounts the subtree's **effects** — subscriptions close, intervals clear, observers disconnect, exactly as if it had unmounted — but retains its **fiber and state**. The DOM is hidden with `display: none`. Updates to a hidden subtree are rendered at the lowest priority, after everything visible. Switching back re-runs the effects and produces one re-render rather than a mount.
 
-The measured shape on a three-panel dashboard: unmount-and-remount cost 340 ms and two network requests on every tab return; `<Activity>` cost 24 ms and zero requests, at roughly 4 MB of retained memory per hidden panel. That trade is right for 3 tabs and wrong for 40 — retention is unbounded, so hide a small, fixed set and unmount the rest. Because effects still tear down, an `<Activity>`-hidden panel is not a place for a component that must keep a socket open.
+The measured shape on a three-panel dashboard: unmount-and-remount cost 340 ms and two network requests on every tab return; `<Activity>` cost 24 ms and zero requests, at roughly 4 MB of retained memory per hidden panel. That trade is right for 3 tabs and wrong for 40. Retention is unbounded, so hide a small, fixed set and unmount the rest. Because effects still tear down, an `<Activity>`-hidden panel is not a place for a component that must keep a socket open. To confirm the retained size, and to tell retention from a leak, take heap snapshots before and after hiding and compare them. The method, including detached DOM nodes and retainer chains, is in [Client Memory and Performance Debugging](../../frontend_platform/client_memory_and_performance_debugging/client_memory_and_performance_debugging.md).
 
 ### 6.6 List virtualization
 
@@ -689,7 +755,7 @@ Switch to the performance panel and look for the gap between the end of Componen
 **Q: How do you decide whether a component needs a "use no memo" directive?**
 **Short:** Directive-level opt-outs need a measured regression behind them, so record the same interaction with and without the compiler before adding one.
 
-Script the interaction with Playwright so the runs are comparable, collect `actualDuration` through the `<Profiler>` API in a production build, and compare p75 rather than single commits. In one 220-component rollout p75 commit time went from 84 ms to 51 ms with exactly two regressions, both components that mutated a prop during render. Those got `"use no memo"` plus a ticket to fix the underlying rule violation — the directive is a temporary receipt for a known bug, not a permanent setting.
+Script the interaction with Playwright so the runs are comparable, collect `actualDuration` through the `<Profiler>` API in a production profiling build (`react-dom/profiling`), and compare p75 rather than single commits. In one 220-component rollout p75 commit time went from 84 ms to 51 ms with exactly two regressions, both components that mutated a prop during render. Those got `"use no memo"` plus a ticket to fix the underlying rule violation. The directive is a temporary receipt for a known bug, not a permanent setting.
 
 ---
 

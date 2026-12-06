@@ -325,6 +325,8 @@ Two mechanics make this work. **Destructuring defeats it** — `function Action(
 
 A generic component and a prop union compose badly, and it is worth knowing before you try. Inference resolves the type parameter against one union member at a time and takes the first that fits, so `Select<T>` with a `{ multiple: true; value: T[] } | { multiple?: false; value: T }` union frequently infers `T` from the wrong branch and reports a mismatch pointing at the `value` prop rather than at `multiple`. Two exported components — `Select` and `MultiSelect` — cost 15 lines and produce errors a reader can act on.
 
+The narrowing rules underneath, including how a literal discriminant narrows, why `never` closes a `switch`, and the cases where control-flow analysis gives up, belong to [Unions, Narrowing and Exhaustiveness](../../typescript/unions_narrowing_and_exhaustiveness/unions_narrowing_and_exhaustiveness.md). This section applies them to props.
+
 The gain over the runtime check is that there is no runtime check. The optional-props version needs `if (href && onClick) throw new Error(...)` to be equally safe, and that error fires in the browser of whoever hit the code path, months later.
 
 ### 6.5 Polymorphic components, and why to avoid them
@@ -346,7 +348,7 @@ function Text<E extends ElementType = 'span'>({ as, ...rest }: PolymorphicProps<
 <Text as="p" href="/pricing">Pricing</Text>;   // error: href not on a paragraph
 ```
 
-It works, and it costs more than it looks. `ComponentPropsWithoutRef<E>` over an unresolved `E` forces the checker to keep a distributive union of every intrinsic element in play — roughly 180 tags on `@types/react` 19 — so every use site instantiates a large conditional type. On a design system with a dozen polymorphic primitives this is measurable: hovering a component in the editor goes from tens of milliseconds to hundreds, and `tsc --extendedDiagnostics` shows the instantiation count climbing into the millions. TypeScript 7.0's native compiler cuts the wall-clock cost by roughly an order of magnitude but does not change the shape of the work.
+It works, and it costs more than it looks. `ComponentPropsWithoutRef<E>` is a conditional type, and `Omit` is a mapped type over its keys. How both distribute over a union, and why that multiplies instantiations, is taught in [Conditional and Mapped Types](../../typescript/conditional_and_mapped_types/conditional_and_mapped_types.md). `ComponentPropsWithoutRef<E>` over an unresolved `E` forces the checker to keep a distributive union of every intrinsic element in play (roughly 180 tags on `@types/react` 19), so every use site instantiates a large conditional type. On a design system with a dozen polymorphic primitives this is measurable: hovering a component in the editor goes from tens of milliseconds to hundreds, and `tsc --extendedDiagnostics` shows the instantiation count climbing into the millions. TypeScript 7.0's native compiler cuts the wall-clock cost by roughly an order of magnitude but does not change the shape of the work.
 
 The second cost is error quality. A wrong prop on a polymorphic component reports against the full union, producing a page of candidate signatures rather than one line. Add a ref and it gets worse: correct ref typing needs `ComponentPropsWithRef<E>` and a cast in the body, because TypeScript cannot prove the spread matches the tag.
 
@@ -694,7 +696,7 @@ Because `items: readonly T[]` and `renderItem: (item: T, index: number) => React
 - Extend `ComponentPropsWithoutRef<'el'>` for any wrapper over a DOM element, and `Omit` exactly the attributes whose meaning you are changing.
 - Declare `ref?: Ref<T>` as an ordinary prop. Reach for `forwardRef` only in a package that still supports React 18.
 - Pass a `useState` type parameter whenever the initial value is `null` or `[]`, and skip it when the initial value already covers the domain.
-- Give every action union a literal `type` discriminant and close the reducer's `switch` with a `never` assignment.
+- Give every action union a literal `type` discriminant and close the reducer's `switch` with a `never` assignment. The exhaustiveness patterns are in [Unions, Narrowing and Exhaustiveness](../../typescript/unions_narrowing_and_exhaustiveness/unions_narrowing_and_exhaustiveness.md).
 - Keep `props` undestructured in any component whose props are a discriminated union — destructuring in the signature disables narrowing.
 - Wrap every context in a factory whose hook throws on `undefined`, so consumers read a plain `T`.
 - Declare generic components with the `function` keyword. It sidesteps the `.tsx` angle-bracket ambiguity and reads better than `<T,>`.
@@ -711,7 +713,9 @@ Because `items: readonly T[]` and `renderItem: (item: T, index: number) => React
 
 **Investigation.** The 47 errors were one line of source. Both components declared `children: ReactElement`, written by an author who only ever passed sub-components. The compile-time regression was separate: `tsc --extendedDiagnostics` reported 6.4 M type instantiations against 1.1 M in the tagged release from 4 months earlier. The commit that moved the number added an `as` prop to four primitives — `Box`, `Text`, `Stack` and `Flex` — each resolving `ComponentPropsWithoutRef<E>` over an unconstrained `ElementType`.
 
-**Root cause.** Both defects were narrowing decisions taken without a consumer in the room.
+A third report arrived in the same week from support, not from the build. A checkout page rendered a `Banner` with `tone="danger"` as an unstyled grey box. `danger` had been added to the `Tone` union 6 weeks earlier, and every component that switched on `tone` had been updated except `Banner`, whose `switch` ended in a `default` branch that returned the neutral style. Nothing failed to compile.
+
+**Root cause.** All three defects were type decisions taken without a consumer in the room. The first two were narrowing decisions.
 
 ```tsx
 // BROKEN
@@ -721,6 +725,19 @@ type PolyProps<E extends ElementType> = { as?: E } & ComponentPropsWithoutRef<E>
 function Stack<E extends ElementType = 'div'>({ as, ...rest }: PolyProps<E>) {
   const Tag = (as ?? 'div') as ElementType;
   return <Tag {...rest} />;                    // Stack is never rendered as anything but div
+}
+```
+
+```tsx
+// BROKEN: the default branch swallows every tone added later.
+type Tone = 'info' | 'success' | 'warning' | 'danger';
+function bannerClass(tone: Tone): string {
+  switch (tone) {
+    case 'info':    return 'bg-blue-50';
+    case 'success': return 'bg-green-50';
+    case 'warning': return 'bg-amber-50';
+    default:        return 'bg-gray-50';     // 'danger' lands here, silently
+  }
 }
 ```
 
@@ -737,14 +754,60 @@ function Stack({ gap = 8, ...rest }: ComponentPropsWithoutRef<'div'> & { gap?: n
 }
 ```
 
+For the `switch`, the fix was to make the compiler do the audit. A `never` assignment in the `default` branch turns every missing case into a build error, and a `Record` keyed on the union does the same for lookup tables:
+
+```tsx
+// FIX: adding a fifth tone now fails to compile in every place that ignores it.
+function bannerClass(tone: Tone): string {
+  switch (tone) {
+    case 'info':    return 'bg-blue-50';
+    case 'success': return 'bg-green-50';
+    case 'warning': return 'bg-amber-50';
+    case 'danger':  return 'bg-red-50';
+    default: {
+      const unhandled: never = tone;         // a missing case: Type '"danger"' is not assignable to type 'never'
+      return unhandled;
+    }
+  }
+}
+
+// Or, for a pure lookup, a table the compiler checks for completeness.
+const BANNER_CLASS = {
+  info: 'bg-blue-50', success: 'bg-green-50', warning: 'bg-amber-50', danger: 'bg-red-50',
+} satisfies Record<Tone, string>;
+```
+
+A codebase search found 11 more `switch` statements over design-system unions. 3 of them were also missing `danger`.
+
 `Stack` and `Flex` lost their type parameters entirely and became ordinary `div` wrappers. `Box` and `Text` kept `as`, with the constraint narrowed from all of `ElementType` to a 9-tag union covering everything the 37 real call sites used. The design system added a `tsd` assertion that `<Card>text</Card>` typechecks, so the `ReactElement` regression cannot return silently.
+
+**Guardrails.** Each fix shipped with a check that fails if the defect returns.
+
+```ts
+// card.test-d.ts, run by Vitest typecheck mode in CI
+import { expectTypeOf } from 'vitest';
+import type { ComponentProps } from 'react';
+import { Card, Stack } from './index';
+
+expectTypeOf<'Total: 42'>().toExtend<ComponentProps<typeof Card>['children']>();
+expectTypeOf<null>().toExtend<ComponentProps<typeof Card>['children']>();
+// Stack has no `as` prop. Re-adding one makes this line fail.
+expectTypeOf<ComponentProps<typeof Stack>>().not.toHaveProperty('as');
+```
+
+The instantiation count got a budget. A CI step runs `tsc --noEmit --extendedDiagnostics` on the largest consuming app, parses the `Instantiations` line, and fails the job if it rises more than 15% above the value stored in the repo. The budget is updated in the same pull request as any change that legitimately raises it, so a reviewer sees the number move. And `@typescript-eslint/switch-exhaustiveness-check` went on for the whole workspace, so a `switch` over a union that skips a member is a lint error even when a `default` branch exists, rather than a code-review comment.
+
+**Rollout.** The `ReactNode` widening and the `Banner` fix shipped in a patch release, because widening a prop type cannot break a caller. Removing `as` from `Stack` and `Flex` was a breaking change on paper, so it went into the next minor with a codemod that deleted `as="div"` from call sites. The audit had found zero real uses, and the codemod changed zero files in all 3 apps, which confirmed the audit.
 
 **Results.**
 
 - Consumer build errors: 47 to 0, in a patch release shipped the same day.
+- Unhandled-tone bugs: 1 reported, 3 more found by the exhaustiveness check before users hit them.
 - Type instantiations on the largest app: 6.4 M to 1.5 M.
 - `tsc --noEmit` wall clock: 81 s to 39 s, and 4.1 s after the team moved to TypeScript 7.0's native compiler in the following sprint.
 - VS Code hover latency on a design-system component: 780 ms to 140 ms.
 - Polymorphic primitives in the library: 4 to 2, covering 37 of 251 audited call sites.
 
-**Lesson.** Both bugs were the same instinct — reaching for the more precise type when the looser one carried no cost. `ReactElement` was more specific than `ReactNode` and bought nothing, because neither component ever inspected its children. `as` was more general than a fixed tag and bought nothing on two of four primitives, because nobody used it. Precision and generality are both purchases; ask what they buy before paying, and audit the call sites rather than guessing at them.
+**Lesson.** The two narrowing bugs were the same instinct: reaching for the more precise type when the looser one carried no cost. `ReactElement` was more specific than `ReactNode` and bought nothing, because neither component ever inspected its children. `as` was more general than a fixed tag and bought nothing on two of four primitives, because nobody used it. Precision and generality are both purchases; ask what they buy before paying, and audit the call sites rather than guessing at them.
+
+The `Banner` bug was the opposite failure. A `default` branch is a promise that every future member of the union is handled the same way, and nobody meant to make that promise. Close a `switch` over a union with `never`, so a new member costs a compile error in the right file instead of a support ticket.

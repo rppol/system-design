@@ -465,7 +465,7 @@ There is no rollback code because there is no rollback: the optimistic value is 
 
 This is the part of the model most likely to produce a real incident. `"use server"` publishes a route. The id is in the client bundle, the argument shape is in the bundle, and anyone can `curl` it with arbitrary arguments in any order at any rate. Importing the function from a page that only admins can reach protects nothing — the endpoint does not know which page linked to it.
 
-So every function re-checks, in this order: **authenticate** the session, **validate** every argument with a schema, **authorize** this user against this specific row, then act. Skipping the third is the classic insecure-direct-object-reference: a valid session plus someone else's UUID.
+So every function re-checks, in this order: **authenticate** the session, **validate** every argument with a schema, **authorize** this user against this specific row, then act. Where the session lives, how its cookie is scoped, and why a token in `localStorage` is readable by any injected script are covered in [Auth in the Browser](../../frontend_platform/auth_in_the_browser/auth_in_the_browser.md). Skipping the third is the classic insecure-direct-object-reference: a valid session plus someone else's UUID.
 
 The second hazard is closure capture. A Server Function defined inside a component closes over variables from that render, and React must ship those bound arguments to the client so the call can carry them back:
 
@@ -747,7 +747,7 @@ They are usually described as one incident and they are not. Two are **remote co
 - Push each boundary to the smallest interactive leaf, then pass server-rendered content back through it as `children` rather than importing it.
 - Keep providers in a thin `"use client"` file so the root layout stays a Server Component.
 - Map ORM rows and class instances to plain DTOs at the boundary, and never rely on a getter's value surviving the crossing.
-- Treat every `"use server"` export as a public endpoint: authenticate, validate with a schema, authorize the specific row, in that order, inside the function.
+- Treat every `"use server"` export as a public endpoint: authenticate, validate with a schema, authorize the specific row, in that order, inside the function. Parse arguments into typed values at the top of the function, as in [Runtime Validation and Parse, Don't Validate](../../typescript/runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md).
 - Capture ids in Server Function closures, never whole objects, and re-read the row on the server.
 - Verify the `Origin`-against-`Host` CSRF check is active, and configure `allowedOrigins` rather than disabling it behind a proxy.
 - Guard server-only modules with the `server-only` package so a mistaken import fails the build instead of the bundle report.

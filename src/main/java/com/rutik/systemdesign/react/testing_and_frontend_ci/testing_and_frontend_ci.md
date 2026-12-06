@@ -692,10 +692,20 @@ The most common bug is `waitFor(() => expect(screen.queryByText("Saved")).toBeIn
 
 A menu that opens on `pointerdown` and closes on an outside `mousedown` works under `userEvent` and does nothing under `fireEvent.click`. Typing is the same story: `fireEvent.change` sets a value and fires one `input`, while `user.type` fires keydown, input and keyup per character, respects `maxLength`, and moves the caret. Call `userEvent.setup()` once per test before `render` and await every method. The one trap is fake timers — `vi.useFakeTimers()` without passing `advanceTimers` to `setup()` hangs the test silently, because `userEvent` awaits real delays between the events it dispatches.
 
+**Q: How do you test a custom hook?**
+**Short:** Test it through a small component that uses it when you can, and use renderHook from Testing Library when the hook is a published API with no natural component.
+
+A hook is an implementation detail of the components that call it, so the strongest test renders one of those components and asserts on the screen. When the hook is the product, for example `useDebouncedValue` in a shared package, `renderHook(() => useDebouncedValue(value, 300), { initialProps })` from `@testing-library/react` mounts it in a throwaway component and exposes `result.current`. Re-render with new arguments through `rerender`, and wrap any call that updates state from outside React in `act()`. Supply providers through the `wrapper` option, the same way you would for `render`. Never read `result.current` into a variable before an update and expect it to change: it is a snapshot of one render, the same rule as state inside a component.
+
 **Q: What can jsdom not do, and what does that mean for what you test where?**
 **Short:** jsdom has no layout engine and no CSS cascade, so every box measures zero pixels and anything about size, position, scroll or computed style is unassertable there.
 
 `getBoundingClientRect()` returns zeros, `offsetHeight` is 0, `IntersectionObserver` never fires, `scrollIntoView` is a stub, and `getComputedStyle` sees only inline styles. So a jsdom assertion that something is "visible" is not testing visibility. Virtualized lists, sticky headers, popover collision handling, `:focus-visible` rings and contrast all belong in a real browser via Vitest browser mode or Playwright component testing. Budget roughly 5-10% of the component suite for it, since those tests run 10-20x slower and need a browser binary in CI.
+
+**Q: How do you test a debounced input without waiting in real time?**
+**Short:** Use fake timers and give userEvent the clock function, so the test advances 300 ms of debounce instantly instead of sleeping or racing a real timer.
+
+`vi.useFakeTimers()` alone deadlocks, because `userEvent` waits on real delays between the events it dispatches. Pair it with `userEvent.setup({ advanceTimers: vi.advanceTimersByTime })`, type into the box, then call `await vi.advanceTimersByTimeAsync(300)` and assert with `findByRole`, which polls until the request that MSW intercepts resolves. Assert the behaviour the user sees: one request after the pause, not five, and results for the final query. Restore real timers in `afterEach`, or the next file inherits a frozen clock. In Playwright, prefer `page.clock` to control time rather than a fixed `waitForTimeout`, which is slow when long enough and flaky when short.
 
 **Q: When is a snapshot test worth keeping?**
 **Short:** A whole-tree snapshot is reviewed once and rubber-stamped forever after, so snapshots only earn their place when the value is small, stable and awkward to write by hand.

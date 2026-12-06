@@ -643,6 +643,11 @@ Module Federation's `shared` block is where this is decided. With `react: { sing
 
 A folder tree describes ownership; `"use client"` describes deployment, and the two are independent. The directive is a one-way door — every module imported below it joins the client graph — which is why a directive on a route layout can move an ORM's types and a 210 KB currency table into the bundle with no warning. Three rules follow: push the directive to interactive leaves rather than shells, name the seam in filenames like `*.client.tsx` so a crossing is visible in a diff, and keep a feature's client exports in a separate `index.client.ts` so the barrel does not drag client code into a server route. The mechanics are owned by the Server Components module; what is architectural is that this line is designed, not sprinkled.
 
+**Q: Are barrel files an antipattern in a React codebase?**
+**Short:** A small per-feature index that names its public exports is a boundary, but a deep tree of export-star barrels slows dev servers and tests and can drag client code into server modules.
+
+`features/checkout/index.ts` with 9 named exports is the feature's public API and the only import the lint rule allows. The problem is the other shape: `components/index.ts` doing `export *` from 200 files, imported everywhere. A dev server that serves modules unbundled, such as Vite, must load every re-exported module to resolve one import, test runners pay the same cost per file, and a bundler can drop the unused modules only when the package is marked free of side effects. In an RSC app one `"use client"` module behind the barrel turns every importer's graph into client code. Keep barrels shallow and named, one per feature, and import shared UI from its own module path.
+
 **Q: What is the colocation rule and when does something move to a shared directory?**
 **Short:** A module stays beside its only consumer until a second import statement exists, and a promotion to shared additionally requires that it import nothing from any feature.
 
@@ -662,6 +667,11 @@ The strangler shape works at two scales. At the deployment level a proxy rewrite
 **Short:** Between two deploys a browser runs the old bundle against the new API, so assets must outlive their deploy and the contract must stay additive for at least one cycle.
 
 A tab left open through three deploys is running a three-deploy-old client. Three rules make that survivable. Keep the previous 24 hours of fingerprinted chunks — pruning them on deploy is what produces `Failed to fetch dynamically imported module` from a `React.lazy` boundary in otherwise healthy code, and it looks like an application bug in the error tracker. Make API changes additive, removing a field only in the deploy after the client that stopped reading it. And detect skew by stamping a build id on every request and response, then prompt with a non-blocking banner rather than forcing a reload — a forced reload mid-checkout loses the user's form state, and skew is never urgent enough to justify that.
+
+**Q: Is the container and presentational component split still worth it?**
+**Short:** Hooks removed the need for a container component around client logic, but Server Components brought the split back as the server and client boundary.
+
+The 2015 pattern put data fetching and state in a container and rendering in a pure child, mostly so the child could be tested and reused. A custom hook now does the container's job with no extra component: `useOrders()` returns data and handlers, and the view calls it. In an RSC application the split returns in a stronger form. The Server Component fetches and passes plain serializable props, and a small `"use client"` leaf handles interaction. Unlike the old convention, the bundler enforces it, so code on the server side never ships to the browser. Keep the old split only for a design-system component that must render from props alone in Storybook and in tests.
 
 **Q: When is context the wrong answer to prop drilling?**
 **Short:** Composition removes the intermediate levels entirely, so a provider created only to skip three layers adds a re-render surface that passing children as a prop would not have needed.
