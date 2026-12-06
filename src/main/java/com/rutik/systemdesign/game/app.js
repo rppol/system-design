@@ -475,7 +475,7 @@ const STUDY_ORDER = {
   ],
   react: [
     "react/react_fundamentals_and_the_render_model","react/hooks_rules_and_the_hook_model","react/typing_react_components","react/effects_and_synchronization","react/refs_and_focus_management","react/context_and_component_communication",
-    "react/fiber_and_reconciliation","react/concurrent_rendering_and_transitions","react/suspense_and_error_boundaries","react/react_performance_and_profiling","react/the_react_compiler",
+    "react/fiber_and_reconciliation","react/concurrent_rendering_and_transitions","react/suspense_and_error_boundaries","react/view_transitions_and_animation","react/react_performance_and_profiling","react/the_react_compiler",
     "react/server_state_and_data_fetching","react/client_state_management","react/forms_and_validation","react/accessible_component_patterns",
     "react/server_components_and_server_functions","react/rendering_strategies_hydration_and_seo","react/meta_frameworks_and_routing",
     "react/styling_and_design_systems","react/testing_and_frontend_ci","react/react_architecture_and_antipatterns",

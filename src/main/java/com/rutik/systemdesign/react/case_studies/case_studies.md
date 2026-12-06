@@ -1,6 +1,6 @@
 # React — Case Studies Learning Path
 
-Seven front-end **system design** studies. Each follows the repository's 11-section
+Eight front-end **system design** studies. Each follows the repository's 11-section
 principal template — `## Intuition`, `## 1. Requirements Clarification`,
 `## 2. Scale Estimation`, `## 3. High-Level Architecture`, `## 4. Component Deep Dives`,
 `## 5. Design Decisions & Tradeoffs`, `## 6. Real-World Implementations`,
@@ -36,6 +36,7 @@ If you only have time for three, read these in order:
 | Case Study | Primary Engineering Concern | What It Teaches |
 |------------|----------------------------|----------------|
 | [Design a News Feed with Infinite Scroll](design_a_news_feed_with_infinite_scroll.md) | List virtualization under real-world constraints | Cursor pagination over offset and why offset breaks on inserts; windowing plus **scroll restoration on back-navigation**, which a plain virtualized grid never has to solve; optimistic likes with rollback; media prefetch budgets; and the memory growth that makes a feed slow only after twenty minutes. |
+| [Design a Data Grid and Spreadsheet at 100k Cells](design_a_data_grid_and_spreadsheet.md) | One frame budget shared by rendering, input, clipboard and undo | Two-axis virtualization that mounts about 600 of 100,000 cells; a cell store outside React that each cell reads through `useSyncExternalStore`, so one edit re-renders one cell; keyboard focus that survives the virtualizer unmounting the focused cell; Excel-compatible copy and paste; undo that reverts a bulk paste in one step; and why `startTransition` alone does not stop a sort from freezing the page. |
 | [Design a Dashboard with Server Components](design_a_dashboard_with_server_components.md) | The client/server boundary in a real application | Which widgets are Server Components and which must be client; streaming a slow widget behind its own Suspense boundary so the shell paints first; `"use cache"` lifetimes per widget; auth evaluated on the server; and the serialization rules that decide what can cross. |
 
 ### Concern 2 — The Request Lifecycle
@@ -77,7 +78,7 @@ each to the study where it first becomes load-bearing.
 | Transitions and interruption | Typeahead | [`../concurrent_rendering_and_transitions/`](../concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md) | 2 |
 | Realtime transports and reconnect | Collaborative Editor | [`../../frontend_platform/realtime_in_the_browser/`](../../frontend_platform/realtime_in_the_browser/realtime_in_the_browser.md) | Platform 2 |
 | Module Federation and architecture | Micro-Frontend Platform | [`../react_architecture_and_antipatterns/`](../react_architecture_and_antipatterns/react_architecture_and_antipatterns.md) | 5 |
-| Core Web Vitals as the acceptance bar | all seven | [`../../frontend_platform/web_performance_and_core_web_vitals/`](../../frontend_platform/web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md) | Platform 4 |
+| Core Web Vitals as the acceptance bar | all eight | [`../../frontend_platform/web_performance_and_core_web_vitals/`](../../frontend_platform/web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md) | Platform 4 |
 
 ---
 
@@ -91,6 +92,7 @@ flowchart LR
     feed --> check(["Checkout and<br/>Payment"])
     type --> collab(["Collaborative<br/>Editor"])
     dash --> micro(["Micro-Frontend<br/>Platform"])
+    feed --> grid(["Data Grid and<br/>Spreadsheet"])
     check --> micro
     classDef entry fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef mid   fill:#2c313a,stroke:#61afef,color:#abb2bf
@@ -98,13 +100,13 @@ flowchart LR
     classDef cap   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     class feed entry
     class dash,type mid
-    class chat,check,collab adv
+    class chat,check,collab,grid adv
     class micro cap
 ```
 
 **Always read [News Feed](design_a_news_feed_with_infinite_scroll.md) first.** It
-establishes the vocabulary — pagination, virtualization, optimistic update, scroll
-restoration, measured budgets — that the other six assume rather than re-derive.
+establishes the vocabulary that the other seven assume rather than re-derive: pagination,
+virtualization, optimistic update, scroll restoration, and measured budgets.
 
 ---
 
@@ -119,5 +121,6 @@ restoration, measured budgets — that the other six assume rather than re-deriv
 | "Design an analytics dashboard" | [Dashboard with Server Components](design_a_dashboard_with_server_components.md) |
 | "Design a chat / ChatGPT-style interface" | [AI Chat Streaming UI](design_an_ai_chat_streaming_ui.md) |
 | "How would many teams ship one frontend?" | [Micro-Frontend Platform](design_a_micro_frontend_platform.md) |
+| "Design Google Sheets / an Airtable-style data grid" | [Data Grid and Spreadsheet](design_a_data_grid_and_spreadsheet.md) |
 | "How do you make this page fast?" | [`../../frontend_platform/web_performance_and_core_web_vitals/`](../../frontend_platform/web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md) §14 |
 | "How do you make this accessible?" | [`../accessible_component_patterns/`](../accessible_component_patterns/accessible_component_patterns.md) + [`../../frontend_platform/accessibility_and_wcag/`](../../frontend_platform/accessibility_and_wcag/accessibility_and_wcag.md) |

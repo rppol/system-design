@@ -8,7 +8,7 @@ A comprehensive reference for **React as it exists in 2026** — the component a
 model, the fiber architecture and concurrent rendering, the compiler that has replaced hand
 memoization, Server Components and the client/server boundary, and the application-level
 concerns (data, forms, accessibility, styling, testing, architecture) that a senior React
-engineer owns. Includes seven front-end **system design** case studies.
+engineer owns. Includes eight front-end **system design** case studies.
 
 > **No runnable application** — all content is Markdown with runnable-shaped TypeScript and TSX blocks.
 
@@ -62,6 +62,7 @@ you cannot teach Server Components honestly without the framework that implement
 | 19 | [styling_and_design_systems](styling_and_design_systems/styling_and_design_systems.md) | 5 — Application Engineering | Intermediate | Tailwind v4, CSS Modules, vanilla-extract, Panda, why runtime CSS-in-JS struggles with RSC, shadcn and Base UI, tokens |
 | 20 | [testing_and_frontend_ci](testing_and_frontend_ci/testing_and_frontend_ci.md) | 5 — Application Engineering | Intermediate | React Testing Library, role queries, `act()`, Vitest browser mode, Playwright, MSW 3, Storybook 10, visual regression |
 | 21 | [react_architecture_and_antipatterns](react_architecture_and_antipatterns/react_architecture_and_antipatterns.md) | 5 — Application Engineering | Advanced | Feature-sliced structure, the client/server seam, micro-frontends and Module Federation, migration, the antipattern catalogue |
+| 22 | [view_transitions_and_animation](view_transitions_and_animation/view_transitions_and_animation.md) | 2 - Internals & Performance | Advanced | `<ViewTransition>` and `addTransitionType`, exit animations vs unmount, FLIP in a reconciled tree, list motion under concurrency, `useDeferredValue` crossfades, `prefers-reduced-motion` |
 
 ---
 
@@ -69,11 +70,11 @@ you cannot teach Server Components honestly without the framework that implement
 
 ```mermaid
 flowchart LR
-    p1(["Phase 1<br/>The Component<br/>Model<br/>6 modules"]) --> p2(["Phase 2<br/>Internals and<br/>Performance<br/>5 modules"])
+    p1(["Phase 1<br/>The Component<br/>Model<br/>6 modules"]) --> p2(["Phase 2<br/>Internals and<br/>Performance<br/>6 modules"])
     p2 --> p3(["Phase 3<br/>Data, Forms<br/>and A11y<br/>4 modules"])
     p3 --> p4(["Phase 4<br/>Server React<br/>3 modules"])
     p4 --> p5(["Phase 5<br/>Application<br/>Engineering<br/>3 modules"])
-    p5 --> cs(["7 Case Studies"])
+    p5 --> cs(["8 Case Studies"])
     classDef comp fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef intr fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef data fill:#2c313a,stroke:#98c379,color:#abb2bf
@@ -99,13 +100,14 @@ flowchart LR
 | 5 | [Refs & Focus Management](refs_and_focus_management/refs_and_focus_management.md) | The escape hatch, and the accessibility obligation that comes with it |
 | 6 | [Context & Component Communication](context_and_component_communication/context_and_component_communication.md) | What context costs, and the external-store answer to tearing |
 
-### Phase 2 — Internals, Concurrency & Performance (5 modules)
+### Phase 2 - Internals, Concurrency & Performance (6 modules)
 
 | # | Module | Why it is here |
 |---|--------|----------------|
 | 7 | [Fiber & Reconciliation](fiber_and_reconciliation/fiber_and_reconciliation.md) | The data structure that makes interruptible rendering possible |
 | 8 | [Concurrent Rendering & Transitions](concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md) | Priority, interruption, and why effects fire when they do |
 | 9 | [Suspense & Error Boundaries](suspense_and_error_boundaries/suspense_and_error_boundaries.md) | Boundary placement is an architecture decision, not a detail |
+| 22 | [View Transitions & Animation](view_transitions_and_animation/view_transitions_and_animation.md) | React animates only non-urgent updates, so motion follows the transition and Suspense model above |
 | 10 | [React Performance & Profiling](react_performance_and_profiling/react_performance_and_profiling.md) | Measure first — and this is the module that teaches the measuring |
 | 11 | [The React Compiler](the_react_compiler/the_react_compiler.md) | Placed **after** profiling on purpose: the profiler is how you verify the compiler helped and decide `"use no memo"` |
 
@@ -153,7 +155,7 @@ This section is exhaustive by design. That is right for a reference and wrong fo
 two weeks from an interview, so there are **three ways through it**; the game's Study view
 surfaces them as a Full / Senior / Principal toggle.
 
-### Full Path (21 modules)
+### Full Path (22 modules)
 
 The complete curriculum in the order above — see
 [5-Phase Learning Path](#3-5-phase-learning-path). Nothing is dropped.
@@ -176,14 +178,14 @@ Principal is the smaller list, and roughly half of it is material Senior never s
 | 6 | [context_and_component_communication](context_and_component_communication/context_and_component_communication.md) | module page only |
 | 7 | [fiber_and_reconciliation](fiber_and_reconciliation/fiber_and_reconciliation.md) | module page only |
 | 9 | [suspense_and_error_boundaries](suspense_and_error_boundaries/suspense_and_error_boundaries.md) | module page only |
-| 10 | [react_performance_and_profiling](react_performance_and_profiling/react_performance_and_profiling.md) | module page only |
-| 12 | [server_state_and_data_fetching](server_state_and_data_fetching/server_state_and_data_fetching.md) | module page only |
-| 14 | [forms_and_validation](forms_and_validation/forms_and_validation.md) | module page only |
-| 16 | [server_components_and_server_functions](server_components_and_server_functions/server_components_and_server_functions.md) | module page only |
-| 17 | [rendering_strategies_hydration_and_seo](rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md) | module page only |
-| 20 | [testing_and_frontend_ci](testing_and_frontend_ci/testing_and_frontend_ci.md) | module page only |
+| 11 | [react_performance_and_profiling](react_performance_and_profiling/react_performance_and_profiling.md) | module page only |
+| 13 | [server_state_and_data_fetching](server_state_and_data_fetching/server_state_and_data_fetching.md) | module page only |
+| 15 | [forms_and_validation](forms_and_validation/forms_and_validation.md) | module page only |
+| 17 | [server_components_and_server_functions](server_components_and_server_functions/server_components_and_server_functions.md) | module page only |
+| 18 | [rendering_strategies_hydration_and_seo](rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md) | module page only |
+| 21 | [testing_and_frontend_ci](testing_and_frontend_ci/testing_and_frontend_ci.md) | module page only |
 
-**Not in this path** (7 of 21, Full Path only): `concurrent_rendering_and_transitions`, `the_react_compiler`, `client_state_management`, `accessible_component_patterns`, `meta_frameworks_and_routing`, `styling_and_design_systems`, `react_architecture_and_antipatterns`
+**Not in this path** (8 of 22, Full Path only): `concurrent_rendering_and_transitions`, `view_transitions_and_animation`, `the_react_compiler`, `client_state_management`, `accessible_component_patterns`, `meta_frameworks_and_routing`, `styling_and_design_systems`, `react_architecture_and_antipatterns`
 <!-- /study-path-table -->
 
 <!-- study-path-table principal -->
@@ -192,14 +194,14 @@ Principal is the smaller list, and roughly half of it is material Senior never s
 | # | Module | Files |
 |---|--------|-------|
 | 7 | [fiber_and_reconciliation](fiber_and_reconciliation/fiber_and_reconciliation.md) | module page only |
-| 11 | [the_react_compiler](the_react_compiler/the_react_compiler.md) | module page only |
-| 12 | [server_state_and_data_fetching](server_state_and_data_fetching/server_state_and_data_fetching.md) | module page only |
-| 13 | [client_state_management](client_state_management/client_state_management.md) | module page only |
-| 17 | [rendering_strategies_hydration_and_seo](rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md) | module page only |
-| 18 | [meta_frameworks_and_routing](meta_frameworks_and_routing/meta_frameworks_and_routing.md) | module page only |
-| 21 | [react_architecture_and_antipatterns](react_architecture_and_antipatterns/react_architecture_and_antipatterns.md) | module page only |
+| 12 | [the_react_compiler](the_react_compiler/the_react_compiler.md) | module page only |
+| 13 | [server_state_and_data_fetching](server_state_and_data_fetching/server_state_and_data_fetching.md) | module page only |
+| 14 | [client_state_management](client_state_management/client_state_management.md) | module page only |
+| 18 | [rendering_strategies_hydration_and_seo](rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md) | module page only |
+| 19 | [meta_frameworks_and_routing](meta_frameworks_and_routing/meta_frameworks_and_routing.md) | module page only |
+| 22 | [react_architecture_and_antipatterns](react_architecture_and_antipatterns/react_architecture_and_antipatterns.md) | module page only |
 
-**Not in this path** (14 of 21, Full Path only): `react_fundamentals_and_the_render_model`, `hooks_rules_and_the_hook_model`, `typing_react_components`, `effects_and_synchronization`, `refs_and_focus_management`, `context_and_component_communication`, `concurrent_rendering_and_transitions`, `suspense_and_error_boundaries`, `react_performance_and_profiling`, `forms_and_validation`, `accessible_component_patterns`, `server_components_and_server_functions`, `styling_and_design_systems`, `testing_and_frontend_ci`
+**Not in this path** (15 of 22, Full Path only): `react_fundamentals_and_the_render_model`, `hooks_rules_and_the_hook_model`, `typing_react_components`, `effects_and_synchronization`, `refs_and_focus_management`, `context_and_component_communication`, `concurrent_rendering_and_transitions`, `suspense_and_error_boundaries`, `view_transitions_and_animation`, `react_performance_and_profiling`, `forms_and_validation`, `accessible_component_patterns`, `server_components_and_server_functions`, `styling_and_design_systems`, `testing_and_frontend_ci`
 <!-- /study-path-table -->
 
 ---
@@ -264,7 +266,7 @@ deprecated, use `bar()`". The three exceptions are in root `CLAUDE.md`.
 
 ## 5. Case Studies
 
-Seven front-end **system design** studies using the repository's 11-section principal
+Eight front-end **system design** studies using the repository's 11-section principal
 template, 900-1100 lines each. The index, learning path and dependency map live in
 [case_studies/case_studies.md](case_studies/case_studies.md).
 
@@ -277,6 +279,7 @@ template, 900-1100 lines each. The index, learning path and dependency map live 
 | [Design a Dashboard with Server Components](case_studies/design_a_dashboard_with_server_components.md) | The client/server boundary in a real app, streaming a slow widget, per-widget Suspense, `"use cache"` lifetimes |
 | [Design a Micro-Frontend Platform](case_studies/design_a_micro_frontend_platform.md) | Module Federation vs Multi-Zones vs iframes, shared-dependency versioning, independent deploys, runtime failure isolation |
 | [Design an AI Chat Streaming UI](case_studies/design_an_ai_chat_streaming_ui.md) | Token streaming over SSE, backpressure into the DOM, optimistic user turn, cancel and regenerate, markdown-safe rendering |
+| [Design a Data Grid and Spreadsheet at 100k Cells](case_studies/design_a_data_grid_and_spreadsheet.md) | Two-axis virtualization, a cell store outside React read through `useSyncExternalStore`, keyboard focus that survives unmount, Excel clipboard paste, undo for bulk edits |
 
 **Case-study Q&As never enter the quiz bank** — `extract.py` skips every `case_studies/`
 path outright. That is the rule working, not a bug.
@@ -305,7 +308,9 @@ written; every entry is something the section does not yet cover, sized so it ca
 up cold. Counts are measured over the 28 content files (module pages and case studies),
 excluding this README and `CLAUDE.md`.
 
-### Planned module — `view_transitions_and_animation` (Phase 2)
+### Planned module: `view_transitions_and_animation` (Phase 2) - DONE
+
+See [view_transitions_and_animation](view_transitions_and_animation/view_transitions_and_animation.md).
 
 Sits beside `concurrent_rendering_and_transitions`. It is the one first-class React concern
 with no home in the section: **`<ViewTransition>`, `addTransitionType` and
@@ -322,7 +327,9 @@ concern rather than a CSS one.
 owning them — it is linked exactly twice from this entire section. It should not own the React
 mechanics.
 
-### Planned expansion — static generation and the `react-dom` APIs
+### Planned expansion: static generation and the `react-dom` APIs - DONE
+
+Module 17 has it in §6.8 "The `react-dom` APIs underneath each strategy".
 
 Probably a **§6 expansion of module 17 (`rendering_strategies_hydration_and_seo`)** rather than
 a new module. Module 17 teaches the strategies and never the APIs that implement them, so a
@@ -345,7 +352,9 @@ current state is neither:
 
 As it stands it reads as an omission rather than a decision.
 
-### Planned §-level expansion — the section's main depth gap
+### Planned §-level expansion: the section's main depth gap - DONE
+
+Applied to every module listed below. The table shows the depth before the expansion.
 
 Mean lines per section, per module page, against three peer sections:
 
@@ -401,21 +410,27 @@ highest interview value first:
   **zero code fences**, and the `<Profiler>` `onRender` argument list is never given in full.
 - `typing_react_components` §14 is 44 lines, the thinnest case study in the section.
 
-### Q&A parity
+### Q&A parity - DONE
+
+All seven modules now have 18 Q&As.
 
 Seven modules sit at 16 Q&As against this README's own 18 target: `refs_and_focus_management`,
 `context_and_component_communication`, `client_state_management`, `accessible_component_patterns`,
 `styling_and_design_systems`, `testing_and_frontend_ci`, `react_architecture_and_antipatterns`.
 All clear the repo-wide 15 floor, so this is parity work, not a build failure.
 
-### Planned eighth case study (optional)
+### Planned eighth case study (optional) - DONE
+
+See [Design a Data Grid and Spreadsheet at 100k Cells](case_studies/design_a_data_grid_and_spreadsheet.md).
 
 **Design a Data-Grid / Spreadsheet at 100k Cells** — the one front-end system-design prompt with
 no home here, and the natural capstone: virtualization, `useSyncExternalStore`, concurrent
 rendering, keyboard accessibility, clipboard and paste, and undo. It sits beside `news_feed`
 under Concern 1.
 
-### Planned cross-links
+### Planned cross-links - DONE
+
+Each link in the table is in the module it names.
 
 `typescript/` is linked from only 3 of 21 modules despite being a declared Phase 1 prerequisite,
 and seven `frontend_platform/` modules this section leans on have zero inbound links.
@@ -446,28 +461,29 @@ lines**, 11-section principal template, 10-16 Q&As.
 
 | # | File | Phase | Status | Q&As | Lines |
 |---|------|-------|--------|-----:|------:|
-| 1 | `react_fundamentals_and_the_render_model/react_fundamentals_and_the_render_model.md` | 1 | **done** | 18 | 744 |
-| 2 | `hooks_rules_and_the_hook_model/hooks_rules_and_the_hook_model.md` | 1 | **done** | 18 | 807 |
-| 3 | `typing_react_components/typing_react_components.md` | 1 | **done** | 18 | 750 |
-| 4 | `effects_and_synchronization/effects_and_synchronization.md` | 1 | **done** | 18 | 755 |
-| 5 | `refs_and_focus_management/refs_and_focus_management.md` | 1 | **done** | 17 | 865 |
-| 6 | `context_and_component_communication/context_and_component_communication.md` | 1 | **done** | 16 | 810 |
-| 7 | `fiber_and_reconciliation/fiber_and_reconciliation.md` | 2 | **done** | 18 | 854 |
-| 8 | `concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md` | 2 | **done** | 20 | 802 |
+| 1 | `react_fundamentals_and_the_render_model/react_fundamentals_and_the_render_model.md` | 1 | **done** | 18 | 881 |
+| 2 | `hooks_rules_and_the_hook_model/hooks_rules_and_the_hook_model.md` | 1 | **done** | 18 | 895 |
+| 3 | `typing_react_components/typing_react_components.md` | 1 | **done** | 18 | 813 |
+| 4 | `effects_and_synchronization/effects_and_synchronization.md` | 1 | **done** | 18 | 894 |
+| 5 | `refs_and_focus_management/refs_and_focus_management.md` | 1 | **done** | 18 | 870 |
+| 6 | `context_and_component_communication/context_and_component_communication.md` | 1 | **done** | 18 | 820 |
+| 7 | `fiber_and_reconciliation/fiber_and_reconciliation.md` | 2 | **done** | 18 | 935 |
+| 8 | `concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md` | 2 | **done** | 20 | 867 |
 | 9 | `suspense_and_error_boundaries/suspense_and_error_boundaries.md` | 2 | **done** | 19 | 812 |
-| 10 | `react_performance_and_profiling/react_performance_and_profiling.md` | 2 | **done** | 18 | 796 |
-| 11 | `the_react_compiler/the_react_compiler.md` | 2 | **done** | 18 | 778 |
+| 10 | `react_performance_and_profiling/react_performance_and_profiling.md` | 2 | **done** | 18 | 862 |
+| 11 | `the_react_compiler/the_react_compiler.md` | 2 | **done** | 18 | 902 |
 | 12 | `server_state_and_data_fetching/server_state_and_data_fetching.md` | 3 | **done** | 18 | 788 |
-| 13 | `client_state_management/client_state_management.md` | 3 | **done** | 16 | 755 |
+| 13 | `client_state_management/client_state_management.md` | 3 | **done** | 18 | 765 |
 | 14 | `forms_and_validation/forms_and_validation.md` | 3 | **done** | 18 | 890 |
-| 15 | `accessible_component_patterns/accessible_component_patterns.md` | 3 | **done** | 16 | 880 |
+| 15 | `accessible_component_patterns/accessible_component_patterns.md` | 3 | **done** | 18 | 890 |
 | 16 | `server_components_and_server_functions/server_components_and_server_functions.md` | 4 | **done** | 18 | 830 |
-| 17 | `rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md` | 4 | **done** | 20 | 858 |
-| 18 | `meta_frameworks_and_routing/meta_frameworks_and_routing.md` | 4 | **done** | 18 | 857 |
-| 19 | `styling_and_design_systems/styling_and_design_systems.md` | 5 | **done** | 16 | 788 |
-| 20 | `testing_and_frontend_ci/testing_and_frontend_ci.md` | 5 | **done** | 16 | 827 |
-| 21 | `react_architecture_and_antipatterns/react_architecture_and_antipatterns.md` | 5 | **done** | 16 | 766 |
-| C0 | `case_studies/case_studies.md` (index) | CS | **done** | n/a | 123 |
+| 17 | `rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md` | 4 | **done** | 20 | 994 |
+| 18 | `meta_frameworks_and_routing/meta_frameworks_and_routing.md` | 4 | **done** | 18 | 859 |
+| 19 | `styling_and_design_systems/styling_and_design_systems.md` | 5 | **done** | 18 | 798 |
+| 20 | `testing_and_frontend_ci/testing_and_frontend_ci.md` | 5 | **done** | 18 | 837 |
+| 21 | `react_architecture_and_antipatterns/react_architecture_and_antipatterns.md` | 5 | **done** | 18 | 776 |
+| 22 | `view_transitions_and_animation/view_transitions_and_animation.md` | 2 | **done** | 19 | 911 |
+| C0 | `case_studies/case_studies.md` (index) | CS | **done** | n/a | 126 |
 | C1 | `case_studies/design_a_news_feed_with_infinite_scroll.md` | CS | **done** | 14 | 929 |
 | C2 | `case_studies/design_a_checkout_and_payment_flow.md` | CS | **done** | 14 | 937 |
 | C3 | `case_studies/design_a_search_and_typeahead_experience.md` | CS | **done** | 15 | 921 |
@@ -475,6 +491,7 @@ lines**, 11-section principal template, 10-16 Q&As.
 | C5 | `case_studies/design_a_dashboard_with_server_components.md` | CS | **done** | 16 | 1010 |
 | C6 | `case_studies/design_a_micro_frontend_platform.md` | CS | **done** | 16 | 903 |
 | C7 | `case_studies/design_an_ai_chat_streaming_ui.md` | CS | **done** | 15 | 976 |
+| C8 | `case_studies/design_a_data_grid_and_spreadsheet.md` | CS | **done** | 13 | 915 |
 
 ### Conventions reminder (for future batch agents)
 
@@ -522,6 +539,8 @@ concurrent_rendering_and_transitions
   concurrent_rendering_and_transitions.md  -
 suspense_and_error_boundaries
   suspense_and_error_boundaries.md  senior
+view_transitions_and_animation
+  view_transitions_and_animation.md  -
 react_performance_and_profiling
   react_performance_and_profiling.md  senior
 server_state_and_data_fetching
@@ -554,4 +573,5 @@ case_studies
   design_an_ai_chat_streaming_ui.md  senior, principal
   design_a_news_feed_with_infinite_scroll.md  senior, principal
   design_a_search_and_typeahead_experience.md  senior, principal
+  design_a_data_grid_and_spreadsheet.md  senior, principal
 -->
