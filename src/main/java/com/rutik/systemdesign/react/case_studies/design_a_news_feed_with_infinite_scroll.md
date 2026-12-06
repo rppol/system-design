@@ -654,7 +654,7 @@ A feed that is fast at minute one and sluggish at minute twenty is not suffering
 
 Lighthouse flags a DOM above **800 elements** as a warning and above **1,400** as a failure, and the naive number is nine times the failure threshold. The cost is not abstract: style recalculation and layout are superlinear in tree size, so at 13,500 elements a single scroll frame's layout pass on the target device measured 38 ms against a 16 ms budget — the feed drops to roughly 25 fps and every tap's INP inherits the queue.
 
-**Detached nodes are the failure mode that actually kills the tab**, and the trap is easy to write:
+**Detached nodes are the failure mode that actually kills the tab**, and the trap is easy to write. Finding one in a heap snapshot, by filtering for `Detached` and following the retainer chain back to the `Map` that holds it, is the method in [Client Memory and Performance Debugging](../../frontend_platform/client_memory_and_performance_debugging/client_memory_and_performance_debugging.md):
 
 ```ts
 // BROKEN: retains the entire unmounted subtree of every row ever measured.

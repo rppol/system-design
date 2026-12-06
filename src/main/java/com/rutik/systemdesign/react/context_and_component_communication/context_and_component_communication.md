@@ -643,6 +643,11 @@ React marks every fiber that registered a dependency on that context object, wal
 
 `value={{ user, login, logout }}` publishes a new object whenever the provider renders for any reason — its own state, its parent, a route change. An auth provider that also owned a one-second session clock re-rendered 27 consumers per second on a completely idle page. Wrapping the value in `useMemo` keyed on its parts fixes the churn; splitting the churning field into its own provider fixes the subscription. React Compiler 1.0 memoizes this automatically in compiled code.
 
+**Q: Can a component subscribe to only one field of a context value?**
+**Short:** No: React compares the whole value with Object.is, so every consumer re-renders when any field changes, whichever fields it actually reads.
+
+`const { user } = use(AppContext)` re-renders when `theme` changes too, because propagation marks every consumer of the context and never looks at which properties the component read. React has no built-in context selector. An experimental `useContextSelector` was proposed and did not ship. Three exits work, in order of cost. Split the value into several contexts by rate of change, so a fast-changing field gets its own provider. Pass a stable store object through context and let consumers subscribe to slices with `useSyncExternalStore`, which is how Zustand's per-subtree pattern and Redux's `useSelector` work. Or use the third-party `use-context-selector` package. The React Compiler does not change this: it memoizes what a component renders, but context propagation still schedules the re-render.
+
 **Q: When should you NOT use context?**
 **Short:** Dependency injection is the job it does well, so high-frequency state, cached server data, and values travelling only two or three hops all belong elsewhere.
 
@@ -692,6 +697,11 @@ Declare `createContext<AuthApi | undefined>(undefined)`, then export one `useAut
 **Short:** A Server Component cannot read context because it runs no hooks, but from React 19.3 it can provide one by rendering a context defined in a use-client module with a value prop.
 
 Calling `useContext` in a Server Component fails with `useContext only works in Client Components. Add the "use client" directive at the top of the file to use it.` Providing works: a context created in a `"use client"` module can be rendered from a server layout as `<UserContext value={user}>{children}</UserContext>`, with the value serialized like any prop, so a provider that only forwards a server value needs no wrapper file. A provider holding client state, such as a theme toggle with `useState`, is still a thin `"use client"` component that wraps `{children}`. In both shapes the `{children}` are already-rendered server output passed through as a prop, so the pages inside ship no JavaScript. Prefer explicit props for server-to-client data and keep context for values many scattered client leaves need.
+
+**Q: Does context reach into a portal or into a second React root?**
+**Short:** A portal keeps its React parent's context because context follows the React tree, but a separate createRoot starts a new tree and sees only defaults.
+
+`createPortal(children, document.body)` moves the DOM nodes, not the fibers, so a modal rendered through a portal still reads the theme, router and query client from the providers above the component that rendered it. Events bubble the same way, through the React tree. A second root made with `createRoot` on another DOM node is an independent tree with no React parent, so every `use(Context)` inside it returns the default from `createContext`. The common case is a widget mounted into a third-party container or a legacy page that hosts several islands. The fix is to render the needed providers again at the top of the second root, passing the same store or client instance so both trees share one state, or to replace the second root with a portal from the main tree when you control both.
 
 **Q: When is the default passed to createContext actually used?**
 **Short:** Default values only apply when no matching provider exists anywhere above the consumer, never as a substitute for a provider that publishes undefined.

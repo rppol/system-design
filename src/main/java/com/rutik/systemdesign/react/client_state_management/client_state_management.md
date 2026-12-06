@@ -617,6 +617,11 @@ Users expect a refresh to keep their filters, a pasted link to reproduce what th
 
 That is tearing, and it is invisible in tests because it needs an interrupted render to reproduce. `useSyncExternalStore` takes `subscribe`, `getSnapshot` and `getServerSnapshot`, and React re-reads the snapshot immediately before commit, discarding and re-rendering synchronously if it moved. The snapshot must return the same reference when nothing changed, or React throws about caching `getSnapshot` to avoid an infinite loop. Zustand v5 uses React's native implementation rather than the v4 shim, which is where much of its size reduction came from.
 
+**Q: Why is a module-level store dangerous under server rendering?**
+**Short:** On the server one module instance serves every request, so a store created at module scope is shared between users and leaks one request's data into another's HTML.
+
+`export const useCart = create(...)` runs once per server process, not once per request. A Server Component or SSR pass that writes the signed-in user's cart into it leaves that cart in memory for the next request, and concurrent requests can interleave writes, so user B's page can render user A's items. Nothing errors and it never reproduces on a laptop with one user. The fix is a store per request: create the store inside a client provider, hold the instance in `useState(() => createStore(...))` or a ref so it is built once per mount, and hand it down through context. Zustand's Next.js guide does this with `createStore` from `zustand/vanilla`, and Redux Toolkit's with a `makeStore` function. Keep module-level stores to client-only code where one tab is one user.
+
 **Q: When do Jotai's atoms beat a single store with selectors?**
 **Short:** Bottom-up atoms compose into a dependency graph built from the `get` calls a derived atom makes, so granularity is structural instead of depending on every consumer writing a good selector.
 
@@ -666,6 +671,11 @@ A `total` field written next to `items` is correct until an item is removed by a
 **Short:** Keeping every keystroke in a global store re-renders every component subscribed to it, so unsubmitted field values belong in a form library or in local state.
 
 React Hook Form keeps values in uncontrolled refs and re-renders only on subscribed changes; TanStack Form and Conform take comparable positions. A global store means a 12-field wizard writes 12 times per second while someone types, and anything reading that store re-renders with it. The exception is a genuinely multi-page wizard whose partial answers must survive navigation — and even then, the store should hold the committed answers per step, not the live field values. Validation and field arrays belong to the forms module.
+
+**Q: Can you wrap an external store update in startTransition to make it non-blocking?**
+**Short:** No: a store write is not a React state update, so startTransition cannot mark it, and a store change during a transition forces React to redo that render as blocking.
+
+`startTransition(() => useFilters.setState({ q }))` runs the setter immediately, but the re-render arrives through `useSyncExternalStore`, whose updates are always synchronous so that every component sees the same snapshot. Worse, if the store changes while a separate transition is rendering, React calls `getSnapshot` again just before commit, sees a different value, and restarts the whole update as blocking to avoid tearing. Suspending on a store value has the same root: it cannot be a transition, so it shows the nearest fallback instead of keeping old content. When a filter must render in the background, keep the urgent value in the store and derive a lagging copy with `useDeferredValue`, or move that one piece of state into `useState` and update it inside `startTransition`.
 
 **Q: How do you debug an external store that re-renders too much?**
 **Short:** Time-travel replay needs an action log, but for a store the first tool is the Profiler's highlight-updates mode, which shows which components flash on an unrelated change.

@@ -511,7 +511,7 @@ The consequence people report as a bug is the opposite direction: "my fallback s
 </ViewTransition>
 ```
 
-`default="none"` makes the fallback appear at once with no animation and keeps children that never suspended from animating in, while `update="auto"` cross-fades the fallback into the final content. Images and `<style href precedence>` font loads inside the wrapped boundary also suspend until loaded, so the reveal does not animate in a half-loaded image. `addTransitionType` and the enter, exit and share types belong to [Concurrent Rendering and Transitions](../concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md).
+The cross-fade itself is CSS on the `::view-transition-*` pseudo-elements, so its duration, easing and reduced-motion override live in the stylesheet. [CSS Animation and Motion](../../frontend_platform/css_animation_and_motion/css_animation_and_motion.md) owns those. `default="none"` makes the fallback appear at once with no animation and keeps children that never suspended from animating in, while `update="auto"` cross-fades the fallback into the final content. Images and `<style href precedence>` font loads inside the wrapped boundary also suspend until loaded, so the reveal does not animate in a half-loaded image. `addTransitionType` and the enter, exit and share types belong to [Concurrent Rendering and Transitions](../concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md).
 
 ---
 

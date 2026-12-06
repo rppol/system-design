@@ -522,7 +522,7 @@ The same ref gives a wrapper-less focus scope: `group.current.focus()` lands on 
 
 ## 7. Real-World Examples
 
-**The dashboard that leaked 240 canvases.** An analytics product mounted a charting library into a ref'd div in an effect keyed on `[widgetId]`, with no cleanup. Each filter change created a new instance in a node the previous instance still held. After a 30-switch session across 8 widgets the tab held 240 live chart objects and 240 resize listeners, and scroll frame time went from 8 ms to 210 ms. The fix was one `return () => chart.destroy()` line. StrictMode had been disabled in that repository because it made charts render twice — which was the bug reporting itself.
+**The dashboard that leaked 240 canvases.** An analytics product mounted a charting library into a ref'd div in an effect keyed on `[widgetId]`, with no cleanup. Each filter change created a new instance in a node the previous instance still held. After a 30-switch session across 8 widgets the tab held 240 live chart objects and 240 resize listeners, and scroll frame time went from 8 ms to 210 ms. The fix was one `return () => chart.destroy()` line. StrictMode had been disabled in that repository because it made charts render twice, which was the bug reporting itself. Heap snapshots compared before and after a filter change show this kind of leak as detached nodes kept alive by the old instance. [Client Memory and Performance Debugging](../../frontend_platform/client_memory_and_performance_debugging/client_memory_and_performance_debugging.md) walks through reading the retainer chain.
 
 **The approval queue that cost 14 seconds a row.** A finance tool opened a confirmation modal per row and did not restore focus on close. Every dismissal dropped focus to `body`, so the keyboard user Tabbed from the top of a page with 47 focusable elements before the table. A manager approving 60 rows spent roughly 14 seconds per row on traversal alone. Storing `document.activeElement` before `showModal()` and calling `.focus()` in `onClose` was 2 lines and removed 13 minutes of keypresses from a daily task.
 
@@ -663,6 +663,11 @@ The trap this creates is a click-outside handler using `containerRef.current.con
 The browser moves focus to the new document on a real navigation. `history.pushState` does not, so screen-reader users keep reading the previous page and keyboard users press Tab and re-enter the navigation they already passed.
 
 The fix is to focus the new page's `h1` with `tabIndex={-1}` in an effect keyed on the pathname, and to announce the title in a `aria-live="polite"` region keyed on the pathname so its content is genuinely replaced. If the user navigated to a specific target, focus that instead of the heading — the heading is the default, not the rule.
+
+**Q: Why does a focus call fail when its target sits inside a Suspense boundary?**
+**Short:** While the fallback shows, the target is either not committed, so the ref is null, or hidden with display none, so focus() silently does nothing.
+
+A boundary that suspends on first load has not committed its content, so a parent that calls `inputRef.current?.focus()` after starting the load finds `null`. A boundary that re-suspends after it has shown content keeps that content mounted but hides it with `display: none`, and the browser refuses focus on a hidden element without an error. Since React 18, re-suspending also runs the hidden content's layout-effect cleanups, and showing it again re-runs them. So move the focus call into the content that is being revealed: a ref callback or a `useLayoutEffect` inside the suspended subtree runs at the moment the content becomes visible. Wrapping the update in `startTransition` also helps, because a transition keeps already-revealed content on screen instead of falling back to the spinner.
 
 **Q: Is forwardRef still needed in React 19?**
 **Short:** Ordinary prop passing replaced it — a function component receives `ref` like any other prop, and no wrapper is involved.

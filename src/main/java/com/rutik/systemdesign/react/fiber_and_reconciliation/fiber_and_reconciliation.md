@@ -332,9 +332,7 @@ function bailoutOnAlreadyFinishedWork(current: Fiber, wip: Fiber, renderLanes: L
 }
 ```
 
-`completeWork` is the upward pass. For a host component on an update it runs `prepareUpdate` to diff the props into a payload and tags the fiber with the `Update` flag; on a mount it creates the DOM node and appends every already-completed child into it, so the whole subtree exists off-document before it is ever inserted. It also bubbles `flags` and `lanes` into the parent's `subtreeFlags` and `childLanes` — the two unions that make both the bailout and the commit traversal cheap.
-
-Before React 18 the render phase also threaded every flagged fiber onto a singly linked **effect list** (`firstEffect` / `nextEffect`). React 18 deleted it: commit now walks the tree recursively and uses `subtreeFlags` to skip any branch with nothing to do, removing one pointer-chasing pass and three fields per fiber.
+`completeWork` is the upward pass. It runs when `beginWork` returns `null`, finishes the fiber, and bubbles what it found into the parent. It owns the side-effect bookkeeping that the commit phase reads, and it gets its own subsection, §6.10, because the flags it writes are what replaced React 17's effect list.
 
 ### 6.4 `didReceiveUpdate` and the state-equality bailout
 
@@ -470,6 +468,77 @@ function commitRoot(root: FiberRoot, finishedWork: Fiber): void {
 
 The pointer swap sits between mutation and layout on purpose: a `useLayoutEffect` or a ref callback must see `root.current` already pointing at the new tree, while `getSnapshotBeforeUpdate` must still see the old one. None of these three sub-phases yields — a `shouldYield()` between DOM mutation and ref attachment would let the browser paint a tree whose refs point at removed nodes.
 
+### 6.10 `completeWork`, the flags bitmask, and the end of the effect list
+
+Every fiber carries two 31-bit integers. `flags` says what the commit phase must do to *this* fiber. `subtreeFlags` is the OR of every descendant's `flags`, so a parent knows in one test whether anything below it needs commit work.
+
+```ts
+// react-reconciler, ReactFiberFlags.js (excerpt)
+export const NoFlags       = 0b0000000000000000000000000000000;
+export const PerformedWork = 0b0000000000000000000000000000001;  // component ran, Profiler only
+export const Placement     = 0b0000000000000000000000000000010;  // insert or move the DOM node
+export const Update        = 0b0000000000000000000000000000100;  // props changed, layout effect has work
+export const ChildDeletion = 0b0000000000000000000000000010000;  // fiber.deletions holds children to remove
+export const Ref           = 0b0000000000000000000001000000000;  // attach or detach a ref
+export const Passive       = 0b0000000000000000000100000000000;  // a useEffect has work this commit
+
+// Masks the commit sub-phases test against subtreeFlags
+export const LayoutMask  = Update | Callback | Ref | Visibility;
+export const PassiveMask = Passive | Visibility | ChildDeletion;
+```
+
+**What `completeWork` does per fiber type.**
+
+| Fiber | Mount | Update |
+|-------|-------|--------|
+| `HostComponent` (`div`) | creates the DOM node, appends every completed child into it, sets initial props | if `oldProps !== newProps`, sets `Update`. React 19 diffs the props later, in `commitUpdate`. React 18's `prepareUpdate` and its `updatePayload` array are gone |
+| `HostText` | creates the text node | sets `Update` if the string changed |
+| `FunctionComponent` | nothing of its own | nothing of its own: its hook effects set `Passive` or `Update` during `beginWork` |
+| `SuspenseComponent` | | checks `DidCapture` to decide between children and fallback, which [Suspense and Error Boundaries](../suspense_and_error_boundaries/suspense_and_error_boundaries.md) owns |
+
+Then, for every fiber, `bubbleProperties` walks the direct children once:
+
+```ts
+// react-reconciler, ReactFiberCompleteWork.js (abridged)
+function bubbleProperties(completed: Fiber) {
+  let childLanes = NoLanes;
+  let subtreeFlags = NoFlags;
+  for (let child = completed.child; child !== null; child = child.sibling) {
+    childLanes = mergeLanes(childLanes, mergeLanes(child.lanes, child.childLanes));
+    subtreeFlags |= child.subtreeFlags;
+    subtreeFlags |= child.flags;
+    child.return = completed;
+  }
+  completed.childLanes = childLanes;
+  completed.subtreeFlags |= subtreeFlags;
+}
+```
+
+When the child pointer did not change, the fiber bailed out, and the real function bubbles only the *static* flags (`PassiveStatic`, `LayoutStatic`, `RefStatic`). Those record that an effect *exists* in the subtree even when nothing fires this commit, which unmount and `<Activity>` hide need in order to find cleanups.
+
+**Why the effect list went away in React 18.** Through React 17, `completeUnitOfWork` appended every fiber with a non-zero effect tag to a singly linked list on the parent (`firstEffect`, `lastEffect`, `nextEffect`), and the commit phase walked that list instead of the tree. Three problems made it unfit for concurrent React:
+
+1. **It was a flat list, so it lost the tree.** The new commit features need tree position. `<Offscreen>`, now `<Activity>`, must disconnect and reconnect a whole hidden subtree's effects. Suspense must hide a boundary's children as a unit. Neither is expressible on a list with no parent pointers in the order you need.
+2. **It had to be rebuilt on every render.** Each fiber's list pointers were rewritten during completion, and a bailed-out subtree had to splice its old list back in.
+3. **It cost three fields per fiber** on a structure that already has more than 20.
+
+React 18 replaced it with `subtreeFlags`. Commit is now a recursive walk that tests the mask before descending:
+
+```ts
+// react-reconciler, ReactFiberCommitWork.js (abridged)
+function recursivelyTraverseLayoutEffects(root, parent: Fiber, lanes) {
+  if (parent.subtreeFlags & LayoutMask) {          // nothing below needs layout work?
+    let child = parent.child;                      // then this branch costs one AND
+    while (child !== null) {
+      commitLayoutEffectOnFiber(root, child.alternate, child, lanes);
+      child = child.sibling;
+    }
+  }
+}
+```
+
+The cost model is close to the old one. A commit that changes one leaf in a 5,000-fiber tree visits only the fibers on the path from the root to that leaf, because every sibling branch fails the mask test, which matches what the list gave. In return, every commit sub-phase can use tree order: deletions run parent first, mount effects run child first ([Effects and Synchronization §6.8](../effects_and_synchronization/effects_and_synchronization.md) shows the trace), and hidden trees can be skipped or reconnected by checking one fiber's tag.
+
 ---
 
 ## 7. Real-World Examples
@@ -525,12 +594,18 @@ import { Activity } from "react";
 - A list loses state, focus, scroll position or input text on reorder or deletion. That is a key problem, every time.
 - You need a deliberate remount. Change the `key`, do not orchestrate it with effects.
 - A layout measurement flashes, which is the passive-effect phase running after paint — `useLayoutEffect` runs before it — or a transition is not deferring, meaning the update never landed on a transition lane.
+- You are deciding where a component boundary goes. Each component is the smallest unit of interruption and of bailout, so splitting a 400-line component into a stable shell and a changing child is a reconciler decision first and a code-style decision second.
+- Two updates commit together when you expected them apart, or apart when you expected them together. That is lane selection and entanglement, covered from the API side in [Concurrent Rendering and Transitions](../concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md).
+- You are reading a Performance Tracks recording or a Profiler flame chart and need to know what a "render" bar, a "commit" bar and a "cascading update" mean. [React Performance and Profiling](../react_performance_and_profiling/react_performance_and_profiling.md) owns the instruments, and this module explains the bars.
+- You are evaluating a library that patches React internals (react-scan, bippy, an animation library reading fiber positions). Knowing the fiber shape tells you what will break on an upgrade.
 
 **Do not reach for it when:**
 
 - You are choosing an optimization. Measure with the Profiler and Performance Tracks first — the fiber-level explanation is how you *interpret* the measurement, not a substitute for it.
 - You are tempted to read or mutate a fiber through `__reactFiber$...` on a DOM node. Those fields are internal, unversioned, and change between patch releases.
 - The real problem is data fetching, bundle size or an unindexed query. Reconciling a 2,000-fiber tree costs single-digit milliseconds; a 400 ms request does not shrink because you understood `beginWork`.
+- You want to hand-place `useMemo` and `React.memo` to win bailouts. With React Compiler 1.0 enabled, the compiler places them, and [The React Compiler](../the_react_compiler/the_react_compiler.md) explains when a hand-written one still earns its place.
+- The question is about what the user sees during an update. Pending states, fallbacks and stale content are API-level decisions in the transition and Suspense modules, and the lane bitmask adds nothing to them.
 
 ---
 
@@ -599,12 +674,18 @@ function Widget({ items }: { items: Item[] }) {
 | Tool | Purpose |
 |------|---------|
 | React DevTools Profiler | Flame chart per commit, plus the "why did this render" reason per fiber |
-| React Performance Tracks | Chrome performance-panel rows for the render phase, commit phase and scheduler lanes, added in React 19.2 |
+| React DevTools | Components tab inspects a fiber: props, hooks by slot index, owner chain, and the source location |
+| react-devtools-core | The DevTools backend as a standalone package, for React Native and other non-browser renderers |
+| React Performance Tracks | Chrome performance-panel rows added in React 19.2: a Scheduler track with four priority subtracks (Blocking, Transition, Suspense, Idle) and a Components track |
+| why-did-you-render | Development-only patch that logs re-renders whose props were equal by value but not by reference |
 | react-scan | Overlays a live outline on every component that just re-rendered, no code changes |
+| bippy | Small library that installs `__REACT_DEVTOOLS_GLOBAL_HOOK__` before React loads and exposes commit and fiber traversal hooks; react-scan is built on it |
 | eslint-plugin-react-hooks | Ships the React Compiler lint rules that catch render impurity statically |
 | babel-plugin-react-compiler | React Compiler 1.0 — auto-memoization built on the same bailout mechanics |
 | react-window | List and grid virtualization, cutting rendered fiber count by one to two orders of magnitude |
 | Scheduler | The standalone package implementing `shouldYield`, the 5 ms slice and the MessageChannel post |
+
+`__REACT_DEVTOOLS_GLOBAL_HOOK__` is the one semi-public seam into the reconciler. React looks for it on `window` at load time and calls `onCommitFiberRoot` on every commit, which is how DevTools, react-scan and bippy all see the fiber tree without patching React itself. It is unversioned, so tools built on it pin and test against each React minor.
 
 ---
 

@@ -737,6 +737,11 @@ ArrowDown opens the list and then wraps through options, ArrowUp goes back, Alt+
 
 That turns the test from a check into a specification. `getByRole("combobox", { name: "City" })` fails if the input has no label, no role, or a name that comes only from a placeholder — all three being real defects, not test-harness friction. Reaching for `getByTestId` instead hides exactly the problem the query was detecting. Assert state through the same surface: `aria-expanded`, `aria-selected` and `aria-activedescendant` are what the user's software reads, so they are what the test should read.
 
+**Q: How does a roving tabindex work, and what breaks when the active item disappears?**
+**Short:** Exactly one item in the group has tabIndex 0 and the rest have minus one, so removing that item leaves the whole group with no tab stop at all.
+
+Arrow keys move both the zero and DOM focus between items, so Tab enters the group once and leaves it once. The fragile part is the index in state. Delete the active item, filter it out, or let a virtualizer unmount it, and no rendered item carries `tabIndex={0}`, so Tab skips the toolbar or list entirely, and nothing warns. The fix is to clamp the active index whenever the item list changes: move it to the next item, or the previous one when the last was removed, and move DOM focus too if the removed item had it, because focus otherwise falls to `body`. Key the stored position by item id rather than array index, so inserting an item above the active one does not silently move the tab stop to a different item.
+
 **Q: When do you use aria-activedescendant instead of a roving tabindex?**
 **Short:** Virtual focus keeps DOM focus on a container while an id points at the active item, which is required whenever the focused element must remain a text input.
 
@@ -766,6 +771,11 @@ VoiceOver and NVDA users navigate by swiping or arrowing through a buffer of the
 **Short:** Server and client render in different processes with different traversal orders, so any hand-rolled generator produces different ids on each side and React discards the server HTML.
 
 A module-level counter restarts at zero per request and again in the browser, and streaming SSR plus Suspense means the two never visit components in the same order. `Math.random()` and `crypto.randomUUID()` differ by construction. The result is the SSR hydration mismatch warning about server-rendered attributes not matching client properties, and a subtree re-rendered from scratch. `useId` derives the id from tree position so both sides agree, and it stays unique across multiple React roots on one page. Call it once per component and suffix it rather than calling it three times.
+
+**Q: How does a screen reader know the size of a virtualized list?**
+**Short:** It cannot count rows that are not in the DOM, so each rendered row must carry aria-setsize and aria-posinset, or aria-rowcount and aria-rowindex in a grid.
+
+A virtualizer renders about 20 of 10,000 rows, and the accessibility tree contains only those 20. Without help, VoiceOver announces "item 3 of 20" and the user concludes the list is short. On a `listbox` or `list`, put `aria-setsize={total}` and `aria-posinset={index + 1}` on every rendered item. On a `grid` or `table`, put `aria-rowcount={total}` on the container and `aria-rowindex` on each row, counted from 1 and including the header row. If the total is unknown, as with infinite scroll, `aria-setsize="-1"` says so. The positions must come from the item's index in the full data, not its index in the rendered window. Keyboard focus needs the same care: arrowing past the last rendered row must scroll the virtualizer first and then focus the new row, or focus is lost when the old row unmounts.
 
 **Q: What changed about useId in React 19.2?**
 **Short:** The colon in the older generated prefix was not a valid identifier character, so 19.2 switched to `_r_` and ids now look like `_r_5_`.

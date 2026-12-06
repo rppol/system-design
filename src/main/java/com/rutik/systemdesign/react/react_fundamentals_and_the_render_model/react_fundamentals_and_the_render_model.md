@@ -413,6 +413,35 @@ Duplicate them and you get a different message: `Encountered two children with t
 
 There is **no warning at all** for a key that is unique but wrong, which is what makes the index key so expensive. With `key={i}`, key `0` means "whatever is in slot 0", so deleting the first of three rows leaves keys `0` and `1` matching the surviving elements — React re-labels the first two fibers and deletes the *last* one. Everything the first fiber owned goes to the second item: its `useState`, its uncontrolled `<input>` text, its checkbox state, DOM focus, scroll offset, a `<video>` element's playback position. The two-pass algorithm that produces this is in [Fiber and Reconciliation §6.6](../fiber_and_reconciliation/fiber_and_reconciliation.md).
 
+```tsx
+type Todo = { id: string; text: string };
+
+function Row({ todo }: { todo: Todo }) {
+  const [note, setNote] = useState("");       // lives on the fiber, not on `todo`
+  return <li>{todo.text} <input value={note} onChange={(e) => setNote(e.target.value)} /></li>;
+}
+
+// Before: [Ada, Ben, Cal]. The user types "call back" into Ben's row, then deletes Ada.
+// After:  [Ben, Cal].
+todos.map((t, i) => <Row key={i} todo={t} />);
+// key 0 -> fiber that held Ada's note (""),  now shows Ben  -> Ben's note is lost
+// key 1 -> fiber that held "call back",       now shows Cal  -> Cal gets Ben's note
+// key 2 -> deleted
+
+todos.map((t) => <Row key={t.id} todo={t} />);
+// key "ada" -> deleted
+// key "ben" -> same fiber, note "call back" stays with Ben
+// key "cal" -> same fiber
+```
+
+The same mechanism is a tool when you want it. A changed key on a single element is a request to throw the old fiber away, which is the cleanest way to reset a form when the record it edits changes:
+
+```tsx
+// Every piece of state inside ProfileForm resets when the user changes,
+// with no effect and no "reset" prop.
+<ProfileForm key={user.id} user={user} />
+```
+
 Index keys are acceptable under three conditions holding **simultaneously**: the list is append-only, the rows hold no state, and the rows contain no uncontrolled DOM state. A static footer nav rendered from a constant array qualifies. A filterable table never does — filtering re-indexes the array on every keystroke.
 
 `key={Math.random()}` is worse than the index, not better. A new key on every render means every row's fiber is deleted and remounted every render: state reset, focus lost, every DOM node rebuilt, and effects torn down and re-run. It silences the warning by making the bug continuous instead of intermittent.
@@ -462,7 +491,26 @@ function Layout({ sidebar, main }: { sidebar: React.ReactNode; main: React.React
 
 ### 6.11 A landscape note on signals
 
-Solid, Preact Signals and Svelte 5 runes use **fine-grained reactivity**: reading a signal inside a template subscribes that exact expression, so writing `count.value = 5` re-runs the one text node that read it, with no component function called and no diffing. React re-runs the whole component and reconciles the result. The tradeoff is real in both directions — signals do less work per update but require every read to go through a tracked accessor, and stale-closure bugs are replaced by "I destructured the signal and lost reactivity" bugs. React's model keeps plain JavaScript values and pays for it with re-render volume, which is what the React Compiler exists to reduce. Neither is a strict improvement; do not treat a benchmark of one against the other as an architecture argument.
+Solid, Preact Signals and Svelte 5 runes use **fine-grained reactivity**: reading a signal inside a template subscribes that exact expression, so writing `count.value = 5` re-runs the one text node that read it, with no component function called and no diffing. React re-runs the whole component and reconciles the result.
+
+```tsx
+// Preact Signals: the component body runs once. Writing the signal updates
+// one text node, and Counter is never called again.
+import { signal } from "@preact/signals";
+const count = signal(0);
+function Counter() {
+  return <button onClick={() => count.value++}>{count}</button>;
+}
+
+// React: every click calls Counter again, builds a new element tree,
+// and reconciliation finds the one text node that changed.
+function ReactCounter() {
+  const [count, setCount] = useState(0);
+  return <button onClick={() => setCount((c) => c + 1)}>{count}</button>;
+}
+```
+
+The tradeoff is real in both directions: signals do less work per update but require every read to go through a tracked accessor, and stale-closure bugs are replaced by "I destructured the signal and lost reactivity" bugs. React's model keeps plain JavaScript values and pays for it with re-render volume, which is what the React Compiler exists to reduce. Neither is a strict improvement; do not treat a benchmark of one against the other as an architecture argument.
 
 ---
 
@@ -553,6 +601,95 @@ React never warns here, because a unique-but-wrong key is indistinguishable from
 **Reaching for `Math.random()` to silence the key warning.** It replaces an intermittent corruption bug with a permanent remount, resetting state and losing focus on every single render.
 
 **Spreading props into a host element blindly.** `<div {...props} />` forwards `onSelect`, `variant` and every other custom prop to the DOM, producing `Warning: React does not recognize the 'onSelect' prop on a DOM element.` Destructure what the component owns and spread only the rest.
+
+**Reading the snapshot after an `await`.** Section 6.3 shows the three-setter version. The version that reaches production hides the stale read behind an `await`, so two fast clicks both read the same `count`.
+
+```tsx
+// BROKEN: both clicks closed over count = 4. Two saves, one increment: 5, not 6.
+async function handleLike() {
+  await api.like(postId);
+  setCount(count + 1);
+}
+
+// FIX: the updater reads the queued value when React processes it.
+async function handleLike() {
+  await api.like(postId);
+  setCount((c) => c + 1);
+}
+```
+
+**Mutating a prop the parent owns.** The child writes into an object it received, the parent never calls a setter, and nothing re-renders. The edit shows up later, at a random time, when something else makes the parent render.
+
+```tsx
+// BROKEN: changes the parent's object in place. No setter runs, so no render.
+function NameField({ user }: { user: User }) {
+  return <input defaultValue={user.name} onBlur={(e) => { user.name = e.target.value; }} />;
+}
+
+// FIX: the owner of the state does the write, and it writes a new object.
+function NameField({ user, onRename }: { user: User; onRename: (name: string) => void }) {
+  return <input defaultValue={user.name} onBlur={(e) => onRename(e.target.value)} />;
+}
+// parent: onRename={(name) => setUser((u) => ({ ...u, name }))}
+```
+
+**Putting the key on the wrong element of a fragment.** The short `<>` syntax takes no attributes, so a list that renders two siblings per item has nowhere to put the key and the "Each child in a list should have a unique key prop" warning comes back.
+
+```tsx
+// BROKEN: the key is on <dt>, but the list child is the fragment.
+{terms.map((t) => (
+  <>
+    <dt key={t.id}>{t.word}</dt>
+    <dd>{t.meaning}</dd>
+  </>
+))}
+
+// FIX: the long form accepts a key.
+import { Fragment } from "react";
+{terms.map((t) => (
+  <Fragment key={t.id}>
+    <dt>{t.word}</dt>
+    <dd>{t.meaning}</dd>
+  </Fragment>
+))}
+```
+
+**Calling a setter during render.** An unconditional setter in the component body schedules a render, which runs the setter again. React stops it with `Too many re-renders. React limits the number of renders to prevent an infinite loop.` The common disguise is a handler called instead of passed: `onClick={setTab("a")}`. The `set-state-in-render` rule in `eslint-plugin-react-hooks` flags both.
+
+```tsx
+// BROKEN: clamps during render. Loops as soon as count > max.
+function Counter({ max }: { max: number }) {
+  const [count, setCount] = useState(0);
+  if (count > max) setCount(max);
+  return <button onClick={() => setCount(count + 1)}>{count}</button>;
+}
+
+// FIX: derive the shown value. No second piece of state, no loop.
+function Counter({ max }: { max: number }) {
+  const [count, setCount] = useState(0);
+  const shown = Math.min(count, max);
+  return <button onClick={() => setCount(shown + 1)}>{shown}</button>;
+}
+```
+
+**An object literal prop on a memoized row.** `React.memo` compares props with `Object.is`. A literal written in JSX is a new object on every parent render, so the comparison fails for every row, every time.
+
+```tsx
+// BROKEN: 800 memoized rows, 800 row renders per keystroke in the search box.
+const Row = memo(function Row({ item, style }: { item: Item; style: CSSProperties }) {
+  return <li style={style}>{item.label}</li>;
+});
+function List({ items, query }: { items: Item[]; query: string }) {
+  return <ul>{items.map((i) => <Row key={i.id} item={i} style={{ padding: 8 }} />)}</ul>;
+}
+
+// FIX: one module-level constant. Typing in the box now renders 0 rows,
+// because no row's props changed.
+const ROW_STYLE: CSSProperties = { padding: 8 };
+// ...<Row key={i.id} item={i} style={ROW_STYLE} />
+```
+
+With React Compiler 1.0 enabled, the compiler caches the literal for you and the hand fix is not needed. Without it, every inline object, array and arrow function passed to a `memo` child has the same effect.
 
 **Expecting `propTypes` or `defaultProps` on a function component.** Both were **removed in React 19** — `propTypes` is ignored entirely and `defaultProps` on a function component is a silent no-op. Type props with TypeScript and default them with destructuring defaults: `function Btn({ size = "md" }: Props)`.
 

@@ -6,7 +6,7 @@
 
 Before React 18, a render was a single uninterruptible function call. Once `setState` started a render of a 12,000-row table, the main thread belonged to React until the last fiber was built and the DOM was patched — 380 ms during which the caret did not move, the button did not depress, and the browser could not paint. The only tools were to render less or to render later.
 
-Concurrent rendering removes that constraint by making the render phase **interruptible and abandonable**. React builds the work-in-progress tree in slices, checks a deadline roughly every 5 ms, and hands the thread back to the browser through a `MessageChannel` macrotask so a frame can paint and an event handler can run. If a higher-priority update arrives during that gap, React throws the partial tree away and starts again from the root. Nothing the user could observe was ever produced, because a render that has not committed has touched no DOM node, fired no effect, and flushed no ref.
+Concurrent rendering removes that constraint by making the render phase **interruptible and abandonable**. React builds the work-in-progress tree in slices, checks a deadline roughly every 5 ms, and hands the thread back to the browser through a `MessageChannel` macrotask so a frame can paint and an event handler can run. The task queue, the microtask checkpoint and the rendering steps that make that handoff work are taught from first principles in [The Event Loop and Scheduling](../../frontend_platform/the_event_loop_and_scheduling/the_event_loop_and_scheduling.md). If a higher-priority update arrives during that gap, React throws the partial tree away and starts again from the root. Nothing the user could observe was ever produced, because a render that has not committed has touched no DOM node, fired no effect, and flushed no ref.
 
 This is not multithreading. There is exactly one thread, one call stack, and one `document`. What React gained is the ability to **stop**, and what you gained is the ability to say which updates may be stopped. That is the entire API surface of this module: `startTransition` and `useTransition` mark an update you trigger as interruptible, `useDeferredValue` marks a value you received as safe to lag, and `<Activity>` `[19.2]` marks a whole subtree as still-alive-but-not-urgent.
 
@@ -196,22 +196,59 @@ The old rows staying on screen is the feature. Replacing them with a spinner thr
 
 ### 6.1 The work loop that can stop
 
-React's concurrent work loop is a `while` loop with a deadline check between units:
+React's concurrent work loop is a `while` loop with a deadline check between units. The reconciler owns the loop and the `scheduler` package owns the clock:
 
 ```ts
-// The shape of the concurrent loop (react-reconciler, simplified).
-function workLoopConcurrent() {
+// react-reconciler, ReactFiberWorkLoop.js (abridged)
+function workLoopConcurrentByScheduler() {
   while (workInProgress !== null && !shouldYield()) {
-    workInProgress = performUnitOfWork(workInProgress);   // one fiber
+    performUnitOfWork(workInProgress);           // one fiber
   }
 }
-// shouldYield() is true once ~5 ms of the slice has been consumed,
-// or once the scheduler sees a pending input event.
+
+// scheduler, SchedulerFeatureFlags.js
+export const frameYieldMs = 5;
+
+// scheduler, Scheduler.js (abridged)
+let frameInterval = frameYieldMs;
+function shouldYieldToHost(): boolean {
+  if (needsPaint) return true;                   // React asked for a paint, yield now
+  const timeElapsed = getCurrentTime() - startTime;
+  return timeElapsed >= frameInterval;           // 5 ms since this macrotask began
+}
 ```
 
-Each `performUnitOfWork` runs one component body and produces its children. `shouldYield()` compares `performance.now()` against a deadline set 5 ms ahead, so a component body that itself takes 80 ms cannot be interrupted — the granularity of interruption is **one component**, not one line. A single monolithic component that renders 12,000 rows inline is therefore un-yieldable no matter how many transitions you wrap it in.
+Three facts fall out of that excerpt.
 
-When the loop yields, the scheduler posts a message on a `MessageChannel` port. The browser treats it as a macrotask, which means style, layout and paint run before the callback fires. That is the whole mechanism by which a frame gets out during a long render. The fiber cursor, the double-buffered tree and the lane bitmask that record where the loop stopped belong to [Fiber and Reconciliation](../fiber_and_reconciliation/fiber_and_reconciliation.md).
+- **The deadline is measured from the start of the macrotask, not from the frame.** `performWorkUntilDeadline` sets `startTime` when the message event fires, so the 5 ms budget restarts on every slice. The source says why: the Scheduler "does not attempt to align with frame boundaries", and yields several times per frame instead.
+- **The check runs between fibers, never inside one.** A component body that itself takes 80 ms cannot be interrupted, so the granularity of interruption is **one component**, not one line. A single monolithic component that renders 12,000 rows inline is un-yieldable no matter how many transitions you wrap it in.
+- **There is no input check.** An `isInputPending()` path once existed in the Scheduler behind a flag that was off by default, and it is gone. The 19.x Scheduler yields on the clock, or at once when `requestPaint()` has set `needsPaint` after a commit, and lets the browser decide what to run in the gap.
+
+**The handoff.** When the loop yields with work left, the Scheduler posts a message to itself:
+
+```ts
+// scheduler, Scheduler.js (abridged): the DOM branch
+const channel = new MessageChannel();
+const port = channel.port2;
+channel.port1.onmessage = performWorkUntilDeadline;
+schedulePerformWorkUntilDeadline = () => { port.postMessage(null); };
+```
+
+A message event is a macrotask, so the browser finishes the current task, drains microtasks, and gets a chance to run its rendering steps (style, layout, paint) and any queued input handler before the callback fires. The alternatives each fail one way. `setTimeout(fn, 0)` is clamped to at least 4 ms once timers nest past five levels, which the source names as the reason for the choice: "We prefer MessageChannel because of the 4ms setTimeout clamping." `requestAnimationFrame` fires once per frame, so it caps progress at one slice per frame and stops when the tab is hidden. `requestIdleCallback` runs only when the browser decides it is idle, which during a burst of input can be never. In Node and jsdom the Scheduler uses `setImmediate` first, because an open `MessageChannel` keeps a Node process alive.
+
+```
+ one 60 Hz frame = 16.7 ms
+ |<------------------------------- 16.7 ms ------------------------------->|
+ | slice 5ms | gap | slice 5ms | gap | slice 5ms |gap| style+layout+paint  |
+ | 60 fibers | key | 55 fibers |     | 58 fibers |   | browser, not React  |
+ |           | evt |           |     |           |   |                     |
+ ^ message      ^ the keydown handler runs here, before the next slice
+   event fires    and its urgent update outranks the transition
+```
+
+Caption: a transition render split into 5 ms slices. Fiber counts are illustrative. The gaps are where input handlers run, and the browser paints when its rendering opportunity comes, so a 300 ms render spreads across about 18 frames without blocking any of them.
+
+If the keydown handler schedules an update on a higher-priority lane, the next `performWorkUntilDeadline` sees it, and the reconciler discards the half-built transition tree and renders the urgent update first. The fiber cursor, the double-buffered tree and the lane bitmask that record where the loop stopped belong to [Fiber and Reconciliation](../fiber_and_reconciliation/fiber_and_reconciliation.md). How macrotasks, microtasks and rendering opportunities interleave in general, and why a 50 ms task is the long-task line, is the subject of [The Event Loop and Scheduling](../../frontend_platform/the_event_loop_and_scheduling/the_event_loop_and_scheduling.md).
 
 ### 6.2 `useTransition` — marking an update you trigger
 
@@ -411,6 +448,34 @@ The threshold in practice: profile first, and mark an update as a transition whe
 Through React 19.2 the reconciler entangled concurrent transitions into one render. Start a 900 ms report filter, then 200 ms later switch a sidebar tab inside its own `startTransition`, and the tab switch waited for the filter: both committed together when the slower one finished. React 19.3 turns on `enableParallelTransitions` (PR #37290, merged 2026-08-14), so the tab switch commits as soon as its own render finishes while the filter is still working. A slow transition no longer holds up an unrelated one.
 
 The consequence for application code: two separate `startTransition` calls, for example one for a list and one for its count, can now commit at different times. Put both setters in one callback when they must land in the same commit. The lane mechanics behind this belong to [Fiber and Reconciliation](../fiber_and_reconciliation/fiber_and_reconciliation.md).
+
+**What still entangles.** [Fiber and Reconciliation §6.8](../fiber_and_reconciliation/fiber_and_reconciliation.md) introduces entanglement as one of the operations lanes make cheap. Independent rendering applies to transitions that touch *different* state. Two transitions that write to the *same* hook queue are still entangled, because rendering them apart could commit an older value after a newer one.
+
+```ts
+// react-reconciler, ReactFiberHooks.js (abridged)
+function entangleTransitionUpdate(root, queue, lane) {
+  if (isTransitionLane(lane)) {
+    let queueLanes = intersectLanes(queue.lanes, root.pendingLanes);  // drop finished lanes
+    queueLanes = mergeLanes(queueLanes, lane);
+    queue.lanes = queueLanes;
+    markRootEntangled(root, queueLanes);   // these lanes may only render together
+  }
+}
+```
+
+Each `startTransition` claims the next of the 10 transition-update lanes in rotation (`claimNextTransitionUpdateLane`), so two transitions normally sit on different bits. When the second one queues an update on a state hook that still has a pending transition, `entangleTransitionUpdate` ties the two lanes together on the root. `getEntangledLanes` then adds the other lane to any render that selects one of them, so both updates land in one commit. `markRootEntangled` is transitive: if C was entangled with A, entangling A with B also entangles C with B.
+
+```tsx
+function Search() {
+  const [query, setQuery] = useState("");
+  const onChange = (q: string) => startTransition(() => setQuery(q));
+  // Typing "ab" fast: transition 1 sets "a" on lane T1, transition 2 sets "ab" on lane T2.
+  // Same hook queue, so T1 and T2 are entangled and render as one batch.
+  // The screen goes from "" to "ab". It never commits "a" after "ab".
+}
+```
+
+Two consequences matter in practice. A burst of transitions against one piece of state collapses into one render of the latest value, which is the behavior a search box wants. And entanglement is best effort: the source notes that a lane entangled while a render is already in progress does not interrupt that render. Tearing across *different* stores is a separate problem, solved by `useSyncExternalStore` in §6.6, not by lanes.
 
 ### 6.10 `<ViewTransition>` and `addTransitionType` `[19.3]`
 
@@ -651,7 +716,7 @@ Replacing 40 readable rows with a skeleton throws away information the user can 
 **Q: How often does React yield to the browser and how?**
 **Short:** Deadline checks between fibers fire roughly every 5 ms, after which the scheduler posts a MessageChannel message so style, layout and paint run before work resumes.
 
-`shouldYield()` compares `performance.now()` against a deadline and also returns true when the scheduler observes a pending input event, so a keystroke can cut a slice short.
+`shouldYield()` compares `performance.now()` against a deadline 5 ms after the current macrotask started (`frameYieldMs`), and also returns true at once when React has called `requestPaint()` after a commit. It does not look at pending input: a keystroke waits for the current slice to end, at most about 5 ms plus the cost of the fiber in progress.
 
 `MessageChannel` is used rather than `setTimeout` because nested timeouts are clamped to 4 ms of forced delay, and rather than `requestIdleCallback` because idle callbacks can be starved for hundreds of milliseconds under sustained load.
 
