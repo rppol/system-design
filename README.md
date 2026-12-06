@@ -1023,7 +1023,7 @@ See the [Fintech Master Index](src/main/java/com/rutik/systemdesign/fintech/READ
 
 ### Machine Learning (ML) — Senior ML/AI Engineer & Interview Prep Guide
 
-A comprehensive, senior-engineer-level guide to Machine Learning — from mathematical foundations through production MLOps. Covers classical algorithms, deep learning, ML system design, domain specializations (CV, RecSys, NLP, RL, time series), trust-and-safety topics (adversarial ML and robustness, uncertainty quantification and conformal prediction, active learning and weak supervision), a dedicated algorithm-selection module (#33), interpretability and explainability, privacy-preserving ML, multi-task and multi-objective learning, anomaly detection, imbalanced data and leakage traps, and 27 end-to-end case studies (all on the principal 11-section template, plus 5 cross-cutting shared-primitive files). 48 modules across 8 phases. Deliberately scoped to not overlap with the LLM section (which handles transformers, fine-tuning, RAG, and agents).
+A comprehensive, senior-engineer-level guide to Machine Learning, from mathematical foundations through production MLOps. Covers classical algorithms, deep learning, ML system design, domain specializations (CV, RecSys, NLP, RL, time series), trust-and-safety topics (adversarial ML and robustness, uncertainty quantification and conformal prediction, active learning and weak supervision), a dedicated algorithm-selection module (#33), interpretability and explainability, privacy-preserving ML, multi-task and multi-objective learning, anomaly detection, imbalanced data and leakage traps, JAX and XLA, continual learning, and 30 end-to-end case studies (all on the principal 11-section template, plus 5 cross-cutting shared-primitive files). 50 modules across 8 phases. Deliberately scoped to not overlap with the LLM section (which handles transformers, fine-tuning, RAG, and agents).
 
 #### Phase 1 — Mathematical Foundations
 | Module | Key Concepts |
@@ -1075,6 +1075,7 @@ A comprehensive, senior-engineer-level guide to Machine Learning — from mathem
 | [Experiment Tracking and Versioning](src/main/java/com/rutik/systemdesign/ml/experiment_tracking_and_versioning/experiment_tracking_and_versioning.md) | MLflow, W&B, Optuna TPE, DVC, reproducibility checklist, hyperparameter sweeps |
 | [MLflow Deep Dive](src/main/java/com/rutik/systemdesign/ml/mlflow_deep_dive/mlflow_deep_dive.md) | Tracking server and schema, `MLmodel` format, signatures, registry aliases vs stages, autolog gaps, MLflow 3 migration, tracing and prompt registry |
 | [GPU and Hardware Optimization](src/main/java/com/rutik/systemdesign/ml/gpu_and_hardware_optimization/gpu_and_hardware_optimization.md) | CUDA, tensor cores, memory hierarchy, profiling, gradient checkpointing, DataLoader tuning |
+| [JAX and XLA](src/main/java/com/rutik/systemdesign/ml/jax_and_xla/jax_and_xla.md) | Tracing and jaxprs, jit/grad/vmap, pytrees, jax.sharding and shard_map, XLA HLO and fusion, Pallas, recompilation pitfalls |
 | [Active Learning and Weak Supervision](src/main/java/com/rutik/systemdesign/ml/active_learning_and_weak_supervision/active_learning_and_weak_supervision.md) | Uncertainty/diversity sampling, query-by-committee, BALD, Snorkel labeling functions, label model, pseudo-labeling, data-centric AI |
 
 #### Phase 6 — Production ML Engineering
@@ -1097,6 +1098,7 @@ A comprehensive, senior-engineer-level guide to Machine Learning — from mathem
 | [Privacy-Preserving ML](src/main/java/com/rutik/systemdesign/ml/privacy_preserving_ml/privacy_preserving_ml.md) | Differential privacy, DP-SGD, federated learning (FedAvg), secure aggregation, PATE, membership inference |
 | [Meta-Learning and Few-Shot](src/main/java/com/rutik/systemdesign/ml/meta_learning_and_few_shot/meta_learning_and_few_shot.md) | N-way K-shot, Prototypical Networks, MAML/Reptile, episodic training, metric vs optimization-based |
 | [Transfer Learning and Domain Adaptation](src/main/java/com/rutik/systemdesign/ml/transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md) | Pretrain-then-adapt ladder, covariate/label/concept shift, importance weighting, domain-adversarial training, MMD, test-time adaptation, self-training, negative transfer |
+| [Continual Learning](src/main/java/com/rutik/systemdesign/ml/continual_learning/continual_learning.md) | Stability-plasticity, task/domain/class-incremental, EWC/SI, LwF, replay (ER, DER++, iCaRL), A-GEM, forgetting metrics, loss of plasticity |
 | [Fairness and Responsible AI](src/main/java/com/rutik/systemdesign/ml/fairness_and_responsible_ai/fairness_and_responsible_ai.md) | Fairness definitions + impossibility, disparate impact, pre/in/post-processing mitigation, proxies, model cards, EU AI Act |
 
 #### Phase 8 — Interview Consolidation
@@ -1139,6 +1141,9 @@ A comprehensive, senior-engineer-level guide to Machine Learning — from mathem
 | [Design a Document AI Extraction Service](src/main/java/com/rutik/systemdesign/ml/case_studies/design_document_ai_extraction.md) | Layout-aware invoice extraction, per-vendor memory, LLM vs fine-tuned extractor |
 | [Design a Company-Wide Experimentation Platform](src/main/java/com/rutik/systemdesign/ml/case_studies/design_experimentation_platform.md) | Concurrent tests on shared traffic, assignment, guardrail metrics, cross-test interference |
 | [Design an LLM + Classical Hybrid Support-Ticket Triage System](src/main/java/com/rutik/systemdesign/ml/case_studies/design_llm_hybrid_support_triage.md) | Distilled classifier for head categories, LLM for the long tail, routing between them |
+| [Design a Notification Ranking System](src/main/java/com/rutik/systemdesign/ml/case_studies/design_notification_ranking.md) | Uplift-based send decisions, dual-variable harm price, per-user volume budgets, fatigue features, long-horizon holdouts |
+| [Design People You May Know](src/main/java/com/rutik/systemdesign/ml/case_studies/design_people_you_may_know.md) | Friends-of-friends, Adamic-Adar, personalized PageRank, GraphSAGE retrieval, reciprocity ranking, privacy gate |
+| [Design a Visual Search System](src/main/java/com/rutik/systemdesign/ml/case_studies/design_visual_search.md) | Query crop, metric-learning embeddings, IVF-PQ with filters, product grouping, re-embedding migration |
 
 See the [ML Master Index](src/main/java/com/rutik/systemdesign/ml/README.md) for the full 8-phase learning path, sub-files index, and LLM/ML non-overlap boundary.
 

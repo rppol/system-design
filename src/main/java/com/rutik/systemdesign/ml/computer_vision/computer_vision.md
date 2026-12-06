@@ -9,6 +9,8 @@
 | [vision_transformers.md](vision_transformers.md) | ViT, DeiT, Swin, CLIP; patch embeddings; attention | 15+ |
 | [self_supervised_vision.md](self_supervised_vision.md) | SimCLR, MoCo, DINO, MAE, BYOL; linear probing | 15+ |
 | [open_vocabulary_and_vision_foundation.md](open_vocabulary_and_vision_foundation.md) | OWLv2, Grounding DINO, SAM prompting, DINOv2 backbones; zero-shot detection | 15+ |
+| [video_understanding.md](video_understanding.md) | 3D CNN, two-stream, SlowFast, TimeSformer, VideoMAE, temporal action localization, frame sampling | 15+ |
+| [three_d_vision_and_neural_rendering.md](three_d_vision_and_neural_rendering.md) | Depth, PointNet, PointPillars, BEV (LSS, BEVFormer), NeRF, 3D Gaussian Splatting | 15+ |
 
 ---
 

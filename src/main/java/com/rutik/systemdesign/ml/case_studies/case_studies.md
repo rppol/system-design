@@ -1,6 +1,6 @@
 # ML Case Studies — Learning Path
 
-Twenty-seven end-to-end case studies covering the full spectrum of senior ML engineer and senior data scientist interview scenarios. All twenty-seven use the 11-section principal template (requirements → scale → architecture → deep dives → design decisions → real world → tools → playbook → pitfalls → capacity → interview); the ten oldest moved to it from a 12-section layout on 2026-11-25. Five cross-cutting shared-primitive files in `cross_cutting/` cover infrastructure patterns referenced by multiple case studies.
+Thirty end-to-end case studies covering the full spectrum of senior ML engineer and senior data scientist interview scenarios. All thirty use the 11-section principal template (requirements → scale → architecture → deep dives → design decisions → real world → tools → playbook → pitfalls → capacity → interview); the ten oldest moved to it from a 12-section layout on 2026-11-25. Five cross-cutting shared-primitive files in `cross_cutting/` cover infrastructure patterns referenced by multiple case studies.
 
 ---
 
@@ -37,6 +37,9 @@ Studies are grouped by primary engineering concern, not product category.
 | [Content Feed Ranking](design_content_feed_ranking.md) | Multi-objective ranking | Engagement prediction, exploration-exploitation, position bias correction, OEC design |
 | [Ads Click Prediction](design_ads_click_prediction.md) | Sparse features, low-latency | Logistic regression, GBDT, DLRM, embedding tables, calibration at 1ms SLO |
 | [Video Recommendation](design_video_recommendation.md) | Watch-time objective, multitask ranking | Two-tower candidate generation, watch-time-weighted logistic regression, MMoE, position/selection-bias tower, freshness/cold-start |
+| [Notification Ranking](design_notification_ranking.md) | Send volume, uplift, fatigue | Rank by uplift instead of open rate, one dual variable prices the harm of a send, per-user volume budgets from randomized cells, fatigue features, long-horizon holdouts |
+| [People You May Know](design_people_you_may_know.md) | Graph candidate generation, reciprocity | Friends-of-friends with a fan-out cap and Adamic-Adar, personalized PageRank, GraphSAGE retrieval and cold start, P(send) x P(accept) ranking, privacy gate, network effects in A/B tests |
+| [Visual Search](design_visual_search.md) | Image embedding retrieval, product matching | Detect and crop the query, metric learning across the catalog-photo gap, IVF-PQ with filters in the scan, one slot per product, re-embedding migration, cold start |
 
 ### Group 3: Regression and Forecasting
 
@@ -126,6 +129,13 @@ Studies that build on patterns from others — read prerequisites first.
  video_recommendation
    |
    v
+[Ranking & Retrieval extensions]
+ content_feed_ranking ──────────> notification_ranking
+ recommendation_engine ─────────> people_you_may_know
+ semantic_search_engine ────────> visual_search
+ image_classification_pipeline ─> visual_search
+   |
+   v
 [Multi-model Composition]
  eta_prediction ──────────────> marketplace_matching
  demand_forecasting ───────────> marketplace_matching
@@ -200,6 +210,9 @@ Map from common "design X" interview question to the best case study.
 | Question answering system | [Question Answering System](design_question_answering_system.md) | BERT extractive QA, DPR open-domain, retriever + reader, multi-hop |
 | Support ticket triage / when to use an LLM vs a classical model | [LLM + Classical Hybrid Support Triage](design_llm_hybrid_support_triage.md) | Head/tail split, LLM label distillation, confidence router, conformal abstention, cost per ticket |
 | Experimentation / A/B testing platform | [Experimentation Platform](design_experimentation_platform.md) | Assignment layer, layers and domains, SRM, CUPED, sequential testing, interference |
+| Push notifications / notification volume | [Notification Ranking](design_notification_ranking.md) | Uplift objective, dual-variable send rule, volume budgets, fatigue, holdouts |
+| Friend suggestions / LinkedIn PYMK | [People You May Know](design_people_you_may_know.md) | Friends-of-friends, personalized PageRank, GraphSAGE, reciprocity ranking, privacy gate |
+| Visual search / Shop the Look / camera search | [Visual Search](design_visual_search.md) | Query crop, metric-learning embeddings, IVF-PQ with filters, product grouping, re-embedding migration |
 | Invoice / document extraction | [Document AI Extraction](design_document_ai_extraction.md) | Layout-aware encoder vs schema-constrained VLM, per-vendor memory, field-level accuracy, calibrated auto-post |
 
 ---
@@ -244,3 +257,6 @@ Track completion status across sessions.
 | `design_content_feed_ranking.md` | done | 11-section principal template (migrated 2026-11-25), 10 Q&As |
 | `design_autonomous_driving_perception.md` | done | 11-section principal template (migrated 2026-11-25), 10 Q&As |
 | `design_ml_platform.md` | done | 11-section principal template (migrated 2026-11-25), 10 Q&As |
+| `design_notification_ranking.md` | done | 11-section principal template, 19 Q&As |
+| `design_people_you_may_know.md` | done | 11-section principal template, 14 Q&As |
+| `design_visual_search.md` | done | 11-section principal template, 19 Q&As |
