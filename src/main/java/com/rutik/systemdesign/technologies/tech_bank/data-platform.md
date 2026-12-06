@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-platform -->
 
-The 8 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 37 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Data platforms & analytics** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -19,11 +19,60 @@ Each connector is a container speaking the Airbyte protocol over stdout -- `spec
 
 Reach for it when the problem is breadth -- many low-volume SaaS and database sources whose connectors nobody wants to write and maintain -- and self-hosting is acceptable. The costs are uneven quality across the long tail of community connectors and a deployment that is heavier than the volume it moves. Fivetran is the managed alternative when reliability outweighs cost, and a dedicated Debezium pipeline beats it for high-volume database replication.
 
+### Amazon SageMaker Unified Studio
+**Short:** AWS workspace that joins data, analytics and AI development.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/lakehouse-and-data-platform @1
+**Link:** https://aws.amazon.com/sagemaker/unified-studio/
+
+### Amplitude
+**Short:** Product analytics and experimentation platform.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/product-analytics @1
+**Link:** https://amplitude.com/
+
 ### Apache Polaris
 **Short:** Apache top-level Iceberg REST catalog with storage credential vending and role-based access control over tables.
 **Kind:** tech
 **Lang:** *
 **Roles:** data-platform/catalog-and-governance @1, data-stores/warehouse-and-olap @2, security/authorization-and-policy @3
+
+### Atlan
+**Short:** SaaS data catalog built on active metadata.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/catalog-and-governance @1
+**Link:** https://atlan.com/
+
+### AWS Lake Formation
+**Short:** AWS service for fine-grained permissions on data lakes.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/catalog-and-governance @1
+**Link:** https://aws.amazon.com/lake-formation/
+
+### Azure Data Factory
+**Short:** Azure managed service for data integration pipelines.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/elt-and-integration @1
+**Link:** https://azure.microsoft.com/products/data-factory/
+
+### Collibra
+**Short:** Enterprise data governance and catalog platform.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/catalog-and-governance @1
+**Link:** https://www.collibra.com/
+
+### Cube
+**Short:** Semantic layer that exposes metrics through an API.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://cube.dev/
 
 ### Databricks
 **Short:** Managed Spark and lakehouse platform unifying batch/streaming ETL, SQL analytics and the ML lifecycle.
@@ -45,6 +94,20 @@ A model is a `SELECT` statement in a file; dbt compiles the Jinja templating and
 
 It transforms inside the warehouse and does nothing else: extraction and loading are someone else's job and all compute belongs to the engine underneath. Reach for it to give analytics code what application code has had for years — version control, environments, tests, CI. The recurring failure is sprawl: hundreds of thin models nobody can prune.
 
+### dlt
+**Short:** Python library that loads data into warehouses and lakes.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-platform/elt-and-integration @1
+**Link:** https://dlthub.com/
+
+### Evidence
+**Short:** BI tool where reports are written as SQL and Markdown.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://evidence.dev/
+
 ### Fivetran
 **Short:** Managed ELT service with prebuilt connectors that land SaaS and database sources into a warehouse on a schedule.
 **Kind:** tech
@@ -54,6 +117,97 @@ It transforms inside the warehouse and does nothing else: extraction and loading
 Connectors are fully managed: schema detection, incremental syncs, log-based change capture for the database sources, automatic handling of upstream schema changes, and dbt transformation runs on the loaded tables. The appeal is that nobody on your team maintains a connector, a replication slot or an offset store, which is most of the operational surface of a self-hosted capture pipeline.
 
 The cost model is the thing to check before adopting it: pricing is per monthly active row, so a nightly batch that rewrites fifty million rows costs the same whether or not any value changed. Reach for it when the destination is one warehouse and the sources are long-tail SaaS APIs; a self-hosted Debezium pipeline stays cheaper and far more controllable for high-volume database replication with several consumers.
+
+### Google Analytics 4
+**Short:** Google analytics for web and app events.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/product-analytics @1
+**Link:** https://marketingplatform.google.com/about/analytics/
+
+### Google Cloud BigLake
+**Short:** Google Cloud storage engine for open table formats.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/lakehouse-and-data-platform @1
+**Link:** https://cloud.google.com/biglake
+
+### Google Dataplex
+**Short:** Google Cloud data catalog and governance service.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/catalog-and-governance @1
+**Link:** https://cloud.google.com/dataplex
+
+### Heap
+**Short:** Product analytics that captures events automatically.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/product-analytics @1
+**Link:** https://www.heap.io/
+
+### Hex
+**Short:** Collaborative SQL and Python notebooks for analytics.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://hex.tech/
+
+### Hightouch
+**Short:** Reverse ETL service that syncs warehouse data to SaaS tools.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/elt-and-integration @1
+**Link:** https://hightouch.com/
+
+### Looker
+**Short:** Google BI platform with the LookML semantic layer.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://cloud.google.com/looker
+
+### Meltano
+**Short:** Open-source ELT tool built on Singer taps and targets.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/elt-and-integration @1
+**Link:** https://meltano.com/
+
+### Metabase
+**Short:** Open-source BI tool with a visual question builder.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://www.metabase.com/
+
+### Microsoft Fabric
+**Short:** Microsoft SaaS analytics suite built on OneLake.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/lakehouse-and-data-platform @1
+**Link:** https://www.microsoft.com/microsoft-fabric
+
+### Mixpanel
+**Short:** Event-based product analytics.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/product-analytics @1
+**Link:** https://mixpanel.com/
+
+### Onehouse
+**Short:** Managed lakehouse ingestion on Hudi, Iceberg and Delta.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/lakehouse-and-data-platform @1
+**Link:** https://www.onehouse.ai/
+
+### OpenMetadata
+**Short:** Open-source platform for metadata, lineage and data quality.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/catalog-and-governance @1
+**Link:** https://open-metadata.org/
 
 ### plotly
 **Short:** Interactive charting library for notebooks and Dash dashboards; common for 2-D/3-D cluster and result visualization.
@@ -65,11 +219,60 @@ A figure is a JSON specification rendered by plotly.js, so charts are interactiv
 
 Reach for it when interaction is what makes the plot useful, which is exactly the case for exploring clusters or projected embeddings where a static image hides the structure. For figures destined for a paper, a PDF or a README, matplotlib is lighter and prints better.
 
+### PostHog
+**Short:** Open-source product analytics with session replay and feature flags.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/product-analytics @1
+**Link:** https://posthog.com/
+
+### Power BI
+**Short:** Microsoft business intelligence and reporting tool.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://www.microsoft.com/power-platform/products/power-bi
+
+### Segment
+**Short:** Customer data platform that collects events and routes them to other tools.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/elt-and-integration @1
+**Link:** https://segment.com/
+
+### Snowplow
+**Short:** Behavioral event pipeline that loads into your warehouse.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/product-analytics @1
+**Link:** https://snowplow.io/
+
+### SQLMesh
+**Short:** Data transformation framework with virtual environments and column-level lineage.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/elt-and-integration @1
+**Link:** https://github.com/SQLMesh/sqlmesh
+
 ### Starburst
 **Short:** Commercial Trino vendor, selling the self-managed Starburst Enterprise and the Starburst Galaxy SaaS.
 **Kind:** tech
 **Lang:** *
 **Roles:** data-platform/lakehouse-and-data-platform @1, data-stores/warehouse-and-olap @2
+
+### Streamlit
+**Short:** Python framework for data apps.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://streamlit.io/
+
+### Tableau
+**Short:** Visual analytics and dashboard tool.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
+**Link:** https://www.tableau.com/
 
 ### Unity Catalog
 **Short:** Databricks' governance layer for data and models; a model is a three-level catalog.schema.name entity with grants and lineage.

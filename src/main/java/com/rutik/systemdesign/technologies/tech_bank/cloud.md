@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: cloud -->
 
-The 56 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 128 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Cloud services** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -14,6 +14,37 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** api
 **Lang:** python
 **Roles:** cloud/serverless-and-paas @1, llm-apps/agent-framework @2, platform-delivery/container-and-image @3
+
+### Amazon Time Sync Service
+**Short:** AWS time source for EC2 over NTP and PTP, accurate to microseconds on supported instances.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+
+### Amazon VPC
+**Short:** Isolated virtual networks on AWS, with subnets, route tables and gateways.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://aws.amazon.com/vpc/
+
+### Amazon VPC IPAM
+**Short:** AWS service that plans and manages IP address pools across Regions and VPCs.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+
+### ARC Region switch
+**Short:** AWS Application Recovery Controller feature that orchestrates a failover from one Region to another.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1, data-access/replication-ha-and-backup @2
+
+### ARC zonal shift
+**Short:** AWS Application Recovery Controller feature that moves traffic away from an impaired Availability Zone.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1, data-access/replication-ha-and-backup @2
 
 ### Athena billing export
 **Short:** Querying AWS cost and usage report files with Athena SQL for line-item level spend analysis and chargeback.
@@ -35,6 +66,13 @@ An Auto Scaling group is defined by a launch template, a set of subnets and mini
 
 It is the mechanism behind self-healing and demand-following capacity for plain EC2 fleets. What it cannot do is scale faster than an instance boots and warms, so a sharp spike still needs headroom or a warm pool. For containers the equivalent decision belongs to ECS service autoscaling or, on Kubernetes, to Cluster Autoscaler or Karpenter, not here.
 
+### AWS App Runner
+**Short:** AWS managed service that builds and runs web apps and containers from source or an image.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://aws.amazon.com/apprunner/
+
 ### AWS Budgets
 **Short:** AWS service setting per-team spend budgets and firing alerts or actions when forecast or actual cost breaches them.
 **Kind:** tech
@@ -44,6 +82,20 @@ It is the mechanism behind self-healing and demand-following capacity for plain 
 A budget is a monthly, quarterly or annual threshold on cost, usage, or reservation and Savings Plan coverage, scoped by account, service, tag or any other cost dimension. Alerts fire when actual spend crosses a percentage of the budget or when the forecast does, and budget actions go further by applying a restrictive IAM policy or service control policy, stopping EC2 and RDS instances, or notifying an SNS topic your own automation subscribes to.
 
 Reach for it as the guardrail on top of tagging, one budget per team or environment, since it is the only native control that speaks before the invoice does. Its granularity is bounded by billing data latency of several hours, so it will not catch a runaway job in its first minutes, and it blocks nothing by default. Cost Anomaly Detection is the complement for unusual spend no budget anticipated.
+
+### AWS CLI
+**Short:** Command-line interface for AWS services.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-cli-and-sdk @1
+**Link:** https://aws.amazon.com/cli/
+
+### AWS CloudTrail
+**Short:** AWS audit log of API calls in an account.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+**Link:** https://aws.amazon.com/cloudtrail/
 
 ### AWS Compute Optimizer
 **Short:** AWS service that recommends rightsizing and waste reduction from observed resource utilization.
@@ -55,6 +107,20 @@ It reads CloudWatch metrics for EC2 instances, Auto Scaling groups, EBS volumes,
 
 Reach for it as the first pass at rightsizing, because it is free and needs no agent. Its blind spot is memory: without the CloudWatch agent installed it sees only CPU, network and disk, so a memory-bound workload can be labelled over-provisioned when it is not. Treat the output as candidates to verify rather than changes to apply, and read it alongside Cost Explorer's rightsizing view.
 
+### AWS Config
+**Short:** AWS service that records resource configuration and evaluates it against rules.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+**Link:** https://aws.amazon.com/config/
+
+### AWS Control Tower
+**Short:** AWS service that sets up a multi-account landing zone with guardrails.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+**Link:** https://aws.amazon.com/controltower/
+
 ### AWS Cost Explorer
 **Short:** AWS console and API for spend visibility: cost breakdowns, trends, forecasts and anomaly alerts.
 **Kind:** tech
@@ -64,6 +130,39 @@ Reach for it as the first pass at rightsizing, because it is free and needs no a
 Cost Explorer sits over billing data and slices spend by service, account, region, usage type, charge type or any activated cost-allocation tag, at daily or hourly granularity within a rolling retention window, with a forecast. The same queries are available through its API, which is what most internal cost dashboards actually call, and it also produces reservation and Savings Plan coverage and utilization reports plus rightsizing recommendations.
 
 It is the right tool for the question of what changed and where, answered in minutes rather than by building a pipeline. It stops being enough when you need per-resource line items, joins against your own metadata, or history beyond its retention, which is where the Cost and Usage Report queried from Athena takes over. API calls are billed per request, so a dashboard polling it constantly has a cost of its own.
+
+### AWS Data Exports
+**Short:** AWS service that exports detailed billing and usage data, including the FOCUS format, to S3.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
+### AWS Direct Connect
+**Short:** Dedicated network link from your premises to AWS.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://aws.amazon.com/directconnect/
+
+### AWS Elemental MediaConvert
+**Short:** AWS managed service that transcodes video files into formats for broadcast and streaming.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1, applied-ml/vision-speech-and-multimodal @3
+
+### AWS Global Accelerator
+**Short:** AWS service with anycast IP addresses that route traffic to the nearest healthy Region.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://aws.amazon.com/global-accelerator/
+
+### AWS Graviton
+**Short:** Arm-based server processors that AWS designs for EC2 instances.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://aws.amazon.com/ec2/graviton/
 
 ### AWS IPAM
 **Short:** AWS IP Address Manager: plans, allocates and audits VPC CIDR blocks across accounts so ranges never overlap.
@@ -95,6 +194,13 @@ When you publish a version, Lambda runs the function's initialization once, take
 
 Reach for it when initialization is heavy and unavoidable. Two hazards follow from resuming many environments from one snapshot: anything captured at init is now shared and stale, so a connection or a temporary credential opened before the snapshot must be refreshed in a runtime hook, and a random seed or unique id generated at init is identical in every restored environment. Provisioned Concurrency remains the option for a runtime SnapStart does not cover.
 
+### AWS Organizations
+**Short:** AWS service that groups accounts and applies service control policies.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+**Link:** https://aws.amazon.com/organizations/
+
 ### AWS Predictive Scaling
 **Short:** EC2 Auto Scaling mode that forecasts load from history and provisions capacity ahead of the predicted rise, instead of reacting after it.
 **Kind:** tech
@@ -104,6 +210,26 @@ Reach for it when initialization is heavy and unavoidable. Two hazards follow fr
 It learns from historical load, forecasts ahead and schedules capacity in advance, which is the thing a reactive policy structurally cannot do: dynamic scaling only adds instances after the metric has already moved, so a fast morning ramp is served by an under-provisioned fleet for as long as boot takes. The two are meant to run together, the forecast setting the floor and reactive rules handling whatever it missed.
 
 It suits a load with a repeating daily or weekly shape and a boot time long enough to matter. It has nothing to offer a launch, a sale or any other step change the history never contained, so run it in forecast-only mode first and compare the prediction against what actually happened before letting it act.
+
+### AWS Pricing Calculator
+**Short:** AWS web tool that estimates the cost of EC2, S3, RDS and data transfer.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
+### AWS PrivateLink
+**Short:** AWS service that gives private access to services without the public internet.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://aws.amazon.com/privatelink/
+
+### AWS Savings Plans
+**Short:** AWS commitment discount for steady compute usage.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+**Link:** https://aws.amazon.com/savingsplans/
 
 ### AWS SDK
 **Short:** AWS client libraries for every major language, with credential resolution, adaptive retries and backoff built in.
@@ -115,6 +241,38 @@ Every language SDK shares the same shape: a credential provider chain that tries
 
 Use the SDK rather than raw HTTP for anything AWS, because signing, pagination, waiters and retry classification are exactly what people get wrong by hand. Know the defaults you inherit: the standard retry count and timeouts are wrong for a latency-sensitive path, and retrying hard against a throttled service makes it worse. Set explicit timeouts and reuse clients, since constructing one per call re-resolves credentials.
 
+### AWS SDK for Java
+**Short:** AWS SDK for Java 2.x, with sync and async clients.
+**Kind:** tech
+**Lang:** java
+**Roles:** cloud/cloud-cli-and-sdk @1
+**Link:** https://aws.amazon.com/sdk-for-java/
+
+### AWS SDK for JavaScript
+**Short:** AWS SDK v3 for JavaScript, with typed paginators and middleware.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/cloud-cli-and-sdk @1
+
+### AWS Service Quotas
+**Short:** AWS service that shows and raises per-Region service quotas, with an API and alarms.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+
+### AWS Sustainability console
+**Short:** AWS console that reports the carbon footprint of your AWS use.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
+### AWS Transit Gateway
+**Short:** AWS hub that connects VPCs and on-premises networks.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://aws.amazon.com/transit-gateway/
+
 ### AWS VPC
 **Short:** AWS virtual private cloud: private IP ranges, subnets, route tables, security groups and NAT.
 **Kind:** tech
@@ -124,6 +282,13 @@ Use the SDK rather than raw HTTP for anything AWS, because signing, pagination, 
 A VPC is a regional, logically isolated network with a CIDR block you choose, divided into subnets that each sit in one availability zone. Whether a subnet is public or private is not a setting but a consequence of its route table: a route to an internet gateway makes it public, a route to a NAT gateway gives private instances outbound access only. Security groups are stateful and attach to network interfaces, network ACLs are stateless and attach to subnets, and VPC endpoints keep traffic to services such as S3 or DynamoDB off the internet entirely.
 
 Essentially every AWS workload lands in one, so the decisions worth care are the CIDR, which cannot easily be changed and whose overlap with another network blocks peering and hybrid routing later, and the NAT gateway, billed hourly plus per gigabyte processed and a routine surprise on the bill.
+
+### AWS Well-Architected Framework
+**Short:** AWS design review framework with pillars and lenses.
+**Kind:** spec
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+**Link:** https://aws.amazon.com/architecture/well-architected/
 
 ### AWS Well-Architected Tool
 **Short:** AWS console workflow for reviewing a workload against the Well-Architected pillars and tracking remediation items.
@@ -155,6 +320,13 @@ A budget is a Cost Management object scoped to a subscription, resource group, m
 
 Use one per team or environment as the guardrail on top of a tagging convention. The limits are the same as every cloud budget: cost data lags by hours so it is not a real-time brake, it blocks no deployment on its own, and it depends entirely on resources being scoped or tagged correctly. Anomaly alerts complement it by catching spend patterns no budget anticipated.
 
+### Azure CLI
+**Short:** Command-line interface for Azure.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-cli-and-sdk @1
+**Link:** https://learn.microsoft.com/cli/azure/
+
 ### Azure Container Apps
 **Short:** Azure's serverless container platform: run containers with scale-to-zero and KEDA autoscaling, no cluster to manage.
 **Kind:** tech
@@ -175,6 +347,19 @@ Azure Functions is Azure's function-as-a-service runtime. A function declares a 
 
 Durable Functions layer stateful orchestration on top of the stateless model, so fan-out/fan-in, retries with backoff and waits for human approval survive process restarts by replaying an event history. Reach for it for event-driven glue and spiky workloads. Steady high-throughput or latency-sensitive services are usually cheaper and more predictable on a container platform.
 
+### Azure Policy
+**Short:** Azure rules that audit and enforce resource configuration.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+**Link:** https://azure.microsoft.com/products/azure-policy/
+
+### Azure Pricing Calculator
+**Short:** Azure web tool that estimates the cost of Azure services.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
 ### Azure SDKs
 **Short:** Azure's per-language client libraries, with built-in retry, backoff and throttling behaviour for its managed services.
 **Kind:** tech
@@ -185,6 +370,20 @@ The current generation follows one design across languages: a client per service
 
 Use them rather than calling the REST APIs directly, mainly for the credential chain: identical code runs on a laptop and under a managed identity in production with no key anywhere. What to tune is the retry policy, because a service answering with HTTP 429 and a `Retry-After` header should be respected rather than retried harder, and the defaults are generic. Watch for older packages predating this design, which behave differently.
 
+### Azure Virtual Machines
+**Short:** Azure virtual machines in Linux and Windows sizes, with GPU options.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://azure.microsoft.com/products/virtual-machines/
+
+### Azure Virtual Network
+**Short:** Azure isolated virtual networks with subnets, peering and gateways.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://azure.microsoft.com/products/virtual-network/
+
 ### boto3
 **Short:** The AWS SDK for Python: typed clients and resources for S3, DynamoDB, SQS and every other AWS service.
 **Kind:** tech
@@ -194,6 +393,19 @@ Use them rather than calling the REST APIs directly, mainly for the credential c
 boto3 exposes two layers over the same API. A `client` is a thin generated interface where every operation maps to an API call and returns raw dictionaries; a `resource` is a higher-level object interface that exists for only some services. Credentials and region come from botocore's chain, so nothing is hardcoded. The parts people miss are paginators, because most list operations truncate at a page and silently omit the rest, and waiters, which poll a resource until it reaches a state.
 
 It is the default for AWS work in Python and is already present in the Lambda Python runtime. Clients are expensive to construct and safe to share between threads, so build one per process rather than per call, while resources are not thread-safe. Set explicit connect and read timeouts and a retry mode through `botocore.config.Config`, since the defaults are generous enough to hang a request path.
+
+### Cloud Carbon Footprint
+**Short:** Open-source tool that estimates the carbon emissions of cloud use across several providers.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
+### Cloud NAT
+**Short:** Google Cloud managed outbound NAT for instances without external IPs.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://cloud.google.com/nat/docs/overview
 
 ### Cloud Run
 **Short:** Google Cloud's serverless container runtime: request-driven autoscaling from zero with no cluster to manage.
@@ -215,6 +427,24 @@ You deploy a single function with a trigger, either an HTTP endpoint or an event
 
 Reach for it for event-driven glue: reacting to a storage event, handling a webhook, running a small scheduled job. What pushes work off it is a cold start budget you cannot meet, a request duration or a memory ceiling you exceed, or a service with steady high traffic, where a long-running container is both cheaper and more predictable.
 
+### Cloud WAN
+**Short:** AWS managed global WAN that links Regions and on-premises sites with segments and policy.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+
+### Cloudflare Pages
+**Short:** Cloudflare static hosting with atomic deploys and per-branch previews.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/serverless-and-paas @1
+
+### Cloudflare Workers
+**Short:** Cloudflare edge platform that runs JavaScript in workerd isolates, with KV, D1 and Durable Objects.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/serverless-and-paas @1
+
 ### CloudTrail
 **Short:** AWS service recording every API call in the account as an auditable event log for forensics and compliance.
 **Kind:** tech
@@ -224,6 +454,20 @@ Reach for it for event-driven glue: reacting to a storage event, handling a webh
 It records control-plane API calls — who, from which address, with which credentials, against which resource, and whether the call was denied — as JSON events delivered to an S3 bucket and optionally to CloudWatch Logs and EventBridge. Management events are recorded by default with ninety days of console history, while data events covering object-level access and function invocations are opt-in because their volume is far higher.
 
 Reach for it whenever the question is what changed and who changed it, since an incident's root cause is often a console action nobody mentioned and compliance regimes require the trail regardless. Deliver to a locked bucket in a separate account with log file validation enabled, because stopping the trail is an attacker's first move. It is not application logging and it is not real time, so expect minutes of delay.
+
+### CloudZero
+**Short:** Cloud cost platform that reports spend as unit cost per customer or feature.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+**Link:** https://www.cloudzero.com/
+
+### CoreWeave
+**Short:** GPU cloud for AI training and inference.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://www.coreweave.com/
 
 ### Cost allocation tags
 **Short:** Cloud resource tags activated for billing so spend can be attributed to a team, service or environment.
@@ -245,6 +489,12 @@ It builds a model of normal spend for each monitor you define, whether a whole a
 
 It catches the class of problem budgets cannot: a change that is unusual rather than over a number, such as one service tripling while total spend is still under budget. Two limits matter, in that billing data lags by up to a day so this is detection after the fact rather than prevention, and a genuinely new workload looks exactly like an anomaly until the baseline adapts. Pair it with budgets, which cover the case it does not.
 
+### Cost Optimization Hub
+**Short:** AWS hub that gathers rightsizing and savings recommendations across accounts.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
 ### CUDs
 **Short:** Google Cloud committed use discounts: lower rates in exchange for a one- or three-year usage commitment.
 **Kind:** concept
@@ -254,6 +504,19 @@ It catches the class of problem budgets cannot: a change that is unusual rather 
 Google Cloud sells two shapes. A resource-based commitment pledges a quantity of vCPUs and memory in a specific region and machine family for one or three years and discounts that capacity; a spend-based commitment pledges an hourly dollar amount on a service and applies across machine types and regions. Neither reserves capacity, since they are billing constructs rather than a guarantee that an instance is available, and discounts apply automatically to matching usage rather than to named instances.
 
 Buy them for the steady baseline you are certain of, and leave the variable layer on-demand or Spot. The risk is that a resource-based commitment is largely non-cancellable and tied to a family and region, so a migration to a newer machine type or another region leaves you paying for capacity you no longer use; flexible spend-based commitments trade a smaller discount for far less lock-in. Measure the trough of your usage, not the average, before committing.
+
+### Deno Deploy
+**Short:** Deno serverless platform that runs JavaScript in isolates at edge locations.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/serverless-and-paas @1
+
+### DigitalOcean
+**Short:** Developer cloud with droplets, managed databases and Kubernetes.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://www.digitalocean.com/
 
 ### Direct Connect
 **Short:** AWS dedicated private network link between on-premises data centres and a VPC, bypassing the public internet.
@@ -274,6 +537,51 @@ Reach for it for consistent latency and high sustained throughput between a data
 An instance is a virtual machine launched from an AMI onto a chosen instance type, where the family letter encodes its bias toward general purpose, compute, memory, storage or accelerators, and the generation and size follow. Storage is either an EBS volume over the network, which survives a stop, or instance store on local NVMe, which does not. Purchase options are the real cost lever, spanning on-demand by the second, Spot at a steep discount with a short interruption notice, and Savings Plans or reservations for the committed baseline. Instance metadata plus an attached IAM role supplies credentials with no key on disk.
 
 It remains the right answer when you need control of the operating system, a specific kernel, licensed software, or long-running processes a function cannot host. What it costs is everything above the hypervisor, since patching, image building, autoscaling and configuration management are yours. For a stateless container, ECS, EKS or Lambda removes most of that.
+
+### EC2 Capacity Blocks
+**Short:** AWS option to reserve GPU or accelerator capacity for a fixed future time window.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+
+### EC2 Instance Metadata Service
+**Short:** AWS service on each EC2 instance that gives role credentials and metadata, with session-token access.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1, security/authentication-and-identity @3
+
+### EC2 Spot Instances
+**Short:** Spare EC2 capacity at a discount, with a two-minute interruption notice.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://aws.amazon.com/ec2/spot/
+
+### Egress-only internet gateway
+**Short:** AWS VPC gateway that allows outbound-only IPv6 traffic from private subnets.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+
+### Fastly Compute
+**Short:** Fastly edge platform that runs WebAssembly services close to users.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1, caching/http-and-cdn-cache @2
+
+### Firebase
+**Short:** Google app platform with hosting, auth, Firestore and functions.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://firebase.google.com/
+
+### Fly.io
+**Short:** Platform that runs app containers as Firecracker VMs in regions near users.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://fly.io/
 
 ### Fly.io Machines
 **Short:** Fly.io's API-driven microVMs that boot in under a second, used for per-request sandboxes and agent workloads.
@@ -305,6 +613,13 @@ It is published by the FinOps Foundation, and providers emit it alongside their 
 
 Reach for it for exploration, one-off administration and the credential bootstrapping other tools depend on, with `gcloud container clusters get-credentials` the command everyone runs. Resist building environments with it, because imperative commands leave no reproducible artifact, which is what Terraform or Config Connector is for.
 
+### gcloud CLI
+**Short:** Command-line interface for Google Cloud.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-cli-and-sdk @1
+**Link:** https://cloud.google.com/sdk/gcloud
+
 ### GCP Budgets
 **Short:** Google Cloud budget objects that track per-team spend against a threshold and fire alerts or automation.
 **Kind:** tech
@@ -324,6 +639,79 @@ Use one per project or team on top of a label convention. The usual caveats appl
 Google publishes two generations and knowing which you hold matters: the older discovery-generated libraries are produced uniformly from API description documents, while the newer Cloud Client Libraries are handwritten per service over gRPC with idiomatic types. Credentials come from Application Default Credentials, which checks an environment variable, then the gcloud user credentials, then the metadata server on a Compute Engine, GKE or Cloud Run workload, so attaching a service account to the workload replaces a key file entirely. Retry, timeout and backoff are configured per call or per client, and gRPC channels are pooled and reused.
 
 Prefer the Cloud Client Library for any service that has one. The default retry policy only retries operations the service declares idempotent, so a write that fails ambiguously is yours to make safe, and deadlines should be set explicitly because an unbounded gRPC call waits far longer than any user will.
+
+### GCP Cloud Quotas
+**Short:** Google Cloud service that shows and adjusts quotas for projects, folders and organizations.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+
+### GCP Pricing Calculator
+**Short:** Google web tool that estimates the cost of Google Cloud services.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
+### Google App Engine
+**Short:** Google managed platform that runs web apps from source.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://cloud.google.com/appengine
+
+### Google Cloud DNS
+**Short:** Google Cloud managed authoritative DNS.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+**Link:** https://cloud.google.com/dns
+
+### Google Cloud Resource Manager
+**Short:** Google Cloud hierarchy of organizations, folders and projects, with organization policies.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/landing-zone-and-governance @1
+**Link:** https://cloud.google.com/resource-manager
+
+### Google Cloud Run functions
+**Short:** Google Cloud event-driven functions that run your code without servers.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://cloud.google.com/functions
+
+### Google Compute Engine
+**Short:** Google Cloud virtual machines, with GPU and custom machine types.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://cloud.google.com/products/compute
+
+### Google Public NTP
+**Short:** Google public NTP service that serves time with a 24-hour leap smear.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+
+### GSF SCI
+**Short:** Green Software Foundation standard that scores the carbon intensity of software.
+**Kind:** spec
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+
+### Heroku
+**Short:** Salesforce platform that runs apps from a git push, with add-ons.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://www.heroku.com/
+
+### Hetzner Cloud
+**Short:** Low-cost cloud servers from a European provider.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://www.hetzner.com/cloud
 
 ### IBM Cloudability
 **Short:** Third-party FinOps platform for multi-cloud cost allocation, rightsizing recommendations and IaC cost estimates.
@@ -353,6 +741,13 @@ Kubecost joins Kubernetes usage with cloud billing: it reads pod resource reques
 
 Reach for it when a shared cluster's bill has to be attributed to the teams inside it, which no cloud cost tool can do since it sees only nodes. Its numbers are estimates, because shared and idle capacity is allocated by a rule you choose and accuracy depends on the billing integration being connected. OpenCost is the CNCF project at its core and is free; the commercial product adds long-term storage, multi-cluster aggregation and support.
 
+### Lambda Cloud
+**Short:** GPU cloud with on-demand instances and clusters.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://lambda.ai/
+
 ### Lambda Powertools
 **Short:** AWS utility library for Lambda handlers: structured logging, tracing, metrics, idempotency and batch processing.
 **Kind:** tech
@@ -362,6 +757,13 @@ Reach for it when a shared cluster's bill has to be attributed to the teams insi
 Powertools is a per-language library of the handler concerns everybody re-implements: a logger emitting JSON with the request id and cold-start flag injected, a tracer wrapping the tracing SDK around handlers and clients, a metrics utility writing Embedded Metric Format so CloudWatch derives metrics from a log line with no extra API call, an idempotency decorator persisting a hash of the payload so a retried event is not processed twice, batch processing that reports partial failures so only the failed records return to the queue, plus cached parameter fetching and typed event classes.
 
 Reach for it on any nontrivial function, since the idempotency and partial-batch-failure utilities in particular fix bugs that are easy to get wrong and hard to notice. The costs are package size and the cold-start time of the extra imports, plus a set of conventions your code now follows. It is provider-specific by design, so a codebase meant to run elsewhere should keep its own abstractions.
+
+### LocalStack
+**Short:** Local emulator of AWS services for development and tests.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-cli-and-sdk @1
+**Link:** https://www.localstack.cloud/
 
 ### Modal
 **Short:** Serverless container/GPU cloud for on-demand training, inference and sandboxed agent execution.
@@ -373,6 +775,12 @@ You write a Python function, decorate it with the container image, GPU type, tim
 
 That pricing shape fits spiky work: a fine-tune that needs an H100 for two hours, a batch inference sweep over a dataset, an endpoint with bursty traffic. It fits steady work badly — once a GPU is busy most of the day, a reserved or committed instance is cheaper than per-second serverless — and cold starts matter, because pulling and loading tens of gigabytes of weights is time your first request pays for unless you keep containers warm.
 
+### NAT gateway
+**Short:** AWS managed NAT service that lets private subnets reach IPv4 services.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1
+
 ### NCC
 **Short:** Google Cloud Network Connectivity Center - a hub-and-spoke control point for connecting many VPCs and on-prem sites.
 **Kind:** tech
@@ -383,6 +791,19 @@ Network Connectivity Center models connectivity as a hub with spokes, where a sp
 
 Reach for it once the number of VPCs and on-premises sites makes a full mesh of peerings unmanageable, or the moment a hybrid site needs to reach more than one VPC. The constraints are familiar to any hub-and-spoke design: overlapping CIDRs still cannot be joined, so address planning comes first, and centralizing traffic through a hub concentrates both cost and failure. Shared VPC is the simpler answer when the real requirement is one network shared across projects.
 
+### Nebius
+**Short:** GPU cloud for AI workloads.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://nebius.com/
+
+### Netlify
+**Short:** Static hosting and deploy platform with deploy previews.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/serverless-and-paas @1
+
 ### OpenCost
 **Short:** CNCF project allocating cloud spend to Kubernetes namespaces, workloads and labels from usage metrics.
 **Kind:** tech
@@ -392,6 +813,13 @@ Reach for it once the number of VPCs and on-premises sites makes a full mesh of 
 OpenCost computes the cost of a Kubernetes workload from two inputs: what each node costs, taken from the cloud provider's pricing API or a custom price sheet, and what each pod consumed of it, from Prometheus metrics on requests and usage over time. It allocates node cost across pods, adds persistent volumes, load balancers and network transfer where those can be attributed, and exposes the result by namespace, controller, label or any aggregation through an API and a Prometheus metric.
 
 Reach for it because a cloud bill stops at the node and nothing in a provider's cost explorer knows that one namespace is responsible for most of a cluster. It needs Prometheus and a working pricing source, it produces estimates rather than invoice-accurate figures, and how idle and shared capacity is attributed is a policy choice you make. It is the CNCF specification and reference implementation behind Kubecost, whose commercial product adds retention, multi-cluster views and a supported UI.
+
+### Oracle Cloud Infrastructure
+**Short:** Oracle public cloud with bare-metal servers and GPU clusters.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+**Link:** https://www.oracle.com/cloud/
 
 ### Organizations Tag Policy
 **Short:** AWS Organizations policy standardizing resource tag keys and values so cost attribution can be enforced.
@@ -429,6 +857,20 @@ A producer publishes a service attachment in front of an internal load balancer,
 
 Reach for it for consuming Google APIs privately, for reaching managed services such as Cloud SQL, and for publishing your own service to other projects or customers without peering. The same caveats apply as elsewhere: an endpoint per service to create and pay for, DNS entries so the intended name resolves privately, and a deliberately one-way connection. Where two networks genuinely need full mutual reachability, VPC peering or a connectivity hub is the right tool.
 
+### Railway
+**Short:** Platform that deploys from a repository, with managed databases.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://railway.com/
+
+### Render
+**Short:** Platform for web services, workers, cron jobs and Postgres.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+**Link:** https://render.com/
+
 ### RIs
 **Short:** Reserved instances: a one- or three-year capacity commitment traded for a large discount on cloud compute.
 **Kind:** concept
@@ -438,6 +880,12 @@ Reach for it for consuming Google APIs privately, for reaching managed services 
 A reserved instance is a billing commitment rather than reserved hardware, unless you explicitly buy a zonal form that includes a capacity reservation. You pledge one or three years against a particular configuration of instance family, size, region, tenancy and platform, and the discount applies automatically to any matching running instance. Standard reservations discount most and can only be resold on a marketplace, convertible ones discount less and can be exchanged for a different family, and payment is all upfront, partial or none with the rate improving accordingly.
 
 Buy against the baseline you are confident will still exist in a year, and cover the variable layer with on-demand or Spot. The exposure is that a commitment outlives your architecture, so a move to a newer instance family, a shift to containers or serverless, or a workload that simply shrinks leaves you paying for nothing. Savings Plans are the more flexible successor for compute, committing to an hourly dollar amount rather than a shape.
+
+### Route 53 Resolver
+**Short:** AWS DNS resolver inside a VPC, with DNS64 for IPv6-only workloads.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1, traffic-edge/service-mesh-and-discovery @2
 
 ### RunPod
 **Short:** GPU cloud renting on-demand and spot A100/H100 pods and serverless endpoints for training and inference.
@@ -529,6 +977,25 @@ Trusted Advisor runs a fixed set of automated checks against an account and grou
 
 Reach for it as the free, no-setup first sweep of an account, especially the service-limit checks, which catch the quota you are about to hit before a deploy fails on it. It is generic by design, since the recommendations know nothing about your architecture, so an idle resource may be a deliberate standby and the cost checks are shallower than Compute Optimizer's or Cost Explorer's rightsizing view. Treat it as a checklist rather than an audit; Security Hub and Config are the deeper controls for the security findings.
 
+### Vantage
+**Short:** Cost reporting and optimization across cloud providers.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/finops-and-cost @1
+**Link:** https://www.vantage.sh/
+
+### Vercel
+**Short:** Hosting platform for static and server-rendered apps, with immutable deploys and instant rollback.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/serverless-and-paas @1
+
+### Vercel Edge
+**Short:** Vercel edge runtime for routes and proxy code.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/serverless-and-paas @1
+
 ### Virtual WAN
 **Short:** Azure's managed hub-and-spoke backbone connecting VNets, branches and VPN/ExpressRoute links through one hub.
 **Kind:** tech
@@ -558,3 +1025,9 @@ Reach for it when a small, stable number of VPCs need to talk, because within a 
 The VPC and its subnets define the address space and, through route tables, what is reachable at all, so a subnet with no route to an internet gateway is private no matter what the firewalls say. A security group attaches to a network interface and is stateful, so the reply to a permitted outbound request is allowed back automatically, and it holds allow rules only with no way to express a deny. A network ACL attaches to a subnet, is stateless so both directions need rules including the ephemeral port range for return traffic.
 
 The working default is to do essentially everything with security groups, referencing another security group as a source rather than a CIDR so the rule follows instances as they come and go. Reserve network ACLs for a coarse subnet-wide guardrail such as blocking a hostile range, because their statelessness is the source of the classic bug where an allowed inbound request has its reply silently dropped on the way out.
+
+### zonal autoshift
+**Short:** AWS Route 53 ARC feature that moves traffic out of an Availability Zone automatically.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/cloud-networking-and-dns @1, data-access/replication-ha-and-backup @2

@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: workbench -->
 
-The 72 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 140 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Developer workbench** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -16,6 +16,27 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Roles:** workbench/ai-coding-agent @1, workbench/version-control-and-code-hosting @2
 
 You run it inside a git repository and add the files it may edit; aider builds a repository map so the model has structure beyond those files, asks for changes as diffs, applies them, and commits each change with a generated message -- so git history is the undo mechanism and reverting a bad edit is an ordinary revert. It can run your tests or linter and feed the failures back for another pass, and it works with whichever model you point it at through an API key. The explicit file-adding is deliberate: the context is what you chose, which keeps token cost predictable and stops it wandering through a large repository. Reach for it for surgical, well-scoped edits in code you already understand, from the terminal you are already in; a task that requires exploring many unfamiliar files is where more autonomous agents fit better.
+
+### Alacritty
+**Short:** Minimal terminal emulator that renders on the GPU.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://alacritty.org/
+
+### Amp
+**Short:** Sourcegraph coding agent for the terminal and editors.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://ampcode.com/
+
+### Android Studio
+**Short:** Google IDE for Android app development.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://developer.android.com/studio
 
 ### argparse
 **Short:** Python standard-library command-line argument parser with subcommands, types and generated help.
@@ -42,6 +63,13 @@ Reach for it when enough services exist that nobody can say who owns one. Be hon
 Bash is the GNU Bourne-Again shell: a command interpreter and a full scripting language with functions, arrays, associative arrays, arithmetic evaluation, process substitution and job control layered on top of the POSIX shell. Its real job is composition — pipelines, redirection and exit statuses let you assemble programs you did not write into something new, which is why it stays the glue for CI steps, container entrypoints and operational runbooks.
 
 The traps are word splitting and globbing on unquoted expansion, and a pipeline whose exit status is only the last command's; `set -euo pipefail` plus quoting every expansion removes most of them, and `shellcheck` finds the rest. Once a script grows past a few hundred lines or needs real data structures, move it to Python.
+
+### Beekeeper Studio
+**Short:** Cross-platform SQL editor and database manager.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/database-client @1
+**Link:** https://www.beekeeperstudio.io/
 
 ### Bitbucket
 **Short:** Atlassian's hosted Git platform: pull requests, branch permissions, Pipelines CI and first-class Jira issue linking.
@@ -88,6 +116,13 @@ A collection is a directory of `.bru` files, one per request, in a plain text fo
 
 Reach for it when API collections should be reviewed in pull requests and versioned with the branch that changed the endpoint. The tradeoff is ecosystem: Postman has far more integrations, importers and team features, and a large existing Postman workspace has to be converted rather than opened.
 
+### Charles Proxy
+**Short:** HTTP and HTTPS debugging proxy that records and edits requests between an app and the network.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/api-client-and-http-debugging @1
+**Link:** https://www.charlesproxy.com/
+
 ### Claude Code
 **Short:** Anthropic's terminal coding agent: autonomous file editing, subagents, prompt caching and MCP tool access.
 **Kind:** tech
@@ -127,6 +162,19 @@ Reach for it when you want a capable agent inside your editor and would rather p
 It made its name by offering in-editor completion and chat free for individuals, running its own models rather than reselling a frontier API, which is also what let it offer a self-hosted deployment for teams that could not send code to a vendor. Editor plugins covered a wide range of IDEs, with repository context feeding completions beyond the current file.
 
 The product line was subsequently rebranded to Windsurf, whose editor is its successor, so material under the old name may not match what ships today -- check the current product before relying on a feature. As a category, a free completion plugin is the low-commitment entry point; a full agentic editor is the tier above, and self-hosting is the reason to choose this branch of the family.
+
+### CODEOWNERS
+**Short:** Repository file format that maps paths to required reviewers on GitHub and GitLab.
+**Kind:** spec
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1, platform-delivery/ci-cd-and-release @3
+
+### Codex CLI
+**Short:** OpenAI open-source coding agent that runs in the terminal.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://github.com/openai/codex
 
 ### Confluence
 **Short:** Atlassian's team wiki, and the usual home for the runbooks and diagnosis guides an alert links to.
@@ -214,6 +262,19 @@ A Java desktop client that speaks to anything with a JDBC driver, plus native su
 
 It is the pragmatic default when a team touches several engines and nobody wants a licence per person: Community Edition is free and open source. The tradeoff against DataGrip is polish — completion and SQL refactoring are noticeably weaker, and the Eclipse-based UI is heavy on a large schema.
 
+### delve
+**Short:** Debugger for Go that understands goroutines, channels and Go runtime data structures.
+**Kind:** tech
+**Lang:** go
+**Roles:** workbench/ide-editor-and-notebook @1, observability/profiling-and-performance @3
+
+### Dev Containers
+**Short:** Specification for container-based development environments.
+**Kind:** spec
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://containers.dev/
+
 ### Devin
 **Short:** Commercial autonomous software-engineering agent that runs long sessions in its own VM with a plan UI.
 **Kind:** tech
@@ -234,6 +295,19 @@ It parses a unified diff — the output of `git diff`, or a patch file — into 
 
 Reach for it when a diff has to be readable outside a code-review tool: an emailed release note, a CI artifact showing what a codegen step changed, a report page. It only renders — computing the diff, resolving renames and applying syntax highlighting are your job or another library's.
 
+### draw.io
+**Short:** Free browser and desktop diagram editor, also named diagrams.net.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/issue-tracking-and-docs @1
+
+### DuckDB UI
+**Short:** Local notebook interface for DuckDB, started from the DuckDB CLI.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/database-client @1
+**Link:** https://duckdb.org/docs/stable/core_extensions/ui
+
 ### Eclipse
 **Short:** Java IDE with refactoring, its own incremental compiler and generators for equals/hashCode/toString.
 **Kind:** tech
@@ -243,6 +317,20 @@ Reach for it when a diff has to be readable outside a code-review tool: an email
 Eclipse's distinguishing piece is that it does not use `javac`: the JDT ships its own incremental compiler that keeps a resolved model of the workspace and recompiles only the affected compilation units on save, which is what allows running code that still has errors elsewhere in the project. That model also drives its refactorings, quick fixes and the generators for constructors, `equals`/`hashCode` and delegate methods.
 
 It is free, open source and extensible through OSGi plugins, and it remains the base for vendor tooling in enterprise and embedded work. For everyday Java the momentum is with IntelliJ IDEA and VS Code — inspections and framework support are stronger there, and the Eclipse Compiler for Java occasionally accepts or rejects code differently from `javac`, so build with the JDK compiler in CI.
+
+### Eclipse IDE
+**Short:** Open-source IDE for Java with a plugin system.
+**Kind:** tech
+**Lang:** java
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://eclipseide.org/
+
+### Emacs
+**Short:** Extensible text editor that you program in Emacs Lisp.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://www.gnu.org/software/emacs/
 
 ### evans
 **Short:** Interactive gRPC client with a REPL that discovers services via reflection and calls methods by hand.
@@ -261,6 +349,33 @@ nested request messages where the prompting saves real effort. The costs are tha
 interactive session is not a reproducible artifact and that repeated-field and oneof prompting
 gets tedious for large messages. For anything you want to keep, save a `grpcurl` invocation
 instead.
+
+### Excalidraw
+**Short:** Browser whiteboard for hand-drawn style diagrams.
+**Kind:** tech
+**Lang:** js
+**Roles:** workbench/issue-tracking-and-docs @1
+
+### fish
+**Short:** Interactive shell with autosuggestions and syntax highlighting.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://fishshell.com/
+
+### fzf
+**Short:** Command-line fuzzy finder for files, history and any list.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://github.com/junegunn/fzf
+
+### Ghostty
+**Short:** Native terminal emulator that renders on the GPU.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://ghostty.org/
 
 ### git
 **Short:** The distributed version control system - branching, history and the baseline for versioning code, config and prompts.
@@ -306,6 +421,25 @@ It is the standard answer to a repository choked by binaries — model weights, 
 **Lang:** *
 **Roles:** workbench/version-control-and-code-hosting @1
 
+### git refs migrate
+**Short:** Git command that converts a repository between files and reftable ref storage.
+**Kind:** api
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1
+
+### git worktree
+**Short:** Git command that makes extra checkouts of one repository, such as one per agent session.
+**Kind:** api
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1, llm-apps/agentic-environments @3
+
+### Gitea
+**Short:** Lightweight self-hosted Git service with pull requests, issues and CI.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1
+**Link:** https://about.gitea.com/
+
 ### GitHub
 **Short:** The dominant hosted Git platform: pull requests, protected branches, CODEOWNERS, Actions CI and OIDC tokens for keyless deploys.
 **Kind:** tech
@@ -323,6 +457,13 @@ can authenticate to a cloud account with no long-lived secret stored anywhere.
 That combination is what makes trunk-based development and GitOps workable at all. The cost is
 lock-in in everything except the git history itself: issues, workflow syntax, permissions and
 the Actions ecosystem do not port to another platform.
+
+### GitHub Codespaces
+**Short:** Cloud development environments that GitHub builds from a devcontainer.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://github.com/features/codespaces
 
 ### GitHub Copilot
 **Short:** The most widely used IDE code-completion and chat assistant, sold as a per-seat subscription.
@@ -352,6 +493,32 @@ inside a network boundary. That is also the cost: a self-managed instance plus i
 real infrastructure with its own upgrade cadence, and the largest features sit in the paid
 tiers.
 
+### go doc
+**Short:** Go command that prints documentation for a package, symbol or method in the terminal.
+**Kind:** tech
+**Lang:** go
+**Roles:** workbench/issue-tracking-and-docs @1, workbench/terminal-and-shell @2
+
+### GoLand
+**Short:** JetBrains IDE for Go, with a debugger and refactoring.
+**Kind:** tech
+**Lang:** go
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://www.jetbrains.com/go/
+
+### Google Colab
+**Short:** Hosted Jupyter notebooks with free GPU access.
+**Kind:** tech
+**Lang:** python
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://colab.research.google.com/
+
+### gopls
+**Short:** Official Go language server that gives editors completion, navigation, rename and diagnostics.
+**Kind:** tech
+**Lang:** go
+**Roles:** workbench/ide-editor-and-notebook @1, devtools/static-analysis-and-linting @3
+
 ### GraphiQL
 **Short:** In-browser GraphQL IDE for exploring a schema, autocompleting and running queries against any GraphQL endpoint.
 **Kind:** tech
@@ -361,6 +528,13 @@ tiers.
 It loads the schema by introspection and gives you autocompletion, a documentation pane, a variables and headers editor, and a run button, so exploring an unfamiliar GraphQL API needs no client code. Most GraphQL servers, including Spring for GraphQL, can serve it at a path in development.
 
 Reach for it while designing or learning a schema and for reproducing a query a client reported. Introspection is normally disabled in production for the same reason you would not expose a schema browser, so treat it as a development and staging tool.
+
+### Graphite
+**Short:** Tool for stacked pull requests and code review on GitHub.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1
+**Link:** https://graphite.dev/
 
 ### GraphQL Playground
 **Short:** Browser IDE for GraphQL: schema docs, autocomplete and an interactive query console.
@@ -378,6 +552,12 @@ into a server, the replacement is GraphiQL or Apollo Sandbox, both of which do t
 with current dependencies. The reason to care beyond tidiness is that any embedded IDE
 requires introspection to be enabled on the endpoint it points at, which is not something you
 want left switched on in production.
+
+### Graphviz
+**Short:** Graph drawing tool that go tool pprof needs to render its graph view.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/issue-tracking-and-docs @1, observability/profiling-and-performance @3
 
 ### grpcui
 **Short:** Web UI for exploring and calling gRPC services via reflection; the gRPC analogue of a REST client.
@@ -404,6 +584,13 @@ hand, and that it is an interactive tool with nothing to commit: for anything re
 **Roles:** workbench/api-client-and-http-debugging @1, apis-frameworks/rpc-graphql-and-streaming @2, devtools/testing-and-mocking @3
 
 It calls a gRPC service from the shell: `list` enumerates services, `describe` prints a method's message types, and `-d` sends a request body as JSON which grpcurl converts to protobuf and back. It gets the schema either from the server's reflection service or, when reflection is disabled, from `.proto` files or a compiled descriptor set passed with `-proto` or `-protoset` -- which is the first thing to check when it cannot find your method. Because gRPC is binary over HTTP/2, curl is not a usable substitute, so this is the tool for confirming a service is up, reproducing a bad request, or checking TLS and metadata handling from outside the application. Reach for it during development and incident debugging, and enable reflection in non-production environments to make it far more pleasant to use.
+
+### Hoppscotch
+**Short:** Open-source web client for REST, GraphQL and WebSocket APIs.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/api-client-and-http-debugging @1
+**Link:** https://hoppscotch.io/
 
 ### httpie
 **Short:** Human-friendly CLI HTTP client with JSON formatting and TLS/handshake inspection, used to poke endpoints by hand.
@@ -469,6 +656,20 @@ That is the difference from a regex sweep, which cannot tell a match inside a st
 **Lang:** python
 **Roles:** workbench/ide-editor-and-notebook @1, runtime-systems/concurrency-and-async @2
 
+### iTerm2
+**Short:** Terminal emulator for macOS with split panes, profiles and shell integration.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://iterm2.com/
+
+### JetBrains Junie
+**Short:** JetBrains coding agent that runs inside its IDEs.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://www.jetbrains.com/junie/
+
 ### JGit
 **Short:** Pure-Java Git implementation; Spring Cloud Config Server uses it to clone and pull the config repository.
 **Kind:** tech
@@ -499,6 +700,20 @@ Typing `jshell` opens a REPL that evaluates Java snippets — expressions, state
 
 It is the fastest way to settle a small question with certainty instead of a guess: what a `Cipher` transformation string actually accepts, how a regex behaves on an edge case, whether `LocalDate` rounds the way you assumed. It is not a testbed for anything concurrent or long-running — that still belongs in a real project.
 
+### Jujutsu
+**Short:** Version control system that works on Git repositories and treats every change as an editable commit.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1
+**Link:** https://jj-vcs.github.io/jj/
+
+### Kiro
+**Short:** AWS agentic IDE that builds code from written specs.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://kiro.dev/
+
 ### Kreya
 **Short:** Desktop GUI gRPC client that builds requests from a .proto file or server reflection.
 **Kind:** tech
@@ -516,6 +731,13 @@ collections are a parallel artifact that can drift from the schema, that team co
 features sit behind the paid tier, and that a desktop tool contributes nothing to CI. Pair it
 with `grpcurl` for anything that must be reproducible or automated.
 
+### lazygit
+**Short:** Terminal UI for git.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1
+**Link:** https://github.com/jesseduffield/lazygit
+
 ### Linear
 **Short:** Issue tracker used to carry postmortem action items and engineering work to completion.
 **Kind:** tech
@@ -526,6 +748,26 @@ Its part in an operations workflow is the same as any tracker's: retrospective a
 
 Reach for it because incident processes fail at follow-through far more often than at response, and the durable fix is putting the work where the team already plans. Keep a label or project for incident-derived items so completion rate stays visible, otherwise they vanish among feature tickets. Jira does the same job, and which one you use matters far less than actually reviewing the list.
 
+### Lovable
+**Short:** Builder that turns a prompt into a full-stack web app.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://lovable.dev/
+
+### marimo
+**Short:** Reactive Python notebook stored as a plain .py file.
+**Kind:** tech
+**Lang:** python
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://marimo.io/
+
+### Mermaid
+**Short:** Text-based diagram language that GitHub renders in Markdown.
+**Kind:** tech
+**Lang:** js
+**Roles:** workbench/issue-tracking-and-docs @1
+
 ### Microsoft Teams
 **Short:** Chat platform used as the incident war room and notification channel, with bots wiring alerts into threads.
 **Kind:** tech
@@ -533,6 +775,13 @@ Reach for it because incident processes fail at follow-through far more often th
 **Roles:** workbench/issue-tracking-and-docs @1, observability/alerting-and-incident-response @2
 
 In an incident process the useful property is that a channel is both the coordination surface and the record: declaring an incident opens a dedicated channel, responders work there, and the timestamped transcript becomes the raw material for the postmortem timeline instead of somebody reconstructing it from memory. Alerting tools reach it through incoming webhooks or a bot, so a Grafana or PagerDuty notification lands as a card in the right channel with links back to the dashboard, and a meeting attached to the channel gives you a voice bridge without leaving the tool. The failure mode is routing everything into one channel until people mute it -- keep the urgent page on a pager and leave chat for the informational stream and the coordination. Reach for it when the organisation already runs on Teams; the value comes from the discipline of channel-per-incident, not from the product.
+
+### Mintlify
+**Short:** Hosted platform that builds developer documentation from Markdown.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/issue-tracking-and-docs @1
+**Link:** https://www.mintlify.com/
 
 ### Miro
 **Short:** Online collaborative whiteboard; in this repo it is the canvas a distributed team runs an event storming session on.
@@ -553,6 +802,13 @@ Reach for it when the people modelling a domain are not in the same room. The co
 It sits between client and server and generates a certificate per host on the fly from its own certificate authority, so once that authority is trusted by the client the session is decrypted, inspected and re-encrypted onwards, making every request and response visible. It runs as an interactive terminal application, a web interface or a headless runner, and its addon API lets Python hooks rewrite headers, inject faults, delay or replay traffic, which turns it from a viewer into a test harness.
 
 Reach for it when the client is not yours to instrument, such as a mobile app or a vendor SDK, and you need to see exactly what it sends, or to fake a backend response. Two constraints decide whether it works at all: certificate pinning defeats interception by design, and it is a debugging tool rather than a production proxy. Treat any capture as containing credentials, because it usually does.
+
+### MkDocs
+**Short:** Static site generator that builds project documentation from Markdown.
+**Kind:** tech
+**Lang:** python
+**Roles:** workbench/issue-tracking-and-docs @1
+**Link:** https://www.mkdocs.org/
 
 ### MongoDB Compass
 **Short:** Official MongoDB GUI for browsing collections, building queries, analyzing schemas and reading explain plans.
@@ -604,6 +860,27 @@ The browser is a web application served by the database itself: you connect over
 
 Reach for it to explore a graph, sanity-check a model, or profile a query — `PROFILE` returns the operator tree with database hits, which is how you find a traversal that scanned every node because a label index was missing. It renders exactly what you return, so a query without a limit on a large graph buries the canvas, and non-technical exploration is better served by a purpose-built visualisation tool.
 
+### Neovim
+**Short:** Vim-based terminal editor with Lua scripting and a built-in LSP client.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://neovim.io/
+
+### Notion
+**Short:** Workspace for docs, wikis and databases.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/issue-tracking-and-docs @1
+**Link:** https://www.notion.com/
+
+### OpenCode
+**Short:** Open-source terminal coding agent that works with many model providers.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://opencode.ai/
+
 ### OpenHands
 **Short:** Open-source coding-agent platform you self-host: sandboxed shell, editor and browser for an agent to work in.
 **Kind:** tech
@@ -614,6 +891,26 @@ The agent acts through a small event interface -- run a command, edit a file, br
 
 Reach for it when an autonomous coding agent must run on your own infrastructure, with your own model, and you can operate the container layer. The honest comparison is against commercial coding agents: capability depends heavily on the model you choose, and the polish gap is real -- what you get in exchange is inspectable code and no data leaving your environment.
 
+### pgAdmin
+**Short:** Open-source administration and query tool for PostgreSQL.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/database-client @1
+**Link:** https://www.pgadmin.org/
+
+### pgcli
+**Short:** Postgres command-line client with autocompletion and syntax highlighting.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/database-client @1
+**Link:** https://www.pgcli.com/
+
+### pkg.go.dev
+**Short:** Go package documentation site that indexes tagged module versions.
+**Kind:** tech
+**Lang:** go
+**Roles:** workbench/issue-tracking-and-docs @1
+
 ### Plandex
 **Short:** Terminal coding agent that plans a change set first and checkpoints work so edits can be reviewed or rolled back.
 **Kind:** tech
@@ -623,6 +920,12 @@ Reach for it when an autonomous coding agent must run on your own infrastructure
 Work is organised as a version-controlled plan: files are added to context explicitly, proposed changes accumulate in a sandbox separate from your working tree, and you review, apply or roll back at plan granularity, with branches and history over the plan itself. Long tasks are decomposed into subtasks it works through, and it can execute commands and iterate on failures.
 
 Reach for it for large multi-file changes where you want a reviewable, revertible change set before anything touches your tree. The sandbox and plan machinery is ceremony for a one-file edit, so the smaller the change the less it earns; a terminal agent that commits directly to git gives the same undo with less structure.
+
+### PlantUML
+**Short:** Text-based UML tool that draws every UML diagram type.
+**Kind:** tech
+**Lang:** java
+**Roles:** workbench/issue-tracking-and-docs @1
 
 ### Port
 **Short:** Commercial internal developer portal: a service catalog, scorecards and self-service actions for platform teams.
@@ -644,6 +947,13 @@ The POSIX shell command language is the intersection every conforming shell impl
 
 That is the practical trap: a script developed on macOS or in a Debian container where `/bin/sh` happens to behave, then failing in a distroless or Alpine image on a bashism. Either commit to POSIX and check with `shellcheck -s sh`, or declare `#!/usr/bin/env bash` and make sure the image contains it.
 
+### Postico
+**Short:** PostgreSQL client for macOS.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/database-client @1
+**Link:** https://eggerapps.at/postico2/
+
 ### Postman
 **Short:** GUI client for exercising REST and gRPC APIs, with saved collections, environments and scripted assertions.
 **Kind:** tech
@@ -651,6 +961,27 @@ That is the practical trap: a script developed on macOS or in a Debian container
 **Roles:** workbench/api-client-and-http-debugging @1, devtools/testing-and-mocking @2, apis-frameworks/data-formats-and-api-contracts @3
 
 Requests are saved into collections with folders, variables and per-environment values, so the same call runs against local, staging and production by switching an environment instead of editing URLs. Pre-request and test scripts run JavaScript around each call -- capture a token from a login response into a variable, assert a status code and response shape afterwards -- and a whole collection can be executed headlessly by Newman, which is how those assertions become a CI smoke test. It imports and generates OpenAPI, and speaks gRPC (building a request from a `.proto` file or from server reflection), GraphQL and WebSocket, not only REST. Reach for it to explore and share an API and to keep a runnable example of every endpoint; treat it as a client and a light test harness, not as your API documentation or your load-testing tool.
+
+### PowerShell
+**Short:** Cross-platform shell that passes objects between commands.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://learn.microsoft.com/powershell/
+
+### Proxyman
+**Short:** Native macOS proxy that captures and edits HTTP and HTTPS traffic.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/api-client-and-http-debugging @1
+**Link:** https://proxyman.com/
+
+### PyCharm
+**Short:** JetBrains IDE for Python, with a debugger, refactoring and notebook support.
+**Kind:** tech
+**Lang:** python
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://www.jetbrains.com/pycharm/
 
 ### redis-cli
 **Short:** Redis command-line client for key inspection, MONITOR, latency checks and memory analysis.
@@ -670,11 +1001,25 @@ The rule tying all of that together is that Redis executes commands on a single 
 
 RedisInsight connects to a standalone, Cluster or Sentinel deployment and gives you a keyspace browser that walks keys with `SCAN` rather than `KEYS`, plus type-aware editors for hashes, sorted sets, streams and JSON, so inspecting a value does not require composing the right command first. Its Workbench runs commands with inline documentation, the profiler is a UI over `MONITOR`, the slowlog view surfaces commands that exceeded the configured threshold, and memory analysis breaks the keyspace down by prefix and type -- the fastest way to find which key pattern is eating the instance. Reach for it when debugging or exploring an instance by hand rather than for anything automated. Note that `MONITOR` streams every command the server executes and costs real throughput, so profile briefly and never leave it running against a busy production node.
 
+### Replit Agent
+**Short:** Agent that builds and deploys apps inside Replit.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://replit.com/ai
+
 ### rust-analyzer
 **Short:** Rust language server for editors: completion, inline type hints, go-to-definition and refactors.
 **Kind:** tech
 **Lang:** rust
 **Roles:** workbench/ide-editor-and-notebook @1, devtools/static-analysis-and-linting @2
+
+### RustRover
+**Short:** JetBrains IDE for Rust.
+**Kind:** tech
+**Lang:** rust
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://www.jetbrains.com/rust/
 
 ### Slack
 **Short:** Team chat used as the incident war room and the channel alert bots and non-urgent notifications land in.
@@ -686,6 +1031,40 @@ In an operations context it plays two roles: the destination alerting systems ro
 
 What it is not is an alerting system. Grouping, deduplication, escalation and the guarantee that someone acknowledged the page belong in Alertmanager and a paging tool; a message in a channel can be muted, missed or scrolled past, so treat chat alone as insufficient for anything that must wake a human.
 
+### Sourcegraph
+**Short:** Code search and navigation across many repositories.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1
+**Link:** https://sourcegraph.com/
+
+### Sphinx
+**Short:** Documentation generator that builds HTML and PDF from reStructuredText and Markdown.
+**Kind:** tech
+**Lang:** python
+**Roles:** workbench/issue-tracking-and-docs @1
+**Link:** https://www.sphinx-doc.org/
+
+### SQL Server Management Studio
+**Short:** Microsoft tool to administer and query SQL Server.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/database-client @1
+**Link:** https://learn.microsoft.com/ssms/
+
+### Starship
+**Short:** Prompt for any shell, written in Rust.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://starship.rs/
+
+### Structurizr
+**Short:** Tool that builds C4 model diagrams from code.
+**Kind:** tech
+**Lang:** java
+**Roles:** workbench/issue-tracking-and-docs @1
+
 ### Tabby
 **Short:** Self-hosted open-source coding assistant: an on-prem Copilot serving completions from models you control.
 **Kind:** tech
@@ -695,6 +1074,19 @@ What it is not is an alerting system. Grouping, deduplication, escalation and th
 It is a self-hosted completion server: a single binary serving a code model, with a repository indexer that supplies cross-file context and IDE extensions that talk to your endpoint instead of a vendor's. It runs on CUDA, ROCm or Apple hardware, and can also proxy to a hosted model when you want the deployment shape without local weights.
 
 Reach for it when code cannot leave the network and a hosted assistant is therefore ruled out. The costs are the usual self-hosting trade: completion quality tracks whatever model you can afford to run, which is below the frontier, and a GPU plus the upgrade and monitoring burden is the price of the privacy guarantee.
+
+### TablePlus
+**Short:** Native GUI client for relational and NoSQL databases.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/database-client @1
+**Link:** https://tableplus.com/
+
+### techdocs-cli
+**Short:** Backstage CLI that builds and publishes TechDocs.
+**Kind:** tech
+**Lang:** js
+**Roles:** workbench/issue-tracking-and-docs @1
 
 ### trunk-based development
 **Short:** Branching model where everyone merges small changes to one trunk daily, keeping releases continuous and cheap.
@@ -706,6 +1098,13 @@ Everyone commits to a single shared branch at least daily, and the branches that
 
 The prerequisites are what make or break it: a fast reliable test suite, small reviewable changes, and branch protection so trunk cannot go red. Without them, continuous integration into one branch just distributes the breakage. Release branches are cut from trunk for versioned products and only cherry-picked into, never developed on — that is the difference from GitFlow, whose long-lived branches this model exists to avoid.
 
+### v0
+**Short:** Vercel agent that generates React and Next.js apps from prompts.
+**Kind:** tech
+**Lang:** js
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://v0.app/
+
 ### valkey-cli
 **Short:** Valkey's command-line client and benchmark tool, command-compatible with redis-cli and redis-benchmark.
 **Kind:** tech
@@ -715,6 +1114,13 @@ The prerequisites are what make or break it: a fast reliable test suite, small r
 It is the fork's copy of the familiar command-line client, so the interface is the one you already know: interactive command entry, a scan mode that iterates keys without the blocking `KEYS` command, sampling modes that find the single key or the type eating memory, a latency mode that measures round-trip time from where you are standing, and an option to pull a snapshot. A benchmark tool ships alongside it.
 
 Because the protocol is unchanged, the Redis client works against a Valkey server and vice versa, so the choice is mostly about which package your image already has. The same discipline applies as always: `MONITOR` streams every command the server executes and costs real throughput, and any command that touches many keys stalls every other client, because the command loop still runs them one at a time.
+
+### Visual Studio
+**Short:** Microsoft IDE for .NET and C++.
+**Kind:** tech
+**Lang:** csharp,cpp
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://visualstudio.microsoft.com/
 
 ### Visual Studio Code
 **Short:** Microsoft's editor; also a first-class MCP client and coding-agent host through GitHub Copilot chat.
@@ -726,6 +1132,13 @@ An Electron editor whose architecture is the reason for its reach: language inte
 
 It is also where much of the current agentic tooling lands first: Copilot Chat hosts coding agents in the editor, and it acts as an MCP client so an agent can reach external tools. For deep Java or Kotlin refactoring, a full IDE's resolved project model still does more than a language server can.
 
+### Warp
+**Short:** Terminal that groups output into blocks and has built-in AI agents.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://www.warp.dev/
+
 ### WebSocket King
 **Short:** Browser client for hand-testing WebSocket endpoints: connect, send frames and watch the traffic.
 **Kind:** tech
@@ -735,6 +1148,34 @@ It is also where much of the current agentic tooling lands first: Copilot Chat h
 A browser-based client for hand-testing a WebSocket endpoint: enter a `ws://` or `wss://` URL and any headers or subprotocol, connect, then send frames — saved as reusable messages — and watch the full bidirectional traffic log with timestamps and direction. Because the connection originates from the browser, the same origin, cookie and TLS rules your real client faces apply, so it also exposes handshake failures a command-line tool would not reproduce.
 
 Use it for exploration and for reproducing a reported problem interactively: confirming the upgrade handshake succeeds, checking what the server pushes after a subscribe frame, watching ping and pong behaviour. It is manual, so anything repeatable belongs in an automated test — a `WebSocketClient` in the service's own suite, or `websocat` in a script.
+
+### WebStorm
+**Short:** JetBrains IDE for JavaScript and TypeScript.
+**Kind:** tech
+**Lang:** js
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://www.jetbrains.com/webstorm/
+
+### WezTerm
+**Short:** Cross-platform terminal that renders on the GPU and is configured in Lua.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://wezterm.org/
+
+### Windows Terminal
+**Short:** Microsoft tabbed terminal for Windows that hosts PowerShell, cmd and WSL.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://github.com/microsoft/terminal
+
+### Windsurf
+**Short:** Agentic IDE with the Cascade agent, renamed Devin Desktop.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+**Link:** https://devin.ai/desktop
 
 ### wscat
 **Short:** Command-line WebSocket client for connecting to and poking a raw WebSocket endpoint by hand.
@@ -753,3 +1194,24 @@ Installed from npm, it opens a WebSocket connection from the terminal with `wsca
 It reads whitespace- or newline-separated items from stdin and appends them as arguments to a command, batching as many as fit within the system's argument-length limit and re-invoking as needed — which is precisely what a naive `cmd $(find ...)` cannot do, since that fails outright with an argument list too long. `-P N` runs the batches concurrently, turning a serial loop into N-way parallelism with no job-control code.
 
 The correctness rule is one pairing: `find -print0` with `xargs -0`, using NUL as the separator, because the default splits on whitespace and mangles any filename containing a space or a quote. Also use `-r` so an empty input does not run the command with no arguments, and `-n` to control how many items go into each invocation.
+
+### Zed
+**Short:** Code editor written in Rust, with real-time collaboration.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
+**Link:** https://zed.dev/
+
+### Zellij
+**Short:** Terminal workspace and multiplexer with layouts and plugins.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://zellij.dev/
+
+### zsh
+**Short:** Unix shell with completion and plugins, the default on macOS.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/terminal-and-shell @1
+**Link:** https://www.zsh.org/
