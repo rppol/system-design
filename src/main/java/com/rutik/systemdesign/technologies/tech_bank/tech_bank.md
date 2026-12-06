@@ -1,7 +1,7 @@
 # Technology knowledge bank — taxonomy
 
 The vocabulary every record in this directory is written against: 6 kinds, 8
-language tokens, 19 tiers and the 100 roles beneath them. This file and its sibling
+language tokens, 23 tiers and the 133 roles beneath them. This file and its sibling
 shards ARE the source of truth — `game/tech_index.json` is generated from them by
 `game/extract.py` and is gitignored, exactly like the question banks.
 
@@ -71,7 +71,7 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Label:** Java
 
 ### js
-**Label:** JavaScript
+**Label:** JavaScript / TypeScript
 
 ### go
 **Label:** Go
@@ -251,6 +251,35 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Seeds:** LlamaIndex, Haystack, GraphRAG, RAPTOR, Unstructured, LlamaParse, Docling, PyMuPDF
 **Merged:** 'document parsing' (3) folded into RAG - in this repo it is always the ingest stage of a RAG pipeline.
 
+### data-platform
+**Label:** Data platforms & analytics
+**Blurb:** The managed suites and tools around the warehouse: platforms, ELT, catalogs, BI and product analytics.
+
+#### lakehouse-and-data-platform
+**Label:** Lakehouse & data platform
+**Def:** Managed suites that bundle storage, compute, governance and ML over open table formats.
+**Seeds:** Databricks, Snowflake, Microsoft Fabric, Dremio, Starburst
+
+#### elt-and-integration
+**Label:** ELT, transformation & reverse ETL
+**Def:** Connectors that load data, SQL transformation frameworks and warehouse-to-SaaS sync.
+**Seeds:** Fivetran, Airbyte, dbt, SQLMesh, Hightouch
+
+#### catalog-and-governance
+**Label:** Data catalog & governance
+**Def:** Metadata catalogs, discovery, lineage UIs and access governance for data assets.
+**Seeds:** DataHub, OpenMetadata, Unity Catalog, Atlan, AWS Lake Formation
+
+#### bi-and-dashboards
+**Label:** BI, dashboards & semantic layer
+**Def:** Business intelligence tools, data apps and metrics layers.
+**Seeds:** Tableau, Power BI, Looker, Metabase, Apache Superset
+
+#### product-analytics
+**Label:** Product analytics & event collection
+**Def:** Event tracking SDKs, customer data platforms and product analytics tools.
+**Seeds:** Amplitude, Mixpanel, PostHog, Segment, Snowplow
+
 ### llm-apps
 **Label:** LLM apps & agents
 **Blurb:** Building on top of a model: agents, tools, prompts, gateways, environments.
@@ -277,9 +306,14 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Seeds:** LiteLLM, Portkey, OpenRouter, Bedrock, semantic router
 
 #### agentic-environments
-**Label:** Agent environments & coding agents
+**Label:** Agent environments & sandboxes
 **Def:** Where an agent acts: browsers, computers, sandboxes, repositories.
 **Seeds:** Playwright, browser-use, Skyvern, OpenHands, SWE-agent, Aider, E2B, Anthropic Computer Use
+
+#### model-api-providers
+**Label:** Model API providers
+**Def:** Hosted model APIs and AI platforms you call for inference.
+**Seeds:** Anthropic API, OpenAI API, Gemini API, Amazon Bedrock, Azure AI Foundry
 
 ### model-training
 **Label:** Model training
@@ -428,6 +462,11 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Def:** Running the same compute on other vendors, and choosing the numeric format that keeps the tensor cores busy.
 **Seeds:** HIP, SYCL, OpenCL, wgpu, Metal Performance Shaders, hipify-clang, Transformer Engine, FP8, TF32
 
+#### accelerator-hardware
+**Label:** Accelerator hardware
+**Def:** GPUs, TPUs and AI accelerators, and the rack systems built from them.
+**Seeds:** NVIDIA H100, NVIDIA B200, NVIDIA GB200 NVL72, Google Cloud TPU, AWS Trainium
+
 ### apis-frameworks
 **Label:** APIs & app frameworks
 **Blurb:** How a service is exposed and how its code is wired together.
@@ -463,6 +502,55 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Seeds:** Abstract Factory, Strategy, Chain of Responsibility, Law of Demeter, Anemic Domain Model, SimpleFileVisitor, Guava EventBus
 **Note:** This is the home for the ~110 kind=concept entries the lld section contributes. They are hidden from the default view by the kind axis, not by tier.
 
+#### communication-apis
+**Label:** Email, SMS & push APIs
+**Def:** Third-party APIs that deliver email, SMS, voice and push notifications.
+**Seeds:** Twilio, SendGrid, Amazon SES, Firebase Cloud Messaging, Resend
+
+### frontend
+**Label:** Frontend & web platform
+**Blurb:** What runs in the browser or on the device, and the toolchain that ships it.
+
+#### ui-framework
+**Label:** UI framework
+**Def:** Component and rendering libraries for the browser or a cross-platform UI.
+**Seeds:** React, Vue, Angular, Svelte, SolidJS
+
+#### meta-framework-and-rendering
+**Label:** Meta-framework & rendering
+**Def:** Full-stack frameworks with routing, SSR, SSG, RSC and data loading on top of a UI framework.
+**Seeds:** Next.js, Nuxt, SvelteKit, Astro, React Router
+
+#### bundler-and-js-toolchain
+**Label:** Bundler & JS toolchain
+**Def:** Bundlers, dev servers, transpilers and CSS processors for web assets.
+**Seeds:** Vite, webpack, esbuild, Rolldown, Rspack
+
+#### styling-and-design-system
+**Label:** Styling & design system
+**Def:** CSS frameworks, component kits, design tokens and the design tools behind them.
+**Seeds:** Tailwind CSS, shadcn/ui, Radix UI, Material UI, Storybook
+
+#### state-and-data-fetching
+**Label:** State & data fetching
+**Def:** Client state stores, server-cache libraries and form state.
+**Seeds:** TanStack Query, Redux Toolkit, Zustand, Jotai, Pinia
+
+#### browser-platform-apis
+**Label:** Browser platform APIs
+**Def:** Web platform APIs and specs a page calls directly, and their availability status.
+**Seeds:** Service Worker, WebGPU, View Transitions API, Popover API, Baseline
+
+#### web-performance-and-accessibility
+**Label:** Web performance & accessibility
+**Def:** Lab and field measurement of page speed, Core Web Vitals and accessibility checks.
+**Seeds:** Lighthouse, web-vitals, WebPageTest, axe-core, WCAG 2.2
+
+#### mobile-and-cross-platform
+**Label:** Mobile & cross-platform apps
+**Def:** Native and cross-platform app frameworks for phones and desktops.
+**Seeds:** React Native, Expo, Flutter, Tauri, Electron
+
 ### traffic-edge
 **Label:** Traffic & resilience
 **Blurb:** What sits in front of the service and what happens when it misbehaves.
@@ -486,6 +574,11 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Label:** Rate limiting & resilience
 **Def:** Protecting a dependency and surviving its failure: quotas, retries, breakers, bulkheads, shedding.
 **Seeds:** Resilience4j, Bucket4j, Envoy ratelimit, Redis sliding window, Hystrix, Failsafe
+
+#### edge-network-dns-and-waf
+**Label:** Edge network, DNS & WAF
+**Def:** Authoritative DNS, DDoS protection, WAF rules and bot checks at the edge.
+**Seeds:** Cloudflare, AWS WAF, AWS Shield, Google Cloud Armor, NS1
 
 ### observability
 **Label:** Observability
@@ -516,6 +609,11 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Label:** Alerting, dashboards & incidents
 **Def:** Turning signal into a page, and running the response: dashboards, alert rules, on-call, SLOs, postmortems.
 **Seeds:** Grafana, Alertmanager, PagerDuty, Opsgenie, Pyrra, Jeli, Slack war room
+
+#### error-tracking-and-rum
+**Label:** Error tracking, RUM & synthetics
+**Def:** Application error capture, real user monitoring, session replay and synthetic checks.
+**Seeds:** Sentry, Bugsnag, Rollbar, LogRocket, Checkly
 
 ### security
 **Label:** Security & identity
@@ -552,6 +650,16 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Def:** Constraining and attacking model behaviour: content filters, jailbreak defence, prompt-injection testing, adversarial robustness.
 **Seeds:** Llama Guard, NeMo Guardrails, Bedrock Guardrails, garak, EasyJailbreak, llm-attacks, SmoothLLM, AutoAttack
 
+#### zero-trust-access
+**Label:** Zero trust & network access
+**Def:** Identity-aware proxies, mesh VPNs and privileged session access.
+**Seeds:** Tailscale, Cloudflare Access, Teleport, HashiCorp Boundary, WireGuard
+
+#### cloud-security-and-siem
+**Label:** Cloud security posture & SIEM
+**Def:** CSPM, threat detection, endpoint detection and SIEM over cloud and host signals.
+**Seeds:** Wiz, Amazon GuardDuty, Microsoft Sentinel, CrowdStrike Falcon, Prowler
+
 ### platform-delivery
 **Label:** Deploy & cloud
 **Blurb:** Packaging it, scheduling it, shipping it, and paying for it.
@@ -580,6 +688,45 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Label:** Cloud platform, serverless & cost
 **Def:** Managed cloud surfaces including FaaS and GPU capacity, plus what they cost.
 **Seeds:** AWS Lambda, Cloud Run, Fargate, cloud SDKs, Infracost, Kubecost, OpenCost
+
+#### feature-flags-and-experimentation
+**Label:** Feature flags & experimentation
+**Def:** Flag services, remote config and product A/B testing.
+**Seeds:** LaunchDarkly, Unleash, OpenFeature, GrowthBook, Statsig
+
+### cloud
+**Label:** Cloud services
+**Blurb:** Cloud surfaces that have no functional home elsewhere: compute, networking, governance, cost and the cloud CLIs.
+
+#### compute-and-gpu-capacity
+**Label:** Compute & GPU capacity
+**Def:** Virtual machines, bare metal, spot capacity and GPU clouds.
+**Seeds:** Amazon EC2, Google Compute Engine, Azure Virtual Machines, CoreWeave, Lambda Cloud
+
+#### serverless-and-paas
+**Label:** Serverless & PaaS
+**Def:** Functions, serverless containers and app platforms that deploy from code.
+**Seeds:** AWS Lambda, Cloud Run, Vercel, Fly.io, Render
+
+#### cloud-networking-and-dns
+**Label:** Cloud networking & DNS
+**Def:** Virtual networks, private links, interconnects, NAT and managed DNS.
+**Seeds:** Amazon VPC, AWS Transit Gateway, AWS PrivateLink, Amazon Route 53, Cloud NAT
+
+#### landing-zone-and-governance
+**Label:** Accounts, landing zone & governance
+**Def:** Account hierarchy, guardrail policies, audit trails and config recording.
+**Seeds:** AWS Organizations, AWS Control Tower, Azure Policy, AWS CloudTrail, AWS Config
+
+#### finops-and-cost
+**Label:** FinOps & cost
+**Def:** Cost reporting, allocation, rightsizing and commitment discounts.
+**Seeds:** Infracost, Kubecost, OpenCost, AWS Cost Explorer, FOCUS
+
+#### cloud-cli-and-sdk
+**Label:** Cloud CLI, SDK & emulator
+**Def:** Command-line tools, SDKs and local emulators for cloud APIs.
+**Seeds:** AWS CLI, gcloud CLI, Azure CLI, boto3, LocalStack
 
 ### devtools
 **Label:** Build & test tooling
@@ -611,6 +758,45 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Label:** Version control & workbench
 **Def:** Source control workflow plus the editor/notebook/CLI environment the work happens in.
 **Seeds:** git, GitHub, Conventional Commits, IntelliJ IDEA, VS Code, Jupyter, jq, tmux
+
+### workbench
+**Label:** Developer workbench
+**Blurb:** The apps a developer works in every day: agents, editors, terminals, clients and code hosting.
+
+#### ai-coding-agent
+**Label:** AI coding agent & assistant
+**Def:** Coding assistants and agents that read, edit and run code for a developer.
+**Seeds:** Claude Code, Cursor, GitHub Copilot, Codex CLI, Gemini CLI
+
+#### ide-editor-and-notebook
+**Label:** IDE, editor & notebook
+**Def:** Code editors, IDEs, notebooks and cloud dev environments.
+**Seeds:** IntelliJ IDEA, VS Code, Neovim, Zed, Jupyter
+
+#### terminal-and-shell
+**Label:** Terminal & shell
+**Def:** Terminal emulators, multiplexers, shells and interactive CLI helpers.
+**Seeds:** Ghostty, iTerm2, tmux, zsh, fzf
+
+#### database-client
+**Label:** Database client
+**Def:** GUI and CLI clients to query and administer databases.
+**Seeds:** DBeaver, DataGrip, TablePlus, pgAdmin, MongoDB Compass
+
+#### api-client-and-http-debugging
+**Label:** API client & HTTP debugging
+**Def:** Clients to send API requests and proxies to inspect HTTP traffic.
+**Seeds:** Postman, Insomnia, Bruno, HTTPie, Charles Proxy
+
+#### version-control-and-code-hosting
+**Label:** Version control & code hosting
+**Def:** Version control systems, Git hosts, code review and code search.
+**Seeds:** git, GitHub, GitLab, Jujutsu, Sourcegraph
+
+#### issue-tracking-and-docs
+**Label:** Issue tracking, chat & docs
+**Def:** Where engineering work is tracked, discussed and documented.
+**Seeds:** Jira, Linear, Confluence, Slack, MkDocs
 
 ### runtime-systems
 **Label:** Runtime & OS
@@ -645,6 +831,11 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Label:** Runtime internals & type system
 **Def:** How the VM/interpreter actually works, plus the static type layer: reflection, class loading, modules, JIT, CPython internals, typing constructs.
 **Seeds:** CPython internals, JITWatch, JPMS, ServiceLoader, typing.Protocol, typing_extensions, dataclasses, jdeprscan
+
+#### language-runtimes-and-distributions
+**Label:** Language runtimes & distributions
+**Def:** Language runtimes, JDK distributions, version managers and the languages themselves.
+**Seeds:** Node.js, Eclipse Temurin, PyPy, .NET, Kotlin
 
 ### finance
 **Label:** Payments & finance
