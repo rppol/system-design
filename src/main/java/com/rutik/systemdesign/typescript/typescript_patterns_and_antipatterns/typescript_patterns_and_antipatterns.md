@@ -449,24 +449,124 @@ steps — the elaboration grows with the union.
 
 ## 7. Real-World Examples
 
-**Zod's `.brand()`.** `z.string().uuid().brand<"UserId">()` makes the parser and the brand one
-declaration, so the "only one mint" rule holds by construction rather than by review — which is why
-hand-rolling the `unique symbol` version is worth doing only where no schema exists.
+### Zod's `.brand()`: the parser is the only mint
 
-**Redux Toolkit and TanStack Query.** Both expose request state as a discriminated union rather than
-the four-optional-field object their predecessors used. TanStack Query v5 exposes
-`status: "pending" | "error" | "success"` precisely so `if (query.status === "success")` narrows
-`query.data` from `T | undefined` to `T`. The four-boolean API it replaced could not.
+Zod puts the brand and the parser in one declaration, so the "only one mint" rule from §6.1 holds
+by construction rather than by review:
 
-**`fp-ts` and `Effect`.** `fp-ts` is the canonical URI-defunctionalisation codebase — `URItoKind`,
-`URItoKind2` and `URItoKind3` for one, two and three type parameters, plus a `Kind` per arity.
-`Effect` abandoned that encoding for a single concrete `Effect<A, E, R>`, and its adoption curve
-against `fp-ts` is the best available evidence of what the HKT workaround costs a user base.
+```ts
+import * as z from "zod";
 
-**tRPC's builder.** `t.procedure.input(schema).query(fn)` is a phantom-parameter builder at library
-scale: the `input` call threads the parsed type into the handler's argument. It works because the
-library owns the errors, tests them, and the payoff — a typed client with no code generation — is
-worth an occasionally opaque message. Application builders rarely clear that threshold.
+export const UserId = z.uuid().brand<"UserId">();
+export type UserId = z.infer<typeof UserId>;     // string & z.$brand<"UserId">
+
+declare function loadUser(id: UserId): Promise<User>;
+
+loadUser(UserId.parse(req.params.id));          // ok: parse is the only way to get a UserId
+loadUser(req.params.id);                        // error: a plain string is not a UserId
+```
+
+Three details from the Zod docs decide how this behaves:
+
+1. The brand is static only. `.parse()` returns the same string at runtime, and no property is
+   added.
+2. By default only the output type carries the brand. `z.input<typeof UserId>` stays `string`, so
+   a form or a request body can be typed with the input type and still accept plain strings.
+3. From Zod 4.2, a second type argument chooses the direction: `.brand<"UserId", "in">()` brands
+   the input, and `.brand<"UserId", "inout">()` brands both.
+
+A hand-written `unique symbol` brand (§6.1) is worth the code only where no schema exists, for
+example for a value computed inside the program rather than parsed at a boundary.
+
+### TanStack Query: booleans that are literal types per state
+
+TanStack Query v5 exposes request state as a discriminated union, not as an object with four
+optional fields. `status` is `"pending" | "error" | "success"`, so
+`if (query.status === "success")` narrows `query.data` from `T | undefined` to `T`. The library
+also keeps the boolean flags, and makes each one a literal type in each union member. In
+`packages/query-core/src/types.ts`, `QueryObserverSuccessResult` declares `status: 'success'`,
+`isSuccess: true`, `isPending: false`, `isError: false`, `data: TData` and `error: null`.
+`QueryObserverPendingResult` declares `isPending: true`, `data: undefined` and `error: null`.
+
+```tsx
+const query = useQuery({ queryKey: ["user", id], queryFn: () => fetchUser(id) });
+
+query.data;                         // User | undefined
+
+if (query.isSuccess) {
+  query.data;                       // User: isSuccess: true exists only on the success members
+}
+if (query.isPending) {
+  query.data;                       // undefined
+}
+```
+
+That is the fix for the boolean-explosion antipattern without removing the booleans. Four
+independent `boolean` fields allow 16 combinations (§5). Here every flag is derived from the
+state, each member fixes all of them, and `isSuccess && isError` cannot occur in any member. A
+caller can use whichever check reads better, because `status` and the flags narrow the same union.
+
+### ts-pattern: exhaustiveness for nested cases
+
+The `switch` plus `never` check from §6.3 covers one discriminant. `ts-pattern` (5.9.2, about
+2 kB) checks a match across nested fields:
+
+```ts
+import { match } from "ts-pattern";
+
+type Payment =
+  | { kind: "card"; last4: string }
+  | { kind: "bank"; iban: string }
+  | { kind: "wallet"; provider: "apple" | "google" };
+
+const label = (p: Payment) =>
+  match(p)
+    .with({ kind: "card" }, (c) => `Card ending ${c.last4}`)
+    .with({ kind: "bank" }, (b) => `Bank ${b.iban.slice(-4)}`)
+    .with({ kind: "wallet", provider: "apple" }, () => "Apple Pay")
+    .exhaustive();   // compile error: NonExhaustiveError<...> names the google wallet case
+```
+
+A `switch (p.kind)` would accept the `"wallet"` branch as complete and leave the `provider` check
+to an inner `if` that nothing verifies. With `.exhaustive()`, the missing nested case is a compile
+error, and the README's examples show the error type naming the exact case that is not handled.
+The cost is a library call on a hot path where a `switch` costs nothing, and error messages that
+come from the library's types rather than from the compiler.
+
+### tRPC's builder: a phantom-parameter chain at library scale
+
+```ts
+import { initTRPC } from "@trpc/server";
+import * as z from "zod";
+
+const t = initTRPC.create();
+
+export const appRouter = t.router({
+  userById: t.procedure
+    .input(z.object({ id: z.uuid() }))
+    .query(({ input }) => db.user.find(input.id)),   // input: { id: string }
+});
+
+export type AppRouter = typeof appRouter;
+```
+
+`.input(schema)` threads the schema's output type into the handler's argument, and `typeof
+appRouter` carries every procedure's input and output to the client. It is the builder from §6.5
+at library scale. It works because the library owns the errors, tests them, and the payoff, a
+typed client with no code generation, is worth an occasionally opaque message. Application
+builders rarely clear that threshold.
+
+### fp-ts and Effect: what the HKT workaround cost
+
+`fp-ts` is the reference codebase for URI defunctionalisation (§6.4): `URItoKind`, `URItoKind2`
+and `URItoKind3` for one, two and three type parameters, plus a `Kind` per arity. `Effect`
+dropped that encoding for one concrete type, `Effect<A, E, R>`.
+
+The `fp-ts` README now states the outcome: "the `fp-ts` project is officially merging with the
+Effect-TS ecosystem", and Giulio Canti, the author of `fp-ts`, joined the Effect organization.
+The same README calls Effect "the successor to `fp-ts v2`". The author of the most complete HKT
+encoding in TypeScript moved to a design that does not use one. That is the strongest available
+evidence of what the workaround costs a user base.
 
 ---
 

@@ -494,6 +494,90 @@ program and it changed.
 
 ## 7. Real-World Examples
 
+### Slack, Canva and Microsoft: what the 7.0 adopters measured
+
+The TypeScript 7.0 announcement (2026-07-08) names teams that ran the native compiler before GA,
+and four of them give numbers. The numbers fall into two groups, because they measure the two
+workloads from §4.3.
+
+| Team | Workload | Before (6.0) | After (7.0) |
+|------|----------|-------------:|------------:|
+| Slack | CI type-check | about 7.5 min | 1.25 min |
+| Microsoft News Services | CI wait time | n/a | 400 hours a month saved |
+| Canva | editor, time to first error | about 58 s | about 4.8 s |
+| VS Code repository | editor, time to first error | about 17.5 s | under 1.3 s |
+
+Slack also reports that the change removed 40% of its merge-queue time. A merge queue runs the
+pipeline for each queued change before it merges, so there a CI job's time is also the wait before
+code reaches the main branch.
+
+The editor rows measure a different program. Time to first error is the language server loading
+the project and checking one open file, not a full build, and the 7.0 language server is a new
+implementation (§6.5). So the editor gain (12x for Canva, over 13x for VS Code) does not have to
+match the full-build gain on the same code, and for VS Code it is higher than the 11.9x full-build
+figure. A team that reports only its CI number leaves out the change its engineers see every day.
+
+### Zod 4: a dependency fixed the instantiation count for every consumer
+
+An application's `Instantiations` line in `--extendedDiagnostics` often belongs mostly to a
+dependency's types. Zod 4 is the documented case. The Zod 4 release notes use this file:
+
+```ts
+import * as z from "zod";
+
+export const A = z.object({
+  a: z.string(), b: z.string(), c: z.string(), d: z.string(), e: z.string(),
+});
+
+export const B = A.extend({
+  f: z.string(), g: z.string(), h: z.string(),
+});
+```
+
+```bash
+tsc --noEmit --extendedDiagnostics schema.ts | grep -E "Instantiations|Check time"
+```
+
+The notes report more than 25,000 type instantiations against `zod/v3` and about 175 against
+`zod/v4`, and say that the exact numbers may change as the implementation changes. The fix was in
+the library. Zod 4 simplified the generics of `ZodObject` and the other schema classes, so a chain
+of `.extend()` and `.omit()` calls no longer multiplies instantiations at each step.
+
+The procedure for an application follows from this. When `Instantiations` is high, run
+`--generateTrace` (§6.7) before you change your own code, and read which package the hot types
+come from. If the answer is a schema, ORM or router library, check its release notes for type
+performance work first, because one upgrade can remove instantiations in every file that uses it.
+A single-file benchmark like Zod's also shows the best case. An application with hundreds of
+schemas and its own generic wrappers can see a much smaller relative gain, so measure your own
+project before and after the upgrade.
+
+### type-fest: TypeScript 7.0 for the check, 6.0 for the lint
+
+`type-fest` is a library of type-level utilities, and its test suite is more than 300 type-test files
+in `test-d/`, so almost all of its CI is type checking. Its `package.json` shows the §6.5 split in a real repository:
+
+```json
+{
+  "scripts": {
+    "test:tsc": "node ./node_modules/@typescript/native/bin/tsc -p tsconfig.declarations.json",
+    "test:xo": "node --max-old-space-size=12288 ./node_modules/.bin/xo ...",
+    "test": "run-p test:*"
+  },
+  "devDependencies": {
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.72.1"
+  }
+}
+```
+
+Two details matter. First, `typescript` here is the ordinary 6.0 package, not the
+`@typescript/typescript6` alias from §6.5. Both work, because typescript-eslint only needs a 6.x
+Compiler API at `require("typescript")`. Second, the lint script, not the compile script, raises
+Node's heap limit to 12,288 MB. The type-aware lint runs on the 6.0 JavaScript compiler, which the
+7.0 upgrade does not change. This matches Pitfall 3: after the upgrade, the lint job is the one to
+watch for time and memory.
+
 ### A monorepo CI job, 9 minutes to 95 seconds
 
 An 11-package product monorepo, 4,182 files, one root `tsconfig.json`, `tsc --noEmit` in CI
@@ -508,8 +592,8 @@ at 9m 20s. Four changes, in the order they were made and what each bought:
 4. The TypeScript 7.0 upgrade: **2m 10s to 95s** on a cold cache, and 22s warm.
 
 Note the ordering. The 7.0 upgrade was the smallest single win, and it would have looked like
-the biggest if it had been done first — 7.7-11.9x on a build that was 60% wasted files still
-leaves the wasted files.
+the biggest if it had been done first. A 7.7-11.9x speedup on a build that was 60% wasted files
+still leaves the wasted files.
 
 ---
 

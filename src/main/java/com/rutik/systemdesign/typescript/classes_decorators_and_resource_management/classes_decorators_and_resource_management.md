@@ -521,20 +521,139 @@ class that survives wraps a socket, a transaction, or a parser's mutable positio
 
 ## 7. Real-World Examples
 
-**NestJS** is the ecosystem's largest legacy-decorator dependency: `@Injectable()`,
-`@Controller("/users")` and `@Get(":id")` are all legacy-form, and the DI container reads
-`design:paramtypes` to resolve `constructor(private users: UserService)` without a token. Both
-flags are on in every Nest `tsconfig.json`, and both parameter properties and the metadata emit
-are unstrippable — so `node main.ts` is not an option, only `nest start` or a compiled `dist/`.
+### NestJS 12: the packages moved to ESM, the decorators stayed legacy
 
-**TypeORM** reads the same metadata: `@Column() name: string` infers `varchar` from `design:type`,
-and dropping the flag means every column needs `@Column({ type: "varchar" })`.
+NestJS 12 moved its official packages from CommonJS to ESM. The `nestjs/typescript-starter`
+template now has `"type": "module"` in `package.json` and `"module": "nodenext"` in
+`tsconfig.json`. The decorator flags did not change:
 
-**Prisma and Drizzle** take the opposite route — no decorators, schema as data, types generated or
-inferred — which is why both run unmodified under Node's type stripping.
+```json
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "strictPropertyInitialization": false,
+    "target": "ES2023",
+    "strict": true
+  }
+}
+```
+
+Each of the three decorator-related lines has a cause in this module:
+
+1. `experimentalDecorators` selects the legacy decorator signature from §6.7. Nest's
+   `@Controller`, `@Get`, `@Injectable` and `@Inject` are written against it.
+2. `emitDecoratorMetadata` writes the `design:paramtypes` call that the DI container reads. The
+   starter's runtime dependencies include `reflect-metadata` for that reason.
+3. `strictPropertyInitialization: false` lets DTO classes declare fields with no initializer.
+   A validation pipe fills those fields from the request body after construction, and the checker
+   cannot see that assignment.
+
+```ts
+@Injectable()
+export class BookingService {
+  constructor(private readonly repo: BookingRepository) {}   // resolved by type, no token
+}
+
+@Controller("bookings")
+export class BookingController {
+  constructor(private readonly bookings: BookingService) {}
+
+  @Get(":id")
+  find(@Param("id", ParseIntPipe) id: number) {               // a parameter decorator
+    return this.bookings.find(id);
+  }
+}
+```
+
+That class uses all three constructs that type stripping rejects: legacy decorators with
+metadata, parameter properties (`private readonly repo`) and a parameter decorator (`@Param`).
+The ESM move in version 12 changed how the files load, but the files still need a compiler. A team
+on Node's built-in type stripping cannot run a Nest app from source. It runs `nest start` or a
+compiled `dist/`. **TypeORM** reads the same metadata: `@Column() name: string` infers
+`varchar` from `design:type`. Without the flag, every column needs
+`@Column({ type: "varchar" })`.
+
+### Lit 3: one codebase, both decorator modes
+
+Lit's decorators work in both modes, and the Lit 3 upgrade guide uses the `accessor` keyword to
+connect them. Under standard decorators, a decorator cannot change the kind of the member it
+decorates. `@property()` must create a getter and setter, so it must be applied to an accessor,
+not a plain field. The `accessor` keyword declares an auto-accessor: a getter and setter pair
+backed by a private field.
+
+```ts
+import { LitElement, html } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+
+@customElement("seat-picker")
+export class SeatPicker extends LitElement {
+  @property({ type: Number }) accessor capacity = 40;   // public reactive property
+  @state() accessor selected: number[] = [];            // internal reactive state
+
+  render() {
+    return html`<p>${this.selected.length} of ${this.capacity} seats</p>`;
+  }
+}
+```
+
+The migration path in the Lit docs has two steps. First, add `accessor` to every decorated field
+while `experimentalDecorators` is still on, which changes no behaviour. Second, turn the flag off.
+For the legacy mode, Lit asks for `useDefineForClassFields: false`, because a define-semantics
+class field shadows the reactive accessor on the prototype. The docs say `emitDecoratorMetadata`
+is "not required and not recommended". Lit reads no type metadata, so it never had the NestJS
+dependency.
+
+Lit's docs recommend experimental decorators to TypeScript users for now, for better compiler
+output, but the Lit API itself works with both. That is the position a library author wants while
+the proposal is back at Stage 2.7: support both modes, and let the consumer's `tsconfig` choose.
+
+### Node.js 24: disposables in the standard library
+
+Node already returns `Disposable` and `AsyncDisposable` objects from its own APIs, so `using`
+works on Node values without wrappers. The Node 24 `fs` docs list
+`filehandle[Symbol.asyncDispose]()`, `dir[Symbol.asyncDispose]()` and `dir[Symbol.dispose]()`.
+Node 24.4.0 added `fsPromises.mkdtempDisposable(prefix)`, whose result has a `path`, an async
+`remove()`, and a `[Symbol.asyncDispose]` that is the same function as `remove()`.
+
+```ts
+import { mkdtempDisposable, open } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export async function renderReport(rows: Row[]): Promise<Buffer> {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "report-"));
+  await using out = await open(join(dir.path, "report.csv"), "w");
+
+  await out.writeFile(toCsv(rows));
+  return await compress(dir.path);
+}   // disposal runs in reverse: the file handle closes, then the directory is removed
+```
+
+The disposal order is the point. The handle declared second closes first, so the directory is
+never removed while a handle into it is still open. A `finally` block written by hand gets that
+order right only when a person writes the steps in reverse.
+
+The `return await` is not style. With a bare `return compress(dir.path)`, the function body ends
+as soon as `compress` returns its promise, and disposal starts while `compress` is still reading
+the directory. This is the same `return` versus `return await` trap as in a `try`/`finally`.
+
+Node's docs ask for `await` plus `await using`, because both the function and its disposer are
+async. A plain `using` on the result is a compile error, because the object is `AsyncDisposable`
+and not `Disposable`. One limit is a frequent surprise in test suites: `beforeEach`, the test body
+and `afterEach` are separate calls with separate scopes. A directory created in `beforeEach` with
+`await using` is removed when `beforeEach` returns, before the test runs.
+
+### Prisma, Drizzle and Effect: the routes that avoid decorators
+
+**Prisma and Drizzle** take the opposite route from Nest and TypeORM. They use no decorators.
+The schema is data, and the types are generated (Prisma) or inferred from the schema file
+(Drizzle). That is why both run unmodified under Node's type stripping.
 
 **Effect** uses `#private` brands heavily to make structurally identical wrapper types
-non-interchangeable — the nominal trick from §6.3 at library scale.
+non-interchangeable. That is the nominal trick from §6.3 at library scale.
 
 ---
 

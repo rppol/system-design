@@ -27,7 +27,7 @@ Python version target: 3.13 / 3.14 with `from __future__ import annotations` as 
 
 **Mental model**: Think of a `BaseModel` as a dataclass with a PhD in type enforcement. Instead of raw `__init__` assignment, every field goes through a validation pipeline that can coerce, transform, and reject values before they are stored. The model is the contract; Pydantic is the enforcement.
 
-**Why it matters**: The majority of bugs in API servers stem from trusting input. A missing null check, an unexpected string where an int was expected, a price field that accepts `-500` — these are runtime crashes or silent data corruption. Pydantic eliminates this class of bug at the boundary where data enters your application.
+**Why it matters**: The majority of bugs in API servers stem from trusting input. A missing null check, an unexpected string where an int was expected, a price field that accepts `-500` — these are runtime crashes or silent data corruption. Pydantic eliminates this class of bug at the boundary where data enters your application. The same parse-at-the-boundary idea in TypeScript, where Zod derives the static type from the schema, is in [Runtime Validation and Parse, Don't Validate](../../typescript/runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md).
 
 **Key insight**: v2 separates the Python-level schema definition (your `BaseModel` subclass) from the compiled validation core (`pydantic-core`, written in Rust). This means the schema is built once at class-definition time and then used for millions of validations at near-native speed. The cost is paid upfront, not per-request.
 
