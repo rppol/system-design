@@ -32,7 +32,7 @@ The one insight that makes the rest of this design obvious: at 1 billion events 
 ### Explicit non-goals
 
 - **Not a transactional OLTP system.** No cross-event ACID guarantees are required; events are immutable facts, not mutable business records.
-- **Not exactly-once ingestion at any cost.** Clarified with the interviewer: at-least-once delivery from Kafka plus idempotent aggregation downstream (`ReplacingMergeTree` + query-time dedup, §4.2) is acceptable — chasing exactly-once end-to-end would add a distributed-transaction layer this workload does not need.
+- **Not exactly-once ingestion at any cost.** Clarified with the interviewer: at-least-once delivery from Kafka plus idempotent aggregation downstream (`ReplacingMergeTree` + query-time dedup, §4.2) is acceptable. Chasing exactly-once end-to-end would add a distributed-transaction layer this workload does not need. The idempotent-consumer pattern this relies on is covered in [Distributed Transactions](../../distributed_transactions/distributed_transactions.md).
 - **Not millisecond freshness everywhere.** Only the "last 5 minutes" counters need sub-minute freshness; the 30-day and 365-day dashboards are explicitly allowed to read data that is minutes old.
 - **No cross-org rollups or benchmarking features.** A "how do we compare to similar customers" feature is out of scope — it would require breaking the tenant-isolation boundary this design treats as inviolable.
 
@@ -269,7 +269,7 @@ Producer SDK pattern:
 
 ### 4.2 ClickHouse: the MergeTree lifecycle, the sparse index, and a broken insert pattern
 
-Every `INSERT` into a `MergeTree` table writes a new immutable **part** — a self-contained directory of column files, one sparse index, and metadata. A background merge scheduler continuously combines same-partition parts into fewer, larger ones, which is what keeps query-time part count (and therefore the number of files ClickHouse must open per query) bounded. Reads always see the union of whatever parts currently exist; merges never block reads or writes, only reduce future work.
+Every `INSERT` into a `MergeTree` table writes a new immutable **part**: a self-contained directory of column files, one sparse index, and metadata. A background merge scheduler continuously combines same-partition parts into fewer, larger ones, which is what keeps query-time part count (and therefore the number of files ClickHouse must open per query) bounded. Reads always see the union of whatever parts currently exist; merges never block reads or writes, only reduce future work. This is the LSM shape (immutable sorted runs plus background compaction) from [Storage Engines Internals](../../storage_engines_internals/storage_engines_internals.md), applied to column files; the columnar half (vectorized scans, granules, the part-count cliff) is in [Analytical Databases & OLAP](../../analytical_databases_and_olap/analytical_databases_and_olap.md).
 
 **The sparse primary index and granule skipping.** `ORDER BY (org_id, event_type, timestamp, user_id)` at `index_granularity = 8192` means ClickHouse stores one index mark every 8,192 rows *within a part*, recording that granule's first row's key values — not a mark per row, the way a B-tree would. A query filtering `org_id` can binary-search this sparse index to find the contiguous run of granules that could contain that org, and skips decompressing everything else:
 
@@ -421,6 +421,8 @@ GROUP BY org_id, event_name;
 
 ### 4.3 Pre-aggregated materialized views for dashboard speed
 
+An insert-time rollup is the continuous-aggregate pattern from [Time-Series Databases](../../time_series_databases/time_series_databases.md): pay the aggregation once per insert block, then serve every dashboard read from the small rollup table.
+
 ```sql
 -- Hourly event counts (pre-aggregated for fast dashboard queries).
 --
@@ -484,6 +486,8 @@ ORDER BY day;
 ```
 
 ### 4.4 Redis for real-time counters
+
+The HyperLogLog, `INCR` and sorted-set mechanics used here are covered in [Key-Value Stores](../../key_value_stores/key_value_stores.md); the dense versus sparse HLL encoding and the memory model behind the 12 KB figure are in [Redis Internals](../../redis_internals/redis_internals.md).
 
 ```
 Real-Time Active Users (last 5 minutes):
@@ -801,7 +805,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 
 ### Backup / restore posture
 
-- **ClickHouse:** `ReplicatedMergeTree` + Keeper gives RPO ≈ 0 for single-replica or single-node loss (another replica already has the data). For cluster-level disaster, nightly `clickhouse-backup` snapshots to S3 give **RPO ≈ 24h**; restore time depends on data volume but budget **RTO of a few hours** for a full-cluster restore from S3.
+- **ClickHouse:** `ReplicatedMergeTree` + Keeper gives RPO ≈ 0 for single-replica or single-node loss (another replica already has the data). For cluster-level disaster, nightly `clickhouse-backup` snapshots to S3 give **RPO ≈ 24h**; restore time depends on data volume but budget **RTO of a few hours** for a full-cluster restore from S3. Replica failover mechanics are in [Replication & High Availability](../../replication_and_high_availability/replication_and_high_availability.md); RPO and RTO targets and restore drills are in [Backup, Recovery & Disaster Recovery](../../backup_recovery_and_disaster_recovery/backup_recovery_and_disaster_recovery.md).
 - **Kafka:** RF=3 gives RPO ≈ 0 for single-broker loss. The 7-day retention window is the replay buffer that lets ClickHouse reprocess anything lost more recently than 7 days — combined with the nightly ClickHouse backup, effective RPO for the whole pipeline is bounded by whichever is smaller.
 
 ### Resource limits
@@ -818,7 +822,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 
 **`GROUP BY` on a high-cardinality column OOMing a node.** *Symptom:* a query dies with `Memory limit (for query) exceeded`, and other tenants' concurrent dashboard queries on the same node slow down at the same time. *Root cause:* an analyst ran `GROUP BY user_id` across 90 days with no `LIMIT`, forcing ClickHouse to hold a hash-table entry per distinct `user_id` — tens of millions of partial aggregates — in memory at once. *Fix:* cap `max_memory_usage` per query profile, and redirect this query shape to `uniqCombined`-based approximation or a `SAMPLE` clause instead of an exact `GROUP BY`. *Impact:* one query consumed 28GB against a 64GB node budget, evicted OS page cache, and dropped concurrent-tenant query p99 on that node from 200ms to 4.8s for the following 12 minutes.
 
-**A `JOIN` broadcasting the right-hand table to every shard.** *Symptom:* a dashboard query joining `events` against a 50M-row `dim_customers` table took 40 seconds instead of the expected ~2. *Root cause:* distributed ClickHouse's default `JOIN` behavior broadcasts the entire right-hand table to every shard unless that table is small enough to be a `Dictionary`. *Fix:* load `dim_customers` as a ClickHouse `Dictionary`, turning the join into an in-memory `dictGet` lookup on each node instead of a distributed shuffle. *Impact:* query time dropped from 40s to 1.8s, and per-query cross-shard network transfer fell from roughly 2GB to near zero.
+**A `JOIN` broadcasting the right-hand table to every shard.** *Symptom:* a dashboard query joining `events` against a 50M-row `dim_customers` table took 40 seconds instead of the expected ~2. *Root cause:* distributed ClickHouse's default `JOIN` behavior broadcasts the entire right-hand table to every shard unless that table is small enough to be a `Dictionary`. *Fix:* load `dim_customers` as a ClickHouse `Dictionary`, turning the join into an in-memory `dictGet` lookup on each node instead of a distributed shuffle (the broadcast versus repartition choice is covered in [Query Execution & Join Algorithms](../../query_execution_and_join_algorithms/query_execution_and_join_algorithms.md)). *Impact:* query time dropped from 40s to 1.8s, and per-query cross-shard network transfer fell from roughly 2GB to near zero.
 
 **Partitioning by day at 3-year retention.** *Symptom:* after roughly a year in production, insert latency crept upward and background merge I/O stayed pinned high. *Root cause:* an earlier schema partitioned `events` by day (`PARTITION BY toDate(timestamp)`) rather than month; parts never merge across partition boundaries, so a 3-year retention window under daily partitioning accumulates 1,000+ live partitions, each carrying its own part-merge overhead. *Fix:* repartition to month (`PARTITION BY toYYYYMM(date)`, as used in §4.2), cutting partition count roughly 30x for the same time span. *Impact:* partition count fell from 1,140 to 38 across the 3-year window, and the sustained merge backlog dropped from ~4,000 pending parts to under 400.
 

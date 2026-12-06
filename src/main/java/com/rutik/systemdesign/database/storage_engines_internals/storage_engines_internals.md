@@ -543,6 +543,24 @@ Without the buffer, a crash mid-write can corrupt a page beyond recovery; with i
 - **Amazon Aurora**: InnoDB and PostgreSQL engines with the page writer removed. The writer ships redo to six storage copies across three AZs and commits on 4 of 6; up to 15 readers share the same volume.
 - **Neon**: unmodified PostgreSQL compute over safekeepers (Paxos WAL quorum) and a pageserver backed by object storage; branching is a pointer to `(timeline, LSN)`, and Databricks acquired the company in 2025.
 
+### Engine migrations and what drove them
+
+Three public migrations show the engine choice as a cost line, not a preference.
+
+| Company | From | To | Engine property that drove it | Published result |
+|---|---|---|---|---|
+| Facebook (UDB, the social-graph MySQL tier) | InnoDB, compressed | MyRocks (RocksDB under MySQL) | A B+tree leaves pages partly empty after splits and compresses per page. An LSM writes full, sorted, compressed SSTables | 2016 blog: storage cut by half for the same data. VLDB 2020 paper: instance size reduced by 62.3% for UDB data sets |
+| Uber (2016) | PostgreSQL | MySQL (InnoDB) | PostgreSQL indexes point at the physical tuple (`ctid`), so an update that writes a new tuple version also writes a new entry in every index. InnoDB secondary indexes store the primary key and change only when an indexed column changes | Uber's "Why Uber Engineering Switched from Postgres to MySQL" names this write amplification, plus the physical WAL it puts on the replication stream |
+| Discord (2022) | Apache Cassandra, 177 nodes | ScyllaDB, 72 nodes | Same LSM data model and CQL. Cassandra's JVM garbage-collection pauses and compaction backlog drove the tail latency. ScyllaDB is a C++ shard-per-core rewrite | 177 to 72 nodes for the trillions-of-messages cluster, with lower p99 read and write latency |
+
+Two lessons follow. First, the engine you pick sets a ratio, not a constant: MyRocks traded more
+CPU and read work for half the flash, which paid off because flash was the binding cost for UDB.
+Second, the Uber case is mostly fixed in modern PostgreSQL by heap-only tuple (HOT) updates. When
+no indexed column changes and the new version fits on the same page, PostgreSQL skips the index
+writes. A `fillfactor` below 100 on a hot, update-heavy table leaves the free space HOT needs. Watch
+`n_tup_hot_upd / n_tup_upd` in `pg_stat_user_tables`: a ratio near zero on an update-heavy table is
+the Uber problem in your own system.
+
 ---
 
 ## 8. Tradeoffs
@@ -555,6 +573,26 @@ Without the buffer, a crash mid-write can corrupt a page beyond recovery; with i
 | Columnar (ClickHouse) | Slow (batch) | Very Fast | Very High | Low | Medium | Analytics |
 | CoW B+tree (LMDB) | Slow (single writer) | Fast | Low | Medium | Instant | Read-heavy embedded |
 | Disaggregated (Aurora, Neon) | Fast (log only), cross-AZ quorum per commit | Fast on cache hit, network on miss | Engine-dependent | Shared by all replicas | Seconds (storage applies log) | Managed OLTP with elastic replicas |
+
+### The three amplifications
+
+The RUM conjecture (Athanassoulis et al., EDBT 2016) states that an access method can reduce two of
+read overhead, update overhead and memory (space) overhead, and pays for it with the third. Every
+row of the table above is one point on that triangle.
+
+| Engine | Read amplification (point lookup) | Write amplification | Space amplification |
+|---|---|---|---|
+| B+tree, in place (InnoDB) | 1 root-to-leaf path, 3-4 pages, upper levels cached | ~1-3x, plus the redo log and doublewrite copy | Pages ~69% full on average under random inserts, because splits leave two half-full pages |
+| B+tree, heap + indexes (PostgreSQL) | Index path plus one heap page | New tuple version per update, plus one entry per index unless HOT applies | Dead tuples until VACUUM, so bloat tracks update rate |
+| LSM, leveled (RocksDB default) | One file per level in the worst case. Bloom filters skip most of them | Often above 10x, since each level rewrites data on the way down | About 1.11x: ~90% of data lives in the last level, so obsolete versions above it are at most ~10% |
+| LSM, size-tiered or universal | Several overlapping runs per tier | Lower than leveled | Up to ~2x during a full merge, which needs free space equal to the data being merged |
+| Columnar parts (ClickHouse) | Poor for one row: one granule per column touched | One write per part, then merges | Lowest of all: per-column codecs on sorted data |
+| Copy-on-write B+tree (LMDB) | Same as B+tree, no locks | Full root-to-leaf path copied per commit | Freed pages are reused only after the oldest reader ends |
+
+The column that interviewers probe is the one the workload pays most for. An ingest pipeline that
+writes 100 MB/s into leveled RocksDB at 10x write amplification writes about 1 GB/s to the SSD,
+roughly 86 TB a day, so SSD endurance (drive writes per day) becomes the capacity limit before CPU
+does. A read-heavy catalog on the same engine wastes that write budget for no gain.
 
 ---
 
@@ -569,6 +607,23 @@ Without the buffer, a crash mid-write can corrupt a page beyond recovery; with i
 **Disaggregated storage (Aurora, Neon, AlloyDB, Hyperscale)**: Use for managed OLTP that needs fast replica creation, storage that grows without resharding, branching, or scale to zero. Do not use when the working set is far larger than compute memory and latency must stay at local-NVMe levels, or when per-I/O billing makes a write-heavy workload cost more than self-managed disks.
 
 **In-memory**: Use for cache layers, session stores, leaderboards. Do not use as primary store without WAL/persistence for durability requirements.
+
+### Decision table by workload
+
+| Workload signal | Choose | Why | Do NOT choose |
+|---|---|---|---|
+| OLTP, reads outnumber writes 5:1 or more, range scans on the key | B+tree (PostgreSQL, InnoDB) | One root-to-leaf path per lookup, ordered leaves for ranges | LSM: you pay compaction for writes you do not have |
+| Sustained ingest above what one B+tree node absorbs, mostly appends or blind writes | LSM (RocksDB, Cassandra, ScyllaDB) | Sequential flushes, no read before write | B+tree with random keys: page splits and random I/O at every insert |
+| Flash is the dominant cost and the data compresses well | LSM, leveled | ~1.11x space amplification and full-block compression | Uncompressed B+tree: half-empty pages after splits |
+| Aggregations over billions of rows, few columns per query | Columnar (ClickHouse, DuckDB, Parquet) | Reads only the columns named, vectorized scans | Any row store: it reads every column of every row |
+| Embedded, read-mostly, many reader processes | Copy-on-write B+tree (LMDB) | Lock-free readers on a memory-mapped file | LMDB for write-heavy work: one writer at a time |
+| Update-heavy rows with many secondary indexes on PostgreSQL | Keep PostgreSQL, tune for HOT (`fillfactor` 70-90, fewer indexes on hot columns) | Avoids the per-index write on each update | A migration to another engine before the HOT ratio is measured |
+| Managed OLTP that must add read replicas in minutes or branch databases | Disaggregated (Aurora, Neon) | Replicas share one storage volume, so no data copy | Disaggregated when the working set far exceeds memory and every miss crosses the network |
+
+Two questions settle most choices before any benchmark: what is the read-to-write ratio at peak,
+and which resource (SSD endurance, disk space, memory, CPU) runs out first. Then benchmark the
+candidate on production-shaped data for long enough to reach steady-state compaction or bloat.
+A 10-minute LSM benchmark measures an empty L0, not the engine you will run in month six.
 
 ---
 

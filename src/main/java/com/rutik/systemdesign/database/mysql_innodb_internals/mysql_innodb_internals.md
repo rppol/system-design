@@ -372,9 +372,21 @@ SHOW REPLICA STATUS\G
 
 ## 7. Real-World Examples
 
-- **UUID PK performance**: A startup switched from INT AUTO_INCREMENT to UUID v4 as primary key (for distributed ID generation). Write throughput dropped 60%, buffer pool hit rate dropped from 99% to 75%. Root cause: random UUID inserts scattered across the entire clustered index. Fix: switched to ULIDv2 (time-ordered UUID) — first 48 bits are timestamp, so inserts are sequential. Performance recovered.
+- **UUID PK performance**: A startup switched from INT AUTO_INCREMENT to UUID v4 as primary key (for distributed ID generation). Write throughput dropped 60%, buffer pool hit rate dropped from 99% to 75%. Root cause: random UUID inserts scattered across the entire clustered index. Fix: switched to UUIDv7 (RFC 9562), whose first 48 bits are a Unix millisecond timestamp, stored as `BINARY(16)`, so inserts land at the right-hand edge of the clustered index. Performance recovered.
 - **redo log too small**: a server left at the engine default `innodb_redo_log_capacity = 100MB` under a 40MB/s write rate wrapped its redo log every 2.5 seconds, firing sharp checkpoints continuously. Fix: `SET GLOBAL innodb_redo_log_capacity = 4294967296;` (4GB), which takes effect online with no restart, or start with `--innodb-dedicated-server` so capacity is sized automatically at `(logical processors / 2) GB` up to 16GB. Note the neighbouring knob that catches people out: a single mini-transaction larger than `innodb_log_buffer_size` (64MB by default) fails with "InnoDB: mtr_commit(): Log buffer size too small" — that is the *buffer*, not the capacity, and raising capacity will not fix it.
 - **Change buffer causing slow startup**: After a power failure, a MySQL 8.0 server running with `innodb_change_buffering=all` (the 8.0 default) had 8GB of pending change buffer entries. MySQL startup took 45 minutes as it merged the change buffer before accepting connections. Fix: `innodb_change_buffer_max_size = 10` (10% of buffer pool, down from 25%) to limit change buffer growth, or `innodb_change_buffering=none`, which is the default from 8.4.
+
+### Fleets that run on InnoDB
+
+| Company | Published scale | What it shows about InnoDB |
+|---|---|---|
+| GitHub | Upgraded 1,200+ MySQL hosts, 300+ TB, serving 5.5 million queries per second across 50+ clusters, from 5.7 to 8.0 over more than a year (GitHub engineering blog, December 2023) | The upgrade path is replica-first: GitHub added 8.0 replicas, moved reads, then promoted an 8.0 replica, and kept 5.7 replicas so a rollback was a failover, not a downgrade. InnoDB's logical binlog is what allows a newer replica under an older primary |
+| Slack | 99% of MySQL query load moved onto Vitess, 2.3 million QPS at peak (Slack engineering, December 2020) | One InnoDB primary per shard stays the unit of durability. Vitess adds routing, resharding and connection pooling above it, not a new storage engine |
+| Facebook | MyRocks replaced InnoDB for the UDB social-graph tier (see [Storage Engines Internals](../storage_engines_internals/storage_engines_internals.md)) | When flash cost dominates, the B+tree's half-empty pages after splits are the line item. The MySQL server layer, replication and tooling stayed. Only the engine under the handler API changed |
+
+The common pattern: teams scale InnoDB by adding replicas and shards around an unchanged engine,
+and they change the engine only when one specific cost (flash space, write amplification) is the
+binding one.
 
 ---
 
@@ -386,6 +398,44 @@ SHOW REPLICA STATUS\G
 | `flush_log=2, sync_binlog=1` | OS-crash safe | 2x faster | Production primary with risk tolerance |
 | `flush_log=0, sync_binlog=0` | Lossy (up to 1s) | Fastest | Dev/analytics replicas |
 
+What each row loses, precisely. `innodb_flush_log_at_trx_commit=1` writes and fsyncs the redo log
+at every commit. With `2`, InnoDB writes the redo log to the OS page cache at every commit and
+fsyncs once per `innodb_flush_log_at_timeout` (default 1 second): a `mysqld` crash loses nothing,
+an OS crash or power loss can lose about the last second. With `0`, InnoDB writes and fsyncs once
+per second, so even a `mysqld` crash can lose that second. `sync_binlog=1` is the other half: with
+redo and binlog both durable at commit, crash recovery keeps the two in agreement, which a
+GTID-based replica needs. Binary log group commit amortizes the fsync across concurrent commits,
+so the cost of `1, 1` falls as concurrency rises.
+
+### Primary key type
+
+| Primary key | Insert pattern in the clustered index | Bytes in every secondary index entry | Verdict |
+|---|---|---|---|
+| `BIGINT AUTO_INCREMENT` | Appends at the right edge, pages fill to `innodb_fill_factor` | 8 | Default for a single primary |
+| UUIDv4 as `CHAR(36)` | Random leaf for every insert, page splits everywhere | 36 or more | Worst case: random and wide |
+| UUIDv4 as `BINARY(16)` | Still random | 16 | Narrower, but splits and buffer-pool misses remain |
+| UUIDv7 as `BINARY(16)` | Appends near the right edge (timestamp prefix) | 16 | Use when IDs must be generated outside the database |
+| Composite natural key, e.g. `(tenant_id, order_id)` | Appends per tenant, clusters each tenant's rows | Sum of the columns | Good when queries always filter by the leading column |
+
+Every secondary index stores the primary key as its row locator, so a table with six secondary
+indexes stores the key seven times. Going from an 8-byte key to a 36-byte key on 1 billion rows
+adds about 28 GB to each index, about 196 GB across seven copies, before page overhead.
+
+### InnoDB versus PostgreSQL storage
+
+| Aspect | InnoDB | PostgreSQL |
+|---|---|---|
+| Row placement | Clustered: rows live in the primary-key B+tree | Heap: unordered pages, every index points into it |
+| Secondary index locator | Primary-key value, so a lookup walks two trees | Tuple ID (`ctid`), one hop to the heap |
+| Old row versions | Undo log, removed by the purge thread | Dead tuples in the heap, removed by VACUUM |
+| Update to a non-indexed column | In place, plus an undo record | New tuple version, index writes skipped only by a HOT update |
+| Cost of a long-running transaction | History list length and undo tablespace grow | VACUUM cannot remove dead tuples, the table bloats |
+| Default isolation | `REPEATABLE READ`, with gap and next-key locks | `READ COMMITTED` |
+| Replication stream | Logical row-based binlog | Physical WAL streaming, plus logical replication |
+
+Neither design is better in general. InnoDB favors primary-key range scans and update-heavy rows
+with many indexes. PostgreSQL favors secondary-index lookups and pays for updates with VACUUM work.
+
 ---
 
 ## 9. When to Use / When NOT to Use
@@ -395,6 +445,20 @@ SHOW REPLICA STATUS\G
 **Do not use MyISAM**: it has no transactions, no crash recovery, no foreign keys, no partitioning, and only table-level locking — a single write blocks every reader. Every reason teams historically reached for it is now covered by InnoDB: `FULLTEXT` indexes, `SPATIAL`/R-tree indexes, and counting via a maintained summary table. A transaction that updates both an InnoDB and a MyISAM table now raises a server warning that combining the two engines is deprecated, so migrate stragglers with `ALTER TABLE t ENGINE=InnoDB`.
 
 **Consider alternatives when**: write throughput > 200K/s sustained (consider Cassandra), complex joins across many tables on petabyte scale (consider ClickHouse for analytics).
+
+### Decision table
+
+| Situation | Choose | Do NOT choose |
+|---|---|---|
+| OLTP that fits one primary, plus read replicas | InnoDB on MySQL 8.4 or 9.7 LTS | MyISAM or MEMORY tables for any data you must keep |
+| Data or write rate past one primary, and the schema has a clear shard key | InnoDB under Vitess (one primary per shard) | Hand-written application sharding when Vitess or a managed equivalent covers the routing |
+| Flash cost dominates and the workload is write-heavy | MyRocks | MyRocks when you depend on InnoDB-only features such as gap-lock semantics; test first |
+| Managed MySQL with replicas in minutes and storage that grows on its own | Aurora MySQL (InnoDB over a shared log-structured volume) | Aurora when per-I/O billing on a write-heavy workload costs more than provisioned disks |
+| Analytics over billions of rows | A columnar store (ClickHouse) fed by binlog CDC | Large `GROUP BY` scans on the OLTP primary |
+| Rich types, extensions, or partial and expression indexes are central | PostgreSQL | InnoDB with JSON columns as a workaround for missing types |
+
+The table follows one rule: keep InnoDB as the unit of durability and add layers around it
+(replicas, Vitess, CDC) before you change the engine. Change the engine only for a measured cost.
 
 ---
 

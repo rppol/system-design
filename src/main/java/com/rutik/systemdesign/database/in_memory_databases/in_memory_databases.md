@@ -54,6 +54,46 @@ Each point trades write-path latency for how much committed data can survive a c
 | In-Memory Analytics | Apache Arrow, DuckDB | Vectorized analytical queries in RAM |
 | Persistent Memory | pmem-based stores | NVMe DIMM, byte-addressable |
 
+The persistent-memory row is history: Intel announced the wind-down of its Optane business in
+2022, and Optane DIMMs were the only volume product in that category. New designs do not plan on
+byte-addressable persistent DIMMs.
+
+### Families by threading model and durability
+
+The useful split is not "cache versus database". It is how a family runs commands on cores and
+what it writes before it acknowledges a write.
+
+| Family | Systems | Execution model | Acknowledged write survives | Typical latency |
+|---|---|---|---|---|
+| Data-structure server | Redis, Valkey | One thread executes commands; `io-threads` offload socket reads and writes | Process crash: up to 1 s with AOF `everysec`. Failover to an async replica can lose more | Sub-millisecond reads and writes |
+| Multi-threaded RESP server | Dragonfly, Microsoft Garnet | Many threads; Dragonfly shards the keyspace per thread (shared-nothing) | Snapshot-based; check each product's AOF support before treating it as durable | Sub-millisecond, higher throughput per node |
+| Pure cache | Memcached | Multi-threaded, slab allocator, LRU per slab class | Nothing: a restart empties it | Sub-millisecond |
+| Durable managed key-value | Amazon MemoryDB | Valkey or Redis OSS API over a Multi-AZ transaction log | Node and AZ loss: a write is acknowledged only after the log commits it | Microsecond reads, single-digit-millisecond writes |
+| In-memory OLTP RDBMS | Volt Active Data, SQL Server In-Memory OLTP, SAP HANA | Volt: one thread per partition, stored procedures. SQL Server: lock-free indexes with optimistic MVCC | Volt: synchronous K-safety replicas. SQL Server: `SCHEMA_AND_DATA` tables log to the transaction log | Microseconds to low milliseconds per transaction |
+| Data grid | Apache Ignite, Hazelcast | Partitions with backup copies across nodes; compute runs where the data lives | Backup copies in memory; optional disk persistence | Network round trip per remote partition |
+| DRAM index, SSD data | Aerospike | Index in DRAM, records read directly from NVMe | Data on SSD, replicated | ~0.5 ms with data far larger than RAM |
+| In-process analytics | DuckDB, Apache Arrow | Vectorized operators in the application process | Whatever file the process writes | No network hop; spills to disk when memory runs out |
+
+Three rules fall out of the table:
+
+- **"In-memory" and "durable" are independent.** MemoryDB and Volt Active Data are in-memory and
+  keep acknowledged writes through a node loss. Redis with an async replica is in-memory and can
+  lose acknowledged writes on failover. Ask what must be true before the client gets `OK`.
+- **The threading model sets the scaling unit.** One Redis process uses one core for command
+  execution, so you scale out with more shards (Redis Cluster), not a bigger instance. Dragonfly
+  and Garnet use all cores in one process, which helps until the network card or memory
+  bandwidth is the limit.
+- **Hekaton-style and Volt-style engines remove locks in different ways.** SQL Server In-Memory
+  OLTP keeps many threads and uses lock-free indexes with optimistic validation at commit, so
+  conflicting writers abort and retry. Volt Active Data gives each partition one thread, so
+  single-partition transactions never conflict, and multi-partition ones coordinate across
+  partitions and run much slower.
+
+Choose by the failure you can accept. A cache in front of a durable store can be Memcached or
+Redis with no persistence, because the database rebuilds it. A primary store for data with no
+other copy needs a family whose acknowledged writes survive a node loss: MemoryDB, Volt Active
+Data with K-safety, or a disk-backed database with a cache in front.
+
 ---
 
 ## 5. Architecture Diagrams

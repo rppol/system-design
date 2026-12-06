@@ -288,7 +288,7 @@ cross-tenant leak.*
 
 For 9,100 tenants averaging 8,700 chunks each, a dedicated vector store is absurd. They live in
 Postgres beside their own relational data, which removes an entire class of consistency problem:
-a chunk and its ACL row commit in the same transaction.
+a chunk and its ACL row commit in the same transaction. HNSW, IVF and pgvector index mechanics are in [Vector Databases](../../vector_databases/vector_databases.md).
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;   -- pgvector 0.8.6
@@ -347,7 +347,7 @@ by an order of magnitude. **Promote before that point** — the degradation is c
 ### 4.2 The overfiltering trap — the bug that returns nothing and reports success
 
 The single most important mechanism in the design, and subtle enough that it ships to production
-regularly.
+regularly. The post-filter, pre-filter and filter-aware strategies are compared in [DiskANN and Filtered Search](../../vector_databases/disk_ann_and_filtered_search.md).
 
 ```sql
 -- BROKEN. Looks obviously correct. Returns 3 rows when you asked for 50.
@@ -407,8 +407,8 @@ or *after* it, and the difference is invisible until a selective filter exposes 
 
 ### 4.3 Hybrid retrieval and reciprocal rank fusion
 
-BM25 and cosine similarity live on incompatible scales — an unbounded positive score against a
-value in [-1, 1] — so there is no correct way to add or average them, and normalizing requires
+BM25 ([Search Engines](../../search_engines/search_engines.md)) and cosine similarity live on incompatible scales (an unbounded positive score against a
+value in [-1, 1]), so there is no correct way to add or average them, and normalizing requires
 knowing each corpus's score distribution. RRF sidesteps the problem entirely by throwing away
 the scores and fusing **ranks**.
 
@@ -497,7 +497,7 @@ in one index a tenant filter selects roughly 0.01% of the vectors — the §4.2 
 graph walk must pull tens of thousands of candidates to find 50 belonging to the right tenant.
 Hash partitioning fixes it physically: the query touches one partition's graph, where every
 candidate is already 1-of-142 tenants. **Partitioning converts a filtering problem into a routing
-problem**, the general move whenever a filter is selective and known in advance.
+problem**, the general move whenever a filter is selective and known in advance (see [Sharding & Partitioning](../../sharding_and_partitioning/sharding_and_partitioning.md)).
 
 **Why the large tier does not use filters at all.** A 40-million-chunk tenant *is* the index:
 nothing to filter against, tuning per tenant, and a rebuild blast radius of one customer. The

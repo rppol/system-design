@@ -106,7 +106,7 @@ The measured numbers are 25-45% above the fibre floor, which is routing, switchi
 non-great-circle cable paths. **That gap does not shrink with money.** Treat measured RTT as
 physics for design purposes.
 
-**Consensus write floor.** A Raft or Paxos commit needs acknowledgement from a majority of
+**Consensus write floor** ([Consistency Models & Consensus](../../consistency_models_and_consensus/consistency_models_and_consensus.md)). A Raft or Paxos commit needs acknowledgement from a majority of
 replicas. For 3 replicas in 3 regions the leaseholder must hear from **one** other replica —
 the nearest one — so the floor is one RTT to the nearest quorum member, not to the farthest
 region:
@@ -371,7 +371,7 @@ quorum* is regional.
 
 ### 4.2 The residency constraint, enforced rather than documented
 
-`REGIONAL BY ROW` places the leaseholder and voting replicas in the home region, but a
+`REGIONAL BY ROW` ([NewSQL & Distributed SQL](../../newsql_and_distributed_sql/newsql_and_distributed_sql.md)) places the leaseholder and voting replicas in the home region, but a
 `SURVIVE REGION FAILURE` database needs voters in other regions to survive one — which means EU
 personal data has replicas outside the EU. That is not acceptable for the residency
 requirement, so the two constraints must be reconciled explicitly:
@@ -392,13 +392,10 @@ EU now survive the loss of `eu-west-1` by failing over to `eu-central-1`, withou
 leaving the EU. The same pattern applies per residency group: NA rows replicate across
 `us-east-1` and `us-west-2`, APAC across `ap-southeast-1` and `ap-northeast-1`.
 
-This costs six serving regions instead of three, the honest price of the requirement. A design
-claiming both `SURVIVE REGION FAILURE` and strict EU residency on three regions has not thought
-it through.
+This costs six serving regions instead of three (Pitfall 7 in §9). GDPR controls beyond replica
+placement are in [Database Security & Compliance](../../database_security_and_compliance/database_security_and_compliance.md).
 
 ### 4.3 Follower and stale reads — the read escape hatch
-
-This is where most of the read latency budget is won.
 
 ```sql
 -- A strongly-consistent read of a REGIONAL BY ROW row from its OWN region: ~2 ms.
@@ -562,8 +559,8 @@ cheaper commit — sharding plus regional blocks applies all three.
 
 ### 4.5 Idempotency across regions
 
-Retries are guaranteed here — flaky mobile networks, an app-tier timeout at 150 ms against a
-70 ms floor, load-balancer retries — and without idempotency a user gets charged twice.
+Retries are guaranteed here (flaky mobile networks, an app-tier timeout at 150 ms against a
+70 ms floor, load-balancer retries), and without idempotency a user gets charged twice. The general pattern is in [Distributed Transactions](../../distributed_transactions/distributed_transactions.md).
 
 ```sql
 CREATE TABLE idempotency_keys (
@@ -673,7 +670,7 @@ The decision turns on **RPO = 0 plus a 5.26-minute annual downtime budget**. Asy
 has a non-zero RPO by definition, and an orchestrated failover consumes the entire annual budget
 in one incident. Semi-synchronous replication fixes RPO but reintroduces cross-region write
 latency without giving back automatic failover. Once both are hard requirements, consensus
-replication is the only mechanism that provides them.
+replication is the only mechanism that provides them. The async and semi-sync failure modes are in [Replication & High Availability](../../replication_and_high_availability/replication_and_high_availability.md).
 
 ### 5.2 `REGIONAL BY ROW` over separate per-region databases
 

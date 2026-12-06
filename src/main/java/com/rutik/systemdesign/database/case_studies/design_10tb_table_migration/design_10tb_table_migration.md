@@ -42,8 +42,8 @@ polyglot case study's `orders` table move.
   (32-bit) to `bigint` (64-bit) on PostgreSQL 18, because the current sequence value is at
   roughly 90% of the `int4` ceiling (2,147,483,647) and will overflow in the observable
   future at the current insert rate.
-- Every dependent object — the primary key constraint, six foreign-key columns in other
-  tables, three non-unique indexes, and the `BIGSERIAL`-owned sequence — must migrate
+- Every dependent object (the primary key constraint, six foreign-key columns in other
+  tables, three non-unique indexes, and the `serial`-owned sequence created `AS integer`) must migrate
   consistently; no orphaned foreign key and no row silently left on the old type.
 - 100% of existing application read and write behavior must keep working, unchanged, for
   the entire duration of the migration.
@@ -426,13 +426,19 @@ this entire phase — nothing the application reads has changed yet.
 explicit transaction:
 
 ```sql
+SET lock_timeout = '2s';  -- abort and retry instead of queuing checkout behind us (§8)
 BEGIN;
   ALTER TABLE orders RENAME COLUMN id TO id_int_old;
   ALTER TABLE orders RENAME COLUMN id_bigint TO id;
-  ALTER SEQUENCE orders_id_seq OWNED BY orders.id;  -- reattach ownership -- see §9
+  ALTER SEQUENCE orders_id_seq AS bigint;           -- serial created it AS integer (§4.7)
+  ALTER SEQUENCE orders_id_seq OWNED BY orders.id;  -- reattach ownership, see §9
   ALTER TABLE orders ALTER COLUMN id SET DEFAULT nextval('orders_id_seq');
+  ALTER TABLE orders ALTER COLUMN id SET NOT NULL;  -- no scan: the validated CHECK proves it
+  ALTER TABLE order_items DROP CONSTRAINT order_items_order_id_fkey;  -- one per child (§4.7)
   ALTER TABLE orders DROP CONSTRAINT orders_pkey;
   ALTER TABLE orders ADD CONSTRAINT orders_pkey PRIMARY KEY USING INDEX idx_orders_id_bigint;
+  ALTER TABLE order_items ADD CONSTRAINT order_items_order_id_fkey
+    FOREIGN KEY (order_id) REFERENCES orders (id) NOT VALID;          -- one per child
   DROP TRIGGER orders_dual_write_id_trigger ON orders;
 COMMIT;
 ```
@@ -440,6 +446,10 @@ COMMIT;
 Every statement inside this transaction is metadata-only per §4.2 — renames, sequence
 reattachment, and swapping a primary key onto an already-built unique index all avoid a
 rewrite — so the transaction itself holds `ACCESS EXCLUSIVE` for milliseconds, not hours.
+The explicit `SET NOT NULL` matters: `ADD PRIMARY KEY USING INDEX` runs `SET NOT NULL`
+itself on a column that is not yet marked `NOT NULL`, and the documentation warns that this
+needs a full table scan. Run first, `SET NOT NULL` uses the validated `CHECK` from Phase 2
+and skips the scan. The foreign-key lines are the subject of §4.7.
 *Rollback:* before the application is deployed to treat `id` as a `bigint`, this
 transaction can be reversed by renaming the columns back — still cheap. **The moment new
 application code that assumes a 64-bit `id` is deployed and serving traffic, this stops
@@ -502,6 +512,62 @@ Killing it at any point loses at most one in-flight batch, not the whole run; au
 runs freely between batches because no single transaction stays open past a few
 milliseconds; and the WAL is delivered as the ~9 MB/sec steady trickle from §2 instead of
 a burst that outruns the replica.
+
+### 4.7 The Six Foreign Keys and the Sequence Type
+
+Two dependent objects from §1 do not follow the column automatically. Both fail loudly, but
+late: at the row that crosses 2,147,483,647, or at the cutover.
+
+**The sequence has its own type.** `serial` expands to `CREATE SEQUENCE orders_id_seq AS
+integer`, so the sequence's `MAXVALUE` is 2,147,483,647 no matter what type the column has.
+A `bigint` column fed by this sequence still stops at the same row, with `nextval: reached
+maximum value of sequence`. `ALTER SEQUENCE orders_id_seq AS bigint` moves the bound to
+9,223,372,036,854,775,807 only because `serial` used the type's default bounds. A sequence
+created with an explicit `MAXVALUE` keeps that value after the type change, so the same
+command must also give the new `MAXVALUE`. Check before the cutover, not after:
+
+```sql
+SELECT data_type, max_value, last_value
+FROM pg_sequences
+WHERE sequencename = 'orders_id_seq';
+-- Before Phase 3: integer | 2147483647 | ~1.93 billion. After: bigint | 9223372036854775807
+```
+
+**The child columns overflow too.** `order_items.order_id` and the five other referencing
+columns are `integer`. When `orders` issues id 2,147,483,648, the first child insert for that
+order fails with `integer out of range`, even though the parent row exists. Each child column
+gets the same four phases as the parent: shadow column, dual-write trigger, lag-paced
+backfill, swap. PostgreSQL accepts an `integer` column that references a `bigint` key, so a
+child can finish before or after the parent. The hard deadline is the parent sequence
+reaching the `int4` ceiling. The child backfills write to the same WAL and the same replica,
+so they run under the same lag controller (§4.4), one table at a time, not in parallel with
+the parent's backfill.
+
+**The primary-key swap.** The six foreign keys depend on `orders_pkey`'s index, and `DROP
+CONSTRAINT` defaults to `RESTRICT`, so the Phase 3 drop fails with "other objects depend on
+it" if the keys are still there.
+
+```sql
+-- BROKEN: succeeds, and silently drops all six foreign keys with the old key
+ALTER TABLE orders DROP CONSTRAINT orders_pkey CASCADE;
+```
+
+Nothing in that statement re-adds the six keys, and nothing reports their absence. Orphan
+`order_items` rows can accumulate for weeks until a report joins against them. The fix is the
+Phase 3 block in §4.5: drop each foreign key by name, swap the primary key, and re-add each
+key as `NOT VALID` inside the same transaction. Per the PostgreSQL `ALTER TABLE` docs,
+`ADD FOREIGN KEY` takes `SHARE ROW EXCLUSIVE` on both tables, so the cutover also blocks
+writes to the six child tables. `NOT VALID` skips the scan, so that block lasts milliseconds,
+and the constraint still checks every new insert and update from the moment it commits.
+Validation of the old rows runs after the cutover, one child table at a time:
+
+```sql
+-- SHARE UPDATE EXCLUSIVE on order_items, ROW SHARE on orders: reads and writes continue
+ALTER TABLE order_items VALIDATE CONSTRAINT order_items_order_id_fkey;
+```
+
+The lock modes and their conflict table are in
+[`concurrency_control_and_locking`](../../concurrency_control_and_locking/concurrency_control_and_locking.md).
 
 ---
 
@@ -610,7 +676,8 @@ it is cited here, not re-derived, as the precedent for "throttle on the real sig
 
 **Cutover runbook (Phase 3)** — scheduled during the lowest-traffic window available even
 though it is not strictly required for correctness, purely to minimize the blast radius of
-an unexpected problem: run the Phase 3 transaction, confirm via `pg_stat_activity` that it
+an unexpected problem: confirm `pg_sequences` shows `orders_id_seq` and all six child columns
+ready (§4.7), run the Phase 3 transaction in a retry loop under `lock_timeout = '2s'`, confirm via `pg_stat_activity` that it
 committed in well under a second, flip the feature flag enabling the new application code
 path, and hold the on-call engineer on standby for 30 minutes watching error rates before
 declaring the cutover complete.
@@ -654,6 +721,18 @@ assume, on a table taking 4,000 writes/sec at peak. The correct discipline is co
 `orders`' write-path P99 latency in `pg_stat_statements` for 48 hours before and after the
 trigger goes live in Phase 1 — not guessing that a one-line trigger is free, and not
 waiting until Phase 2's much higher write volume to find out it was not.
+
+**A cutover that queues checkout behind it.** The Phase 3 transaction needs `ACCESS
+EXCLUSIVE` on `orders`. If one session holds any lock on `orders` (an analyst's open
+transaction, an `idle in transaction` connection from a crashed worker), the `ALTER` waits.
+PostgreSQL queues lock requests in order, so every later `SELECT` and `INSERT` on `orders`
+then waits behind the waiting `ALTER`. A cutover designed to hold its lock for milliseconds
+becomes a checkout outage that lasts as long as the oldest open transaction. The guard is
+the one
+[`database_migrations_zero_downtime`](../../database_migrations_zero_downtime/database_migrations_zero_downtime.md)
+gives for all DDL: `SET lock_timeout` to a few seconds, retry with backoff, and before the
+first attempt, query `pg_stat_activity` for sessions in `idle in transaction` state on
+`orders`.
 
 **Verification beyond row counts.** A row count matching on both `id` and `id_bigint`
 proves completeness, not correctness — a trigger bug that, say, truncates or
@@ -784,6 +863,26 @@ lag to manage on top of replication lag. The
 needs Debezium and a transactional outbox specifically because it is moving data between
 two different database engines with two independent write paths that would otherwise
 silently diverge — a problem a same-instance trigger never has.
+
+**Q: The parent column is `bigint` and the cutover committed. Which two objects can still
+make inserts fail at row 2,147,483,648?**
+The sequence and the child foreign-key columns (§4.7). `serial` created `orders_id_seq` as
+`AS integer`, so its `MAXVALUE` stays at 2,147,483,647 until `ALTER SEQUENCE ... AS bigint`
+runs. The six referencing columns such as `order_items.order_id` are also `integer`, and the
+first child row for order 2,147,483,648 fails with `integer out of range`. Each child column
+needs the same shadow-column migration, finished before the parent sequence reaches the
+ceiling. Check `pg_sequences` and `information_schema.columns` for every referencing column
+as a Phase 3 gate.
+
+**Q: Why must the cutover drop and re-add the foreign keys by name instead of using
+`DROP CONSTRAINT orders_pkey CASCADE`?**
+`CASCADE` succeeds and silently drops all six foreign keys that depend on the old primary
+key's index, and nothing re-adds them. Dropping each key by name and re-adding it as
+`NOT VALID` in the same transaction keeps the constraint active for every new write, because
+a `NOT VALID` foreign key still checks inserts and updates. `ADD FOREIGN KEY` takes `SHARE
+ROW EXCLUSIVE` on both tables, but `NOT VALID` skips the scan, so the block on child-table
+writes lasts milliseconds. `VALIDATE CONSTRAINT` checks the old rows later with locks that
+let reads and writes continue.
 
 **Q: What would you have to change about this design for a table that does not have a
 single, uncontended primary key to batch on?**

@@ -343,6 +343,45 @@ changes elsewhere without changing the application's SQL:
 Both keep SQLite's single writer. They add durability (Litestream) or read scale-out to several
 nodes (LiteFS); neither gives multi-writer.
 
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    subgraph LS["Litestream: durability"]
+        direction LR
+        A1(["App process"]) -->|"SQL"| D1[("SQLite file<br/>+ WAL")]
+        D1 -->|"WAL pages"| L1("litestream<br/>sidecar")
+        L1 -->|"LTX files<br/>30s, 5m, 1h levels"| S1[("Object storage<br/>+ daily snapshot")]
+        S1 -.->|"litestream restore"| R1("New host")
+    end
+    subgraph LF["LiteFS: read scale-out"]
+        direction LR
+        P2("Primary node<br/>holds lease") -->|"LTX per txn"| Q2("Replica node<br/>read-only")
+        P2 -->|"LTX per txn"| Q3("Replica node<br/>read-only")
+        Q2 -.->|"write forwarded<br/>fly-replay"| P2
+    end
+
+    class A1 io
+    class D1 base
+    class L1 mathOp
+    class S1 frozen
+    class R1 req
+    class P2 train
+    class Q2 req
+    class Q3 req
+```
+
+Litestream copies one file's changes to object storage, so it protects against losing the disk.
+LiteFS copies each transaction to other live nodes, so it adds readers. In both, one process is
+the only writer, and the replication arrow is asynchronous: the last commits before a crash may
+exist only on the writer.
+
 ### 4.8 Local-first sync engines and CRDT merge
 
 A local-first app keeps the working set in an embedded database on the device (SQLite, IndexedDB,
@@ -366,6 +405,35 @@ below zero", "username unique") cannot be enforced by merge alone. Pick a CRDT f
 editing and peer-to-peer, server reconciliation for business data with constraints. See
 [Consistency Models and Consensus](../consistency_models_and_consensus/consistency_models_and_consensus.md)
 for CRDT internals.
+
+The server-reconciliation write path, as PowerSync and Zero run it:
+
+```mermaid
+sequenceDiagram
+    participant UI as App UI
+    participant L as Local SQLite
+    participant Q as Upload queue
+    participant API as App backend
+    participant PG as PostgreSQL
+    participant S as Sync service
+
+    UI->>L: write qty 5 to 4 (optimistic)
+    L-->>UI: re-render at once, no network wait
+    L->>Q: enqueue the mutation
+    Q->>API: upload when online
+    API->>PG: apply with constraints and auth
+    alt server accepts
+        PG-->>S: change via logical replication
+        S-->>L: authoritative row, qty 4
+    else server rejects (qty below 0)
+        API-->>Q: error, mutation dropped
+        S-->>L: authoritative row replaces the optimistic one
+    end
+    Note over L: client state always converges to the server's answer
+```
+
+The local write returns before the network is touched, which is the point of local-first. The
+cost is a short window where the UI shows a value the server may still reject.
 
 ```
   server reconciliation                       CRDT merge
@@ -393,13 +461,23 @@ for CRDT internals.
   share one rule: reads are local, writes travel to one primary, and the client carries a
   position (bookmark, frame number, TXID) so it never reads older than its own last write.
 
-```
-  user in Sydney, primary in Virginia (RTT ~200 ms)
+```mermaid
+sequenceDiagram
+    participant U as Worker near user<br/>Sydney
+    participant R as D1 replica<br/>APAC
+    participant P as D1 primary<br/>ENAM
 
-  read, no session          -> nearest replica (APAC), ~5 ms, may be seconds stale
-  write                      -> primary (WNAM/ENAM), ~200 ms, returns bookmark B42
-  read with bookmark B42     -> APAC replica, which waits until it has applied B42
+    U->>R: read, no session
+    R-->>U: ~5 ms, may be seconds stale
+    U->>P: write
+    P-->>U: ~200 ms RTT, returns bookmark B42
+    U->>R: read with bookmark B42
+    Note over R: waits until it has applied B42
+    R-->>U: result at least as new as B42
 ```
+
+A user in Sydney with the primary in Virginia pays the ~200 ms round trip only on writes. The
+bookmark lets the next read stay local without reading older data than the user's own write.
 
 ---
 
@@ -710,6 +788,43 @@ process — benchmark traps, TCO, migration risk — see
 - Independent operational lifecycle matters — restarting the database without restarting the
   application, patching it out-of-band, or giving a DBA team a system to operate separately from
   engineering — none of that exists when the database is a library inside the app.
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    Q1{"One process<br/>owns all writes?"} -->|"yes"| Q2{"Workload<br/>shape?"}
+    Q1 -->|"no"| Q3{"Writers share<br/>one dataset?"}
+    Q2 -->|"OLTP, SQL"| E1(["SQLite<br/>WAL mode"])
+    Q2 -->|"analytics"| E2(["DuckDB"])
+    Q2 -->|"key-value,<br/>read-heavy"| E3(["LMDB"])
+    Q2 -->|"key-value,<br/>write-heavy"| E4(["RocksDB"])
+    Q3 -->|"no, one per tenant<br/>or per device"| E5(["One SQLite per shard<br/>Durable Objects"])
+    Q3 -->|"yes, reads local,<br/>writes central"| E6(["Embedded replica<br/>libSQL, D1, LiteFS"])
+    Q3 -->|"yes, many<br/>concurrent writers"| E7(["Client-server<br/>database"])
+
+    class Q1 req
+    class Q2 req
+    class Q3 req
+    class E1 train
+    class E2 train
+    class E3 train
+    class E4 train
+    class E5 base
+    class E6 base
+    class E7 lossN
+```
+
+The first question decides most cases. If one process owns every write, any embedded engine
+works and the workload shape picks which one. If many processes write, the embedded model holds
+only when each writer has its own file (a shard per tenant or device) or when writes can travel
+to one primary while reads stay local.
 
 ---
 
