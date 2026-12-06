@@ -48,6 +48,36 @@ Mental model: NewSQL = distributed Raft consensus + SQL planner + MVCC, stacked 
 
 **External consistency (linearizability)**: Even across nodes and data centers, if transaction T1 commits before T2 starts (in wall-clock time), T2 will always observe T1's writes.
 
+**A distributed transaction is two-phase commit whose participants are consensus groups.** Plain
+2PC blocks when the coordinator dies after participants vote yes. Here the coordinator's decision
+(Spanner's coordinator group, CockroachDB's transaction record) is itself a Raft or Paxos log
+entry. If the node that wrote it dies, another replica of the same group still holds the
+decision, so participants never wait on one machine. The cost moves from availability to
+latency: each phase is a quorum write, not a local fsync.
+
+**Commit timestamps come from one of three sources**, and the source sets both the latency floor
+and the failure mode:
+
+| Timestamp source | Used by | How order is guaranteed | What it costs |
+|---|---|---|---|
+| Bounded-uncertainty clock (TrueTime) | Spanner | Commit-wait until the uncertainty interval has passed | ~1-7 ms of wait per read-write commit, and GPS plus atomic clocks in every datacenter |
+| Hybrid logical clock plus an uncertainty interval | CockroachDB, YugabyteDB | A read that sees a value inside the uncertainty window restarts at a higher timestamp | Read restarts under contention. CockroachDB's `--max-offset` defaults to 500 ms, and a node with more drift stops itself |
+| Central timestamp oracle (TSO) | TiDB (Placement Driver), Google Percolator | One service hands out monotonic timestamps in batches | One round trip to the TSO per transaction start and commit, and the TSO leader is a hot component that must fail over fast |
+
+**Latency is set by placement, not by hardware.** A write commits when a majority of its group's
+replicas acknowledge it, so the commit floor is the round trip from the leader (leaseholder) to
+the nearest majority. Three replicas inside one region commit in a few milliseconds. Three
+replicas across three continents cannot commit in under one cross-ocean round trip, about 70 ms
+between `us-east-1` and `eu-west-1`. Every locality feature (CockroachDB `REGIONAL BY ROW`,
+Spanner leader placement, TiDB placement rules) exists to move the leader and the quorum close
+to the rows' writers.
+
+**Ranges split by size and by load.** CockroachDB splits a range at the 512 MiB
+`range_max_bytes` default and also splits a range that receives a large share of QPS, then moves
+the leases to spread load. A monotonically increasing primary key defeats both: every insert
+lands in the last range, so one leader takes the whole write load no matter how many nodes exist
+(the hotspot problem in §6).
+
 ---
 
 ## 4. Types / Architectures / Strategies
@@ -62,6 +92,40 @@ Mental model: NewSQL = distributed Raft consensus + SQL planner + MVCC, stacked 
 | PlanetScale    | Vitess + MySQL          | External  | MySQL           | Eventual (by shard)|
 
 **Aurora vs true distributed SQL**: Aurora uses a shared log-structured storage layer with a single writer and read replicas — it scales reads but not writes across regions the way Spanner does.
+
+### Four architecture families
+
+Products in this space look alike from the SQL prompt. They differ in where a write is ordered.
+
+| Family | Examples | Who orders a write | Write scaling | Cross-shard transaction | Failure unit |
+|---|---|---|---|---|---|
+| Shared-nothing consensus | Spanner, CockroachDB, TiDB, YugabyteDB | The leader of the range or tablet's Raft or Paxos group | Linear with ranges, as long as keys spread | Native: 2PC over consensus groups | One replica. A quorum loss makes only that range unavailable |
+| Shared storage, single writer | Aurora MySQL and PostgreSQL, AlloyDB, Neon | One writer instance; storage replicates its log | None beyond the largest instance | Not needed: one writer sees everything | The writer. Failover promotes a reader in seconds to tens of seconds |
+| Sharding layer over single-node engines | Vitess (MySQL), Citus (PostgreSQL), Aurora PostgreSQL Limitless | Each shard's own primary | Linear with shards | Coordinator-driven 2PC (Citus `PREPARE TRANSACTION` and `COMMIT PREPARED`), or application logic | One shard's primary, failed over by that shard's HA layer |
+| Serverless active-active with optimistic concurrency | Aurora DSQL | No locks during the transaction. Conflicts are checked at commit | Scales without a shard key in the schema | Native, under snapshot isolation | Managed by the service; the application sees retries |
+
+Two families need explanation in an interview because candidates mix them up:
+
+- **The sharding layer is not distributed SQL.** Vitess and Citus keep a full single-node engine
+  per shard, so each shard has the engine's complete feature set and single-node latency. A
+  query that names the shard key runs on one shard. A transaction that spans shards needs 2PC,
+  and in Citus a prepared transaction on a worker blocks if the coordinator is lost for good,
+  which is why the coordinator runs with a streaming replica. Shared-nothing consensus systems
+  pay a quorum write on every commit, even a single-row one, in exchange for never blocking on
+  one node.
+- **Optimistic concurrency moves contention to the client.** In Aurora DSQL, two transactions that
+  write the same row both run to completion. At commit the first one wins, and the second fails
+  with SQLSTATE `40001`, which the application must retry. `SELECT ... FOR UPDATE` does not block.
+  It adds the row to the commit-time conflict check. A hot counter row that a lock-based engine
+  serializes with waits becomes, under optimistic concurrency, a retry storm. Design the schema
+  so that concurrent transactions write different rows.
+
+**Choosing among the families.** If one primary can absorb the writes, the shared-storage family
+gives managed failover and fast replicas with no change to the schema. If the data has a clean
+shard key and most transactions stay inside one shard, the sharding layer keeps single-node
+latency. If transactions routinely span arbitrary keys, or the system must survive a region loss
+with RPO 0, only the shared-nothing consensus family (or DSQL for its multi-Region active-active
+model) provides it natively.
 
 ---
 
@@ -365,7 +429,7 @@ SELECT /*+ READ_FROM_STORAGE(tiflash[orders]) */ ...
 
 ## 7. Real-World Examples
 
-**Google (Spanner)**: F1 (Google Ads), Spanner replaced ~1000 MySQL/Vitess shards with a single globally replicated database. Schema changes are online and propagate across datacenters within minutes while maintaining consistency.
+**Google (Spanner)**: F1, the AdWords database, replaced a manually sharded MySQL deployment with a single globally replicated database built on Spanner (F1 paper, VLDB 2013). Schema changes are online and propagate across datacenters within minutes while maintaining consistency.
 
 **Cockroach Labs**: Multi-region e-commerce with `REGIONAL BY ROW` table locality — each row is pinned to the region closest to the user. Reads from US users hit US nodes, EU users hit EU nodes, while global ACID is maintained.
 
