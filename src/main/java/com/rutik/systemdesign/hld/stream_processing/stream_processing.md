@@ -606,7 +606,7 @@ The choice rarely comes down to raw throughput — all four rows in this table s
 - **Spark Structured Streaming** — micro-batch streaming on the same engine and DataFrame API as Spark's batch jobs, with a RocksDB-backed state store (since Spark 3.2) for large stateful aggregations; Real-Time Mode (Spark 4.1.0, December 2025, SPARK-53736) adds sub-second processing, down to single-digit ms for stateless queries, with Scala stateless support first.
 - **Apache Beam** — a portable programming model (windowing + watermark + trigger + accumulation, §4.3) that compiles down to a chosen runner (Flink, Spark, Google Cloud Dataflow); useful when the pipeline logic needs to be engine-agnostic.
 - **Materialize / RisingWave** — streaming databases that expose incremental view maintenance over SQL: define a materialized view with ordinary `SELECT`/`JOIN`/`GROUP BY`, and the engine keeps it continuously up to date as new events arrive, without hand-writing windowing or watermark logic.
-- **Cloud-managed** — AWS Managed Service for Apache Flink, Google Cloud Dataflow (a managed Beam runner), and Confluent Cloud's managed Flink and ksqlDB offerings remove cluster operations entirely at a per-unit cost premium (§8).
+- **Cloud-managed:** **AWS Managed Service for Apache Flink**, **Google Cloud Dataflow** (a managed Beam runner), and **Confluent Cloud**'s managed Flink and ksqlDB offerings remove cluster operations entirely at a per-unit cost premium (§8).
 
 ---
 

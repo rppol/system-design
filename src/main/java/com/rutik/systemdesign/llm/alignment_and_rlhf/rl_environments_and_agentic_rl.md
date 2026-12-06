@@ -533,8 +533,8 @@ Covered in §6.6: a Git-pinned dependency that resolves fine with local `uv sync
 | `prime-rl` | Training | Training-side framework integrating Hub environments at 1000+ GPU scale; used to train INTELLECT-3, supports async off-policy rollout |
 | veRL / SkyRL / `TRL GRPOTrainer` | Training | Training-side RL frameworks named in [GRPO and RLVR §11](grpo_and_rlvr.md) — the optimizer this file's environment layer feeds |
 | `vf-eval` | Dev loop | CLI for running a taskset against a harness/model without a full training loop — the fast local sanity-check loop from §6.6 |
-| Harnesses (Claude Code, Codex, `mini-swe-agent`) | Execution | The program the policy is actually run inside for full agentic environments; must advertise `SUPPORTS_MCP` to receive `Toolset` tools |
-| Sandbox runtimes (E2B, Daytona, Modal, seccomp) | Runtime | Where environment steps actually execute — full mechanics and pricing in [Sandboxed Code Execution](../agents_and_tool_use/sandboxed_code_execution.md) |
+| Claude Code / OpenAI Codex CLI / `mini-swe-agent` | Execution | Harnesses: the program the policy is actually run inside for full agentic environments; must advertise `SUPPORTS_MCP` to receive `Toolset` tools |
+| E2B / Daytona / Modal / seccomp | Runtime | Sandbox runtimes: where environment steps actually execute — full mechanics and pricing in [Sandboxed Code Execution](../agents_and_tool_use/sandboxed_code_execution.md) |
 | MCP | Protocol | Carries `Toolset` tools from environment to harness; see [MCP](../mcp_model_context_protocol/mcp_model_context_protocol.md) |
 | prime CLI | Packaging | The full author-to-consumer lifecycle walked through in §6.6 |
 | vLLM / SGLang | Rollout engine | The continuous-batching generation engines §6.7's caveat depends on, the same engines named for GRPO rollouts in [GRPO and RLVR §6.3](grpo_and_rlvr.md). vLLM moves trainer weights into the rollout engine over NCCL: stateful trainer send in v0.28.0, a sharding-aware M2N backend in v0.31.0 |

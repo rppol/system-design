@@ -540,7 +540,7 @@ Pitfall 4 above is the one that surprises teams in production, because an image 
 | **OpenAI API (GPT-6 Astra / Sol / Luna)** | Vision + text | Image input on all three; 1.05M context |
 | **Claude API (Opus 5.5 / Sonnet 5.5)** | Vision + text | OCR; PDF and document understanding; 1M context |
 | **Gemini API (Gemini 4 Argon)** | Vision + video + audio + text | 1M context |
-| **Llama 4 Scout / Maverick** | Open VLM | MoE; self-hostable |
+| **Llama 4 Scout / Llama 4 Maverick** | Open VLM | MoE; self-hostable |
 | **Qwen3-VL / InternVL3.5** | Open VLM | Open weights; OCR and GUI tasks |
 | **gpt-transcribe / gpt-live-transcribe** | ASR | OpenAI hosted; file and realtime transcription |
 | **Whisper** | ASR | large-v3: open weights; multilingual; self-hostable |

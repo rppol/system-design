@@ -542,10 +542,11 @@ GROUP BY service;
 | Argo CD Notifications | Deploy-finished events | `on-deployed` trigger, webhook service |
 | PagerDuty / incident.io | Incident events | Add a "caused by deploy" field to the postmortem template |
 | Backstage catalog | Service-to-owner and repo mapping | Required for per-team views, see [Platform Engineering & IDP](../platform_engineering_and_idp/platform_engineering_and_idp.md) |
-| Data warehouse (BigQuery, Snowflake, Postgres) | Raw events and derived tables | Definitions as versioned SQL |
+| BigQuery / Snowflake / PostgreSQL | Data warehouse for raw events and derived tables | Definitions as versioned SQL |
 | Grafana / Looker Studio | Dashboards | Show counts next to rates |
 | DX / LinearB / Jellyfish / Swarmia / Faros | Commercial engineering-intelligence platforms | Check their definitions against dora.dev |
-| Survey tools (internal forms, vendor DevEx surveys) | Perceptual data | Anonymity threshold of five per team |
+
+- Survey tools, such as internal forms or vendor DevEx surveys, collect perceptual data. Keep an anonymity threshold of five per team.
 
 ---
 

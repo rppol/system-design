@@ -455,7 +455,7 @@ class FixedStack<E> {
 | **PlantUML** | Text-based UML with the widest notation coverage of any tool here (every UML diagram type, not just class/sequence/state) — common in enterprise design-doc pipelines and IDE plugins, but does not render natively on GitHub. |
 | **draw.io / diagrams.net** | Free-form drag-and-drop diagramming, browser-based or desktop; good for whiteboard-style sketches during an interview or design review, weaker for keeping a diagram in sync with code since nothing generates it from source. |
 | **Excalidraw** | Hand-drawn-style free-form sketching; popular for quick, informal architecture and interaction sketches, not UML-notation-strict. |
-| **IDE class-diagram generators** (IntelliJ IDEA's Diagrams view, Eclipse's UML plugins) | Generate an as-built class diagram directly from source — useful for understanding an unfamiliar codebase's actual relationships, as opposed to designing new ones. |
+| **IntelliJ IDEA / Eclipse** | IDE class-diagram generators (IntelliJ IDEA's Diagrams view, Eclipse's UML plugins) generate an as-built class diagram directly from source — useful for understanding an unfamiliar codebase's actual relationships, as opposed to designing new ones. |
 
 ---
 

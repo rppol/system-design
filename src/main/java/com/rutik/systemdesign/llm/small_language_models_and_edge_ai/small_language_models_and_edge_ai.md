@@ -970,7 +970,7 @@ def build_prompt(history: list[str], user_msg: str, summary: str) -> str:
 | gpt-oss-20b | 21B / 3.6B active | Apache 2.0 | The 16 GB option: MoE with MXFP4 weights | openai/gpt-oss-20b |
 | Phi-4 | 14B | MIT | Reasoning at 14B | microsoft/phi-4 |
 | LLaMA 3.2 1B / 3B | 1B, 3B | Meta LLaMA | Official SpinQuant INT4 mobile builds | meta-llama/Llama-3.2-1B-Instruct |
-| Gemma 3n E2B / E4B | ~2B, ~4B effective | Gemma ToS | Mobile-first multimodal | google/gemma-3n-E4B-it |
+| Gemma 3n E2B / Gemma 3n E4B | ~2B, ~4B effective | Gemma ToS | Mobile-first multimodal | google/gemma-3n-E4B-it |
 | Gemma 3 270M | 270M | Gemma ToS | Task-specific fine-tuning at tiny size | google/gemma-3-270m-it |
 | Moondream 2 | 1.86B | Apache 2.0 | On-device vision | vikhyatk/moondream2 |
 
@@ -1006,7 +1006,8 @@ def build_prompt(history: list[str], user_msg: str, summary: str) -> str:
 | Optimum | Hugging Face | ONNX/ONNX-INT8 | Production ONNX quantization |
 | coremltools | PyTorch/ONNX | Core ML | Apple ecosystem conversion |
 | `mlx_lm.convert` | Hugging Face | MLX safetensors | `-q --q-bits 4\|8` quantizes during conversion for Apple silicon |
-| Vendor QAT checkpoints | — | Q4_0 / int4 | Not a tool: check whether the model vendor already shipped quantization-aware-trained weights (§4.4) before running PTQ yourself |
+
+- Vendor QAT checkpoints are not a tool. Before you run PTQ yourself, check if the model vendor already shipped quantization-aware-trained weights (Q4_0 or int4, §4.4).
 
 ### Fine-tuning Frameworks for SLMs
 

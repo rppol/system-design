@@ -436,7 +436,8 @@ Complexity is `O((log N)²·log log N·log log log N)` — **polynomial in the n
 | OpenSSL / BoringSSL | ship hybrid groups such as `X25519MLKEM768` in production TLS |
 | NIST FIPS 203 / 204 / 205 | the ratified standards: ML-KEM, ML-DSA, SLH-DSA |
 | Universal hashing families | randomization as an adversarial-input defence, not a speed trick |
-| Randomized data structures (treaps, skip lists) | expected-case guarantees without balancing logic |
+
+- Randomized data structures (treaps, skip lists) give expected-case guarantees without balancing logic.
 
 ---
 

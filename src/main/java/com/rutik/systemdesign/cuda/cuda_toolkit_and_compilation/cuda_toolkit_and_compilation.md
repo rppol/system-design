@@ -881,8 +881,9 @@ nvcc -gencode arch=compute_80,code=sm_80 \
 | CompileIQ (CUDA 13.3) | Compiler autotuning framework | Searches PTXAS and NVCC Advanced Controls against your own kernel benchmark and writes an Advanced Control File (ACF), applied with `nvcc --apply-controls=<file>`; covers CUDA C++, Triton, and Helion kernels; not supported in NVRTC |
 | nvcc | Language level `nvcc`/`nvrtc` accept | CUDA 13.3 adds full C++23 in `nvcc` and `nvrtc`; CUDA 13.4 adds GCC 16 and Clang 22 as host compilers |
 | PTX ISA (9.4, CUDA 13.4) | Virtual ISA version | The PTX version a 13.4 `nvcc` emits; a driver older than the toolkit cannot JIT it |
-| Windows on Arm (CUDA 13.4) | Platform support | Toolkit support for Windows on Arm on RTX Spark devices |
 | CUDA Toolkit (13.5, November 2026, current; driver branch R620) | Toolkit release | PTX ISA 9.5; CCCL 3.5; cuda.core 1.2; GA support for Vera Rubin (`sm_107`); CUDA Tile C++ adds `ct::scaled_mma()` for block-scaled MMA; NVCC/PTXAS `-pic` (`--position-independent-code`) deprecated; `nvprune --precompile` compiles embedded PTX/Tile IR to SASS during pruning; device-side control of TMA out-of-bounds addressing; 1-, 2- and 16-byte atomics with explicit memory ordering and scope on compute capability 10.0 and higher |
+
+- CUDA 13.4 adds toolkit support for Windows on Arm on RTX Spark devices.
 
 ---
 

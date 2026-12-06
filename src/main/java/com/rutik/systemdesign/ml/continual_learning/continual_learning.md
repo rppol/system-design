@@ -789,9 +789,10 @@ The square of an average is not the average of squares: for gradients that point
 | Avalanche (ContinualAI) | End-to-end PyTorch continual-learning library | Strategies include Naive, EWC, LwF, GEM, AGEM, SI, MAS, Replay, GDumb, iCaRL, PNN; benchmarks such as `SplitMNIST`; `forgetting_metrics` |
 | Mammoth | PyTorch framework from the DER authors | Reference implementations of DER, DER++ and many replay methods |
 | PyTorch | Training, hooks, per-example gradients | `torch.func.vmap` with `torch.func.grad` speeds up Fisher estimation |
-| Benchmarks | Split MNIST, permuted MNIST, split CIFAR-100, CORe50, CLEAR | Report the scenario with every result |
-| Experiment tracking | Store the accuracy matrix per run | See [Experiment Tracking and Versioning](../experiment_tracking_and_versioning/experiment_tracking_and_versioning.md) |
-| Drift monitoring | Decide when an increment is needed | See [Monitoring and Drift Detection](../monitoring_and_drift_detection/monitoring_and_drift_detection.md) |
+
+- Benchmarks: Split MNIST, permuted MNIST, split CIFAR-100, CORe50 and CLEAR. Report the scenario with every result.
+- Experiment tracking stores the accuracy matrix per run. See [Experiment Tracking and Versioning](../experiment_tracking_and_versioning/experiment_tracking_and_versioning.md).
+- Drift monitoring decides when an increment is needed. See [Monitoring and Drift Detection](../monitoring_and_drift_detection/monitoring_and_drift_detection.md).
 
 ---
 

@@ -543,8 +543,9 @@ The broken version is correct algebra and wrong arithmetic. It fails only for la
 | PyTorch | ML coding for deep learning roles | Some rounds allow `torch` but not `torch.nn` |
 | Jupyter / Colab | Take-homes | Submit a clean notebook plus a script that reproduces the result |
 | scikit-learn | Take-homes, design discussions | Fine to use unless the prompt says "from scratch" |
-| Whiteboard tools (Excalidraw, Miro, a shared doc) | System design over video | Practice drawing a pipeline fast in the tool the company uses |
-| An AI assistant in the editor | AI-assisted rounds | Practice reviewing generated code under time pressure |
+| Excalidraw / Miro | System design over video | Whiteboard tools, or a shared doc. Practice drawing a pipeline fast in the tool the company uses |
+
+- In AI-assisted rounds you get an AI assistant in the editor. Practice reviewing generated code under time pressure.
 
 ---
 

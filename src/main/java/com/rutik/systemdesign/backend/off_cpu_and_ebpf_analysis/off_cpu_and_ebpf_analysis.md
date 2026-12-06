@@ -688,11 +688,11 @@ The right instrument for a 640k/sec function is a **sampling** profiler (it is o
 | Category | Tools | Notes |
 |---|---|---|
 | eBPF front-ends | **bpftrace**, **bcc** (`tools/`), **libbpf + CO-RE** | bpftrace for one-liners and ad-hoc questions; bcc's ~100 tools for the standard answers; libbpf/CO-RE for a shipped binary that runs on any kernel without headers |
-| Off-CPU | `offcputime`, `offwaketime`, `wakeuptime`, `async-profiler -e wall` | `offwaketime` adds the *waker's* stack, which answers "who is holding the lock" rather than just "we are waiting on a lock" |
+| Off-CPU | `offcputime`, `offwaketime`, `wakeuptime`, `async-profiler` (`-e wall`) | `offwaketime` adds the *waker's* stack, which answers "who is holding the lock" rather than just "we are waiting on a lock" |
 | Scheduler | `runqlat`, `runqslower`, `runqlen`, `cpudist`, PSI (`/proc/pressure/cpu`) | PSI is free and always on — use it as the alert, `runqlat` as the drill-down |
 | Storage | `biolatency`, `biosnoop`, `biotop`, `ext4slower` / `xfsslower` / `btrfsslower`, `cachestat` | `biolatency` is below the filesystem, so it is ground truth about the device |
 | Network | `tcpretrans`, `tcpconnect`, `tcpconnlat`, `tcplife`, `tcptop`, `sockstat` | `tcplife` gives one line per closed connection with duration and bytes — excellent for connection-churn findings |
-| Syscalls / processes | `execsnoop`, `opensnoop`, `syscount`, `funclatency`, `argdist`, `trace` | `execsnoop` catches short-lived processes nothing else sees |
+| Syscalls / processes | `execsnoop`, `opensnoop`, `syscount`, `funclatency`, `argdist`, bcc `trace` | `execsnoop` catches short-lived processes nothing else sees |
 | Application probes | User Statically-Defined Tracing, JVM DTrace probes, CPython | A `nop` when unattached; the correct way to expose your own internals |
 | Continuous / fleet | **Grafana Pyroscope**, **Parca**, **OpenTelemetry eBPF profiler** | The productionised form — see [Continuous Profiling](../../hld/observability/continuous_profiling.md) |
 | Non-tracing eBPF | **Cilium** (networking/policy), **Pixie** (auto-instrumented protocol tracing), **Falco** (runtime security) | Same VM, different hooks — evidence the platform outgrew observability |

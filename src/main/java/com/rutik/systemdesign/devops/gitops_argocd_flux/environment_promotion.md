@@ -426,7 +426,7 @@ If your rollback is `kubectl rollout undo`, you have a second mechanism that byp
 | Kustomize / Helm | the per-environment configuration layer promotion writes into |
 | `yq` / `kustomize` | the two commands most hand-rolled promotion scripts are built from |
 | CODEOWNERS + branch protection | where the "who may promote" policy lives when there is no controller |
-| Sigstore cosign + policy admission | asserts the promoted digest is the one CI signed, closing the loop |
+| Sigstore cosign | with policy admission, asserts the promoted digest is the one CI signed, closing the loop |
 
 ---
 

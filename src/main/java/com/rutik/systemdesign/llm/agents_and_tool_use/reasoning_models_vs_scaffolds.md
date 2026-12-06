@@ -647,9 +647,10 @@ of record.
 | **Anthropic task budgets** (beta `task-budgets-2026-03-13`) | Scaffold-side cost ceiling on top of per-call thinking | Advisory, token-denominated; Section 10 Pitfall 2 |
 | **[LangGraph](../agentic_frameworks/langgraph.md)** | Thin-scaffold state machine | `StateGraph` for the loop, retries, and checkpointing a thin scaffold needs |
 | **OpenAI Responses API** | Reasoning-item persistence across turns | The cross-vendor case for scaffold-owned reasoning state, Section 7 |
-| **[Sandboxed Code Execution](sandboxed_code_execution.md)** | The verifier for row-5 heavy external search | Test execution as a cheap external check the model cannot substitute for |
 | **LangSmith / Langfuse** | Scaffold-side audit logging | Log decisions and tool calls, not the model's opaque thinking blocks (Pitfall 3) |
-| **[Durable Long-Running Agents](durable_long_running_agents.md)** | State that must survive a restart | Temporal/Inngest/Restate-style checkpointing — never a model responsibility |
+| Temporal / Inngest / Restate | State that must survive a restart | Checkpointing for [Durable Long-Running Agents](durable_long_running_agents.md), never a model responsibility |
+
+- [Sandboxed Code Execution](sandboxed_code_execution.md) is the verifier for row-5 heavy external search. Test execution is a cheap external check that the model cannot substitute for.
 
 ---
 

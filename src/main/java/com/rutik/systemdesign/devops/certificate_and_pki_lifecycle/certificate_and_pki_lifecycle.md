@@ -803,7 +803,7 @@ sudo kubeadm certs renew all
 | cert-manager | Certificate, issuer and renewal controller for Kubernetes: ACME, CA, Vault, CyberArk and external issuers |
 | trust-manager | Distributes CA bundles to namespaces from Secret, ConfigMap and inline sources |
 | approver-policy | Policy-based approval for cert-manager CertificateRequests with CEL validation |
-| csi-driver | Per-Pod certificate volumes whose keys stay in node memory |
+| cert-manager csi-driver | Per-Pod certificate volumes whose keys stay in node memory |
 | csi-driver-spiffe | Delivers SPIFFE X.509-SVIDs to Pods through cert-manager |
 | istio-csr | Serves Istio workload certificate requests through cert-manager issuers |
 | cmctl | CLI to renew, inspect, approve and deny cert-manager resources |

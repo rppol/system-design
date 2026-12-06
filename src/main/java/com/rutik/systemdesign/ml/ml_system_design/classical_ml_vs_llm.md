@@ -433,15 +433,16 @@ All six share the same root cause wearing different clothes: something was assum
 | RAG stacks (vector DB + LLM) | Knowledge-grounded QA over changing corpora |
 | Distillation / labeling pipelines (Snorkel, LLM-as-labeler) | Turn LLM quality into classical economics |
 | Cost/latency observability (per-call token + $ tracking) | Make the marginal-cost curve visible before scale bites |
-| Eval harnesses (Promptfoo, DeepEval, OpenAI Evals) | Golden-set regression gates that catch prompt/model-version drift before it reaches users |
-| LLM gateways / routers (LiteLLM, Portkey) | Multi-provider failover so a single vendor outage does not own your p99 |
-| Structured-output tooling (function calling, Instructor + Pydantic) | Force machine-parseable output, cutting the retry rate that quietly inflates per-call cost |
+| Promptfoo / DeepEval / OpenAI Evals | Eval harnesses: golden-set regression gates that catch prompt/model-version drift before it reaches users |
+| LiteLLM / Portkey | LLM gateways and routers: multi-provider failover so a single vendor outage does not own your p99 |
+| Instructor / Pydantic | Structured-output tooling, with function calling: force machine-parseable output, cutting the retry rate that quietly inflates per-call cost |
 | Self-hosted serving for open-weights models (vLLM, TGI, Ollama) | Run a small open-weights model on your own GPU when data residency or vendor risk rules out a hosted API |
-| Calibration tooling (Platt scaling, temperature scaling) | Turn a trained model's raw score into a probability a threshold-based product can trust — see `case_studies/cross_cutting/model_calibration_and_thresholding.md` |
-| Feature stores (Feast, Tecton) | Serve the same numeric features to a classical model at training and serving time with point-in-time correctness — the plumbing an LLM path doesn't need but a classical or hybrid one does |
-| Model serving frameworks (Triton, ONNX Runtime, BentoML) | Low-latency, batched serving for the classical or distilled side of a hybrid — see [model_serving_and_inference.md](../model_serving_and_inference/model_serving_and_inference.md) |
+| Feast / Tecton | Feature stores: serve the same numeric features to a classical model at training and serving time with point-in-time correctness — the plumbing an LLM path doesn't need but a classical or hybrid one does |
+| NVIDIA Triton / ONNX Runtime / BentoML | Model serving frameworks: low-latency, batched serving for the classical or distilled side of a hybrid — see [model_serving_and_inference.md](../model_serving_and_inference/model_serving_and_inference.md) |
 | Weak supervision (Snorkel labeling functions, LLM-as-labeler pipelines) | Turn heuristics and LLM output into a noisy-but-usable training set for the classical side, faster than pure hand-labeling — see `../active_learning_and_weak_supervision/active_learning_and_weak_supervision.md` |
-| LLM observability (Langfuse, Arize Phoenix) | Trace prompts, track per-version accuracy, and catch the drift Section 10's third pitfall describes |
+| Langfuse / Arize Phoenix | LLM observability: trace prompts, track per-version accuracy, and catch the drift Section 10's third pitfall describes |
+
+- Calibration (Platt scaling, temperature scaling) turns a trained model's raw score into a probability that a threshold-based product can trust. See `case_studies/cross_cutting/model_calibration_and_thresholding.md`.
 
 Most of this list is not new to this module — it is the standard classical-ML and LLM-ops toolchain from elsewhere in this section and `llm/`, assembled here for what each tool's *job* is inside this specific decision, not as a fresh inventory. The two rows worth calling out because they are easy to skip: an eval harness is what turns "the LLM seemed fine" into a number (Section 10's sixth pitfall), and calibration tooling is what makes a classical score usable as a threshold input at all (Section 8) — neither is optional once a design depends on either claim.
 

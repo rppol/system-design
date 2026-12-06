@@ -650,7 +650,8 @@ scheduled inside, and the first sign is a missed SLA, not a build failure.
 | Qdrant filterable HNSW + ACORN-1 | Vector database feature | Both extra-edges and hop-expansion in-filter strategies, chosen per query by measured selectivity |
 | Weaviate ACORN | Vector database feature | Adaptive filtered traversal combining roaring-bitmap pre-filtering with hop-expansion, default-enabled |
 | Milvus cost-based filter planner | Vector database feature | Chooses among pre-filter, in-filter, and post-filter per query via a cost model |
-| Matryoshka-trained embedding models (OpenAI `text-embedding-3`, Gemini embedding, Voyage, Jina v3, Nomic v1.5) | Embedding models | Truncatable-prefix embeddings — the dimensionality lever independent of quantization |
+
+- Matryoshka-trained embedding models (OpenAI `text-embedding-3`, Gemini embedding, Voyage, Jina v3, Nomic v1.5) give truncatable-prefix embeddings. That is the dimensionality lever, independent of quantization.
 
 ---
 

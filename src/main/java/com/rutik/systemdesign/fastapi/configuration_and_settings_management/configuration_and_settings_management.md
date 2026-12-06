@@ -721,7 +721,7 @@ class Settings(BaseSettings):
 
 | Tool | Type validation | Secret masking | Layered files | Vault / AWS SM | FastAPI DI | Startup fail-fast |
 |---|---|---|---|---|---|---|
-| `pydantic-settings` 2.16 | Full Pydantic v2 | `SecretStr` | Multi-file list; TOML/YAML/JSON/pyproject sources | AWS Secrets Manager and SSM sources built in; Vault needs a custom source | `Depends()` native | Yes |
+| `pydantic-settings` (2.16) | Full Pydantic v2 | `SecretStr` | Multi-file list; TOML/YAML/JSON/pyproject sources | AWS Secrets Manager and SSM sources built in; Vault needs a custom source | `Depends()` native | Yes |
 | `dynaconf` 3.x | Partial (casting) | Via Vault loader | TOML/YAML/JSON/env | Vault built in; AWS needs a custom loader | Adapter needed | Yes (with validators) |
 | `python-dotenv` | None | None | Single file | None | None | No |
 | `environs` | `marshmallow` based | None | Single file | None | Adapter needed | Yes |

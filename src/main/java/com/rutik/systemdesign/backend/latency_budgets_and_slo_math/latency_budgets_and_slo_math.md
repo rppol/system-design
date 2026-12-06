@@ -480,7 +480,7 @@ resilience4j:
 | Sloth / OpenSLO / Pyrra | Generate SLO recording rules and burn-rate alerts from a declarative spec |
 | gRPC | Native absolute-deadline propagation |
 | Envoy / Istio (`x-envoy-expected-rq-timeout-ms`, retry budgets) | Enforce per-hop timeouts and cap retry amplification at the mesh |
-| Resilience4j `TimeLimiter` + `Retry` | Per-hop budget enforcement inside the JVM |
+| Resilience4j `TimeLimiter` + Resilience4j `Retry` | Per-hop budget enforcement inside the JVM |
 | `ping` / `mtr` / `iperf3` | Measure the actual RTT floor of your topology before assuming it |
 | CloudPing | Published region-pair RTTs for design-time budgeting |
 | k6 / Gatling | Validate the budget under load without coordinated omission |

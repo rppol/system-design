@@ -862,7 +862,8 @@ A shuffled-labels control is the cheap cross-check: fit the same classifier on r
 | DomainBed | Domain generalization testbed (seven datasets, nine baselines, three selection criteria) | Released with Gulrajani and Lopez-Paz; use it to see ERM as a baseline |
 | WILDS | In-the-wild distribution-shift benchmark, 10 datasets | Open-source package with data loading and standard evaluation (wilds.stanford.edu) |
 | LoRA / QLoRA / PEFT | Parameter-efficient transfer for large models | See [LoRA](../../llm/fine_tuning/lora.md), [QLoRA](../../llm/fine_tuning/qlora.md), [PEFT Methods](../../llm/fine_tuning/peft_methods.md) |
-| Drift detectors (MMD, classifier drift, PSI) | Production detection | See [Monitoring and Drift Detection](../monitoring_and_drift_detection/monitoring_and_drift_detection.md) and [Production Quality Monitoring and Drift](../../mlops/production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md) |
+
+- Drift detectors (MMD, classifier drift, PSI) do production detection. See [Monitoring and Drift Detection](../monitoring_and_drift_detection/monitoring_and_drift_detection.md) and [Production Quality Monitoring and Drift](../../mlops/production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md).
 
 ---
 

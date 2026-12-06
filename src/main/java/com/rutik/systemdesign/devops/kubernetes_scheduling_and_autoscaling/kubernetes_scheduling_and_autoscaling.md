@@ -614,7 +614,7 @@ spec: {minAvailable: 2, selector: {matchLabels: {app: web}}}
 | Prometheus Adapter | Custom/external metrics for HPA |
 | Goldilocks | Surfaces VPA recommendations as dashboards |
 | `kubectl describe node` | allocatable vs requested, taints |
-| DRA (`resource.k8s.io`) + vendor kubelet plugins | Claims-based device allocation (GPU, FPGA, SR-IOV NICs) |
+| Dynamic Resource Allocation (`resource.k8s.io`) | Claims-based device allocation (GPU, FPGA, SR-IOV NICs) through vendor kubelet plugins |
 | Kueue / Volcano | Job queueing, quotas, fair-share, gang scheduling |
 | `Workload` / `PodGroup` | Native, Beta (off by default), quota-free gang scheduling primitive |
 

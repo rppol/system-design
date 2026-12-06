@@ -577,35 +577,34 @@ The 3x peak factor (§5.8), the 100:1 read:write ratio, and the 90% cache-hit ra
 | **Azure Pricing Calculator** (azure.microsoft.com/pricing/calculator) | Same, for Azure |
 | **"Latency Numbers Every Programmer Should Know"** (gist.github.com/jboner/2841832; interactive version at colin-scott.github.io/personal_website/research/interactive_latency.html) | The canonical latency ladder (§5.2), tracing back to a 2012 talk by Jeff Dean, popularized as a gist by Jonas Boner, kept updated for modern hardware by Colin Scott |
 | **Little's Law** (queueing theory, general) | L = lambda x W — connects concurrency, arrival rate, and time-in-system; used in §6.4 and in sizing any thread pool, connection pool, or in-flight-request budget |
-| **AWS S3 / EC2 published pricing pages** (aws.amazon.com/s3/pricing, aws.amazon.com/ec2/pricing/on-demand) | Primary source for the storage and compute figures in §5.3 and §6 |
-| **Cloud vendor engineering blogs** (Cloudflare Blog, Netflix Tech Blog, Discord Engineering) | Where real published traffic/capacity numbers (§7) come from — always prefer a vendor's own blog post over a secondary aggregator when citing a number |
-| **Load testing tools** (k6, Locust, Apache JMeter, Gatling) | Where an estimate gets validated against reality once the "should we build this" decision is made — see [Load and Performance Testing](../../backend/load_and_performance_testing/load_and_performance_testing.md) |
-| **AWS data-transfer-out pricing page** (aws.amazon.com/ec2/pricing/on-demand, "Data Transfer" tab) | Source for the tiered internet-egress rates used in §6.3 ($0.09/GB first 10 TB/month, 100 GB/month free tier, dropping to $0.05/GB above 150 TB/month) |
-| **Google Cloud Storage pricing page** (cloud.google.com/storage/pricing) | Source for the GCS Standard $0.020/GB-month figure in §5.3 — cross-checking one number against two vendors is a fast way to sanity-check a price before quoting it |
-| **`EXPLAIN` / query planner output** (any RDBMS) | Where an estimate gets replaced by a measured number once a specific query is the bottleneck under discussion — see [Query Optimization](../../backend/query_optimization/query_optimization.md) |
-| **Erlang C / queueing calculators** (general queueing theory tooling) | For workloads where request arrival is bursty enough that a plain average-based estimate materially understates the servers needed to hit a target wait-time percentile — a deeper tool than Little's Law alone when the *distribution* of arrivals, not just the mean rate, matters |
+| **S3 / Amazon EC2** | Their published pricing pages (aws.amazon.com/s3/pricing, aws.amazon.com/ec2/pricing/on-demand) are the primary source for the storage and compute figures in §5.3 and §6 |
+| **k6 / Locust / Apache JMeter / Gatling** | Load testing tools: where an estimate gets validated against reality once the "should we build this" decision is made — see [Load and Performance Testing](../../backend/load_and_performance_testing/load_and_performance_testing.md) |
+| **GCS** | Its pricing page (cloud.google.com/storage/pricing) is the source for the GCS Standard $0.020/GB-month figure in §5.3 — cross-checking one number against two vendors is a fast way to sanity-check a price before quoting it |
+| **`EXPLAIN`** (any RDBMS) | Query planner output: where an estimate gets replaced by a measured number once a specific query is the bottleneck under discussion — see [Query Optimization](../../backend/query_optimization/query_optimization.md) |
+| **Erlang C** (general queueing theory) | Queueing calculators for workloads where request arrival is bursty enough that a plain average-based estimate materially understates the servers needed to hit a target wait-time percentile — a deeper tool than Little's Law alone when the *distribution* of arrivals, not just the mean rate, matters |
 | **Google SRE Workbook, "Capacity Planning" chapter** (sre.google/workbook/capacity-planning) | The production-grade companion to this module's interview-grade discipline — demand forecasting, headroom policy, and load testing as an ongoing practice rather than a one-time estimate |
+
+- The AWS data-transfer-out pricing page (aws.amazon.com/ec2/pricing/on-demand, "Data Transfer" tab) is the source for the tiered internet-egress rates in §6.3: $0.09/GB for the first 10 TB/month, a 100 GB/month free tier, and $0.05/GB above 150 TB/month.
+- Cloud vendor engineering blogs (Cloudflare Blog, Netflix Tech Blog, Discord Engineering) are where real published traffic and capacity numbers (§7) come from. Prefer a vendor's own blog post over a secondary aggregator when you cite a number.
 
 ### Quick-Reference Numbers (verified, this module's sources)
 
-| Figure | Value | Verified against |
-|---|---|---|
-| Seconds/day (rounded) | ~10⁵ (actual 86,400) | Arithmetic convention, §3 |
-| Interview-standard peak factor | ~3x daily average | Interview convention, derivation in §5.8 |
-| Default storage replication factor | 3x | [Database Sharding](../database_sharding/database_sharding.md) |
-| L1 cache reference | 1 ns | jboner/2841832 gist, §5.2 |
-| Main memory reference | 100 ns | jboner/2841832 gist, §5.2 |
-| SSD 4 KB random read | ~16,000 ns | jboner/2841832 gist, §5.2 |
-| Same-datacenter round trip | ~500,000 ns | jboner/2841832 gist, §5.2 |
-| Cross-continent round trip | ~150,000,000 ns | jboner/2841832 gist, §5.2 |
-| AWS S3 Standard (us-east-1, first 50 TB) | $0.023/GB-month | aws.amazon.com/s3/pricing |
-| AWS S3 Glacier Flexible Retrieval | $0.0036/GB-month | aws.amazon.com/s3/pricing |
-| GCP Cloud Storage Standard (us-central1) | $0.020/GB-month | cloud.google.com/storage/pricing |
-| AWS internet egress, first 10 TB/month | $0.09/GB (100 GB/month free) | aws.amazon.com/ec2/pricing/on-demand |
-| AWS EC2 m6i.large on-demand (us-east-1) | ~$0.096/hr (2 vCPU) | AWS EC2 pricing, current published rate |
-| AWS S3 Standard durability | 99.999999999% (11 nines) | aws.amazon.com/s3 |
+- Seconds/day (rounded): ~10⁵ (actual 86,400). Verified against: Arithmetic convention, §3.
+- Interview-standard peak factor: ~3x daily average. Verified against: Interview convention, derivation in §5.8.
+- Default storage replication factor: 3x. Verified against: [Database Sharding](../database_sharding/database_sharding.md).
+- L1 cache reference: 1 ns. Verified against: jboner/2841832 gist, §5.2.
+- Main memory reference: 100 ns. Verified against: jboner/2841832 gist, §5.2.
+- SSD 4 KB random read: ~16,000 ns. Verified against: jboner/2841832 gist, §5.2.
+- Same-datacenter round trip: ~500,000 ns. Verified against: jboner/2841832 gist, §5.2.
+- Cross-continent round trip: ~150,000,000 ns. Verified against: jboner/2841832 gist, §5.2.
+- AWS S3 Standard (us-east-1, first 50 TB): $0.023/GB-month. Verified against: aws.amazon.com/s3/pricing.
+- AWS S3 Glacier Flexible Retrieval: $0.0036/GB-month. Verified against: aws.amazon.com/s3/pricing.
+- GCP Cloud Storage Standard (us-central1): $0.020/GB-month. Verified against: cloud.google.com/storage/pricing.
+- AWS internet egress, first 10 TB/month: $0.09/GB (100 GB/month free). Verified against: aws.amazon.com/ec2/pricing/on-demand.
+- AWS EC2 m6i.large on-demand (us-east-1): ~$0.096/hr (2 vCPU). Verified against: AWS EC2 pricing, current published rate.
+- AWS S3 Standard durability: 99.999999999% (11 nines). Verified against: aws.amazon.com/s3.
 
-Treat this table as a starting point to re-verify at time of use (§9), not a value to memorize permanently — cloud pricing in particular changes, and §11's calculator links above are the authoritative current source.
+Treat this list as a starting point to re-verify at time of use (§9), not a value to memorize permanently — cloud pricing in particular changes, and §11's calculator links above are the authoritative current source.
 
 ---
 

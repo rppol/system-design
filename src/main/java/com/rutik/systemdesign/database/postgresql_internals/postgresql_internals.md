@@ -625,7 +625,8 @@ order, with per-table scores in `pg_stat_autovacuum_scores` (see Autovacuum Trig
 | `log_lock_waits` | `off` | **`on`** | Any wait longer than `deadlock_timeout` (1 s) is logged, so lock-heavy workloads see more log volume after upgrade. |
 | `standard_conforming_strings` | settable | **always `on`** | A dump taken by a pre-19 `pg_dump` from a server with the setting `off` does not load correctly. Dump with the PG19 `pg_dump`. `escape_string_warning` is gone. |
 | `md5_password_warnings` | n/a | **`on`** | Every successful MD5 password login emits a warning. Move roles to SCRAM-SHA-256. |
-| RADIUS auth | supported | **removed** | `pg_hba.conf` lines with `radius` stop working. PostgreSQL only spoke RADIUS over UDP, which the project judged unfixably insecure. |
+
+- RADIUS auth is removed in PG19. `pg_hba.conf` lines with `radius` stop working. PostgreSQL only spoke RADIUS over UDP, which the project judged unfixably insecure.
 
 Also in 19: `io_method=worker` scales its I/O worker count between `io_min_workers` and
 `io_max_workers`. SQL/PGQ property-graph queries, `FOR PORTION OF` temporal

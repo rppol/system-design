@@ -658,7 +658,7 @@ __device__ int count_lanes_below_matching(int pred) {
 | HIP (7.17.0) | runtime API and kernel language (ROCm 10.2.0) |
 | `amdclang++` | HIP-Clang compiler; `--offload-arch=gfxNNNN` or `native` |
 | `hipcc` / `hipconfig` | legacy wrappers; `--hipcc-verbose=7` shows the real command |
-| CMake 3.21+ | `enable_language(HIP)`, `find_package(hip CONFIG)`, `CMAKE_HIP_ARCHITECTURES` |
+| CMake (3.21+) | `enable_language(HIP)`, `find_package(hip CONFIG)`, `CMAKE_HIP_ARCHITECTURES` |
 | `hipify-clang` | AST-based CUDA to HIP translator, CUDA up to 13.2.0 |
 | `hipify-perl` | pattern-based translator, no CUDA install needed |
 | `hipexamine.sh` / `hipexamine-perl.sh` | dry-run statistics per file and per directory |

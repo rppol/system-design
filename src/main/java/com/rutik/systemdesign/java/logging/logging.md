@@ -716,8 +716,8 @@ A mid-size SaaS company's security team received the public Log4Shell disclosure
 | Micrometer `context-propagation` | Context bridging library | Bridges MDC/ThreadLocal with reactive/virtual-thread contexts |
 | OWASP Dependency-Check / Snyk / Dependabot | Software composition analysis | Catches vulnerable transitive versions — the standard post-Log4Shell practice |
 | OpenTelemetry Java agent (`opentelemetry-javaagent`) | 2.32.x | `-javaagent:opentelemetry-javaagent.jar`, auto-instruments libraries with no code change; auto-populates MDC with `trace_id`/`span_id`/`trace_flags` |
-| `opentelemetry-logback-appender-1.0` | 2.32.x-alpha | Forwards Logback events directly to the OpenTelemetry Log SDK over OTLP, bypassing local disk |
-| `opentelemetry-log4j-appender-2.17` | 2.32.x-alpha | Same role for Log4j2 2.17+ |
+| `opentelemetry-logback-appender` | 2.32.x-alpha | Artifact `opentelemetry-logback-appender-1.0`. Forwards Logback events directly to the OpenTelemetry Log SDK over OTLP, bypassing local disk |
+| `opentelemetry-log4j-appender` | 2.32.x-alpha | Artifact `opentelemetry-log4j-appender-2.17`. Same role for Log4j2 2.17+ |
 
 ### OpenTelemetry Beyond `trace_id`/`span_id` — Auto-Instrumentation and Log Appenders
 
