@@ -564,6 +564,69 @@ upload size, `CompressionStream("gzip")` compresses a request body in the browse
 `Content-Encoding: gzip` yourself and confirm the server decodes request bodies, which most do
 not by default.
 
+### 6.10 Requests the browser sends before the page asks: Early Hints and speculation
+
+Two mechanisms start network work before the document that needs it exists. Early Hints
+let the server name critical resources while it is still building the HTML. Speculation
+Rules let the current page request the *next* document before the user clicks.
+
+**Early Hints (`103`).** A server-rendered page spends its think time in the database and the
+templates before it sends the first byte of HTML. During that time the browser is idle.
+A `103 Early Hints` informational response, sent at once, carries `Link` headers the browser
+can act on:
+
+```
+HTTP/2 103
+Link: <https://cdn.example>; rel=preconnect; crossorigin
+Link: </assets/app-3f9a.css>; rel=preload; as=style
+
+HTTP/2 200
+Content-Type: text/html
+Link: </assets/app-3f9a.css>; rel=preload; as=style
+...
+```
+
+```js
+// Node 18.11+ (http and http2): send hints before the slow work
+res.writeEarlyHints({ link: ["</assets/app-3f9a.css>; rel=preload; as=style"] });
+const html = await renderPage(req);   // the slow data fetching
+res.end(html);
+```
+
+| Constraint | Detail |
+|------------|--------|
+| Request type | navigations only, the main document of a top-level page |
+| Protocol | HTTP/2 or HTTP/3 in practice; most browsers ignore a `103` on HTTP/1.1 |
+| `rel` values | Chrome and Edge 103+: `preconnect` and `preload`. Firefox: `preconnect` from 120, `preload` from 123. Safari 17+: `preconnect` only |
+| Which `103` counts | the first one only; a cross-origin redirect discards it and its fetches |
+| What to preload | only cacheable resources, or the browser fetches them a second time |
+
+Cloudflare, Fastly and Akamai can send `103` responses at the edge, and Apache (`mod_http2`),
+H2O and NGINX can send them from the origin. Chrome's own write-up reports LCP gains of
+"several hundred milliseconds" from Shopify and Cloudflare. Early Hints help only when
+server think time is long. A cached HTML response served from the edge leaves almost no gap
+to fill.
+
+**Speculative navigation requests.** A page with Speculation Rules makes Chrome fetch the
+next document ahead of the click. The performance side, including `eagerness` and the
+concurrency limits, is in
+[`../web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md`](../web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md)
+§6.8. The server sees these requests as follows:
+
+| Signal | Meaning for the server |
+|--------|------------------------|
+| `Sec-Purpose: prefetch` | a speculative fetch of the document; the user may never see it |
+| `Sec-Purpose: prefetch;prerender` | the document will also run its scripts in a hidden tab |
+| `Speculation-Rules: "/rules.json"` response header | delivers the rules as a JSON file (`application/speculationrules+json`) without editing the HTML |
+| a non-2xx final response | cancels the prerender and discards the prefetch; send `503` to refuse one |
+| `Clear-Site-Data: "prefetchCache", "prerenderCache"` | discards pending speculations, for example after login, logout or add-to-cart |
+
+Speculation needs a correct cache story on the server. A cross-site prefetch runs only when
+the user has no cookies for the target site, and a prerender is same-origin by default. A same-site,
+cross-origin target can opt in with `Supports-Loading-Mode: credentialed-prerender`. Count page views on
+activation, not on the request: a log that counts every `Sec-Purpose` request inflates
+traffic by the share of guesses that miss.
+
 ---
 
 ## 7. Real-World Examples
@@ -839,6 +902,27 @@ Because raising one request lowers the rest, applying it broadly cancels out.
 closed after around 10 seconds and you have paid a handshake for nothing — keep it to two or
 three certain origins. `dns-prefetch` costs almost nothing and saves only the 20 to 120 ms
 resolution, the right hint for an origin you might use.
+
+**Q: What does a `103 Early Hints` response do, and when does it not help?**
+**Short:** It lets the server send `preconnect` and `preload` links while it still builds the HTML, so the browser uses think time that would be idle, and it gives nothing when the HTML is already fast.
+
+The server sends `103` with `Link` headers at once, then the real `200` later. Chrome and
+Edge act on `preconnect` and `preload`, Firefox on both from version 123, and Safari 17+ on
+`preconnect` only. The browser honors hints only for top-level navigations, in practice
+only over HTTP/2 or HTTP/3, and only from the first `103`. A cross-origin redirect discards
+them. Preload only cacheable resources, or the browser fetches them twice. The gain
+depends on server think time, so measure TTFB first. A page whose HTML comes from an edge
+cache has no gap to fill.
+
+**Q: How should a server treat a request that carries `Sec-Purpose: prefetch`?**
+**Short:** As a guess the user may never see, so serve it from cache when possible, do no state changes, do not count a page view, and return a non-2xx status to refuse it.
+
+Speculation Rules make Chrome send `Sec-Purpose: prefetch` for a prefetch and
+`Sec-Purpose: prefetch;prerender` for a prerender. A non-2xx final response cancels the
+speculation, so `503` is how a loaded server refuses extra work. After login, logout or
+add-to-cart, send `Clear-Site-Data: "prefetchCache", "prerenderCache"` so a stale
+speculated page is not shown. Count traffic on activation in the page, not in the access
+log, or every missed guess shows up as a page view.
 
 **Q: How do you combine a timeout with a user-initiated cancel?**
 **Short:** Composing signals gives one derived signal that aborts as soon as any input aborts, and signal.reason afterwards says which one fired.

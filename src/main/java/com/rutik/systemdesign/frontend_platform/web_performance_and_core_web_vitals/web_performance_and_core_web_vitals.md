@@ -441,6 +441,63 @@ Three rules make this a gate rather than decoration. **It must fail the build**,
 thresholds must be tighter than field targets** (2000ms in CI against a 2500ms field goal). And
 **byte budgets matter more than metric budgets**: bundle size regresses smoothly, LCP in a cliff.
 
+### 6.8 Speculation Rules: loading the next page before the click
+
+Every fix above makes one page load faster. Speculation Rules remove the next load from the
+critical path. The page tells Chrome which URLs the user is likely to open next, and Chrome
+fetches (`prefetch`) or fully renders (`prerender`) them in the background. A prerendered
+page that the user then opens is swapped in. Its LCP is measured from activation, so it is
+often close to 0 seconds.
+
+```html
+<script type="speculationrules">
+{
+  "prerender": [{
+    "where": { "and": [
+      { "href_matches": "/*" },
+      { "not": { "href_matches": "/logout" } },
+      { "not": { "selector_matches": ".no-prerender" } }
+    ] },
+    "eagerness": "moderate"
+  }],
+  "prefetch": [{ "urls": ["/c/trail"], "eagerness": "immediate" }]
+}
+</script>
+```
+
+A list rule (`urls`) names exact URLs and defaults to `immediate`. A document rule (`where`)
+matches the links on the page with URL patterns and CSS selectors, and defaults to
+`conservative`. The `eagerness` value decides when Chrome acts:
+
+| `eagerness` | Desktop trigger | Mobile trigger | Concurrent limit (prefetch / prerender) |
+|-------------|-----------------|----------------|-----------------------------------------|
+| `immediate` | as soon as the rule is seen | same | 50 / 10 |
+| `eager` | 10ms pointer hover | 50ms after the link enters the viewport | 2 / 2 desktop, 6 / 2 mobile, oldest dropped first |
+| `moderate` | 200ms pointer hover, or `pointerdown` | 500ms after scrolling stops, viewport heuristics | 2 / 2 desktop, 6 / 2 mobile, oldest dropped first |
+| `conservative` | `pointerdown` or touch start | same | 2 / 2 |
+
+`prefetch` costs one HTML request per guess and saves the TTFB and download of the next
+document. `prerender` also runs the page's JavaScript and renders it, so it saves almost the
+whole load, at the cost of CPU, memory and every analytics side effect. Start with
+`moderate` prerender on document rules: a 200ms hover predicts a click well, and the FIFO
+limit caps the waste at two pages.
+
+Three rules keep prerendering correct:
+
+1. Exclude URLs that change state when fetched, such as `/logout`, add-to-cart links and
+   one-time tokens. A `GET` with a side effect runs during the prerender.
+2. Delay analytics and ad calls until activation. Check `document.prerendering` and wait for
+   the `prerenderingchange` event. The `web-vitals` library 3.1.0 and later measures from
+   `activationStart` for you.
+3. Expect Chrome to skip speculation when Save-Data is on, when Energy Saver is on with a low
+   battery, when memory is low, or when the user has turned off "Preload pages".
+
+Speculation Rules ship in Chromium. Other browsers ignore the `<script type="speculationrules">`
+element, so it is a safe progressive enhancement. The server side, including the
+`Sec-Purpose` header and how to refuse a prerender, is in
+[`../http_in_the_browser_and_fetch/http_in_the_browser_and_fetch.md`](../http_in_the_browser_and_fetch/http_in_the_browser_and_fetch.md)
+§6.10.
+
 ---
 
 ## 7. Real-World Examples
@@ -685,6 +742,17 @@ seconds of shifting and reports the worst one — far closer to what a user expe
 recursively fetches its static import graph, which `preload as="script"` does not. `fetchpriority`
 raises the priority of a request the parser already found, which an `img` needs since images
 start at Low.
+
+**Q: When should you prerender the next page with Speculation Rules instead of prefetching it, and what can go wrong?**
+**Short:** Prerender when a hover or tap predicts the click well, because it saves almost the whole load, but exclude side-effect URLs and delay analytics until activation.
+
+`prefetch` downloads only the next HTML document. `prerender` loads and runs the whole page
+in a hidden tab, so the activated page often reports an LCP near 0 seconds. With
+`"eagerness": "moderate"`, Chrome on desktop starts after a 200ms hover and keeps at most two
+speculations, dropping the oldest. The failures come from running a page the user never
+opened: a `/logout` or add-to-cart `GET` fires, and analytics counts a page view that did
+not happen. Exclude those URLs in the `where` clause, and hold analytics until the
+`prerenderingchange` event when `document.prerendering` is true.
 
 **Q: Where do TTFB and FCP fit if they are not Core Web Vitals?**
 **Short:** They are diagnostic metrics — TTFB good below 800ms and FCP below 1.8s at p75 — that decompose LCP without ever affecting the verdict.
