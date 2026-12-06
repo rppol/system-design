@@ -219,7 +219,7 @@ PostgreSQL MVCC row header:
   xmax: transaction ID that deleted/updated this version (0 if current)
   t_ctid: TID of this or a newer row version (self-pointing until updated)
 
-Example: UPDATE user SET name='Bob' WHERE id=1
+Example: UPDATE users SET name='Bob' WHERE id=1
 
 Before:
   Row v1: xmin=100, xmax=0,   id=1, name='Alice'  ← current version
@@ -347,7 +347,7 @@ ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC;
 -- Autovacuum settings (critical for busy tables):
 -- autovacuum_vacuum_scale_factor=0.02: vacuum when 2% of table is dead
 -- autovacuum_analyze_scale_factor=0.005: analyze when 0.5% of table changed
--- For very large tables, reduce scale_factor and increase autovacuum_workers
+-- For very large tables, reduce scale_factor and increase autovacuum_max_workers
 
 -- Force VACUUM on a table (non-blocking):
 VACUUM ANALYZE orders;
@@ -622,18 +622,20 @@ Sort  (cost=... rows=50000) (actual rows=45823 loops=1)
 -- PostgreSQL only proves that a query predicate implies an index predicate when it
 -- can compare constants, and NOW() - INTERVAL '30 days' is not one, so the planner
 -- ignores the partial index and falls back to a seq scan. Verified on PostgreSQL 16.
-CREATE INDEX CONCURRENTLY idx_orders_created_recent
-  ON orders (created_at DESC, user_id, amount);
+CREATE INDEX CONCURRENTLY idx_orders_created
+  ON orders (created_at);
 
 -- After index creation, EXPLAIN shows:
--- Index Scan using idx_orders_created_recent
+-- Bitmap Heap Scan on orders, Recheck Cond: (created_at > ...)
+--   -> Bitmap Index Scan on idx_orders_created
 -- Rows: 2,498,765 → same, but no seq scan of 97M rows
--- Time: 45s → 2.1s
+-- Time: 45s → 2.1s (still fetches user_id and amount from the heap)
 
--- Further: add covering index for the specific query shape:
+-- Further: a covering index for the query shape, then drop the narrow one:
 CREATE INDEX CONCURRENTLY idx_orders_created_covering
   ON orders (created_at)
   INCLUDE (user_id, amount);
+DROP INDEX CONCURRENTLY idx_orders_created;
 -- Time: 2.1s → 0.8s (index-only scan for recent 30 days)
 ```
 

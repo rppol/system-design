@@ -67,8 +67,8 @@ aggregate, so the aggregate stops being a dead end.
   attribute key and semantics will not change; it says nothing about whether the underlying
   behavior it measures is mature.
 - **Cost is a product, not a single knob.** Observability spend is driven by
-  `cardinality × retention × sample rate`, and moving any one of the three ten years back to
-  its origin — cardinality at the collector, retention at the storage tier, sample rate at the
+  `cardinality × retention × sample rate`, and moving any one of the three back to its
+  origin — cardinality at the collector, retention at the storage tier, sample rate at the
   root — is cheaper than moving it after the fact at the query layer.
 - **The collector is the enforcement point, not the application.** An app should emit rich,
   unfiltered telemetry; a `filter`/`transform`/attribute-redaction processor at the collector is
@@ -84,8 +84,9 @@ aggregate, so the aggregate stops being a dead end.
 
 **Exemplar mechanisms**
 - Prometheus classic-histogram exemplars: one sampled `(value, trace_id, timestamp)` triple stored
-  per bucket, exposed only in the **OpenMetrics** exposition format — a classic-format scrape never
-  carries them, independent of whether the histogram itself is classic or native.
+  per bucket. Only the **OpenMetrics** text format and the Prometheus protobuf format carry them.
+  The classic text format has no field for them. Prometheus asks for OpenMetrics by default, but
+  it stores exemplars only when it starts with `--enable-feature=exemplar-storage`.
 - Native-histogram exemplars: the same idea, attached to the sparse sketch instead of a fixed
   bucket set — see the parent module for native histograms themselves.
 - Wiring is done through a span-context supplier: the metrics client asks "is there an active span
@@ -119,8 +120,9 @@ beta and GA, the same posture you'd take toward any alpha dependency.
 profiler, Polar Signals' Parca, and OpenTelemetry's own eBPF profiler, donated by Elastic) attaches
 to the Linux kernel and periodically samples the call stack of **every process on the host**,
 across process and language boundaries, with **no agent inside the application** and no
-recompilation. The OTel eBPF profiler currently covers Go, Node.js (V8, including ARM64), .NET 9
-and 10, Ruby, and early BEAM (Erlang/Elixir) support, alongside native/compiled binaries generally.
+recompilation. The OTel eBPF profiler unwinds native code (C/C++, Go, Rust, Zig) and the HotSpot
+JVM, Python, Node.js (V8), .NET, PHP, Ruby, Perl and BEAM (Erlang/Elixir) runtimes. The alpha
+release added ARM64 for Node.js, .NET 9 and 10, and first BEAM support.
 
 **Collector deployment topology** — agent (sidecar/daemonset, one per node or per pod, does
 lightweight batching and resource-detection close to the workload) vs gateway (a smaller
@@ -233,23 +235,21 @@ the direct cause of the tail-sampling OOM in §10.*
 ### Micrometer Exemplar Wiring (Spring Boot 4.1 / Micrometer 1.17+)
 
 Exemplars require two things: an active span at the moment a metric is recorded, and a
-`SpanContext` implementation registered with the Prometheus registry so it can stamp samples.
-Spring Boot's Actuator auto-configures the metrics registry but does **not** wire the tracing
-bridge into it automatically — that link is what you add:
+`SpanContext` bean that the Prometheus registry asks for the current trace and span IDs. When
+Micrometer Tracing is on the classpath, Spring Boot auto-configures that bean. By default it
+offers only sampled spans, and `management.tracing.exemplars.include` changes that. Write your
+own bean only to change which spans become exemplars:
 
 ```java
 import io.micrometer.tracing.Tracer;
 import io.prometheus.metrics.tracer.common.SpanContext;
-import org.springframework.boot.actuate.autoconfigure.metrics.export.prometheus.PrometheusMeterRegistryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class ExemplarConfig {
 
-    // Bridges Micrometer Tracing's current span into the Prometheus client's exemplar sampler.
-    // Without this bean, histogram buckets carry no trace_id/span_id and the Grafana panel
-    // has no dot to click.
+    // Replaces Boot's auto-configured SpanContext. Remove it if the default fits.
     @Bean
     SpanContext prometheusSpanContext(Tracer tracer) {
         return new SpanContext() {
@@ -268,7 +268,7 @@ public class ExemplarConfig {
             @Override
             public boolean isCurrentSpanSampled() {
                 var span = tracer.currentSpan();
-                return span != null; // sampled-out spans are never "current" here
+                return span != null && Boolean.TRUE.equals(span.context().sampled());
             }
 
             @Override
@@ -281,7 +281,7 @@ public class ExemplarConfig {
 ```
 
 ```yaml
-# application.yaml — Prometheus scrape must request OpenMetrics, or exemplars never appear
+# application.yaml: exemplars attach to histogram buckets, so publish the histogram
 management:
   metrics:
     distribution:
@@ -290,8 +290,11 @@ management:
 ```
 
 ```bash
-# The default Prometheus text scrape silently drops exemplars — request OpenMetrics explicitly
+# Actuator writes exemplars only in OpenMetrics. A plain curl gets the classic text format.
 curl -H 'Accept: application/openmetrics-text; version=1.0.0' http://order-service:8080/actuator/prometheus
+
+# Prometheus drops every scraped exemplar unless this flag is set
+prometheus --config.file=prometheus.yml --enable-feature=exemplar-storage
 ```
 
 ### Semantic Convention Opt-In (HTTP and Database Domains)
@@ -405,10 +408,10 @@ the kernel, and only reaches the profile if something correlates PID/TID to an a
 
 ## 7. Real-World Examples
 
-- **Elastic** donated its whole-system eBPF profiler to the OpenTelemetry Collector as an official
-  component, the implementation backing the OTel Profiles public alpha and its Go/Node.js/.NET/
-  Ruby/BEAM runtime support.
-- **Polar Signals (Parca)** built a CNCF sandbox eBPF profiler around the same zero-instrumentation
+- **Elastic** donated its whole-system eBPF profiler to OpenTelemetry. It became the
+  `opentelemetry-ebpf-profiler` agent that backs the OTel Profiles public alpha, covering native
+  code, the JVM, Python, Node.js, .NET, PHP, Ruby, Perl and BEAM.
+- **Polar Signals (Parca)** built an open-source (Apache-2.0) eBPF profiler around the same zero-instrumentation
   principle, with a Prometheus-native storage and query model — the pattern of "profile everything
   on the host for free, correlate to code paths that matter" predates the OTel signal and is one of
   its direct inputs.
@@ -427,7 +430,7 @@ the kernel, and only reaches the profile if something correlates PID/TID to an a
 |----------|------|------|
 | Agent-only collector topology | Lowest latency to the workload, simple to reason about per-node | Cannot do tail sampling correctly — a trace's spans can land on different agents |
 | Agent + gateway topology | Tail sampling, cross-service enrichment, centralized cost control | Extra network hop; gateway tier is a new capacity-planning problem |
-| Exemplars | Near-zero storage cost, jumps straight from aggregate to one real request | Bounded sample count per bucket — not every anomalous request gets one; OpenMetrics-only |
+| Exemplars | Near-zero storage cost, jumps straight from aggregate to one real request | Bounded sample count per bucket, so not every slow request gets one. Needs an OpenMetrics or protobuf scrape and the Prometheus `exemplar-storage` flag |
 | eBPF continuous profiling | Zero code change, every language on the host, always-on | No application semantics without extra correlation; kernel/host-level access required |
 | SDK-based (in-process) profiling | Rich application context out of the box | Per-language agent to install and keep current; misses processes it wasn't added to |
 | `http/dup` semconv opt-in | Old and new dashboards both work during migration | Doubles attribute volume on every span/metric until cutover |
@@ -439,8 +442,8 @@ the kernel, and only reaches the profile if something correlates PID/TID to an a
 
 **Wire up exemplars** once you already have percentile histograms and distributed tracing —
 they're the connective tissue between the two, not a replacement for either. Skip them if you
-scrape only the Prometheus text format and have no plan to request OpenMetrics; the wiring does
-nothing until the scrape asks for it.
+cannot start Prometheus with `--enable-feature=exemplar-storage`. Without that flag the server
+drops every exemplar it scrapes, so the wiring does nothing.
 
 **Adopt eBPF continuous profiling** when you need visibility across a fleet running many languages
 and cannot instrument all of them, or want profiling data from processes nobody remembers to
@@ -484,12 +487,13 @@ memory and on the processor's own dropped-trace metric, and put resource *reques
 limits) on the gateway pods so the scheduler doesn't co-locate them into contention right when
 traffic is highest.
 
-**Exemplars configured but never appearing.** A team added the `SpanContext` bean, confirmed spans
-were flowing, and still saw no exemplar dots in Grafana. The scrape endpoint was still being hit
-with the default `Accept: text/plain` — exemplars are an OpenMetrics-only feature and are silently
-omitted from the classic text exposition with no warning anywhere in the pipeline. Fix: confirm the
-scraper (Prometheus config or `curl` test) explicitly requests
-`application/openmetrics-text; version=1.0.0`.
+**Exemplars configured but never appearing.** A team added a `SpanContext` bean, confirmed spans
+were flowing, and still saw no exemplar dots in Grafana. A `curl` with an OpenMetrics `Accept`
+header showed the exemplars on `/actuator/prometheus`, and Prometheus scraped that format by
+default. The server was running without `--enable-feature=exemplar-storage`, so it parsed each
+exemplar and dropped it, with no warning anywhere in the pipeline. The bean was not needed either,
+because Boot auto-configures one when Micrometer Tracing is present. Fix: start Prometheus with the
+flag, delete the redundant bean, and turn on **Exemplars** in the Grafana panel query options.
 
 ---
 
@@ -497,14 +501,14 @@ scraper (Prometheus config or `curl` test) explicitly requests
 
 | Tool | Purpose |
 |------|---------|
-| Micrometer `SpanContext` / `SpanContextSupplier` | Bridges an active trace span into a metric sample as an exemplar |
-| Prometheus OpenMetrics exposition | The only exposition format that carries exemplars over a scrape |
+| Micrometer `SpanContext` / `SpanContextSupplier` | Bridges an active trace span into a metric sample as an exemplar; Boot auto-configures it with Micrometer Tracing |
+| Prometheus OpenMetrics exposition | The text exposition format that carries exemplars; Prometheus stores them only with `--enable-feature=exemplar-storage` |
 | OpenTelemetry semantic conventions spec | Defines attribute names and their `development`/`alpha`/`beta`/`release_candidate`/`stable` tiers |
 | `OTEL_SEMCONV_STABILITY_OPT_IN` | Per-domain (`http`, `database`, `rpc`, `messaging`) migration switch, `<domain>` or `<domain>/dup` |
 | OpenTelemetry Profiles | The fourth signal — pprof-interoperable stack samples over OTLP; public alpha, Collector v0.148.0+ |
-| OTel eBPF profiler | Kernel-level, zero-instrumentation continuous profiler donated by Elastic; Go/Node.js/.NET/Ruby/BEAM |
+| OTel eBPF profiler | Kernel-level, zero-instrumentation continuous profiler donated by Elastic; native code, JVM, Python, Node.js, .NET, PHP, Ruby, Perl, BEAM |
 | Grafana Pyroscope | Continuous profiling backend + `pyroscope.ebpf` Alloy component |
-| Parca (Polar Signals) | CNCF sandbox eBPF continuous profiler, Prometheus-native storage model |
+| Parca (Polar Signals) | Open-source (Apache-2.0) eBPF continuous profiler, Prometheus-style labels and storage model |
 | OTel Collector `tail_sampling` processor | Buffers whole traces (`decision_wait`, `num_traces`) and composes keep/drop policies |
 | OTel Collector `filter` processor | Drops whole telemetry items (spans/metrics/logs) matching an OTTL condition, before they cost anything downstream |
 | OTel Collector `transform` processor | Rewrites/redacts attributes with OTTL — the tool for collapsing high-cardinality values into templates |
@@ -520,9 +524,9 @@ scraper (Prometheus config or `curl` test) explicitly requests
 A percentile tells you a distribution shape but discards every individual data point that produced it — you know p99 is 4 seconds, but not which request took 4 seconds or why. An exemplar is a sampled `(value, trace_id, timestamp)` triple attached directly to a histogram bucket, so a dashboard can render a clickable dot on the histogram that jumps straight into that request's distributed trace. It rides on top of the existing histogram rather than replacing it, so it adds close to nothing to storage cost while closing the gap between "the aggregate looks bad" and "here is the one request to investigate."
 
 **Q: Why do exemplars sometimes not appear even though a `SpanContext` bean is registered correctly?**
-**Short:** Exemplars are emitted only in the OpenMetrics exposition format, never in classic Prometheus text format.
+**Short:** Prometheus stores exemplars only when it runs with `--enable-feature=exemplar-storage`, and only from an OpenMetrics or protobuf scrape.
 
-The wiring on the application side can be entirely correct — active span present, `SpanContext` bean stamping trace/span IDs — and exemplars will still be silently absent if the scraper requests the default Prometheus text exposition. Exemplars are an OpenMetrics-only feature; the classic text format has no field for them, and nothing in the pipeline errors or warns when they're dropped. Fix by confirming the scrape explicitly requests `application/openmetrics-text; version=1.0.0`, either in the Prometheus scrape config or a manual `curl -H 'Accept: ...'` test against the metrics endpoint.
+The application side can be correct, with an active span and a `SpanContext` bean that stamps trace and span IDs, and the dots can still be missing. Exemplar storage is a Prometheus feature flag. Without `--enable-feature=exemplar-storage` the server parses each exemplar and drops it, and nothing in the pipeline warns you. The format matters too: the classic text exposition has no field for exemplars, so only an OpenMetrics or protobuf scrape carries them. Prometheus asks for OpenMetrics by default, but a custom scraper or agent may not. To check, run `curl -H 'Accept: application/openmetrics-text; version=1.0.0'` against the metrics endpoint to see the exemplars at the source, then confirm the server flag. Spring Boot auto-configures the `SpanContext` bean when Micrometer Tracing is present, so a hand-written one is rarely the missing piece.
 
 **Q: What happened when a team let their OpenTelemetry Java agent auto-update past a semantic-convention stabilization?**
 **Short:** The agent silently renamed `http.method` to `http.request.method`, and every dashboard querying the old name went quietly blank.
@@ -598,10 +602,10 @@ A brand-new profiling wire format would have orphaned every existing pprof-based
 
 ## 13. Best Practices
 
-- Register the `SpanContext` bridge bean explicitly — Actuator does not wire tracing into
-  exemplars automatically even when both Micrometer Tracing and Micrometer Metrics are present.
-- Confirm exemplars end-to-end with a manual OpenMetrics-format `curl` before trusting a Grafana
-  panel's absence of dots as "no data" instead of "wrong exposition format."
+- Start Prometheus with `--enable-feature=exemplar-storage`. Boot auto-configures the
+  `SpanContext` bean when Micrometer Tracing is present, so the server flag is the usual gap.
+- Confirm exemplars at the source with a manual OpenMetrics-format `curl` before you read a
+  Grafana panel with no dots as "no exemplars recorded."
 - Pin the OpenTelemetry instrumentation agent version exactly, the same as any other dependency —
   a semantic-convention stabilization landing in a routine `latest` bump is a silent, dashboard-wide
   outage with no error anywhere in the pipeline.

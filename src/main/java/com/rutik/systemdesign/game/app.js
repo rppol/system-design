@@ -184,7 +184,7 @@ const modulePage = (mod) => String(mod).replace(/\/+$/, "").split("/").pop() + "
 const STUDY_ORDER = {
   backend: [
     "backend/osi_model_and_networking","backend/tcp_ip_deep_dive","backend/udp_and_quic","backend/http_protocols",
-    "backend/rest_api_design","backend/api_contracts_and_schema_governance","backend/grpc_and_protobuf","backend/graphql","backend/websockets_and_sse","backend/webhooks_and_event_delivery","backend/email_and_notification_delivery","backend/file_upload_and_media_handling",
+    "backend/rest_api_design","backend/grpc_and_protobuf","backend/graphql","backend/api_contracts_and_schema_governance","backend/websockets_and_sse","backend/file_upload_and_media_handling",
     "backend/performance_engineering_method","backend/latency_budgets_and_slo_math","backend/tail_latency_and_fan_out","backend/queueing_theory_for_capacity","backend/benchmarking_methodology",
     "backend/performance_profiling","backend/off_cpu_and_ebpf_analysis","backend/os_and_io_performance",
     "backend/connection_pooling_deep_dive","backend/caching_strategies_deep_dive","backend/async_and_concurrency_patterns","backend/serving_ai_workloads",
@@ -192,8 +192,8 @@ const STUDY_ORDER = {
     "backend/fault_tolerance_patterns","backend/rate_limiting_in_depth","backend/multi_tenancy_and_isolation","backend/observability_and_monitoring",
     "backend/backend_security_owasp","backend/auth_and_authorization_systems","backend/privacy_engineering_and_data_lifecycle",
     "backend/backend_testing_strategies","backend/load_and_performance_testing","backend/workload_characterization_and_load_modelling","backend/performance_regression_detection","backend/performance_incident_playbook","backend/chaos_engineering",
-    "backend/event_driven_fundamentals","backend/kafka_deep_dive","backend/rabbitmq_deep_dive","backend/event_sourcing_and_cqrs","backend/durable_execution_and_workflows","backend/batch_processing_and_scheduling","backend/messaging_patterns",
-    "backend/microservices_fundamentals","backend/modular_monolith_and_service_boundaries","backend/api_gateway_patterns","backend/service_mesh_and_service_discovery","backend/distributed_system_operational_patterns","backend/container_and_deployment_patterns",
+    "backend/event_driven_fundamentals","backend/kafka_deep_dive","backend/rabbitmq_deep_dive","backend/event_sourcing_and_cqrs","backend/durable_execution_and_workflows","backend/batch_processing_and_scheduling","backend/messaging_patterns","backend/webhooks_and_event_delivery","backend/email_and_notification_delivery",
+    "backend/microservices_fundamentals","backend/modular_monolith_and_service_boundaries","backend/container_and_deployment_patterns","backend/api_gateway_patterns","backend/service_mesh_and_service_discovery","backend/distributed_system_operational_patterns",
   ],
   book: [
     "book/designing_data_intensive_applications/00_preface_and_book_map",
@@ -419,9 +419,10 @@ const STUDY_ORDER = {
     "java/networking_and_http_client","java/jdbc_and_database","java/security_and_cryptography","java/grpc_protobuf","java/microservices_patterns",
   ],
   lld: [
-    "lld/oop_and_uml_foundations","lld/design_principles","lld/solid_principles","lld/architecture_patterns","lld/dependency_injection_and_testability",
+    "lld/oop_and_uml_foundations","lld/solid_principles","lld/design_principles",
     "lld/creational","lld/structural","lld/behavioral",
-    "lld/pattern_comparisons","lld/anti_patterns","lld/refactoring","lld/concurrency_patterns","lld/system_design_problems",
+    "lld/pattern_comparisons","lld/anti_patterns","lld/refactoring",
+    "lld/dependency_injection_and_testability","lld/architecture_patterns","lld/concurrency_patterns","lld/system_design_problems",
   ],
   llm: [
     "llm/foundations_and_architecture","llm/tokenization_and_embeddings","llm/embeddings_and_similarity_search","llm/faiss_deep_dive",

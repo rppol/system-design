@@ -148,11 +148,11 @@ produce? And if so, recurse into both halves to find further changes.
   then — which is a feature, not a lag.
 
 **E-Divisive** (Matteson & James, 2014) uses an energy statistic built from mean pairwise
-distances within and between candidate segments; **E-Divisive with Means (EDM)** is the
-variant that replaces the full pairwise computation with a mean-based approximation to get
-the cost down. MongoDB's performance team adopted this family for their continuous
-performance testing (Daly et al., ICPE 2020) after threshold-based alerting proved
-untriageable, and it is the design most subsequent systems copy.
+distances within and between candidate segments. MongoDB's performance team adopted it, as
+"E-Divisive means", for their continuous performance testing (Daly et al., ICPE 2020) after
+threshold-based alerting proved untriageable, and it is the design most subsequent systems
+copy. Their code grew into Apache Otava (incubating), which caches the pairwise sums so that
+appending a point does not recompute the whole series.
 
 **What it does not do:** it does not tell you *why*, and it does not run on a PR before
 merge. Change-point detection is inherently a post-merge, series-level technique. That
@@ -431,9 +431,10 @@ sizes and it is evaluated at roughly n candidate splits — and `is_significant`
 whole cost 1,000 more times to build the permutation null. Measured on this exact code, `best_split`
 costs 2.7ms at n = 60, 24ms at n = 120 and 185ms at n = 240 — a clean cube — so a full
 `change_points` on a 60-point series takes about 3 seconds, and at n = 1,000 a single
-significance test is roughly 10¹² Python operations, about four hours. Not seconds. EDM's mean-based
-reformulation computes the identical statistic incrementally and is what production
-implementations use to stay cheap at series lengths of 10⁴+. Read the code above for the
+significance test is roughly 10¹² Python operations, about four hours. Not seconds. Production
+implementations such as MongoDB's `signal-processing` and Apache Otava compute the same
+statistic from cached partial sums and update it as points arrive, which keeps them cheap at
+series lengths of 10⁴+. Read the code above for the
 mechanism; run a library in anger.
 
 ### 6.3 Storing results as a time series, not a verdict
@@ -509,7 +510,7 @@ your machine bill for the same sensitivity. These are the levers, in order of re
 set -euo pipefail
 
 cpupower frequency-set -g performance >/dev/null
-echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo    # Intel; AMD: cpb=0
+echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo    # Intel; AMD: echo 0 > .../cpufreq/boost
 echo 0 > /proc/sys/kernel/randomize_va_space              # stable layout, stated in the report
 echo 0 > /proc/sys/kernel/nmi_watchdog
 systemctl stop unattended-upgrades packagekit || true
@@ -578,17 +579,21 @@ def run_reps(k):
             (cand if ref == "HEAD" else base).append(bench(ref))
     return base, cand
 
-k = 8
-while k <= MAX_REPS:
-    base, cand = run_reps(k)
+base, cand = run_reps(8)
+while True:
     point, lo, hi = median_delta_ci(base, cand)
 
     if lo > EFFECT_PCT / 2:          # clearly regressed
         sys.exit(1)                   # BAD
     if hi < EFFECT_PCT / 2:          # clearly not regressed
         sys.exit(0)                   # GOOD
-    k *= 2                            # CI straddles the decision line: buy more data
-    print(f"inconclusive, CI [{lo:+.2f}, {hi:+.2f}] -- doubling to k={k}", file=sys.stderr)
+    if len(base) >= MAX_REPS:
+        break
+    # CI straddles the decision line: double k, keeping the reps already paid for
+    print(f"inconclusive, CI [{lo:+.2f}, {hi:+.2f}] -- k={2 * len(base)}", file=sys.stderr)
+    more_base, more_cand = run_reps(len(base))
+    base += more_base
+    cand += more_cand
 
 sys.exit(125)                         # give up on this commit, let git skip it
 ```
@@ -748,7 +753,8 @@ bisection is automated because otherwise nobody would do it.
 
 **Mozilla's Perfherder.** Firefox's performance data lives in a queryable time-series store
 with alerts raised on detected changes and a triage state machine attached to each alert
-(untriaged, investigating, confirmed, wontfix, backed out). The explicit state machine is
+(untriaged, investigating, then a resolution such as fixed, wontfix, backed out, invalid or
+downstream). The explicit state machine is
 the piece teams building their first system always skip and always need by month three.
 
 **Rust's `perf.rust-lang.org`.** Compile-time and runtime benchmarks run on a dedicated,
@@ -858,12 +864,12 @@ shipped in month five past a gate that was by then bypassed by default.
     ownership:  benchmark -> owning team map, 3-day triage box, default action REVERT
     pre-merge:  a SEPARATE wide gate at +25% purely for catastrophic blunders
     outcome:    4 alerts in the first quarter, 3 of them real (2.9%, 6.1%, 4.4%
-                -- every one of them smaller than the old gate could ever have seen),
+                -- every one of them inside the old gate's 7.9% noise floor),
                 1 ratcheted as an accepted TLS change
 ```
 
-The diagnostic detail: the old gate could not have caught any of the three real regressions
-it was replaced to catch. All three were smaller than its threshold.
+The diagnostic detail: the old gate could not have reliably caught any of the three real
+regressions it was replaced to catch. All three were inside its noise floor.
 
 **Pitfall 2 — Bisecting a 4% regression with a single run per step. (Quantified: 11 hours
 to a confidently wrong commit.)**
@@ -937,6 +943,7 @@ everything. Detection latency is almost always the cheaper thing to spend.
 |------|------|-------|
 | **`signal-processing` (MongoDB)** | Change-point detection | The E-Divisive implementation behind the ICPE 2020 work. Reference implementation of the whole approach |
 | **`ruptures`** | Change-point detection | General-purpose Python library — binary segmentation, PELT, dynamic programming, multiple cost functions. The practical starting point |
+| **Apache Otava** | Change-point detection | Incubating Apache project grown from the MongoDB and DataStax E-Divisive code. Incremental updates make re-detection on each new point cheap |
 | **`changepoint` (R)** | Change-point detection | PELT and binary segmentation; useful for offline analysis and validating your detector against a known-good implementation |
 | **`hyperfine`** | Benchmark runner | `--export-json` output feeds straight into a result store. Warm-up and outlier detection built in |
 | **Criterion.rs / JMH / pyperf** | Language harnesses | Emit JSON per run. Store the samples, not the summary |
@@ -1185,8 +1192,8 @@ demanded.
 | Week 11 | +4.4% p99 | Kafka consumer poll interval change causing rebalance churn | Fixed |
 
 Four real regressions, one real improvement, **zero false alarms** in thirteen weeks. Note
-that the old gate could not have detected any of the four: every one of them was smaller
-than its threshold, and three were smaller than its noise floor.
+that the old gate could not have reliably detected any of the four: all four were inside its
+8.3% noise floor, and three were smaller than its 5% margin.
 
 **Step 5 — The one that needed a bisect.** The week-5 alert named a merge commit that
 pulled in 47 upstream commits. The change-point detector had narrowed the search to that
@@ -1197,8 +1204,9 @@ merge, so instead of a 512-commit range the bisect was six steps:
   predicate k=8 reps escalating to 32, bootstrap CI, decision line at 3.05%
             (half the detected 6.1% step)
   runtime   4 min per run, 2 sides interleaved
-  actual    6 steps, 3 of them escalated to k=32 near the boundary
-            total 4h 40m of machine time, unattended overnight
+  actual    6 steps, 3 of them escalated to k=16 near the boundary
+            3 x 16 runs + 3 x 32 runs = 144 runs x 4 min
+            total 9h 36m of machine time, unattended overnight
   result    named the serializer buffer-size commit
 ```
 

@@ -666,7 +666,7 @@ Two cautions. First, the single `UPDATE` above is fine for a seller with 5,000 l
 | Spring Boot | 4.1.x | REST API, Kafka listeners | Section stack |
 | Elasticsearch | 9.5 | Catalogue index, PIT pagination, LTR rescore | External versioning and alias swaps are first-class |
 | Elasticsearch Java API client | matching 9.x | Typed query building | Replaces string-built DSL; compile-time field names via builders |
-| PostgreSQL | 18 | Listings, outbox, index state | Source of truth and version authority |
+| PostgreSQL | 19 | Listings, outbox, index state | Source of truth and version authority |
 | Debezium | current stable | Outbox event router | Outbox capture without a polling relay |
 | Apache Kafka | 4.3.x (KRaft) | Change topics in three lanes, click log | Replayable from recorded offsets, which the reindex relies on |
 | Redis | current stable | Popular-results cache for degraded mode | Sub-ms reads, simple TTL |
@@ -761,7 +761,7 @@ The stories below are **illustrative composites** built from the failure modes i
 
 **3. The repricing tool that delayed every delist.** A large seller's repricing tool updated 2,000,000 listings every hour. On a single topic it added 10 minutes of lag to every partition each hour. A legal takedown for a single listing took 9 minutes to become effective, past a 5-minute contractual commitment. Fix: §4.8 lanes.
 
-**4. Page 418.** A scraper paginated with `from=10000&size=24` across thousands of category pages. Each request asked every shard for 10,024 sorted hits. Shard CPU rose 4x and p99 search latency for real users went from 180 ms to 1.4 s. Fix: §4.1 cursor-only pagination, with `limit` capped at 100 and no `from` parameter in the public API.
+**4. Page 418.** A scraper paginated with `from=10000&size=24` across thousands of category pages, on an index where an export job had raised `max_result_window` to 50,000. Each request asked every shard for 10,024 sorted hits. Shard CPU rose 4x and p99 search latency for real users went from 180 ms to 1.4 s. Fix: §4.1 cursor-only pagination, with `limit` capped at 100 and no `from` parameter in the public API.
 
 **5. The ranker that only learned popularity.** A team trained LTR on clicks without position correction or exploration. Within three model generations, new listings with zero history were ranked so low they received almost no impressions, and new-seller first-week sales fell 22%. Fix: §4.6 COEC and the 2% exploration share.
 

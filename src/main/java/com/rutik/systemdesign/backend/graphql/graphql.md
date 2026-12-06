@@ -549,7 +549,7 @@ Servers commonly send the payloads as a `multipart/mixed` HTTP response. Any pro
 
 **GitHub API v4**: GitHub's GraphQL API replaced multiple REST endpoints. A query that previously required 4 REST calls (user info, repos list, repo details, contributor stats) can be expressed as one GraphQL query. The API uses cursor-based pagination (Relay-style connections), introspection for tooling, and rate limiting based on query complexity.
 
-**Shopify Storefront API**: Shopify exposes its storefront data via GraphQL, used by millions of stores. They use query complexity limits, persisted queries for production apps, and Apollo Federation for their microservices.
+**Shopify Storefront and Admin APIs**: Shopify exposes store data through GraphQL to the apps and custom storefronts built on its platform. Its Admin GraphQL API limits clients by calculated query cost instead of request count: each field has a cost, a connection multiplies the cost beneath it by the requested page size, and every app draws from a leaky bucket of cost points. This is the pagination multiplier from §6.3 applied as a public rate limit.
 
 ---
 

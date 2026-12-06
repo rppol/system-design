@@ -61,7 +61,7 @@ The canonical reference is Jeff Dean and Luiz André Barroso, *The Tail at Scale
 |------------|-----------|------|-----------------|
 | **Hedged requests** | Send to replica 2 after waiting the p95 of the operation; take whichever answers first | Extra load equal to the fraction of requests past p95 — roughly 5% | Read-only, idempotent, cheap operations |
 | **Tied requests** | Enqueue on two replicas simultaneously, each carrying the other's identity; the one that dequeues first sends a cancellation to the peer | Near-zero steady-state extra work; one cross-server message per request | Queueing is the dominant tail source, replicas are close (same DC) |
-| **Micro-partitioning** | Split data into many more partitions than machines (BigTable runs ~20 tablets per machine) so load can be rebalanced in fine grains | Metadata overhead, more open files | Skewed keyspaces, recovery speed matters |
+| **Micro-partitioning** | Split data into many more partitions than machines (each BigTable machine manages 20 to 1,000 tablets) so load can be rebalanced in fine grains | Metadata overhead, more open files | Skewed keyspaces, recovery speed matters |
 | **Selective replication** | Give hot or important partitions extra replicas | Storage and write amplification on the hot set | Popularity is heavily skewed (search, feeds) |
 | **Latency-induced probation** | Detect a slow machine, stop routing live traffic to it, keep sending shadow requests, restore it when its shadow latencies recover | Lost capacity while probated; needs shadow traffic to avoid oscillation | Machines degrade gradually rather than failing |
 
@@ -378,7 +378,7 @@ HdrHistogram stores values in exponentially-sized buckets with a fixed relative 
 
 The merged histogram is right because it never threw away the distribution. Every summary-of-summaries alternative is wrong on this same input, which is the entire argument for shipping encoded histograms instead of percentile gauges.
 
-**t-digest and DDSketch** solve the same problem for systems that cannot afford HdrHistogram's fixed bucket layout. Both are mergeable sketches: t-digest (Ted Dunning) clusters samples with high resolution at the extremes and is what Elasticsearch and Datadog historically used; DDSketch (Datadog, 2019) gives a *relative-error guarantee* — configure 1% and every quantile is within 1% of truth, which t-digest does not promise — and is fully mergeable. Prometheus native histograms (shipped experimental behind `--enable-feature=native-histograms` in 3.0, **stable since 3.8**, flag retired in 3.9) apply the same idea: exponential buckets that merge exactly, replacing the fixed `le` buckets whose `histogram_quantile()` interpolation was the previous source of wrong p99s.
+**t-digest and DDSketch** solve the same problem for systems that cannot afford HdrHistogram's fixed bucket layout. Both are mergeable sketches: t-digest (Ted Dunning) clusters samples with high resolution at the extremes and is what Elasticsearch and Datadog historically used; DDSketch (Datadog, 2019) gives a *relative-error guarantee* — configure 1% and every quantile is within 1% of truth, which t-digest does not promise — and is fully mergeable. Prometheus native histograms (experimental behind `--enable-feature=native-histograms` from 2.40, **stable since 3.8**, where each scrape job turns them on with `scrape_native_histograms: true`; the flag is a no-op from 3.9) apply the same idea: exponential buckets that merge exactly, replacing the fixed `le` buckets whose `histogram_quantile()` interpolation was the previous source of wrong p99s.
 
 ### 6.6 Head-of-line blocking and queue discipline
 
@@ -415,9 +415,9 @@ Pair it with a bounded queue so the starved requests are actually rejected rathe
 
 **Facebook / Meta** published the adaptive LIFO plus CoDel combination in their overload-control work: FIFO until queue delay passes 5ms, then LIFO, with a hard bound so excess requests are rejected. Their stated result was that during overload the *fraction of requests served within the client deadline* rose sharply, even though total throughput did not change — goodput, not throughput.
 
-**Cassandra and ScyllaDB** ship speculative retry as first-class configuration: `speculative_retry = '99PERCENTILE'` on a table sends a redundant read to another replica once the coordinator has waited the table's own live p99. It is hedging with a self-tuning delay, and it is the single most common reason a Cassandra p999 improves by an order of magnitude without any schema change.
+**Cassandra and ScyllaDB** ship speculative retry as first-class configuration: `speculative_retry = '99p'` on a table (ScyllaDB spells it `'99.0PERCENTILE'`) sends a redundant read to another replica once the coordinator has waited the table's own live p99. It is hedging with a self-tuning delay, and it is the single most common reason a Cassandra p999 improves by an order of magnitude without any schema change.
 
-**Envoy** implements both halves: `retry_policy` with hedging (`hedge_on_per_try_timeout`) plus a `retry_budget` capping retries at a percentage of active requests (default 20%, commonly tuned to 5%) — the budget existing precisely because unbudgeted retries turn a brownout into an outage.
+**Envoy** implements both halves: a route `hedge_policy` (`hedge_on_per_try_timeout`) plus a cluster `retry_budget` capping retries at a percentage of active requests (default 20%, commonly tuned to 5%) — the budget existing precisely because unbudgeted retries turn a brownout into an outage.
 
 ---
 
@@ -451,7 +451,7 @@ Pair it with a bounded queue so the starved requests are actually rejected rathe
 |--------|-----------|-----------------|-------------------|-------|
 | Mean of per-host p99s | n/a | **Unbounded and misleading** | trivial | Never correct; hides outages |
 | Prometheus classic histogram | Yes, bucket-wise | Bounded by bucket width; interpolated | ~10–20 series | Wrong p99 if buckets are badly chosen |
-| Prometheus native histogram | Yes, exact | Configurable relative error | 1 series | Stable since Prometheus 3.0 |
+| Prometheus native histogram | Yes, exact | Configurable relative error | 1 series | Stable since Prometheus 3.8 |
 | HdrHistogram | Yes, exact | Fixed significant digits | ~50–200 KB | Best for in-process recording |
 | t-digest | Yes | Good at extremes, no formal bound | ~5–10 KB | Elasticsearch percentiles agg |
 | DDSketch | Yes | **Relative error guarantee** | ~2–5 KB | Datadog default |
@@ -540,8 +540,8 @@ Add a companion panel for `max by (pod)` of the per-pod p99 — the fleet quanti
 | Envoy | 1.3x | Hedging (`hedge_on_per_try_timeout`), retry budgets, outlier detection (latency-induced probation) |
 | Netflix concurrency-limits | 0.5.x | Gradient2 adaptive concurrency limiting — admission control driven by observed latency |
 | Resilience4j | 2.4+ | Bulkheads and time limiters; isolate a slow dependency's tail from the shared pool |
-| gRPC | 1.6x | Deadlines propagated across hops, hedging policy in service config, retry throttling |
-| Cassandra / ScyllaDB | 5.x / 6.x | `speculative_retry = '99PERCENTILE'` — self-tuning hedged reads |
+| gRPC | 1.8x | Deadlines propagated across hops, hedging policy in service config, retry throttling |
+| Cassandra / ScyllaDB | 5.x / 2026.1 | `speculative_retry = '99p'` — self-tuning hedged reads |
 | async-profiler | 4.x | Wall-clock mode (`-e wall`) — the only mode that sees the blocked time where the tail lives |
 | JFR | Java 25 | `jdk.SafepointBegin`, `jdk.GCPhasePause`, `jdk.ThreadPark` events — correlate stalls with pauses |
 | ZGC | Java 25 | Sub-millisecond pauses, generational by default — removes GC as a tail source at ~10% throughput cost |
@@ -614,7 +614,7 @@ At TCP, a lost segment stalls delivery of every byte after it even though those 
 **Q: How do you record latency so that percentiles are correct across a fleet?**
 **Short:** Record a histogram in-process and ship the encoded histogram, letting the aggregator compute the quantile from the pooled distribution.
 
-Use HdrHistogram in the application: it stores values in exponentially-sized buckets with a fixed relative precision, so p999 is accurate to 0.1% at three significant digits, in constant memory with no allocation on the record path, and `Histogram.add(other)` merges exactly — the merged histogram is identical to one built from the union of the sample sets. Publish the compressed histogram (typically 1–3KB) rather than percentile gauges. In a Prometheus stack, use native histograms (experimental behind a feature flag from Prometheus 3.0, stable since 3.8) whose exponential buckets merge exactly, or classic `_bucket` series aggregated with `sum by (le)` before `histogram_quantile`. In sketch-based systems, DDSketch gives a hard relative-error guarantee (configure 1%, every quantile is within 1%) while t-digest gives high accuracy at the extremes without a formal bound. The invariant behind all of them: never reduce to a percentile until you have all the data.
+Use HdrHistogram in the application: it stores values in exponentially-sized buckets with a fixed relative precision, so p999 is accurate to 0.1% at three significant digits, in constant memory with no allocation on the record path, and `Histogram.add(other)` merges exactly — the merged histogram is identical to one built from the union of the sample sets. Publish the compressed histogram (typically 1–3KB) rather than percentile gauges. In a Prometheus stack, use native histograms (experimental behind a feature flag from Prometheus 2.40, stable since 3.8) whose exponential buckets merge exactly, or classic `_bucket` series aggregated with `sum by (le)` before `histogram_quantile`. In sketch-based systems, DDSketch gives a hard relative-error guarantee (configure 1%, every quantile is within 1%) while t-digest gives high accuracy at the extremes without a formal bound. The invariant behind all of them: never reduce to a percentile until you have all the data.
 
 **Q: Your in-process p99 is 9ms and the load balancer reports 340ms for the same endpoint. What is the gap?**
 **Short:** Queueing that happens before your handler runs — accept backlog, TLS handshake, and thread-pool wait — which an in-handler timer starts too late to see.
@@ -632,7 +632,7 @@ Waiting for k of n instead of all n turns the parent's latency from the maximum 
 Adding capacity lowers utilization, which does help if the tail is queueing-driven; the response-time curve is steep near the knee, so moving from 90% to 70% utilization is a real win. But the tail sources that are not load — GC, safepoints, quota throttling, retransmission timeouts, noisy neighbours — are unaffected: the new replicas have the same collector, the same limits and the same kernel, and if the parent still waits for all leaves, more replicas per leaf change nothing about the maximum. The mechanisms that convert redundancy into tail reduction are the ones that *use* the redundancy: hedging (take the minimum of two samples), tied requests, latency-induced probation (stop routing to the degraded machine, keep shadow traffic to know when it recovers), and selective replication of hot partitions. Buying replicas without one of those is buying cost.
 
 **Q: What is micro-partitioning and how does it help the tail?**
-**Short:** Splitting data into far more partitions than machines — BigTable runs roughly 20 tablets per machine — so load can be rebalanced and recovered in fine grains.
+**Short:** Splitting data into far more partitions than machines (each BigTable machine manages 20 to 1,000 tablets) so load can be rebalanced and recovered in fine grains.
 
 With one partition per machine, a hot partition means a hot machine you cannot relieve without a full resplit, and a failed machine means one large recovery that must complete before its data is served. With 20 partitions per machine, the load balancer moves individual tablets off a hot or degraded node in seconds, and a failure spreads recovery across 20 peers in parallel rather than serialising it on one. Both effects attack the tail: skew stops producing a permanently slow shard, and recovery windows shrink from minutes to seconds. It composes with selective replication — give the hot partitions extra replicas — and with latency-induced probation, since a probated machine's fine-grained partitions can be redistributed rather than stranded. The costs are metadata volume, more open file handles, and a rebalancer that must itself be well behaved, because a rebalance storm is its own tail source.
 

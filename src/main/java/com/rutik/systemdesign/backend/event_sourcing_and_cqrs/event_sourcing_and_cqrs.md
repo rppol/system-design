@@ -199,14 +199,14 @@ public class OrderProjection {
     private final OrderReadRepository readRepository;
 
     @EventHandler
-    public void on(OrderCreatedEvent event) {
+    public void on(OrderCreatedEvent event, @Timestamp Instant createdAt) {
         OrderReadModel readModel = OrderReadModel.builder()
             .orderId(event.getOrderId())
             .userId(event.getUserId())
             .status("PENDING")
             .totalAmount(event.getTotalAmount())
             .itemCount(event.getItems().size())
-            .createdAt(Instant.now())
+            .createdAt(createdAt)   // event time, so a replay keeps the original date
             .build();
         readRepository.save(readModel);
     }
@@ -308,7 +308,10 @@ public SnapshotTriggerDefinition orderSnapshotTrigger(Snapshotter snapshotter) {
 ```
 
 If you need the trigger under your own control, `Snapshotter.scheduleSnapshot(Class, String)`
-is the API to call — note it must be injected, it is not ambiently available:
+is the API to call. Inject it, because it is not ambiently available. The handler must see every
+event of the aggregate, so it listens on a marker interface (`OrderEvent`) that all order events
+implement. A handler on `OrderCreatedEvent` alone never fires, because that event is always
+sequence number 0:
 
 ```java
 @Component
@@ -323,11 +326,10 @@ public class OrderAggregateSnapshotTrigger {
     }
 
     @EventHandler
-    public void on(OrderCreatedEvent event, @SequenceNumber long sequenceNumber) {
-        if (sequenceNumber % SNAPSHOT_THRESHOLD == 0 && sequenceNumber > 0) {
-            // Axon's snapshotter will store current aggregate state
-            // Next load will: read snapshot + only events AFTER snapshot version
-            snapshotter.scheduleSnapshot(OrderAggregate.class, event.getOrderId());
+    public void on(OrderEvent event, @SequenceNumber long sequenceNumber, @SourceId String orderId) {
+        if (sequenceNumber > 0 && sequenceNumber % SNAPSHOT_THRESHOLD == 0) {
+            // Next load reads the snapshot, then only the events after its version
+            snapshotter.scheduleSnapshot(OrderAggregate.class, orderId);
         }
     }
 }
@@ -452,23 +454,29 @@ port each upcaster to a 5.2 transformation using the 5.2 Event Transformation re
 
 ```java
 // Reconstruct order state as it was on a specific date
+// Events come back ordered by event_version; OrderState.apply is a pure fold
 public OrderState getOrderStateAt(String orderId, Instant pointInTime) {
-    List<StoredEvent> events = eventStore.readEvents(orderId).stream()
-        .filter(event -> event.getOccurredOn().isBefore(pointInTime))
-        .collect(Collectors.toList());
-
-    OrderAggregate aggregate = new OrderAggregate();
-    events.forEach(event -> aggregate.apply(event.getPayload()));
-    return OrderState.from(aggregate);
+    OrderState state = OrderState.initial();
+    for (StoredEvent event : eventStore.readEvents(orderId)) {
+        if (event.getOccurredOn().isAfter(pointInTime)) {
+            break;
+        }
+        state = state.apply(event.getPayload());
+    }
+    return state;
 }
 ```
+
+Do not reuse the Axon aggregate here. `AggregateLifecycle.apply()` emits a new event. It does not
+replay an old one. A temporal query needs a side-effect-free fold over the stored events, with
+the same state rules as the `@EventSourcingHandler` methods.
 
 ---
 
 ## 7. Real-World Examples
 
 - **Axon Framework**: Java framework purpose-built for CQRS + event sourcing; used by enterprises for banking, insurance, e-commerce; AxonServer provides event store + message bus
-- **KurrentDB** (called **EventStoreDB** until the March 2025 rebrand of Event Store Ltd to Kurrent; first release under the new name was 25.0): purpose-built event store from the team behind the modern event sourcing pattern; stream-per-aggregate model, catch-up subscriptions, competing consumer groups for projections. Older EventStoreDB releases keep the original branding, and the config prefixes moved from `EVENTSTORE_` to `KURRENTDB_`
+- **KurrentDB** (called **EventStoreDB** until Event Store Ltd rebranded as Kurrent; the first release under the new name was 25.0, in 2025): purpose-built event store from the team behind the modern event sourcing pattern; stream-per-aggregate model, catch-up subscriptions, competing consumer groups for projections. Older EventStoreDB releases keep the original branding, and the config prefixes moved from `EVENTSTORE_` to `KURRENTDB_`
 - **Azure Event Hubs / Kafka-backed pipelines**: the append-only, offset-addressed log is the same primitive an event store provides, which is why Kafka compacted topics are so often pressed into service as a poor-man's event store (it works for integration events; it lacks the per-aggregate optimistic-concurrency guarantee shown in the schema above)
 - **Jet.com** (historical): built its pricing and order pipeline on F# with CQRS + event sourcing before the Walmart acquisition — commands update price models, events project to read-optimized tables. Cited widely in event-sourcing talks; note the business itself was wound down in 2020, so treat it as an architecture reference, not a live system
 
@@ -508,6 +516,8 @@ Do NOT use event sourcing for: simple CRUD applications without complex business
 
 **Eventual consistency in read models causing UX bugs**: After placing an order, the user was redirected to the order detail page. The GET /orders/:id endpoint read from the CQRS read model. The projection was processed asynchronously (500ms lag). Users saw "Order not found" for 500ms after placing. Fix: either use synchronous projection for the new order (write-through to read model in same transaction), or implement "read your own writes" using the event store directly for the first read.
 
+**Wall-clock time in a projection handler**: A projection set `createdAt = Instant.now()` when it handled `OrderCreatedEvent`. A year later the team rebuilt the read model to add a column. The replay ran in 40 minutes, and every one of 2 million orders got a `createdAt` inside that 40-minute window. The "orders per day" report showed zero orders for the whole year before. Fix: take every time value from the event (`@Timestamp Instant` in Axon, or an `occurredOn` field in the payload), never from the clock at handling time. The same rule applies to random IDs and to any lookup of current data: a replay must produce the same rows as the first run.
+
 ---
 
 ## 11. Technologies & Tools
@@ -516,10 +526,10 @@ Do NOT use event sourcing for: simple CRUD applications without complex business
 |------|---------|
 | Axon Framework | Java CQRS + event sourcing framework with Spring integration |
 | AxonServer | Event store + message bus for Axon Framework |
-| KurrentDB (formerly EventStoreDB) | Purpose-built event store with native subscriptions; renamed in 2025 |
+| KurrentDB | Purpose-built event store with native subscriptions; called EventStoreDB before release 25.0 (2025) |
 | Spring Data JDBC | Lightweight persistence for event store tables |
 | Jackson | Event serialization/deserialization |
-| Avro + Schema Registry | Typed event schemas with evolution support |
+| Avro / Schema Registry | Typed event schemas, with compatibility checks when a schema changes |
 | Apache Kafka | Event distribution to projections across services |
 | PostgreSQL | Event store backend (append-only pattern) |
 
@@ -633,7 +643,7 @@ Make every projection handler an idempotent upsert keyed by the event's unique I
 
 **Solution with event sourcing**:
 - `AccountAggregate` with events: `AccountOpened`, `MoneyDeposited`, `MoneyWithdrawn`, `TransferInitiated`, `TransferCompleted`, `AccountFrozen`
-- EventStoreDB as event store: streams per account ID, immutable events, 7-year retention
+- KurrentDB (formerly EventStoreDB) as event store: streams per account ID, immutable events, 7-year retention
 - Two projections: `current_balance` table (fast balance lookups), `transaction_history` table (paginated transaction list)
 - Temporal query API: `GET /accounts/{id}/balance?at=2023-01-01T00:00:00Z` replays events up to timestamp
 - Snapshot every 200 events (accounts rarely exceed this)

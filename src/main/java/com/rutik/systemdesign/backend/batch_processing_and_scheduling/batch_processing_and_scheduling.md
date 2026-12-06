@@ -169,7 +169,7 @@ wall clock                                         ^ 02:07 actually started, 02:
 retry                                                      ^ 03:15 same interval, same output
 backfill (in March 2027)                 run(interval=11-24) -> identical output again
 
-A job keyed on now() - 1 day would read [01:07 on 11-24, 02:07 on 11-25) at 02:07, and a
+A job keyed on now() - 1 day would read [02:07 on 11-24, 02:07 on 11-25) at 02:07, and a
 different window at 03:15. A job keyed on its interval reads [11-24 00:00, 11-25 00:00)
 every time.
 ```
@@ -627,7 +627,7 @@ void dailyRollup() {
     var from = to.minus(Duration.ofDays(1));
     rollup(from, to);                 // run at 02:07 and retried at 03:15:
     appendToUsageDaily(from, to);     // two overlapping windows, both appended,
-}                                     // 01:07-02:07 of the next day is counted twice
+}                                     // 03:15 on day d-1 to 02:07 on day d counted twice
 ```
 
 ```java

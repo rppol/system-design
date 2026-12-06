@@ -36,7 +36,7 @@ Every byte transmitted across the internet passes through all layers twice — d
 | Layer | Name | PDU | Protocols | Role |
 |-------|------|-----|-----------|------|
 | 7 | Application | Data | HTTP, HTTPS, FTP, SMTP, DNS, DHCP | User-facing services, application logic |
-| 6 | Presentation | Data | TLS/SSL, JPEG, ASCII, gzip | Data encoding, encryption, compression |
+| 6 | Presentation | Data | TLS, JPEG, ASCII, gzip | Data encoding, encryption, compression |
 | 5 | Session | Data | RPC, NetBIOS, SMB | Session management, dialog control |
 | 4 | Transport | Segment/Datagram | TCP, UDP, SCTP | End-to-end delivery, flow control, error recovery |
 | 3 | Network | Packet | IP (v4/v6), ICMP, IGMP | Logical addressing, routing across networks |
@@ -49,8 +49,8 @@ Every byte transmitted across the internet passes through all layers twice — d
 |--------------|-------------------|---------------|
 | Application | 5, 6, 7 | HTTP, DNS, SMTP, TLS |
 | Transport | 4 | TCP, UDP |
-| Internet | 3 | IP, ICMP, ARP |
-| Network Access | 1, 2 | Ethernet, Wi-Fi |
+| Internet | 3 | IP, ICMP |
+| Network Access | 1, 2 | Ethernet, Wi-Fi, ARP |
 
 ### 4.3 Important Layer-3 Concepts
 
@@ -357,6 +357,18 @@ The `-2` is the part people forget in interviews and in Terraform. The all-zeros
 
 Notice how brutal the `-2` is at the small end: a `/30` yields 4 addresses but only 2 usable, so half the block is overhead — which is exactly why `/30` is reserved for two-router point-to-point links and nothing else. At `/16` the same two reserved addresses cost 0.003% of the block and nobody notices.
 
+**Cloud subnets reserve more than two.** AWS and Azure hold back five addresses in every subnet (the network address, the gateway, two DNS or reserved slots, and the last address), and Google Cloud holds back four. So the usable count in a VPC is lower than the textbook formula:
+
+```
+  prefix   textbook (2^bits - 2)   AWS / Azure (2^bits - 5)   Google Cloud (2^bits - 4)
+  ------   ---------------------   ------------------------   -------------------------
+   /28              14                        11                          12
+   /24             254                       251                         252
+   /20            4094                      4091                        4092
+```
+
+A `/28` is the smallest subnet AWS allows, and 11 addresses run out fast once each Kubernetes pod takes a VPC IP (the AWS VPC CNI does this by default).
+
 ---
 
 ## 7. Real-World Examples
@@ -427,6 +439,8 @@ Direct routing wins on latency but needs direct reachability between endpoints; 
 
 **NAT connection table exhaustion**: A NAT gateway has a maximum number of concurrent connections in its translation table. Under heavy load, new connections are dropped silently. Common in cloud environments when using a single NAT gateway for thousands of pods. Symptom: intermittent connection failures, no obvious server-side error.
 
+**War story: NAT port exhaustion against one partner API.** A nightly reconciliation job ran 1,500 worker pods behind one AWS NAT gateway, and every worker opened its own connections to the same payments-partner endpoint (one IP, port 443) with HTTP keep-alive off. An AWS NAT gateway can hold about 55,000 concurrent connections to each unique destination (IP, port, and protocol). At 40 open connections per worker the job asked for 60,000, so about 8% of new connections failed with timeouts that looked like a slow partner. The partner's logs showed nothing, because the failed connections never left the VPC. The signal was the NAT gateway's `ErrorPortAllocation` CloudWatch metric, which jumped from 0 to several thousand per minute at 01:00 every night. The fix was a shared HTTP client with keep-alive and a pool of 8 connections per worker (12,000 total), plus a secondary IP address on the NAT gateway for headroom, since each extra address adds another 55,000 per destination.
+
 ---
 
 ## 11. Technologies & Tools
@@ -453,6 +467,26 @@ Direct routing wins on latency but needs direct reachability between endpoints; 
 **Short:** The OSI model has seven layers, from physical bit transmission up through application-level protocols like HTTP.
 
 Physical (bits on wire), Data Link (frame delivery within segment, MAC), Network (IP routing between networks), Transport (end-to-end delivery with TCP/UDP), Session (session management), Presentation (encoding, encryption), Application (HTTP, DNS, user-facing protocols). In practice, TCP/IP collapses Session and Presentation into Application.
+
+**Q: Small requests to a service work, but large uploads across a VPN hang forever. What is the likely cause?**
+**Short:** A Path MTU Discovery black hole: a firewall drops the ICMP Fragmentation Needed message, so the sender never shrinks packets that the tunnel cannot carry.
+
+A: The tunnel adds encapsulation headers, so its MTU is lower than 1500, often around 1400. The sender still uses an MSS of 1460 and sets the DF bit, so every full-size segment is too big for the tunnel. The router at the tunnel entry drops the segment and sends back ICMP Type 3 Code 4 (Fragmentation Needed), and a blanket "block all ICMP" rule drops that message too. The sender never learns the smaller size, so it retransmits the same 1500-byte segment until the connection times out. Small requests fit in one packet below the tunnel MTU, which is why they keep working and why the bug looks like an application problem. Confirm it with `ping -M do -s 1472 <host>` (fails) against `ping -M do -s 1372 <host>` (works). Fix it by allowing ICMP Type 3 Code 4 through the firewall and by clamping the MSS on the tunnel interface, so the problem goes away even when some hop on the path still drops ICMP.
+
+**Q: An AWS NAT gateway shows ErrorPortAllocation and some outbound calls time out. What is happening?**
+**Short:** The gateway ran out of source ports for one destination, since it holds about 55,000 concurrent connections per unique destination IP, port, and protocol.
+
+A: A NAT gateway rewrites each outbound connection to its own public IP and a free source port. Ports are allocated per destination, so the limit applies to each unique destination (IP, port, and protocol) and not to the gateway as a whole: about 55,000 concurrent connections to one partner endpoint, no matter how many other destinations stay idle. A fleet that opens a new connection per request to the same API reaches that limit quickly, and the extra connections fail at the gateway, so the destination's logs show nothing. Watch the `ErrorPortAllocation` CloudWatch metric, which counts failed allocations directly. The fixes in order: reuse connections with keep-alive and a bounded pool per client, spread the calls over more than one destination IP if the partner offers several, and add secondary IP addresses to the NAT gateway, each of which adds another 55,000 per destination.
+
+**Q: How many usable IP addresses does a /28 subnet give you in a cloud VPC?**
+**Short:** Eleven on AWS and Azure, which reserve five addresses per subnet, and twelve on Google Cloud, which reserves four, not the textbook fourteen.
+
+A: The textbook answer is `2^4 - 2 = 14`, because the network and broadcast addresses are reserved. Cloud providers reserve more. AWS keeps the network address, the VPC router (`.1`), the DNS server (`.2`), one address for future use (`.3`), and the last address, so a `/28` has 11 usable addresses. Azure also reserves five, and Google Cloud reserves four (network, gateway, second-to-last, and broadcast), so a `/28` there has 12. The gap matters most in Kubernetes on AWS, where the VPC CNI gives each pod a VPC IP by default: a `/28` per zone holds a handful of pods and then scheduling fails with IP exhaustion. Size subnets from the peak pod count plus the reserved addresses, and use a `/20` or larger per zone for a cluster that can grow.
+
+**Q: How does IPv6 handle a packet that is larger than the path MTU?**
+**Short:** IPv6 routers never fragment; they drop the packet and send ICMPv6 Packet Too Big, so only the sending host can fragment or shrink.
+
+A: IPv4 lets routers fragment a packet when DF is clear. IPv6 removes that: a router that cannot forward a packet drops it and returns ICMPv6 Type 2 (Packet Too Big) with the next-hop MTU, and the source either lowers its packet size or adds a Fragment extension header itself. Every IPv6 link must carry at least 1280 bytes, so 1280 is the size that always works. The operational rule is stricter than in IPv4: a firewall that drops ICMPv6 breaks Path MTU Discovery for every IPv6 flow, and it also breaks Neighbor Discovery, which replaces ARP in IPv6. RFC 4890 lists the ICMPv6 types a firewall must allow. Where ICMP is unreliable, Packetization Layer PMTUD (RFC 4821, enabled on Linux with `net.ipv4.tcp_mtu_probing=1`, which also applies to IPv6) probes the path size with TCP segments instead.
 
 **Q: What is the difference between a hub, switch, and router?**
 **Short:** A hub broadcasts blindly, a switch forwards by learned MAC address, and a router forwards packets between IP networks.
@@ -482,7 +516,7 @@ A client queries a recursive resolver, which follows the chain: root → TLD →
 **Q: What is IP fragmentation and when does it occur?**
 **Short:** IP fragmentation splits a packet exceeding the link's MTU into smaller pieces, reassembled only at the destination.
 
-When an IP packet exceeds the MTU of the outgoing link, IP fragments it into multiple smaller packets (if the DF bit is not set). Reassembly happens at the destination. Fragmentation is expensive and fragmented UDP is common in DNS over UDP (responses >512 bytes, though EDNS0 allows up to ~4096 bytes).
+When an IP packet exceeds the MTU of the outgoing link, IP fragments it into multiple smaller packets (if the DF bit is not set). Reassembly happens at the destination. Fragmentation is expensive, and DNS over UDP is where backends meet it. Classic DNS capped UDP responses at 512 bytes. EDNS0 lets a client advertise a bigger buffer, and since DNS Flag Day 2020 resolvers default to 1232 bytes, so a response fits in one unfragmented packet on any path with an MTU of 1280 or more. A bigger answer comes back with the TC (truncated) bit set, and the client retries over TCP.
 
 **Q: What is NAT and what are its limitations?**
 **Short:** NAT shares one public IP across many hosts via port mapping, but it breaks protocols embedding IPs and exhausts connection tables.
@@ -529,7 +563,7 @@ DNS resolution (recursive lookup to get IP), TCP three-way handshake to the serv
 ## 13. Best Practices
 
 - Configure TCP MSS clamping on network equipment to handle PMTUD failures from ICMP-blocking firewalls.
-- Use `/28` or `/24` subnets for cloud deployments; reserve at least one subnet per availability zone.
+- Size cloud subnets from the peak pod count when pods take VPC IPs, and subtract the 4-5 addresses the provider reserves per subnet; give each availability zone its own subnet.
 - Keep DNS TTLs at 300s during normal operations; lower to 60s before planned migrations; restore after.
 - Enable Dynamic ARP Inspection on managed switches in production environments.
 - Use Layer 7 load balancers for HTTP services to enable health checks at the application level.

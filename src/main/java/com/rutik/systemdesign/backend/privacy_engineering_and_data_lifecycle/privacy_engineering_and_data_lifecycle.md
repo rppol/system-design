@@ -1,6 +1,6 @@
 # Privacy Engineering & Data Lifecycle
 
-> Legal facts checked 2026-11-25 against primary texts: Regulation (EU) 2016/679 (GDPR) as published in the Official Journal (EU Publications Office), India's Digital Personal Data Protection Act, 2023 (No. 22 of 2023, Gazette of India, 11 August 2023), the California Consumer Privacy Act as amended (statute text effective 2026-01-01 and CCPA Regulations effective 2026-01-01, both from cppa.ca.gov), and the CPPA's CPI-adjusted monetary thresholds effective 2025-01-01. Platform facts (AWS KMS, Google Cloud deletion, Kafka, S3 Object Lock) checked the same day. This page is an engineering view, not legal advice; it covers the EU, India and California only.
+> Legal facts checked 2026-11-25 against primary texts: Regulation (EU) 2016/679 (GDPR) as published in the Official Journal (EU Publications Office), India's Digital Personal Data Protection Act, 2023 (No. 22 of 2023, Gazette of India, 11 August 2023) and the Digital Personal Data Protection Rules, 2025 (notified 13 November 2025; checked 2026-12-07), the California Consumer Privacy Act as amended (statute text effective 2026-01-01 and CCPA Regulations effective 2026-01-01, both from cppa.ca.gov), and the CPPA's CPI-adjusted monetary thresholds effective 2025-01-01. Platform facts (AWS KMS, Google Cloud deletion, Kafka, S3 Object Lock) checked the same day. This page is an engineering view, not legal advice; it covers the EU, India and California only.
 
 Privacy law tells you what a person may ask of you: show me my data, fix it, delete it, stop selling it, stop using it for that. Privacy engineering is the work of building systems where those requests are cheap, provable and complete, across a primary database, 11 other stores, three vendors, a data lake, a Kafka cluster, six months of backups and a log pipeline nobody owns. Most organizations discover their personal-data footprint the day they receive their first erasure request. This module is about discovering it before then and designing every store so that "delete this person" is a routine operation, not an incident.
 
@@ -17,7 +17,7 @@ Three regimes shape most backend designs that serve Europe, India and California
 | Who is regulated | Controllers and processors | Data Fiduciaries and Data Processors | "Businesses" meeting a threshold, plus service providers and contractors |
 | Person protected | Data subject | Data Principal | Consumer (California resident) |
 | Scope of data | Personal data, any form | Digital personal data | Personal information |
-| Response deadline for rights | One month, extendable by two further months (Art. 12(3)) | Prescribed by rules under the Act | 45 days, extendable once by another 45 days (§1798.130) |
+| Response deadline for rights | One month, extendable by two further months (Art. 12(3)) | Up to 90 days (DPDP Rules, 2025, r.14(3)), in force from 2027-05-13 | 45 days, extendable once by another 45 days (§1798.130) |
 | Erasure duty | Art. 17 grounds and exceptions | s.8(7) and s.12(3), plus causing processors to erase | §1798.105, plus notifying service providers, contractors and third parties |
 | Maximum penalty | EUR 20M or 4% of worldwide annual turnover, whichever is higher (Art. 83(5)) | Up to INR 250 crore for failing to take reasonable security safeguards (Schedule) | USD 2,663 per violation or USD 7,988 per intentional violation, as CPI-adjusted from 2025-01-01 (§1798.155) |
 
@@ -451,7 +451,7 @@ Retention policy belongs in the catalog (§6.1) and is enforced by mechanisms ma
 | Warehouse | Scheduled `DELETE` plus snapshot expiry | Raw events 13 months, aggregates indefinitely |
 | Logs and traces | Index lifecycle policies | 30 days hot, then delete |
 
-DPDP adds a retention trigger worth designing for explicitly: s.8(7) requires a Data Fiduciary to erase personal data when consent is withdrawn "or as soon as it is reasonable to assume that the specified purpose is no longer being served, whichever is earlier", and s.8(8) deems the purpose no longer served when the Data Principal has not approached the fiduciary or exercised her rights for a period to be prescribed. That is an inactivity-based purge, so the system must track last meaningful activity per subject and per purpose. The Act leaves the period, and several other numbers, to rules made under it; take those values from the notified rules for your class of fiduciary, not from a blog post.
+DPDP adds a retention trigger worth designing for explicitly: s.8(7) requires a Data Fiduciary to erase personal data when consent is withdrawn "or as soon as it is reasonable to assume that the specified purpose is no longer being served, whichever is earlier", and s.8(8) deems the purpose no longer served when the Data Principal has not approached the fiduciary or exercised her rights for a period to be prescribed. That is an inactivity-based purge, so the system must track last meaningful activity per subject and per purpose. The DPDP Rules, 2025 (r.8 and the Third Schedule) set the period at three years from the last approach or exercise of rights for e-commerce entities and social media intermediaries with at least two crore registered users in India, and for online gaming intermediaries with at least fifty lakh. The fiduciary must tell the person at least 48 hours before erasure, so they can log in and keep the account. Rule 8 also requires keeping personal data, traffic data and processing logs for at least one year. These obligations apply from 2027-05-13, 18 months after notification.
 
 ### 6.8 Consent and opt-out as data
 
@@ -524,7 +524,7 @@ CCPA Regulations §7101 require a business to keep records of consumer requests 
 | Regime | Clock | Engineering need |
 |---|---|---|
 | GDPR Art. 33(1) | Notify the supervisory authority "without undue delay and, where feasible, not later than 72 hours" after becoming aware, unless the breach is unlikely to result in a risk | Know within hours which subjects and which data categories a compromised store held: the PII inventory is the input |
-| DPDP s.8(6) | Intimate the Data Protection Board and each affected Data Principal, in the form and manner prescribed | Per-subject contact data and a bulk-notification path |
+| DPDP s.8(6), Rules r.7 | Intimate each affected Data Principal and the Data Protection Board without delay, then send the Board a detailed report within 72 hours of becoming aware (from 2027-05-13) | Per-subject contact data and a bulk-notification path |
 | CCPA §1798.150 | Private right of action for certain breaches of unencrypted and unredacted personal information, statutory damages adjusted to USD 107 to USD 799 per consumer per incident from 2025-01-01 | Encryption at rest and redaction reduce exposure directly |
 
 ---
@@ -666,7 +666,7 @@ Rewriting backups for one person is impractical. The defensible design is docume
 **Q: How long do you have to answer a GDPR erasure or access request?**
 **Short:** One month from receipt, extendable by two further months for complex or numerous requests, with the person told about the extension within the first month.
 
-GDPR Art. 12(3) sets the clock at "one month of receipt of the request", so it starts when the request arrives, not when identity verification finishes. Build the pipeline to finish well inside that (for example an internal 30-day SLA with alerts at day 20), because extensions need reasons and notice. California's CCPA allows 45 days plus one 45-day extension with notice, and India's DPDP Act leaves the response timing to rules made under the Act.
+GDPR Art. 12(3) sets the clock at "one month of receipt of the request", so it starts when the request arrives, not when identity verification finishes. Build the pipeline to finish well inside that (for example an internal 30-day SLA with alerts at day 20), because extensions need reasons and notice. California's CCPA allows 45 days plus one 45-day extension with notice, and India's DPDP Rules, 2025 allow up to 90 days (r.14(3)) from 2027-05-13.
 
 **Q: Why should erasure be modelled as a durable workflow rather than a script?**
 **Short:** It spans many stores and vendors over days, steps fail independently, and you must prove per-store completion, which needs durable state and retries.
@@ -724,9 +724,9 @@ A single debug statement that prints a request body puts names, emails and token
 Art. 15(3) requires a copy in a commonly used electronic form for electronic requests and Art. 20 a structured, machine-readable format for data the person provided, so JSON per store with a manifest of stores, purposes and recipients fits both. The package is concentrated personal data: never email it as an attachment, expire the link, log the download, and redact other people's data (support threads, shared documents) because Art. 15(4) protects their rights too.
 
 **Q: What does India's DPDP Act change for retention design compared with GDPR?**
-**Short:** DPDP adds an explicit erase-on-withdrawal-or-purpose-ended duty with an inactivity-based trigger whose period is set by rules, so track activity per purpose.
+**Short:** DPDP adds an erase-on-withdrawal-or-purpose-ended duty with an inactivity trigger, three years for large platforms under the 2025 Rules, so track activity per purpose.
 
-Section 8(7) requires erasure when consent is withdrawn or when it is reasonable to assume the specified purpose is no longer served, whichever is earlier, and requires the fiduciary to make its processors erase too. Section 8(8) deems the purpose ended when the Data Principal has not approached the fiduciary or exercised her rights for a prescribed period. Systems therefore need last-activity tracking per subject and purpose and a purge job driven by it, with the period taken from the notified rules for that class of fiduciary.
+Section 8(7) requires erasure when consent is withdrawn or when it is reasonable to assume the specified purpose is no longer served, whichever is earlier, and requires the fiduciary to make its processors erase too. Section 8(8) deems the purpose ended when the Data Principal has not approached the fiduciary or exercised her rights for a prescribed period. The DPDP Rules, 2025 set that period at three years for e-commerce and social media platforms with at least two crore Indian users and gaming platforms with at least fifty lakh, with a 48-hour warning before erasure, from 2027-05-13. Systems therefore need last-activity tracking per subject and purpose, a notice job, and a purge job driven by it.
 
 **Q: How do children's rules differ across GDPR, DPDP and CCPA?**
 **Short:** GDPR sets 16 for online-service consent (states may lower to 13), DPDP treats under-18s as children needing parental consent, and CCPA bars selling under-16s' data without opt-in.
@@ -741,7 +741,7 @@ CCPA Regulations §7101 require keeping request records for at least 24 months, 
 **Q: What breach-notification deadline drives incident tooling under GDPR?**
 **Short:** Notify the supervisory authority without undue delay and, where feasible, within 72 hours of becoming aware, unless the breach is unlikely to result in risk.
 
-GDPR Art. 33(1) sets the 72-hour target from awareness, so incident response needs to answer within hours which data categories and how many subjects a compromised store held. That answer comes from the PII inventory and per-store counts, which is another reason the inventory must be generated and current. India's DPDP s.8(6) requires intimation to the Board and each affected Data Principal in the prescribed form, so a bulk subject-notification path is part of the same tooling.
+GDPR Art. 33(1) sets the 72-hour target from awareness, so incident response needs to answer within hours which data categories and how many subjects a compromised store held. That answer comes from the PII inventory and per-store counts, which is another reason the inventory must be generated and current. India's DPDP s.8(6) and Rule 7 require intimation to each affected Data Principal and the Board without delay, with a detailed report to the Board within 72 hours, so a bulk subject-notification path is part of the same tooling.
 
 **Q: Why does storing personal data in S3 Object Lock compliance mode conflict with erasure?**
 **Short:** Compliance mode stops anyone, even the root user, from deleting a locked version before retention ends, so plaintext personal data there cannot be erased in time.

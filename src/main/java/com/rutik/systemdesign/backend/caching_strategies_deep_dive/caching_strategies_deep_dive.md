@@ -105,7 +105,7 @@ cache stops being a latency trick and starts being a capacity strategy. This is 
 | Hash | HGET, HSET, HDEL, HGETALL | User objects, session data (partial updates) |
 | List | LPUSH, RPUSH, LRANGE, LLEN | Activity feeds, message queues, recent items |
 | Set | SADD, SMEMBERS, SINTERSTORE | Tags, unique visitors, following/followers |
-| Sorted Set (ZSet) | ZADD, ZRANGEBYSCORE, ZRANK | Leaderboards, time-ordered feeds, rate limiting |
+| Sorted Set (ZSet) | ZADD, ZRANGE (with BYSCORE, REV), ZRANK | Leaderboards, time-ordered feeds, rate limiting |
 | HyperLogLog | PFADD, PFCOUNT | Approximate distinct count (0.81% standard error) |
 | Bloom Filter | BF.ADD, BF.EXISTS (built into Redis Open Source 8+; a RedisBloom module before that) | Definitely-not-present queries (no false negatives) |
 | Pub/Sub | PUBLISH, SUBSCRIBE | Lightweight real-time messaging |
@@ -511,9 +511,9 @@ flowchart LR
 
 Debezium tails the WAL so no application write path ever has to remember to invalidate the cache — every row change flows through Kafka to the invalidation service, which maps it to a cache key and deletes or updates the entry.
 
-```
+```text
 Configuration (Debezium):
-  database.server.name: "myapp"
+  topic.prefix: "myapp"
   table.include.list: "public.products,public.users"
   slot.name: "debezium_cache"
 
@@ -596,7 +596,7 @@ why a cross-region cache read is usually slower than just querying the local dat
 
 ## 10. Common Pitfalls
 
-**Hot key in Redis**: A single Redis key receiving millions of operations per second (e.g., counter for a viral post) becomes a bottleneck. Redis executes commands on one thread, so every operation on a key is serialized behind one core — the ceiling is that core, not a fixed number. Redis's own published benchmark (which by default hammers a *single* key) reaches roughly 180k SET/s without pipelining and about 1.5M SET/s with a pipeline depth of 16 on a commodity Linux box; expect materially less than that once your values, network and TLS are real. The point stands: one key cannot be scaled by adding nodes. Fix: (1) local caching with short TTL (each app instance caches the hot key for 1 second); (2) Redis cluster with local in-process aggregation and periodic flush; (3) for counters, use Redis Cluster with slot migration or Cassandra counters.
+**Hot key in Redis**: A single Redis key receiving millions of operations per second (e.g., counter for a viral post) becomes a bottleneck. Redis executes commands on one thread, so every operation on a key is serialized behind one core — the ceiling is that core, not a fixed number. Redis's own published benchmark (which by default hammers a *single* key) reaches roughly 180k SET/s without pipelining and about 1.5M SET/s with a pipeline depth of 16 on a commodity Linux box; expect materially less than that once your values, network and TLS are real. The point stands: one key cannot be scaled by adding nodes. Fix: (1) local caching with short TTL (each app instance caches the hot key for 1 second); (2) Redis cluster with local in-process aggregation and periodic flush; (3) for write-hot counters, split the counter into N sub-keys with different hash tags so they land on different nodes, increment one at random, and sum all N on read.
 
 **Cache stampede on startup**: Deploying a new service version cold-starts with an empty cache. The first minutes after deployment, all requests miss the cache and hit the database — potentially overwhelming it. Fix: cache warming (load popular items into cache before accepting traffic), or gradually route traffic to new instances.
 
@@ -613,7 +613,7 @@ why a cross-region cache read is usually slower than just querying the local dat
 | Tool | Purpose |
 |------|---------|
 | Redis (Standalone) | Single-node cache/data structure server; tri-licensed RSALv2 / SSPLv1 / AGPLv3 since Redis 8 |
-| Valkey | BSD-3-Clause fork of Redis 7.2.4 under the Linux Foundation, wire- and command-compatible. **This is what you actually get by default now**: AWS ElastiCache and Google Memorystore provision Valkey, not Redis, for new clusters, and it is the distro cache package on Ubuntu 24.04+, Debian 13 and Fedora 40+. Every pattern in this module — cache-aside, `SETNX` locks, Lua stampede guards, sorted-set windows — runs unchanged. Engine-level differences (multi-DB cluster mode, atomic slot migration, database ACLs, lock-free I/O threads) are covered in [`../../database/redis_internals/redis_internals.md`](../../database/redis_internals/redis_internals.md) |
+| Valkey | BSD-3-Clause fork of Redis 7.2.4 under the Linux Foundation, wire- and command-compatible. **This is the engine most teams now get**: AWS ElastiCache and Google Memorystore offer Valkey as a first-class engine priced below their Redis OSS option, neither offers the relicensed Redis 7.4+ or 8.x, Fedora 41+ ships Valkey in place of Redis, and Debian 13 packages it. Every pattern in this module — cache-aside, `SETNX` locks, Lua stampede guards, sorted-set windows — runs unchanged. Engine-level differences (multi-DB cluster mode, atomic slot migration, database ACLs, lock-free I/O threads) are covered in [`../../database/redis_internals/redis_internals.md`](../../database/redis_internals/redis_internals.md) |
 | Redis Cluster / Valkey Cluster | Sharded deployment for horizontal scaling; 16,384 hash slots in both |
 | Redis Sentinel | High availability for standalone Redis / Valkey |
 | Caffeine | High-performance in-process Java cache |
@@ -643,7 +643,7 @@ A cache stampede occurs when a popular cached item expires simultaneously and ma
 **Q: What Redis data structures would you use for a social media feed?**
 **Short:** A sorted set per user, scored by timestamp, is the natural Redis structure for a social media feed.
 
-Sorted Set (ZSet) per user: each feed item's ID is the member, timestamp is the score. ZADD for adding new items, ZREVRANGE for reading the most recent N items, ZREMRANGEBYSCORE for removing old items. For large feeds: limit the ZSet to the last 1,000 items. TRIM with ZREMRANGEBYRANK after insert. User ID as part of the key: `feed:{userId}`.
+Sorted Set (ZSet) per user: each feed item's ID is the member, timestamp is the score. ZADD for adding new items, `ZRANGE feed:{userId} 0 N-1 REV` for reading the most recent N items, ZREMRANGEBYSCORE for removing old items. For large feeds, cap the ZSet at the last 1,000 items: run `ZREMRANGEBYRANK feed:{userId} 0 -1001` after each insert. User ID as part of the key: `feed:{userId}`.
 
 **Q: Explain the difference between LRU and LFU eviction.**
 **Short:** LRU evicts the least recently accessed item, while LFU evicts the least frequently accessed one, better for skewed hot keys.
@@ -653,12 +653,12 @@ LRU (Least Recently Used) evicts the item that was accessed least recently — i
 **Q: How do you invalidate a cache when data changes?**
 **Short:** Invalidation options range from a simple TTL backstop to event-driven deletes, CDC-based invalidation, or write-through consistency.
 
-(1) TTL-based: set a short TTL; stale data is eventually evicted. Simple but allows staleness window. (2) Event-driven: the write path explicitly deletes/updates the cache key. Strong consistency but requires all write paths to be aware of the cache. (3) CDC (Change Data Capture): a background process (Debezium) reads DB change logs and invalidates cache keys asynchronously. Decouples invalidation from write path. (4) Write-through: cache and DB always updated together — strongest consistency.
+(1) TTL-based: set a short TTL; stale data is eventually evicted. Simple but allows staleness window. (2) Event-driven: the write path explicitly deletes/updates the cache key after the commit. Near-strong consistency (a reader can still see the old value between commit and evict), but all write paths must be aware of the cache. (3) CDC (Change Data Capture): a background process (Debezium) reads DB change logs and invalidates cache keys asynchronously. Decouples invalidation from write path. (4) Write-through: cache and DB updated together on every write, which gives the strongest consistency only if a failed second write is retried or the entry is evicted, since the two writes are not one transaction.
 
 **Q: What is a hot key in Redis and how do you solve it?**
-**Short:** A hot key overwhelms Redis's single-threaded execution for that key; fix it with local caching, replication, or Cluster sharding.
+**Short:** A hot key overwhelms Redis's single-threaded execution for that key; fix it with local caching or by copying it to N keys on different nodes.
 
-A hot key is a single Redis key receiving disproportionately high traffic (millions of ops/second). Redis executes commands on a single thread, so one key can only be processed as fast as one core allows — Redis's own single-key benchmark shows roughly 180k ops/s without pipelining and around 1.5M ops/s at pipeline depth 16, and no amount of sharding raises that, because the key lives in exactly one slot. Mitigations: (1) Local read-through cache: each app instance caches the hot key in-process for 1 second, greatly reducing Redis load. (2) Key replication: write to `hotkey:1`, `hotkey:2`, ..., `hotkey:N`; reads randomly pick one replica. (3) Redis Cluster: shard the hotkey across multiple slots. For write-heavy hot keys (counters), use local aggregation and periodic sync.
+A hot key is a single Redis key receiving disproportionately high traffic (millions of ops/second). Redis executes commands on a single thread, so one key can only be processed as fast as one core allows — Redis's own single-key benchmark shows roughly 180k ops/s without pipelining and around 1.5M ops/s at pipeline depth 16, and no amount of sharding raises that, because the key lives in exactly one slot. Mitigations: (1) Local read-through cache: each app instance caches the hot key in-process for 1 second, greatly reducing Redis load. (2) Key replication: write to `hotkey:1`, `hotkey:2`, ..., `hotkey:N`; reads randomly pick one replica. (3) In Redis Cluster, give the N replica keys different hash tags so they land in slots on different nodes; copies in one slot share one core. For write-heavy hot keys (counters), use local aggregation and periodic sync.
 
 **Q: What is the difference between Redis standalone, Sentinel, and Cluster?**
 **Short:** Standalone has no HA, Sentinel adds failover monitoring without scaling, and Cluster shards data for horizontal scale.
@@ -688,7 +688,7 @@ Use event-driven invalidation on the write path, with a short TTL as a backstop.
 **Q: How would you design caching for product inventory counts?**
 **Short:** Inventory counts should use write-through or an atomic Redis DECR as source of truth to avoid overselling.
 
-Inventory counts must be accurate (cannot oversell). Options: (1) Cache with write-through: all inventory decrements update both DB and cache atomically (using a DB transaction + cache update). (2) Don't cache inventory counts — read from DB with SELECT FOR UPDATE during checkout. (3) Cache with short TTL (5 seconds) for display purposes; always verify from DB before deducting. (4) Redis atomic DECR for inventory with a background sync to DB — Redis as the source of truth for inventory. Option 4 is used by high-scale systems (Redis DECR is atomic, preventing oversell at cache level).
+Inventory counts must be accurate (cannot oversell). Options: (1) Cache with write-through: each decrement commits in the DB first and then updates the cache. The cache write is outside the DB transaction, so the cache is for display and checkout still verifies against the DB. (2) Don't cache inventory counts — read from DB with SELECT FOR UPDATE during checkout. (3) Cache with short TTL (5 seconds) for display purposes; always verify from DB before deducting. (4) Redis atomic DECR for inventory with a background sync to DB — Redis as the source of truth for inventory. Option 4 is used by high-scale systems (Redis DECR is atomic, preventing oversell at cache level).
 
 **Q: What is the Vary header in HTTP caching and how does it relate to backend caches?**
 **Short:** The Vary header names which request headers a cache must also match before it may reuse a stored response.
@@ -713,7 +713,7 @@ LRU eviction tracks only recency, not size, so a 10 MB blob and a 1-byte counter
 **Q: Your new ElastiCache cluster reports itself as Valkey, not Redis. What changes in your caching layer?**
 **Short:** Essentially nothing — Valkey is a wire- and command-compatible BSD-3-Clause fork of Redis 7.2.4, so existing clients, keys, Lua scripts and eviction policies all work unchanged.
 
-Essentially nothing at the application layer, and that is the point. Valkey is the Linux Foundation's BSD-3-Clause fork of Redis 7.2.4, created when Redis relicensed in March 2024, and it keeps the same wire protocol, the same commands, the same 16,384-slot cluster hashing and the same `maxmemory-policy` semantics — Jedis, Lettuce, Redisson, Spring Data Redis and your existing `EVALSHA` scripts all connect without a code change. The reason it matters is that it is no longer a niche choice: AWS ElastiCache and Google Memorystore now provision Valkey rather than Redis for new clusters, and it is the cache package the major Linux distributions ship, so most teams end up on it by default rather than by decision. What you should actually check is licensing and feature edges, not compatibility — Redis 8 is tri-licensed RSALv2 / SSPLv1 / AGPLv3 while Valkey is BSD-3-Clause, and the engines have diverged on specifics like multi-database cluster mode, atomic slot migration and database-level ACLs (Valkey) versus the Redis Stack modules for search and JSON (Redis only). The practical rule: pin the engine version in your infrastructure code rather than accepting "latest", and if you depend on a Redis module there is no Valkey equivalent, so that dependency decides the engine for you. The engine-internals comparison lives in [`../../database/redis_internals/redis_internals.md`](../../database/redis_internals/redis_internals.md).
+Essentially nothing at the application layer, and that is the point. Valkey is the Linux Foundation's BSD-3-Clause fork of Redis 7.2.4, created when Redis relicensed in March 2024, and it keeps the same wire protocol, the same commands, the same 16,384-slot cluster hashing and the same `maxmemory-policy` semantics — Jedis, Lettuce, Redisson, Spring Data Redis and your existing `EVALSHA` scripts all connect without a code change. The reason it matters is that it is no longer a niche choice: AWS ElastiCache and Google Memorystore offer Valkey priced below their Redis OSS option, neither offers the relicensed Redis 7.4+ or 8.x, and Fedora ships Valkey in place of Redis, so many teams end up on it by default rather than by decision. What you should actually check is licensing and feature edges, not compatibility — Redis 8 is tri-licensed RSALv2 / SSPLv1 / AGPLv3 while Valkey is BSD-3-Clause, and the engines have diverged on specifics like multi-database cluster mode, atomic slot migration and database-level ACLs (Valkey) versus the query engine, JSON, time series and probabilistic types built into Redis 8. Valkey ships its own valkey-search, valkey-json and valkey-bloom modules, but their command coverage is not identical to Redis 8's. The practical rule: pin the engine version in your infrastructure code rather than accepting "latest", and if you use search, JSON or probabilistic commands, test the exact commands you call against both engines before you choose. The engine-internals comparison lives in [`../../database/redis_internals/redis_internals.md`](../../database/redis_internals/redis_internals.md).
 
 ---
 

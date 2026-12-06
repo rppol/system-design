@@ -177,11 +177,10 @@ import (
 	"log"
 	"net/http"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	greetv1 "example/gen/greet/v1"
 	"example/gen/greet/v1/greetv1connect"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 )
 
 type greetServer struct {
@@ -190,34 +189,31 @@ type greetServer struct {
 
 func (s *greetServer) Greet(
 	ctx context.Context,
-	req *connect.Request[greetv1.GreetRequest],
-) (*connect.Response[greetv1.GreetResponse], error) {
-	if req.Msg.GetName() == "" {
-		return nil, connect.NewError(
-			connect.CodeInvalidArgument,
-			nil,
-		)
+	req *greetv1.GreetRequest,
+) (*greetv1.GreetResponse, error) {
+	if req.GetName() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "name is required")
 	}
-	res := connect.NewResponse(&greetv1.GreetResponse{
-		Greeting: "Hello, " + req.Msg.GetName(),
-	})
-	return res, nil
+	return &greetv1.GreetResponse{Greeting: "Hello, " + req.GetName()}, nil
 }
 
 func main() {
+	server := connect.NewServer()
+	greetv1connect.RegisterGreetServiceHandler(server, &greetServer{})
 	mux := http.NewServeMux()
-	path, handler := greetv1connect.NewGreetServiceHandler(&greetServer{})
-	mux.Handle(path, handler)
+	connecthttp.Mount(mux, server)
 
-	// h2c: this one handler answers Connect, gRPC, and gRPC-Web —
-	// no separate proxy process, no grpc-web Envoy filter.
-	srv := &http.Server{
-		Addr:    ":8080",
-		Handler: h2c.NewHandler(mux, &http2.Server{}),
-	}
+	// One handler answers Connect, gRPC, and gRPC-Web on one port.
+	// Unencrypted HTTP/2 lets plain gRPC clients connect without TLS.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+	srv := &http.Server{Addr: ":8080", Handler: mux, Protocols: protocols}
 	log.Fatal(srv.ListenAndServe())
 }
 ```
+
+This is connect-go v2 (released October 2026): handlers take and return the generated messages directly, services register on a `connect.Server`, and `connecthttp.Mount` installs one route per procedure. Go 1.24's `http.Protocols` serves unencrypted HTTP/2 straight from the standard library.
 
 `connect.CodeInvalidArgument` maps to the same semantic space as gRPC's `INVALID_ARGUMENT` and to HTTP `400` — a Connect client, a gRPC client, and a browser's own `fetch().status` check all see a coherent answer from the same error.
 
@@ -301,7 +297,7 @@ This buys unary and server-streaming only, adds one hop and one more service to 
 
 **Buf** — the company behind `buf` and Connect — dogfoods Connect for its own Buf Schema Registry APIs, both server and browser-facing dashboard, on the claim that BSR itself needed a browser-callable Protobuf API and chose to build Connect rather than stand up a gRPC-Web proxy for its own product.
 
-**Twitch** uses Connect (`connect-go`) for internal Go services, citing the ability to keep gRPC-shaped services `curl`-testable during development as a stated reason in public talks about the migration, distinct from any performance claim.
+**CNCF**: ConnectRPC was accepted into the Cloud Native Computing Foundation at the Sandbox level on April 13, 2024, so the protocol and its libraries are governed by a foundation rather than by Buf alone. That matters to a team that asks who maintains the protocol if the vendor changes direction.
 
 **grpc-gateway users migrating away from a REST-transcoding layer**: teams that previously ran `grpc-gateway` purely to give browsers a JSON/REST view of a gRPC service are a commonly cited Connect adoption path, because Connect's JSON codec gives the same "plain JSON over HTTP" ergonomics without a second generated proxy layer to keep in sync with the `.proto`.
 
@@ -423,7 +419,7 @@ Deleting the Envoy `grpc_web` filter only works if something else now answers gR
 **Q: Does adopting Connect require rewriting business logic?**
 **Short:** No — Connect reuses the same generated service interface shape gRPC does; only the transport wiring changes.
 
-Because Connect generates from the identical `.proto` service definition gRPC uses, the generated server interface a handler implements is structurally the same shape (request in, response or stream out, `context.Context` for cancellation/deadlines). Migrating an existing `connect-go`-eligible gRPC service typically means re-running codegen with the Connect plugin and swapping the HTTP server construction (§6.2's `NewGreetServiceHandler` call replacing a plain `grpc.NewServer()` registration) — the method bodies implementing actual business logic do not need to change.
+Because Connect generates from the identical `.proto` service definition gRPC uses, the generated server interface a handler implements is structurally the same shape (request in, response or stream out, `context.Context` for cancellation/deadlines). Migrating an existing `connect-go`-eligible gRPC service typically means re-running codegen with the Connect plugin and swapping the HTTP server construction (§6.2's `RegisterGreetServiceHandler` and `connecthttp.Mount` calls replacing a plain `grpc.NewServer()` registration) — the method bodies implementing actual business logic do not need to change.
 
 **Q: What happens if a Connect client calls a plain (non-Connect) gRPC server?**
 **Short:** It works unmodified — a Connect client can speak the gRPC protocol to any standard gRPC server.
@@ -459,7 +455,7 @@ The team in §14 ran an Envoy sidecar solely to translate gRPC-Web framing for a
 
 **What the Envoy layer actually cost**: one more process per environment to provision, monitor, and keep TLS-terminated correctly; a config file (§6.5) that had to be updated by hand whenever a new RPC method needed dashboard access, since the `grpc_web` filter's CORS allowlist was maintained separately from the `.proto` source of truth; and every browser-originated call took one extra network hop through the sidecar before reaching the real service — small in absolute latency, but a second thing to instrument and alert on when a call was slow.
 
-**Migration**: the two dashboard-facing services were regenerated with `connect-go` alongside their existing `grpc-go`-generated code (both can be produced from the same `buf.gen.yaml` template targeting the same `.proto` files), and the server construction was swapped from a bare `grpc.NewServer()` registration to the `h2c.NewHandler` pattern from §6.2, wired to answer Connect, gRPC, and gRPC-Web on the existing port. The dashboard's fetch calls were repointed at `createConnectTransport` (§6.3) instead of the Envoy sidecar's URL.
+**Migration**: the two dashboard-facing services were regenerated with `connect-go` alongside their existing `grpc-go`-generated code (both can be produced from the same `buf.gen.yaml` template targeting the same `.proto` files), and the server construction was swapped from a bare `grpc.NewServer()` registration to the `connecthttp.Mount` pattern from §6.2 (with unencrypted HTTP/2 turned on through `http.Protocols`), wired to answer Connect, gRPC, and gRPC-Web on the existing port. The dashboard's fetch calls were repointed at `createConnectTransport` (§6.3) instead of the Envoy sidecar's URL.
 
 **Results after migration**:
 - The Envoy sidecar and its `grpc_web`/`cors` filter config were deleted outright — one fewer process per environment, one fewer config file to keep synchronized with `.proto` changes.

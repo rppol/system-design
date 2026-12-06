@@ -268,16 +268,19 @@ Retry-After: 23                     (seconds until requests are accepted again)
 The `X-RateLimit-*` triple above is a de facto convention, not a standard — it came from
 early versions of the IETF work and is what GitHub, X and most public APIs actually ship.
 The standards-track effort is `draft-ietf-httpapi-ratelimit-headers`, still an
-Internet-Draft (draft-11, May 2026) and **not yet an RFC**. It defines two unprefixed
-Structured Fields (no `X-`), and the current syntax is not the old `1000;w=60` form:
+Internet-Draft (draft-12, 20 November 2026) and **not yet an RFC**. It defines unprefixed
+Structured Fields (no `X-`): `RateLimit-Policy`, `RateLimit` and `RateLimit-Partition`. The
+syntax is not the old `1000;w=60` form:
 
 ```
 RateLimit-Policy: "burst";q=100;w=60, "daily";q=1000;w=86400
-RateLimit: "burst";r=50;t=30
+RateLimit: "burst";a=50;w=30
 ```
 
-`q` is the quota allocated, `w` the window in seconds, `r` the remaining quota and `t` the
-seconds until it resets. Emit the `X-RateLimit-*` set for compatibility today; add the
+In `RateLimit-Policy`, `q` is the quota allocated and `w` the window in seconds. In
+`RateLimit`, `a` is the quota still available and `w` is the effective window: the seconds
+within which the client can use no more than that quota. Earlier drafts used `r` and `t`
+for these; draft-12 does not. Emit the `X-RateLimit-*` set for compatibility today; add the
 standard fields alongside them rather than replacing them, since the draft can still change.
 
 ### Adaptive Throttling (Client-Side)
@@ -352,11 +355,17 @@ public class TokenBucket {
 
     private void refill() {
         long now = System.nanoTime();
-        long elapsed = now - lastRefillTime;
-        long newTokens = (long) (elapsed * refillRatePerNano);
-        if (newTokens > 0) {
-            tokens.set(Math.min(capacity, tokens.get() + newTokens));
-            lastRefillTime = now;
+        long newTokens = (long) ((now - lastRefillTime) * refillRatePerNano);
+        if (newTokens <= 0) return;
+        long filled = tokens.get() + newTokens;
+        if (filled >= capacity) {
+            tokens.set(capacity);
+            lastRefillTime = now;                 // full: no partial token to carry
+        } else {
+            tokens.set(filled);
+            // Advance only by the time the WHOLE tokens took. Setting it to `now` drops
+            // the fractional remainder and halves a 10/s bucket polled every 99 ms.
+            lastRefillTime += (long) (newTokens / refillRatePerNano);
         }
     }
 }
@@ -390,6 +399,8 @@ usual configuration mistake.
   refill from empty back to full :  100 tokens / 10 per s  =  10.0 s
               so a second 100-burst is only available 10 s after the first
 ```
+
+Note how `lastRefillTime` moves. It advances by the time the whole tokens took, not to `now`. With `lastRefillTime = now`, a 10 tokens/s bucket polled every 99 ms earns 0 tokens on one call and 1 token on the next, then throws away the 98 ms already earned toward the next token, so it refills at about 5/s instead of 10/s.
 
 Note what `refill()` does *not* do: there is no background thread. Tokens are computed from
 elapsed time on the next request, which is why an idle client costs nothing and why the
@@ -443,21 +454,21 @@ end
 -- Sliding window counter: uses two fixed-window counters + interpolation
 -- KEYS[1]: current window key  (e.g., "ratelimit:user:123:1698765420")
 -- KEYS[2]: previous window key (e.g., "ratelimit:user:123:1698765360")
--- ARGV[1]: current window start timestamp (seconds)
+-- ARGV[1]: current window start timestamp (seconds); derive it and the key names
+--          from a Redis TIME reading, not from the app server's clock
 -- ARGV[2]: window size in seconds
 -- ARGV[3]: limit
--- ARGV[4]: current unix timestamp in seconds -- pass redis.call('TIME')[1],
---          never the caller's clock (see Pitfall 4 on clock skew)
 
 local curr_key    = KEYS[1]
 local prev_key    = KEYS[2]
 local window_start = tonumber(ARGV[1])
 local window_size  = tonumber(ARGV[2])
 local limit        = tonumber(ARGV[3])
-local now          = tonumber(ARGV[4])  -- current unix timestamp in seconds
+local now          = tonumber(redis.call('TIME')[1])  -- Redis clock (see Pitfall 4)
 
--- Fraction of current window that has elapsed
-local elapsed_fraction = (now - window_start) / window_size
+-- Fraction of current window that has elapsed, clamped so a skewed window_start
+-- cannot push the weight of the previous window below 0 or above 1
+local elapsed_fraction = math.min(1, math.max(0, (now - window_start) / window_size))
 
 -- Counts in each window (default 0 if key doesn't exist)
 local curr_count = tonumber(redis.call('GET', curr_key) or 0)
@@ -568,8 +579,13 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     }
 
     private String getClientIp(HttpServletRequest request) {
+        // The leftmost X-Forwarded-For entry is whatever the caller sent, so keying on it
+        // lets any client pick a fresh IP per request. Use the entry your own proxy added.
         String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null) return forwarded.split(",")[0].trim();
+        if (forwarded != null) {
+            String[] hops = forwarded.split(",");
+            return hops[hops.length - 1].trim();   // one trusted proxy hop in front
+        }
         return request.getRemoteAddr();
     }
 }

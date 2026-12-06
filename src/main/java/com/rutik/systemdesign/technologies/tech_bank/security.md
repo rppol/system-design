@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: security -->
 
-The 418 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 420 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Security & identity** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -39,6 +39,17 @@ Use it wherever agents cross a trust boundary, so an incoming request carries a 
 **Roles:** security/secrets-and-cryptography @1
 
 A public certificate is free, and ACM handles the DNS or email validation, holds the private key, and renews automatically before expiry, so certificate expiry stops being the recurring outage it is when someone has to remember to renew. The natural fit is a certificate attached to an integrated service such as an ALB, NLB, CloudFront distribution or API Gateway, where rotation is invisible to you. Two rules bite in practice: a certificate used by CloudFront must be issued in `us-east-1` no matter where the rest of the stack lives, and DNS validation keeps renewing only while the validation CNAME stays in the zone, so deleting it silently breaks the next renewal. ACM Private CA is the separately billed offering for issuing internal certificates to your own workloads.
+
+### acme.sh
+**Short:** ACME client written in Unix shell that issues and renews TLS certificates, with DNS API hooks for many providers.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+**Link:** https://github.com/acmesh-official/acme.sh
+
+It is one shell script with no Python or other runtime, so it fits on routers, minimal containers and hosts where you cannot install packages. It does not need root except in standalone mode, which must listen on port 80. The installer adds a daily cron job that renews each certificate when it is due, and the DNS API hooks let it pass the DNS challenge for wildcard names and for hosts that the internet cannot reach.
+
+The trap is the default CA. acme.sh sends requests to ZeroSSL unless you set `--server letsencrypt` or change the default, so a script copied from an old Let's Encrypt guide can get a certificate from a different CA, with different rate limits and an account email requirement. Set the CA explicitly in automation.
 
 ### AdvBench
 **Short:** Standard adversarial-prompt benchmark of harmful behaviours, used to measure jailbreak and refusal rates.
@@ -553,6 +564,17 @@ Reach for it in any cluster that terminates TLS, including internal traffic wher
 **Kind:** tech
 **Lang:** go
 **Roles:** security/secrets-and-cryptography @1, platform-delivery/kubernetes-and-orchestration @2
+
+### Certbot
+**Short:** EFF's ACME client that gets and renews Let's Encrypt and other ACME CA certificates and can configure Apache or nginx.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+**Link:** https://eff-certbot.readthedocs.io/
+
+Certbot is a Python tool from the Electronic Frontier Foundation. Its Apache and nginx plugins prove control of the name over HTTP and then edit the server config to use the new certificate. The webroot and standalone modes only get the certificate, and DNS plugins pass the DNS challenge for wildcard names. The package installs a timer that runs `certbot renew` and renews each certificate when it is close to expiry.
+
+The usual outage is a renewed certificate that the server never loads. Add a `--deploy-hook` that reloads the server, and run `certbot renew --dry-run` against the staging endpoint after any change to the setup.
 
 ### Checkov
 **Short:** Static security scanner for Terraform, CloudFormation and Kubernetes manifests with Python-authored policy rules.

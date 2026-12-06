@@ -192,6 +192,8 @@ Single-account live-mode ceiling: 100/sec   -> short by 10x at peak
 Sharded across 12 PSP accounts: 1,200/sec   -> 20% headroom at peak
 ```
 
+The 12-account figure assumes each account gets the full 100/sec for authorizations. Stripe also caps each individual endpoint at 25/sec unless the documentation names another limit, so at the default every authorization call hits the 25/sec cap first and 1,000/sec would need 40 accounts. That makes a negotiated per-endpoint limit the first lever, not the last.
+
 This is not a footnote — it invalidates the naive design, and note *how* it invalidates it: a single account's 100/sec ceiling sits below our 125/sec daily average, so an outbox-and-drain strategy never drains. This is a baseline problem wearing a peak problem's clothes. The architecture must shard across PSP accounts (12 gives 1,200/sec aggregate with headroom), negotiate a raised limit, or route across multiple PSPs. The outbox is what makes the overflow *safe*, not what makes it *fast* — and authorizations expire, so a queue that grows for hours is not a capacity plan.
 
 ---
@@ -531,9 +533,9 @@ public class PspChargeClient {
 
     // BROKEN. @Retryable retries on ANY RestClientException, and a read timeout is a
     // RestClientException. The request may well have succeeded on the PSP side.
-    @Retryable(retryFor = RestClientException.class,
-               maxAttempts = 3,
-               backoff = @Backoff(delay = 200, multiplier = 2))
+    @Retryable(includes = RestClientException.class,
+               maxRetries = 2,
+               delay = 200, multiplier = 2)
     public ChargeResult charge(PaymentSaga saga) {
         return psp.createCharge(CreateChargeRequest.builder()
             .amountMinor(saga.getAmountMinor())
@@ -994,7 +996,7 @@ A break is never silently auto-corrected. It is written to a `reconciliation_bre
 
 **Visa and the card networks** define the outer constraints that no amount of good architecture escapes. Chargebacks: Visa's time limit for a card-absent fraud dispute (Dispute Condition 10.4) is **120 days** from the transaction processing date. For dispute categories 12 and 13, Visa's rules set limits of 30, 30, 30 and 10 days on the dispute stages. Those limits bind the acquirer and the issuer. A merchant's deadline to respond is shorter, and its acquirer or PSP sets it. The lifecycle and its clocks are in [Disputes, Chargebacks and Refunds](../../../fintech/disputes_chargebacks_and_refunds/disputes_chargebacks_and_refunds.md). Message formats: **ISO 8583** remains the working standard for card authorization, and while networks are integrating **ISO 20022** into newer infrastructure, the two currently coexist — ISO 20022 has not replaced ISO 8583 in card authorization flows, and bridging (including wrapping 8583 in 20022 envelopes) is the common interim pattern. Do not tell an interviewer that card auth "has moved to ISO 20022."
 
-**PSD2 / SCA in Europe** adds a retry-relevant rule. The low-value exemption applies only when the transaction is under **EUR 30** *and* fewer than **5** transactions have occurred since the last strong authentication *and* the cumulative value since the last SCA is under **EUR 100**. A retry that the PSP treats as a new transaction can therefore tip a customer over a counter and trigger an unexpected authentication challenge — another reason the idempotency key must be attempt-invariant.
+**PSD2 / SCA in Europe** adds a retry-relevant rule. The low-value exemption (SCA RTS Article 16) applies only when the transaction is at most **EUR 30** *and* the PSP's chosen counter since the last strong authentication is still under its limit: either a cumulative value of **EUR 100** or **5** consecutive transactions. The PSP tracks one of the two counters, not both. A retry that the PSP treats as a new transaction can therefore tip a customer over a counter and trigger an unexpected authentication challenge. This is another reason the idempotency key must be attempt-invariant.
 
 ---
 
@@ -1007,15 +1009,15 @@ A break is never silently auto-corrected. It is written to a `reconciliation_bre
 | Spring Framework | 7.x | `@Transactional`, `RestClient` for the PSP adapter |
 | Spring Kafka | 4.x | `@KafkaListener`, `KafkaTemplate` for command publication |
 | Spring Data JPA | — | Saga state, idempotency table, audit log persistence |
-| PostgreSQL | 18 | Saga state, outbox, and the partitioned ledger; deferred constraint triggers |
-| PgBouncer | 1.24+ | Transaction-mode pooling in front of the ledger cluster |
-| Apache Kafka | 4.2+ (KRaft) | Command bus; 48 partitions keyed by `sagaId` |
+| PostgreSQL | 19 | Saga state, outbox, and the partitioned ledger; deferred constraint triggers |
+| PgBouncer | 1.26+ | Transaction-mode pooling in front of the ledger cluster |
+| Apache Kafka | 4.3.x (KRaft) | Command bus; 48 partitions keyed by `sagaId` |
 | Debezium | 3.x | Optional CDC alternative to the outbox poller |
 | Resilience4j | 2.4+ (`resilience4j-spring-boot4`) | Circuit breaker + bulkhead around the PSP client |
 | Micrometer | 1.17+ | Saga transition counters, per-step latency, break-age gauge |
 | OpenTelemetry | 1.x | Distributed traces carrying `sagaId` as the correlation id |
-| Flyway | 11.x | Ledger migrations, expand-contract only (never a destructive DDL on postings) |
-| Testcontainers | 1.20+ | Postgres + Kafka + a WireMock PSP for saga integration tests |
+| Flyway | 13.x | Ledger migrations, expand-contract only (never a destructive DDL on postings) |
+| Testcontainers | 2.0.x | Postgres + Kafka + a WireMock PSP for saga integration tests |
 | Toxiproxy | 2.x | Injecting the exact timeout that produces the §4.3 bug, in CI |
 
 ---
@@ -1261,54 +1263,67 @@ That last line is the one to say out loud in an interview. In payments, correctn
 ## 11. Interview Discussion Points
 
 **Q: How do you prevent double-charging if the client retries?**
+**Short:** Use three layers: an API idempotency key with a primary key, a deterministic saga-derived PSP key, and a unique ledger constraint on the transfer.
 
 Three independent layers, because any one of them can be defeated. (1) At the API edge, a client-supplied `Idempotency-Key` with a `PRIMARY KEY` on it: the lookup handles a retry that arrives after the first request committed, and the unique constraint handles the harder case where two duplicates are in flight at once and both miss the lookup — the loser's insert is rejected and the whole request, saga row included, rolls back rather than starting a second saga. (2) At the PSP boundary, a deterministic key derived from the saga id, so a retry after a timeout replays the original response instead of authorizing again. (3) In the ledger, `UNIQUE (transfer_type, external_ref)`, so even if a duplicate charge somehow occurs, it cannot be booked twice. Then measure it: a `duplicate_charge_total` counter that pages at one. The layers are defence in depth precisely because each has a documented hole — the API key expires at 24 hours, the PSP explicitly does not dedupe a concurrent duplicate, and the ledger constraint only fires if the duplicate reaches it with the same external ref.
 
 **Q: A charge request to the PSP times out. What is the correct next action, and what is the tempting wrong one?**
+**Short:** Query the PSP by the idempotency key you sent, adopt any result, retry with the same key, and never mark the saga failed on a timeout.
 
 The tempting wrong action is to retry the `POST`, and the second-most tempting is to mark the saga failed. Both are wrong for the same reason: a timeout tells you nothing about whether the card was charged. The correct sequence is (a) query the PSP for the charge by the idempotency key you sent, (b) if it exists, adopt that result and advance the saga, (c) if it does not, retry the same request with the same key and a jittered backoff, and (d) if attempts are exhausted, leave the saga in `PAYMENT_CHARGING` so the stuck-payment sweeper owns it — never transition it to a terminal state. The general principle is that "unknown" is a first-class outcome in payments and needs its own code path; systems that collapse it into either success or failure are the systems that double-charge or that silently ship goods for free.
 
 **Q: Why a double-entry ledger instead of a `balance` column you increment?**
+**Short:** Derived balances cannot drift from their history, and the per-transfer sum-to-zero check catches a money-creating bug at commit time.
 
 Because a balance column can drift from its own history and there is no way to tell which is right. With derived balances the postings are the truth, the balance is a projection, and any disagreement between a cached rollup and a recomputation is immediately detectable and immediately explainable. Double-entry adds a second property: the sum-to-zero invariant per transfer is checkable on every single write, which makes it the cheapest bug and fraud detector in the system — a code path that creates money out of nothing fails at commit rather than at audit. The cost is write amplification (four rows instead of one update) and a snapshot table so balance reads do not scan history. Both are cheap. TigerBeetle exists as a whole database built on the premise that this invariant should be enforced by the storage engine rather than trusted to the application.
 
 **Q: What happens if the orchestrator crashes mid-saga?**
+**Short:** Nothing is lost, because saga state and its outbox command commit together and a sweeper resubmits the current step to idempotent consumers.
 
 Nothing is lost, because no state lives in the orchestrator. Saga state is in PostgreSQL, and every outgoing command was written to `outbox_events` in the same transaction as the state update — so at the moment of the crash, either both the state change and the command exist or neither does. On restart, a sweeper scans for sagas in non-terminal states not updated in more than 5 minutes and resubmits the current step's command. Every consumer is idempotent, so a resubmit is a no-op if the step already ran. The one state that needs special handling is `PAYMENT_CHARGING`, where a blind resubmit is safe only because the PSP key is deterministic; if it were not, the crash-recovery path itself would be a double-charge generator.
 
 **Q: How do you ensure compensation still runs if the orchestrator crashes during compensation?**
+**Short:** COMPENSATING is a persisted state, so a sweeper resubmits idempotent compensation commands until they finish and escalates after one hour.
 
 Same mechanism, and this is why `COMPENSATING` is a persisted state rather than an in-memory flag. On restart, sagas in `COMPENSATING` have their compensation commands resubmitted; the sweeper never gives up on them, unlike forward steps which compensate after three attempts. Compensation commands are designed to be idempotent: releasing already-released inventory is a no-op, cancelling an already-cancelled order is a no-op, and a refund replayed under the same PSP idempotency key returns the original refund rather than issuing a second one. The escalation rule is that a saga in `COMPENSATING` for more than an hour goes to manual review — an outstanding refund is a liability that ages, so it gets a human, not an auto-abandon.
 
 **Q: Why is a refund not a rollback?**
+**Short:** A refund is a new forward transaction at a party you do not control, so the charge stays on record and its processing fee is not returned.
 
 Because the original transaction already committed at a party you do not control. A refund is a new, forward transaction that credits the cardholder; the charge remains on the record and on the statement. Three consequences follow. First, the money is not symmetric: Stripe documents that processing fees from the original transaction are not returned, so a charge-then-refund cycle costs the merchant the original fee — $1.40 on a $38 order at 2.9% + $0.30. Second, timing is not symmetric: a refund can take days to appear on the cardholder's statement while the charge appeared instantly. Third, the ledger must show both events, never a deletion, because "we charged and then refunded" and "we never charged" are different facts and only one of them is true. Saga compensation is a *semantic* undo, and in payments the semantics cost money.
 
 **Q: Your PSP has a documented 100 requests/second rate limit and you need 1,000 authorizations/second at peak. What do you do?**
+**Short:** Shard across PSP accounts, negotiate a higher limit, or route across PSPs, because draining a peak through the outbox lets authorizations expire.
 
 Acknowledge first that this invalidates the naive design — an interviewer asking this wants to see whether you noticed. Four options, in order of preference. (1) Shard across multiple PSP accounts or connected accounts and hash the merchant id to one, which multiplies the ceiling linearly; the constraint is that the idempotency key must then be namespaced per account. (2) Negotiate a raised limit, which is a real commercial lever at this volume. (3) Route across multiple PSPs, which additionally buys outage failover, at the cost of per-PSP reconciliation and per-PSP key namespaces. (4) Absorb the overflow in the outbox and drain at 100/sec — but do the arithmetic before offering it: a one-hour peak at 1,000/sec against a 100/sec drain leaves 3.24M queued authorizations and a nine-hour drain, and authorizations expire, so this is a safety valve, not a capacity plan. The general lesson is that a third party's rate limit is a hard architectural constraint, not an operational detail to discover in production.
 
 **Q: How do you scale the orchestrator, and what limits it?**
+**Short:** The orchestrator is stateless and scales out, but the Kafka partition count caps parallelism and database connections set the second limit.
 
 The orchestrator is stateless — all state is in the database — so instances scale horizontally. The real limit is Kafka partition count: commands are keyed by `sagaId` to guarantee per-saga ordering, and a consumer group can have at most one active consumer per partition, so 48 partitions caps orchestrator parallelism at 48 consumer threads regardless of how many pods you run. That number must be chosen up front, because raising it later means a rebalance and, more subtly, changes which partition a given `sagaId` hashes to — in-flight sagas can end up with commands split across two partitions and lose their ordering. The secondary limit is database connections: at peak the orchestrator needs 72 concurrent server-side connections against a 16-vCPU node whose useful ceiling is around 33 by the HikariCP formula, which is why PgBouncer in transaction mode sits in between.
 
 **Q: What is the audit log for, and how long must you keep it?**
+**Short:** It is compliance and dispute evidence, and PCI DSS 10.5.1 requires 12 months of audit logs with the latest 3 months immediately available.
 
 Three purposes: compliance evidence, dispute investigation, and latency analysis per saga step. The named obligation to cite is **PCI DSS Requirement 10**, which covers logging and monitoring all access to system components and cardholder data, and whose **10.5.1** requires at least 12 months of audit log history with the most recent 3 months immediately available for analysis. Be precise about scope, though: that is a logging-and-access obligation, not a "reconstruct every payment" one. An append-only transition log satisfies it and gives you the reconstruction for free. The 7-year figure people reach for is a *financial-record* retention driven by tax, accounting and acquirer contract — a different clock on different data. Beyond Requirement 10, what applies depends on the card schemes, the acquirer agreement and the jurisdiction, so set your period from your own obligations rather than copying one from a design document.
 
 **Q: Reconciliation says the PSP charged a customer $38 and your ledger has no record of it. Walk me through what you do.**
+**Short:** Read the PSP charge's idempotency key, refund only a confirmed duplicate, and book a correcting transfer to suspense instead of a backdated posting.
 
 First, do not refund and do not insert a backdated posting; both destroy information. Establish the facts in order: pull the PSP charge and read its idempotency key. If the key matches an existing saga's `chg_<sagaId>`, this is a duplicate authorization from a retry — refund the extra, and file the incident against the retry path, because it will recur. If the key matches nothing, the request never reached durable orchestrator state, which usually means a consumer acknowledged before committing. Either way, immediately book a correcting transfer into a `suspense:unidentified_receipts` account, dated today with `effective_at` set to the original settlement date, so the ledger balances and the amount is visible rather than missing. Then determine whether the customer received goods, which is a business decision, not an engineering one. The invariant to state clearly: **the PSP is authoritative for what happened to the card, the ledger is authoritative for what we owe, and you never edit one to match the other** — you post a new transfer that explains the difference.
 
 **Q: Why store amounts as integer minor units rather than `DECIMAL(12,2)`?**
+**Short:** The decimal exponent belongs to the currency, so a fixed DECIMAL(12,2) scale is wrong for JPY and cannot represent KWD at all.
 
 Because the number of decimal places is a property of the currency, not of the schema. ISO 4217 assigns JPY an exponent of 0, USD/EUR/GBP 2, KWD and BHD 3, and CLF 4. A hard-coded `DECIMAL(12,2)` sends 1000 JPY as `10.00` — wrong by 100x — and cannot represent 10.500 KWD at all. Storing `amount_minor BIGINT` alongside the ISO 4217 numeric currency code, and applying the exponent only at display and at the PSP boundary, makes every intermediate operation exact integer arithmetic. It also makes the sum-to-zero check trivially exact and fast. `DECIMAL` is also exact, so this is not the float argument; the argument is that a fixed scale of 2 is a per-currency bug waiting for your first Japanese customer. And to say the obvious explicitly: never `float` or `double` — `0.10` has no exact binary representation and a ledger built on it will not balance.
 
 **Q: Why saga orchestration rather than choreography or two-phase commit?**
+**Short:** 2PC cannot include the external PSP, and orchestration keeps the conditional compensation logic and the audit trail in one state machine.
 
 2PC is out on the facts: the external PSP is not an XA resource, and even among the internal services the coordinator is a single point of failure whose loss leaves every participant holding locks. Between saga styles, orchestration wins here for reasons specific to payments rather than general taste. Compensation logic is genuinely complex — the refund step is conditional on whether the charge succeeded, and the order of compensation matters — and in choreography that logic is smeared across four services' event handlers where no one can read it end to end. Compliance also wants an explicit state machine it can point at, and a support agent answering "where did payment X stop" wants one `SELECT`, not a log correlation across four services. The price is real: the orchestrator is a coupled component, and while it is down no new saga makes progress. That price is acceptable because the orchestrator is stateless and replicated, and because a payment that pauses is far better than a payment whose state nobody can determine.
 
 **Q: How do you test any of this?**
+**Short:** Inject the exact failures in CI with ledger property tests, Testcontainers plus Toxiproxy integration tests, and a staging shadow reconciliation.
 
 By injecting the exact failure that produces the bug, in CI, not by hoping. Three layers. (1) Property tests on the ledger: generate random transfer sets, assert that debits equal credits per currency after every commit and that recomputed balances equal snapshot balances. (2) Integration tests with Testcontainers (Postgres + Kafka + a WireMock PSP) plus Toxiproxy, where the canonical test is "kill the response after the PSP has authorized" — that is the §4.3 scenario, and it must produce exactly one charge. Add "kill the orchestrator between the outbox insert and the Kafka publish" and assert the relay republishes. (3) A continuous shadow reconciliation in staging that runs the real three-way match against synthetic settlement files, including a file with the wrong fee convention, because the reconciler's own bugs are invisible by construction. The rule of thumb: any failure mode you have not deliberately injected is one you will meet first in production, at the worst hour of the year.
 

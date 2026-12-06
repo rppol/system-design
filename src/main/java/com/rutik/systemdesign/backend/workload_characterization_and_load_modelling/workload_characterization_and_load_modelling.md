@@ -398,7 +398,7 @@ constants — the artifact's provenance is what makes the run auditable.
 ```
 
 The generator side is small — this is inverse-transform sampling of a Zipf, precomputed once
-per VU rather than per request, because the CDF build is the expensive part:
+for all VUs rather than per request, because the CDF build is the expensive part:
 
 ```javascript
 // k6 - sample keys from the fitted Zipf instead of randomUUID().
@@ -409,19 +409,26 @@ const model = JSON.parse(open('./workload.json'));
 // Build the CDF once, shared across all VUs (SharedArray is copy-on-read, not per-VU).
 const cdf = new SharedArray('zipf-cdf', function () {
   const { s, n } = model.key_distribution;
-  const TOP = 200000;                    // top ranks carry ~62% of hits at s=0.91
+  const TOP = 200000;                    // exact CDF for the head: ~62% of hits at s=0.91
   const w = new Float64Array(TOP);
   let acc = 0;
   for (let k = 1; k <= TOP; k++) { acc += Math.pow(k, -s); w[k - 1] = acc; }
-  for (let k = 0; k < TOP; k++) { w[k] /= acc; }
+  // Tail mass for ranks TOP+1..n by the integral approximation (valid for s != 1).
+  // Normalizing by the head alone would never draw a tail key and inflate the hit rate.
+  const tail = (Math.pow(n + 0.5, 1 - s) - Math.pow(TOP + 0.5, 1 - s)) / (1 - s);
+  for (let k = 0; k < TOP; k++) { w[k] /= acc + tail; }
   return Array.from(w);
 });
 
 export function pickKey() {
+  const { n } = model.key_distribution;
   const u = Math.random();
+  if (u >= cdf[cdf.length - 1]) {        // tail: rare keys, close enough to uniform
+    return cdf.length + 1 + Math.floor(Math.random() * (n - cdf.length));
+  }
   let lo = 0, hi = cdf.length - 1;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (cdf[mid] < u) lo = mid + 1; else hi = mid; }
-  return `product:${lo + 1}`;            // rank -> id; ranks ARE the popularity order
+  return lo + 1;                         // rank is the id; ranks ARE the popularity order
 }
 ```
 
@@ -862,7 +869,7 @@ export default function () {
 // FIXED - fitted Zipf over the true key space; the miss rate is now the real one.
 import { pickKey } from './zipf.js';                 // s=0.91, n=10.2M (see 6.4)
 export default function () {
-  http.get(`https://api.internal/v2/products/${pickKey().split(':')[1]}`);
+  http.get(`https://api.internal/v2/products/${pickKey()}`);
 }
 // Post-fix run: hit rate 77.1% (prod 78.4%), pool utilization 71%, and the capacity
 // ceiling moved from "50,000 RPS, untested" to a measured 8,400 RPS.
@@ -1001,7 +1008,7 @@ Production error rates are rarely zero — malformed input, expired tokens, requ
 **Q: How do you model a multi-tenant workload, and why is a uniform tenant distribution dangerous?**
 **Short:** Sample tenant ids from the observed share distribution and add a fixed-rate small-tenant probe measured independently.
 
-Uniform tenants hide four failures at once: per-tenant rate limits never engage because no tenant is large enough to trip them, query plans are chosen for a selectivity no production tenant has, one big tenant's cache pollution never happens, and shared-queue fairness bugs stay invisible. Real B2B distributions are severely skewed — commonly the top 1% of tenants sending around 46% of requests and owning 71% of rows. The small-tenant probe is the key instrument: run a fixed 20 RPS from a tenant with 400 rows and measure its latency separately, because aggregate p99 stays flat while the small tenant's p99 goes from 240ms to 1,890ms. That probe is your isolation SLI.
+Uniform tenants hide four failures at once: per-tenant rate limits never engage because no tenant is large enough to trip them, query plans are chosen for a selectivity no production tenant has, one big tenant's cache pollution never happens, and shared-queue fairness bugs stay invisible. Real B2B distributions are severely skewed — commonly the top 1% of tenants sending around 46% of requests and owning 71% of rows. The small-tenant probe is the key instrument: run a fixed 20 RPS from a tenant with 400 rows and measure its latency separately, because aggregate p99 can read 240ms while the small tenant's p99 is 1,890ms. That probe is your isolation SLI.
 
 **Q: Should the load test start with a warm cache or a cold one?**
 **Short:** Both, as separate scenarios, because they measure different things and a run that does not state which is uninterpretable.
@@ -1059,7 +1066,7 @@ A profile collected under an unrepresentative load shows you the hot paths of a 
 
 ### Re-modelling the load test for a B2B catalogue API
 
-**Context.** A multi-tenant product-catalogue API: 5,000 RPS mean, 16,800 RPS peak, 3,100 tenants, PostgreSQL 18 with a 412M-row `orders` table, Redis holding 100,000 cache entries, HikariCP pool of 40 per instance across 24 instances. The nightly load test had been green at 50,000 RPS for eight months.
+**Context.** A multi-tenant product-catalogue API: 5,000 RPS mean, 16,800 RPS peak, 3,100 tenants, PostgreSQL 19 with a 412M-row `orders` table, Redis holding 100,000 cache entries, HikariCP pool of 40 per instance across 24 instances. The nightly load test had been green at 50,000 RPS for eight months.
 
 **The incident.** On a Tuesday at 16:04 UTC, p99 went from 240ms to 9.1s and the 5xx rate reached 14%. The database showed 1,080 QPS where dashboards historically showed 30. Connection-pool wait time went from 0.4ms to 2,900ms. The team scaled from 24 to 60 instances, which made it worse — 60 instances times 40 connections is 2,400 connections against a `max_connections` of 500, so the pool acquisition queue simply moved. Rolling back to 24 instances and raising the cache TTL from 60s to 900s mitigated at 16:45. Total: 41 minutes, 14% error rate at peak, roughly 2.4M failed requests.
 
@@ -1095,11 +1102,11 @@ Three defects compound. Uniform ids over a 20,000-key space inside a 100,000-ent
 **FIXED — the model derived from two hours of production logs:**
 
 ```javascript
-import { SharedArray } from 'k6/data';
 import http from 'k6/http';
-import { pickKey, pickTenant, pickBody } from './model.js';   // reads workload.json
+import { pickKey, pickTenant, pickBody } from './model.js';   // reads workload.json, v2026-08-25.1
 
-const model = JSON.parse(open('./workload.json'));            // v2026-08-25.1, 81.4% coverage
+const BASE = 'https://api.staging';
+const hdr = (tenant) => ({ headers: { 'X-Tenant': String(tenant) } });
 
 export const options = {
   scenarios: {

@@ -464,6 +464,8 @@ public class RetryInterceptor implements ClientInterceptor {
 
 **gRPC default max message size**: gRPC defaults to 4 MB max inbound message size. Services that stream large messages (bulk exports, media metadata) will receive RESOURCE_EXHAUSTED errors. Configure `maxInboundMessageSize` on the channel/server. Better: redesign to stream smaller messages.
 
+**L4 load balancer pins every RPC to one pod**: A team ran gRPC clients behind a Kubernetes ClusterIP Service (kube-proxy is L4) and scaled a backend from 3 to 10 pods during a traffic spike. The 7 new pods got almost no traffic, because each client had already opened its one long-lived HTTP/2 connection to an old pod and multiplexed every RPC over it; kube-proxy balances connections, not requests. The old pods stayed near 100% CPU while the new ones sat idle. Fix: use client-side load balancing (`round_robin` over a headless Service, so DNS returns every pod IP), or put an L7 proxy such as Envoy in the path, and set a server-side `maxConnectionAge` (for example 5 minutes, with a grace period) so clients reconnect and spread out after a scale-out.
+
 **gRPC-Web vs gRPC**: Browsers cannot use HTTP/2 Trailers (gRPC uses HTTP/2 trailing HEADERS for the grpc-status). gRPC-Web is a proxy protocol (Envoy or grpc-web proxy) that translates browser HTTP requests to gRPC. It only supports unary and server-streaming (no client or bidirectional streaming). Plan the proxy layer if browser clients are needed.
 
 ---
@@ -481,7 +483,7 @@ public class RetryInterceptor implements ClientInterceptor {
 | `buf` | Modern protobuf toolchain (linting, breaking change detection) |
 | `grpc-gateway` | Transcodes gRPC to REST/JSON (Go) |
 | Envoy Proxy | gRPC-Web transcoding, load balancing, retries |
-| `spring-boot-starter-grpc-server` / `-grpc-client` | gRPC support in Spring Boot 4.1+ (Spring gRPC 1.1; Boot 4.1.1 manages gRPC Java 1.83.1): `@GrpcService` beans on Netty port 9090, `@ImportGrpcClients` for stubs, `@AutoConfigureTestGrpcTransport` for in-process tests. The long-standing community alternative is `net.devh:grpc-spring-boot-starter` |
+| `spring-boot-starter-grpc-server` | gRPC support in Spring Boot 4.1+, with `spring-boot-starter-grpc-client` for the client side (Spring gRPC 1.1; Boot 4.1.1 manages gRPC Java 1.83.1): `@GrpcService` beans on Netty port 9090, `@ImportGrpcClients` for stubs, `@AutoConfigureTestGrpcTransport` for in-process tests. The long-standing community alternative is `net.devh:grpc-spring-boot-starter` |
 | Kreya / Postman | GUI gRPC client — build requests from a `.proto` file or server reflection |
 
 ---

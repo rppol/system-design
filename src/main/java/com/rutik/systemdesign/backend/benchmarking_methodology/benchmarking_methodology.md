@@ -231,9 +231,10 @@ xychart-beta
 ```
 
 *Twelve A/A comparisons on a shared CI runner: identical code both sides, so every bar is
-noise. The flat line is the 5% regression the team wanted the gate to catch. Six of the
-twelve noise bars cross it. This harness cannot detect a 5% regression, and any gate built
-on it will fire on roughly half of all clean commits.*
+noise. The flat line is the 5% regression the team wanted the gate to catch. Three of the
+twelve noise bars (5.9, -6.1 and 6.4) are larger than 5% in magnitude, and several more come
+within a point of it. This harness cannot detect a 5% regression, and a 5% gate built on it
+will fire on about one clean commit in four.*
 
 ### 5.3 Where the mean, median and p99 land on real latency
 
@@ -253,7 +254,7 @@ on it will fire on roughly half of all clean commits.*
              p50    mean                                     p99
                      ^
                      +-- 55 us to the right of the median, pulled there
-                         entirely by the ~0.4% of samples past 2 ms
+                         entirely by the ~1.5% of samples past 2 ms
 
   A symmetric distribution would put p50 and mean on the same tick.
   Latency never does. Reporting only the mean reports the tail's weight
@@ -566,7 +567,9 @@ what makes a small step change visible at all.
 **Cloud burstable instances as a benchmarking trap.** AWS `t`-family instances accumulate
 CPU credits while idle and spend them to run at full vCPU speed. A benchmark that starts
 with a full credit balance runs at 100%, exhausts the balance a few minutes in, and drops
-to the instance's baseline — as low as 10–40% of a vCPU depending on size. The observed
+to the instance's baseline, which is 5% to 40% of a vCPU depending on size. That cliff
+is the behavior of standard credit mode, the T2 default. T3, T3a and T4g launch in unlimited
+mode, where the run stays fast and the account pays for surplus credits instead. The observed
 shape is a benchmark that "gets slower the longer it runs", which teams then misdiagnose as
 a memory leak. Use fixed-performance or metal instances.
 
@@ -878,8 +881,9 @@ The `st` column in `vmstat` reports the percentage of time the virtual CPU was r
   bump can double it silently. Publish the floor next to every result from that harness.
 
 - **Never benchmark on burstable instance families.** A `t`-class instance runs at full
-  vCPU while credits last and then drops to a baseline that can be as low as 10–40% of a
-  vCPU. The characteristic symptom — "it gets slower the longer it runs" — is routinely
+  vCPU while credits last and then, in standard credit mode, drops to a baseline of 5% to
+  40% of a vCPU. In unlimited mode (the T3, T3a and T4g default) it stays fast and bills
+  surplus credits, so the cost moves instead of the result. The characteristic symptom — "it gets slower the longer it runs" — is routinely
   misdiagnosed as a memory leak.
 
 - **Assert on the environment inside the harness, and fail runs that violate it.** Mean

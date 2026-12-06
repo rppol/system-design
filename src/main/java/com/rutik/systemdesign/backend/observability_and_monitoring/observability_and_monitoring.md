@@ -213,7 +213,8 @@ format, which is why the scrape flag exists, and long-lived high-resolution sket
 `nativeMaxNumberOfBuckets` set or a pathological latency distribution will grow the sketch until
 the client widens the schema under you.
 
-Prometheus 3 also **ingests OTLP directly** at `/api/v1/otlp/v1/metrics`, so an OTel-instrumented
+Prometheus 3 also **ingests OTLP directly** at `/api/v1/otlp/v1/metrics` when started with
+`--web.enable-otlp-receiver`, so an OTel-instrumented
 service can reach the TSDB without a Collector hop when you do not need Collector-side
 processing.
 
@@ -431,14 +432,17 @@ flowchart LR
 ### Prometheus Alerting Rules
 
 ```yaml
-# alert on p99 latency (symptom), not CPU (cause)
+# alert on p99 latency (symptom), not CPU (cause).
+# Aggregate with sum() before dividing or taking a quantile: without it, PromQL matches the
+# numerator and denominator series label by label (status="500" / status="500" = 1.0), and
+# histogram_quantile returns one p99 per pod instead of one for the service.
 groups:
   - name: api-slos
     rules:
       - alert: ApiHighLatency
         expr: |
           histogram_quantile(0.99,
-            rate(http_server_requests_seconds_bucket{job="order-service"}[5m])
+            sum by (le) (rate(http_server_requests_seconds_bucket{job="order-service"}[5m]))
           ) > 0.5
         for: 2m
         labels:
@@ -448,8 +452,9 @@ groups:
 
       - alert: ApiErrorRateHigh
         expr: |
-          rate(http_server_requests_seconds_count{status=~"5.."}[5m]) /
-          rate(http_server_requests_seconds_count[5m]) > 0.01
+          sum(rate(http_server_requests_seconds_count{job="order-service", status=~"5.."}[5m]))
+            /
+          sum(rate(http_server_requests_seconds_count{job="order-service"}[5m])) > 0.01
         for: 1m
         labels:
           severity: critical
@@ -548,7 +553,7 @@ OTEL_TRACES_SAMPLER_ARG=0.01                   # the ratio, 0.0-1.0 (1% here)
 |------|---------|
 | Micrometer | Metrics facade (Prometheus, Datadog, InfluxDB backends) |
 | Spring Boot Actuator | Exposes /actuator/prometheus, /health, /info |
-| Prometheus | Pull-based metrics TSDB, PromQL query language; native histograms (stable since v3.8.0, in the v3.13 LTS) and direct OTLP ingest at `/api/v1/otlp/v1/metrics` |
+| Prometheus | Pull-based metrics TSDB, PromQL query language; native histograms (stable since v3.8.0, in the v3.13 LTS) and direct OTLP ingest at `/api/v1/otlp/v1/metrics` (enabled with `--web.enable-otlp-receiver`) |
 | Grafana | Dashboard and alerting UI |
 | OpenTelemetry (OTel) | Vendor-neutral instrumentation SDK + collector |
 | Grafana Alloy | OTel-Collector-distribution agent — scrape, transform, and route metrics/logs/traces/profiles from one binary |

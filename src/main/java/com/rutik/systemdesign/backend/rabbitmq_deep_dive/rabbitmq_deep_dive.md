@@ -8,7 +8,7 @@ RabbitMQ is a message broker written in Erlang/OTP. Its native protocol is AMQP 
 
 That single design choice is the whole difference between RabbitMQ and a partitioned log. [Kafka](../kafka_deep_dive/kafka_deep_dive.md) is a dumb broker with a smart consumer: the broker appends bytes to a partition and the consumer owns its offset. RabbitMQ is a smart broker with a dumb consumer: the broker owns the routing table, tracks per-message delivery state, pushes messages to consumers, and remembers which of them have been acknowledged. Everything else — per-message TTL, dead-lettering, priorities, competing consumers without a partition count — falls out of the broker holding that state.
 
-**This module targets RabbitMQ 4.3.x** (latest patch at time of writing: **4.3.6**, released 16 September 2026, with community support for 4.3 until 31 January 2027; the 4.2 series reached end of community support on 31 July 2026). The 4.x line is not a cosmetic increment over 3.13, and the changes matter enough that most RabbitMQ material written before September 2024 now teaches things the broker will refuse to do:
+**This module targets RabbitMQ 4.4.x** (4.4.0 released 20 October 2026; latest patch **4.4.1**, released 16 November 2026, with community support until 31 July 2027). The 4.3 series (latest patch 4.3.8) has community support until 31 January 2027, and the 4.2 series reached end of community support on 31 July 2026. The 4.x line is not a cosmetic increment over 3.13, and the changes matter enough that most RabbitMQ material written before September 2024 now teaches things the broker will refuse to do:
 
 - **Classic queue mirroring was removed in 4.0.** There is no `ha-mode` policy any more. A classic queue is a single-node, non-replicated queue, full stop. Replication is quorum queues (Raft) or streams (Raft-replicated log).
 - **Streams shipped in 3.9 and super streams in 3.11.** RabbitMQ has had non-destructive, replayable, offset-addressed reads for years. "RabbitMQ cannot replay" is a statement about *classic and quorum queues*, not about RabbitMQ.
@@ -68,11 +68,11 @@ Now add the accounting. When the post office hands an envelope to a courier, it 
 
 Exchanges can also bind to *other exchanges* (exchange-to-exchange bindings), which is how you build a two-stage topology: one fanout that every service binds to for audit, feeding a topic exchange that does the real routing.
 
-### Queue types — the whole list, as of 4.3
+### Queue types — the whole list, as of 4.4
 
 **Classic queues.** Single node, no replication, CQv2 storage. The queue lives on the node where it was declared; if that node is down, the queue is unavailable and (if durable) recovers when the node returns. Cheapest per-message cost, lowest latency, no data-safety story beyond the local disk. Correct choice for transient work, per-consumer reply queues, and anything you can afford to lose.
 
-**Quorum queues.** Replicated FIFO queues built on Raft, introduced in 3.8 and the default recommendation since 4.0. A queue is a Raft cluster of members (default 3, via `x-quorum-initial-group-size`); one is the leader, the rest are followers. Every enqueue and every acknowledgement is a Raft log entry, committed once a majority has it on disk. Durable-only, no exclusive or server-named queues, no global QoS. This is what replaced mirrored classic queues.
+**Quorum queues.** Replicated FIFO queues built on Raft, introduced in 3.8 and the default recommendation since 4.0. A queue is a Raft cluster of members (default 3, via `x-quorum-initial-group-size`); one is the leader, the rest are followers. Every enqueue and every acknowledgement is a Raft log entry, committed once a majority has it on disk. Durable-only, no exclusive or server-named queues, no global QoS. This is what replaced mirrored classic queues. Since 4.4 a quorum queue can also hold a message back until a set time: the publisher sets `x-opt-delivery-time` (absolute Unix time in milliseconds), and the broker stores the message at once but hides it until that time.
 
 **Streams.** An append-only, Raft-replicated log with **non-destructive reads**. Consuming does not delete; retention does. Consumers attach at an offset, a timestamp, or a relative interval and can rewind at will. Accessible over AMQP 0-9-1 (as a queue with `x-queue-type: stream`) or over the dedicated binary stream protocol, which is where the throughput and the server-side offset tracking live. **Super streams** partition a logical stream across several ordinary streams, giving Kafka-style scale-out with per-partition ordering.
 
@@ -701,7 +701,7 @@ A message published into `wait.30s` has no consumer, expires after 30 s, and is 
 
 **The trap: message TTL in a queue is evaluated at the head only.** Messages leave the queue in publish order, so a message with a 30-second TTL sitting behind a message with a 30-minute TTL waits 30 minutes. Per-message `expiration` values in a shared delay queue therefore do not work the way the name suggests. The correct pattern is **one queue per delay tier** with a queue-level `x-message-ttl`: every message in a given queue has the same TTL, so head-of-line ordering is also TTL ordering. This is the pattern in the diagram. Back each tier with a quorum queue so pending delayed messages are replicated.
 
-For the *retry* use case on 4.3 quorum queues, use native delayed retry instead; keep per-tier TTL+DLX queues for business scheduling.
+On quorum queues, use the native features instead. For the *retry* use case, use delayed retry (4.3+, the `x-delayed-retry-type`, `x-delayed-retry-min` and `x-delayed-retry-max` arguments or their policy keys). For business scheduling, publish with `x-opt-delivery-time` (4.4+): AMQP 1.0 clients set it as a message annotation, and AMQP 0-9-1 clients set it as a header with a `long` value. Delayed messages count toward the queue's length limit. Keep per-tier TTL+DLX queues for classic queues and for brokers older than 4.4.
 
 ### Streams: the log-based queue type
 
@@ -738,7 +738,7 @@ channel.basicConsume("events.orders", false, consumerArgs, deliverCallback, canc
 
 Here the consumer's `basic.ack` does **not** delete anything. It advances a cursor and refreshes the prefetch credit. Deletion happens only through retention (`x-max-age`, `x-max-length-bytes`), which means a stream's disk usage is a *capacity decision you make up front*, not an emergent property of consumer health. A stopped consumer on a stream costs you nothing; a stopped consumer on a queue eventually costs you the queue.
 
-Over the dedicated **stream protocol** you additionally get server-side offset tracking (the broker stores each named consumer's offset inside the stream itself as non-message data), much higher throughput than AMQP 0-9-1 framing allows, and — since 4.2 — SQL-like server-side **filter expressions**, so a selective consumer stops pulling messages it will discard.
+Over the dedicated **stream protocol** you additionally get server-side offset tracking (the broker stores each named consumer's offset inside the stream itself as non-message data), much higher throughput than AMQP 0-9-1 framing allows, and Bloom-filter **stream filtering**, so the broker skips chunks that hold no message a selective consumer wants. Finer per-message filtering is an AMQP 1.0 feature: AMQP 1.0 stream consumers can send property and SQL **filter expressions** that the broker evaluates for each message.
 
 ### Super streams: partitioning a stream
 
@@ -868,7 +868,9 @@ The practical rule this leaves you with is short: **run an odd number of nodes, 
 Where a quorum queue's leader lives determines which node absorbs its write load. The `queue_leader_locator` setting (per-policy or global) chooses:
 
 - `client-local` — the leader goes on the node the declaring client is connected to. Fast for that client, and a reliable way to pile every leader onto whichever node your deployment happens to connect to first.
-- `balanced` — the default in 4.x; picks the node hosting the fewest queues, breaking ties sensibly.
+- `balanced` — counts the queues and leaders on each node and picks the node with the fewest; past 1,000 queues (the default threshold) it picks a random node instead.
+
+`client-local` is the default, so a cluster that wants even leader placement must set `queue_leader_locator = balanced` explicitly, globally in `rabbitmq.conf` or per policy.
 
 If your cluster shows one node at 80% CPU and two at 10%, check leader distribution before you check anything else. `rabbitmq-queues quorum_status <queue>` shows the current leader per queue.
 
@@ -978,7 +980,7 @@ RabbitMQ is not an AMQP 0-9-1 broker with adapters bolted on; since 4.0 it is a 
 |----------|---------------------------|----------------|--------------------|
 | AMQP 0-9-1 | Core, always on | The default for backend services; the only protocol with the full exchange/binding model exposed | None |
 | AMQP 1.0 | Core since 4.0 (was a translating plugin in 3.13) | Interop with other AMQP 1.0 brokers and cloud services; standardised wire format | 4.2 made messages without an explicit durability header non-durable, per spec |
-| Stream protocol | `rabbitmq_stream` plugin | The high-throughput path to streams: server-side offset tracking, filter expressions, batching | A separate port and separate client libraries |
+| Stream protocol | `rabbitmq_stream` plugin | The high-throughput path to streams: server-side offset tracking, Bloom-filter chunk filtering, batching | A separate port and separate client libraries |
 | MQTT 3.1.1 / 5.0 | `rabbitmq_mqtt` plugin | IoT device fleets, huge connection counts, QoS 0/1 | MQTT topics map onto `amq.topic`; wildcards differ (`+` and `#`, slash-separated) |
 | STOMP | `rabbitmq_stomp`, `rabbitmq_web_stomp` | Browser and WebSocket messaging; the external relay behind Spring's WebSocket support | Text protocol, lowest throughput of the set |
 
@@ -998,7 +1000,7 @@ rabbitmqctl list_feature_flags name state | grep -v enabled   # must be empty
 
 Enabling `khepri_db` migrates all metadata from Mnesia to Khepri. Doing it as an explicit step on a healthy 4.2 cluster is a controlled operation you can watch; letting a 4.3 node do it during boot means the migration happens inside your upgrade window, on a node that is not yet serving traffic, with no easy way back. The release notes recommend the explicit route for exactly that reason.
 
-A realistic 3.13 → 4.3 path is therefore three hops, not one: 3.13.7 → latest 4.1.x → latest 4.2.x (enable all flags including `khepri_db`) → 4.3.x. Between the first and second hop, you must have already migrated off mirrored classic queues, because 4.0 removes them.
+A realistic 3.13 → 4.3 path is therefore three hops, not one: 3.13.7 → latest 4.1.x → latest 4.2.x (enable all flags including `khepri_db`) → 4.3.x. Before the first hop, you must have already migrated off mirrored classic queues, because 4.0 removes them. Going on to 4.4 is one more hop from the latest 4.3.x; if the same window also moves Erlang to OTP 28 or 29, upgrade to 4.3.7 or later first, because that is the first 4.3 patch that supports those Erlang series.
 
 ---
 
@@ -1162,7 +1164,7 @@ Ten consumer pods, one queue, no `basic.qos` call. The first pod to connect rece
 A team upgraded from 3.13 to 4.x, kept their `ha-all` policy in place, saw no errors, and believed their queues were replicated. They were not: the policy key was simply ignored, and every classic queue had exactly one copy. The outage arrived four months later with a node failure, and the post-mortem finding was that the HA policy had done nothing since the upgrade. Fix: after any 4.x upgrade, run `rabbitmqctl list_queues name type` and confirm the `type` column says `quorum` (or `stream`) for everything that matters. A policy that references a removed feature is not an error; it is a no-op, which is worse.
 
 **Pitfall 5 — Per-message TTL in a shared delay queue.**
-A retry mechanism published messages into one `retry` queue with per-message `expiration` values of 10 s, 60 s, and 600 s, expecting each to pop out at its own time. It does not work: **TTL is evaluated at the head of the queue only**, so a 10-second message queued behind a 600-second message waits ten minutes. The symptom was a retry latency distribution with a long, inexplicable tail. Fix: one queue per delay tier with a queue-level `x-message-ttl`, or, on 4.3 quorum queues, native delayed retry.
+A retry mechanism published messages into one `retry` queue with per-message `expiration` values of 10 s, 60 s, and 600 s, expecting each to pop out at its own time. It does not work: **TTL is evaluated at the head of the queue only**, so a 10-second message queued behind a 600-second message waits ten minutes. The symptom was a retry latency distribution with a long, inexplicable tail. Fix: one queue per delay tier with a queue-level `x-message-ttl`, or, on quorum queues, native delayed retry (4.3+) or `x-opt-delivery-time` (4.4+).
 
 **Pitfall 6 — The dead-letter loop.**
 A DLQ was itself configured with `x-dead-letter-exchange` pointing back at the same DLX used by the main queue. A rejected message dead-lettered into the DLQ, and because the DLQ's own policy applied, it dead-lettered again, forever. Broker CPU rose steadily, the `x-death` header grew to thousands of entries, and message size grew with it until the connection frame limit was hit. Fix: a DLQ has no DLX. Also cap it — `x-max-length` on the DLQ with `x-overflow: drop-head` — so a runaway producer cannot fill the disk with messages nobody is reading.
@@ -1196,14 +1198,14 @@ A retry service consumed from a DLQ and republished with the original message's 
 ## 11. Technologies and Tools
 
 **Broker and core**
-- **RabbitMQ**: the broker. Current series 4.3.x (4.3.6 at time of writing). RabbitMQ 4.3.6 supports Erlang/OTP 27.0 through 28.x; 4.3.3 to 4.3.5 cap at OTP 27.x and run OTP 28 only on brand-new clusters. Keep the same Erlang major version across every node in a cluster.
+- **RabbitMQ**: the broker. Current series 4.4.x (4.4.1, 16 November 2026); 4.3.x (4.3.8) is still community-supported until 31 January 2027. RabbitMQ 4.4.x and 4.3.7+ support Erlang/OTP 27.0 through 29.x; 4.3.6 caps at 28.x and 4.3.3 to 4.3.5 at 27.x. Keep the same Erlang major version across every node in a cluster.
 - **Khepri** — the Raft-based metadata store, default for new clusters in 4.2 and the only store in 4.3. Replaces Mnesia and, with it, the entire partition-handling-strategy configuration family.
 - **Ra** — the Erlang Raft implementation underneath both Khepri and quorum queues. You do not configure it directly, but its WAL settings (`raft.wal_max_size_bytes`, default 512 MB) are the knobs behind quorum queue disk behaviour.
 
 **Plugins worth knowing**
 - `rabbitmq_management` — web UI and HTTP API. Useful; not a monitoring backend (see Pitfall 9).
 - `rabbitmq_prometheus` — the correct metrics source. `/metrics` is aggregated and cheap; `/metrics/detailed` is per-object and deliberately expensive.
-- `rabbitmq_stream` / `rabbitmq_stream_management` — the dedicated binary stream protocol listener, server-side offset tracking, and filter expressions.
+- `rabbitmq_stream` / `rabbitmq_stream_management` — the dedicated binary stream protocol listener, server-side offset tracking, and Bloom-filter stream filtering.
 - `rabbitmq_shovel` / `rabbitmq_shovel_management` — point-to-point message transfer between brokers.
 - `rabbitmq_federation` / `rabbitmq_federation_management` — binding-aware exchange and queue federation across brokers.
 - `rabbitmq_consistent_hash_exchange` — weighted hash-based sharding across bound queues.
@@ -1500,17 +1502,17 @@ Topology changes, applied as a migration rather than in place:
 
 ```bash
 # 1. Declare quorum replacements alongside the classic queues.
-rabbitmqadmin declare queue name=fulfilment.q vhost=/ durable=true \
-  arguments='{"x-queue-type":"quorum","x-quorum-initial-group-size":3,
-              "x-delivery-limit":5,"x-dead-letter-exchange":"orders.dlx"}'
-rabbitmqadmin declare binding source=orders destination=fulfilment.q \
-  routing_key='order.created.#'
+rabbitmqadmin --vhost "/" queues declare --name "fulfilment.q" --type "quorum" --durable true \
+  --arguments '{"x-quorum-initial-group-size":3,"x-delivery-limit":5,"x-dead-letter-exchange":"orders.dlx"}'
+rabbitmqadmin --vhost "/" bindings declare --source "orders" \
+  --destination-type "queue" --destination "fulfilment.q" --routing-key "order.created.#"
 
 # 2. Alternate exchange, so an unbound routing key is captured, not discarded.
-rabbitmqadmin declare exchange name=orders.unrouted type=fanout durable=true
-rabbitmqadmin declare queue name=orders.unrouted.q durable=true \
-  arguments='{"x-max-length":100000,"x-overflow":"drop-head"}'
-rabbitmqadmin declare binding source=orders.unrouted destination=orders.unrouted.q
+rabbitmqadmin --vhost "/" exchanges declare --name "orders.unrouted" --type "fanout" --durable true
+rabbitmqadmin --vhost "/" queues declare --name "orders.unrouted.q" --type "classic" --durable true \
+  --arguments '{"x-max-length":100000,"x-overflow":"drop-head"}'
+rabbitmqadmin --vhost "/" bindings declare --source "orders.unrouted" \
+  --destination-type "queue" --destination "orders.unrouted.q" --routing-key ""
 
 # 3. Consumers first, then publishers, then delete the old queues at zero depth.
 # 4. Remove the dead 3.13-era policy that had been lying to everyone.
@@ -1525,7 +1527,7 @@ Consumer changes: `basicQos(50)` sized from a 25 ms average handler on a sub-mil
 |--------|--------|-------|
 | Orders lost | ~1 in 5,000 (all APAC) | 0 over the following quarter |
 | Unroutable messages | Silently discarded | Captured in `orders.unrouted.q`, alerted within seconds |
-| Queue replication | None (four classic queues on node-1) | Quorum, 3 members, leaders spread by `balanced` |
+| Queue replication | None (four classic queues on node-1) | Quorum, 3 members, leaders spread by `queue_leader_locator = balanced` |
 | Peak node CPU | 95% on node-1, ~10% on the others | 35-45% across all three |
 | `UNEXPECTED_FRAME` drops | Several per day | 0 |
 | Consumer utilisation | 2 of 12 pods doing all the work | Even across 12 pods |

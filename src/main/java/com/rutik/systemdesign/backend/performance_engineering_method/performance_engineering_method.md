@@ -237,7 +237,7 @@ done
 #   pool acquire queue depth, socket accept backlog, GC allocation stall.
 
 # 18-20 min — If USE is clean, take a wall-clock profile
-async-profiler -d 30 -e wall -t -f /tmp/wall.html <pid>
+asprof -d 30 -e wall -t -f /tmp/wall.html <pid>
 #   Wall-clock, not CPU. A clean USE with a bad latency means threads are
 #   blocked on something the resource list did not cover.
 ```
@@ -293,7 +293,7 @@ The cheapest single measurement that partitions the whole problem space:
 ```bash
 # Wall-clock profile: shows time threads spend NOT running, which a CPU
 # profile cannot see. -t splits by thread.
-async-profiler -d 30 -e wall -t -f /tmp/wall.html <pid>
+asprof -d 30 -e wall -t -f /tmp/wall.html <pid>
 
 # Poor-man's version, no agent required, works on any JVM:
 for i in $(seq 1 10); do jcmd <pid> Thread.print >> /tmp/dumps.txt; sleep 1; done

@@ -736,9 +736,10 @@ response.setHeader("Content-Disposition",
 // BROKEN: entry name is used as a path.
 Path out = dest.resolve(entry.getName());
 
-// FIX: normalize and require the result to stay inside dest.
-Path out = dest.resolve(entry.getName()).normalize();
-if (!out.startsWith(dest.toRealPath()) || entry.getName().startsWith("/")) {
+// FIX: resolve against the real destination, normalize, and require the result to stay inside it.
+Path root = dest.toRealPath();
+Path out = root.resolve(entry.getName()).normalize();   // an absolute entry name resolves outside root
+if (!out.startsWith(root)) {
     throw new UploadRejected("archive entry escapes target: " + entry.getName());
 }
 ```

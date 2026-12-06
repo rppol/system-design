@@ -180,7 +180,7 @@ Full cgroup mechanics, the OOM scoring formula, and the namespace model are in [
 |---|---|---|---|
 | Nagle's algorithm | on | Holds a small write until the previous one is ACKed | `TCP_NODELAY` |
 | Delayed ACK | on, up to 40 ms on Linux (`TCP_DELACK_MIN`) | Withholds the ACK Nagle is waiting for | `TCP_QUICKACK` (not sticky), or fix the write pattern |
-| `TCP_RTO_MIN` | 200 ms | One lost packet costs a minimum 200 ms | Not tunable per socket without `ip route ... rto_min` |
+| `TCP_RTO_MIN` | 200 ms | One lost packet costs a minimum 200 ms | Per route with `ip route ... rto_min`, host-wide with `net.ipv4.tcp_rto_min_us` (6.11+), or per socket with `TCP_RTO_MIN_US` |
 | `tcp_rmem` max | ~6 MiB | Caps throughput on long fat networks (§6.9) | Raise `net.core.rmem_max` and `tcp_rmem` |
 | Initial congestion window | 10 MSS (~14 KiB) | A 50 KiB response needs multiple RTTs | Usually correct — do not raise it casually |
 | Congestion control | `cubic` (BBR available) | Loss-based, backs off hard on any loss | `net.ipv4.tcp_congestion_control=bbr` on lossy long paths |
@@ -669,8 +669,8 @@ env:
   # availableProcessors() in ways that surprise. Set it explicitly.
   - name: JAVA_TOOL_OPTIONS
     value: "-XX:ActiveProcessorCount=4 -XX:MaxRAMPercentage=75.0"
-  # Go: GOMAXPROCS defaults to the NODE's core count, ignoring the cgroup entirely,
-  # until Go 1.25 made it cgroup-aware. Pin it, or use automaxprocs.
+  # Go 1.25+ lowers the default GOMAXPROCS to the cgroup CPU limit.
+  # Pin it when you want an exact number, or when the toolchain is older.
   - name: GOMAXPROCS
     value: "4"
 ```
@@ -691,7 +691,7 @@ sysctl -w vm.swappiness=1     # 1, not 0. 0 disables swap-based reclaim entirely
                               # real pressure", which is what you actually want.
 ```
 
-Kubernetes disables swap on nodes by default (swap support reached beta in 1.30 and remains opt-in), so in a cluster this is usually a node-level setting you inherit rather than one you tune.
+Kubernetes runs nodes without swap by default (node swap support is GA since 1.34, but opt-in: `LimitedSwap`, cgroup v2 only), so in a cluster this is usually a node-level setting you inherit rather than one you tune.
 
 **Transparent huge pages.** THP maps 2 MiB pages instead of 4 KiB ones, cutting TLB pressure — a real win for large sequential-access workloads. Databases turn it off anyway, and the reason is the *allocation path*, not the pages:
 
@@ -937,7 +937,7 @@ cat /sys/fs/cgroup/cpu.stat
 # throttled_usec 1071000000    <- 1,071 s of forced stall
 ```
 
-A catalog refresh ran every 3 seconds, fanning its gzip and hashing out over a `worker_threads` pool sized — as every worker-pool library defaults to sizing it — from `os.availableParallelism()`. That call is `uv_available_parallelism()` underneath, which reads the CPU **affinity mask** and knows nothing about cgroup quota, so on this node it returned 16. Nobody chose 16; nobody had to. The refresh put all 16 threads on-CPU at once against a 2-core limit. The arithmetic from §6.7, with this pod's numbers:
+A catalog refresh ran every 3 seconds, fanning its gzip and hashing out over a `worker_threads` pool sized from `os.cpus().length`, a default that a lot of worker-pool code still copies. That call lists every CPU the **host** reports and knows nothing about the cgroup quota, so on this node it returned 16. Nobody chose 16; nobody had to. The refresh put all 16 threads on-CPU at once against a 2-core limit. The arithmetic from §6.7, with this pod's numbers:
 
 ```
   limits.cpu: "2"  ->  cpu.max = 200000 100000  ->  200 ms of CPU per 100 ms
@@ -965,10 +965,10 @@ Scaling out made it marginally worse per pod: more pods meant the same refresh o
 
 ```yaml
 env:
-  # Pin every pool to the cgroup limit rather than to availableParallelism().
+  # Pin every pool to the cgroup limit rather than to the host's CPU count.
   - name: UV_THREADPOOL_SIZE
     value: "2"
-  - name: WORKER_POOL_SIZE      # read by the app instead of availableParallelism()
+  - name: WORKER_POOL_SIZE      # read by the app instead of os.cpus().length
     value: "2"
 # plus: the catalog refresh moved to its own Deployment with its own limits, so
 # it can no longer freeze the cgroup that serves requests.
@@ -1005,8 +1005,8 @@ Two mechanisms, both from §6.4 and §6.5, compounding:
 ```bash
 # 1. Do not let the dump poison the page cache: drop each chunk after writing it.
 pg_dump ... | dd of=/backup/dump.sql oflag=direct bs=1M
-# (or POSIX_FADV_DONTNEED over the output file after each flush; `nocache` from
-#  the util package wraps this for arbitrary commands)
+# (or POSIX_FADV_DONTNEED over the output file after each flush; the `nocache`
+#  utility wraps this for arbitrary commands)
 
 # 2. Cap the dirty backlog in BYTES so it stops scaling with RAM.
 sysctl -w vm.dirty_background_bytes=$((512 * 1024 * 1024))
@@ -1126,7 +1126,7 @@ A: The kernel allows dirty pages to accumulate up to `vm.dirty_ratio`, defaultin
 **Q: What is the difference between a major and a minor page fault, and why does the distinction matter for latency?**
 **Short:** A minor fault is satisfied from memory in a couple of microseconds while a major fault waits on storage, so they differ by roughly fifty times.
 
-A: A minor fault means the page is already in physical memory — in the page cache, or shared with another process — and the kernel only has to install a page-table entry, costing 1-3us. A major fault means the page must be read from storage: from the filesystem on first access to a mapped file, or from swap, costing 50-150us on NVMe and far more on network-attached storage. The ratio makes major faults a genuine tail-latency source, especially in two situations: a JVM or database whose heap has been partially swapped out, where a garbage collector touching swapped pages turns a millisecond pause into a multi-second one, and a memory-mapped file whose working set exceeds RAM. Measure with `perf stat -e minor-faults,major-faults -p <pid>` or the `majflt` field in `/proc/<pid>/stat`. The mitigations are to keep the working set resident (`mlock`, or sizing the host), to set `vm.swappiness=1` rather than 0 on database hosts, and in Kubernetes to note that swap is disabled on nodes by default, so major faults there come from file-backed pages rather than swap.
+A: A minor fault means the page is already in physical memory — in the page cache, or shared with another process — and the kernel only has to install a page-table entry, costing 1-3us. A major fault means the page must be read from storage: from the filesystem on first access to a mapped file, or from swap, costing 50-150us on NVMe and far more on network-attached storage. The ratio makes major faults a genuine tail-latency source, especially in two situations: a JVM or database whose heap has been partially swapped out, where a garbage collector touching swapped pages turns a millisecond pause into a multi-second one, and a memory-mapped file whose working set exceeds RAM. Measure with `perf stat -e minor-faults,major-faults -p <pid>` or the `majflt` field in `/proc/<pid>/stat`. The mitigations are to keep the working set resident (`mlock`, or sizing the host), to set `vm.swappiness=1` rather than 0 on database hosts, and in Kubernetes to note that nodes run without swap unless `LimitedSwap` is turned on, so major faults there come from file-backed pages rather than swap.
 
 **Q: How do you tell whether a slow operation is bounded by physics or by queueing?**
 **Short:** Compare it to the list price for that class of operation: within about 3x is physics, ten times or more means something is waiting in line.
@@ -1272,8 +1272,8 @@ SET LOCAL synchronous_commit = off;
 env:
   - name: JAVA_TOOL_OPTIONS
     value: "-XX:ActiveProcessorCount=2 -XX:MaxRAMPercentage=75.0"
-  - name: AWS_MAX_CONCURRENCY          # S3 transfer manager, was defaulting wide
-    value: "4"
+  - name: S3_MAX_CONCURRENCY           # read by the app into the S3 CRT client's
+    value: "4"                         # maxConcurrency; it was defaulting wide
 ```
 
 ```bash

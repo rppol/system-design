@@ -10,7 +10,7 @@ The ten categories in OWASP Top 10:2025 are:
 
 | Rank | ID  | Category                                   | Where it was in 2021                              |
 |------|-----|--------------------------------------------|---------------------------------------------------|
-| 1    | A01 | Broken Access Control                      | A01 — now also absorbs A10 SSRF (CWE-918) and CSRF (CWE-352) |
+| 1    | A01 | Broken Access Control                      | A01, now also absorbs A10 SSRF (CWE-918)          |
 | 2    | A02 | Security Misconfiguration                  | A05                                               |
 | 3    | A03 | Software Supply Chain Failures             | A06 Vulnerable and Outdated Components, widened   |
 | 4    | A04 | Cryptographic Failures                     | A02                                               |
@@ -59,7 +59,7 @@ Keep secrets out of code: credentials, API keys, and certificates are not config
 
 ### A01 — Broken Access Control
 
-The most prevalent category: OWASP reports that 100% of applications in the 2025 dataset had some form of broken access control. Manifestations: insecure direct object reference (IDOR), missing function-level access control, CORS misconfiguration, privilege escalation (regular user calls admin endpoint), path traversal — plus, new in 2025, **SSRF (CWE-918)** and **CSRF (CWE-352)**, which OWASP folded into this category rather than giving SSRF its own slot.
+The most prevalent category: OWASP reports that 100% of applications in the 2025 dataset had some form of broken access control. Manifestations: insecure direct object reference (IDOR), missing function-level access control, CORS misconfiguration, privilege escalation (regular user calls admin endpoint), path traversal, and **CSRF (CWE-352)**, which was already mapped here in 2021. New in 2025 is **SSRF (CWE-918)**, which OWASP folded into this category rather than giving it its own slot.
 
 Fix pattern: enforce authorization on every resource access server-side. Never rely on the client hiding a button. Use Spring Security method security (`@PreAuthorize`) or a dedicated policy engine (OPA).
 
@@ -415,7 +415,7 @@ This is the rare security control where a one-character config change buys a 2x 
 
 Note what the honest numbers say: cost 12 buys about seven orders of magnitude, but a *single consumer GPU* still grinds an 8-character lowercase password in under three years, and a hundred of them in about ten days. The work factor buys time for detection and rotation; it does not make a weak password safe. That is why OWASP now puts Argon2id ahead of BCrypt for new systems — its memory-hardness attacks the GPU advantage itself rather than just taxing it.
 
-**Why the cost lives inside the hash string.** `$2a$12$...` carries its own cost factor, which is what makes upgrades possible at all: when you raise the application default from 10 to 12, existing cost-10 hashes still verify correctly (the verifier reads the cost from the stored string), and Spring Security's `DelegatingPasswordEncoder` re-hashes each user at their next successful login. Without that embedded parameter you would have to force a password reset on every account to change the cost — which is exactly the migration pain that traps teams still on a hardcoded, unversioned hashing scheme.
+**Why the cost lives inside the hash string.** `$2a$12$...` carries its own cost factor, which is what makes upgrades possible at all: when you raise the application default from 10 to 12, existing cost-10 hashes still verify correctly (the verifier reads the cost from the stored string), and Spring Security's `DaoAuthenticationProvider` re-hashes a user at their next successful login when the encoder's `upgradeEncoding()` reports a weaker hash and a `UserDetailsPasswordService` is configured to store the new one. Without that embedded parameter you would have to force a password reset on every account to change the cost — which is exactly the migration pain that traps teams still on a hardcoded, unversioned hashing scheme.
 
 ### Security Headers
 
@@ -651,7 +651,7 @@ The broken parser reads `alg` from the untrusted header and treats `none` as alr
 **Q: What is the difference between authentication and authorization, and how does OWASP A01 relate?**
 **Short:** Authentication verifies identity while authorization verifies permissions; OWASP A01 covers authorization failures like IDOR.
 
-Authentication verifies identity — who you are. Authorization verifies what you are allowed to do. A01 (Broken Access Control) specifically covers authorization failures: a user is authenticated but can access resources or perform actions beyond their permitted scope. Examples include IDOR, privilege escalation via URL manipulation, and missing function-level access checks. In the 2025 edition A01 also absorbed SSRF and CSRF, on the reasoning that both are the application acting outside its intended authority; authentication failures live separately in A07.
+Authentication verifies identity — who you are. Authorization verifies what you are allowed to do. A01 (Broken Access Control) specifically covers authorization failures: a user is authenticated but can access resources or perform actions beyond their permitted scope. Examples include IDOR, privilege escalation via URL manipulation, and missing function-level access checks. In the 2025 edition A01 also absorbed SSRF, on the reasoning that it is the application acting outside its intended authority (CSRF was already mapped to A01 in 2021); authentication failures live separately in A07.
 
 **Q: Explain SQL injection with an example and give two prevention strategies.**
 **Short:** SQL injection lets user input alter query logic; prevent it with parameterized queries or an ORM, never string concatenation.
@@ -664,7 +664,7 @@ SQL injection occurs when user-supplied input is concatenated into an SQL query,
 SSRF (Server-Side Request Forgery) occurs when an attacker controls a URL that the server fetches, allowing requests to internal services, cloud metadata endpoints (169.254.169.254), or other restricted targets. In OWASP Top 10:2025 it no longer has its own slot — it was folded into A01 Broken Access Control as CWE-918. Prevention: (1) restrict the scheme to https before anything else; (2) allowlist of permitted target hosts; (3) resolve DNS once and reject if any returned address is private, link-local or loopback; (4) connect to that validated IP rather than re-resolving the hostname, which is what defeats DNS rebinding; (5) disable redirect following, or re-run every check on each hop; (6) use an egress proxy with an enforced allowlist; (7) set `HttpTokens=required` so the instance enforces IMDSv2, since AWS accepts IMDSv1 or IMDSv2 by default and only IMDSv2's session token stops a plain GET.
 
 **Q: Why should you use BCrypt for password hashing rather than SHA-256?**
-**Short:** BCrypt is deliberately slow and memory-hard, resisting GPU brute force far better than the fast general-purpose SHA-256 hash.
+**Short:** BCrypt is deliberately slow and tunable, with a 4 KB state GPUs handle poorly, so it resists brute force far better than fast SHA-256.
 
 SHA-256 is a fast cryptographic hash designed for high throughput, so a single modern GPU tests tens of billions of candidates per second and brute force becomes cheap. Published hashcat benchmarks put one RTX 5090 at roughly 28 billion SHA-256 hashes/sec versus about 2,400/sec against bcrypt at cost 12 — a factor of ten million. BCrypt is a deliberately slow adaptive hash: cost factor 12 means 2^12 = 4,096 rounds, roughly 200ms per hash on a current CPU. It resists GPUs because each instance needs about 4KB of constantly-rewritten Blowfish state, which thrashes the small per-core memory a GPU gives each thread; it is memory-access-bound, not merely iterated. As hardware improves, increase the cost factor. OWASP's Password Storage Cheat Sheet sets the minimum work factor at 10 and now recommends Argon2id (m=19MiB, t=2, p=1 minimum) first for new systems, with bcrypt as an acceptable alternative — note also that bcrypt truncates input at 72 bytes.
 

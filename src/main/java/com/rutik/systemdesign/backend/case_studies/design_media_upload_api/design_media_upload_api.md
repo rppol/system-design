@@ -115,7 +115,7 @@ Part size rule:  max(16 MiB, ceil(size / 10,000) rounded up to 1 MiB)
 5 GiB file at 16 MiB parts:   5,120 MiB / 16 = 320 parts   (well under 10,000)
 Largest file 16 MiB parts allow: 10,000 x 16 MiB = 156.25 GiB  (headroom over 5 GiB)
 80 MB video:                   5 parts
-700 MB archive:                44 parts
+700 MiB archive:               44 parts
 ```
 
 A 16 MiB part is also the unit of **lost work** on an interruption: a client that drops mid-part re-sends at most 16 MiB, not the file.
@@ -221,7 +221,7 @@ sequenceDiagram
     participant Q as Event Queue
     participant W as Completion Consumer
 
-    C->>A: POST /v1/uploads (name, size 700 MB, sha256)
+    C->>A: POST /v1/uploads (name, size 700 MiB, sha256)
     A->>D: reserve quota, insert file row CREATED
     A->>S: CreateMultipartUpload on staging key
     A-->>C: 201 upload id, 44 parts of 16 MiB, first 50 part URLs
@@ -504,8 +504,9 @@ public ResponseEntity<FileView> complete(@PathVariable String uploadId,
         throw new ProblemException(409, "upload-incomplete", "No object at staging key");
     }
 
-    // Server-side evidence, not client claims.
-    var verdict = UploadVerifier.verify(s, head.contentLength(), head.checksumSHA256());
+    // Server-side evidence, not client claims. The verifier picks the checksum by strategy:
+    // checksumSHA256 for a single PUT, the composite checksumCRC32C for a multipart object.
+    var verdict = UploadVerifier.verify(s, head);
     if (!verdict.ok())
         throw new ProblemException(422, verdict.code(), verdict.detail());
 
@@ -542,7 +543,7 @@ public class UploadFlow {
 Four things changed and each is a separate interview answer:
 
 1. **The state transition is conditional** (`WHERE state IN ('CREATED','UPLOADING')`). A retried `/complete` and the object-created event (§4.4) race to call `markUploaded`; exactly one wins, and the other updates zero rows.
-2. **Size and checksum come from `HeadObject`**, not the request body. The quota is adjusted to the real size.
+2. **Size and checksum come from `HeadObject`**, not the request body. The quota is adjusted to the real size. A multipart object created with `CRC32_C` reports a composite CRC32C of its parts, not the client's whole-file SHA-256, so for that path the scan worker computes the SHA-256 while it streams the object to the scanner and quarantines on a mismatch.
 3. **The response is `202 Accepted`**, not `200` with `READY`. The client polls or waits for the webhook. The HTTP semantics now match reality: the work is not finished.
 4. **The scan job row is written in the same transaction as the state change**, so there is no window where a file is `UPLOADED` with no scan scheduled.
 
@@ -576,7 +577,7 @@ public class ObjectCreatedConsumer {
             // late and describe an object that a later PUT already replaced.
             HeadObjectResponse head = s3.headObject(b -> b.bucket(Buckets.STAGING).key(key)
                     .checksumMode(ChecksumMode.ENABLED));
-            var verdict = UploadVerifier.verify(s.get(), head.contentLength(), head.checksumSHA256());
+            var verdict = UploadVerifier.verify(s.get(), head);
             if (verdict.ok()) flow.markUploaded(s.get().fileId(), head.contentLength(), head.eTag());
             else flow.markRejected(s.get().fileId(), verdict.code());
         }
@@ -853,7 +854,7 @@ Daily, a second pass joins the object store inventory report for `clean/` agains
 | AWS SDK for Java | 2.x | `S3Presigner`, multipart, `HeadObject` with checksum mode | Native presigning of `PutObject` and `UploadPart` |
 | Amazon S3 | n/a | Staging, clean and quarantine buckets; event notifications; lifecycle rules | Multipart, presigned URLs and inventory reports out of the box |
 | Amazon SQS | n/a | Object-created event queue | A standard queue is a supported S3 notification destination and matches at-least-once delivery |
-| PostgreSQL | 18 | `files`, `quota_entries`, job table | Conditional `UPDATE` state transitions and `CHECK` quota enforcement in one place |
+| PostgreSQL | 19 | `files`, `quota_entries`, job table | Conditional `UPDATE` state transitions and `CHECK` quota enforcement in one place |
 | ClamAV | current stable | `clamd` INSTREAM scanning | Open-source baseline; pair with a commercial engine for higher-risk tenants |
 | libvips | current stable | Image thumbnails | Streams large images with low memory compared with whole-image decoders |
 | FFmpeg | current stable | Video probe and poster frame | The standard; run it sandboxed because it parses untrusted containers |

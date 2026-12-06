@@ -144,7 +144,7 @@ xychart-beta
     line [0.3, 0.6, 1.1, 2.4, 5.8, 11.5]
 ```
 
-TTFT grows roughly with queue depth divided by the pool's steady-state completion rate — this is Little's Law applied to the admission queue (worked in §6.4). The curve is close to linear until the pool nears saturation, then it steepens sharply, which is why a fixed queue bound protects the caller: past a chosen depth, it is better to reject with `429` and a `Retry-After` than to let TTFT climb into a range the caller's own timeout will not survive anyway.
+TTFT grows roughly with queue depth divided by the pool's steady-state completion rate — this is Little's Law applied to the admission queue (worked in §6.1). The curve is close to linear until the pool nears saturation, then it steepens sharply, which is why a fixed queue bound protects the caller: past a chosen depth, it is better to reject with `429` and a `Retry-After` than to let TTFT climb into a range the caller's own timeout will not survive anyway.
 
 ### 5.3 KV-cache-aware routing across model replicas
 
@@ -212,24 +212,21 @@ L  = average number of requests in the queue
 W  = average time a request waits in the queue (seconds)
 ```
 
-Turned around, this gives a capacity-planning rule: if the GPU pool sustains a completion rate of `μ` requests/second and you want average queue wait held under `W_max` seconds, the queue bound should be set near `λ_target × W_max`, not left unbounded. Worked example: a pool completing `μ = 8` requests/second, a target maximum wait of `W_max = 4` seconds, and an expected peak arrival rate of `λ = 10` requests/second (above `μ`, so the queue is growing) gives a bound of `10 × 4 = 40` — past 40 queued requests, new arrivals should be rejected with `429` rather than pushed further into a queue whose wait time the client's own timeout will not tolerate anyway.
+Turned around, this gives a capacity-planning rule. A full queue drains only at the pool's completion rate `μ`, so the last request in a queue of depth `L` waits about `L / μ`. To hold the wait under `W_max` seconds, set the bound near `μ × W_max`, and never leave it unbounded. Worked example: a pool completing `μ = 8` requests/second with a target maximum wait of `W_max = 4` seconds gives a bound of `8 × 4 = 32`. A peak arrival rate of `λ = 10` requests/second is above `μ`, so the queue fills and stays full, and past 32 queued requests new arrivals get `429`. Do not size the bound from `λ`: `10 × 4 = 40` would make the last request wait `40 / 8 = 5` seconds, past the target. In steady state Little's Law counts only the admitted rate, and that rate can never exceed `μ`.
 
 A capacity-planning script makes this a repeatable calculation rather than a one-off guess, and it is the kind of check worth keeping alongside the pool's sizing docs:
 
 ```python
-def admission_bound(completion_rate_rps: float, target_arrival_rps: float, max_wait_s: float) -> int:
-    """Little's Law: L = lambda * W. Bound the queue at the arrival rate the
-    pool must be sized for, times the longest wait a caller should tolerate.
-    Returns 0 (reject everything) if the pool cannot sustain the target rate at all."""
-    if target_arrival_rps <= 0 or max_wait_s <= 0:
-        raise ValueError("target_arrival_rps and max_wait_s must be positive")
-    if completion_rate_rps <= 0:
-        return 0
-    return max(0, round(target_arrival_rps * max_wait_s))
+def admission_bound(completion_rate_rps: float, max_wait_s: float) -> int:
+    """A full queue drains at the completion rate, so the last request waits
+    bound / completion_rate. Size the bound to keep that wait under max_wait_s."""
+    if completion_rate_rps < 0 or max_wait_s <= 0:
+        raise ValueError("completion_rate_rps must be >= 0 and max_wait_s positive")
+    return round(completion_rate_rps * max_wait_s)
 
 
-assert admission_bound(completion_rate_rps=8, target_arrival_rps=10, max_wait_s=4) == 40
-assert admission_bound(completion_rate_rps=12, target_arrival_rps=12, max_wait_s=4) == 48  # the case study's bound, §14
+assert admission_bound(completion_rate_rps=8, max_wait_s=4) == 32
+assert admission_bound(completion_rate_rps=12, max_wait_s=4) == 48  # the case study's bound, §14
 ```
 
 ### 6.2 Bounded admission queue with `429` and `Retry-After`
@@ -240,7 +237,7 @@ public class GenerationController {
 
     // ponytail: a single Semaphore models the admission bound; swap for a
     // per-tenant weighted scheduler (§4.3) only once a second tenant exists.
-    private final Semaphore admissionSlots = new Semaphore(40); // matches Little's Law bound above
+    private final Semaphore admissionSlots = new Semaphore(32); // matches Little's Law bound above
 
     @PostMapping(value = "/v1/generate", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<?> generate(@RequestBody GenerationRequest req) {
@@ -275,7 +272,7 @@ public class SseGenerationController {
             HttpServletResponse response) {
 
         response.setHeader("X-Accel-Buffering", "no"); // nginx: forward chunks immediately
-        SseEmitter emitter = new SseEmitter(300_000L);  // 300s: matches worst-case generation time (§6.5)
+        SseEmitter emitter = new SseEmitter(300_000L);  // 300s: matches worst-case generation time (§6.6)
 
         // Resume: replay anything the client missed since Last-Event-ID
         long resumeFrom = lastEventId != null ? Long.parseLong(lastEventId) : 0L;
@@ -284,7 +281,7 @@ public class SseGenerationController {
         eventStore.subscribe(requestId, resumeFrom, evt -> sendSafely(emitter, evt));
 
         // Heartbeat: a bare comment line, ignored by EventSource, keeps
-        // idle intermediary timeouts (LB default ~60s, see §6.5) from firing
+        // idle intermediary timeouts (LB default ~60s, see §6.6) from firing
         // during any gap between tokens.
         ScheduledFuture<?> heartbeat = heartbeats.scheduleAtFixedRate(
             () -> sendComment(emitter, "keepalive"), 20, 20, TimeUnit.SECONDS);
@@ -378,7 +375,7 @@ public class TokenBudgetInterceptor implements HandlerInterceptor {
                                  Object handler, Exception ex) {
         // Reconcile the reservation against actual usage reported by the model worker —
         // estimatedTokens is a request-time guess, actualTokens comes back with the
-        // final SSE event (§7.1); the difference is refunded or additionally charged.
+        // final SSE event (§7); the difference is refunded or additionally charged.
         long reserved = (long) request.getAttribute("reservedTokens");
         long actual = ActualUsageHolder.get(request); // set by the SSE completion handler
         budgets.reconcile(TenantContext.current().tenantId(), reserved, actual);
@@ -572,8 +569,8 @@ llm-d, a CNCF Sandbox project, runs vLLM or SGLang as separate prefill and decod
 A typical HTTP response cache is a binary hit-or-miss on an exact key; a semantic cache can match near-duplicate prompts and, in a KV-cache-aware routing setup (§5.3), route a request to a replica that already holds the matching prefix in its KV cache, turning a full prefill into a partial one. Because prefill cost scales with prompt length and directly drives TTFT, that partial hit is a proportionally much larger win here than a cache hit is for a service whose per-request cost was already single-digit milliseconds.
 
 **Q: How do you correctly size an admission queue bound, rather than picking a number by feel?**
-**Short:** Apply Little's Law: bound near target arrival rate times the maximum acceptable wait time.
-Little's Law states average queue length L equals arrival rate λ times average wait W. Given a target maximum wait W_max the system should tolerate and an estimate of peak arrival rate λ during that window, set the queue bound near λ × W_max — past that depth, reject with `429` rather than let wait exceed what the caller's own timeout, or the business's latency SLO, can tolerate. The bound should be revisited whenever the pool's completion rate μ changes, since a bound sized for one GPU pool capacity becomes wrong the moment that capacity does.
+**Short:** Bound it near the pool's completion rate times the longest acceptable wait, because a full queue drains only at the completion rate.
+Little's Law states average queue length L equals arrival rate λ times average wait W, and in steady state the admitted rate cannot exceed the pool's completion rate μ. A full queue of depth L drains at μ, so its last request waits about L / μ. Given a target maximum wait W_max, set the bound near μ × W_max, and past that depth reject with `429` rather than let the wait exceed what the caller's own timeout, or the business's latency SLO, can tolerate. A common error is to size the bound from the peak arrival rate instead: with λ = 10, μ = 8 and W_max = 4 s, λ × W_max gives 40, and the last request then waits 5 s. Recalculate the bound whenever μ changes, since a bound sized for one GPU pool capacity becomes wrong the moment that capacity does.
 
 **Q: Why should prefill/decode disaggregation change how the HTTP layer treats a request's timeout and cancellation scope?**
 **Short:** The two-hop prefill-then-decode handoff must be one logical request with one deadline, not two.
@@ -627,7 +624,7 @@ Request count and error rate answer "is the endpoint up," but they say nothing a
 
 **Design reference:** for a full principal-level case study covering an end-to-end LLM serving gateway — capacity planning, multi-tenant budgets, and the operational playbook in depth — see [Design an LLM Serving API](../case_studies/design_llm_serving_api/design_llm_serving_api.md).
 
-**The incident.** A streaming chat gateway sat in front of a fixed pool of model replicas, sized for a steady-state completion rate of 12 requests/second. Traffic tripled over 40 minutes during a product launch, from a baseline of 9 requests/second to 27 requests/second sustained — the admission layer had no bound at all, so every incoming connection was accepted and simply queued in an in-memory `LinkedList` behind whatever was already running.
+**The incident.** A streaming chat gateway sat in front of a fixed pool of model replicas, sized for a steady-state completion rate of 12 requests/second. Traffic tripled at a product launch, from a baseline of 9 requests/second to 27 requests/second, and stayed there for 40 minutes. The admission layer had no bound at all, so every incoming connection was accepted and simply queued in an in-memory `LinkedList` behind whatever was already running.
 
 **What broke.**
 
@@ -682,11 +679,11 @@ public ResponseEntity<?> handle(GenerationRequest req) {
 | Metric | Before (unbounded) | After (bounded at 48) |
 |---|---|---|
 | Queue depth at peak | ~36,000 | Capped at 48 |
-| p50 TTFT for admitted requests | Undefined — many never got a first token | 1.1s (matches the target from §6.1's Little's Law calculation) |
-| Requests rejected outright | 0 (all accepted, then failed via timeout/crash) | ~34% during the 40-minute peak, each with an immediate `429` and `Retry-After` |
+| p50 TTFT for admitted requests | Undefined — many never got a first token | About 4s, the target wait the bound was sized for (48 / 12 req/s), plus prefill |
+| Requests rejected outright | 0 (all accepted, then failed via timeout/crash) | ~56% during the 40-minute peak (15 of every 27 arrivals), each with an immediate `429` and `Retry-After` |
 | Gateway availability during peak | Total outage (~6 minutes of full unresponsiveness) | No outage — rejected requests failed fast and cleanly |
 | Client-visible failure mode | Silent hang, then dropped connection, no error detail | Explicit `429` with a retry hint |
 
-The fix did not add capacity — the pool was still only 12 requests/second — it changed the failure mode from "everyone eventually times out or the whole gateway dies" to "roughly a third of requests get an honest, immediate, actionable rejection while the other two-thirds get their normal latency." An honest `429` is a strictly better outcome than a silent hang for every party involved: the caller can retry intelligently, and the gateway never enters the death spiral that an unbounded queue's memory growth caused.
+The fix did not add capacity — the pool was still only 12 requests/second — it changed the failure mode from "everyone eventually times out or the whole gateway dies" to "15 of every 27 requests get an honest, immediate, actionable rejection while the other 12 get a bounded wait." An honest `429` is a strictly better outcome than a silent hang for every party involved: the caller can retry intelligently, and the gateway never enters the death spiral that an unbounded queue's memory growth caused.
 
 **Follow-up.** The bound of 48 was a static number chosen from the pool's steady-state rate at the time; it was later replaced with a bound recalculated on a rolling window of the pool's actual completion rate, so a KEDA-driven scale-up of the replica pool (§7) automatically raises the admission bound rather than leaving it capped at a number sized for the old, smaller pool.

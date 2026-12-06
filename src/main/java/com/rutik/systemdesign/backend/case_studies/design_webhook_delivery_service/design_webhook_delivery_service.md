@@ -101,15 +101,15 @@ Our own retry ladder (defined in §4.5) is 7 attempts: immediate, +30 s, +5 min,
 ```
 Attempt          Cumulative %   New successes at this attempt   Attempts consumed
 1 (immediate)         88.0%           88.0%                          88.0
-2 (+30s)               6.0%            6.0%                          12.0
-3 (+5min)               3.0%            3.0%                           9.0
-4 (+30min)              1.2%            1.2%                           4.8
-5 (+2h)                 0.8%            0.8%                           4.0
-6 (+6h)                 0.5%            0.5%                           3.0
-7 (+24h, final)         0.3%            0.3%                           2.1
-Never (-> DLQ)          0.2%            0.2%                           1.4  (exhausts all 7)
-                      -------                                     --------
-                       100.0%                                       124.3
+2 (+30s)              94.0%            6.0%                          12.0
+3 (+5min)             97.0%            3.0%                           9.0
+4 (+30min)            98.2%            1.2%                           4.8
+5 (+2h)               99.0%            0.8%                           4.0
+6 (+6h)               99.5%            0.5%                           3.0
+7 (+24h, final)       99.8%            0.3%                           2.1
+Never (-> DLQ)       100.0%            0.2%                           1.4  (exhausts all 7)
+                                    -------                       --------
+                                     100.0%                         124.3
 
 Retry amplification factor = 124.3 / 100 = 1.243x
 ```
@@ -324,6 +324,8 @@ CREATE TABLE webhook_subscriptions (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- GIN has no operator class for BIGINT; btree_gin supplies one for tenant_id
+CREATE EXTENSION IF NOT EXISTS btree_gin;
 CREATE INDEX idx_subs_tenant_event ON webhook_subscriptions
     USING GIN (tenant_id, event_types) WHERE status = 'ACTIVE';
 ```
@@ -467,7 +469,11 @@ public class Dispatcher {
             long start = System.nanoTime();
             HttpResponse<Void> resp = http.send(req, HttpResponse.BodyHandlers.discarding());
             recordAttempt(task, resp.statusCode(), Duration.ofNanos(System.nanoTime() - start));
-            breaker.onOutcome(resp.statusCode() < 500);
+            boolean retryable = resp.statusCode() == 429 || resp.statusCode() >= 500;
+            breaker.onOutcome(!retryable);
+            if (retryable) {
+                rescheduleNextLadderStep(task);
+            }
         } catch (HttpTimeoutException | ConnectException e) {
             recordAttempt(task, 0, READ_TIMEOUT);        // 0 = no response, timeout/refused
             breaker.onOutcome(false);
@@ -488,12 +494,13 @@ public final class WebhookSigner {
 
     private static final String ALGORITHM = "HmacSHA256";
 
-    /** signed_content = "<timestamp>.<eventId>.<rawBody>" - timestamp is IN the
-        signed content so an attacker cannot alter it without invalidating the mac. */
+    /** signed_content = "<eventId>.<timestamp>.<rawBody>" (Standard Webhooks) - the
+        timestamp is IN the signed content so an attacker cannot alter it without
+        invalidating the mac. */
     public String sign(String secret, long timestampSeconds, String eventId, String rawBody) {
-        String signedContent = timestampSeconds + "." + eventId + "." + rawBody;
+        String signedContent = eventId + "." + timestampSeconds + "." + rawBody;
         byte[] mac = hmac(secret, signedContent);
-        return "v1=" + HexFormat.of().formatHex(mac);
+        return "v1," + Base64.getEncoder().encodeToString(mac);
     }
 
     private byte[] hmac(String secret, String data) {
@@ -519,10 +526,13 @@ public class SigningInterceptor {
     public HttpRequest.Builder sign(HttpRequest.Builder builder,
                                      WebhookSubscription sub, String eventId, String body) {
         long ts = Instant.now().getEpochSecond();
-        // Sign with the CURRENT secret only. During a rotation overlap window the
-        // RECEIVER accepts either signature - see the verifier below - so we never
-        // need to double-sign on our side.
         String sig = signer.sign(sub.getSigningSecretCurrent(), ts, eventId, body);
+        // During a rotation overlap, also sign with the previous secret, so a receiver
+        // that has not loaded the new secret yet still verifies. Space-separated.
+        if (sub.getSigningSecretPrevious() != null
+                && Instant.now().isBefore(sub.getPreviousSecretExpiresAt())) {
+            sig += " " + signer.sign(sub.getSigningSecretPrevious(), ts, eventId, body);
+        }
         return builder
             .header("Webhook-Id", eventId)
             .header("Webhook-Timestamp", String.valueOf(ts))
@@ -549,14 +559,20 @@ public final class WebhookVerifier {
             return false;
         }
 
-        String signedContent = timestamp + "." + idHeader + "." + rawBody;
-        String expected = "v1=" + hmacHex(secret, signedContent);
+        String signedContent = idHeader + "." + timestamp + "." + rawBody;
+        byte[] expected = ("v1," + hmacBase64(secret, signedContent)).getBytes(UTF_8);
 
+        // The header can carry several space-separated signatures during a secret
+        // rotation; accept the delivery if any one matches.
         // Constant-time comparison - a naive #equals() leaks timing information
         // proportional to how many leading bytes match, which an attacker can use
         // to forge a valid signature one byte at a time over enough requests.
-        return MessageDigest.isEqual(
-            expected.getBytes(UTF_8), sigHeader.getBytes(UTF_8));
+        for (String candidate : sigHeader.split(" ")) {
+            if (MessageDigest.isEqual(expected, candidate.getBytes(UTF_8))) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 ```
@@ -579,7 +595,7 @@ public void rotateSecret(UUID subscriptionId) {
 }
 ```
 
-The receiver's verifier should be told to try `signing_secret_current` first and, if that fails and a previous secret is still within its overlap window, retry with `signing_secret_previous` — precisely how Stripe's own rotation works (§6). A cron job clears `signing_secret_previous` once `previous_secret_expires_at` passes, so a leaked old secret has a hard, bounded lifetime rather than living forever.
+During the overlap window the signing interceptor signs with both secrets and sends both signatures in `Webhook-Signature`, so the receiver's verifier passes if the one secret it holds matches either signature. A receiver can therefore load the new secret at any time inside the window. Stripe and the Standard Webhooks spec do the same: one signature per active secret, and the receiver accepts the request if any one matches (§6). A cron job clears `signing_secret_previous` once `previous_secret_expires_at` passes, so a leaked old secret has a hard, bounded lifetime rather than living forever.
 
 ### 4.5 The Retry Ladder as a Delayed-Message Schedule
 
@@ -664,7 +680,8 @@ public class SsrfSafeResolver {
     private static final List<IpRange> DENIED = List.of(
         IpRange.of("10.0.0.0/8"), IpRange.of("172.16.0.0/12"), IpRange.of("192.168.0.0/16"),
         IpRange.of("127.0.0.0/8"), IpRange.of("169.254.0.0/16"),   // incl. cloud metadata
-        IpRange.of("100.64.0.0/10"),                               // carrier-grade NAT
+        IpRange.of("0.0.0.0/8"), IpRange.of("100.64.0.0/10"),      // "this host", CGNAT
+        IpRange.of("::1/128"), IpRange.of("::ffff:0:0/96"),        // v6 loopback, v4-mapped
         IpRange.of("fc00::/7"), IpRange.of("fe80::/10")            // ULA / link-local v6
     );
 
@@ -718,7 +735,7 @@ See [`../../rabbitmq_deep_dive/rabbitmq_deep_dive.md`](../../rabbitmq_deep_dive/
 
 ## 6. Real-World Implementations
 
-**Stripe** signs every webhook with the `Stripe-Signature` header, containing a timestamp (`t=`) and an HMAC-SHA256 signature (`v1=`) computed over the string `"{timestamp}.{payload}"`. Verification requires a constant-time comparison and a default **5-minute tolerance** between the signature's timestamp and the current time — Stripe explicitly warns against setting the tolerance to zero, which disables replay protection entirely. Stripe retries a failing webhook endpoint automatically for **up to 3 days with exponential backoff** in live mode (3 retries over a few hours in sandbox/test mode), treats any non-2xx response — including a 3xx redirect — as a failure, and **automatically disables an endpoint after roughly 3 days of continuous failure**, emailing the account owner. Manual resend is available for up to **15 days via the Dashboard** or **30 days via the CLI**. Secret rotation supports up to **24 hours of dual-secret overlap**, during which Stripe signs with both the old and new secret so a receiver mid-migration never sees an unverifiable request.
+**Stripe** signs every webhook with the `Stripe-Signature` header, containing a timestamp (`t=`) and an HMAC-SHA256 signature (`v1=`) computed over the string `"{timestamp}.{payload}"`. Verification requires a constant-time comparison and a default **5-minute tolerance** between the signature's timestamp and the current time — Stripe explicitly warns against setting the tolerance to zero, which disables replay protection entirely. Stripe retries a failing webhook endpoint automatically for **up to 3 days with exponential backoff** in live mode (3 retries over a few hours in sandbox/test mode), treats any non-2xx response — including a 3xx redirect — as a failure, and **automatically disables an endpoint after roughly 3 days of continuous failure**, emailing the account owner. Manual resend is available for up to **15 days via the Dashboard** or **30 days via the CLI**. Secret rotation supports up to **7 days of dual-secret overlap**, during which Stripe generates one signature per active secret so a receiver mid-migration never sees an unverifiable request.
 
 **GitHub** uses the `X-Hub-Signature-256` header, formatted as `sha256=<hex-digest>`, computed as an HMAC-SHA256 keyed hash of the raw payload — and its docs explicitly recommend `crypto.timingSafeEqual` (or an equivalent constant-time compare) over a plain string-equality check to avoid a timing side-channel. GitHub's delivery has a **10-second response timeout** (30 seconds on GitHub Enterprise Server) and, notably, **does not automatically retry** a failed delivery at all — instead, GitHub retains the last several days of delivery history and offers **manual redelivery of any delivery from the past 3 days**, via the UI or the REST API. This is a meaningfully different design bet from Stripe's: GitHub trades automatic resilience for a simpler mental model and puts the recovery burden on the receiver noticing and re-requesting.
 
@@ -734,16 +751,16 @@ See [`../../rabbitmq_deep_dive/rabbitmq_deep_dive.md`](../../rabbitmq_deep_dive/
 
 | Technology | Version | Usage | Why this, not that |
 |---|---|---|---|
-| Java | 25 (LTS) | Virtual-thread dispatcher, HMAC signer | Virtual threads make 55K concurrent in-flight calls (§2) cheap; platform threads cannot |
+| Java | 25 (LTS) | Virtual-thread dispatcher, HMAC signer | Virtual threads make 71K concurrent in-flight calls (§2) cheap; platform threads cannot |
 | Spring Boot | 4.1.x | REST admin API, Kafka consumers | Standard fit for the section's stack; declarative `@Transactional` for the outbox |
 | `java.net.http.HttpClient` | JDK 25 | Outbound delivery calls | Built-in, virtual-thread-friendly, explicit per-request timeout control — no extra dependency justified for a POST-and-read-status client |
-| PostgreSQL | 18 | Outbox, subscriptions, delivery_tasks, delivery log | `FOR UPDATE SKIP LOCKED` powers both the outbox relay and the retry scheduler with zero coordination service |
+| PostgreSQL | 19 | Outbox, subscriptions, delivery_tasks, delivery log | `FOR UPDATE SKIP LOCKED` powers both the outbox relay and the retry scheduler with zero coordination service |
 | Apache Kafka | 4.3.x (KRaft) | Domain-event bus, keyed by `tenantId` | Durable, replayable, and the natural fit for the fan-out matcher's consumer-group model |
 | Resilience4j | 2.4+ (`resilience4j-spring-boot4`) | Per-endpoint `CircuitBreaker` registry | Keyed breaker instances map directly onto §4.3's per-endpoint state; battle-tested sliding-window failure-rate logic |
-| Redis | 7.x | Per-endpoint semaphore state if dispatchers are horizontally scaled beyond one JVM's in-memory map | A `ConcurrentHashMap` bulkhead only isolates within one instance; Redis-backed counters extend the same idea cluster-wide |
+| Redis | 8.x | Per-endpoint semaphore state if dispatchers are horizontally scaled beyond one JVM's in-memory map | A `ConcurrentHashMap` bulkhead only isolates within one instance; Redis-backed counters extend the same idea cluster-wide |
 | Micrometer | 1.17+ | Per-endpoint delivery success rate, queue age, breaker-open gauge | Feeds the dashboards in §8 |
 | OpenTelemetry | 1.x | Trace ID carried end-to-end, including in the `Webhook-Id` the receiver sees | Lets support correlate "event X" to a full attempt trace across services |
-| Testcontainers | 1.20+ | Postgres + Kafka + WireMock "customer endpoint" in CI | The §4.3 stall scenario is only provable by injecting the exact hang, not by unit-testing the happy path |
+| Testcontainers | 2.x | Postgres + Kafka + WireMock "customer endpoint" in CI | The §4.3 stall scenario is only provable by injecting the exact hang, not by unit-testing the happy path |
 | Toxiproxy | 2.x | Injecting a black-holed TCP connection in CI | Reproduces the worst-case failure from §4.3 (no RST, no FIN) that a mocked HTTP client cannot |
 
 ---
@@ -782,7 +799,7 @@ Symptom: one endpoint's delivery-task age is climbing while the fleet-wide avera
 
 1. Tenant (or admin, on their behalf) triggers rotation via the API in §4.4. The old secret becomes `signing_secret_previous` with a 24-hour expiry, never deleted immediately.
 2. Notify the tenant of the new secret through an out-of-band channel — never inside a webhook payload itself, which is exactly the channel being re-secured.
-3. During the 24-hour window, the delivery log's signature-header value is unaffected (we always sign with current); what matters is the **receiver** updates their verifier to accept either secret during the overlap.
+3. During the 24-hour window, every delivery carries two signatures, one per secret, so the **receiver** can load the new secret at any point in the window without a failed verification.
 4. At T+24h, a cron clears `signing_secret_previous`. Confirm via the delivery log that no failures spiked at the cutover — a spike means a tenant's receiver was still relying solely on the old secret, and support should reach out before their integration silently stops verifying.
 
 ### Runbook 3 — Safe Redrive (This Is Where People Double-Deliver)
@@ -878,7 +895,7 @@ Cold tier:       860 GB x $0.0125                      =   $11/month
 Total                                                     $372/month
 ```
 
-Monthly range partitions on `attempted_at`, `DETACH PARTITION` at the 7-day boundary, export to Parquet, `DROP` — the identical maneuver the ledger case study runs on financial postings, applied here to delivery-attempt history. `$372/month` against 745.8M attempts/day is **$0.0000167 per attempt** — cheap enough that no one should ever be tempted to skip logging an attempt to save space.
+Monthly range partitions on `attempted_at`, `DETACH PARTITION` at the 7-day boundary, export to Parquet, `DROP` — the identical maneuver the ledger case study runs on financial postings, applied here to delivery-attempt history. `$372/month` against 745.8M attempts/day (about 22.4B a month) is about **$0.017 per million attempts** — cheap enough that no one should ever be tempted to skip logging an attempt to save space.
 
 ### Kafka — Domain Event Bus and Fan-Out Consumer
 
@@ -917,7 +934,7 @@ Cold storage (Parquet + Athena queries)                ~    $50/month
                                                           -----------
                                                           ~ $3,100/month
 
-Against 600M deliveries/day (18B/month): $0.00017 per delivery.
+Against 600M deliveries/day (18B/month): about $0.17 per million deliveries.
 Against the $1,530 double-delivery incident in §9: the entire monthly
 infrastructure bill is about 2x that ONE preventable redrive mistake.
 ```
@@ -931,7 +948,7 @@ Isolation and correctness machinery here is not competing with the infrastructur
 **Q: One customer's endpoint is hanging for 30 seconds on every request. Why doesn't that slow down deliveries to every other customer?**
 **Short:** A per-endpoint concurrency semaphore caps how many threads any one endpoint can occupy at once.
 
-Because concurrency is capped per endpoint, not shared unboundedly across a fixed-size pool. Virtual threads make "many concurrent in-flight calls" cheap, but cheap concurrency alone doesn't isolate anything — the bulkhead in §4.3 is what actually bounds one endpoint's worst-case draw on shared resources to a small constant (4, in this design), regardless of how badly it behaves. Combined with a hard connect/read timeout, the most damage one dead endpoint can do to the rest of the fleet is occupy 4 virtual threads for 10 seconds each, forever, which is noise against a fleet sized for 55,000 concurrent calls. The broken version of this system — one shared thread pool, no per-endpoint cap — is exactly the §4.3 bug, and it is the first thing an interviewer is checking for.
+Because concurrency is capped per endpoint, not shared unboundedly across a fixed-size pool. Virtual threads make "many concurrent in-flight calls" cheap, but cheap concurrency alone doesn't isolate anything — the bulkhead in §4.3 is what actually bounds one endpoint's worst-case draw on shared resources to a small constant (4, in this design), regardless of how badly it behaves. Combined with a hard connect/read timeout, the most damage one dead endpoint can do to the rest of the fleet is occupy 4 virtual threads for 10 seconds each, forever, which is noise against a fleet sized for 71,000 concurrent calls. The broken version of this system — one shared thread pool, no per-endpoint cap — is exactly the §4.3 bug, and it is the first thing an interviewer is checking for.
 
 **Q: Why is HMAC-SHA256 signed over a timestamp-plus-body string instead of just the body?**
 **Short:** Binding the timestamp into the signature lets receivers reject old, replayed requests.
@@ -941,7 +958,7 @@ Because a signature over the body alone proves the body wasn't tampered with, bu
 **Q: How do you rotate a signing secret without breaking every integration simultaneously?**
 **Short:** Keep the old secret valid for a 24-hour overlap so receivers migrate before it expires.
 
-By never deleting the old secret at the moment of rotation — it becomes `signing_secret_previous` with a fixed expiry (24 hours here, matching Stripe's own window), and the receiver-side verifier is documented to try the current secret first and fall back to the previous one during that window. Rotation is a migration with a grace period, not an atomic cutover; an atomic cutover is exactly the incident in §9 where every in-flight and freshly-scheduled delivery failed verification the instant the secret changed, because the receiver's own redeploy inevitably lags the rotation by however long it takes a human to notice an email and ship a fix.
+By never deleting the old secret at the moment of rotation — it becomes `signing_secret_previous` with a fixed expiry (24 hours here; Stripe allows up to 7 days), and during that window every delivery carries one signature per secret, so a receiver that holds either secret still verifies. Rotation is a migration with a grace period, not an atomic cutover; an atomic cutover is exactly the incident in §9 where every in-flight and freshly-scheduled delivery failed verification the instant the secret changed, because the receiver's own redeploy inevitably lags the rotation by however long it takes a human to notice an email and ship a fix.
 
 **Q: Delivery is at-least-once. Whose job is it to handle a duplicate?**
 **Short:** The receiver deduplicates using the event's unique ID, since delivery cannot be exactly-once.

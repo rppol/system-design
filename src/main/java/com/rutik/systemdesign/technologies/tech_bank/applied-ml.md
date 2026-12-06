@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: applied-ml -->
 
-The 367 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 368 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Applied ML** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -157,6 +157,17 @@ Route to it the steps that are narrow and well specified: classification, extrac
 **Kind:** api
 **Lang:** python
 **Roles:** applied-ml/nlp-and-text @1, llm-apps/prompting-context-and-structured-output @2
+
+### Apache Otava
+**Short:** Incubating Apache project that finds performance regressions with E-Divisive change-point detection over benchmark history.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1, observability/profiling-and-performance @2
+**Link:** https://otava.apache.org/
+
+Otava started as Hunter at DataStax and builds on the E-Divisive work that MongoDB published for its continuous performance tests. It reads benchmark results from Graphite, PostgreSQL, BigQuery or CSV files, finds the points where a series changed its distribution, and reports each change with its size and significance. It updates the result as new points arrive, so a run after each commit does not repeat the full analysis.
+
+Use it when per-run thresholds give too many false alarms on noisy benchmarks. A change point needs several points after the shift before it is significant, so it finds a regression some commits after the commit that caused it, and a bisect step must follow.
 
 ### AssemblyAI
 **Short:** Speech-to-text API with streaming and audio intelligence such as summaries and speaker labels.

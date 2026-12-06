@@ -334,6 +334,7 @@ public class CompletionStreamController {
     private final AdmissionController admission;
     private final InferenceRouter router;
     private final MeterRegistry meter;
+    private final ScheduledExecutorService heartbeatExecutor;
 
     @PostMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(
@@ -352,7 +353,6 @@ public class CompletionStreamController {
             lastEventId != null ? Long.parseLong(lastEventId) : 0L);
         AtomicBoolean clientGone = new AtomicBoolean(false);
 
-        emitter.onCompletion(() -> ticket.release());
         emitter.onTimeout(() -> ticket.release());
         // Spring's onError fires on write failure — the surest signal a client vanished.
         // Propagate the cancellation to the worker so the GPU slot frees immediately
@@ -373,7 +373,10 @@ public class CompletionStreamController {
                 clientGone.set(true);
             }
         }, 15, 15, TimeUnit.SECONDS);
-        emitter.onCompletion(heartbeat::cancel);
+        emitter.onCompletion(() -> {
+            heartbeat.cancel(false);
+            ticket.release();
+        });
 
         router.streamTo(ticket, token -> {
             if (clientGone.get()) return;   // stop pushing into a dead connection
@@ -613,7 +616,9 @@ public class TokenBudgetStore {
             return {0, limit - used}
         end
         redis.call('INCRBY', key, reserve_amount)
-        redis.call('EXPIRE', key, window_seconds)
+        -- NX (Redis 7.0+): set the TTL only on the first reserve of the window.
+        -- A plain EXPIRE pushes the reset out on every call, so a busy tenant never resets.
+        redis.call('EXPIRE', key, window_seconds, 'NX')
         return {1, limit - used - reserve_amount}
         """;
 
@@ -771,29 +776,32 @@ formalizes the router described in §4.3 as a Kubernetes-native primitive: an `I
 custom resource groups a set of model-server pods (vLLM, or any compatible server) behind an
 Endpoint Picker that makes routing decisions using **live signals from each pod** — queue
 depth and KV-cache utilization — rather than plain connection-count load balancing, and the
-project's stated direction includes prefix-cache-aware load balancing across those pools. The
-`InferencePool` API graduated to a stable `v1` as of the project's GA milestone, with
-`v1alpha2` kept installable alongside it for zero-downtime migration.
+Endpoint Picker also scores pods by prefix-cache affinity. The `InferencePool` API is stable
+at `v1` (group `inference.networking.k8s.io`) since the project's v1.0 release, and the older
+`v1alpha2` CRD can run alongside it during a migration.
 
 ```yaml
-# Sketch of an InferencePool grouping a fleet of vLLM pods behind one logical
-# routing target -- illustrative shape, verify exact fields against the
-# project's current CRD before using in a real cluster.
+# An InferencePool grouping a fleet of vLLM pods behind one logical routing target.
 apiVersion: inference.networking.k8s.io/v1
 kind: InferencePool
 metadata:
   name: llm-serving-70b
 spec:
   selector:
-    app: vllm-worker
-    model: llama-70b-instruct
-  targetPortNumber: 8000
-  extensionRef:
-    name: endpoint-picker
+    matchLabels:
+      app: vllm-worker
+      model: llama-70b-instruct
+  targetPorts:
+    - number: 8000
+  endpointPickerRef:
+    name: llm-serving-70b-epp
+    port:
+      number: 9002
+    failureMode: FailClose
 ```
 
 **vLLM** is the de facto reference implementation for the worker tier this gateway routes to:
-its V1 engine runs continuous batching with **chunked prefill enabled by default**, which lets
+its scheduler runs continuous batching with **chunked prefill enabled by default**, which lets
 a large prefill be split into pieces and interleaved with in-flight decode steps instead of
 blocking them — directly protecting the TPOT SLO for requests already streaming when a new,
 large request is admitted. `--max-num-seqs` and `--max-num-batched-tokens` are vLLM's own
@@ -811,7 +819,7 @@ since the right value is a function of model size, GPU memory, and target latenc
 | Gateway runtime | Spring WebFlux (Netty) | Non-blocking event loop holds tens of thousands of slow-trickle connections on a handful of threads — a thread-per-connection servlet model would exhaust its pool at the concurrency levels in §2 |
 | Admission / budget store | Redis (Lua scripts for atomic reserve) | Sub-millisecond round trip, and a Lua script gives atomicity a read-then-write from application code cannot, without taking a distributed lock |
 | Worker orchestration | Kubernetes + Gateway API Inference Extension `InferencePool` | Purpose-built for exactly this routing problem (KV-cache- and queue-aware LB), rather than hand-rolling the Endpoint Picker logic |
-| Inference engine | vLLM (V1 engine, continuous batching, chunked prefill) | Reference-grade continuous batching and PagedAttention; broad model support; the ecosystem the Inference Extension itself targets |
+| Inference engine | vLLM (continuous batching, chunked prefill) | Reference-grade continuous batching and PagedAttention; broad model support; the ecosystem the Inference Extension itself targets |
 | Metering pipeline | Append-only usage-event log, async consumer to billing | Decouples "the tokens were generated" from "the invoice line landed" — billing correctness never blocks the streaming path |
 | Observability | Micrometer + OpenTelemetry, custom TTFT/TPOT histograms | Standard metrics libraries do not ship LLM-specific percentiles out of the box; these are first-class SLIs here, not derived after the fact |
 
@@ -952,7 +960,7 @@ Daily compute cost at the steady-state 102-GPU floor:
   102 GPUs x $6.88/hour x 24 hours                            ≈  $16,840/day
 
 Daily compute cost if sized for peak, permanently:
-  235 GPUs x $6.88/hour x 24 hours                             ≈  $38,780/day
+  235 GPUs x $6.88/hour x 24 hours                             ≈  $38,800/day
   -- more than double, for capacity used only during the diurnal peak hours
 ```
 
@@ -1014,7 +1022,7 @@ event, which is exactly what makes cancellation (§4.1), retries, and idempotenc
 structurally harder than in a synchronous request/response API.
 
 **Q: How does the router decide between prefix-affinity and least-loaded, and which wins when they conflict?**
-**Short:** Least-in-flight always overrides affinity when the affine worker is already near its soft capacity limit.
+**Short:** Least-in-flight overrides affinity whenever the affine worker has reached its soft capacity limit.
 A warm KV-cache prefix on an overloaded worker is a worse trade than a cold cache on an idle
 one, since a request that waits behind 40 others loses far more time queued than a full
 prefill would have cost. Affinity is checked first as a cheap win when available, but the

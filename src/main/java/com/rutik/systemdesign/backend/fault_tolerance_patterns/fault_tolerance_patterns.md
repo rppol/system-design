@@ -131,10 +131,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CR([Client Request]) --> RT["Retry<br/>maxAttempts=3<br/>full jitter backoff"]
+    CR([Client Request]) --> RT("Retry<br/>maxAttempts=3<br/>full jitter backoff")
     RT --> CB{"Circuit<br/>Breaker"}
-    CB -->|"CLOSED: pass through"| TG["Timeout Guard<br/>connect=2s, read=5s"]
-    CB -.->|"OPEN: reject immediately"| FB["Fallback<br/>stale cache / default value"]
+    CB -->|"CLOSED: pass through"| TG("Timeout Guard<br/>connect=2s, read=5s")
+    CB -.->|"OPEN: reject immediately"| FB("Fallback<br/>stale cache / default value")
     TG --> SUC{"Call<br/>succeeded?"}
     SUC -->|"yes"| RESP([Response to Client])
     SUC -.->|"no"| FB
@@ -158,8 +158,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    REQ([Incoming Requests]) --> PA["Pool for svc-A<br/>10 threads"]
-    REQ --> PB["Pool for svc-B<br/>10 threads"]
+    REQ([Incoming Requests]) --> PA("Pool for svc-A<br/>10 threads")
+    REQ --> PB("Pool for svc-B<br/>10 threads")
     PA --> SA(["Service A<br/>hanging"])
     PB --> SB(["Service B<br/>healthy"])
 
@@ -182,10 +182,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ROOT["Client SDK timeout<br/>10s end-to-end"] --> CT["HTTP connect timeout<br/>2s - TCP handshake"]
-    ROOT --> RT["HTTP read timeout<br/>5s - first byte"]
-    ROOT --> SC["CB slow-call threshold<br/>2s - counts as failure"]
-    ROOT --> OW["CB open wait<br/>60s"]
+    ROOT("Client SDK timeout<br/>10s end-to-end") --> CT("HTTP connect timeout<br/>2s - TCP handshake")
+    ROOT --> RT("HTTP read timeout<br/>5s - first byte")
+    ROOT --> SC("CB slow-call threshold<br/>2s - counts as failure")
+    ROOT --> OW("CB open wait<br/>60s")
 
     class ROOT base
     class CT,RT,SC,OW mathOp
@@ -502,9 +502,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    BH{"Bulkhead<br/>concurrency gate"} --> RT["Retry<br/>outermost"]
+    BH{"Bulkhead<br/>concurrency gate"} --> RT("Retry<br/>outermost")
     RT --> CB{"Circuit Breaker"}
-    CB --> TL["TimeLimiter<br/>innermost"]
+    CB --> TL("TimeLimiter<br/>innermost")
     TL --> CALL(["paymentClient.charge"])
     CB -.->|"CB open or call fails:<br/>retry re-enters whole block"| RT
 
@@ -566,9 +566,9 @@ public class ResilientPaymentService {
 
 OkHttpClient httpClient = new OkHttpClient.Builder()
     .connectTimeout(2, TimeUnit.SECONDS)   // TCP connect must complete in 2s
-    .readTimeout(5, TimeUnit.SECONDS)      // must receive first byte within 5s
+    .readTimeout(5, TimeUnit.SECONDS)      // max silence between bytes, first byte included
     .writeTimeout(5, TimeUnit.SECONDS)     // must finish sending request within 5s
-    .callTimeout(10, TimeUnit.SECONDS)     // total end-to-end limit (includes retries in OkHttp)
+    .callTimeout(10, TimeUnit.SECONDS)     // one whole OkHttp call, its own redirects and retries included
     .build();
 
 // Scenario: connect succeeds in 1s, but server accepts connection and then
@@ -587,20 +587,20 @@ budget, and any inversion silently disables a layer you believe is protecting yo
 | Symbol | What it is |
 |--------|------------|
 | `connectTimeout = 2s` | TCP handshake budget. Catches a firewall silently dropping SYNs |
-| `readTimeout = 5s` | Budget for the first response byte after connecting |
-| `callTimeout = 10s` | Total end-to-end wall clock, retries included |
+| `readTimeout = 5s` | Longest silence allowed between bytes on a read, including the wait for the first byte |
+| `callTimeout = 10s` | Wall clock for one OkHttp call, including OkHttp's own redirects and connection retries. A Resilience4j retry starts a new call with a fresh 10 s |
 | `slowCallDurationThreshold = 2s` | Breaker's "slow" line. Must sit *below* `readTimeout` |
-| worst single attempt | `connectTimeout + readTimeout` — the two run in sequence |
+| worst stalled attempt | `connectTimeout + readTimeout`. A server that trickles bytes can run longer, up to `callTimeout` |
 
 **Walk one example.** The budget in this config, and where it runs out:
 
 ```
-  worst single attempt   :  2 s connect  +  5 s read   =  7 s
-  3 attempts of that     :  7 x 3                      = 21 s
-  callTimeout            :                               10 s
+  worst stalled attempt  :  2 s connect  +  5 s read   =  7 s   (under callTimeout 10 s)
+  3 Resilience4j attempts:  7 x 3, plus backoff        = 21 s or more
+  callTimeout            :  10 s per OkHttp call, reset on every retry
 
-  10 s < 21 s  ->  the call is killed mid-attempt-2. The third retry never happens,
-                   and the caller sees a timeout, not a retry-exhausted error.
+  the caller can wait 21 s or more, not 10 s. callTimeout caps one attempt and
+  never sees the Resilience4j retries around it.
 
   the pitfall-4 inversion:
     readTimeout 3 s  ,  slowCallDurationThreshold 5 s
@@ -610,9 +610,10 @@ budget, and any inversion silently disables a layer you believe is protecting yo
 ```
 
 The fix is to make the inequality explicit and check it in a test:
-`slowCallDurationThreshold < readTimeout < callTimeout`, and
-`callTimeout >= maxAttempts x (connectTimeout + readTimeout)` if you actually want every retry
-to get its chance.
+`slowCallDurationThreshold < readTimeout < callTimeout`. For an end-to-end budget, put a
+deadline outside the retry layer: a `TimeLimiter` that wraps the `Retry`, or a deadline that
+travels with the request. Size it at `maxAttempts x (connectTimeout + readTimeout)` plus the
+total backoff if every retry must get its chance, or smaller if a late answer is useless.
 
 ---
 
@@ -669,7 +670,7 @@ Google's SRE book treats retry amplification as a first-class cascading-failure 
 | Isolation           | Partial (borrows caller thread) | Full (own thread pool)         |
 | Async compatibility | Ideal for reactive/async     | Required for blocking calls      |
 | Hung call impact    | Ties up a caller thread      | Ties up only pool thread         |
-| Latency overhead    | Negligible                   | ~1-5 microseconds context switch, plus cache-locality loss |
+| Latency overhead    | Negligible                   | A thread hand-off: microseconds of context switch, plus cache-locality loss |
 
 ### In-Process (Resilience4j) vs. Mesh-Level (Envoy / Istio)
 
@@ -739,13 +740,13 @@ A team deployed circuit breakers on all downstream calls but did not implement f
 
 The fix: set `minimumNumberOfCalls` to a statistically meaningful sample for your actual traffic level (typically 20–50 for low-traffic services), and pair it with a startup readiness gate rather than asking the breaker to absorb warmup failures.
 
-### Pitfall 4: Timeout Mismatch (Silent Data Loss)
+### Pitfall 4: Timeout Mismatch (Slow-Call Protection Never Fires)
 
 A team configured a read timeout of 3 seconds on their HTTP client but a circuit breaker slow-call threshold of 5 seconds. The HTTP client would time out and throw an IOException at 3 seconds, which was recorded as a failure. But the circuit breaker's slow-call counter was never triggered because calls never lasted 5 seconds — they failed at 3 seconds. This meant the "slow call" protection was completely bypassed. The fix: always set `slowCallDurationThreshold` less than the HTTP read timeout. If the read timeout is 3s, set slowCallDurationThreshold to 2s or less.
 
 ### Pitfall 5: Semaphore Bulkhead in a Blocking Thread Model
 
-A team used a semaphore bulkhead (maxConcurrentCalls=20) for a blocking JDBC database call in a Tomcat-based Spring MVC application (200 threads default). Each JDBC call could block for up to 10 seconds under load. With 20 permits, only 20 threads could call the database at once. The other 180 Tomcat threads were queueing or blocking on the semaphore. Because the semaphore bulkhead ties up the caller's thread, it provided no actual isolation — the caller threads were still consumed. The fix: use a thread pool bulkhead with its own dedicated executor so that the JDBC call is executed in an isolated pool and the Tomcat threads are not held.
+A team used a semaphore bulkhead (maxConcurrentCalls=20) for a blocking JDBC database call in a Tomcat-based Spring MVC application (200 threads default). Each JDBC call could block for up to 10 seconds under load. With 20 permits, only 20 threads could call the database at once. The other 180 Tomcat threads were queueing or blocking on the semaphore. Because the semaphore bulkhead ties up the caller's thread, it provided no actual isolation — the caller threads were still consumed. The fix: use a thread pool bulkhead with its own dedicated executor so that the JDBC call is executed in an isolated pool. The Tomcat thread is free only if the controller returns the `CompletableFuture` (Spring MVC then completes the response asynchronously). A controller that calls `.join()` on the future blocks the Tomcat thread again, and the bulkhead isolates nothing.
 
 ```mermaid
 flowchart LR
@@ -759,13 +760,13 @@ flowchart LR
 
     subgraph SEM["Semaphore Bulkhead - 20 permits in 200 Tomcat threads"]
         direction LR
-        CT1(["Caller thread"]) -->|"blocks up to 10s<br/>holding the permit"| DB1["JDBC call"]
+        CT1(["Caller thread"]) -->|"blocks up to 10s<br/>holding the permit"| DB1("JDBC call")
     end
 
     subgraph TPB["Thread Pool Bulkhead - 10 dedicated threads"]
         direction LR
-        CT2(["Caller thread"]) -->|"returns<br/>immediately"| POOL["Pool thread<br/>blocks instead"]
-        POOL --> DB2["JDBC call"]
+        CT2(["Caller thread"]) -->|"returns<br/>immediately"| POOL("Pool thread<br/>blocks instead")
+        POOL --> DB2("JDBC call")
     end
 
     class CT1 lossN
@@ -777,7 +778,7 @@ flowchart LR
 
 ### Pitfall 6: Not Testing the HALF_OPEN State
 
-Most teams test CLOSED and OPEN states but never test HALF_OPEN. In one incident, a custom `recordResult`/`recordException` predicate caused the circuit to immediately transition back to OPEN when the first probe call in HALF_OPEN returned a slow (but successful) response. Because `slowCallRateThreshold` was 0% in HALF_OPEN (the team had not configured it separately), a single 3-second probe call tripped the circuit again. The service never recovered automatically and required a deployment to fix. The fix: write integration tests that simulate HALF_OPEN probe behavior, including slow-but-successful responses.
+Most teams test CLOSED and OPEN states but never test HALF_OPEN. Resilience4j applies the same failure-rate and slow-call thresholds to the probe calls as to the CLOSED window. There is no separate HALF_OPEN setting. In this pattern, the downstream answered its first requests after a restart in about 3 seconds while its caches warmed. With `slowCallDurationThreshold=2s` and `slowCallRateThreshold=80`, all 10 probes counted as slow, so the breaker went back to OPEN. The next 60-second wait sent the downstream no traffic, its caches stayed cold, and the same 10 slow probes reopened the breaker again. The loop continued until an engineer forced the breaker closed. The fix: write integration tests that drive HALF_OPEN with slow-but-successful responses, and size the probe budget and slow-call threshold for a cold downstream, not a warm one.
 
 ---
 
@@ -787,10 +788,10 @@ Most teams test CLOSED and OPEN states but never test HALF_OPEN. In one incident
 |-----------------------|---------------------------------------------------------------|---------------------------------------------|
 | Resilience4j          | Circuit breaker, retry, bulkhead, time limiter, rate limiter  | Lightweight, modular, Micrometer integration |
 | Spring Cloud CircuitBreaker | Abstraction layer over a pluggable implementation        | Three implementations: Resilience4J, Spring Retry, and Framework Retry (Spring Framework 7's native retry; no reactive support) |
-| Sentinel (Alibaba)    | Circuit breaking + flow control + hotspot detection           | Popular in Chinese tech stack                |
+| Sentinel              | Circuit breaking + flow control + hotspot detection           | Alibaba's library, common in Spring Cloud Alibaba and Dubbo stacks |
 | Failsafe              | Retry, circuit breaker, timeout, hedge                        | Lightweight alternative to Resilience4j     |
-| Polly (.NET)          | .NET equivalent of Resilience4j                               | Reference architecture for .NET services    |
-| AWS SDK for Java 2.x  | Built-in retry with jittered backoff on all AWS API calls     | Configure via `ClientOverrideConfiguration.retryStrategy` — `RetryMode.ADAPTIVE` adds client-side rate limiting on top of the backoff |
+| Polly                 | .NET equivalent of Resilience4j                               | Reference architecture for .NET services    |
+| AWS SDK for Java 2.x  | Built-in retry with jittered backoff on all AWS API calls     | Configure via `ClientOverrideConfiguration.retryStrategy` — `RetryMode.ADAPTIVE_V2` adds client-side rate limiting on top of the backoff (`ADAPTIVE` is deprecated); use one client per resource with it |
 | Istio / Envoy         | Circuit breaking and retry at the service mesh layer          | No code changes required; config-driven     |
 | Chaos Monkey          | Injects faults to test resilience (Netflix)                   | Use to validate circuit breaker behavior    |
 | Chaos Toolkit         | Open-source chaos engineering                                 | Run fault injection in CI/CD pipelines      |
@@ -885,7 +886,7 @@ Use idempotency keys. The client generates a unique UUID per logical operation a
 **Q: What happens when a Resilience4j circuit breaker is OPEN and a request comes in?**
 **Short:** An OPEN Resilience4j circuit breaker throws CallNotPermittedException immediately without making any network call.
 
-The circuit breaker throws `CallNotPermittedException` immediately, without making any network call. The exception propagates up the call stack. If a fallback is configured (via `.recover(CallNotPermittedException.class, ...)` in `Try` or via `@CircuitBreaker(fallbackMethod=...)` in Spring), the fallback is invoked. If no fallback is configured, the exception propagates to the caller. Metrics are recorded: the breaker publishes a `CircuitBreakerOnCallNotPermittedEvent` (event type `NOT_PERMITTED`), which Micrometer exposes as its own counter, `resilience4j.circuitbreaker.not.permitted.calls`, tagged `kind=not_permitted`. Note this is a *separate* meter from the `resilience4j.circuitbreaker.calls` timer, whose `kind` tag only ever takes the values `successful`, `failed` and `ignored` — rejected calls never appear there, which is why dashboards built only on `.calls` go quiet exactly when the breaker is doing its job.
+The circuit breaker throws `CallNotPermittedException` immediately, without making any network call. The exception propagates up the call stack. If a fallback is configured (via `Decorators...withFallback(List.of(CallNotPermittedException.class), ...)` or via `@CircuitBreaker(fallbackMethod=...)` in Spring), the fallback is invoked. If no fallback is configured, the exception propagates to the caller. Metrics are recorded: the breaker publishes a `CircuitBreakerOnCallNotPermittedEvent` (event type `NOT_PERMITTED`), which Micrometer exposes as its own counter, `resilience4j.circuitbreaker.not.permitted.calls`, tagged `kind=not_permitted`. Note this is a *separate* meter from the `resilience4j.circuitbreaker.calls` timer, whose `kind` tag only ever takes the values `successful`, `failed` and `ignored` — rejected calls never appear there, which is why dashboards built only on `.calls` go quiet exactly when the breaker is doing its job.
 
 **Q: How should you configure circuit breakers for startup and warmup scenarios?**
 **Short:** Raise minimumNumberOfCalls and extend waitDurationInOpenState so the breaker doesn't trip during service warmup.
@@ -913,9 +914,9 @@ Keep it in the application when you need a real failure-rate state machine and a
 Drive the state machine directly using the transition methods on the `CircuitBreaker` instance rather than manufacturing a real failure rate. Resolve the instance from the `CircuitBreakerRegistry`, then call `transitionToOpenState()`, `transitionToHalfOpenState()` or `transitionToClosedState()` to assert each fallback path. Use WireMock or MockServer to simulate downstream failures (502, 503, connection refused, slow responses via response delays). Test all three states explicitly: CLOSED with success, CLOSED with failures accumulating, OPEN with fallback, HALF_OPEN with probe failures (stays OPEN), and HALF_OPEN with probe successes (transitions to CLOSED). Use Testcontainers with Toxiproxy to simulate network failures in realistic container-to-container calls.
 
 **Q: What is adaptive throttling and when does it outperform static circuit breakers?**
-**Short:** Adaptive throttling self-throttles proportionally to the observed rejection rate, unlike a static circuit breaker's fixed threshold trip.
+**Short:** Adaptive throttling drops requests locally with a probability that grows as the backend's accept rate falls, so load tapers off instead of switching off at a fixed threshold.
 
-Adaptive throttling (Google's approach) tracks the ratio of accepted to total requests from the client side and self-throttles before sending requests that are statistically likely to be rejected. The formula is: `throttle_probability = max(0, (requests - K * accepts) / (requests + 1))` where K is typically 2. When the server starts rejecting requests, the client automatically reduces its request rate proportionally. This is superior to static circuit breakers in scenarios with partial degradation — if the server is rejecting 30% of requests, adaptive throttling reduces client load by 30% proportionally, whereas a static circuit breaker only trips after the failure rate exceeds a fixed threshold (e.g., 50%).
+Adaptive throttling (Google's approach) tracks the ratio of accepted to total requests from the client side and self-throttles before sending requests that are statistically likely to be rejected. The formula is: `throttle_probability = max(0, (requests - K * accepts) / (requests + 1))` where K is typically 2. With K = 2, nothing is dropped until the backend rejects more than half of the requests: at a 30% reject rate, `K * accepts` is 1.4x `requests`, so the probability is 0. Past that point the client keeps its sent traffic near `K * accepts`, so a backend that accepts 100 rps receives about 200 rps instead of every retry the callers can generate. This beats a static circuit breaker under sustained overload: the breaker is all-or-nothing (full traffic, then zero for 60 seconds, then a probe), while the throttle gives a steady, reduced load and still lets some requests through to detect recovery. Lower K throttles harder. K = 1.1 drops almost every request the backend would reject.
 
 ---
 
@@ -959,7 +960,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CLIENT([Client<br/>Browser / Mobile]) --> API["Checkout API<br/>Spring Boot - Tomcat 200 threads"]
+    CLIENT([Client<br/>Browser / Mobile]) --> API("Checkout API<br/>Spring Boot - Tomcat 200 threads")
 
     subgraph CP["Critical Path - Bulkhead A, 10 threads"]
         direction LR

@@ -292,7 +292,7 @@ public class ChatController {
     @Autowired
     private SimpMessagingTemplate messagingTemplate;
 
-    @MessageMapping("/chat.send")
+    @MessageMapping("/chat.{roomId}.send")
     @SendTo("/topic/room.{roomId}")
     public ChatMessage send(@DestinationVariable String roomId,
                             ChatMessage message,
@@ -433,9 +433,14 @@ stateDiagram-v2
 
 The only way out of `AwaitingPong` without a matching Pong is a timeout that forces the connection closed — this is the mechanism that turns silent, half-dead TCP connections into detectable failures instead of leaked phantom sessions (see Common Pitfalls).
 
-Spring configures STOMP heartbeats (not WebSocket ping-pong, but application-level heartbeats in the STOMP protocol):
+Spring configures STOMP heartbeats (not WebSocket ping-pong, but application-level heartbeats in the STOMP protocol). The simple broker sends heartbeats only when it has a `TaskScheduler`:
 ```java
-registry.enableSimpleBroker("/topic").setHeartbeatValue(new long[]{10000, 10000});
+ThreadPoolTaskScheduler heartbeatScheduler = new ThreadPoolTaskScheduler();
+heartbeatScheduler.initialize();
+
+registry.enableSimpleBroker("/topic")
+    .setHeartbeatValue(new long[]{10000, 10000})
+    .setTaskScheduler(heartbeatScheduler);
 // [server sends heartbeat every 10s, wants client heartbeat every 10s]
 ```
 
@@ -478,9 +483,9 @@ The browser `WebSocket` API has no receive backpressure. Every incoming message 
 
 **Slack**: Uses WebSocket for real-time message delivery. Messages are sent server-to-client via WebSocket; the client sends messages via REST POST (not WebSocket). This hybrid approach simplifies message delivery guarantees (REST POST is acknowledged; WebSocket is best-effort). On reconnect, Slack fetches missed messages via REST.
 
-**Twitter/X live timeline**: Uses SSE for the home timeline. New tweets are pushed as SSE events. The client only receives; the client sends new tweets via REST POST. SSE is ideal because it is unidirectional (server pushes tweets to client) and HTTP/2 multiplexes it efficiently.
+**LLM chat APIs**: The OpenAI and Anthropic APIs stream model output as `text/event-stream`. The client sends one POST with the prompt, then reads `data:` events until a final event marks the end. Traffic after the request is server-to-client only, so SSE over plain HTTP is enough. The browser `EventSource` API can only send GET, so the official SDKs parse the stream themselves from a `fetch` response body.
 
-**Google Docs real-time collaboration**: Uses WebSocket for operational transforms — bidirectional is required because each user's changes must be sent to the server and server must push others' changes. The bidirectional nature is inherent to collaborative editing.
+**Figma multiplayer**: Each client holds a WebSocket to a multiplayer server for the open document. Bidirectional is required because each user's changes must be sent to the server and the server must push others' changes. Figma's 2019 engineering post describes a server-authoritative design inspired by CRDTs rather than operational transforms. The bidirectional nature is inherent to collaborative editing.
 
 **Trading platforms**: Use WebSocket for order entry and market data. Both directions are needed: clients submit orders, server pushes execution confirmations and price ticks. Latency is critical — the persistent connection avoids handshake overhead.
 
@@ -526,7 +531,7 @@ flowchart LR
     class lp lossN
 ```
 
-The decision turns on three questions: does the client need to send at high frequency, if so can it tolerate dropped or out-of-order updates (WebTransport) or not (WebSocket), and does the network path even allow a persistent connection? SSE (optionally paired with REST POST, as Twitter/X does) and long polling are both server-push-oriented fallbacks for when the answer to the first question is no.
+The decision turns on three questions: does the client need to send at high frequency, if so can it tolerate dropped or out-of-order updates (WebTransport) or not (WebSocket), and does the network path even allow a persistent connection? SSE (optionally paired with a POST for the client's occasional sends, as LLM chat APIs do) and long polling are both server-push-oriented fallbacks for when the answer to the first question is no.
 
 **SSE**: Use when only the server needs to push data to the client, and the data is text/JSON. SSE works through HTTP/2 transparently (each SSE stream is one HTTP/2 stream), through most corporate proxies, and has built-in reconnection with Last-Event-ID resume.
 
@@ -638,7 +643,7 @@ SockJS is a JavaScript library that provides a WebSocket-like API but falls back
 **Q: How does Spring SseEmitter work and what are its lifecycle methods?**
 **Short:** SseEmitter stays open until complete(), completeWithError(), or its timeout fires, each with its own callback.
 
-SseEmitter wraps a Server-Sent Events response. You return it from a controller method. The emitter stays open until: `emitter.complete()` is called (graceful end), `emitter.completeWithError(Exception)` is called (error), or the timeout expires (configured in the constructor). Lifecycle callbacks: `onCompletion()`, `onTimeout()`, `onError()` — use these to clean up references in registries. Sending events via `emitter.send(event)` is not thread-safe for concurrent sends — synchronize or use a single-thread sender.
+SseEmitter wraps a Server-Sent Events response. You return it from a controller method. The emitter stays open until: `emitter.complete()` is called (graceful end), `emitter.completeWithError(Exception)` is called (error), or the timeout expires (configured in the constructor). Lifecycle callbacks: `onCompletion()`, `onTimeout()`, `onError()` — use these to clean up references in registries. Each `emitter.send(event)` holds the emitter's lock while it writes, so two threads cannot interleave the bytes of one event, but the order of events from different threads is not defined; use a single sender thread per emitter when order matters.
 
 **Q: How would you design a live collaboration system using WebSocket?**
 **Short:** Route edits through STOMP topics per document, resolve conflicts with CRDTs, and fan out via Redis Pub/Sub.

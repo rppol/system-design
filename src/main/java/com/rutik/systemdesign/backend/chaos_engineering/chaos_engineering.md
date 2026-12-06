@@ -34,7 +34,7 @@ Key insight: systems fail in ways their designers never anticipated. Chaos engin
 | Network | Packet loss | tc netem loss 10% |
 | Network | Bandwidth limit | tc tbf rate 1mbit |
 | Network | DNS failure | iptables block DNS port 53 |
-| Network | Connection reset | iptables drop + tc netem corrupt |
+| Network | Connection reset | `iptables -j REJECT --reject-with tcp-reset` |
 | Process | Kill process | kill -9 / SIGKILL |
 | Process | CPU spike | stress-ng --cpu 4 --timeout 60s |
 | Process | Memory pressure | stress-ng --vm 2 --vm-bytes 512M |
@@ -43,7 +43,7 @@ Key insight: systems fail in ways their designers never anticipated. Chaos engin
 | Application | Slow response | Add Thread.sleep() via bytecode agent |
 | Application | Dependency unavailable | Block downstream port |
 | Infrastructure | Kill VM instance | AWS FIS `aws:ec2:terminate-instances` |
-| Infrastructure | AZ failure | Revoke security group for one AZ |
+| Infrastructure | AZ failure | AWS FIS `aws:network:disrupt-connectivity` on that AZ's subnets |
 
 **Experiment types by scope**:
 - Game Day: scheduled team chaos experiment with runbook, on-call team present
@@ -156,30 +156,40 @@ The gap between the two numbers is the point of the exercise: the *instantaneous
 
 ```yaml
 # steady_state.yaml — Chaos Toolkit format
+# Each PromQL filter returns one series when healthy and none when not,
+# so the jsonpath tolerance passes only when exactly one result comes back.
 steady-state-hypothesis:
   title: "API is healthy"
   probes:
     - name: "p99-latency-acceptable"
       type: probe
-      tolerance: true
+      tolerance:
+        type: jsonpath
+        path: "$.data.result[*]"
+        count: 1
+        target: body
       provider:
         type: http
         url: "http://prometheus:9090/api/v1/query"
-        params:
-          query: "histogram_quantile(0.99, rate(http_server_requests_seconds_bucket[1m])) < 0.200"
         method: GET
+        arguments:
+          query: "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket[1m]))) < 0.200"
       pauses:
         after: 2
 
     - name: "error-rate-low"
       type: probe
-      tolerance: true
+      tolerance:
+        type: jsonpath
+        path: "$.data.result[*]"
+        count: 1
+        target: body
       provider:
         type: http
         url: "http://prometheus:9090/api/v1/query"
-        params:
-          query: "rate(http_server_requests_seconds_count{status=~'5..'}[1m]) / rate(http_server_requests_seconds_count[1m]) < 0.01"
         method: GET
+        arguments:
+          query: "sum(rate(http_server_requests_seconds_count{status=~'5..'}[1m])) / sum(rate(http_server_requests_seconds_count[1m])) < 0.001"
 ```
 
 ### Network Latency Injection (Linux tc netem)
@@ -416,7 +426,7 @@ The first run is affordable — you could execute it roughly 86 times in a month
 
 ## 7. Real-World Examples
 
-- **Netflix**: Chaos Monkey (announced in the July 2011 "Netflix Simian Army" post) randomly terminates EC2 instances during business hours. Engineers designed Netflix to handle instance loss because it happened routinely. The escalation ladder is instance → zone → region: **Chaos Gorilla** simulates the loss of an entire availability zone, and **Chaos Kong** the loss of an entire AWS region (the names are frequently swapped in secondary sources — the bigger ape is the bigger blast radius). Result: during the April 2011 US-East EBS outage Netflix kept streaming while Reddit, Quora and Foursquare went down; Netflix's own "Lessons Netflix Learned from the AWS Outage" post credits fail-fast timeouts, per-feature fallbacks and feature removal.
+- **Netflix**: Chaos Monkey (first described in the December 2010 "5 Lessons We've Learned Using AWS" post, then made part of the July 2011 "Netflix Simian Army") randomly terminates EC2 instances during business hours. Engineers designed Netflix to handle instance loss because it happened routinely. The escalation ladder is instance → zone → region: **Chaos Gorilla** simulates the loss of an entire availability zone, and **Chaos Kong** the loss of an entire AWS region (the names are frequently swapped in secondary sources — the bigger ape is the bigger blast radius). Result: during the April 2011 US-East EBS outage Netflix kept streaming while Reddit, Quora and Foursquare went down; Netflix's own "Lessons Netflix Learned from the AWS Outage" post credits fail-fast timeouts, per-feature fallbacks and feature removal.
 - **Amazon**: GameDay exercises, created by Jesse Robbins ("Master of Disaster") in the early-to-mid 2000s and described in the 2012 ACM Queue article "Resilience Engineering: Learning to Embrace Failure"; teams deliberately inject major failures into critical systems on a recurring schedule and repeatedly find fallback paths that had never been exercised and carried silent bugs
 - **LinkedIn**: the SRE-led "Waterbear" resilience program and its **LinkedOut** framework (2018) inject errors, delays and timeouts at *request* granularity — a single request is selected via the LiX experiment framework or a cookie, so an engineer can fault their own traffic in production with a blast radius of exactly one user
 - **Google**: DiRT (Disaster Recovery Testing) — a company-wide, multi-day exercise run annually to test recovery from catastrophic failures; documented by Kripa Krishnan in "Weathering the Unexpected" (ACM Queue, 2012), which reports that the recurring findings are documentation gaps and untested runbooks rather than the technical faults themselves
@@ -492,9 +502,10 @@ Note that the second row breaches 99.9% from a single incident, because 45 minut
 |------|------|-------|
 | Chaos Toolkit | Open-source experiment runner | Python, JSON/YAML experiments, plugin architecture |
 | Chaos Monkey for Spring Boot | Library | Inject latency/exceptions into Spring beans |
-| AWS Fault Injection Service (FIS) | Managed service | EC2, ECS, RDS, EKS faults with CloudWatch stop conditions; renamed from "Fault Injection Simulator" in 2023 |
+| AWS Fault Injection Service (FIS) | Managed service | EC2, ECS, RDS, EKS and network faults with CloudWatch stop conditions |
 | Gremlin | Commercial SaaS | Comprehensive fault library, team collaboration features |
 | LitmusChaos | Kubernetes-native | CRD-based experiments, Argo Workflow integration |
+| Chaos Mesh | Kubernetes-native | CNCF project, CRDs for pod, network, I/O, time and kernel faults, dashboard with RBAC |
 | ChaosBlade | Open-source | Network, CPU, memory, process, container faults |
 | tc netem | Linux kernel | Network emulation (latency, loss, corruption, reordering) |
 | stress-ng | Linux tool | CPU, memory, I/O stress generation |

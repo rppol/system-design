@@ -112,7 +112,7 @@ No `cross_cutting/` directory here — the shared primitives live as deep-dive m
 | Strangler fig, branch-by-abstraction, feature flags | Microservices Migration | `../microservices_fundamentals/microservices_fundamentals.md`, `../distributed_system_operational_patterns/distributed_system_operational_patterns.md` | 9 — Microservices |
 | Continuous profiling, flame graphs, sampling-overhead budget | Continuous Performance Platform | `../performance_profiling/performance_profiling.md`, `../../hld/observability/continuous_profiling.md` | 3 — Performance |
 | Benchmark noise floor, A/A validation, sample sizing | Continuous Performance Platform | `../benchmarking_methodology/benchmarking_methodology.md` | 3 |
-| Change-point detection, statistical bisect, the ratchet | Continuous Performance Platform | `../performance_regression_detection/performance_regression_detection.md` | 3 |
+| Change-point detection, statistical bisect, the ratchet | Continuous Performance Platform | `../performance_regression_detection/performance_regression_detection.md` | 7 |
 | Off-CPU and eBPF stack capture | Continuous Performance Platform | `../off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md` | 3 |
 | Presigned and multipart grants, resumable upload, sniff-then-scan quarantine | Media Upload API | `../file_upload_and_media_handling/file_upload_and_media_handling.md` | 2 — API Design |
 | Index sync via outbox or CDC, version-gated indexing, alias-swap reindex, freshness UX | Search-Backed Catalog | `../search_integration_patterns/search_integration_patterns.md` | 4 — Database Engineering |
@@ -135,12 +135,12 @@ flowchart LR
 
     booking(["design_booking_system"]) -->|"locking primitives"| payment(["design_payment_processor<br/>(saga + outbox)"])
     payment -->|"outbox pattern reused"| eventOrder(["design_event_driven_order_system<br/>(Kafka EOS + CQRS)"])
-    msFund(["microservices_fundamentals<br/>(external module)"]) -->|"decomposition theory"| migration(["design_microservices_migration<br/>(standalone: strangler fig + CDC)"])
+    msFund(["microservices_fundamentals<br/>(section module)"]) -->|"decomposition theory"| migration(["design_microservices_migration<br/>(standalone: strangler fig + CDC)"])
     feed(["design_feed_service<br/>(standalone: fan-out + Redis)"])
     llmapi(["design_llm_serving_api<br/>(standalone: admission control + SSE)"])
-    webhook(["design_webhook_delivery_service<br/>(standalone: outbox + retry ladder)"])
+    webhook(["design_webhook_delivery_service<br/>(outbox + retry ladder)"])
     ratelimit(["design_rate_limiter_service<br/>(standalone: token bucket as a shared service)"])
-    saas(["design_multi_tenant_saas_backend<br/>(standalone: tenant isolation + noisy neighbour)"])
+    saas(["design_multi_tenant_saas_backend<br/>(tenant isolation + noisy neighbour)"])
     perfplat(["design_continuous_performance_platform<br/>(standalone: profile ingest + change-point detection)"])
     catalog(["design_search_backed_catalog_api<br/>(outbox + ordered indexer)"])
     media(["design_media_upload_api<br/>(upload state machine + reconciler)"])
@@ -173,7 +173,7 @@ Arrows point from the case study that originates a pattern to the one that reuse
 | Design a payment processing system | [design_payment_processor](design_payment_processor/design_payment_processor.md) |
 | Design a wallet / ledger service | [design_payment_processor](design_payment_processor/design_payment_processor.md) — combine with database/design_banking_ledger |
 | Design a social media feed | [design_feed_service](design_feed_service/design_feed_service.md) |
-| Design a notification service | [design_feed_service](design_feed_service/design_feed_service.md) — fan-out patterns apply |
+| Design a notification service | `../../hld/case_studies/design_notification_system.md`, with `../email_and_notification_delivery/email_and_notification_delivery.md` for the send pipeline. [design_feed_service](design_feed_service/design_feed_service.md) covers the fan-out |
 | Design an order management system | [design_event_driven_order_system](design_event_driven_order_system/design_event_driven_order_system.md) |
 | Design an e-commerce checkout | [design_payment_processor](design_payment_processor/design_payment_processor.md) + [design_event_driven_order_system](design_event_driven_order_system/design_event_driven_order_system.md) |
 | Design a monolith-to-microservices migration | [design_microservices_migration](design_microservices_migration/design_microservices_migration.md) |

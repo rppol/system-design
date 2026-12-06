@@ -376,7 +376,7 @@ public class ErasureWorkflowImpl implements ErasureWorkflow {
         }
 
         // Escalate to a human on day 15 if anything is still running; keep waiting afterwards.
-        Promise<Void> all = Promise.allOf(running.values());
+        Promise<Void> all = Promise.allOf(new ArrayList<Promise<?>>(running.values()));
         Duration untilDay15 = Duration.between(Instant.ofEpochMilli(Workflow.currentTimeMillis()),
                 req.receivedAt().plus(Duration.ofDays(15)));
         boolean finishedInTime = Workflow.await(
@@ -493,6 +493,7 @@ public class SubjectCrypto {
 
     private final UserKeyStore keys;          // Postgres table: pseudonym -> wrapped DEK
     private final KmsClient kms;              // one KEK in KMS wraps every DEK
+    private final DekCache keyCache;          // in-process cache of unwrapped DEKs
 
     public byte[] encrypt(String pseudonym, byte[] plaintext, byte[] aad) throws GeneralSecurityException {
         SecretKey dek = keys.getOrCreate(pseudonym, () -> kms.generateDataKey(KEK_ID));  // cached, wrapped at rest
@@ -524,7 +525,7 @@ Physical removal still happens, just not per request. The lake's routine compact
 
 ### 4.6 Kafka: Bounded Expiry and Tombstones
 
-The domain-event topics use the topic default retention of 7 days (`retention.ms` = 604800000) ([Kafka 4.3 topic configs](https://kafka.apache.org/43/configuration/topic-configs/)). For them the strategy is `EXPIRE` plus crypto-shredding of personal fields in event payloads: the data is unusable immediately and gone in at most 7 days, inside every deadline.
+The domain-event topics use the topic default retention of 7 days (`retention.ms` = 604800000) ([Kafka 4.4 topic configs](https://kafka.apache.org/44/configuration/topic-configs/)). For them the strategy is `EXPIRE` plus crypto-shredding of personal fields in event payloads: the data is unusable immediately and gone in at most 7 days, inside every deadline.
 
 The compacted `user-profile` topic is different: compaction keeps the latest value per key forever. Erasure writes a tombstone (a `null` value for the user's key), and two topic settings decide when the bytes actually leave the broker:
 
@@ -570,7 +571,7 @@ A handler's receipt says what it did. The verifier asks each store, independentl
 
 ```java
 public VerifyResult verifyElasticsearch(StoreTask t, SubjectIdentifiers ids) throws IOException {
-    long hits = es.count(c -> c.index("users,content")
+    long hits = es.count(c -> c.index("users", "content")
             .query(q -> q.bool(b -> b
                     .should(s -> s.term(tm -> tm.field("user_id").value(ids.userId())))
                     .should(s -> s.terms(tm -> tm.field("author_email")
@@ -742,7 +743,7 @@ Three habits are visible in both: retryable and permanent failures are different
 |---|---|---|---|
 | Java | 25 (LTS) | Handlers, orchestrator workers, crypto | Section baseline; `javax.crypto` AES-GCM for field encryption |
 | Temporal | current stable server and Java SDK | Durable erasure workflow, timers, retries | Days-long workflows with exact resume after crashes |
-| PostgreSQL | 18 | Accounts, billing, wrapped DEK table, suppression list, evidence log | One transactional home for small control tables |
+| PostgreSQL | 19 | Accounts, billing, wrapped DEK table, suppression list, evidence log | One transactional home for small control tables |
 | AWS KMS | n/a | Key-encryption key wrapping per-user DEKs | Hardware-backed KEK; DEK rows give instant shredding |
 | Apache Kafka | 4.3.x (KRaft) | Event topics with bounded retention, compacted profile topic | Explicit `retention.ms` and `max.compaction.lag.ms` make expiry provable |
 | Apache Iceberg | Java 1.12.0 | Lake tables, delete files, snapshot expiry | Row-level deletes and expiry semantics documented and controllable |

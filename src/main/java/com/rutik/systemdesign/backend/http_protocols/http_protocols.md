@@ -508,10 +508,9 @@ Browser support from caniuse.com; site adoption from W3Techs, July 2026 (W3Techs
 
 | Tool | Purpose |
 |------|---------|
-| `curl -v --http2` | Test HTTP/2 connection |
-| `curl --http3` | Test HTTP/3 (requires curl with QUIC support) |
+| curl | `curl -v --http2` tests an HTTP/2 connection; `curl --http3` tests HTTP/3 (needs a build with QUIC support) |
 | `nghttp2` | HTTP/2 client/server debugging |
-| `h2c` (Go) | Simple HTTP/2 test server |
+| h2c | HTTP/2 over cleartext TCP for local tests and internal hops behind a TLS-terminating proxy (Go: `golang.org/x/net/http2/h2c`) |
 | Chrome DevTools Network tab | Inspect HTTP versions, timing, headers |
 | `openssl s_client` | TLS handshake inspection |
 | `ssllabs.com` | TLS configuration grading |
@@ -537,7 +536,7 @@ HTTP/2 multiplexes all streams over one TCP connection. If a TCP segment is lost
 **Q: How does TLS 1.3 reduce latency compared to TLS 1.2?**
 **Short:** TLS 1.3 cuts the handshake to 1 RTT and supports 0-RTT resumption, versus TLS 1.2's 2-RTT handshake.
 
-TLS 1.2 requires 2 RTTs for a full handshake (1 RTT for TCP, 2 for TLS = 3 RTTs before data). TLS 1.3 reduced this to 1 RTT for TLS (2 RTTs total). TLS 1.3 also supports 0-RTT session resumption (sending application data in the first packet). TLS 1.3 mandatory forward secrecy eliminated export-grade ciphers and simplified cipher suite negotiation, improving security alongside performance.
+TLS 1.2 requires 2 RTTs for a full handshake (1 RTT for TCP, 2 for TLS = 3 RTTs before data). TLS 1.3 reduced this to 1 RTT for TLS (2 RTTs total). TLS 1.3 also supports 0-RTT session resumption (sending application data in the first packet). TLS 1.3 also removed static RSA key exchange, CBC-mode and RC4 cipher suites, so every handshake has forward secrecy, and it cut the cipher-suite list to five AEAD suites, which simplifies negotiation.
 
 **Q: What is ALPN and why is it needed?**
 **Short:** ALPN lets a client advertise supported protocols in the TLS ClientHello so the server can select HTTP/2 without an extra round trip.
@@ -567,7 +566,7 @@ HSTS (Strict-Transport-Security) tells browsers to only connect via HTTPS for th
 **Q: What is the difference between HTTP 301 and 302 redirects, and how do they affect caching?**
 **Short:** A 301 redirect is cacheable and permanent, while a 302 redirect is temporary and re-checked against the original URL each time.
 
-301 (Moved Permanently) is cacheable and instructs browsers to update bookmarks. Subsequent requests go directly to the new URL. 302 (Found, temporary redirect) is not permanently cacheable — the browser asks the original URL each time (though some browsers cache 302 with a short duration). Use 301 for permanent moves (old API versions, www to non-www). Use 302 for temporary moves or feature flags. Incorrect use of 301 makes rollbacks painful (cached redirect).
+301 (Moved Permanently) is cacheable and instructs browsers to update bookmarks. Subsequent requests go directly to the new URL. 302 (Found, temporary redirect) is not permanently cacheable — the browser asks the original URL each time (though some browsers cache 302 with a short duration). Use 301 for permanent moves (old API versions, www to non-www). Use 302 for temporary moves or feature flags. Incorrect use of 301 makes rollbacks painful (cached redirect). Browsers may change a POST to a GET when they follow a 301 or 302, so an API that must keep the method and body uses 308 (permanent) or 307 (temporary).
 
 **Q: How does HTTP/2 server push work, and why was it deprecated in Chrome?**
 **Short:** HTTP/2 server push was deprecated because servers couldn't tell what the browser already cached, wasting bandwidth for little gain.

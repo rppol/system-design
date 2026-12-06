@@ -401,7 +401,7 @@ threshold (default 10,000). The threshold is checked at post-publish time.
 
 Regular users (< 10,000 followers): fan-out-on-write. The fan-out worker reads the author's
 follower list from the database and writes the new post ID into every follower's Redis ZSet feed.
-Each follower's feed is always pre-computed and ready to serve with a single Redis ZREVRANGE.
+Each follower's feed is always pre-computed and ready to serve with a single Redis `ZRANGE ... REV`.
 
 Celebrity users (>= 10,000 followers): fan-out-on-read. The post is written only to the celebrity's
 own `celebrity_timeline:{uid}` ZSet. No fan-out occurs at write time. At read time, the feed service
@@ -427,9 +427,9 @@ per user via `ZREMRANGEBYRANK feed:{userId} 0 -1001` after each fan-out insertio
 served from the database if the user scrolls back far enough (rare in practice).
 
 **Engine note.** Everything here is plain sorted-set semantics, so the engine is a procurement
-decision rather than a design one: AWS ElastiCache and Google Memorystore now provision **Valkey**
-— the BSD-3-Clause Linux Foundation fork of Redis 7.2.4 — for new clusters, and it is wire- and
-command-compatible, so `ZADD`, `ZRANGE ... BYSCORE REV`, `ZREMRANGEBYRANK` and the pipelining below
+decision rather than a design one: AWS ElastiCache and Google Memorystore offer **Valkey**, the
+BSD-3-Clause Linux Foundation fork of Redis 7.2.4, priced below their Redis OSS option, and neither
+offers the relicensed Redis 7.4+ or 8.x. Valkey is wire- and command-compatible, so `ZADD`, `ZRANGE ... BYSCORE REV`, `ZREMRANGEBYRANK` and the pipelining below
 behave identically. Pin the engine version in infrastructure code rather than accepting "latest";
 the engine-internals comparison lives in
 [`../../../database/redis_internals/redis_internals.md`](../../../database/redis_internals/redis_internals.md).
@@ -440,7 +440,7 @@ Offset-based pagination (`LIMIT 20 OFFSET 100`) is dangerous at scale: each page
 and discarding the first 100 rows, which gets slower the deeper you go and produces unstable results
 when new posts arrive. Cursor-based pagination uses the score (timestamp) of the last item returned
 as the next page's upper boundary. The client passes `cursor=<last_post_timestamp_ms>` and the
-server executes `ZREVRANGEBYSCORE ... <cursor> -inf LIMIT 0 20`. This is O(log N) regardless of page
+server executes `ZRANGE feed:{userId} <cursor> -inf BYSCORE REV LIMIT 0 20`. This is O(log N) regardless of page
 depth and stable across concurrent inserts.
 
 **The tie-break nobody handles until it bites.** Millisecond timestamps collide: two posts published
@@ -891,7 +891,8 @@ public class FeedController {
         FeedPage page = feedService.getFeed(principal.getUserId(), cursor, pageSize);
 
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(5, TimeUnit.SECONDS))
+                // per-user body: a shared cache must never store it
+                .cacheControl(CacheControl.maxAge(5, TimeUnit.SECONDS).cachePrivate())
                 .body(page);
     }
 }
@@ -968,7 +969,7 @@ place where ZADD's idempotency is doing load-bearing work rather than being a ni
 
 | Dimension | Fan-out-on-Write | Fan-out-on-Read | Hybrid |
 |---|---|---|---|
-| Read latency | Single Redis ZREVRANGE: ~1ms | N timeline reads + merge: ~10–50ms | ~5–15ms |
+| Read latency | Single Redis `ZRANGE ... REV`: ~1ms | N timeline reads + merge: ~10–50ms | ~5–15ms |
 | Write amplification | High: O(followers) per post | None at write time | Low for celebrities |
 | Celebrity problem | 40M followers = 40M ZSet writes | Acceptable (1 timeline) | Celebrity uses pull |
 | Feed freshness | Near-real-time | Real-time | Near-real-time |
@@ -995,7 +996,7 @@ quadrantChart
 
 ### Redis vs Cassandra for Feed Storage
 
-Redis ZSet is ideal for the feed because sorted set operations (ZADD, ZREVRANGEBYSCORE) are
+Redis ZSet is ideal for the feed because sorted set operations (ZADD, `ZRANGE ... BYSCORE REV`) are
 O(log N) and feed reads are single-key operations that map to one node in Redis Cluster. Cassandra
 with a time-series data model (partition key = userId, clustering key = timestamp) is a valid
 alternative at extremely large scales (billions of users) where Redis memory cost becomes prohibitive.
@@ -1047,11 +1048,11 @@ follower-count distribution and by whether you need to re-score after write.
 | Technology | Role |
 |---|---|
 | Spring Boot 4.1 | Application framework |
-| Redis 7 / Valkey 9 (Cluster) | Feed ZSet storage, celebrity timelines, post detail cache. AWS ElastiCache and Google Memorystore provision Valkey for new clusters; wire- and command-compatible, so nothing here changes |
+| Redis 7 / Valkey 9 (Cluster) | Feed ZSet storage, celebrity timelines, post detail cache. AWS ElastiCache and Google Memorystore offer Valkey priced below Redis OSS; wire- and command-compatible, so nothing here changes |
 | Spring Data Redis | RedisTemplate, ZSetOperations, pipeline support |
 | Kafka 4.x (KRaft) | `post-published` topic for async fan-out; 48 partitions keyed by author id |
 | Spring Kafka | @KafkaListener with concurrency, manual Acknowledgment |
-| PostgreSQL 18 | Persistent store for posts, follows, user data — the source of truth the feed cache is rebuilt from |
+| PostgreSQL 19 | Persistent store for posts, follows, user data — the source of truth the feed cache is rebuilt from |
 | Spring Data JPA | Follow and post persistence |
 | Spring Security | User principal extraction for feed ownership |
 | @Async + ThreadPoolTaskExecutor | Feed warm-up on login |
@@ -1256,6 +1257,7 @@ from 5.3 TB to roughly 75 TB and the bill past $1.5M/month for no latency gain.
 ## 11. Interview Discussion Points
 
 **Q: A celebrity with 40 million followers posts a photo. How long does fan-out take with your system, and how do you handle it?**
+**Short:** Celebrity posts skip fan-out: one write to the celebrity's timeline, merged into each follower's feed at read time for about 10-20 ms.
 
 With the hybrid model, celebrity posts skip fan-out entirely. The post is written to
 `celebrity_timeline:{celebId}` — a single Redis ZSet write taking under 1ms. No 40M ZADD operations.
@@ -1263,12 +1265,13 @@ At read time, when a user who follows this celebrity loads their feed, the feed 
 last 20 posts from the celebrity's timeline and merges them with the user's pre-built feed ZSet using
 an N-way merge. The merge adds approximately 10–20ms to read latency, which is acceptable. If a user
 follows 50 celebrities, the merge overhead is still bounded because each celebrity timeline
-ZREVRANGE is O(log N + page_size), and `MAX_CELEBRITY_TIMELINES` caps it hard. The arithmetic worth
+`ZRANGE ... REV` is O(log N + page_size), and `MAX_CELEBRITY_TIMELINES` caps it hard. The arithmetic worth
 stating out loud is why the alternative is not merely slow but impossible: at a realistic 500,000
 spare ZADD/s the pure-push path needs 80 seconds for that one post against a 5-second freshness
 budget, while everything queued behind it on the same Kafka partition waits.
 
 **Q: How do you guarantee feed consistency — that no posts are missed and no duplicates appear?**
+**Short:** An ID-based dedupe in the merge stops duplicates, and fan-out is acknowledged only after the full batch, so a failure retries the idempotent ZADDs.
 
 Duplicates are prevented by the deduplication step in the N-way merge, using a LinkedHashSet to
 track seen post IDs (preserving order). Missed posts are a harder guarantee. Fan-out-on-write can
@@ -1282,6 +1285,7 @@ far behind — an operational concern, and the reason retention is set to 7 days
 rather than by storage volume.
 
 **Q: Explain cursor-based pagination vs offset-based. Why does offset fail for social feeds?**
+**Short:** Offset cost grows with depth and shifts when new posts arrive; a timestamp cursor is O(log N) and stable under inserts.
 
 Offset pagination (`LIMIT 20 OFFSET 40`) works by skipping 40 rows and returning 20. Redis can
 express this — `LIMIT offset count` skips `offset` matching members — but skipping is work: the
@@ -1296,6 +1300,7 @@ under an exclusive `cursor - 1` bound, so make the sort key strictly monotonic (
 ID) rather than widening the cursor.
 
 **Q: How would you add ranking/relevance scoring instead of pure reverse-chronological order?**
+**Short:** Replace the timestamp score with a computed relevance score, written at fan-out and refreshed by a background ranker with ZADD.
 
 The ZSet score is currently the post's creation timestamp. To add ranking, replace the score with a
 computed relevance score: `score = base_timestamp + engagement_boost + affinity_boost`. Engagement
@@ -1310,6 +1315,7 @@ hand-weighted score written into a sorted set. A heuristic score is where you st
 is where you end up.
 
 **Q: You need to re-rank feeds whenever the model changes. Does that change your push-vs-pull answer?**
+**Short:** Yes; push duplicates each post into every follower's timeline, so a model change rewrites every copy, which favors a pull design.
 
 Yes, and this is the argument that pushes real systems toward pull. Under fan-out-on-write the same
 activity is duplicated into every follower's materialised timeline, so re-scoring means rewriting
@@ -1324,6 +1330,7 @@ option that often wins in practice is to push post *IDs* only and compute the ra
 over the ~1,000 candidates in the ZSet, which is what the 1,000-entry cap here quietly enables.
 
 **Q: How do you handle the unfollow case — a user unfollows someone whose posts are already in their feed ZSet?**
+**Short:** Do nothing at unfollow time and filter at read time if needed; old entries age out of the 1,000-item cap, but a block needs immediate removal.
 
 Do nothing at unfollow time, and filter at read time if you must. Deleting that author's posts from
 the follower's ZSet is an `O(entries)` scan of a structure with no author index, and doing it
@@ -1337,6 +1344,7 @@ rare on the write path and cheap to compensate for on the read path should not b
 synchronously.
 
 **Q: A user follows 50 celebrities. Your cap is 50 timelines. What happens at 51, and is dropping one acceptable?**
+**Short:** At 51, a plain limit silently and randomly drops a celebrity forever; rank by affinity so any cut is a product decision.
 
 At 51 the naive `limit(MAX_CELEBRITY_TIMELINES)` silently drops one celebrity's posts from that
 user's feed forever, which is a correctness bug wearing a performance-cap costume — and because it
@@ -1348,6 +1356,7 @@ merge the top 50 for page one, and rotate the set for deeper pages, since almost
 page three. What you must not do is leave a silent cap in place and call it bounded latency.
 
 **Q: Your feed cluster loses a node. What does the user see, and what breaks second?**
+**Short:** Users see higher latency and possibly shorter feeds; the database breaks second, under a burst of warm-up queries for the lost users.
 
 The user sees higher latency and possibly a shorter feed — not an error — because the feed store is
 a cache and PostgreSQL is the source of truth. That is the whole reason for the "feed is a cache,
@@ -1359,6 +1368,7 @@ read path degrade to unranked recent posts rather than blocking on a rebuild. A 
 failure mode stampedes its own backing store has not actually been made resilient.
 
 **Q: How do you push a new post to a client that is already open, without them pulling?**
+**Short:** Keep pull as the source of truth and send a light SSE or WebSocket notice of new posts, so the client chooses when to fetch page one.
 
 Keep the pull-based feed as the source of truth and layer a lightweight push channel that carries a
 *notification*, not the content: an SSE stream or WebSocket that emits "N new posts" and lets the
@@ -1372,6 +1382,7 @@ The mistake is pushing the post body down the socket: you then have to solve ord
 backfill on the socket path as well as the HTTP path.
 
 **Q: How would you know your 200ms p99 target is actually being met for real users?**
+**Short:** Measure real users, with latency histograms bucketed by follow-graph shape, because a synthetic user with no celebrities hides the slow path.
 
 Not from the synthetic test, which is how this gets missed. Feed latency is driven by the shape of a
 user's follow graph — how many accounts, how many of them celebrities — so a synthetic user
@@ -1384,6 +1395,7 @@ and queueing are inside the number. And check the hydration hit rate at the same
 and not at all in the p50.
 
 **Q: When would you not build this at all?**
+**Short:** When the follow graph is small or the timeline is shared; an indexed query on a read replica then serves the feed with nothing extra to run.
 
 When the follow graph is small or the timeline is shared. If the median user follows fewer than
 about 50 accounts and posts are infrequent, a straightforward indexed query over

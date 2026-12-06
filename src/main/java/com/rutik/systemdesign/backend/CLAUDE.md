@@ -23,20 +23,18 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 |--------|-------|------|
 | `osi_model_and_networking/` | 7 layers, TCP/IP mapping, packet encapsulation, ARP, NAT, MTU | 15 |
 | `tcp_ip_deep_dive/` | 3-way handshake, congestion control, TIME_WAIT, socket tuning | 19 |
-| `udp_and_quic/` | UDP characteristics, QUIC 0-RTT, HTTP/3, DTLS | 16 |
-| `http_protocols/` | HTTP/1.1 vs /2 vs /3, TLS 1.3, ALPN, SNI, HSTS; `transport_security_frontier.md` (post-quantum TLS, ECH, QUIC multipath, cert-lifetime compression) | 31 |
+| `udp_and_quic/` | UDP characteristics, QUIC 0-RTT, HTTP/3, DTLS | 18 |
+| `http_protocols/` | HTTP/1.1 vs /2 vs /3, TLS 1.3, ALPN, SNI, HSTS; `transport_security_frontier.md` (post-quantum TLS, ECH, QUIC multipath, cert-lifetime compression) | 34 |
 
 ### Phase 2 — API Design & Protocols
 
 | Module | Topic | Q&As |
 |--------|-------|------|
-| `rest_api_design/` | REST constraints, versioning, idempotency, pagination, ETag, RFC 9457 | 18 |
-| `api_contracts_and_schema_governance/` | OpenAPI 3.2, AsyncAPI 3.1, Spectral/oasdiff/buf gates, compatibility modes, Deprecation/Sunset | 18 |
+| `rest_api_design/` | REST constraints, versioning, idempotency, pagination, ETag, RFC 9457 | 19 |
 | `grpc_and_protobuf/` | Protobuf wire format, 4 RPC modes, interceptors, deadlines; `connect_and_browser_rpc.md` | 31 |
-| `graphql/` | Schema design, DataLoader N+1, subscriptions, depth limiting | 16 |
-| `websockets_and_sse/` | WS upgrade, frame structure, SSE, long polling, scaling WS | 16 |
-| `webhooks_and_event_delivery/` | Outbox dispatch, HMAC signing and rotation, retry ladders, per-endpoint isolation, SSRF defence | 20 |
-| `email_and_notification_delivery/` | SPF/DKIM/DMARC, bulk-sender rules, send-pipeline idempotency, bounce and complaint suppression, provider failover, one-click unsubscribe, preference center | 18 |
+| `graphql/` | Schema design, DataLoader N+1, subscriptions, depth limiting | 19 |
+| `api_contracts_and_schema_governance/` | OpenAPI 3.2, AsyncAPI 3.1, Spectral/oasdiff/buf gates, compatibility modes, Deprecation/Sunset | 18 |
+| `websockets_and_sse/` | WS upgrade, frame structure, SSE, long polling, scaling WS | 19 |
 | `file_upload_and_media_handling/` | Presigned and multipart uploads, resumable protocols, content sniffing, malware scanning, quarantine-then-promote, quotas, orphan cleanup | 20 |
 
 ### Phase 3 — Performance Engineering
@@ -48,21 +46,21 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 | `tail_latency_and_fan_out/` | Tail amplification `1-(1-p)^n`, hedged and tied requests, non-load tail sources, mergeable histograms | 20 |
 | `queueing_theory_for_capacity/` | The response-time curve, the knee as utilization nears 1, Kingman's VUT, pooled vs split queues | 19 |
 | `benchmarking_methodology/` | The A/A test, run-to-run variance, confidence intervals, steady state, benchmarks that lie | 20 |
-| `performance_profiling/` | async-profiler, JFR, flamegraphs, heap/thread dumps, GC analysis | 16 |
+| `performance_profiling/` | async-profiler, JFR, flamegraphs, heap/thread dumps, GC analysis | 19 |
 | `off_cpu_and_ebpf_analysis/` | Blocked-time profiling, run-queue latency, eBPF attach points, bpftrace recipes, USDT probes | 18 |
-| `os_and_io_performance/` | Latency numbers, syscall and context-switch cost, page cache, fsync, CFS throttling, Nagle + delayed ACK | 19 |
+| `os_and_io_performance/` | Latency numbers, syscall and context-switch cost, page cache, fsync, CFS throttling, Nagle + delayed ACK | 22 |
 | `connection_pooling_deep_dive/` | HikariCP internals, pool sizing formula, leak detection, PgBouncer | 16 |
 | `caching_strategies_deep_dive/` | Cache-aside/read-through/write-behind, stampede, Redis structures | 17 |
 | `async_and_concurrency_patterns/` | Thread pool sizing, CompletableFuture pitfalls, virtual threads, bulkhead | 15 |
-| `serving_ai_workloads/` | Streaming transport, admission control, cancellation, per-tenant token budgets, GPU queueing | 19 |
+| `serving_ai_workloads/` | Streaming transport, admission control, cancellation, per-tenant token budgets, GPU queueing | 22 |
 
 ### Phase 4 — Database Engineering (overview; `database/` has the deep-dives)
 
 | Module | Topic | Q&As |
 |--------|-------|------|
 | `database_internals_and_indexing/` | B+tree, WAL, MVCC, index types, VACUUM, query planner | 16 |
-| `query_optimization/` | EXPLAIN ANALYZE, N+1 detection, pagination, batch inserts | 16 |
-| `database_migrations/` | Flyway vs Liquibase, zero-downtime patterns, expand-contract | 16 |
+| `query_optimization/` | EXPLAIN ANALYZE, N+1 detection, pagination, batch inserts | 18 |
+| `database_migrations/` | Flyway vs Liquibase, zero-downtime patterns, expand-contract | 19 |
 | `distributed_transactions_and_consistency/` | 2PC problems, Saga, outbox pattern, idempotency keys | 15 |
 | `database_types_deep_dive/` | Relational, Document, Key-Value, Wide-Column, Time-Series, Search, Graph, NewSQL | 15 |
 | `search_integration_patterns/` | Dual write vs outbox vs CDC into a search index, version-gated indexing, alias-swap reindex, freshness UX, ranking feedback | 18 |
@@ -83,7 +81,7 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 | Module | Topic | Q&As |
 |--------|-------|------|
 | `backend_security_owasp/` | OWASP Top 10:2025, SQL injection, CSRF, SSRF, secret management | 15 |
-| `auth_and_authorization_systems/` | JWT internals, OAuth2 flows, OIDC, RBAC vs ABAC, token revocation; `authorization_frontier.md` (PAR, RAR, token exchange, CIBA, SD-JWT, SCIM, agent auth) | 40 |
+| `auth_and_authorization_systems/` | JWT internals, OAuth2 flows, OIDC, RBAC vs ABAC, token revocation; `authorization_frontier.md` (PAR, RAR, token exchange, CIBA, SD-JWT, SCIM, agent auth) | 46 |
 | `privacy_engineering_and_data_lifecycle/` | PII inventory, GDPR/DPDP/CCPA rights pipelines, erasure across stores, crypto-shredding, retention as code, consent, audit | 21 |
 
 ### Phase 7 — Testing & Quality
@@ -103,11 +101,13 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 |--------|-------|------|
 | `event_driven_fundamentals/` | Events vs commands, choreography vs orchestration, event storming | 17 |
 | `kafka_deep_dive/` | Producer/consumer internals, EOS, Kafka Streams, Schema Registry | 20 |
-| `rabbitmq_deep_dive/` | AMQP object model, confirms vs transactions, quorum queues (Raft), streams, prefetch, DLX, Khepri | 42 |
-| `event_sourcing_and_cqrs/` | Event store, aggregates, snapshots, CQRS read models, Axon | 16 |
-| `durable_execution_and_workflows/` | Deterministic replay, event-history workflows, Temporal/Restate, activity retries, versioning a running workflow | 20 |
+| `rabbitmq_deep_dive/` | AMQP object model, confirms vs transactions, quorum queues (Raft), streams, prefetch, DLX, Khepri; `rabbitmq_operations.md` | 42 |
+| `event_sourcing_and_cqrs/` | Event store, aggregates, snapshots, CQRS read models, Axon | 17 |
+| `durable_execution_and_workflows/` | Deterministic replay, event-history workflows, Temporal/Restate, activity retries, versioning a running workflow | 21 |
 | `batch_processing_and_scheduling/` | Cron traps, single-runner guarantees, run identity, idempotent output, chunking, backfills, cron vs Airflow vs Temporal | 18 |
-| `messaging_patterns/` | Outbox, inbox, DLQ, poison pill, schema evolution, RabbitMQ vs Kafka | 18 |
+| `messaging_patterns/` | Outbox, inbox, DLQ, poison pill, schema evolution, RabbitMQ vs Kafka | 19 |
+| `webhooks_and_event_delivery/` | Outbox dispatch, HMAC signing and rotation, retry ladders, per-endpoint isolation, SSRF defence | 20 |
+| `email_and_notification_delivery/` | SPF/DKIM/DMARC, bulk-sender rules, send-pipeline idempotency, bounce and complaint suppression, provider failover, one-click unsubscribe, preference center | 18 |
 
 ### Phase 9 — Microservices Architecture
 
@@ -115,17 +115,17 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 |--------|-------|------|
 | `microservices_fundamentals/` | Decomposition, bounded contexts, data ownership, strangler fig | 15 |
 | `modular_monolith_and_service_boundaries/` | Boundary vs deployment unit, enforced module boundaries, data ownership, API composition, when and how to extract a service | 18 |
+| `container_and_deployment_patterns/` | 12-factor, Docker multi-stage, Kubernetes strategies, HPA, PDB | 16 |
 | `api_gateway_patterns/` | Gateway responsibilities, BFF, Spring Cloud Gateway, Kong; `gateway_api_and_modern_proxies.md` | 31 |
 | `service_mesh_and_service_discovery/` | Istio/Envoy, mTLS, service discovery mechanisms, health probes; `ambient_mesh_and_workload_identity.md` | 33 |
-| `distributed_system_operational_patterns/` | Bulkhead, sidecar, ACL, correlation ID, feature flags, graceful shutdown | 16 |
-| `container_and_deployment_patterns/` | 12-factor, Docker multi-stage, Kubernetes strategies, HPA, PDB | 16 |
+| `distributed_system_operational_patterns/` | Bulkhead, sidecar, ACL, correlation ID, feature flags, graceful shutdown | 19 |
 
 ---
 
 ## Learning Paths (Full + Senior + Principal)
 
 `README.md` documents the **Full Path** (all 56 modules = the "9-Phase Learning Path")
-plus two curated tiers: **Senior** (36 modules) and **Principal** (33). They are
+plus two curated tiers: **Senior** (40 modules) and **Principal** (30). They are
 different cuts, not nested depths — senior is the craft (build it, debug it at 3am),
 principal is the judgment (which approach at what cost, what you tell a team *not* to
 do), so principal is usually the smaller list and much of it is material senior never
@@ -207,8 +207,8 @@ carries a Knowledge-Question Map and a 5-week Study Plan (prose; no path impact)
 | Spring Boot | 4.1.x |
 | Spring Framework | 7.x |
 | Spring Cloud | 2025.1.x "Oakwood" |
-| Kafka | 4.3.x (KRaft-only; share groups production-ready since 4.2, tiered storage GA since 3.9) |
-| RabbitMQ | 4.3.x (Khepri-only; Mnesia and mirrored classic queues both gone) |
+| Kafka | 4.4.x (KRaft-only; share groups production-ready since 4.2, share-group dead-letter topic since 4.4, tiered storage GA since 3.9) |
+| RabbitMQ | 4.4.x (Khepri-only; Mnesia and mirrored classic queues both gone) |
 | Resilience4j | 2.4+ (`resilience4j-spring-boot4`) |
 | Micrometer | 1.17+ |
 | OpenTelemetry | 1.x |

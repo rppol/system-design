@@ -33,7 +33,7 @@ A deployment without a strategy is like replacing airplane engines mid-flight wi
 **Image base choices**:
 - `eclipse-temurin:25-jre`: OpenJDK JRE, ~180MB
 - `eclipse-temurin:25-jre-alpine`: Alpine-based, ~120MB
-- `gcr.io/distroless/java25`: no shell, no package manager, ~75MB; minimal attack surface
+- `gcr.io/distroless/java25-debian13`: no shell, no package manager, ~75MB; minimal attack surface
 - GraalVM native: binary executable, ~50MB, < 100ms startup; no JVM
 
 ---
@@ -88,7 +88,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     client(["Client Traffic<br/>100%"]) --> svc
-    svc@{ icon: "logos:kubernetes", form: "square", label: "Kubernetes Service", pos: "b", h: 44 }
+    svc(["Istio VirtualService<br/>weighted routes"])
     svc -->|"90%"| v1["Deployment v1<br/>(stable) Pod-1..3"]
     svc -->|"10%"| v2["Deployment v2<br/>(canary) Pod-4"]
     v2 --> mon{"Monitor v2:<br/>error rate, p99"}
@@ -96,6 +96,7 @@ flowchart LR
     mon -.->|"errors"| rollback["Rollback to 0%<br/>no new pods needed"]
 
     class client io
+    class svc base
     class v1 train
     class v2 req
     class mon mathOp
@@ -146,9 +147,7 @@ COPY --from=builder /build/target/extracted/application/ ./
 
 # JVM flags for container awareness
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 \
-               -XX:+UseContainerSupport \
-               -XX:+OptimizeStringConcat \
-               -Djava.security.egd=file:/dev/./urandom"
+               -XX:+UseContainerSupport"
 
 EXPOSE 8080
 
@@ -490,7 +489,7 @@ data:
 
 ---
 apiVersion: v1
-kind: Secret  # sensitive configuration (encrypted at rest in etcd)
+kind: Secret  # base64 only, not encrypted, unless etcd encryption at rest is configured
 metadata:
   name: order-service-secrets
 type: Opaque
@@ -515,7 +514,7 @@ data:
 
 | Strategy | Downtime | Rollback Speed | Resource Cost | Complexity |
 |----------|----------|----------------|---------------|------------|
-| Recreate | Yes (brief) | Instant | 1x | Low |
+| Recreate | Yes (brief) | Slow (redeploy old version, downtime again) | 1x | Low |
 | Rolling Update | Zero | Minutes (roll forward) | ~1.2x | Low |
 | Blue-Green | Zero | Instant (switch selector) | 2x | Medium |
 | Canary | Zero | Instant (set weight to 0%) | ~1.2x | High |
@@ -531,12 +530,12 @@ quadrantChart
     quadrant-2 Cheap and instant
     quadrant-3 Cheap but slow
     quadrant-4 Costly and slow
-    Recreate: [0.1, 0.85]
+    Recreate: [0.1, 0.2]
     Rolling Update: [0.3, 0.15]
     Blue-Green: [0.9, 0.85]
     Canary: [0.32, 0.8]
 ```
-*Rolling Update and Canary carry the same ~1.2x resource cost, but only Canary gets instant rollback (set weight to 0%) — Rolling Update must roll forward again, costing minutes. Blue-Green's instant rollback costs a full 2x in standing resources, the premium for keeping two complete environments live.*
+*Rolling Update and Canary carry the same ~1.2x resource cost, but only Canary gets instant rollback (set weight to 0%) — Rolling Update must roll forward again, costing minutes. Blue-Green's instant rollback costs a full 2x in standing resources, the premium for keeping two complete environments live. Recreate is the cheapest, but it rolls back only through another full redeploy with downtime.*
 
 ---
 
@@ -585,7 +584,7 @@ Do NOT set CPU limits on JVM applications unless absolutely necessary — CFS (C
 
 ## 10. Common Pitfalls
 
-**CPU limits causing latency spikes**: A team set `cpu: limit: 500m` on a Spring Boot service. Under moderate load, the service experienced p99 latency spikes of 500ms every 100ms (exactly matching CFS quota period of 100ms). The JVM's GC, JIT compilation, and request handling would occasionally need more than 500m CPU for a brief burst, causing throttling. Fix: remove CPU limits entirely; use CPU requests only. CPU requests ensure scheduling fairness; limits add throttling that hurts latency-sensitive services.
+**CPU limits causing latency spikes**: A team set `cpu: limit: 500m` on a Spring Boot service. Under moderate load, the service experienced p99 latency spikes of up to 100ms, tied to the 100ms CFS period. A 500m limit grants 50ms of CPU time per period, so once the threads use that quota, they wait for the next period and `container_cpu_cfs_throttled_periods_total` climbs. The JVM's GC, JIT compilation, and request handling would occasionally need more than 500m CPU for a brief burst, causing throttling. Fix: remove CPU limits entirely; use CPU requests only. CPU requests ensure scheduling fairness; limits add throttling that hurts latency-sensitive services.
 
 **Memory limit set too low causing OOM**: A team set `memory: limit: 512Mi` but did not set `MaxRAMPercentage`. The JVM defaulted to allocating 25% of total host RAM (e.g., 8GB) for heap = 2GB heap in a 512Mi container. The container was OOM-killed repeatedly. Fix: always set `-XX:MaxRAMPercentage=75.0 -XX:+UseContainerSupport` on containerized JVMs. This tells the JVM to use 75% of the container's memory limit for heap, not the host's total RAM.
 
@@ -648,7 +647,7 @@ Blue-green is preferred when: you need instant rollback capability (switch selec
 **Q: How does HPA work and what are common pitfalls?**
 **Short:** HPA scales replicas from polled metrics every 15 seconds, but flapping, slow reaction, and rollout thrashing are common pitfalls.
 
-HPA (Horizontal Pod Autoscaler) queries the metrics API (CPU from metrics-server, custom metrics from Prometheus Adapter or KEDA) every 15 seconds, calculates the desired replica count, and adjusts. Formula: `desiredReplicas = ceil(currentReplicas * (currentMetric / targetMetric))`. Common pitfalls: (1) flapping — CPU oscillates around the target, causing constant scale up/down; fix with `stabilizationWindowSeconds=300` for scale-down. (2) Slow reaction — by default HPA reacts in 15s intervals; for bursty traffic, set `scaleUp.stabilizationWindowSeconds=0` and high `maxSurge`. (3) Scale-down thrashing during rolling updates — temporarily inflated pod count confuses HPA; HPA should not overlap with deployment rollouts. (4) Not working with Karpenter/cluster autoscaler — HPA must add replicas before cluster autoscaler can add nodes; configure adequate pending pod time.
+HPA (Horizontal Pod Autoscaler) queries the metrics API (CPU from metrics-server, custom metrics from Prometheus Adapter or KEDA) every 15 seconds, calculates the desired replica count, and adjusts. Formula: `desiredReplicas = ceil(currentReplicas * (currentMetric / targetMetric))`. Common pitfalls: (1) flapping — CPU oscillates around the target, causing constant scale up/down; fix with `stabilizationWindowSeconds=300` for scale-down. (2) Slow reaction — the default scale-up behavior already uses a 0s stabilization window and allows the larger of 100% or 4 pods per 15s, so most delay comes from metric lag and pod start time; for bursty traffic, cut start time and raise the `behavior.scaleUp` policy limits. (3) Scale-down thrashing during rolling updates — temporarily inflated pod count confuses HPA; HPA should not overlap with deployment rollouts. (4) Not working with Karpenter/cluster autoscaler — HPA must add replicas before cluster autoscaler can add nodes; configure adequate pending pod time.
 
 **Q: What is the 12-factor app methodology and which factors are most important for containerized Java services?**
 **Short:** For containerized Java services, the most critical 12-factor rules are env-based config, statelessness, disposability, dev/prod parity, and logs as streams.
@@ -673,7 +672,7 @@ The drain command blocks indefinitely on the protected pods, because the evictio
 **Q: What are the three Kubernetes QoS classes and how do they determine which pods get OOM-killed first?**
 **Short:** BestEffort pods are OOM-killed first under memory pressure, then Burstable pods furthest over their request, with Guaranteed pods last.
 
-Kubernetes assigns every pod to Guaranteed, Burstable, or BestEffort QoS based on its resource requests and limits, and BestEffort pods are OOM-killed first under node memory pressure. Guaranteed requires every container's memory and CPU requests to equal their limits; Burstable sets at least one request lower than its limit, which is the `order-service` deployment in §6 with `requests.memory: 512Mi` and `limits.memory: 1Gi`; BestEffort sets no requests or limits at all. When a node hits memory pressure, the kubelet's OOM killer scores primarily by QoS class and how far a pod is over its request — BestEffort dies first, then Burstable in order of most-over-request, and Guaranteed only as a last resort. A pod exceeding its own `limits.memory` gets OOM-killed regardless of QoS class or node pressure, since that is separate per-container enforcement, and leaving BestEffort pods with no memory limit at all is the riskiest configuration on a shared node.
+Kubernetes assigns every pod to Guaranteed, Burstable, or BestEffort QoS based on its resource requests and limits, and BestEffort pods are OOM-killed first under node memory pressure. Guaranteed requires every container's memory and CPU requests to equal their limits; Burstable sets at least one request lower than its limit, which is the `order-service` deployment in §6 with `requests.memory: 512Mi` and `limits.memory: 1Gi`; BestEffort sets no requests or limits at all. When a node hits memory pressure, the kubelet evicts pods first by whether their usage exceeds their requests, then by pod priority, then by how far usage exceeds requests. If the kernel OOM killer acts first, it picks by `oom_score_adj`: 1000 for BestEffort, -997 for Guaranteed, and a value scaled by the memory request for Burstable. Either way BestEffort dies first, then Burstable in order of most-over-request, and Guaranteed only as a last resort. A pod exceeding its own `limits.memory` gets OOM-killed regardless of QoS class or node pressure, since that is separate per-container enforcement, and leaving BestEffort pods with no memory limit at all is the riskiest configuration on a shared node.
 
 **Q: When would you choose canary over blue-green, or the reverse, for a risky release?**
 **Short:** Choose canary for gradual, metrics-gated exposure, and blue-green when the change needs an atomic, all-or-nothing cutover.
@@ -683,7 +682,7 @@ Choose canary when you want gradual, metrics-gated exposure at roughly 1.2x reso
 **Q: What do you give up operationally by switching to a distroless base image, and why is it usually still worth it?**
 **Short:** Distroless images drop interactive shell debugging, but the smaller attack surface and CVE count are usually worth the tradeoff.
 
-A distroless image has no shell and no package manager, so you lose the ability to exec in and debug interactively inside a running container. The image base table in §4 lists `gcr.io/distroless/java25` at roughly 75MB versus 180MB for `eclipse-temurin:25-jre` — the size difference comes almost entirely from stripping bash, apt, curl, and every other userland binary an attacker could otherwise use once inside, which also shrinks the CVE surface Trivy has to scan. Cloudflare's approach in §7 is the model for operating without shell access: all debugging happens through structured logs, metrics, and traces, or an ephemeral debug container attached to the pod's process namespace, rather than exec-ing directly into the running container. The tradeoff is a steeper learning curve for teams used to interactive debugging, but it removes an entire class of container-escape and credential-theft techniques that depend on a shell being present.
+A distroless image has no shell and no package manager, so you lose the ability to exec in and debug interactively inside a running container. The image base table in §4 lists `gcr.io/distroless/java25-debian13` at roughly 75MB versus 180MB for `eclipse-temurin:25-jre` — the size difference comes almost entirely from stripping bash, apt, curl, and every other userland binary an attacker could otherwise use once inside, which also shrinks the CVE surface Trivy has to scan. Cloudflare's approach in §7 is the model for operating without shell access: all debugging happens through structured logs, metrics, and traces, or an ephemeral debug container attached to the pod's process namespace, rather than exec-ing directly into the running container. The tradeoff is a steeper learning curve for teams used to interactive debugging, but it removes an entire class of container-escape and credential-theft techniques that depend on a shell being present.
 
 **Q: What is the startup ordering guarantee for Kubernetes init containers versus native sidecar containers?**
 **Short:** Init containers finish fully before any container starts, while native sidecars reach Ready before the main container starts and then keep running.

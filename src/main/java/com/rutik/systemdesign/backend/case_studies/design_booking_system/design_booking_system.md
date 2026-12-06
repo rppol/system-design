@@ -86,7 +86,8 @@ Critical section held per lock:       ~15 ms  (steps 4-11 of the reservation tra
 Concurrent locks held at any instant: 10,000 x 0.015 s = 150
 Single Redis instance ceiling:        ~100,000 simple ops/sec (illustrative; benchmark
                                        your own hardware)
-Utilization at peak:                  150 / 100,000 concurrent-equivalent = well under 1%
+Ops at peak:                          10,000 SETNX + 10,000 releases = 20,000 ops/sec
+Utilization at peak:                  20,000 / 100,000 = ~20% of one instance
 ```
 
 Redis is never the bottleneck for this workload — its job is to fail fast, not to carry load.
@@ -896,7 +897,7 @@ Under extreme load (400,000 users for 60,000 seats, per §2), a virtual waiting 
 |---|---|
 | Spring Boot 4.1 | Application framework |
 | Spring Data JPA | ORM with optimistic/pessimistic locking annotations |
-| PostgreSQL 18 | Primary data store; row-level locking, CHECK constraints, partial unique indexes |
+| PostgreSQL 19 | Primary data store; row-level locking, CHECK constraints, partial unique indexes |
 | Redis 8 | Distributed lock (SET NX EX), seat hold TTL tracking, admission-gate token buckets |
 | Kafka 4.x (KRaft) | Event streaming for booking lifecycle events |
 | Spring Kafka | @KafkaListener, KafkaTemplate |
@@ -1006,7 +1007,7 @@ HikariCP formula sanity check, 16-vCPU node:
 
 ### Redis
 
-Per §2, peak concurrent locks held is ~150 against a single instance's ~100,000 ops/sec ceiling — comfortably one small Redis Cluster (3 primaries, 3 replicas) even across several simultaneous on-sales platform-wide, since lock keys are naturally sharded by `seat_id` hash.
+Per §2, peak lock traffic is ~20,000 ops/sec (with only ~150 locks held at once) against a single instance's ~100,000 ops/sec ceiling — comfortably one small Redis Cluster (3 primaries, 3 replicas) even across several simultaneous on-sales platform-wide, since lock keys are naturally sharded by `seat_id` hash.
 
 ### Outbox and Kafka
 
@@ -1051,46 +1052,57 @@ The autoscale-for-announced-events strategy mirrors the payment-processor design
 ## 11. Interview Discussion Points
 
 **Q: Two users click "Book" simultaneously. Walk through exactly what happens in your system.**
+**Short:** Redis SET NX lets exactly one request take the seat lock; the loser gets a 429, and the winner's Postgres transaction locks the row and commits.
 
 User A and User B both arrive at `reserveSeat()`. Both see `available_seats > 0` in the fast-fail check. Both attempt `distributedLock.tryAcquire("12A", ...)`. Redis SET NX is atomic — exactly one succeeds, say User A. User B gets `false` and receives a 429 with `Retry-After: 1`. User A proceeds to the Postgres `SELECT FOR UPDATE`, which locks row 12A. User A validates status=AVAILABLE, decrements inventory, marks seat HELD, creates booking, saves outbox event, saves idempotency key — all in one transaction. User A's transaction commits, distributed lock is released. User B retries after 1 second; the distributed lock is now free, but `SELECT FOR UPDATE` returns seat status=HELD, so User B gets a 409 SEAT_UNAVAILABLE.
 
 **Q: Why do you need both a Redis distributed lock AND a Postgres pessimistic lock?**
+**Short:** Redis cuts contention by serializing at the app tier, while the Postgres row lock is the real guard when a Redis lock expires early.
 
 They guard different failure modes. The Redis lock prevents multiple application nodes from even reaching the database concurrently for the same seat, reducing DB contention by serializing at the application tier, and per §2's arithmetic is what keeps a hot seat's contention from becoming a 100-second Postgres queue. The Postgres pessimistic lock is the authoritative guard — it handles the case where the Redis lock expires (e.g., the JVM pauses for GC longer than the lock TTL) and two nodes reach the DB simultaneously. Defense in depth: Redis reduces load on Postgres; Postgres is the safety net, and the design would still be correct — just slower under contention — with Redis removed entirely.
 
 **Q: What is the simplest possible correct fix for the double-booking bug, and when would you choose it over the two-lock design?**
+**Short:** One conditional UPDATE on status = 'AVAILABLE' with a row-count check; choose it when no other domain logic rides along with the status change.
 
 A single atomic `UPDATE seats SET status = 'HELD' WHERE seat_id = ? AND status = 'AVAILABLE'`, checking the affected-row count. Because the check and the write are one statement, there is no window for a second transaction to interleave — the race is structurally impossible, and it needs no Redis lock at all to be correct. Choose it when the booking has no other domain logic riding along with the status change; the fuller `SELECT ... FOR UPDATE` design in this case study earns its extra round trip because it also has to validate, decrement a separate inventory counter, insert a booking row, and write an outbox event as one atomic unit — work the one-line `UPDATE` cannot carry by itself. In an interview, leading with the one-liner and then explaining why production needs more is a stronger answer than jumping straight to the full design.
 
 **Q: What happens if the service crashes after decrementing inventory but before committing the booking row?**
+**Short:** The whole transaction rolls back, so the seat stays AVAILABLE and the client's retry with the same bookingRequestId runs as a fresh request.
 
 The transaction rolls back. PostgreSQL's transactional semantics ensure that if the connection is lost before `COMMIT`, the entire transaction is rolled back. The inventory decrement, seat status change, booking insert, and outbox event insert all roll back atomically. The seat remains AVAILABLE and the inventory count is restored. The client receives a connection error and retries using the same `bookingRequestId`. Since no idempotency key was persisted (the transaction rolled back), the retry is treated as a fresh request.
 
 **Q: How does the outbox pattern solve the dual-write problem?**
+**Short:** The event is written to an outbox table in the same transaction as the booking, and a poller publishes it to Kafka afterwards.
 
 Without the outbox, the service would do: (1) commit to Postgres, (2) publish to Kafka. If the service crashes between steps 1 and 2, the booking exists in the DB but no event was published — downstream services (email, analytics) never know about the booking. With the outbox, the Kafka payload is written to the `outbox_events` table in the same transaction as the booking. If the transaction commits, the event is guaranteed to exist. The outbox poller then publishes it to Kafka. Even if the poller crashes, it resumes from unpublished events on restart.
 
 **Q: How would you design the admission gate for a 400,000-shopper on-sale spike?**
+**Short:** A cheap Redis-backed rate limiter admits a fixed, tested 10,000 requests/sec, and every other shopper waits in a queue.
 
 A token-bucket or sliding-window rate limiter (see [`../../rate_limiting_in_depth/rate_limiting_in_depth.md`](../../rate_limiting_in_depth/rate_limiting_in_depth.md)) sits in front of the booking API and admits requests at a fixed, tested throughput — 10,000/sec in this design — regardless of how many clients are waiting. Everyone else sees a queue-position page and polls or holds a WebSocket for their turn. The critical property is that the gate itself must be cheap to evaluate — a Redis-backed counter check, not a database round trip — so that even a demand spike an order of magnitude beyond what was provisioned for still fails safely at the edge instead of propagating load into the booking service and its locks. Per the §9 Ticketmaster incident, sizing the gate correctly in advance is less important than making sure it degrades by shedding load rather than by queueing it indefinitely.
 
 **Q: What happens if Redis is completely down during an on-sale?**
+**Short:** Fail open at the lock layer and rely on the Postgres row lock; correctness holds, but hot-seat contention now queues on Postgres.
 
 The booking service should fail open at the lock layer: skip the Redis pre-check and fall straight through to the Postgres `SELECT ... FOR UPDATE` (or the guarded `UPDATE`). Correctness holds, because Redis was never the safety mechanism — only a throughput optimization. What is lost is the fast-fail behavior: contention on hot seats now queues directly on Postgres row locks, reproducing the "100-second convoy" arithmetic from §2, so watch connection-pool saturation closely and consider temporarily lowering the admission-gate throttle to compensate. No data reconciliation is needed on Redis recovery, because Redis never held state Postgres and the outbox didn't already have.
 
 **Q: How do you detect and recover from an oversold seat — two CONFIRMED bookings for the same physical seat?**
+**Short:** Restore the missing partial unique index first, then compensate the later-committing booking by hand and treat the incident as P1.
 
 First, this should be structurally impossible given the partial unique index `ux_one_active_booking_per_seat`, so its occurrence means that constraint is missing or was dropped — fix that immediately so a second occurrence can't happen. Then do not auto-cancel either booking: pull both bookings' timestamps and payment-capture status, treat the later-committing one as the one to compensate (an equivalent seat if inventory allows, otherwise a refund plus a goodwill credit), and treat the incident as P1 regardless of ticket price — a customer standing at a gate with no seat is a reputational cost, not just a financial one.
 
 **Q: Why choose pessimistic locking for concerts but optimistic for flights — what actually differs under contention?**
+**Short:** Optimistic retries are nearly free at low contention but become a retry storm on a hot row, where a held pessimistic lock gives bounded throughput.
 
 Under low contention, optimistic locking's read-no-lock-write-check-version cycle almost never collides, so its retry cost is near zero and its lack of a held lock means higher overall throughput — ideal for a half-empty flight where any given seat is requested by roughly one person. Under high contention, the same cycle collides constantly: every failed `OptimisticLockException` triggers a retry, which re-reads, re-checks, and re-attempts the write, and under enough concurrent retries the *retry traffic itself* becomes the bottleneck — a thundering herd of retries chasing a single row. Pessimistic locking trades that away: the first transaction to reach the row blocks everyone else until it finishes, so total throughput is bounded by "row-lock hold time" rather than by "how many retries pile up," which is the more predictable and more debuggable failure mode at extreme contention.
 
 **Q: How is this system's idempotency different from the payment processor's, and why?**
+**Short:** The mechanism is the same, but payment adds a PSP-facing key because a duplicate payment crosses a trust boundary to an external processor.
 
 Structurally identical — a client-supplied key, a unique constraint enforcing first-writer-wins, a cached response replayed on retry — but the failure cost differs, which is why the payment processor adds a third layer (a deterministic PSP-facing key) that this design does not need. A duplicated booking attempt here is caught entirely inside one system's own database via the idempotency table and the partial unique index; a duplicated *payment* attempt crosses a trust boundary to an external processor that has its own money-moving side effect, so the payment processor also needs a key that survives to the PSP call itself. This design's two-phase RESERVE/CONFIRM split exists in part to keep the seat-locking problem — solvable entirely inside this system's own transaction boundary — decoupled from the payment problem, which is not.
 
 **Q: How would you scale this to a 60,000-seat on-sale with 400,000 concurrent shoppers?**
+**Short:** Throttle admission with a virtual waiting room, scale stateless nodes ahead of the sale, shard Redis locks by seat, and keep a database guard.
 
 - Virtual waiting room to throttle admission to what the system is tested to handle (10,000 req/sec per §2), sized to shed excess load cheaply rather than queue it, per the §9 Ticketmaster lesson
 - Horizontal scaling of stateless booking-service nodes, autoscaled ahead of the announced on-sale rather than run at that capacity year-round (§10)

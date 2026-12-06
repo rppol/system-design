@@ -29,7 +29,7 @@ This is the day-two operations content for RabbitMQ, split out of [`rabbitmq_dee
 - **Vhosts isolate names and permissions, not resources.** Memory, disk, file descriptors, and alarms are shared.
 - **Resource alarms are cluster-wide and block only publishers.** Consumers keep draining, which is how an alarm clears.
 - **Flow control is credit-based.** A `flow` connection means something downstream is slower; it is not an error.
-- **Metadata needs a Raft majority.** With Khepri as the only metadata store in 4.3, a minority-side node cannot declare a queue, create a vhost, or change a policy.
+- **Metadata needs a Raft majority.** With Khepri as the only metadata store since 4.3, a minority-side node cannot declare a queue, create a vhost, or change a policy.
 
 ---
 
@@ -274,7 +274,7 @@ Because Raft availability is decided by majority, and the majority of four is th
 **Q: Why does one node in the cluster sit at 80 percent CPU while the others idle?**
 **Short:** Almost always quorum queue leader concentration — check `queue_leader_locator` and rebalance, since all writes go through the leader.
 
-The most likely cause is leader concentration. Every write to a quorum queue goes through its Raft leader, so if most leaders live on one node, that node absorbs most of the write load while the followers do comparatively little. It happens naturally with `queue_leader_locator = client-local`, which places the leader wherever the declaring client was connected — and deployments tend to connect everything to the same node first. The default in 4.x is `balanced`, which picks the node hosting the fewest queues. Diagnose with `rabbitmq-queues quorum_status <queue>` per queue, or the management UI's node column, and rebalance. The other candidates worth ruling out are the management plugin's statistics aggregation on a large cluster, and a single hot queue whose Erlang process is simply saturated — one queue is one process, and no amount of hardware splits it.
+The most likely cause is leader concentration. Every write to a quorum queue goes through its Raft leader, so if most leaders live on one node, that node absorbs most of the write load while the followers do comparatively little. It happens naturally with `queue_leader_locator = client-local`, which places the leader wherever the declaring client was connected — and deployments tend to connect everything to the same node first. `client-local` is also the default, so set `queue_leader_locator = balanced` (globally or per policy), which picks the node hosting the fewest queues and leaders, falling back to a random node past 1,000 queues. Diagnose with `rabbitmq-queues quorum_status <queue>` per queue, or the management UI's node column, and rebalance. The other candidates worth ruling out are the management plugin's statistics aggregation on a large cluster, and a single hot queue whose Erlang process is simply saturated — one queue is one process, and no amount of hardware splits it.
 
 **Q: Your DLQ is filling up with thousands of messages an hour. How do you diagnose it?**
 **Short:** Read the `x-death` header first — it names which of the four dead-letter reasons fired, and three of the four are not handler bugs.
@@ -304,7 +304,7 @@ Khepri is RabbitMQ's metadata store, holding vhosts, users, exchanges, queues, b
 **Q: What is the correct upgrade path from RabbitMQ 3.13 to 4.3?**
 **Short:** Three hops through 4.1 and 4.2 with all feature flags enabled at each stop, and migrating off mirrored queues before leaving 3.13.
 
-Not one jump. RabbitMQ 4.3 can only be upgraded to from 4.2.x, so a realistic path is 3.13.7 to the latest 4.1.x, then to the latest 4.2.x, then to 4.3.x, running `rabbitmqctl enable_feature_flag all` and verifying it at each stop. Before leaving 3.13 you must have migrated off classic mirrored queues, because 4.0 removes them. Before going to 4.3 you must have enabled `rabbitmq_4.2.0`, `khepri_db` and `quorum_queue_non_voters`, and enabling `khepri_db` deliberately on a healthy 4.2 cluster is much safer than letting a booting 4.3 node run the Mnesia-to-Khepri migration for you. Check the Erlang requirement at each hop too: 4.3.6 supports OTP 27.0 through 28.x, while 4.3.3 to 4.3.5 cap at 27.x and run OTP 28 only on brand-new clusters.
+Not one jump. RabbitMQ 4.3 can only be upgraded to from 4.2.x, so a realistic path is 3.13.7 to the latest 4.1.x, then to the latest 4.2.x, then to 4.3.x, running `rabbitmqctl enable_feature_flag all` and verifying it at each stop. Before leaving 3.13 you must have migrated off classic mirrored queues, because 4.0 removes them. Before going to 4.3 you must have enabled `rabbitmq_4.2.0`, `khepri_db` and `quorum_queue_non_voters`, and enabling `khepri_db` deliberately on a healthy 4.2 cluster is much safer than letting a booting 4.3 node run the Mnesia-to-Khepri migration for you. Check the Erlang requirement at each hop too: 4.3.7 and later 4.3 patches support OTP 27.0 through 29.x, 4.3.6 caps at 28.x, and 4.3.3 to 4.3.5 cap at 27.x. Going on to 4.4 is one more hop from the latest 4.3.x.
 
 **Q: How do you migrate from classic mirrored queues to quorum queues without downtime?**
 **Short:** Declare the quorum queues alongside, move consumers first so they drain, then move publishers, then delete the old queues at zero depth.

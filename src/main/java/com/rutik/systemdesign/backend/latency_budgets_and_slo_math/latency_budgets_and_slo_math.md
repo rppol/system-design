@@ -34,7 +34,7 @@ This module is the arithmetic. How latency composes serially and in parallel, wh
 - **Timeouts must be derived from the budget, never chosen.** A timeout larger than the caller's remaining budget cannot help anyone and can only hold resources.
 - **Deadlines propagate; timeouts do not.** A timeout is a local duration. A deadline is an absolute instant shared by the whole call tree, and only the second one composes.
 - **The SLI must be a ratio of countable events.** Good requests over valid requests. Averages and instance-level percentiles do not aggregate.
-- **Budget at 60-70% utilization.** Queueing delay is `S/(1-rho)`; a budget computed at 90% utilization is a budget for a system that is already 10x its service time.
+- **Budget at 60-70% utilization.** M/M/1 response time is `S/(1-rho)`; a budget computed at 90% utilization is a budget for a system that is already 10x its service time.
 
 ---
 
@@ -234,7 +234,7 @@ Before your first line of handler code runs, the request has already consumed ti
 | TLS session resumption | 0 | 0-1 RTT | 0-RTT early data only for idempotent requests, and it is replayable |
 | First byte of request | 1 RTT | 1 RTT | Unavoidable |
 | Lambda cold start (Java) | 0 | 400 ms - 6 s | SnapStart brings it to roughly 200-400 ms |
-| JIT warmup | 0 | 3-10x slower for the first ~1,000 calls | C2 compilation threshold; visible in every deploy's p99 spike |
+| JIT warmup | 0 | 3-10x slower for the first ~10,000 calls | Tiered compilation reaches C2 only after ~5,000-15,000 invocations of a method; visible in every deploy's p99 spike |
 | Connection pool acquire | 0-2 ms | up to the acquire timeout | See [`connection_pooling_deep_dive`](../connection_pooling_deep_dive/connection_pooling_deep_dive.md) |
 
 The arithmetic that surprises people: a **cold** cross-region HTTPS call at 70ms RTT costs DNS (say 40ms) + TCP (70ms) + TLS 1.3 (70ms) + request/response (70ms) = **250ms before the server does anything**. On TLS 1.2 it is 320ms. The same call on a pooled warm connection is 70ms. That 180ms delta is the entire justification for connection pooling to external services, and it is why a client library that opens a fresh connection per call is a latency bug, not a style issue.
@@ -533,7 +533,7 @@ If instance A serves 10 rps with a p99 of 1 second and instance B serves 1,000 r
 **Q: What latency have you already spent before your handler runs?**
 **Short:** DNS, TCP handshake, TLS handshake and the first byte, which on a cold cross-region connection totals roughly 250ms before any code executes.
 
-On a warm pooled connection almost all of it is zero and you pay only the one round trip carrying the request. Cold is a different system: DNS resolution 20-120ms, TCP handshake one RTT, TLS 1.3 handshake another RTT — TLS 1.2 costs two — and then the request itself. At a 70ms cross-region RTT that is roughly 250ms on TLS 1.3 and 320ms on 1.2, entirely outside your budget. Add a Java Lambda cold start at 400ms to 6 seconds, or JIT warmup making the first thousand calls 3-10x slower, and a deploy's p99 spike stops being mysterious. This arithmetic is the whole justification for connection pooling to external services: a client that opens a fresh connection per call is a latency bug of about 180ms, not a style preference.
+On a warm pooled connection almost all of it is zero and you pay only the one round trip carrying the request. Cold is a different system: DNS resolution 20-120ms, TCP handshake one RTT, TLS 1.3 handshake another RTT — TLS 1.2 costs two — and then the request itself. At a 70ms cross-region RTT that is roughly 250ms on TLS 1.3 and 320ms on 1.2, entirely outside your budget. Add a Java Lambda cold start at 400ms to 6 seconds, or JIT warmup making the first ten thousand or so calls 3-10x slower until C2 compiles the hot paths, and a deploy's p99 spike stops being mysterious. This arithmetic is the whole justification for connection pooling to external services: a client that opens a fresh connection per call is a latency bug of about 180ms, not a style preference.
 
 **Q: Your budget is overspent by 60ms — what do you do, in order?**
 **Short:** Delete unnecessary work first, then parallelize independent hops, then batch, cache, precompute, degrade, and only last move data or relax the SLO.

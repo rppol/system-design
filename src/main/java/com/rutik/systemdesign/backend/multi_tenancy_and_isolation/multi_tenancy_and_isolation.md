@@ -139,14 +139,15 @@ justifies moving *every* tenant there.
 
 Almost no real platform picks one point on the spectrum for its whole customer base. The
 normal shape is **pooled by default, with a silo tier sold or provisioned for the tenants who
-need it** — Salesforce's core multi-org platform stays pooled at extreme scale while its
-"Hyperforce" dedicated-region offering exists for regulated customers; Shopify's Pods keep the
-vast majority of shops on shared pods while its Plus tier gets dedicated infrastructure
-provisions; this module's own §14 case study is exactly this pattern in miniature. The
+need it** — Salesforce keeps orgs pooled on shared multi-tenant instances and sells a
+separate Government Cloud to regulated public-sector customers; Shopify keeps shops on shared
+pods and moves its heaviest shops between pods with a zero-downtime shop mover when one pod gets
+too hot; this module's own §14 case study is exactly this pattern in miniature. The
 practical reason a hybrid wins over "isolate everyone" or "pool everyone": the tenant
 population in almost every B2B SaaS follows a power law — a handful of accounts generate the
 majority of both revenue and load, and only that handful's economics justify a dedicated
-stack (§7's Salesforce/Shopify numbers make this concrete).
+stack (the data-tier case study's 500 enterprise tenants carrying 95% of database spend, §9,
+make this concrete).
 
 ### 4.3 Migrating one tenant from pool to silo, without a rewrite
 
@@ -212,7 +213,7 @@ sequenceDiagram
     participant F as Edge Filter
     participant S as Service<br/>ScopedValue bound
     participant W as Async Worker<br/>TaskDecorator rebinds
-    participant K as Kafka Producer<br/>header interceptor
+    participant K as Kafka publisher<br/>adds tenant-id header
     participant L as Logs and Metrics
 
     C->>F: Request with subdomain or JWT
@@ -244,7 +245,7 @@ flowchart TB
     subgraph shuf["Shuffle sharding, 28 random pairs from 8 workers"]
         direction LR
         s1("The one matching pair<br/>W1, W2") --> st1(["100 tenants<br/>fully down"])
-        s2("Every other pair<br/>shares only W1 or W2") --> st2(["2,700 tenants<br/>degraded, not down"])
+        s2("12 pairs share<br/>only W1 or W2") --> st2(["1,200 tenants<br/>degraded, not down"])
     end
 
     class n1,s1,s2 proc
@@ -254,7 +255,8 @@ flowchart TB
 
 *Same 8-worker fleet, same double-worker failure. Static sharding puts 25% of tenants (one
 whole fixed shard) fully down; shuffle sharding's 28 possible pairs put only the 1-in-28
-tenants who share the exact failed pair fully down — the arithmetic is in §6.7.*
+tenants who share the exact failed pair fully down, and the 1,500 tenants on the 15 pairs with
+neither failed worker do not notice — the arithmetic is in §6.7.*
 
 ```mermaid
 flowchart LR
@@ -396,9 +398,9 @@ public class TenantResolvingFilter extends OncePerRequestFilter {
                 chain.doFilter(req, res);
                 return null;
             });
+        } catch (ServletException | IOException | RuntimeException e) {
+            throw e;                          // call() rethrows the op's own exception, unwrapped
         } catch (Exception e) {
-            if (e.getCause() instanceof ServletException se) throw se;
-            if (e.getCause() instanceof IOException ie) throw ie;
             throw new ServletException(e);
         }
     }
@@ -436,9 +438,10 @@ ID, correctly, every time. The structural fix is not "remember to call `clear()`
 `run()`/`call()` block and is torn down automatically, including on an exception, when that
 block returns. There is no code path that leaves a stale value on a reused thread, because
 there is nowhere for a stale value to persist between bindings. The same decorator pattern
-applies unchanged if `spring.threads.virtual.enabled=true` switches `reportExecutor` to a
-virtual-thread-per-task executor — Spring still routes every submitted `Runnable` through the
-configured `TaskDecorator` regardless of what kind of thread ultimately runs it.
+applies unchanged to virtual threads: with `spring.threads.virtual.enabled=true`, Spring Boot's
+auto-configured `applicationTaskExecutor` (used by `@Async`) becomes a `SimpleAsyncTaskExecutor`
+on virtual threads, and Boot applies any `TaskDecorator` bean to it. A hand-built bean like
+`reportExecutor` above is not touched by that property and keeps the decorator you set on it.
 
 ### 6.3 Propagating tenant context into a Kafka message
 
@@ -447,23 +450,21 @@ the same class of bug in a different transport — carry it as a message header,
 field the consumer has to remember to read correctly:
 
 ```java
-public class TenantHeaderProducerInterceptor implements ProducerInterceptor<String, Object> {
+// Kafka catches and only logs an exception thrown from ProducerInterceptor.onSend, then sends
+// the record anyway, so the fail-loud check lives in one publishing path, not an interceptor.
+@Component
+public class TenantEventPublisher {
 
-    @Override
-    public ProducerRecord<String, Object> onSend(ProducerRecord<String, Object> record) {
-        String tenantId = TenantContext.TENANT_ID.orElse(null);
-        if (tenantId == null) {
-            // Fail loudly here — a tenant-less event silently published is worse than one
-            // rejected at the producer, because nothing downstream can recover the ID later.
-            throw new IllegalStateException("Publishing without a bound tenant context: " + record.topic());
-        }
+    private final KafkaTemplate<String, Object> kafka;
+
+    public CompletableFuture<SendResult<String, Object>> publish(String topic, String key, Object event) {
+        // A tenant-less event is worse than a rejected one: nothing downstream can recover the ID.
+        String tenantId = TenantContext.TENANT_ID.orElseThrow(() ->
+                new IllegalStateException("Publishing without a bound tenant context: " + topic));
+        ProducerRecord<String, Object> record = new ProducerRecord<>(topic, key, event);
         record.headers().add("tenant-id", tenantId.getBytes(StandardCharsets.UTF_8));
-        return record;
+        return kafka.send(record);
     }
-
-    @Override public void onAcknowledgement(RecordMetadata m, Exception e) {}
-    @Override public void close() {}
-    @Override public void configure(Map<String, ?> configs) {}
 }
 
 // Consumer side: rebind context for the whole handler call tree, exactly like the
@@ -526,8 +527,9 @@ The arithmetic behind why this matters is in §6.6.
 
 ### 6.6 The cardinality bomb, computed
 
-Take one histogram metric — request duration — with three ordinary dimensions and Micrometer's
-default histogram buckets:
+Take one histogram metric — request duration — with three ordinary dimensions and the
+Prometheus client libraries' default 11 buckets (Micrometer's `publishPercentileHistogram()`
+emits several times more for a timer, which only makes this worse):
 
 ```
 http_method (5 values) x status_class (5 values) x endpoint (30 values) x histogram buckets (11)
@@ -573,10 +575,11 @@ fully down: **25% of tenants, fully down.**
 
 **Shuffle sharding** — 28 possible pairs, 2,800 / 28 = 100 tenants per exact pair. If the same
 poison-pill request takes down the same two workers, only the tenants whose shard is *exactly*
-that pair go fully down: **100 tenants, or 1/28 ≈ 3.57%, fully down.** Every other tenant whose
-shard includes exactly one of those two workers — the other 27 pairs each share a worker with
-the bad pair — loses half their capacity (one working worker remains) but stays up in
-degraded mode, because losing one of two assigned workers is not the same as losing both.
+that pair go fully down: **100 tenants, or 1/28 ≈ 3.57%, fully down.** Of the other 27 pairs, 12 contain
+exactly one of the failed workers (W1 with one of the 6 healthy workers, or W2 with one of
+them): those 1,200 tenants lose half their capacity (one working worker remains) but stay up in
+degraded mode. The remaining 15 pairs contain neither failed worker, so their 1,500 tenants see
+no impact at all.
 
 Same hardware, same failure, a **7x reduction** in the fully-down population — the entire gain
 comes from randomizing the worker assignment rather than fixing it, at zero additional
@@ -891,7 +894,7 @@ makes this explicit).
 | Spring `TaskDecorator` / `ThreadPoolTaskExecutor` | Rebinds context on the worker thread for `@Async` and any custom executor | Applies identically whether the executor uses platform or virtual threads |
 | Bucket4j (Redis-backed `ProxyManager`) | Per-tenant token-bucket rate limiting, distributed across instances | Algorithm internals in [`rate_limiting_in_depth`](../rate_limiting_in_depth/rate_limiting_in_depth.md) |
 | Resilience4j `Bulkhead` | Per-tenant concurrency caps, semaphore or thread-pool variant | Full tradeoffs in [`fault_tolerance_patterns`](../fault_tolerance_patterns/fault_tolerance_patterns.md) |
-| Kafka `ProducerInterceptor` / `ConsumerInterceptor` | Attaches and reads the `tenant-id` message header | Fails the publish loudly if no tenant context is bound (§6.3) |
+| Kafka `ProducerInterceptor` / `ConsumerInterceptor` | Attaches and reads the `tenant-id` message header | Kafka logs and swallows an exception thrown in `onSend`, so the refuse-to-publish check belongs in the publishing wrapper (§6.3) |
 | Hibernate multi-tenancy SPI (`CurrentTenantIdentifierResolver`) | Resolves the tenant discriminator for ORM queries from the same bound context every other layer uses | Complements, does not replace, database-level RLS (case study §4.2) |
 | Micrometer (1.17+) | Metric tagging with a bounded, top-N tenant label plus an `"other"` bucket | Raw `tenant_id` as a label is the cardinality bomb in §6.6 |
 | OPA / Cerbos | Tenant-scoped policy evaluation for cross-tenant authorization checks | Cross-link [`auth_and_authorization_systems`](../auth_and_authorization_systems/auth_and_authorization_systems.md) for RBAC/ABAC internals |
@@ -919,7 +922,7 @@ Set `ThreadPoolTaskExecutor.setTaskDecorator(...)` to a decorator that reads the
 
 **Q: What breaks if a tenant-scoped event is published to Kafka without its tenant ID attached?**
 **Short:** The consumer has no reliable way to recover which tenant the event belongs to, and may process it under the wrong tenant's context.
-Unlike an HTTP request, a Kafka message has no caller identity attached automatically — if the producer does not explicitly write the tenant ID into a message header, a consumer processing that event later, possibly on a different service entirely, has nothing to rebind its own tenant context from. The fix is a `ProducerInterceptor` that writes a `tenant-id` header (and fails the publish loudly if no tenant context is bound at publish time, rather than shipping a tenant-less event) and a consumer that reads that header and rebinds context for its handler's entire call tree before processing the payload.
+Unlike an HTTP request, a Kafka message has no caller identity attached automatically — if the producer does not explicitly write the tenant ID into a message header, a consumer processing that event later, possibly on a different service entirely, has nothing to rebind its own tenant context from. The fix is one publishing path that writes a `tenant-id` header and refuses to send when no tenant context is bound, rather than shipping a tenant-less event. That refusal cannot live in a `ProducerInterceptor`, because Kafka catches and only logs an exception thrown from `onSend` and sends the record anyway. The consumer side reads that header and rebinds context for its handler's entire call tree before processing the payload.
 
 **Q: Why does MDC (SLF4J's logging context) still need an explicit `remove()` even after migrating to `ScopedValue`?**
 **Short:** MDC is itself implemented with a plain `ThreadLocal`, not `ScopedValue`, so it did not inherit the automatic cleanup.
@@ -951,7 +954,7 @@ A histogram with a handful of ordinary dimensions (method, status class, endpoin
 
 **Q: How do you find the tenant responsible for the majority of your platform's load or cost?**
 **Short:** Attribute cost or request volume per tenant using the same top-N tagging used for metrics, then rank and sum.
-Emit a per-tenant counter (request count, compute-seconds, or a metered cost unit) tagged only for the top-N tenants by traffic with everyone else bucketed as `"other"` (§6.6 avoids the cardinality bomb this would otherwise create), then rank that counter over a trailing window. In practice this distribution is almost always a power law — Salesforce's and Shopify's enterprise tiers each represent under 10% of tenant count but the large majority of load and infrastructure spend (§7) — so the "which single tenant is 60% of load" question is not hypothetical, it is the normal shape of a B2B SaaS tenant base once it has any scale at all.
+Emit a per-tenant counter (request count, compute-seconds, or a metered cost unit) tagged only for the top-N tenants by traffic with everyone else bucketed as `"other"` (§6.6 avoids the cardinality bomb this would otherwise create), then rank that counter over a trailing window. In practice this distribution is almost always a power law (in the data-tier case study, 500 enterprise tenants carry 95% of database spend, §9), so the "which single tenant is 60% of load" question is not hypothetical, it is the normal shape of a B2B SaaS tenant base once it has any scale at all.
 
 **Q: What does GDPR right-to-erasure actually require for a tenant, beyond deleting its database rows?**
 **Short:** Every store the tenant's data can land in — cache, object storage, and search indexes — needs its own explicit deletion step.
@@ -967,7 +970,7 @@ Because every service in a correctly built system already treats `tenantId` as a
 
 **Q: Why do most real multi-tenant platforms end up as a hybrid rather than picking one isolation model for everyone?**
 **Short:** Tenant load and revenue follow a power law, so only a small minority of tenants' economics justify full isolation.
-Isolating every tenant fully (silo everyone) is prohibitively expensive because the fully-loaded cost of a dedicated stack only makes sense for tenants whose revenue or compliance requirements justify it; pooling every tenant (pool everyone) fails the moment one tenant's scale or compliance needs exceed what a shared fleet can safely provide. In practice a handful of tenants generate the majority of load and revenue — Salesforce's dedicated-region offering and Shopify's Plus infrastructure both exist specifically for that minority while the bulk of the tenant base stays pooled (§7) — so a hybrid is not a compromise, it is the shape the tenant population itself imposes on the architecture.
+Isolating every tenant fully (silo everyone) is prohibitively expensive because the fully-loaded cost of a dedicated stack only makes sense for tenants whose revenue or compliance requirements justify it; pooling every tenant (pool everyone) fails the moment one tenant's scale or compliance needs exceed what a shared fleet can safely provide. In practice a handful of tenants generate the majority of load and revenue — Salesforce sells a separate Government Cloud to its regulated minority while most orgs stay on shared instances, and Shopify moves its heaviest shops between shared pods rather than giving every shop its own (§4.2) — so a hybrid is not a compromise, it is the shape the tenant population itself imposes on the architecture.
 
 ---
 
@@ -1015,7 +1018,7 @@ dedicated infrastructure for SOC 2 scope reasons.
 **The trigger.** Within the first week on the new integration, the retailer's ingestion traffic
 alone approaches 15% of the shared fleet's total request volume — well past the "single tenant
 threatening every co-tenant's SLO" line from §4.1 — and their contract's isolation clause makes
-the decision non-optional regardless of the load question. Both of the three silo triggers from
+the decision non-optional regardless of the load question. Two of the three silo triggers from
 §9 fire simultaneously.
 
 **Why the migration stays cheap.** The platform's tenant context has been propagated correctly

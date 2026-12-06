@@ -219,7 +219,7 @@ RFC 9457 (2023) defines a machine-readable error body carried as `application/pr
 
 ### 6.1 Idempotency
 
-An operation is idempotent if applying it N times has the same effect as applying it once. `Idempotency-Key` below is a **vendor convention**, popularised by Stripe, not a standard: the IETF's `draft-ietf-httpapi-idempotency-key-header` has been in the HTTP APIs working group since 2021, sits at revision 07, and is currently in the *expired* draft state with no RFC number. Implement it because your clients expect the Stripe shape, and do not cite a specification for it.
+An operation is idempotent if applying it N times has the same effect as applying it once. `Idempotency-Key` below is a **vendor convention**, popularised by Stripe, not a standard: the IETF's `draft-ietf-httpapi-idempotency-key-header` has been in the HTTP APIs working group since 2021 and is still an active Internet-Draft (revision 09, 21 November 2026) with no RFC number. Implement it because your clients expect the Stripe shape, and do not cite a specification for it.
 
 ```mermaid
 sequenceDiagram
@@ -413,13 +413,17 @@ request.header("Webhook-Signature", "v1," + signature);    // versioned: lets yo
 public boolean verify(String rawBody, String tsHeader, String sigHeader, List<String> secrets) {
     long ts = Long.parseLong(tsHeader);
     if (Math.abs(Instant.now().getEpochSecond() - ts) > 300) return false;  // 5-minute window
-    String expected = hmacHex(ts + "." + rawBody, ...);
     // during rotation BOTH secrets are live, so check every one
     return secrets.stream().anyMatch(s ->
         MessageDigest.isEqual(hmacHex(ts + "." + rawBody, s).getBytes(UTF_8),
                               parseSignature(sigHeader).getBytes(UTF_8)));
 }
 ```
+
+This is Stripe's string (`timestamp.body`, hex HMAC). The Standard Webhooks specification also
+binds the message id: it signs `id.timestamp.body`, sends the three parts in `webhook-id`,
+`webhook-timestamp` and `webhook-signature`, and base64-encodes the HMAC after a `v1,` prefix.
+Pick one scheme and document it, because a receiver verifies exactly one string.
 
 Three things go wrong here and all three are silent. Verifying against a **deserialized-then-
 reserialized** body instead of the raw bytes fails intermittently, because key order and number
@@ -440,9 +444,11 @@ Signature: sig1=:e8UJ5wMiRaonlth5ERtE8GIiEH7Akcr493nQ07VPNo6y3qvjdK...:
 ```
 
 **The retry ladder.** Delivery is at-least-once, so the receiver owes you idempotency and you owe
-the receiver a bounded, decelerating retry schedule. Stripe's published ladder is the reference
-shape: immediately, then 5 min, 30 min, 2 hr, 5 hr, 10 hr, then every 12 hr, for **72 hours total**,
-after which the endpoint is disabled and its owner is notified.
+the receiver a bounded, decelerating retry schedule. Stripe retries with exponential backoff for
+**up to three days** in live mode (three attempts over a few hours in a sandbox). Svix publishes
+its ladder in full: immediately, then 5 s, 5 min, 30 min, 2 h, 5 h, 10 h and 10 h. After the last
+attempt the event is marked failed, and an endpoint that keeps failing (Svix: every attempt failed
+over 5 days) is disabled and its owner is notified.
 
 | Property | Rule | Why |
 |---|---|---|
@@ -656,7 +662,7 @@ The client uses the Accept header to specify acceptable response formats: `Accep
 **Q: How do you implement rate limiting in a REST API?**
 **Short:** Implement rate limiting at the gateway or filter layer and return 429 with Retry-After and X-RateLimit headers.
 
-Implement at the API gateway or a filter/middleware layer. Return 429 Too Many Requests when the limit is exceeded, with headers: `X-RateLimit-Limit: 100`, `X-RateLimit-Remaining: 0`, `X-RateLimit-Reset: 1735689600` (epoch when window resets), `Retry-After: 60` (seconds). Know which of those are standardised and which are not: `Retry-After` is defined by RFC 9110, while the three `X-RateLimit-*` fields are a de facto convention with no specification behind them — clients guess at their semantics, and different APIs disagree on whether `Reset` is an epoch or a delta. The IETF work to replace them, `draft-ietf-httpapi-ratelimit-headers` (`RateLimit` and `RateLimit-Policy`), is still an active working-group draft at revision 11 and has **not** been published as an RFC, so keep emitting the `X-` fields and treat the standardised pair as something to add later, not to switch to. Use sliding window or token bucket algorithms. Limit by API key, user ID, or IP depending on the use case.
+Implement at the API gateway or a filter/middleware layer. Return 429 Too Many Requests when the limit is exceeded, with headers: `X-RateLimit-Limit: 100`, `X-RateLimit-Remaining: 0`, `X-RateLimit-Reset: 1735689600` (epoch when window resets), `Retry-After: 60` (seconds). Know which of those are standardised and which are not: `Retry-After` is defined by RFC 9110, while the three `X-RateLimit-*` fields are a de facto convention with no specification behind them — clients guess at their semantics, and different APIs disagree on whether `Reset` is an epoch or a delta. The IETF work to replace them, `draft-ietf-httpapi-ratelimit-headers` (`RateLimit` and `RateLimit-Policy`), is still an active working-group draft (revision 12, November 2026) and has **not** been published as an RFC, so keep emitting the `X-` fields and treat the standardised pair as something to add later, not to switch to. Use sliding window or token bucket algorithms. Limit by API key, user ID, or IP depending on the use case.
 
 **Q: How do you sign a webhook so the receiver can trust it, and what is the most common way teams get it wrong?**
 **Short:** Sign an HMAC-SHA256 over a timestamp concatenated with the raw request body, send both in headers, and have the receiver verify inside a short replay window.
@@ -666,7 +672,7 @@ Send an HMAC-SHA256 over `timestamp + "." + rawBody`, keyed by a per-endpoint se
 **Q: A customer's webhook endpoint has been down for an hour. What should your delivery system be doing?**
 **Short:** Retrying on a decelerating, jittered ladder bounded by a wall-clock deadline, with that endpoint isolated so its failure cannot block deliveries to anyone else.
 
-Retrying on a decelerating ladder with jitter, against a wall-clock deadline rather than an attempt count, while keeping that endpoint isolated from every other subscriber. Stripe's published schedule is the reference: immediately, then 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours, then every 12 hours, for 72 hours total, after which the endpoint is disabled and a human is notified. Jitter matters more than it looks — un-jittered exponential backoff from many senders re-synchronises into a herd that hits the endpoint the moment it recovers and knocks it straight back down. The isolation requirement is the one that gets designed in late and hurts: on a single shared queue, one dead subscriber head-of-line-blocks delivery to everybody, so give each endpoint its own concurrency budget and circuit breaker. Retry 5xx, 429 and timeouts only — a 400 will still be a 400 in ten hours, and retrying it just burns the ladder. Finally, terminal failure must be loud and recoverable: persist a delivery-attempt record per event, expose a redrive/replay tool, and dedup on redrive, or one operator clicking "resend" becomes a duplicate storm at every subscriber.
+Retrying on a decelerating ladder with jitter, against a wall-clock deadline rather than an attempt count, while keeping that endpoint isolated from every other subscriber. Stripe retries with exponential backoff for up to three days in live mode; Svix publishes its ladder in full: immediately, then 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours and 10 hours. After the deadline the event is marked failed, and an endpoint that keeps failing is disabled and a human is notified. Jitter matters more than it looks — un-jittered exponential backoff from many senders re-synchronises into a herd that hits the endpoint the moment it recovers and knocks it straight back down. The isolation requirement is the one that gets designed in late and hurts: on a single shared queue, one dead subscriber head-of-line-blocks delivery to everybody, so give each endpoint its own concurrency budget and circuit breaker. Retry 5xx, 429 and timeouts only — a 400 will still be a 400 in ten hours, and retrying it just burns the ladder. Finally, terminal failure must be loud and recoverable: persist a delivery-attempt record per event, expose a redrive/replay tool, and dedup on redrive, or one operator clicking "resend" becomes a duplicate storm at every subscriber.
 
 **Q: How do you stop your OpenAPI document from drifting away from what the service actually does?**
 **Short:** Gate every pull request on a spec linter and a breaking-change differ, and generate clients from the contract rather than writing the contract after the code.
@@ -693,7 +699,7 @@ Put the contract in CI as a gate, not a nightly report. Four steps, all runnable
 
 **Problem**: An e-commerce API had a checkout endpoint `POST /checkout` that was creating duplicate orders during Black Friday traffic spikes. Network timeouts at the CDN layer (30s) were causing mobile clients to retry the checkout POST, resulting in doubled orders and doubled charges.
 
-**Investigation**: Load balancer logs showed the original POST reached the backend and completed in 25s (slow due to payment processor latency). The CDN timed out at 30s and the client retried. The retry arrived 5s after the first request completed, and since there was no deduplication, a second order was created.
+**Investigation**: Load balancer logs showed the original POST reached the backend and completed in 35s (slow due to payment processor latency). The CDN timed out at 30s, returned a 504 to the client, and the client retried. The retry arrived 5s after the first request completed, and since there was no deduplication, a second order was created.
 
 ```mermaid
 sequenceDiagram
@@ -706,9 +712,9 @@ sequenceDiagram
     CDN->>B: forward request
     B->>P: charge card
     Note over B,P: slow payment processor
+    CDN-->>C: 504 at 30s, CDN timeout
     P-->>B: charge confirmed
-    Note over B: attempt 1 completes at 25s
-    Note over CDN,C: CDN's 30s timeout fires first —<br/>client never sees the response
+    Note over B: attempt 1 completes at 35s,<br/>client never sees the response
     C->>CDN: POST /checkout (retry)
     Note over C,B: retry reaches backend<br/>5s after attempt 1 completed
     CDN->>B: forward retry
@@ -718,7 +724,7 @@ sequenceDiagram
     CDN-->>C: 201 Created (order #2)
 ```
 
-The backend finished attempt 1 in 25s, but the CDN's 30s timeout fired before the response reached the client, so the client retried; the retry landed 5s after attempt 1 had already completed and, with no idempotency check, created a second order — exactly what the Idempotency-Key fix below prevents.
+The CDN's 30s timeout fired before the backend finished attempt 1 at 35s, so the client got a 504 and retried; the retry landed 5s after attempt 1 had already completed and, with no idempotency check, created a second order — exactly what the Idempotency-Key fix below prevents.
 
 **Fix**:
 ```java

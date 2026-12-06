@@ -824,12 +824,10 @@ A deep-dive guide to building, optimizing, inspecting, and testing production ba
 | Module | Key Concepts |
 |--------|-------------|
 | [REST API Design](src/main/java/com/rutik/systemdesign/backend/rest_api_design/rest_api_design.md) | REST constraints, resource modeling, versioning, idempotency, cursor pagination, RFC 9457 |
-| [API Contracts & Schema Governance](src/main/java/com/rutik/systemdesign/backend/api_contracts_and_schema_governance/api_contracts_and_schema_governance.md) | OpenAPI 3.2, AsyncAPI 3.1, Spectral/oasdiff/buf gates, compatibility modes, Deprecation/Sunset |
 | [gRPC and Protobuf](src/main/java/com/rutik/systemdesign/backend/grpc_and_protobuf/grpc_and_protobuf.md) | Protobuf wire format, 4 RPC modes, interceptors, deadlines, health checking, gRPC-Web |
 | [GraphQL](src/main/java/com/rutik/systemdesign/backend/graphql/graphql.md) | Schema-first design, DataLoader N+1 fix, persisted queries, complexity limiting, federation |
+| [API Contracts & Schema Governance](src/main/java/com/rutik/systemdesign/backend/api_contracts_and_schema_governance/api_contracts_and_schema_governance.md) | OpenAPI 3.2, AsyncAPI 3.1, Spectral/oasdiff/buf gates, compatibility modes, Deprecation/Sunset |
 | [WebSockets and SSE](src/main/java/com/rutik/systemdesign/backend/websockets_and_sse/websockets_and_sse.md) | WebSocket upgrade, frame structure, SSE reconnection, STOMP, Redis pub/sub fan-out |
-| [Webhooks & Event Delivery](src/main/java/com/rutik/systemdesign/backend/webhooks_and_event_delivery/webhooks_and_event_delivery.md) | Outbox dispatch, HMAC signing and rotation, retry ladders, per-endpoint isolation, SSRF defence |
-| [Email & Notification Delivery](src/main/java/com/rutik/systemdesign/backend/email_and_notification_delivery/email_and_notification_delivery.md) | SPF/DKIM/DMARC, bulk-sender rules, send-pipeline idempotency, bounce and complaint suppression, provider failover, one-click unsubscribe |
 | [File Upload & Media Handling](src/main/java/com/rutik/systemdesign/backend/file_upload_and_media_handling/file_upload_and_media_handling.md) | Presigned and multipart uploads, resumable protocols, content sniffing, malware scanning, quarantine-then-promote, quotas |
 
 #### Phase 3 — Performance Engineering
@@ -893,16 +891,18 @@ A deep-dive guide to building, optimizing, inspecting, and testing production ba
 | [Durable Execution and Workflows](src/main/java/com/rutik/systemdesign/backend/durable_execution_and_workflows/durable_execution_and_workflows.md) | Deterministic replay, event-history workflows, Temporal/Restate, activity retries, versioning a running workflow |
 | [Batch Processing & Scheduling](src/main/java/com/rutik/systemdesign/backend/batch_processing_and_scheduling/batch_processing_and_scheduling.md) | Cron traps, single-runner guarantees, run identity, idempotent output, chunking, backfills, cron vs Airflow vs Temporal |
 | [Messaging Patterns](src/main/java/com/rutik/systemdesign/backend/messaging_patterns/messaging_patterns.md) | Outbox pattern (polling + Debezium CDC), transactional inbox, DLQ handling, Avro schema evolution |
+| [Webhooks & Event Delivery](src/main/java/com/rutik/systemdesign/backend/webhooks_and_event_delivery/webhooks_and_event_delivery.md) | Outbox dispatch, HMAC signing and rotation, retry ladders, per-endpoint isolation, SSRF defence |
+| [Email & Notification Delivery](src/main/java/com/rutik/systemdesign/backend/email_and_notification_delivery/email_and_notification_delivery.md) | SPF/DKIM/DMARC, bulk-sender rules, send-pipeline idempotency, bounce and complaint suppression, provider failover, one-click unsubscribe |
 
 #### Phase 9 — Microservices Architecture
 | Module | Key Concepts |
 |--------|-------------|
 | [Microservices Fundamentals](src/main/java/com/rutik/systemdesign/backend/microservices_fundamentals/microservices_fundamentals.md) | When NOT to decompose, DDD bounded contexts, strangler fig, data ownership, distributed monolith |
 | [Modular Monolith & Service Boundaries](src/main/java/com/rutik/systemdesign/backend/modular_monolith_and_service_boundaries/modular_monolith_and_service_boundaries.md) | Boundary vs deployment unit, enforced module boundaries, data ownership, API composition, when and how to extract a service |
+| [Container and Deployment Patterns](src/main/java/com/rutik/systemdesign/backend/container_and_deployment_patterns/container_and_deployment_patterns.md) | Docker multi-stage builds, K8s rolling/blue-green/canary, probe design, resource limits, HPA/KEDA |
 | [API Gateway Patterns](src/main/java/com/rutik/systemdesign/backend/api_gateway_patterns/api_gateway_patterns.md) | Gateway responsibilities, BFF pattern, API composition, Spring Cloud Gateway, Kong, AWS API GW |
 | [Service Mesh and Service Discovery](src/main/java/com/rutik/systemdesign/backend/service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) | Istio/Envoy, mTLS zero-trust, xDS protocol, Eureka vs DNS vs mesh discovery, probe design |
 | [Distributed System Operational Patterns](src/main/java/com/rutik/systemdesign/backend/distributed_system_operational_patterns/distributed_system_operational_patterns.md) | Bulkhead, sidecar, ACL, strangler fig steps, correlation ID, distributed config, graceful shutdown |
-| [Container and Deployment Patterns](src/main/java/com/rutik/systemdesign/backend/container_and_deployment_patterns/container_and_deployment_patterns.md) | Docker multi-stage builds, K8s rolling/blue-green/canary, probe design, resource limits, HPA/KEDA |
 
 #### Backend Case Studies
 | Case Study | Core Concepts |
@@ -921,7 +921,7 @@ A deep-dive guide to building, optimizing, inspecting, and testing production ba
 | [Design a Search-Backed Catalog API](src/main/java/com/rutik/systemdesign/backend/case_studies/design_search_backed_catalog_api/design_search_backed_catalog_api.md) | Outbox to an ordered indexer, version-gated writes, alias-swap reindex, seller read-your-writes, click feedback |
 | [Design a GDPR Erasure Pipeline](src/main/java/com/rutik/systemdesign/backend/case_studies/design_gdpr_erasure_pipeline/design_gdpr_erasure_pipeline.md) | Data map as code, identity resolution, durable erasure orchestration, crypto-shredding, suppression, evidence |
 
-See the [Backend Master Index](src/main/java/com/rutik/systemdesign/backend/README.md) for the full 9-phase learning path, version matrix (Java 21, Spring Boot 3.2+, Kafka 3.6+), and cross-reference map.
+See the [Backend Master Index](src/main/java/com/rutik/systemdesign/backend/README.md) for the full 9-phase learning path, version matrix (Java 25, Spring Boot 4.1, Kafka 4.4), and cross-reference map.
 
 ---
 

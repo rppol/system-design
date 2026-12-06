@@ -18,7 +18,7 @@ For async cancellation safety in Rust, see [Async Cancellation and Pitfalls](../
 
 **Why it matters**: Thread pool misconfiguration is one of the most common causes of production failures. A thread pool that is too small causes request timeouts under load. A pool that is too large causes excessive context switching and memory pressure. Wrong thread pool for async callbacks causes subtle deadlocks and latency spikes.
 
-**Key insight**: Virtual threads change the calculus for IO-bound work — you can have millions of virtual threads without significant overhead. But virtual threads are not magic: they cannot parallelize CPU-bound work, and pinned virtual threads cause carrier thread exhaustion. Only native methods and foreign-function (FFM) calls pin: everything else, `synchronized` included, unmounts cleanly.
+**Key insight**: Virtual threads change the calculus for IO-bound work — you can have millions of virtual threads without significant overhead. But virtual threads are not magic: they cannot parallelize CPU-bound work, and pinned virtual threads cause carrier thread exhaustion. Since JEP 491, native methods and foreign-function (FFM) calls are the main cases that pin, plus rare ones such as blocking inside a class initializer. `synchronized` and `Object.wait()` unmount cleanly.
 
 ---
 
@@ -181,7 +181,7 @@ Two separate ceilings are in play. The memory ceiling is how many threads fit in
     every virtual thread unmounts at every wait
 ```
 
-Watch what actually changed: virtual threads did not make any single request faster -- the database still takes 50ms. They removed the *memory* ceiling so the thread count could follow the concurrency instead of capping it. The corollary bites in production: with 10,000 virtual threads all reaching for a 10-connection HikariCP pool, the bottleneck simply relocates to the connection pool. Virtual threads move the queue; they do not delete it.
+Watch what actually changed: virtual threads did not make any single request faster -- the database still takes 50ms. They removed the *memory* ceiling so the thread count could follow the concurrency instead of capping it. The corollary bites in production: with 10,000 virtual threads all reaching for a 10-connection HikariCP pool, the bottleneck simply relocates to the connection pool. Virtual threads move the queue; they do not delete it. The connections need room too: Tomcat's `server.tomcat.max-connections` defaults to 8,192, so past that count new connections wait in the OS accept queue (`accept-count`, default 100) or are refused, under either thread model, until you raise it.
 
 ### CompletableFuture Chain
 
@@ -423,10 +423,7 @@ ThreadPoolExecutor ioPool = new ThreadPoolExecutor(
     ioThreads,           // maximumPoolSize (same — fixed size)
     0L, TimeUnit.MILLISECONDS,
     new LinkedBlockingQueue<>(1000),  // bounded queue — fail fast if overwhelmed
-    new ThreadFactoryBuilder()
-        .setNameFormat("io-pool-%d")
-        .setDaemon(true)
-        .build(),
+    Thread.ofPlatform().name("io-pool-", 0).daemon(true).factory(),
     new ThreadPoolExecutor.CallerRunsPolicy()  // or AbortPolicy to throw exception
 );
 
@@ -437,7 +434,7 @@ ThreadPoolExecutor cpuPool = new ThreadPoolExecutor(
     cpuThreads,
     0L, TimeUnit.MILLISECONDS,
     new SynchronousQueue<>(),  // no queue — fail fast if all threads busy
-    new ThreadFactoryBuilder().setNameFormat("cpu-pool-%d").build(),
+    Thread.ofPlatform().name("cpu-pool-", 0).factory(),
     new ThreadPoolExecutor.AbortPolicy()  // throw RejectedExecutionException
 );
 ```
@@ -655,9 +652,9 @@ Active threads (currently executing tasks), queue size (tasks waiting), complete
 Use virtual threads for IO-bound services where you would rather write plain blocking, sequential code than a reactive pipeline. That covers most database-and-HTTP request handling, and Spring Boot has first-class support for it. Use reactive programming when: you need fine-grained backpressure control; you are composing complex async pipelines with error handling across many stages; you are migrating existing reactive code. Be precise about what `spring.threads.virtual.enabled=true` does: it switches Spring's task executors and the Servlet containers to virtual threads, but leaves Reactor Netty's event loops alone, so enabling it does not make blocking calls safe inside a WebFlux handler chain.
 
 **Q: How do you detect thread pool exhaustion in production?**
-**Short:** Rising latency, a growing task queue, and threads stuck in queue.take() together signal thread pool exhaustion.
+**Short:** Rising latency, a growing task queue, and a thread dump where every pool thread is busy and none waits idle in queue.take() signal exhaustion.
 
-Signs: increasing request latency (tasks queuing), increasing error rate (if queue is bounded and rejects), thread dump showing all threads WAITING in queue.take() with many queued tasks. Monitor: hikaricp_connections_pending (DB pool), executor_queue_size (task queue depth), executor_active_count approaching executor_pool_size. Alert on: queue depth growing, utilization consistently above 80%, rejection count > 0. Preventive: circuit breakers that stop sending work when downstream is slow.
+Signs: increasing request latency (tasks queuing), increasing error rate (if queue is bounded and rejects), a thread dump where every pool thread is busy (RUNNABLE in a socket read, or BLOCKED or WAITING on a downstream lock or `getConnection()`) and none sits idle in `queue.take()`, while the task queue keeps growing. Monitor: hikaricp_connections_pending (DB pool), executor_queue_size (task queue depth), executor_active_count approaching executor_pool_size. Alert on: queue depth growing, utilization consistently above 80%, rejection count > 0. Preventive: circuit breakers that stop sending work when downstream is slow.
 
 **Q: What is the difference between CallerRunsPolicy and AbortPolicy?**
 **Short:** CallerRunsPolicy makes the caller run the task itself as backpressure, while AbortPolicy fails fast with an exception.

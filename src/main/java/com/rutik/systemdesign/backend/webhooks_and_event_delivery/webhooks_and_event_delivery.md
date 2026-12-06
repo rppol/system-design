@@ -110,6 +110,8 @@ flowchart LR
     class outbox,dlq store
     class ladder warn
     class qa,qb svc
+    class delivered svc
+    class redrive io
 ```
 
 The transactional outbox is what makes "event happened" and "event will be delivered" the same commit — see [Distributed Transactions & Consistency](../distributed_transactions_and_consistency/distributed_transactions_and_consistency.md) for why writing to the outbox table in the same database transaction as the business change is what closes the dual-write gap. Everything downstream of the relay is retry machinery around one HTTP call.
@@ -182,10 +184,11 @@ timeline
     Attempt 6 : t plus 5h
     Attempt 7 : t plus 10h
     Attempt 8 : t plus 24h
-    Attempt 9, terminal : t plus 72h, then dead-lettered
+    Attempt 9 : t plus 48h
+    Attempt 10, terminal : t plus 72h, then dead-lettered
 ```
 
-Each rung roughly quintuples the wait, so early failures (a transient 503, a deploy in progress) recover within minutes while a genuinely broken endpoint stops consuming dispatcher capacity after nine attempts spread across three days rather than retrying forever.
+The gap between rungs grows from seconds to a full day, so early failures (a transient 503, a deploy in progress) recover within minutes while a genuinely broken endpoint stops consuming dispatcher capacity after ten attempts spread across three days rather than retrying forever. The schedule matches the `SCHEDULE` array in §6.3.
 
 ### 5.5 Per-endpoint circuit state
 
@@ -604,7 +607,7 @@ Provisioning a dedicated durable queue and worker pool per subscriber gives airt
 
 An event that exhausts its retry ladder and only gets written to a log file depends entirely on someone reading that log, understanding the failure, and manually re-triggering delivery through some ad hoc mechanism — a process that does not scale past a handful of incidents and leaves no audit trail. Exposing dead-lettered events through a redrive API (or a self-service dashboard button, as GitHub's "Redeliver" and Stripe's Dashboard resend both do) turns recovery into a repeatable, permission-scoped, logged action instead of an engineer hand-crafting a curl command against production.
 
-**Q: What is the security purpose of masking-equivalent replay protection in webhook signing, and how is it implemented?**
+**Q: What is the security purpose of a signed timestamp in webhook signing, and how is it implemented?**
 **Short:** The timestamp is part of the signed content and checked against a tolerance window, so a captured request can't be replayed indefinitely.
 
 If a signature only covered the body, an attacker who captured one valid signed request could replay it forever — the signature would still verify since the body hasn't changed. Including the timestamp inside the signed content means the receiver can independently reject any request whose timestamp falls outside a tolerance window (commonly 5 minutes), and because the timestamp is part of what was signed, an attacker cannot simply attach a fresher timestamp to an old, captured body without invalidating the signature.

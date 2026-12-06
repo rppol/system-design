@@ -24,9 +24,9 @@ For applying these capacity models to GPU inference replicas and their autoscali
 
 **Mental model:** utilization is not "how much of the resource you are using." It is "the probability that a new arrival finds the server busy." At ρ = 0.9, nine out of ten arrivals must wait for someone else to finish before they can start. The queue is not a sign that the machine is undersized; it is the arithmetic consequence of the machine being 90% busy.
 
-**Why it matters:** the difference between running at 70% and running at 95% is a 40% saving on hardware and a **10x** increase in response time. The 40% shows up on the invoice next month; the 10x shows up as a page at 03:00 when a routine traffic bump moves you from 95% to 98% and response time triples again. Every capacity conversation is this trade, and the reason it goes wrong is that the cost side is legible and the latency side is a curve nobody has plotted.
+**Why it matters:** the difference between running at 50% and running at 95% is a 47% saving on hardware and a **10x** increase in response time. The 47% shows up on the invoice next month; the 10x shows up as a page at 03:00 when a routine traffic bump moves you from 95% to 98% and response time grows another 2.5x. Every capacity conversation is this trade, and the reason it goes wrong is that the cost side is legible and the latency side is a curve nobody has plotted.
 
-**Key insight:** the response-time curve has a **knee** — a region where the slope changes from gentle to vertical. Below it, extra load costs you almost nothing. Above it, a 3% traffic increase costs you 3x latency. Capacity planning is the discipline of choosing where on that curve to live, and then defending that position with admission control so a traffic spike cannot drag you past it.
+**Key insight:** the response-time curve has a **knee** — a region where the slope changes from gentle to vertical. Below it, extra load costs you almost nothing. Above it, a 3% traffic increase can cost you 2.5x latency (ρ 0.95 to 0.98 takes `R` from 20S to 50S). Capacity planning is the discipline of choosing where on that curve to live, and then defending that position with admission control so a traffic spike cannot drag you past it.
 
 ---
 
@@ -143,10 +143,10 @@ xychart-beta
     title "Response time at rho = 0.8 and S = 10 ms, varying only service variability"
     x-axis ["Cs2 = 0.25 deterministic", "Cs2 = 1 exponential", "Cs2 = 9 bimodal cache"]
     y-axis "Response time in ms" 0 --> 250
-    bar [22.5, 50, 210]
+    bar [35, 50, 210]
 ```
 
-*Three systems with the same arrival rate, the same mean service time and the same utilization. The only difference is the shape of the service-time distribution, and it is worth 9x. This is the term nobody puts in the capacity spreadsheet.*
+*Three systems with the same arrival rate, the same mean service time and the same utilization. The only difference is the shape of the service-time distribution, and it is worth 6x. This is the term nobody puts in the capacity spreadsheet.*
 
 ### One queue of c servers beats c queues of one
 
@@ -621,7 +621,7 @@ Three details that are routinely wrong: `LinkedBlockingQueue()` with no argument
 
 | Target `ρ` | `R` (M/M/1) | Fleet cost | Spike tolerance before the knee | Verdict |
 |-----------|-------------|-----------|--------------------------------|---------|
-| 0.50 | 2.0 S | 100% | 60% headroom | Safe, often wasteful |
+| 0.50 | 2.0 S | 100% | 80% headroom | Safe, often wasteful |
 | 0.70 | 3.3 S | 71% | 28% headroom | **Default for user-facing** |
 | 0.80 | 5.0 S | 63% | 12% headroom | OK with admission control |
 | 0.90 | 10 S | 56% | 0 | Async workloads only |
@@ -947,7 +947,7 @@ The plan was not merely aggressive on utilization; it was using a model that und
         and under the measured PG knee of ~350 active     OK
 ```
 
-The corrected plan needs **33 instances where the broken plan bought 36** — fewer machines, at less than half the utilization, because the variability fix raised per-instance throughput.
+The corrected plan needs **33 instances where the broken plan bought 36** — fewer machines, at a lower planning utilization (0.70 against 0.833), because the variability fix raised per-instance throughput.
 
 **Step 5 — replace the autoscaling signal and add admission control.** The HPA had targeted 70% CPU. During a downstream slowdown two months earlier it had scaled *down* from 34 pods to 19, because blocked threads consume no CPU. Replaced with:
 
@@ -970,7 +970,7 @@ Plus a bounded executor sized from Little's Law — `0.100 s × 583 req/s ≈ 58
 | Metric | Before | After | Change |
 |--------|--------|-------|--------|
 | Instances at peak | 36 | 33 | -8% |
-| Fleet utilization at peak | 0.833 | 0.70 | -16pp |
+| Fleet utilization at peak | 0.833 | 0.70 | -13pp |
 | Mean response time | 371ms | 34ms | **-91%** |
 | p99 | 1,340ms | 187ms | **-86%**, inside the 250ms SLO |
 | `Cs²` | 4.73 | 0.70 | -85% |

@@ -338,7 +338,11 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     );
 
     @Override
-    public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+    public Mono<Void> filter(ServerWebExchange original, GatewayFilterChain chain) {
+        // Strip client-supplied identity headers first, or a caller can forge X-User-Id
+        ServerWebExchange exchange = original.mutate()
+            .request(r -> r.headers(h -> { h.remove("X-User-Id"); h.remove("X-User-Roles"); }))
+            .build();
         String path = exchange.getRequest().getPath().value();
 
         if (PUBLIC_PATHS.stream().anyMatch(path::startsWith)) {
@@ -357,8 +361,7 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
         String token = authHeader.substring(7);
         return jwtValidator.validate(token)
             .flatMap(claims -> {
-                // Propagate user info as headers to downstream services
-                // Services trust these headers (they are internal only)
+                // Services trust these headers only because the gateway set them
                 ServerHttpRequest mutatedRequest = exchange.getRequest()
                     .mutate()
                     .header("X-User-Id", claims.getSubject())
@@ -772,7 +775,7 @@ A gateway-level circuit breaker stops the gateway waiting on a failing downstrea
 **Q: How do you handle versioning at the API gateway?**
 **Short:** Route predicates select routes by URL path or header, letting multiple API versions run side by side.
 
-Route predicates select routes based on URL path (`Path=/api/v2/**`) or headers (`Header=X-API-Version, 2`). Version 1 routes to the old service; version 2 routes to a new service or to the same service with a rewritten path. The gateway allows running multiple API versions simultaneously during migration without requiring all clients to upgrade at once. Deprecate old versions by returning a Deprecation response header with the sunset date.
+Route predicates select routes based on URL path (`Path=/api/v2/**`) or headers (`Header=X-API-Version, 2`). Version 1 routes to the old service; version 2 routes to a new service or to the same service with a rewritten path. The gateway allows running multiple API versions simultaneously during migration without requiring all clients to upgrade at once. Deprecate old versions by returning a `Deprecation` response header (RFC 9745) and a `Sunset` header (RFC 8594) that carries the removal date.
 
 **Q: What is Kong and how does it differ from Spring Cloud Gateway?**
 **Short:** Kong is a plugin-based, language-agnostic gateway on Nginx, while Spring Cloud Gateway is JVM-native and Spring-integrated.

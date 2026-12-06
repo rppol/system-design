@@ -381,7 +381,7 @@ public Order placeOrder(PlaceOrderCommand cmd) {
 
 **Uber**: ran "primarily two monolithic services" circa 2012-2013, where "a single regression within a monolithic code base can bring the whole system (in this case, all of Uber) down." Uber decomposed by domain and reports having grown to "around 2,200 critical microservices" — enough sprawl that it introduced a domain layer on top to manage it (Adam Gluck, "Introducing Domain-Oriented Microservice Architecture", Uber Engineering, 2020-07-23).
 
-**Shopify**: stayed on a Rails monolith but uses "modular monolith" architecture with strict module boundaries enforced by Packwerk, its open-source static-analysis tool that flags dependency and privacy violations between packages ("Enforcing Modularity in Rails Apps with Packwerk", Shopify Engineering, 2020-09-23). Proves microservices are not the only path to maintainability.
+**Shopify**: stayed on a Rails monolith but uses "modular monolith" architecture with strict module boundaries enforced by Packwerk, its open-source static-analysis tool that flags dependency violations between packages (Packwerk 3.0 moved the privacy checks into the separate `packwerk-extensions` gem) ("Enforcing Modularity in Rails Apps with Packwerk", Shopify Engineering, 2020-09-23). Proves microservices are not the only path to maintainability.
 
 ---
 

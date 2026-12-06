@@ -73,9 +73,9 @@ Run `ANALYZE` on the table after any bulk load — the planner's statistics are 
 
 ---
 
-### 4.4 PostgreSQL 18 Changes That Move Plans and Measurements
+### 4.4 PostgreSQL 18 and 19 Changes That Move Plans and Measurements
 
-PostgreSQL 18 (released 2025-09-25) changes three things a query tuner relies on. The measurements in this module were taken on 16.9; the plan shapes still hold, but read these first when your server is 18 or later.
+PostgreSQL 18 (released 2025-09-25) changes three things a query tuner relies on, and PostgreSQL 19 (released 2026-11-19) adds the changes in the table at the end of this section. The measurements in this module were taken on 16.9; the plan shapes still hold, but read these first when your server is 18 or later.
 
 | Change | Before 18 | From 18 | What to do differently |
 |---|---|---|---|
@@ -100,6 +100,18 @@ PostgreSQL 18 (released 2025-09-25) changes three things a query tuner relies on
 The PostgreSQL docs limit it: the planner chooses it only when the leading column has so few distinct values that most leaf pages can be skipped. With thousands of distinct leading values the scan approaches a full index read and a Seq Scan wins. So the rule is now "the leading column must be constrained, unless it has low cardinality", not "or the index is useless". Column-order design is in [Database Internals and Indexing](../database_internals_and_indexing/database_internals_and_indexing.md).
 
 **Asynchronous I/O.** A backend can now queue several reads and keep working, instead of waiting on each `read()`. `io_combine_limit` (128 kB by default) merges adjacent blocks into one request, and `effective_io_concurrency` and `maintenance_io_concurrency` now default to 16 (previously 1 and 10). The effect is largest on cold sequential scans and `VACUUM` on network storage such as EBS, where each synchronous read paid a full device round trip. `io_uring` needs a build with `--with-liburing`, and `io_method` takes effect only at server start. The view `pg_aios` lists in-flight asynchronous I/O. Writes and WAL are still synchronous in 18.
+
+**PostgreSQL 19.** These are the 19 changes that a query tuner meets first:
+
+| Change in 19 | What to do differently |
+|---|---|
+| `NOT IN (subquery)` can become an anti-join when the planner can prove neither side yields NULL | On `NOT NULL` columns, `NOT IN` no longer needs a `NOT EXISTS` rewrite for speed. On nullable columns the rewrite is still needed |
+| Some aggregation can run before a join, which cuts the rows the join must process | Re-check `GROUP BY` queries over a large table joined to a small one before you rewrite them by hand |
+| JIT is off by default (`jit = off`) | Analytic queries that gained from JIT need `SET jit = on` or a per-role setting |
+| `io_workers` is gone; the `worker` pool scales between `io_min_workers` and `io_max_workers` | Rename the setting in config files when you upgrade |
+| `EXPLAIN (ANALYZE, IO)` reports asynchronous I/O activity | Use it to see whether a cold scan actually read ahead |
+| `pg_plan_advice` contrib module: `EXPLAIN (PLAN_ADVICE)` prints the plan's decisions, and `pg_plan_advice.advice` (for example `'JOIN_ORDER(f d)'`) constrains the next plan | Pin a known-good plan shape without a third-party extension. Advice can only pick among plans the planner already considers |
+| `pg_stat_statements` reports generic and custom plan counts | See which prepared statements moved to a generic plan across all sessions |
 
 ## 5. Architecture Diagrams
 
@@ -480,6 +492,8 @@ spring:
           order_updates: true
 
 // Then: saveAll() batches 100 at a time
+// Hibernate silently turns off INSERT batching for @GeneratedValue(strategy = IDENTITY) ids,
+// because it must read each generated id back. Use a SEQUENCE with allocationSize >= batch_size.
 orderRepository.saveAll(orders);  // batchSize inserts at a time
 
 // FIX 2: Direct JDBC batch for maximum performance
@@ -667,11 +681,21 @@ List<Order> orders = namedJdbcTemplate.query(
 | `Hibernate generate_statistics` | Query count and timing statistics |
 | DBeaver / DataGrip | GUI plan visualization of `EXPLAIN ANALYZE` output |
 | depesz EXPLAIN | Online PostgreSQL plan formatter |
-| `pg_hint_plan` (PostgreSQL) / `USE INDEX` (MySQL) | Per-query plan hints. PostgreSQL has no native hint syntax — the extension is the only per-query mechanism |
+| `pg_hint_plan` / `pg_plan_advice` / `USE INDEX` (MySQL) | Per-query plan control. Core PostgreSQL has no hint syntax in SQL: `pg_hint_plan` reads hint comments, and the `pg_plan_advice` contrib module (19+) constrains the planner through an advice string |
 
 ---
 
 ## 12. Interview Questions with Answers
+
+**Q: Why is switching a LAZY collection to EAGER a bad fix for LazyInitializationException?**
+**Short:** Switching a LAZY collection to EAGER turns an occasional N+1 into a permanent one on every query against that entity.
+
+Changing to EAGER stops the exception but converts an occasional N+1 into a permanent one, because every query that loads the parent entity now also loads the collection whether or not it's needed. LazyInitializationException happens when a lazy collection is accessed after the Hibernate session that could fetch it has already closed; switching the mapping to EAGER "fixes" that specific stack trace, but it does so by eager-loading the collection on every single query against that entity type, everywhere in the codebase, forever. The correct fix is scoped to the query that actually needs the data — a `JOIN FETCH` or `@EntityGraph` on that specific repository method — leaving the mapping itself LAZY for every other query path. Reserve EAGER mappings for the rare case where a collection is genuinely needed on nearly every load of its parent, and default to LAZY plus targeted fetch strategies everywhere else.
+
+**Q: Why might `WHERE user_id = '123'` fail to use an index even though user_id is indexed?**
+**Short:** An indexed column loses its index only when a function, cast, or mismatched bind type is applied to the column, not the literal.
+
+In PostgreSQL that exact query does not fail — the quoted literal is untyped at parse time and resolves to the column's type, so the index is used. Verified on PostgreSQL 16.9 against a `bigint` column with a b-tree index, the plan is a Bitmap Index Scan with `Index Cond: (user_id = '123'::bigint)`. The failure mode people are reaching for is a *bind parameter* whose type is already fixed to text before the planner sees it — a JDBC `setString` on an integer column, since pgJDBC sends `varchar` by default — but PostgreSQL does not silently cast per row in that case either; it refuses outright with `ERROR: operator does not exist: bigint = character varying`. So the honest answer has three parts. In PostgreSQL, what actually costs you the index is a function or cast applied to the **column** rather than the literal: `WHERE created_at::date = DATE '2023-06-01'` plans as a Parallel Seq Scan, while the sargable rewrite `created_at >= '2023-06-01' AND created_at < '2023-06-02'` uses the index. In MySQL, the trap runs the other way — an indexed *string* column compared to a *number* forces a float comparison and the manual states the index cannot be used. And in either engine the fix is the same: bind with the column's own type (`setLong`, not `setString`; JPA infers this from the entity field) and never wrap the indexed column in a function or a cast.
 
 **Q: How do you read a PostgreSQL EXPLAIN ANALYZE output?**
 **Short:** Read EXPLAIN ANALYZE from the innermost node outward, comparing estimated versus actual rows to spot stale statistics.
@@ -696,7 +720,7 @@ Option 1: `@Query("SELECT u FROM User u LEFT JOIN FETCH u.orders WHERE u.id IN :
 **Q: What is the performance cliff with OFFSET pagination?**
 **Short:** OFFSET pagination generates and discards every skipped row, so its cost grows linearly with page depth unlike keyset pagination.
 
-OFFSET N requires the database to generate all rows 0 through N+LIMIT-1 and discard 0 through N-1. For OFFSET 1,000,000 LIMIT 20, the database generates 1,000,020 rows and discards 1,000,000. Performance is O(OFFSET) — doubling the page number doubles the query time. At deep pages (export, large dataset), this becomes unbearably slow. Keyset pagination avoids this: `WHERE id > last_id LIMIT 20` uses the index directly, O(1) regardless of depth.
+OFFSET N requires the database to generate all rows 0 through N+LIMIT-1 and discard 0 through N-1. For OFFSET 1,000,000 LIMIT 20, the database generates 1,000,020 rows and discards 1,000,000. Performance is O(OFFSET) — doubling the page number doubles the query time. At deep pages (export, large dataset), this becomes unbearably slow. Keyset pagination avoids this: `WHERE id > last_id ORDER BY id LIMIT 20` uses the index directly, O(1) regardless of depth.
 
 **Q: How does keyset pagination work?**
 **Short:** Keyset pagination uses the last row's sort values as a row-comparison cursor, letting the index seek directly at O(1) cost.
@@ -711,7 +735,7 @@ Best performance: COPY (PostgreSQL) or LOAD DATA INFILE (MySQL), which strip the
 **Q: How does a PreparedStatement improve performance?**
 **Short:** A PreparedStatement lets the database plan a query once and reuse that plan across repeated executions of the same shape.
 
-PreparedStatement separates query planning from execution, so the same query shape is parsed and planned once instead of on every call. The nuance interviewers probe is that `prepareStatement(sql)` does not itself talk to the server in pgJDBC: the driver only promotes the statement to a named server-side prepared statement after it has been executed `prepareThreshold` times (default 5) on the same physical connection, and HikariCP contributes nothing here because it deliberately does no statement caching of its own. Once a server-side statement exists, PostgreSQL runs the first five executions with custom, parameter-specific plans, then builds a generic plan and adopts it only if its estimated cost is not much higher than the average custom-plan cost (`plan_cache_mode` overrides this; `pg_prepared_statements.generic_plans`/`custom_plans` shows what it chose). Benefits: (1) eliminates repeated parse and plan overhead for the same query shape; (2) prevents SQL injection, since parameters cannot change the query structure.
+PreparedStatement separates query planning from execution, so the same query shape is parsed and planned once instead of on every call. The nuance interviewers probe is that `prepareStatement(sql)` does not itself talk to the server in pgJDBC: the driver only promotes the statement to a named server-side prepared statement after it has been executed `prepareThreshold` times (default 5) on the same physical connection, and HikariCP contributes nothing here because it deliberately does no statement caching of its own. Once a server-side statement exists, PostgreSQL runs the first five executions with custom, parameter-specific plans, then builds a generic plan and adopts it only if its estimated cost is not much higher than the average custom-plan cost (`plan_cache_mode` overrides this; `pg_prepared_statements.generic_plans`/`custom_plans` shows what it chose in one session, and from 19 `pg_stat_statements` reports generic and custom plan counts across sessions). Benefits: (1) eliminates repeated parse and plan overhead for the same query shape; (2) prevents SQL injection, since parameters cannot change the query structure.
 
 **Q: What is a Cartesian product in JPA and when does it occur?**
 **Short:** JOIN FETCHing multiple collections at once multiplies the result set, producing rows Hibernate must deduplicate in memory.
@@ -726,12 +750,12 @@ PostgreSQL: (1) Enable `pg_stat_statements` — aggregates all executed queries 
 **Q: What is the work_mem setting and when does it cause disk spills?**
 **Short:** work_mem caps memory per sort or hash operation, and exceeding it forces PostgreSQL to spill the operation to disk.
 
-`work_mem` (PostgreSQL) is the memory available per sort or hash operation per query execution. If a sort exceeds work_mem, PostgreSQL spills to disk (external merge sort). EXPLAIN ANALYZE shows "Sort Method: external merge Disk: XKIB". Signs of work_mem pressure: sorts and hash joins taking unexpectedly long, high temp file usage in pg_stat_database. Fix: increase work_mem for specific queries (`SET LOCAL work_mem = '256MB'`), or add an index to eliminate the sort, or redesign the query. Be careful: work_mem is per-operation per-query, and a complex query can have many operations.
+`work_mem` (PostgreSQL) is the memory available per sort or hash operation per query execution. If a sort exceeds work_mem, PostgreSQL spills to disk (external merge sort). EXPLAIN ANALYZE shows "Sort Method: external merge  Disk: NkB". Signs of work_mem pressure: sorts and hash joins taking unexpectedly long, high temp file usage in pg_stat_database. Fix: increase work_mem for specific queries (`SET LOCAL work_mem = '256MB'`), or add an index to eliminate the sort, or redesign the query. Be careful: work_mem is per-operation per-query, and a complex query can have many operations.
 
 **Q: What query hints are available in PostgreSQL?**
-**Short:** PostgreSQL has no native per-query hints, only planner GUCs that discourage a plan type rather than forbid it outright.
+**Short:** Core PostgreSQL has no SQL hint syntax; enable_* GUCs only discourage plan types, and pg_hint_plan or the 19+ pg_plan_advice module give per-query control.
 
-PostgreSQL has no native per-query hints, only the `enable_*` planner GUCs, and those *discourage* rather than disable. Setting `enable_seqscan = off` adds a huge penalty (the plan's cost jumps to `10000000000.00..10000023147.00` in a measured run) so an index plan wins if one exists — but with no alternative the planner still emits the Seq Scan; the docs say plainly that "it is impossible to suppress sequential scans entirely". Same for `enable_hashjoin`, `enable_nestloop`, `enable_sort`. These are per-session GUCs, not global server settings, so `SET LOCAL enable_nestloop = off` inside a transaction is the safe scoping — but they are still blunt, because they apply to every node in the query, not the one you meant. For real per-query hints use the `pg_hint_plan` extension: `/*+ SeqScan(orders) */` or `/*+ IndexScan(orders orders_user_id_idx) */`. For most cases, fixing statistics (`ANALYZE`, a higher `default_statistics_target`, extended statistics) or correcting `random_page_cost` for your storage is better than any hint.
+PostgreSQL has no native per-query hints, only the `enable_*` planner GUCs, and those *discourage* rather than disable. Setting `enable_seqscan = off` adds a huge penalty (the plan's cost jumps to `10000000000.00..10000023147.00` in a measured run) so an index plan wins if one exists — but with no alternative the planner still emits the Seq Scan; the docs say plainly that "it is impossible to suppress sequential scans entirely". Same for `enable_hashjoin`, `enable_nestloop`, `enable_sort`. These are per-session GUCs, not global server settings, so `SET LOCAL enable_nestloop = off` inside a transaction is the safe scoping — but they are still blunt, because they apply to every node in the query, not the one you meant. For real per-query hints use the `pg_hint_plan` extension: `/*+ SeqScan(orders) */` or `/*+ IndexScan(orders orders_user_id_idx) */`. PostgreSQL 19 also ships the `pg_plan_advice` contrib module: `EXPLAIN (PLAN_ADVICE)` prints advice such as `JOIN_ORDER(f d)` and `HASH_JOIN(d)` for the current plan, and setting `pg_plan_advice.advice` to that string steers later planning. It constrains the planner rather than replacing it, so advice for a plan the planner would never consider is reported as not matched instead of being obeyed. For most cases, fixing statistics (`ANALYZE`, a higher `default_statistics_target`, extended statistics) or correcting `random_page_cost` for your storage is better than any hint.
 
 **Q: How do you count queries in a Spring test to prevent N+1 regression?**
 **Short:** Count queries in tests with a datasource-proxy wrapper asserting a maximum SQL execution count per operation.
@@ -755,20 +779,10 @@ INNER JOIN returns only rows matching on both sides; LEFT JOIN returns every lef
 
 Systematic approach: (1) Get the execution plan from production: `EXPLAIN (ANALYZE, BUFFERS) <query>`. (2) Compare estimated vs actual rows — large gap = stale statistics. Run `ANALYZE tablename`. (3) Check if an index is being used: look for Seq Scan where an Index Scan is expected. (4) Check buffer hit rate in EXPLAIN BUFFERS output: low hit rate = working set exceeds buffer pool. (5) Check for lock contention: `SELECT * FROM pg_locks JOIN pg_stat_activity ON pg_locks.pid = pg_stat_activity.pid WHERE granted = false`. (6) Compare with a known-good plan: `EXPLAIN (ANALYZE)` from before the slowdown and compare cardinality estimates.
 
-**Q: Why is switching a LAZY collection to EAGER a bad fix for LazyInitializationException?**
-**Short:** Switching a LAZY collection to EAGER turns an occasional N+1 into a permanent one on every query against that entity.
-
-Changing to EAGER stops the exception but converts an occasional N+1 into a permanent one, because every query that loads the parent entity now also loads the collection whether or not it's needed. LazyInitializationException happens when a lazy collection is accessed after the Hibernate session that could fetch it has already closed; switching the mapping to EAGER "fixes" that specific stack trace, but it does so by eager-loading the collection on every single query against that entity type, everywhere in the codebase, forever. The correct fix is scoped to the query that actually needs the data — a `JOIN FETCH` or `@EntityGraph` on that specific repository method — leaving the mapping itself LAZY for every other query path. Reserve EAGER mappings for the rare case where a collection is genuinely needed on nearly every load of its parent, and default to LAZY plus targeted fetch strategies everywhere else.
-
-**Q: Why might `WHERE user_id = '123'` fail to use an index even though user_id is indexed?**
-**Short:** An indexed column loses its index only when a function, cast, or mismatched bind type is applied to the column, not the literal.
-
-In PostgreSQL that exact query does not fail — the quoted literal is untyped at parse time and resolves to the column's type, so the index is used. Verified on PostgreSQL 16.9 against a `bigint` column with a b-tree index, the plan is a Bitmap Index Scan with `Index Cond: (user_id = '123'::bigint)`. The failure mode people are reaching for is a *bind parameter* whose type is already fixed to text before the planner sees it — a JDBC `setString` on an integer column, since pgJDBC sends `varchar` by default — but PostgreSQL does not silently cast per row in that case either; it refuses outright with `ERROR: operator does not exist: bigint = character varying`. So the honest answer has three parts. In PostgreSQL, what actually costs you the index is a function or cast applied to the **column** rather than the literal: `WHERE created_at::date = DATE '2023-06-01'` plans as a Parallel Seq Scan, while the sargable rewrite `created_at >= '2023-06-01' AND created_at < '2023-06-02'` uses the index. In MySQL, the trap runs the other way — an indexed *string* column compared to a *number* forces a float comparison and the manual states the index cannot be used. And in either engine the fix is the same: bind with the column's own type (`setLong`, not `setString`; JPA infers this from the entity field) and never wrap the indexed column in a function or a cast.
-
 **Q: What does PostgreSQL 18 asynchronous I/O change for query tuning?**
 **Short:** Sequential scans, bitmap heap scans, and vacuum queue reads ahead through io_method (worker by default), so cold seq scans get cheaper and old timings need re-measuring.
 
-PostgreSQL 18 adds an AIO subsystem: a backend queues several block reads and keeps working instead of blocking on each one. `io_method` selects `worker` (the default, with `io_workers = 3` background processes), `io_uring` (Linux, needs a `--with-liburing` build), or `sync`, and it is fixed at server start. `io_combine_limit` (128 kB) merges adjacent blocks, and `effective_io_concurrency` and `maintenance_io_concurrency` now default to 16. Gains are largest on cold sequential scans and `VACUUM` on high-latency network volumes, so a seq-scan-versus-index comparison measured on 16 can flip on 18. Writes and WAL stay synchronous. Inspect in-flight requests with `pg_aios`, and remember that `EXPLAIN ANALYZE` now includes `BUFFERS` by default, so `shared read` counts appear on every plan.
+PostgreSQL 18 adds an AIO subsystem: a backend queues several block reads and keeps working instead of blocking on each one. `io_method` selects `worker` (the default, with `io_workers = 3` background processes on 18; 19 replaces `io_workers` with a pool that scales between `io_min_workers` and `io_max_workers`), `io_uring` (Linux, needs a `--with-liburing` build), or `sync`, and it is fixed at server start. `io_combine_limit` (128 kB) merges adjacent blocks, and `effective_io_concurrency` and `maintenance_io_concurrency` now default to 16. Gains are largest on cold sequential scans and `VACUUM` on high-latency network volumes, so a seq-scan-versus-index comparison measured on 16 can flip on 18. Writes and WAL stay synchronous. Inspect in-flight requests with `pg_aios`, and remember that `EXPLAIN ANALYZE` now includes `BUFFERS` by default, so `shared read` counts appear on every plan.
 
 ---
 
@@ -789,7 +803,7 @@ PostgreSQL 18 adds an AIO subsystem: a backend queues several block reads and ke
 
 **Problem** (illustrative walkthrough; the numbers are internally consistent, not a published incident): An order management system had a "Get Orders with Customer Details" endpoint taking 8 seconds to return 50 orders. The dashboard auto-refreshed roughly once a second for about 200 concurrent managers, so ~200 requests/s x 51 queries per request ≈ **10,200 DB queries/s**.
 
-**Where every latency below comes from.** All of them are *derived from the query-count model*, not captured from a server, and it is worth seeing the derivation so you can check the arithmetic rather than trust the figures. The endpoint issues 51 serial round trips, and at ~10,200 queries/s the database is saturated at 85% CPU, so each round trip costs roughly `8,000ms / 51 ≈ 157ms` — overwhelmingly queueing delay, not query work. That is the single number the rest follows from, and it is also why the fixes compound: collapsing 51 round trips to 1 removes 98% of them *and* takes the database out of saturation, so the one surviving query returns in ~180ms instead of the 157ms it cost while queued behind fifty others.
+**Where every latency below comes from.** All of them are *derived from the query-count model*, not captured from a server, and it is worth seeing the derivation so you can check the arithmetic rather than trust the figures. The endpoint issues 51 serial round trips, and at ~10,200 queries/s the database is saturated at 85% CPU, so each round trip costs roughly `8,000ms / 51 ≈ 157ms` — overwhelmingly queueing delay, not query work. That is the single number the rest follows from, and it is also why the fixes compound: collapsing 51 round trips to 1 removes 98% of them *and* takes the database out of saturation, so the one surviving query, which now joins 50 customers, returns in ~180ms: slower than one queued lookup at 157ms, but one round trip in place of 51.
 
 **Investigation**:
 1. datasource-proxy logging showed 51 queries per request (50 orders + 1 for order list).
@@ -803,7 +817,7 @@ List<Order> findByStatusWithCustomer(@Param("status") String status);
 ```
 Result: 51 queries → 1 query. 8s → 180ms.
 
-**Fix 2: Cache customer data** (customers change rarely):
+**Fix 2: Cache customer data** (customers change rarely). The orders query goes back to a plain `findByStatus` with no join, and each customer comes from the cache:
 ```java
 @Cacheable(value = "customers", key = "#id")
 public Customer getCustomer(Long id) { return customerRepo.findById(id).orElseThrow(); }

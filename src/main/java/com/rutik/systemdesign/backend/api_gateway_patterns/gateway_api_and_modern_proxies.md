@@ -45,7 +45,7 @@ Ingress is one shared whiteboard: every team writes routing rules on it in whate
 - **kgateway** (formerly Gloo Gateway, donated to the CNCF as a sandbox project in 2025) — another Envoy-based control plane, with Gloo OSS scheduled to reach end-of-life on 31 December 2026 as the project consolidates on the kgateway name.
 - **Traefik** (v3.7, mid-2026) — Go-native, its own dataplane rather than Envoy, full Gateway API v1.5 support with newer patch releases tracking v1.6.
 - **Apache APISIX** — built on NGINX's core with etcd for distributed configuration, Gateway API support layered on top of its native Admin API model.
-- **Kong Gateway** — originated as an NGINX/Lua API gateway (Kong Gateway 3.x also ships a Go-based dataplane option), with the deepest third-party plugin ecosystem of the group.
+- **Kong Gateway** — an NGINX/Lua (OpenResty) API gateway, with the deepest third-party plugin ecosystem of the group.
 - **Istio** — implements Gateway API both for ingress (a `Gateway`/`HTTPRoute` pair) and, via GAMMA, for east-west mesh traffic; covered from the mesh side in the [ambient mesh sub-file](../service_mesh_and_service_discovery/ambient_mesh_and_workload_identity.md).
 
 **Extension mechanisms across the field**: Lua (Kong, APISIX), Wasm (Envoy-based gateways), out-of-process `ext_proc`/`ext_authz` callouts (Envoy-based gateways). The tradeoffs between these — latency, portability, blast radius on failure — are covered in depth in [`technologies/envoy_proxy`](../../technologies/envoy_proxy/envoy_proxy.md) §6.11 and are not repeated here; §6.9 below only covers the one thing that page does not: how an extension point becomes reachable from a `Gateway`/`HTTPRoute` at all.
@@ -79,15 +79,15 @@ flowchart LR
         svc3(["Service: pay-api"]):::store
     end
 
-    gc -->|"parametersRef"| gw
-    gw -->|"parentRefs"| hr
+    gc -->|"gatewayClassName"| gw
+    gw -->|"attached via<br/>parentRefs"| hr
     hr -->|"backendRefs, weight: 90"| svc1
     hr -->|"backendRefs, weight: 10"| svc2
     hr -.->|"backendRefs, cross-ns,<br/>requires grant"| svc3
     rg -.->|"permits reference<br/>from ns: shop"| hr
 ```
 
-Ownership flows top to bottom: the infra provider never touches routing rules, the app team never touches listener or TLS config, and a cross-namespace `backendRef` (dashed) is inert until the target namespace's `ReferenceGrant` explicitly permits it.
+Ownership flows left to right: the infra provider never touches routing rules, the app team never touches listener or TLS config, and a cross-namespace `backendRef` (dashed) is inert until the target namespace's `ReferenceGrant` explicitly permits it.
 
 **Canary via weighted backendRefs**
 
@@ -221,7 +221,7 @@ The grant lives in the *target* namespace (`payments`), not the source — the t
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: order-service-ingress
+  name: order-service-canary   # ingress-nginx also needs a second, primary Ingress for v1
   annotations:
     nginx.ingress.kubernetes.io/canary: "true"
     nginx.ingress.kubernetes.io/canary-weight: "5"
@@ -238,12 +238,12 @@ spec:
         pathType: ImplementationSpecific
         backend:
           service:
-            name: order-service-v1
+            name: order-service-v2
             port:
               number: 8080
 ```
 
-Every one of those five annotations is `nginx.ingress.kubernetes.io`-specific: the same intent on Traefik, APISIX, or Kong is a completely different annotation vocabulary, and the regex-based rewrite path is genuinely NGINX's own dialect, not a portable Kubernetes concept. This is not a bug in the YAML — it works fine on the NGINX Ingress controller — it is the exact problem the Gateway API's typed fields exist to remove.
+The canary model itself is NGINX-specific: the canary Ingress points at v2 and only works next to a second, non-canary Ingress for the same host and path that points at v1. Every one of those five annotations is `nginx.ingress.kubernetes.io`-specific: the same intent on Traefik, APISIX, or Kong is a completely different annotation vocabulary, and the regex-based rewrite path is genuinely NGINX's own dialect, not a portable Kubernetes concept. This is not a bug in the YAML — it works fine on the NGINX Ingress controller — it is the exact problem the Gateway API's typed fields exist to remove.
 
 **Fixed — the `HTTPRoute` from §6.1, restated as the direct replacement:**
 
@@ -256,6 +256,7 @@ metadata:
 spec:
   parentRefs:
   - name: shop-gateway
+    namespace: infra
   hostnames:
   - "shop.example.com"
   rules:
@@ -263,16 +264,24 @@ spec:
     - path: { type: PathPrefix, value: /orders }
       headers:
       - { name: x-canary, value: "true" }
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
     backendRefs:
     - { name: order-service-v2, port: 8080 }
   - matches:
     - path: { type: PathPrefix, value: /orders }
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
     backendRefs:
     - { name: order-service-v1, port: 8080, weight: 95 }
     - { name: order-service-v2, port: 8080, weight: 5 }
 ```
 
-Weight, header matching, and path matching are now core-spec fields with one meaning on every conformant Gateway API implementation — the same YAML works unmodified after swapping `envoy-gateway` for a different `GatewayClass`, which was never true of the annotation blob above.
+One `HTTPRoute` replaces both Ingress objects, and the `URLRewrite` filter does the job of `rewrite-target: /$2` by swapping the matched `/orders` prefix for `/`. Weight, header matching, path matching, and the prefix rewrite are now core-spec fields with one meaning on every conformant Gateway API implementation — the same YAML works unmodified after swapping `envoy-gateway` for a different `GatewayClass`, which was never true of the annotation blob above.
 
 ### 6.4 InferencePool: the LLM-aware backend
 
@@ -301,6 +310,7 @@ metadata:
 spec:
   parentRefs:
   - name: shop-gateway
+    namespace: infra
   rules:
   - matches:
     - path: { type: PathPrefix, value: "/v1/chat/completions" }
@@ -341,7 +351,7 @@ This is the piece [`technologies/envoy_proxy`](../../technologies/envoy_proxy/en
 ## 7. Real-World Examples
 
 - **Kubernetes SIG Network's own migration path.** The `ingress2gateway` tool, which reached 1.0 in March 2026, converts existing NGINX and other Ingress resources into their Gateway API equivalents — the project's own admission that annotation-based Ingress needed a scripted escape hatch, not just documentation, to move teams off it.
-- **The Ingress NGINX Controller retirement.** Kubernetes leadership retired the community-maintained Ingress NGINX Controller on 31 March 2026, citing both maintenance burden and security risk in its annotation-driven surface — the controller retired, not the `Ingress` API it implements, which is precisely the deprecated-vs-frozen-vs-removed distinction in §9.
+- **The Ingress NGINX Controller retirement.** Kubernetes leadership retired the community-maintained Ingress NGINX Controller on 31 March 2026, citing both maintenance burden and security risk in its annotation-driven surface — the controller retired, not the `Ingress` API it implements, which is precisely the deprecated-vs-frozen-vs-removed distinction in §3.
 - **Solo.io donating Gloo Gateway to the CNCF as kgateway** (2025) turned a single-vendor Envoy-based gateway into a CNCF sandbox project built natively for the Gateway API, with the vendor's own Gloo OSS line scheduled for end-of-life at the close of 2026 — a concrete case of a company betting its gateway product's future entirely on the Gateway API rather than a proprietary CRD surface.
 - **Bloomberg, Tetrate, and Nutanix — the Envoy AI Gateway coalition.** Their joint work, released as Envoy AI Gateway v1.0 in mid-2026, exists specifically because ordinary Gateway API traffic management (rate limits on request count, routing on headers) does not fit LLM traffic, where cost varies per request by orders of magnitude and the routing signal is inside a streaming body — the same problem the Inference Extension in §6.4 solves at the resource-model layer.
 
@@ -367,7 +377,7 @@ This is the piece [`technologies/envoy_proxy`](../../technologies/envoy_proxy/en
 
 **Ingress remains a reasonable choice when**: a single small cluster with one team and one controller has no role-separation need, existing Ingress YAML already works, and there is no near-term reason to change controllers or add traffic-splitting requirements Ingress's annotations already satisfy for that one controller.
 
-**Do NOT** read "the community Ingress NGINX Controller is retired" as "the `Ingress` API is removed" — see §9's core principle and the pitfall in §10; conflating the two produces migration urgency that is not actually there for teams on other controllers.
+**Do NOT** read "the community Ingress NGINX Controller is retired" as "the `Ingress` API is removed" — see the "Ingress is frozen, not gone" principle in §3 and the pitfall in §10; conflating the two produces migration urgency that is not actually there for teams on other controllers.
 
 **Use `InferencePool`/EPP-based routing when**: multiple replicas of one model sit behind one gateway and per-request cost or KV-cache locality makes plain round-robin measurably worse than state-aware routing — not for every backend a gateway serves, only ones with the request-cost variance described in §12.
 
@@ -396,7 +406,7 @@ This is the piece [`technologies/envoy_proxy`](../../technologies/envoy_proxy/en
 | **kgateway** | CNCF sandbox Gateway API implementation, formerly Gloo Gateway; the successor Solo.io is consolidating its Envoy-based gateway product line onto |
 | **Traefik** | Go-native proxy with its own dataplane; full Gateway API v1.5/v1.6 support as of its 3.7 line |
 | **Apache APISIX** | NGINX-core, etcd-backed configuration store, Gateway API support layered over its native Admin API |
-| **Kong Gateway** | NGINX/Lua-based with a Go dataplane option; the deepest third-party plugin ecosystem in the field |
+| **Kong Gateway** | NGINX/Lua-based (OpenResty); the deepest third-party plugin ecosystem in the field |
 | **Istio** | Implements Gateway API for both ingress and, via GAMMA, east-west mesh routing — see the [ambient mesh sub-file](../service_mesh_and_service_discovery/ambient_mesh_and_workload_identity.md) |
 | **Gateway API Inference Extension** | The `InferencePool` CRD (GA, `inference.networking.k8s.io/v1`) plus the Endpoint Picker (EPP) extension point for KV-cache- and queue-aware LLM routing |
 | **ingress2gateway** | SIG Network's own tool for converting existing Ingress resources to Gateway API equivalents |
@@ -468,7 +478,7 @@ Solo.io donated Gloo Gateway to the CNCF, which relaunched it as kgateway, a CNC
 **Q: What actually differentiates Envoy Gateway, Traefik, APISIX, and Kong as Gateway API implementations, given they all speak the same HTTPRoute spec?**
 **Short:** The shared resource model is identical; the dataplane, extension mechanism, and configuration-delivery model underneath it are not.
 
-All four accept the same `HTTPRoute`/`Gateway` YAML and route traffic accordingly, but the dataplane compiling it differs: Envoy Gateway and kgateway both compile to Envoy's xDS, Traefik runs its own Go-native proxy core, APISIX runs on NGINX's core with etcd-backed distributed config, and Kong runs on NGINX/Lua with an optional Go-based dataplane. The extension story differs too — Envoy-based gateways get Wasm, `ext_proc`, and `ext_authz` as covered in [`technologies/envoy_proxy`](../../technologies/envoy_proxy/envoy_proxy.md), while Kong's Lua plugin authoring is famously fast to iterate on and APISIX leans on its own plugin runtime. Choosing between them in practice comes down to which extension model a team's use case fits, and whether the team already operates Envoy (making Envoy Gateway or kgateway the path of least new operational surface) or wants to avoid it entirely.
+All four accept the same `HTTPRoute`/`Gateway` YAML and route traffic accordingly, but the dataplane compiling it differs: Envoy Gateway and kgateway both compile to Envoy's xDS, Traefik runs its own Go-native proxy core, APISIX runs on NGINX's core with etcd-backed distributed config, and Kong runs on NGINX/Lua (OpenResty). The extension story differs too — Envoy-based gateways get Wasm, `ext_proc`, and `ext_authz` as covered in [`technologies/envoy_proxy`](../../technologies/envoy_proxy/envoy_proxy.md), while Kong's Lua plugin authoring is famously fast to iterate on and APISIX leans on its own plugin runtime. Choosing between them in practice comes down to which extension model a team's use case fits, and whether the team already operates Envoy (making Envoy Gateway or kgateway the path of least new operational surface) or wants to avoid it entirely.
 
 **Q: What is the actual migration sequence from an existing Ingress deployment to the Gateway API, and what does ingress2gateway automate versus leave for a human?**
 **Short:** Install a GatewayClass/controller, run ingress2gateway to draft routes, then hand-verify anything annotation-driven it can't translate.

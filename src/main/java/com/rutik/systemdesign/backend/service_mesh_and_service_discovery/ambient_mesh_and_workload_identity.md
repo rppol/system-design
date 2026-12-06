@@ -124,7 +124,7 @@ flowchart LR
     end
 ```
 
-The proxy count drops from one-per-pod to one-per-node, which is exactly why the resource numbers in the parent module's §10 tilt so far in ambient's favor — and exactly why a ztunnel restart is a node-wide event rather than a single-pod one (§8). The per-pod and per-node cost figures themselves live in [`service_mesh_and_service_discovery`](service_mesh_and_service_discovery.md) §10 and are not repeated here.
+The proxy count drops from one-per-pod to one-per-node, which is exactly why the resource numbers in the parent module's §8 and §12 tilt so far in ambient's favor — and exactly why a ztunnel restart is a node-wide event rather than a single-pod one (§8). The per-pod and per-node cost figures themselves live in [`service_mesh_and_service_discovery`](service_mesh_and_service_discovery.md) §8 and §12 and are not repeated here.
 
 ---
 
@@ -136,7 +136,7 @@ Sidecar mode's `istio-init` container runs inside every pod, once, before the ap
 
 ### 6.2 HBONE: the tunnel between ztunnels
 
-**HBONE** (HTTP-Based Overlay Network Encapsulation) is Istio's name for tunneling raw TCP bytes inside an HTTP/2 CONNECT stream, secured with mTLS, on a fixed port: **15008**. Ztunnel-to-ztunnel traffic, and the two extra hops when a waypoint is in the path, all speak HBONE. HTTP/2 multiplexing is the reason this is efficient at node scale: a single ztunnel can multiplex traffic for every pod on its node to a given remote node over one long-lived HBONE connection, rather than opening a new TCP connection per pod pair.
+**HBONE** (HTTP-Based Overlay Network Encapsulation) is Istio's name for tunneling raw TCP bytes inside an HTTP/2 CONNECT stream, secured with mTLS, on a fixed port: **15008**. Ztunnel-to-ztunnel traffic, and the two extra hops when a waypoint is in the path, all speak HBONE. HTTP/2 multiplexing is the reason this is efficient at node scale: ztunnel pools HBONE connections by source identity and destination, so many TCP streams from pods that share one service account reach a given remote ztunnel over one long-lived connection, not one new TCP connection per stream. Pods with different identities do not share a connection, because each connection presents one workload's certificate.
 
 ### 6.3 Turning on mTLS with a namespace label
 
@@ -257,8 +257,8 @@ The only structural difference from an ingress `HTTPRoute` is the `parentRefs` t
 ## 7. Real-World Examples
 
 - **Google Cloud Service Mesh** offers ambient mode as a managed configuration of Istio, so teams adopt ztunnel and waypoints without operating `istiod` themselves.
-- **Salesforce** is a long-standing Envoy and Istio contributor and runs its own large-scale service mesh, Hyperforce, built on that stack — the kind of organization the sidecar-vs-ambient resource tradeoff in the parent module's §10 was written for.
-- **Airbnb** runs Istio at scale in sidecar mode across its infrastructure and has evaluated ambient as a lower-overhead deployment model — a concrete illustration that "ambient exists" and "we have migrated to it" are two different facts, and that sidecar mode staying supported (§9) is not a hypothetical concern for large adopters.
+- **Salesforce** is a long-standing Envoy and Istio contributor and runs a large Envoy-based service mesh across its infrastructure, the kind of organization the sidecar-vs-ambient resource tradeoff in the parent module's §8 and §12 was written for.
+- **Airbnb** runs Istio at scale in sidecar mode across its infrastructure, a concrete illustration that "ambient exists" and "we have migrated to it" are two different facts, and that sidecar mode staying supported (§9) is not a hypothetical concern for large adopters.
 - **Bloomberg, Square, and Uber** are named SPIFFE/SPIRE adopters and contributors, using workload identity to secure service-to-service traffic across infrastructure that spans more than one Kubernetes cluster — exactly the scenario in §6.6 where trust-domain federation matters most.
 
 ---
@@ -355,9 +355,9 @@ Under sidecar mode, each pod's Envoy has its own resource requests and its own c
 Sidecar mode's `istio-init` container runs once inside every pod before the app starts, installing iptables rules scoped to that pod's own network namespace. Ambient mode replaces this with `istio-cni`, a long-running agent on each node that a chained CNI plugin notifies whenever a new pod is created; `istio-cni` enters the new pod's network namespace from the host and installs `TPROXY` rules for inbound and `REDIRECT` rules for outbound traffic, both pointed at the node's ztunnel. Iptables is still involved — ambient does not remove it — but the rule-installation work moved from a per-pod init container to a single per-node agent, which is what lets a pod start with zero init containers and zero extra containers at all.
 
 **Q: What is HBONE, and why does it use HTTP/2 CONNECT instead of a raw encrypted TCP tunnel?**
-**Short:** HBONE tunnels TCP over mTLS-secured HTTP/2 CONNECT on port 15008, so one connection can multiplex many pods' traffic between two nodes.
+**Short:** HBONE tunnels TCP over mTLS-secured HTTP/2 CONNECT on port 15008, so one connection can carry many TCP streams between two ztunnels.
 
-HBONE (HTTP-Based Overlay Network Encapsulation) wraps the actual byte stream between two pods inside an HTTP/2 CONNECT stream, authenticated and encrypted with mTLS, always on TCP port 15008. Choosing HTTP/2 CONNECT rather than a bespoke encrypted tunnel protocol buys stream multiplexing for free: a single long-lived HBONE connection between two nodes' ztunnels can carry traffic for many different pod-to-pod pairs at once, instead of requiring a new TCP connection per pair, which is a meaningful part of why ztunnel's per-node overhead stays low even as the number of pods on a node grows.
+HBONE (HTTP-Based Overlay Network Encapsulation) wraps the actual byte stream between two pods inside an HTTP/2 CONNECT stream, authenticated and encrypted with mTLS, always on TCP port 15008. Choosing HTTP/2 CONNECT rather than a bespoke encrypted tunnel protocol buys stream multiplexing for free: a single long-lived HBONE connection between two nodes' ztunnels can carry many TCP streams at once, instead of requiring a new TCP connection per stream. Ztunnel pools these connections by source identity and destination, since each connection presents one workload's certificate, so streams from pods that share a service account share a connection. That pooling is a meaningful part of why ztunnel's per-node overhead stays low even as the number of pods on a node grows.
 
 **Q: What is the difference between node attestation and workload attestation in SPIRE?**
 **Short:** Node attestation verifies the machine once at agent startup; workload attestation verifies each individual process on every SVID request.
@@ -426,10 +426,10 @@ Cilium requires Cilium itself as the cluster's CNI plugin, which lets it push L3
 
 ## 14. Case Study
 
-**Scenario.** A payments platform team runs roughly 40 services in one Istio mesh, all in sidecar mode, and decides to migrate its `checkout` namespace to ambient first as a pilot — motivated by the resource-overhead numbers in the parent module's §10. This scenario is an illustrative composite built from documented Istio behavior (§10's fail-closed rule is verified against Istio's own documentation), not a specific reported incident.
+**Scenario.** A payments platform team runs roughly 40 services in one Istio mesh, all in sidecar mode, and decides to migrate its `checkout` namespace to ambient first as a pilot — motivated by the resource-overhead numbers in the parent module's §8 and §12. This scenario is an illustrative composite built from documented Istio behavior (§10's fail-closed rule is verified against Istio's own documentation), not a specific reported incident.
 
 **What happened.** The team labeled the namespace `istio.io/dataplane-mode: ambient` and rolled every deployment so pods would pick up ztunnel. They did not deploy a waypoint, reasoning that `checkout` had no traffic-splitting or retry requirements that would need one. What they missed was an existing `AuthorizationPolicy`, written months earlier under sidecar mode, that allowed the `cart` service to call `order-service` only on `POST /v2/orders` — an L7 condition. The moment the rollout completed, every call from `cart` to `order-service` began failing: ztunnel could evaluate the source identity but not the HTTP method or path, and per Istio's documented fail-safe behavior, the policy became an implicit `DENY` for all traffic it selected. Checkout was down within minutes of the rollout finishing, not gradually — because the failure mode is a hard deny, not degraded service.
 
-**Diagnosis.** The on-call engineer's first read was a networking regression, since `istioctl authn tls-check` showed mTLS negotiating correctly between `cart` and `order-service` — identity was fine, so the reflex was to rule out the mesh layer entirely. The actual signal was in the `AuthorizationPolicy` itself: any `AuthorizationPolicy` targeting an ambient workload with no waypoint and an L7 condition in its rules is a policy that cannot function in that configuration, and Istio's own tooling can be asked to evaluate whether a given policy would be enforced by a ztunnel or a waypoint.
+**Diagnosis.** The on-call engineer's first read was a networking regression, since ztunnel's metrics showed HBONE connections from `cart` arriving with the correct SPIFFE identity — identity was fine, so the reflex was to rule out the mesh layer entirely. The actual signal was in the `AuthorizationPolicy` itself: any `AuthorizationPolicy` targeting an ambient workload with no waypoint and an L7 condition in its rules is a policy that cannot function in that configuration, and Istio's own tooling can be asked to evaluate whether a given policy would be enforced by a ztunnel or a waypoint.
 
 **Fix and follow-up.** The immediate fix was deploying a waypoint for `checkout` and attaching the existing policy to it via `targetRef`, restoring L7 enforcement exactly as it worked under sidecar mode. The durable fix was procedural: before any subsequent namespace's migration, the team now runs a script that flags every `AuthorizationPolicy` in a target namespace carrying an L7 condition (`to.operation` or a JWT `when` clause) and requires a waypoint to be deployed and the policy re-targeted in the same change, before the namespace label ever flips to ambient.

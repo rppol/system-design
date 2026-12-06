@@ -6,7 +6,7 @@ The parent module ([Authentication and Authorization Systems](auth_and_authoriza
 
 ## 1. Concept Overview
 
-Seven extension specifications, all published or finalized between 2015 and late 2025, close gaps the original OAuth 2.0 / OIDC core left open: **PAR** (RFC 9126) hardens the authorization *request* itself; **RAR** (RFC 9396) replaces coarse scope strings with structured, transaction-level authorization data; **Token Exchange** (RFC 8693) standardizes how one party trades a token for another, distinguishing delegation from impersonation; **CIBA** decouples authentication from the device making the request; **SD-JWT** (RFC 9901) lets a credential holder disclose only some of its claims; **SCIM 2.0** (RFC 7643/7644) automates the identity lifecycle — provisioning and, more importantly, deprovisioning; and the **MCP authorization specification** applies OAuth 2.1 to the newest class of client: an AI agent acting with a user's delegated authority. All seven are in production use today, not speculative drafts — this file states each one's actual standardization status because getting that wrong is worse than not mentioning it. §4.9 covers identity inside a call chain: Transaction Tokens and ID-JAG, both IETF Internet-Drafts, and Kubernetes pod certificates, stable since Kubernetes 1.37.
+Seven extension specifications, all published or finalized between 2015 and 2026, close gaps the original OAuth 2.0 / OIDC core left open: **PAR** (RFC 9126) hardens the authorization *request* itself; **RAR** (RFC 9396) replaces coarse scope strings with structured, transaction-level authorization data; **Token Exchange** (RFC 8693) standardizes how one party trades a token for another, distinguishing delegation from impersonation; **CIBA** decouples authentication from the device making the request; **SD-JWT** (RFC 9901) lets a credential holder disclose only some of its claims; **SCIM 2.0** (RFC 7643/7644) automates the identity lifecycle — provisioning and, more importantly, deprovisioning; and the **MCP authorization specification** applies OAuth 2.1 to the newest class of client: an AI agent acting with a user's delegated authority. All seven are in production use today, not speculative drafts — this file states each one's actual standardization status because getting that wrong is worse than not mentioning it. §4.9 covers identity inside a call chain: Transaction Tokens and ID-JAG, both IETF Internet-Drafts, and Kubernetes pod certificates, stable since Kubernetes 1.37.
 
 ---
 
@@ -419,7 +419,7 @@ public final class RarValidatingParAuthenticationProvider implements Authenticat
         OAuth2PushedAuthorizationRequestAuthenticationToken par =
             (OAuth2PushedAuthorizationRequestAuthenticationToken) authentication;
 
-        String rawDetails = par.getAdditionalParameters().get("authorization_details");
+        String rawDetails = (String) par.getAdditionalParameters().get("authorization_details");
         if (rawDetails != null) {
             JsonArray details = JsonParser.parseString(rawDetails).getAsJsonArray();
             for (JsonElement el : details) {

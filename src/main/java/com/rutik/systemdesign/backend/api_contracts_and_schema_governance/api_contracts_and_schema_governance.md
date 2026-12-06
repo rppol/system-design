@@ -172,10 +172,10 @@ check this" into "the pipeline physically cannot proceed otherwise."
   add an optional field                              yes              yes
   add a new endpoint / operation                     yes              yes
   add a new enum value (tolerant client)              yes              yes
-  add a new enum value (strict client)                 no              yes
+  add a new enum value (strict client)                yes               no
   add a `required` constraint to a field               no              yes
   remove a field                                      yes               no
-  remove an enum value                                 no               no
+  remove an enum value                                 no              yes
   widen a type   (integer -> number)                  yes               no
   narrow a type  (number -> integer)                   no              yes
   rename a field (add+remove, same meaning)            no               no
@@ -258,7 +258,7 @@ sequenceDiagram
 
     Dev->>CI: Open PR with changed contract
     CI->>CI: spectral lint contract.yaml
-    CI->>CI: oasdiff breaking base.yaml revision.yaml
+    CI->>CI: oasdiff breaking --fail-on ERR base.yaml revision.yaml
     alt breaking change found
         CI-->>Dev: Fail check, merge blocked
     else no breaking change
@@ -388,7 +388,7 @@ receives it. AsyncAPI 3.1.0 is the current minor release and added no breaking c
 over 3.0.0.
 
 ```yaml
-asyncapi: 3.0.0
+asyncapi: 3.1.0
 info:
   title: Order Events
   version: 2.1.0
@@ -448,22 +448,18 @@ rules:
   deprecated-operations-need-sunset:
     description: A deprecated operation must document its sunset extension
     severity: error
-    given: "$.paths[*][*][?(@.deprecated==true)]"
+    given: "$.paths[*][?(@.deprecated == true)]"
     then:
       field: "x-sunset"
       function: truthy
 
-  no-nullable-required-field:
-    description: A field cannot be both required and nullable — pick one
-    severity: warn
-    given: "$.components.schemas[*]"
+  no-nullable-keyword:
+    description: OpenAPI 3.1+ dropped nullable, use type ["string", "null"] instead
+    severity: error
+    given: "$.components.schemas..properties[*]"
     then:
-      function: schema
-      functionOptions:
-        schema:
-          type: object
-          not:
-            required: ["nullable"]
+      field: nullable
+      function: undefined
 ```
 
 ```bash
@@ -490,7 +486,7 @@ jobs:
   openapi-breaking-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -505,20 +501,20 @@ jobs:
       - name: Check for breaking changes
         run: |
           curl -sSfL https://raw.githubusercontent.com/oasdiff/oasdiff/main/install.sh | sh
-          ./oasdiff breaking /tmp/base.yaml contracts/orders-api.yaml
+          ./oasdiff breaking --fail-on ERR /tmp/base.yaml contracts/orders-api.yaml
 
   protobuf-breaking-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: bufbuild/buf-action@v1
         with:
           breaking_against: ".git#branch=main"
 ```
 
-`oasdiff breaking` takes the base and revision specs as positional arguments and exits `1`
-the moment it finds a breaking change — no flag needed to fail the step, the process exit
-code does it. `buf-action@v1` is the current unified action (it replaced the older,
+`oasdiff breaking` takes the base and revision specs as positional arguments. By default it
+only prints the changes it finds and exits `0`, so a step without `--fail-on ERR` passes on
+a breaking change. With the flag, an error-level change makes it exit `1` and fails the step. `buf-action@v1` is the current unified action (it replaced the older,
 separate `buf-breaking-action` and `buf-lint-action`, which still work but take no new
 development); on a PR it runs build, lint, format, and breaking checks together and posts
 one summary comment.
@@ -711,7 +707,7 @@ from your organization's default mode.
 |---|---|
 | Spectral | JSON/YAML linter for OpenAPI, AsyncAPI, and Arazzo; style and required-field rules, custom rulesets |
 | Redocly CLI | Lint, bundle, and generate docs for OpenAPI/AsyncAPI/Arazzo descriptions; `redocly lint` |
-| oasdiff | OpenAPI diff and breaking-change detector; `oasdiff breaking` returns a CI-friendly exit code |
+| oasdiff | OpenAPI diff and breaking-change detector; `oasdiff breaking --fail-on ERR` exits non-zero on a breaking change |
 | Buf + Buf Schema Registry | Protobuf build, lint, breaking-change detection, and a hosted schema registry; `buf breaking`, `buf generate` |
 | Arazzo | OpenAPI Initiative spec (1.1.0) for describing multi-step API *workflows* across operations, layered on OpenAPI; 1.1 steps can also reference AsyncAPI operations |
 | springdoc-openapi | Generates an OpenAPI 3.1 document from Spring Boot 4.x controller annotations at runtime or build time |
@@ -745,10 +741,10 @@ A hand-maintained OpenAPI or AsyncAPI document has no mechanism forcing it to st
 
 Backward compatibility is about what the schema *permits*, not what producers *typically* send. A request omitting that field was legal before the change and is rejected after it — that is the definition of a backward-incompatible change, independent of how rare an omitted field actually was in production traffic. This is one of the most common "obviously safe" changes that still needs to go through the diff gate rather than being waved through in review, because the person making the change is reasoning about typical traffic, not about the contract's actual guarantees.
 
-**Q: Why does removing a value from an enum break both backward and forward compatibility, while adding one only sometimes breaks anything?**
-**Short:** Removing a value can orphan already-produced data; adding one only breaks clients that reject unknown values.
+**Q: Why is removing an enum value backward-unsafe and adding one forward-unsafe, and when does each break a real client?**
+**Short:** Removing a value breaks any reader of old data or any client still sending it; adding one breaks only strict readers that reject unknown values.
 
-Removing an enum value means data already written with that value can no longer be validated by the new schema (backward-unsafe) and a new producer can never again emit something an old consumer expecting that value could still see (forward-unsafe) — there is no direction in which removal is safe. Adding a value is safe for a tolerant client that ignores values outside what it recognizes, but unsafe for a strict client — often a generated Java or TypeScript client compiled against a closed enum — that throws on anything outside its known set. The practical fix is deciding, at the governance level, whether your consumers are contractually obligated to tolerate unknown enum values, and gating enum additions as breaking if any are not.
+Removing an enum value is backward-unsafe: data already written with that value fails validation under the new schema, and in a request enum every client that still sends the value is rejected. It is forward-safe in the narrow matrix sense, the same way narrowing number to integer is: an old consumer that reads new data never sees a value it does not know. Adding a value is the mirror image. It is backward-safe, because the new schema accepts all old data, and forward-unsafe for a strict client, often a generated Java or TypeScript client compiled against a closed enum, that throws on anything outside its known set. A tolerant client that ignores values outside what it recognizes is not affected. The practical fix is deciding, at the governance level, whether your consumers are contractually obligated to tolerate unknown enum values, and gating enum additions as breaking if any are not.
 
 **Q: What does BACKWARD compatibility mean in Confluent Schema Registry, concretely?**
 **Short:** A client on the new schema can still read data that was written under the previous schema version.
@@ -830,7 +826,7 @@ A non-transitive check only compares version N to version N-1, so three consecut
 ## 13. Best Practices
 
 - **Lint every contract in CI**, with `--fail-severity` (or the equivalent) set high enough to actually block a merge — an advisory-only linter degrades into noise within a quarter.
-- **Diff against the mainline contract on every PR**, using `oasdiff breaking` for OpenAPI and `buf breaking` for Protobuf, both wired to fail the build on a nonzero exit code.
+- **Diff against the mainline contract on every PR**, using `oasdiff breaking --fail-on ERR` for OpenAPI and `buf breaking` for Protobuf, both wired to fail the build on a nonzero exit code.
 - **Never hand-edit a generated spec.** If it's code-first, regenerate it as a CI step and diff the regenerated output — editing the YAML directly guarantees the next regeneration silently reverts your fix.
 - **Publish the contract as a build artifact of every green pipeline run**, not a manual step — a registry or artifact store that only gets updated "when someone remembers" is not governance, it's a stale cache with extra steps.
 - **Make the registry, not the repository, the deploy gate** once more than one team consumes the contract — a compatibility check that runs locally in one team's CI cannot protect a consumer in a different repository that never ran it.

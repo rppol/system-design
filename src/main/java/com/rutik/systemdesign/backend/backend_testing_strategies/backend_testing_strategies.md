@@ -75,7 +75,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     E2E("E2E Tests<br/>10% - critical flows only")
-    CONTRACT("Contract Tests<br/>5% - consumer-driven Pact")
+    CONTRACT("Contract Tests<br/>per API boundary - Pact")
     INTEGRATION("Integration Tests<br/>20% - Testcontainers, real DB/queue")
     UNIT("Unit Tests<br/>70% - JUnit 6 + Mockito")
 
@@ -218,13 +218,13 @@ class OrderRepositoryIntegrationTest {
     // @ServiceConnection sets spring.datasource.* from the container.
     @Container
     @ServiceConnection
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:19-alpine");
 
     // org.testcontainers.kafka.KafkaContainer: KRaft mode, broker on 9092, and
     // getBootstrapServers() returns a bare host:port with no PLAINTEXT:// prefix.
     // (Use org.testcontainers.kafka.ConfluentKafkaContainer for confluentinc/cp-kafka images.)
     @Container
-    static KafkaContainer kafka = new KafkaContainer(DockerImageName.parse("apache/kafka:4.3.1"));
+    static KafkaContainer kafka = new KafkaContainer(DockerImageName.parse("apache/kafka:4.4.0"));
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {

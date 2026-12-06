@@ -229,13 +229,16 @@ Four questions, in this order. Answer all four before opening any deep tool.
 ```bash
 # The change window: 30 minutes before onset. ALL of these are changes.
 ONSET="2026-08-28T02:14:00Z"
+SINCE=$(date -u -d "$ONSET - 30 minutes" +%Y-%m-%dT%H:%M:%SZ)     # GNU date
 
 kubectl rollout history deployment/checkout                       # our deploys
 argocd app history checkout                                       # GitOps syncs
-launchdarkly-cli audit --since "$ONSET-30m"                       # FLAG RAMPS
-git -C ops/config log --since "$ONSET-30m" --oneline              # config pushes
+curl -s -H "Authorization: $LD_API_KEY" \
+  "https://app.launchdarkly.com/api/v2/auditlog?after=$(date -u -d "$SINCE" +%s)000" \
+  | jq '.items[] | {date, title}'                                 # FLAG RAMPS
+git -C ops/config log --since "$SINCE" --oneline                  # config pushes
 psql -c "SELECT * FROM schema_migrations ORDER BY applied_at DESC LIMIT 5;"
-curl -s https://status.stripe.com/api/v2/summary.json | jq .status # third parties
+curl -s "$VENDOR_STATUS_URL/api/v2/summary.json" | jq .status     # vendors on Statuspage
 # ...and the changes nobody logs:
 #   - a table crossing a size threshold that flips a query plan
 #   - a tenant onboarding that shifted the traffic mix
@@ -408,7 +411,7 @@ HYPOTHESES:
   [OPEN]   lock contention - 214 sessions on wait_event=transactionid at 02:20 (captured)
 
 ARTIFACTS: /tmp/INC-4471/{threads.txt,pg_activity.txt,slow_traces.json,pool.json}
-  Grafana: https://grafana/d/checkout?from=1756347240000&to=1756351800000
+  Grafana: https://grafana/d/checkout?from=1787881440000&to=1787887800000
   Trace exemplar: 7f3a91c2e0 (4,812ms, 99% in inventory.reserve)
 
 NEXT STEP FOR DAYLIGHT: diff the flag-on code path for work inside the FOR UPDATE
@@ -690,7 +693,7 @@ A thread dump is superb for contention but only if the JVM you dumped is represe
 
 ### INC-4471 — checkout p99 210ms to 4.8s, narrated end to end
 
-**System.** A checkout service: 40 pods across 3 AZs, 2,900 RPS steady overnight, PostgreSQL 18 primary with two replicas, HikariCP pool of 20 per pod, p99 SLO of 400ms with a 40ms allocation for the inventory hop.
+**System.** A checkout service: 40 pods across 3 AZs, 2,900 RPS steady overnight, PostgreSQL 19 primary with two replicas, HikariCP pool of 20 per pod, p99 SLO of 400ms with a 40ms allocation for the inventory hop.
 
 #### Timeline
 
@@ -706,7 +709,7 @@ xychart-beta
 
 **02:17** — Alert `CheckoutLatencyBudgetBurn` fires: p99 over 400ms for 3 consecutive minutes — 02:14, 02:15 and 02:16 — burn rate 14x. On-call acknowledges at 02:18.
 
-**02:18** — Responder pins the dashboard from 01:48 to now. Onset is a clean **step** at 02:14, 210ms to 4,800ms in one scrape interval. Shape eliminates leaks, growth and cache decay (§5.2). Error rate 0.3%, essentially unchanged — this is a latency incident, not an availability one.
+**02:18** — Responder pins the dashboard from 01:44 (30 minutes before onset) to now. Onset is a clean **step** at 02:14, 210ms to 4,800ms in one scrape interval. Shape eliminates leaks, growth and cache decay (§5.2). Error rate 0.3%, essentially unchanged — this is a latency incident, not an availability one.
 
 **02:19 — Q1, what changed.** `kubectl rollout history deployment/checkout` shows the last deploy at 12:07 the previous day, 14 hours earlier. Responder records **"no changes"** — which was wrong, and cost ten minutes. The flag audit log was not in the change-window script.
 

@@ -160,7 +160,8 @@ Silo (dedicated app instances + dedicated DB + dedicated cache node
   blended average across 30 enterprise tenants                        ~ $1,800/mo
 ```
 
-Silo costs roughly **200x** a standard pooled tenant and roughly **11x** a premium tenant. That
+A baseline silo costs roughly **190x** a standard pooled tenant and roughly **11x** a premium
+tenant; at the $1,800 blended average the ratios are about 285x and 16x. That
 ratio is the entire economic argument for a three-tier design rather than a two-tier one: the
 30 tenants who contractually require it pay for isolation; the 800 who merely need blast-radius
 protection get it far more cheaply through a smaller shared cell; and the 19,170 who need
@@ -425,7 +426,8 @@ public class TaskSummaryService {
     private final TenantContext tenantContext;   // resolved per request; see the
                                                   // multi_tenancy_and_isolation module
 
-    @Cacheable(value = "taskSummaries", key = "#root.target.tenantContext.tenantId() + ':' + #shortId")
+    // SpEL cannot read a private field without a getter; reference the request-scoped bean instead.
+    @Cacheable(value = "taskSummaries", key = "@tenantContext.tenantId() + ':' + #shortId")
     public TaskSummary getTaskSummary(String shortId) {
         // Defense in depth: even with a correctly namespaced cache key, the query
         // itself must still filter by tenant. The cache is a performance layer,
@@ -465,17 +467,19 @@ public class TenantPredicateStatementInspector implements StatementInspector {
 ```java
 // The test that fails the build the moment this regresses — not a monitoring alert
 // discovered after a customer report, a red test before the code ever ships.
+// Test the inspector itself: JdbcTemplate bypasses Hibernate, so it never calls the inspector.
+private final TenantPredicateStatementInspector inspector = new TenantPredicateStatementInspector();
+
 @Test
 void queryWithoutTenantPredicateIsRejected() {
     assertThrows(MissingTenantPredicateException.class, () ->
-        jdbcTemplate.query("SELECT * FROM tasks WHERE short_id = ?", TASK_MAPPER, "ENG-123"));
+        inspector.inspect("select * from tasks where short_id = ?"));
 }
 
 @Test
 void queryWithTenantPredicateIsAllowed() {
     assertDoesNotThrow(() ->
-        jdbcTemplate.query("SELECT * FROM tasks WHERE tenant_id = ? AND short_id = ?",
-            TASK_MAPPER, TENANT_A, "ENG-123"));
+        inspector.inspect("select * from tasks where tenant_id = ? and short_id = ?"));
 }
 ```
 
@@ -483,7 +487,9 @@ The lesson generalizes past caching: **any identifier that is unique only within
 namespace — a display id, a sequence number, a slug — is unsafe as a standalone key anywhere
 data crosses tenant boundaries: a cache, a search index, a webhook payload, a log line.** The
 fix is never "remember to prefix it correctly"; it is a structural check that makes the
-unprefixed form impossible to ship.
+unprefixed form impossible to ship. The inspector covers only SQL that Hibernate runs: a
+`JdbcTemplate` call or a raw JDBC path skips it, so Postgres Row-Level Security on the pooled
+tier (§3's data-tier table) stays the backstop for every path the inspector cannot see.
 
 ### 4.4 Per-Tenant Quota and Concurrency Enforcement — Shuffle Sharding
 
@@ -772,16 +778,16 @@ provides for cell reassignment.
 | Spring Boot | 4.1.x | REST API, Spring Cloud Gateway filters, `@Cacheable` layer |
 | Spring Framework | 7.x | Bean-scoped `TenantContext`, `@Transactional` boundaries |
 | Spring Cloud Gateway | 2025.1.x "Oakwood" | Edge tenant resolution filter (§4.1) |
-| PostgreSQL | 18 | Tenant registry; per-cell OLTP storage (mechanics owned by the DATA case study) |
-| Valkey | 8.x | Routing cache (§4.2), shuffle-shard partition state, per-tenant rate-limit buckets |
+| PostgreSQL | 19 | Tenant registry; per-cell OLTP storage (mechanics owned by the DATA case study) |
+| Valkey | 9.x | Routing cache (§4.2), shuffle-shard partition state, per-tenant rate-limit buckets |
 | Apache Kafka | 4.3.x (KRaft) | `TenantProvisionedEvent` / `TenantMigratedEvent` fan-out; CDC delta stream for §4.6 |
-| Temporal Java SDK | 1.37.x | Durable provisioning and migration workflows (§4.5, §4.6) |
+| Temporal Java SDK | 1.41.x | Durable provisioning and migration workflows (§4.5, §4.6) |
 | HashiCorp Vault | Transit secrets engine + per-tenant namespaces | Enterprise-tier BYOK, per-silo encryption keys |
 | OpenFGA | CNCF incubating (Zanzibar-model ReBAC/ABAC) | Fine-grained per-tenant authorization beyond RBAC |
 | Resilience4j | 2.4+ (`resilience4j-spring-boot4`) | Bulkhead per shuffle-shard partition, circuit breaker on IdP calls |
 | Micrometer | 1.17+ | Bucketed per-tenant metrics (never raw `tenant_id` as a label — see §9) |
-| Kubernetes | 1.34.x | Namespace-per-cell for Standard/Premium; namespace-per-tenant (or dedicated node pool) for Enterprise |
-| Testcontainers | 1.20+ | Postgres + Kafka + Temporal test server for provisioning-workflow integration tests |
+| Kubernetes | 1.37.x | Namespace-per-cell for Standard/Premium; namespace-per-tenant (or dedicated node pool) for Enterprise |
+| Testcontainers | 2.0.x | Postgres + Kafka + Temporal test server for provisioning-workflow integration tests |
 
 ---
 
@@ -886,8 +892,8 @@ days.** A histogram intended to give per-tenant latency visibility was labeled
 roughly 40 endpoints and 5 status buckets, a theoretical ceiling near 4 million series from one
 metric. Prometheus's own guidance is explicit that per-metric cardinality in the tens of
 thousands degrades memory and query performance; this metric alone produced **1.8 million active
-series within 3 days**, taking the instance's total active series from roughly 40 million to
-230 million and triggering OOM restarts on the metrics pipeline every 6 hours. Fix: replace the
+series within 3 days**, taking the instance's total active series from roughly 40,000 to
+1.84 million and triggering OOM restarts on the metrics pipeline every 6 hours. Fix: replace the
 raw `tenant_id` label with a bucketed tier label (`standard` / `premium` / `enterprise`) for the
 default dashboard, and move true per-tenant latency to a **sampled** trace-based view (1% of
 requests, tagged with the real `tenant_id` in the trace, never in a Prometheus label) — see
@@ -963,7 +969,7 @@ Blended cost per tenant: $272,000 / 20,000            ~   $13.60/tenant/mo
 ```
 
 That blended figure hides the entire point of the design: no tenant actually costs
-$13.60/month — Standard costs about $6.30, Enterprise 200-550x that. The blended average is
+$13.60/month: Standard costs about $6.30, Enterprise 190-555x that. The blended average is
 a finance-department number; capacity and cost decisions here are always made per tier.
 
 ---

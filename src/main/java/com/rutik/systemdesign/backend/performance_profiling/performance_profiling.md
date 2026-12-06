@@ -18,14 +18,14 @@ For profiling Rust binaries, see [Profiling and Benchmarking](../../rust/profili
 
 **Why it matters**: "My service is slow" needs a precise answer. Is it CPU-bound (tight computation loop)? IO-bound (waiting for database, external API)? Memory pressure (frequent GC pauses)? Lock contention (threads waiting)? Each diagnosis has different solutions. Profiling gives you the precise answer.
 
-**Key insight**: The biggest profiling mistake is running intrusive profilers in production — JVM TI-based profilers like VisualVM use safepoints, which can pause the JVM for profiling overhead. Use async-profiler (samples at AsyncGetCallTrace, not safepoints) for production profiling with < 5% overhead.
+**Key insight**: The biggest profiling mistake is running intrusive profilers in production — JVM TI-based profilers like VisualVM use safepoints, which can pause the JVM for profiling overhead. Use async-profiler (it walks the stack from a timer signal, not at safepoints) for production profiling with < 5% overhead.
 
 ---
 
 ## 3. Core Principles
 
 - **Sample-based vs instrumentation-based**: Sample profilers periodically snapshot the call stack (low overhead). Instrumentation profilers add code to every method entry/exit (accurate but high overhead, not for production).
-- **Safepoint bias**: Traditional JVM profilers wait for safepoints to take stack samples. Code that runs frequently between safepoints (tight loops) appears to not consume CPU. async-profiler avoids safepoint bias via AsyncGetCallTrace. JFR's sampler is also asynchronous: from JDK 25 (JEP 518, cooperative sampling) it records the interrupted thread's program counter and stack pointer, then the thread rebuilds that stack at its next safepoint, so the sample location is not biased toward safepoints.
+- **Safepoint bias**: Traditional JVM profilers wait for safepoints to take stack samples. Code that runs frequently between safepoints (tight loops) appears to not consume CPU. async-profiler avoids safepoint bias because it walks the stack from a signal handler, using HotSpot's VMStructs by default since version 4.2. JFR's sampler is also asynchronous: from JDK 25 (JEP 518, cooperative sampling) it records the interrupted thread's program counter and stack pointer, then the thread rebuilds that stack at its next safepoint, so the sample location is not biased toward safepoints.
 - **Heap allocation tracking**: Tracking every allocation is expensive. Use allocation sampling (track a sample of allocations) or allocation profiling (track allocations of specific types).
 - **Production safety**: JFR is the only profiler designed specifically for continuous production use (~1-2% overhead). async-profiler is also production-safe at intervals > 1ms.
 
@@ -110,7 +110,8 @@ Y-axis = call stack depth (bottom = thread root, top = leaf)
 |  execute()  toJson()                             |
 |  parse()    format()                             |
 
-Reading: the widest frames at the bottom are where time is spent.
+Reading: frames at the bottom are wide because every sample passes through them.
+Self time sits in the frames at the top of each tower.
 If "queryDB" is wide, DB calls dominate.
 If "serialize" is wide, serialization dominates.
 Icicle chart (inverted): same but top-down.
@@ -410,7 +411,7 @@ jstack's automatic deadlock detector flags exactly this pattern — each thread 
 
 ## 10. Common Pitfalls
 
-**Safepoint bias in traditional profilers**: VisualVM and older profilers sample only at JVM safepoints. Tight loops without safepoints (character parsing, hash computation) appear to consume zero CPU in these profiles. async-profiler uses AsyncGetCallTrace to sample at any point — use it for accurate CPU profiling.
+**Safepoint bias in traditional profilers**: VisualVM and older profilers sample only at JVM safepoints. Tight loops without safepoints (character parsing, hash computation) appear to consume zero CPU in these profiles. async-profiler samples from a timer signal at any point in execution, so use it for accurate CPU profiling.
 
 **Off-heap memory leaks not visible in heap dumps**: Direct ByteBuffers (NIO, Netty), JNI-allocated memory, and memory-mapped files are not in the heap. A service leaking off-heap memory shows normal heap metrics but grows in system RSS. Use JFR's `jdk.DirectBufferStatistics` event or `/proc/<pid>/smaps` to measure off-heap usage.
 
@@ -451,9 +452,9 @@ jstack's automatic deadlock detector flags exactly this pattern — each thread 
 Take a 30-60 second CPU profile with async-profiler (`-e cpu`), or on JDK 25+ on Linux a JFR recording with `jdk.CPUTimeSample` enabled. Generate a flamegraph. The widest frames near the top of stacks are the CPU hotspots. Look for business logic (your code) vs framework code vs GC. If GC is wide, investigate allocation rate. If serialization or parsing is wide, optimize the data format. If a specific method is wide, inspect it for inefficiencies (unnecessary object creation, redundant computation, unoptimized algorithms).
 
 **Q: What is safepoint bias and why does it matter?**
-**Short:** Safepoint bias hides CPU-intensive tight loops from profilers that only sample at JVM safepoints, unlike async-profiler.
+**Short:** Safepoint bias hides CPU-intensive tight loops from profilers that only sample at JVM safepoints; async-profiler samples from a signal instead.
 
-Traditional JVM profilers (VisualVM, JProfiler with some modes) take stack samples only at JVM safepoints — points where the JVM can pause all threads (method boundaries, loop back-edges, before allocations). Tight loops without safepoints appear to consume zero CPU in these profiles. async-profiler uses AsyncGetCallTrace which can sample at any point in execution, including inside tight loops. Safepoint bias matters when you have CPU-intensive tight loops — traditional profilers will incorrectly show them as not consuming CPU.
+Traditional JVM profilers (VisualVM, JProfiler with some modes) take stack samples only at JVM safepoints — points where the JVM can pause all threads (method boundaries, loop back-edges, before allocations). Tight loops without safepoints appear to consume zero CPU in these profiles. async-profiler walks the stack from a signal handler (HotSpot VMStructs by default since 4.2), so it can sample at any point in execution, including inside tight loops. Safepoint bias matters when you have CPU-intensive tight loops — traditional profilers will incorrectly show them as not consuming CPU.
 
 **Q: Why might a Java service in a small Kubernetes pod run SerialGC, and how do you stop it?**
 **Short:** Through JDK 26, ergonomics pick Serial when the container shows one CPU or under 1792 MB; set `-XX:+UseG1GC` or move to JDK 27.
@@ -468,7 +469,7 @@ The JVM picks a collector from what it can see, and with container support it se
 **Q: How do you read a flamegraph?**
 **Short:** A flamegraph's x-axis is time spent, and its widest top-of-stack frames reveal the hottest executing methods.
 
-The x-axis represents time (or sample count) — width means how much time was spent. The y-axis is call stack depth — bottom is the thread entry point, top is the currently executing method. Wide frames near the top are hot methods. To find the bottleneck: identify the widest frame in the visible stack area. If many narrow top frames converge to a wide bottom frame, the bottleneck is that common ancestor. Colors (in async-profiler) represent categories: yellow = Java code, green = C++ JVM code, red = kernel/native.
+The x-axis represents time (or sample count) — width means how much time was spent. The y-axis is call stack depth — bottom is the thread entry point, top is the currently executing method. Wide frames near the top are hot methods. To find the bottleneck: identify the widest frame in the visible stack area. If many narrow top frames converge to a wide bottom frame, the bottleneck is that common ancestor. Colors (in async-profiler) represent frame types: green = JIT-compiled Java, aqua = inlined Java, yellow = C++ JVM code, red = native user code, orange = kernel.
 
 **Q: What are the JVM flags for GC logging in production?**
 **Short:** Enable unified JVM GC logging with -Xlog:gc* and log rotation to capture pause duration and heap occupancy trends.
@@ -483,7 +484,7 @@ Use async-profiler with `-e alloc`: samples allocation sites, showing which code
 **Q: What is the difference between heap dump and heap histogram?**
 **Short:** A heap histogram is a fast, low-impact object-count snapshot; a full heap dump captures every object reference for deep analysis.
 
-A heap histogram (`jmap -histo` or `jcmd <pid> GC.class_histogram`) lists object counts and sizes by class — fast (seconds), low impact. Good for initial diagnosis. A full heap dump (jmap -dump or -XX:+HeapDumpOnOutOfMemoryError) captures the entire heap with object references — can take seconds to minutes for large heaps, requires significant disk space (heap size bytes), and pauses the JVM during dump (for jmap; JFR heap dumps are asynchronous). Use histogram first; full dump for deep investigation.
+A heap histogram (`jmap -histo` or `jcmd <pid> GC.class_histogram`) lists object counts and sizes by class — fast (seconds), low impact. Good for initial diagnosis. A full heap dump (jmap -dump or -XX:+HeapDumpOnOutOfMemoryError) captures the entire heap with object references — can take seconds to minutes for large heaps, requires significant disk space (heap size bytes), and pauses the JVM during the dump (`jmap` and `jcmd GC.heap_dump` both do; JFR takes no heap dumps, but its `jdk.OldObjectSample` event tracks leak candidates without one). Use histogram first; full dump for deep investigation.
 
 **Q: How do you diagnose thread contention?**
 **Short:** Diagnose thread contention with a thread dump's BLOCKED count and async-profiler's lock event to find the hot lock.
@@ -518,14 +519,14 @@ java \
 JEP 520 adds two JFR events. `jdk.MethodTiming` reports invocation count and approximate min, average, and max duration per filtered method; `jdk.MethodTrace` records a stack trace for every call, which answers "who calls this". Filters name a class, a `Class::method`, a bare method such as `::<clinit>`, or an annotation, for example `jcmd <pid> JFR.start method-timing=@jakarta.ws.rs.GET` followed by `jcmd <pid> JFR.view method-timing`. The JVM rewrites bytecode for the matched methods only and restores it afterwards, so no `-javaagent`, Arthas, or redeploy is needed. The cost is per matched call and the JEP says it does not try to stay within JFR's 1% target, so filter a few methods; tracing a hot method or a whole package will slow the service, and a sampling profile is the right tool for broad questions.
 
 **Q: What is async-profiler and how does it avoid safepoint bias?**
-**Short:** async-profiler uses AsyncGetCallTrace to sample stacks at any point in execution, eliminating traditional safepoint bias.
+**Short:** async-profiler walks the Java stack from a timer signal handler at any point in execution, so its samples carry no safepoint bias.
 
-async-profiler is a low-overhead profiler for Java that uses AsyncGetCallTrace (a JVM internal API) and Linux perf_events to sample call stacks. AsyncGetCallTrace can be called at any signal (including from a signal handler triggered by a timer), not just at JVM safepoints. This eliminates safepoint bias. async-profiler also uses perf_events to sample native and kernel frames, giving a complete picture including time spent in system calls and native libraries — which traditional JVM profilers miss entirely.
+async-profiler is a low-overhead profiler for Java that samples call stacks from a signal handler driven by Linux perf_events or a timer. Since version 4.2 it walks the Java stack itself with HotSpot's VMStructs (the `--cstack vm` mode), which works at any instruction, not just at JVM safepoints. This eliminates safepoint bias. async-profiler also uses perf_events to sample native and kernel frames, giving a complete picture including time spent in system calls and native libraries — which traditional JVM profilers miss entirely.
 
 **Q: How do you find the root cause of a garbage collection spike?**
 **Short:** Find a GC spike's cause by checking the GC log's event type and heap occupancy, then profiling allocation for a young GC spike.
 
-(1) Check GC logs for the spike: what GC event type (Young, Mixed, Full)? What was the heap occupancy before and after? (2) Full GC: old generation full — memory pressure, possibly a leak. (3) Young GC spike: high allocation rate, possibly a hot code path creating many objects. Use async-profiler `-e alloc` to find the allocation site. (4) Check promotion rate — if young objects are surviving to old gen quickly, the survivor spaces are too small — **lower** `-XX:SurvivorRatio`, which is the eden-to-survivor size ratio, so a smaller value means larger survivor spaces (raising it shrinks them) — or objects genuinely live too long, in which case raise `-XX:MaxTenuringThreshold`. (5) Check for humongous object allocations (objects > half a G1 region, default 1 MB/2 = 512 KB) — these bypass young gen and go directly to old gen.
+(1) Check GC logs for the spike: what GC event type (Young, Mixed, Full)? What was the heap occupancy before and after? (2) Full GC: old generation full — memory pressure, possibly a leak. (3) Young GC spike: high allocation rate, possibly a hot code path creating many objects. Use async-profiler `-e alloc` to find the allocation site. (4) Check promotion rate — if young objects are surviving to old gen quickly, the survivor spaces are too small — **lower** `-XX:SurvivorRatio`, which is the eden-to-survivor size ratio, so a smaller value means larger survivor spaces (raising it shrinks them) — or objects genuinely live too long, in which case raise `-XX:MaxTenuringThreshold`. (5) Check for humongous object allocations (objects of at least half a G1 region, which is 512 KB when the region size is 1 MB, as it is on heaps up to about 2 GB) — these bypass young gen and go directly to old gen.
 
 **Q: What is the difference between wall-clock profiling and CPU profiling?**
 **Short:** CPU profiling samples only running threads, while wall-clock profiling also captures threads blocked or waiting on I/O.

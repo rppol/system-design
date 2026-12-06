@@ -10,7 +10,7 @@ Kafka's fundamental design choices differ radically from traditional message bro
 
 Cluster metadata lives inside Kafka itself, in KRaft (Kafka Raft Metadata) mode. A quorum of controller nodes replicates every piece of cluster state — topics, partitions, configs, broker registrations, ACLs — through an internal Raft log, so a Kafka cluster has no external coordination service to run, secure, patch, or size. Each node declares its role with `process.roles` and finds the quorum through `controller.quorum.bootstrap.servers`.
 
-**This module targets Kafka 4.x** (latest release at time of writing: 4.3.1, June 2026). Every default quoted below is the Kafka 4.x default — several are commonly misremembered (`acks` is `all`, `enable.idempotence` is `true`, `linger.ms` is `5`).
+**This module targets Kafka 4.x** (latest feature release: 4.4.0, October 2026). Every default quoted below is the Kafka 4.x default — several are commonly misremembered (`acks` is `all`, `enable.idempotence` is `true`, `linger.ms` is `5`).
 
 > **See also:** [Privacy Engineering & Data Lifecycle](../privacy_engineering_and_data_lifecycle/privacy_engineering_and_data_lifecycle.md) for erasure in Kafka (compacted-topic tombstones, bounded retention); [Search Integration Patterns](../search_integration_patterns/search_integration_patterns.md) for an ordered, idempotent consumer that feeds a search index.
 
@@ -75,7 +75,7 @@ was good advice. Three tiers now exist and they are chosen per topic.
 |------|--------------------|----------------|---------------------------|--------|
 | Local | Broker disk (`log.dirs`) | Full segment copy on reassignment | Page-cache fast | Always |
 | Tiered (KIP-405) | Local hot segments + closed segments in S3/GCS/Azure Blob | Only the local hot set moves | Object-store fetch, tens to hundreds of ms | **GA since Kafka 3.9** |
-| Diskless (KIP-1150) | Object store is the primary log; brokers hold no partition data | Effectively zero — brokers are stateless | Object-store fetch, higher write latency | KIP **Accepted** (2026-03-02); it is a requirements KIP, with implementation in follow-ups KIP-1163 and KIP-1164 — not in 4.3 |
+| Diskless (KIP-1150) | Object store is the primary log; brokers hold no partition data | Effectively zero — brokers are stateless | Object-store fetch, higher write latency | KIP **Accepted** (2026-03-02); it is a requirements KIP, with implementation in follow-ups KIP-1163 and KIP-1164 — not in 4.4 |
 
 **Tiered storage** is the one you can use today. Enable it at the cluster level and then per topic:
 
@@ -152,13 +152,16 @@ workers on a 12-partition topic. Use a consumer group when **order matters**, wh
 exactly-once with transactions, or when Kafka Streams is involved: share groups deliberately
 give up per-key ordering, and there is no share-group equivalent of a read-process-write
 transaction. The delivery counter is the DLQ mechanism — after
-`group.share.delivery.attempt.limit` attempts (broker config, default **5**) the record is
-archived instead of blocking the partition, which is exactly the poison-pill handling a consumer
-group forces you to hand-roll. The other two knobs worth knowing:
-`share.record.lock.duration.ms` (default **30s**) is how long a record is held by one consumer
+`share.delivery.count.limit` attempts (group config; broker default
+`group.share.delivery.count.limit` = **5**) the record is archived instead of blocking the
+partition, which is exactly the poison-pill handling a consumer group forces you to hand-roll.
+Kafka 4.4 adds a real dead-letter topic for share groups (KIP-1191, `share.version=2`, then
+`errors.deadletterqueue.topic.name` on the group), so an archived record can be kept for
+inspection rather than only dropped from delivery. The other two knobs worth knowing:
+`share.record.lock.duration.ms` (broker default `group.share.record.lock.duration.ms`, **30s**) is how long a record is held by one consumer
 before it becomes available again — set it above your p99 processing time or you will
 double-process, and use `RENEW` for work that legitimately runs longer — and
-`group.share.partition.max.record.locks` caps in-flight records per topic-partition.
+`share.partition.max.record.locks` (broker default 2,000) caps in-flight records per topic-partition.
 
 ### Topic Retention Strategies
 
@@ -203,7 +206,7 @@ Kafka 4.x has two rebalance *protocols* (`group.protocol`, default `classic`), a
 **New consumer group protocol, KIP-848 (`group.protocol=consumer`) — GA in Kafka 4.0**
 - Moves assignment from the client-side leader to the broker-side group coordinator; JoinGroup/SyncGroup rounds are replaced by a continuous heartbeat and server-driven reconciliation.
 - Rebalances are incremental by construction — there is no stop-the-world phase and no assignor to pick client-side.
-- Enabled server-side by default (`group.coordinator.rebalance.protocols` defaults to `classic,consumer,streams`), but **consumers must opt in**: `group.protocol` still defaults to `classic` in 4.3. KIP-1274 sets the retirement schedule for the classic protocol: 4.3 logs a warning on every classic-protocol `KafkaConsumer`, 5.0 flips the default to `consumer` and deprecates classic, and 6.0 removes classic support outright.
+- Enabled server-side by default (`group.coordinator.rebalance.protocols` defaults to `classic,consumer,streams`), but **consumers must opt in**: `group.protocol` still defaults to `classic` in 4.4. KIP-1274 sets the retirement schedule for the classic protocol: 4.3 logs a warning on every classic-protocol `KafkaConsumer`, 5.0 flips the default to `consumer` and deprecates classic, and 6.0 removes classic support outright.
 
 ---
 
@@ -267,7 +270,7 @@ flowchart TD
     P0 --> S0("Segment 0<br/>offsets 0-999, CLOSED")
     P0 --> S1("Segment 1<br/>offsets 1000-1999, CLOSED")
     P0 --> S2("Segment 2<br/>offsets 2000+, ACTIVE")
-    P0 --> IDX("Index file<br/>offset to position map,<br/>constant-time seek")
+    P0 --> IDX("Sparse offset index<br/>binary search, then<br/>short forward scan")
 
     class T io
     class P0,P1,P2,P3 base
@@ -276,7 +279,7 @@ flowchart TD
     class IDX mathOp
 ```
 
-orders.placed splits into 4 independently ordered partitions; within Partition 0, closed segments (purple) are immutable on disk, only the newest segment (green) accepts writes, and the index file gives O(1) offset-to-position lookups.
+orders.placed splits into 4 independently ordered partitions; within Partition 0, closed segments (purple) are immutable on disk, only the newest segment (green) accepts writes, and the sparse offset index (one entry per ~4 KB of log, `index.interval.bytes`) is binary-searched to the nearest position, then the reader scans forward to the exact offset.
 
 ### Producer → Topic → Consumer Group Flow
 
@@ -349,9 +352,9 @@ sequenceDiagram
     participant B as Kafka Broker
     participant C as Consumer
 
-    Note over P: enable.idempotence=true<br/>transaction.id=producer-instance-1
+    Note over P: enable.idempotence=true<br/>transactional.id=producer-instance-1
 
-    P->>TC: BEGIN TRANSACTION
+    P->>TC: initTransactions, get PID + epoch
     P->>B: send partition-0 (seq=0)
     P->>B: send partition-1 (seq=0)
     P->>TC: COMMIT TRANSACTION
@@ -776,16 +779,16 @@ Note the asymmetry that makes this a genuine design decision: **consumers can be
 A team used `enable.auto.commit=true` (the default). When a consumer processed 500 records and one threw a NullPointerException, the exception was caught and logged, but the auto-commit timer had already committed the offset. The failed record was silently lost. Fix: always disable auto-commit in business event consumers. Use `commitSync()` only after all records in the batch are confirmed processed.
 
 **Pitfall 3 — max.poll.interval.ms exceeded causing rebalances.**
-A consumer batch included a record that triggered a slow external HTTP call (5 seconds per record). With 500 records per poll, one poll took 2500 seconds. The default `max.poll.interval.ms=300000` (5 minutes) was exceeded. The broker assumed the consumer was dead, triggered a rebalance, reassigned the partition to another instance, which re-processed the same records. Fix: reduce `max.poll.records` to a size that can be processed within `max.poll.interval.ms`. For slow processing, use asynchronous processing with manual flow control, or increase the interval.
+A consumer batch included a record that triggered a slow external HTTP call (5 seconds per record). With 500 records per poll, one poll took 2500 seconds. The default `max.poll.interval.ms=300000` (5 minutes) was exceeded. The consumer's own heartbeat thread then left the group, the coordinator triggered a rebalance, reassigned the partition to another instance, which re-processed the same records. Fix: reduce `max.poll.records` to a size that can be processed within `max.poll.interval.ms`. For slow processing, use asynchronous processing with manual flow control, or increase the interval.
 
 **Pitfall 4 — Using string keys with high cardinality causing partition skew.**
 A team used the full UUID of the user as the partition key. With 12 partitions and 10,000 active users, the hash distribution should be even. However, 90% of their traffic came from 50 enterprise accounts. All enterprise account events hashed to 3 partitions, creating a severe skew. Fix: choose partition keys that distribute load evenly — consider composite keys or a tier-based routing key rather than raw entity IDs for power-law distributed workloads.
 
 **Pitfall 5 — Schema evolution without compatibility check breaking consumers.**
-A producer team changed an Avro field type from `string` to `long` (the field held a numeric ID). They registered the new schema without checking compatibility. Every consumer service was on a fixed schema version and began throwing `SchemaParseException` immediately. The incident lasted 47 minutes. Fix: enforce Schema Registry compatibility mode (BACKWARD or FULL) and add schema compatibility verification as a mandatory CI check before any schema change is merged.
+A producer team changed an Avro field type from `string` to `long` (the field held a numeric ID). They registered the new schema without checking compatibility. Every consumer service was on a fixed schema version and began throwing `SerializationException` (wrapping an Avro `AvroTypeException: Found long, expecting string`) immediately. The incident lasted 47 minutes. Fix: enforce Schema Registry compatibility mode (BACKWARD or FULL) and add schema compatibility verification as a mandatory CI check before any schema change is merged.
 
 **Pitfall 6 — Not configuring min.insync.replicas with acks=all.**
-A team set `acks=all` believing they had full durability. However, `min.insync.replicas` defaulted to 1. With a 3-broker cluster, `acks=all` with `min.insync.replicas=1` means only the leader needs to acknowledge — identical to `acks=1`. When the leader failed before replication, messages were lost. Fix: set `min.insync.replicas=2` for a 3-replica topic. This ensures data is on at least 2 brokers before the producer receives an acknowledgement.
+A team set `acks=all` believing they had full durability. However, `min.insync.replicas` defaulted to 1. With a 3-broker cluster, `acks=all` waits for every replica that is in the ISR at that moment, and `min.insync.replicas=1` lets the ISR shrink to the leader alone without rejecting writes. During a slow-follower episode both followers dropped out of the ISR, so `acks=all` behaved exactly like `acks=1`. When the leader then failed, the writes it alone held were lost. Fix: set `min.insync.replicas=2` for a 3-replica topic. This ensures data is on at least 2 brokers before the producer receives an acknowledgement.
 
 **Pitfall 7 — Ignoring consumer lag until it cascades.**
 A streaming pipeline had consistent 0-lag during normal operations. During a Black Friday traffic spike, producers sent 10x normal volume. Consumers could not keep up and lag grew to 50 million records over 6 hours. Downstream systems dependent on near-real-time data (inventory, pricing) were serving 6-hour-old state. Fix: set lag-based autoscaling (HPA on consumer group lag in Kubernetes via KEDA) with alerting thresholds at 10k records lag. Treat consumer lag as a primary SLA metric, not an afterthought.
@@ -912,7 +915,7 @@ The producer accumulates records in an in-memory batch per partition and sends w
 **Q: What is cooperative-sticky rebalancing and why is it better than eager rebalancing?**
 **Short:** Cooperative-sticky rebalancing revokes only the partitions that must move, letting unaffected consumers keep processing.
 
-In eager rebalancing, all consumers in a group revoke all partitions simultaneously, then the coordinator reassigns all partitions. This causes a full stop-the-world pause — no consumer processes any message during the rebalance, and in large groups that is seconds. In cooperative-sticky rebalancing (`CooperativeStickyAssignor`), only the partitions that need to move are revoked, and only the affected consumers pause briefly. Unaffected consumers continue processing uninterrupted. The rebalance runs in multiple rounds. The trap: it is NOT the default. KIP-726 (Kafka 3.0) set `partition.assignment.strategy` to the preference-ordered list `RangeAssignor, CooperativeStickyAssignor`, and because `RangeAssignor` is first, an unconfigured 4.x consumer still rebalances eagerly. On Kafka 4.x the better answer is not to tune the assignor at all: set `group.protocol=consumer` (KIP-848), which makes assignment broker-driven and incremental with no client-side assignor. That is still opt-in in 4.3, but KIP-1274 already logs a deprecation warning for classic-protocol consumers, makes `consumer` the default in 5.0, and removes classic in 6.0 — so cooperative-sticky is now the legacy fallback for clients that cannot run KIP-848, not the destination.
+In eager rebalancing, all consumers in a group revoke all partitions simultaneously, then the coordinator reassigns all partitions. This causes a full stop-the-world pause — no consumer processes any message during the rebalance, and in large groups that is seconds. In cooperative-sticky rebalancing (`CooperativeStickyAssignor`), only the partitions that need to move are revoked, and only the affected consumers pause briefly. Unaffected consumers continue processing uninterrupted. The rebalance runs in multiple rounds. The trap: it is NOT the default. KIP-726 (Kafka 3.0) set `partition.assignment.strategy` to the preference-ordered list `RangeAssignor, CooperativeStickyAssignor`, and because `RangeAssignor` is first, an unconfigured 4.x consumer still rebalances eagerly. On Kafka 4.x the better answer is not to tune the assignor at all: set `group.protocol=consumer` (KIP-848), which makes assignment broker-driven and incremental with no client-side assignor. That is still opt-in in 4.4, but KIP-1274 already logs a deprecation warning for classic-protocol consumers, makes `consumer` the default in 5.0, and removes classic in 6.0 — so cooperative-sticky is now the legacy fallback for clients that cannot run KIP-848, not the destination.
 
 **Q: What is the Schema Registry and what compatibility modes does it support?**
 **Short:** Schema Registry compatibility modes include BACKWARD, FORWARD, FULL, and transitive variants checked against every historical version.
@@ -924,10 +927,10 @@ The Schema Registry is a centralized service that stores and enforces schemas fo
 
 Kafka guarantees order within a single partition. Records with the same partition key always land in the same partition (hash(key) % numPartitions) and are consumed in order by the assigned consumer. There is no ordering guarantee across partitions. To maintain order for an entity (e.g., all events for order-123), always use the entity ID as the partition key. With `enable.idempotence=true`, setting `max.in.flight.requests.per.connection=5` (up from 1) is safe because the idempotent producer reorders retried batches correctly using sequence numbers.
 
-**Q: What is the purpose of the transaction.id configuration in the producer?**
-**Short:** A stable transaction.id lets the broker fence out a zombie producer instance by bumping its producer epoch on restart.
+**Q: What is the purpose of the transactional.id configuration in the producer?**
+**Short:** A stable transactional.id lets the broker fence out a zombie producer instance by bumping its producer epoch on restart.
 
-The `transaction.id` is a static, application-assigned identifier that enables the broker to fence zombie producers. If a producer instance crashes and a new instance starts with the same `transaction.id`, the broker increments the producer epoch and rejects writes from the old instance (the zombie). This prevents two producer instances from writing to the same transactional stream simultaneously, which would break the exactly-once guarantee. The `transaction.id` must be unique per partition subset the producer writes to and stable across restarts.
+The `transactional.id` is a static, application-assigned identifier that enables the broker to fence zombie producers. If a producer instance crashes and a new instance starts with the same `transactional.id`, the broker increments the producer epoch and rejects writes from the old instance (the zombie). This prevents two producer instances from writing to the same transactional stream simultaneously, which would break the exactly-once guarantee. The `transactional.id` must be unique per producer instance and stable across restarts. Since KIP-447 (Kafka 2.5) it no longer has to map to a fixed set of input partitions, because `sendOffsetsToTransaction(offsets, consumer.groupMetadata())` lets the group coordinator fence a zombie by consumer-group generation.
 
 **Q: How would you implement a consumer that processes messages exactly once, end-to-end?**
 **Short:** End-to-end exactly-once combines producer idempotence and transactions with consumer read_committed isolation or transactional offset commits.
@@ -962,7 +965,7 @@ Consumer lag = Log End Offset - Consumer Committed Offset per partition. Monitor
 **Q: You have a 12-partition topic of independent render jobs and need 200 concurrent workers. How?**
 **Short:** Use a share group (KIP-932), which lets many consumers read the same partition with per-record acknowledgement, so parallelism is no longer capped by partition count.
 
-Use a share group, not a consumer group. In a consumer group the assignment is partition-exclusive, so 12 partitions means at most 12 useful consumers and the other 188 sit idle — the historical answer was to over-partition to 200, which permanently inflates metadata, rebalance time and per-partition memory just to buy transient parallelism. A share group (KIP-932, early access in 4.0 and production-ready in **4.2**, February 2026) lets many `KafkaShareConsumer` instances cooperatively read the *same* partition: the broker hands out individual records under a lock and each is acknowledged separately with `ACCEPT`, `RELEASE` or `REJECT`, plus `RENEW` to extend the lock for legitimately long work. The price is ordering — share groups give up per-key order entirely, so this is only correct because render jobs are independent; anything with a per-entity sequence still needs a consumer group. Two configs decide whether it behaves: `share.record.lock.duration.ms` (default 30s) must exceed your p99 processing time or a slow job gets handed to a second worker and runs twice, and `group.share.delivery.attempt.limit` (default 5) is the built-in poison-pill escape — a record that fails five times is archived rather than blocking the partition, which is the DLQ machinery a consumer group makes you build yourself.
+Use a share group, not a consumer group. In a consumer group the assignment is partition-exclusive, so 12 partitions means at most 12 useful consumers and the other 188 sit idle — the historical answer was to over-partition to 200, which permanently inflates metadata, rebalance time and per-partition memory just to buy transient parallelism. A share group (KIP-932, early access in 4.0 and production-ready in **4.2**, February 2026) lets many `KafkaShareConsumer` instances cooperatively read the *same* partition: the broker hands out individual records under a lock and each is acknowledged separately with `ACCEPT`, `RELEASE` or `REJECT`, plus `RENEW` to extend the lock for legitimately long work. The price is ordering — share groups give up per-key order entirely, so this is only correct because render jobs are independent; anything with a per-entity sequence still needs a consumer group. Two configs decide whether it behaves: `share.record.lock.duration.ms` (default 30s) must exceed your p99 processing time or a slow job gets handed to a second worker and runs twice, and `share.delivery.count.limit` (broker default `group.share.delivery.count.limit` = 5) is the built-in poison-pill escape — a record that fails five times is archived rather than blocking the partition, which is the DLQ machinery a consumer group makes you build yourself.
 
 **Q: Your team wants 90-day retention on a 50 MB/s topic. What do you propose?**
 **Short:** Enable tiered storage (KIP-405, GA since Kafka 3.9) so closed segments move to object storage and only a short local retention window stays on broker disks.
@@ -977,9 +980,9 @@ Enable tiered storage rather than buying disk. Do the arithmetic first, because 
 
 - **Do not let a config change silently disable idempotence**: `enable.idempotence` defaults to `true`, but setting `acks=1` (or `acks=0`, or `retries=0`) without explicitly enabling idempotence turns it off with no error. Set both explicitly so any conflict fails loudly with `ConfigException`.
 
-- **Set `group.protocol=consumer` (KIP-848) in every new consumer deployment**: it is not the default — `group.protocol` still defaults to `classic` in 4.3 — but KIP-1274 now logs a deprecation warning on every classic-protocol consumer, 5.0 flips the default and deprecates classic, and 6.0 removes it, so a new deployment on classic is already writing its own migration ticket. The KIP-848 protocol also removes client-side assignment entirely, which is what makes rebalances broker-driven and incremental. Fall back to the classic protocol with `CooperativeStickyAssignor` set explicitly only where a broker or client library cannot yet run KIP-848 — the default assignor list is `RangeAssignor, CooperativeStickyAssignor` and Range (eager) wins, so on classic you must name the assignor yourself.
+- **Set `group.protocol=consumer` (KIP-848) in every new consumer deployment**: it is not the default — `group.protocol` still defaults to `classic` in 4.4 — but KIP-1274 now logs a deprecation warning on every classic-protocol consumer, 5.0 flips the default and deprecates classic, and 6.0 removes it, so a new deployment on classic is already writing its own migration ticket. The KIP-848 protocol also removes client-side assignment entirely, which is what makes rebalances broker-driven and incremental. Fall back to the classic protocol with `CooperativeStickyAssignor` set explicitly only where a broker or client library cannot yet run KIP-848 — the default assignor list is `RangeAssignor, CooperativeStickyAssignor` and Range (eager) wins, so on classic you must name the assignor yourself.
 
-- **Set transaction.id to a stable, unique identifier per producer instance**: for Kubernetes deployments, use a combination of the pod name and a stable hash. This enables the broker to fence zombie producers on restart.
+- **Set transactional.id to a stable, unique identifier per producer instance**: for Kubernetes deployments, use a combination of the pod name and a stable hash. This enables the broker to fence zombie producers on restart.
 
 - **Never use auto.offset.reset=latest in production for business-critical consumers**: if your consumer group is new or has lost its committed offsets, `latest` silently drops all messages produced while the consumer was down. Use `earliest` and implement idempotent processing instead.
 

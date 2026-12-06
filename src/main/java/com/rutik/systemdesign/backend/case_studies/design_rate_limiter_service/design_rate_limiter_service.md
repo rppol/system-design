@@ -647,8 +647,9 @@ individual PoP stays under its own share.
 study's shape: Envoy's rate-limit HTTP filter calls out, over gRPC, to an external rate-limit
 service (the reference implementation is `envoyproxy/ratelimit`, descended from Lyft's
 original service) with a `domain` and a set of `descriptors` — key/value pairs describing the
-request's rate-limit dimensions (API key, route, etc.) — and the service returns an
-over-limit/under-limit decision plus a per-descriptor `hits_addend` for weighted costs.
+request's rate-limit dimensions (API key, route, etc.), each with an optional `hits_addend` for
+weighted costs. The service returns an overall `OK` or `OVER_LIMIT` code plus a status per
+descriptor.
 Structurally this is the centralized half of §4.3's tradeoff, made pluggable: Envoy owns the
 edge enforcement point, the RLS owns the shared decision, and a real deployment of this
 pattern is exactly where the hybrid's local-lease layer would be added in front of the RLS
@@ -668,8 +669,8 @@ split called out as a functional requirement in §1.
 
 **The IETF `RateLimit` header fields draft** (`draft-ietf-httpapi-ratelimit-headers`) defines
 the standards-track `RateLimit` and `RateLimit-Policy` Structured Fields. As of this writing
-it is at **draft-11 (23 May 2026), Standards Track, not yet an RFC**, with an expiration date
-of 24 November 2026 — check `datatracker.ietf.org` before building against it, since the
+it is at **draft-12 (20 November 2026), Standards Track, not yet an RFC**, with an expiration
+date of 24 May 2027. Check `datatracker.ietf.org` before building against it, since the
 syntax has changed across revisions and can change again before final publication. Emit it
 alongside the de facto `X-RateLimit-*` headers, not instead of them, until it ships.
 

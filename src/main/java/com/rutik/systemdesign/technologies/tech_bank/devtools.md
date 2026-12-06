@@ -3139,11 +3139,16 @@ The readability gain is real — patching three collaborators is three flat line
 
 The suite has to be genuinely independent for this to work, and parallelising is how you discover it is not: a shared database, a fixed port, a temp file with a constant name, or an ordering assumption turns into a flake that appears only under `-n`. Fix those rather than serialising, and note the per-worker startup cost makes it a loss on a small fast suite.
 
-### QUIC Tracker
-**Short:** Interoperability suite probing a QUIC implementation against the spec and publishing a results matrix.
+### QUIC Interop Runner
+**Short:** Test harness that runs QUIC implementations against each other in Docker and publishes a pass/fail interoperability matrix.
 **Kind:** tech
-**Lang:** *
+**Lang:** python
 **Roles:** devtools/testing-and-mocking @1, runtime-systems/io-networking-and-syscalls @2
+**Link:** https://github.com/quic-interop/quic-interop-runner
+
+Each implementation ships a Docker image, and the Python runner pairs every client with every server through a network simulator that can add loss, delay and reordering. Each test case checks one feature, such as the handshake, a file transfer or a retry, and the simulator records pcaps of every run. The live matrix at interop.seemann.io is where QUIC stack authors look first when a pair fails.
+
+Use it to check a new or forked QUIC stack against the main implementations before you deploy it. The runner also tests WebTransport.
 
 ### quote
 **Short:** Quasi-quoting macro that turns Rust syntax written inside a procedural macro into a TokenStream.

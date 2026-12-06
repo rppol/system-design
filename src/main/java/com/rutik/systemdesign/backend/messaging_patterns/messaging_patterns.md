@@ -341,6 +341,7 @@ public class OutboxRelayJob {
     "database.user": "debezium",
     "database.password": "${file:/secrets/postgres-password}",
     "database.dbname": "orderdb",
+    "topic.prefix": "orderdb",
     "plugin.name": "pgoutput",
     "slot.name": "debezium_outbox_slot",
     "table.include.list": "public.outbox_events",
@@ -349,7 +350,7 @@ public class OutboxRelayJob {
     "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
     "transforms.outbox.table.field.event.id": "id",
     "transforms.outbox.table.field.event.key": "aggregate_id",
-    "transforms.outbox.table.field.event.type": "event_type",
+    "transforms.outbox.table.fields.additional.placement": "event_type:header:eventType",
     "transforms.outbox.route.by.field": "aggregate_type",
     "transforms.outbox.route.topic.replacement": "${routedByValue}-events",
 
@@ -416,7 +417,8 @@ public class KafkaConsumerConfig {
 
     @Bean
     public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
-            ConsumerFactory<String, String> consumerFactory) {
+            ConsumerFactory<String, String> consumerFactory,
+            KafkaTemplate<String, String> kafkaTemplate) {
 
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
             new ConcurrentKafkaListenerContainerFactory<>();
@@ -455,9 +457,11 @@ customer noticing before you do.
 **The retry ladder is a schedule, not a loop.** `FixedBackOff(1000L, 3L)` above is right for a
 broker consumer where the fault is usually transient and local. For an external endpoint the
 outage is measured in hours, so the ladder decelerates and terminates on a **wall-clock deadline**.
-Stripe's published schedule is the reference shape: immediately, then 5 min, 30 min, 2 hr, 5 hr,
-10 hr, then every 12 hr, for **72 hours total**, after which the endpoint is disabled and its
-owner is notified.
+Stripe retries a live-mode event with exponential backoff for up to **three days** and emails the
+account owner when an endpoint keeps failing. Svix publishes its exact ladder: immediately, then
+5 s, 5 min, 30 min, 2 h, 5 h, 10 h and 10 h, after which the message is marked failed; an endpoint
+that fails every attempt for 5 days is disabled. The code below uses a ladder of the same shape
+with a 72-hour deadline.
 
 | Decision | Rule | Failure if you get it wrong |
 |---|---|---|
@@ -491,18 +495,25 @@ boolean isRetryable(int status) {
 ```
 
 **Signing.** The subscriber must be able to prove the request came from you and is not a replay.
-The common shape — Stripe's, and the one the **Standard Webhooks** specification codified (adopted
-by OpenAI, Anthropic, Google Gemini, Kong, Svix, Supabase, Vanta and Drata) — is HMAC-SHA256 over
-`timestamp + "." + rawBody`, with both the timestamp and a versioned signature sent as headers,
-verified inside a replay window of roughly five minutes.
+Both common schemes are HMAC-SHA256 with a timestamp inside the signed bytes, verified inside a
+replay window of roughly five minutes. Stripe signs `timestamp + "." + rawBody` and sends
+`Stripe-Signature: t=<ts>,v1=<hex>`. The **Standard Webhooks** specification (adopted by OpenAI,
+Anthropic, Google Gemini, Kong, Svix, Supabase, Vanta and Drata, among others) signs
+`msgId + "." + timestamp + "." + rawBody` and sends three headers: `webhook-id`,
+`webhook-timestamp` and `webhook-signature: v1,<base64>`.
 
 ```java
+// Standard Webhooks: the secret is "whsec_" + base64(key); sign id.timestamp.body
+String msgId = "msg_" + eventId;                              // stable across retries
 long timestamp = Instant.now().getEpochSecond();
+byte[] key = Base64.getDecoder().decode(endpointSecret.substring("whsec_".length()));
 Mac mac = Mac.getInstance("HmacSHA256");
-mac.init(new SecretKeySpec(endpointSecret.getBytes(UTF_8), "HmacSHA256"));
-String sig = HexFormat.of().formatHex(mac.doFinal((timestamp + "." + rawBody).getBytes(UTF_8)));
-req.header("Webhook-Timestamp", String.valueOf(timestamp));
-req.header("Webhook-Signature", "v1," + sig);   // versioned so the scheme itself can rotate
+mac.init(new SecretKeySpec(key, "HmacSHA256"));
+String signed = msgId + "." + timestamp + "." + rawBody;
+String sig = Base64.getEncoder().encodeToString(mac.doFinal(signed.getBytes(UTF_8)));
+req.header("webhook-id", msgId);                              // receiver dedups on this
+req.header("webhook-timestamp", String.valueOf(timestamp));
+req.header("webhook-signature", "v1," + sig);   // versioned so the scheme itself can rotate
 ```
 
 Three signing failures are silent and all three are common: verifying against a
@@ -536,7 +547,8 @@ through the check.
   ]
 }
 
-// v2: Added optional "currency" field (BACKWARD compatible — v1 reader can read v2 data)
+// v2: Added optional "currency" field with a default. BACKWARD: a v2 reader can read v1 data
+// (currency becomes null). Also FORWARD: a v1 reader ignores the extra field. So it passes FULL.
 {
   "type": "record",
   "name": "OrderCreatedEvent",
@@ -550,7 +562,7 @@ through the check.
 }
 ```
 
-```yaml
+```bash
 # Schema Registry compatibility mode
 # Set per-subject or globally
 
@@ -591,8 +603,8 @@ BACKWARD compatibility means the upgraded v2 consumer can read both the old v1 p
 
 ## 7. Real-World Examples
 
-- **Uber**: outbox pattern for all trip lifecycle events; Debezium CDC from MySQL to Kafka; processes billions of events per day
-- **Zalando**: open-sourced their outbox-based approach (Nakadi event bus); all microservice communication via durable events with schema registry
+- **Uber**: built and open-sourced StorageTapper, which reads the MySQL binlog and publishes row changes to Kafka; its DBEvents framework uses that change stream to keep the data lake in sync with production databases
+- **Zalando**: open-sourced Nakadi, an HTTP event bus on top of Kafka that validates every published event against a registered JSON Schema with compatibility rules, so a producer cannot silently break its consumers
 - **Confluent**: Schema Registry as a standard component in Kafka deployments; Avro evolution used by thousands of companies for inter-service contracts
 - **Amazon**: SQS dead letter queues built into the platform; SQS + SNS fan-out for pub/sub at scale across AWS services
 
@@ -653,11 +665,11 @@ public Order createOrder(CreateOrderRequest request) {
 
 **Missing DLQ monitoring**: A team added a DLQ but never monitored it. Over 3 months, 12,000 unprocessable messages accumulated (a bug in the JSON schema had been deployed to production). When the bug was discovered, replaying 12,000 messages caused a spike that overwhelmed downstream services. Fix: alert when DLQ depth > 0; review DLQ messages daily; replay in controlled batches.
 
-**Outbox table growing unbounded**: The outbox relay ran but forgot to delete or mark processed events. After 6 months, the `outbox_events` table had 50 million rows. The `SELECT ... WHERE published_at IS NULL` query did a sequential scan despite the partial index (index was not maintained when rows were only updated, not deleted). Fix: either DELETE processed rows after 7 days, or verify the partial index on `WHERE published_at IS NULL` is used by EXPLAIN.
+**Outbox table growing unbounded**: The outbox relay ran but forgot to delete or mark processed events. After 6 months, the `outbox_events` table had 50 million rows. The `SELECT ... WHERE published_at IS NULL` query did a sequential scan despite the partial index: every publish `UPDATE` left a dead tuple in a 50M-row heap, autovacuum fell behind, the planner's statistics went stale and it stopped trusting the index. Fix: DELETE processed rows after 7 days (or partition the table by day and drop old partitions), and check with EXPLAIN that the partial index on `WHERE published_at IS NULL` is still used.
 
 **Moving an ordered consumer to a share group**: A team switched an `account-events` consumer from a consumer group to a share group to scale past 12 partitions. Share groups hand records of one partition to many consumers and redeliver released or timed-out records out of order, so a `debit` was applied before the `account-opened` it depended on. Fix: keep a consumer group for any per-entity sequence; use share groups only for independent tasks, and make the handler idempotent because a record whose lock expires (`share.record.lock.duration.ms`, 30 s by default) is handed to a second consumer while the first may still be running.
 
-**Using wrong Avro compatibility mode**: A team set compatibility to NONE. A producer added a new required field without a default. All existing consumers that did not have the new schema version crashed on deserialization. Fix: always use BACKWARD compatibility (consumers can read newer schema with defaults for missing fields), deploy consumers before producers.
+**Using wrong Avro compatibility mode**: A team set compatibility to NONE. A producer renamed `totalAmount` to `amount` with no alias and no default. Every consumer still on the old schema failed on deserialization, because its reader schema requires `totalAmount` and the new records do not carry it. Fix: never run NONE on a shared topic. Use BACKWARD as the default (a consumer on the new schema can read data written with the old one, filling defaults for missing fields), or FULL for widely shared topics, and deploy consumers before producers. Schema Registry would then have rejected the rename at registration.
 
 ---
 
@@ -731,7 +743,7 @@ PostgreSQL creates a replication slot for Debezium to read WAL changes. If Debez
 **Q: When would you choose CDC-based outbox relay over a polling relay, and vice versa?**
 **Short:** Choose CDC for near-real-time low-latency publishing, and polling when operational simplicity matters more than latency.
 
-Choose CDC when you need near-real-time publishing and can operate replication infrastructure, and choose polling when simplicity matters more than sub-second latency. The polling relay in §6 runs every 500ms via `@Scheduled(fixedDelay = 500)` and selects up to 100 rows from the outbox table on every tick, trivial to operate since it needs no new infrastructure, but it adds continuous read load to the database and caps latency at roughly 500ms-1s in the best case. Debezium tails the PostgreSQL WAL directly through a logical replication slot and pushes changes to Kafka in under 100ms with zero polling load, but it requires running and monitoring Kafka Connect, managing a replication slot, and a steeper operational learning curve. Uber (§7) runs Debezium at billions-of-events-per-day scale specifically because polling latency would be unacceptable there, while a lower-volume internal service publishing a few thousand events a day is often better served by the simpler relay.
+Choose CDC when you need near-real-time publishing and can operate replication infrastructure, and choose polling when simplicity matters more than sub-second latency. The polling relay in §6 runs every 500ms via `@Scheduled(fixedDelay = 500)` and selects up to 100 rows from the outbox table on every tick, trivial to operate since it needs no new infrastructure, but it adds continuous read load to the database and caps latency at roughly 500ms-1s in the best case. Debezium tails the PostgreSQL WAL directly through a logical replication slot and pushes changes to Kafka in under 100ms with zero polling load, but it requires running and monitoring Kafka Connect, managing a replication slot, and a steeper operational learning curve. Uber (§7) built its own binlog-based CDC (StorageTapper) rather than poll tables at its scale, while a lower-volume internal service publishing a few thousand events a day is often better served by the simpler relay.
 
 **Q: What is the difference between Avro's BACKWARD, FORWARD, and FULL compatibility modes, and when do you need FORWARD specifically?**
 **Short:** FORWARD compatibility lets an old schema read new data, needed when producers must deploy before consumers can update.
@@ -771,7 +783,7 @@ Split the high-volume aggregate's events across a bounded set of sub-keys, and o
 **Q: Why can you not reuse your Kafka consumer's retry policy for delivering webhooks to customers?**
 **Short:** A broker retry assumes a transient local fault, but an external endpoint's outage lasts hours, so a webhook ladder must decelerate and end on a wall-clock deadline.
 
-Because the two failures have different shapes. `FixedBackOff(1000L, 3L)` is right for a broker consumer, where the fault is usually a transient local one — a momentary DB blip, a brief GC pause — and three retries a second apart genuinely resolve it. An external endpoint is down for hours, so the ladder has to decelerate and end on a **wall-clock deadline** rather than an attempt count; Stripe's published schedule is the reference shape, retrying immediately then at 5 min, 30 min, 2 hr, 5 hr, 10 hr and every 12 hr thereafter for 72 hours, after which the endpoint is disabled and its owner notified. Three further differences follow from not owning the far side. Jitter stops being optional, because un-jittered senders re-synchronise and hit the endpoint the instant it recovers, knocking it straight back down. Isolation becomes mandatory, because a shared worker pool means one dead subscriber head-of-line-blocks delivery to everyone else — give each endpoint its own concurrency budget and circuit breaker. And the retryable set narrows to 5xx, 429 and timeouts, since any other 4xx will still be a 4xx in ten hours and retrying it only burns the ladder. Finally, terminal failure must be visible and reversible: persist a delivery-attempt record per event and expose a redrive tool that deduplicates, or one operator clicking "resend" becomes a duplicate storm at every subscriber.
+Because the two failures have different shapes. `FixedBackOff(1000L, 3L)` is right for a broker consumer, where the fault is usually a transient local one — a momentary DB blip, a brief GC pause — and three retries a second apart genuinely resolve it. An external endpoint is down for hours, so the ladder has to decelerate and end on a **wall-clock deadline** rather than an attempt count; Stripe retries with exponential backoff for up to three days and emails the owner of a failing endpoint, and Svix's published ladder runs immediately, then 5 s, 5 min, 30 min, 2 h, 5 h, 10 h and 10 h before marking the message failed. Three further differences follow from not owning the far side. Jitter stops being optional, because un-jittered senders re-synchronise and hit the endpoint the instant it recovers, knocking it straight back down. Isolation becomes mandatory, because a shared worker pool means one dead subscriber head-of-line-blocks delivery to everyone else — give each endpoint its own concurrency budget and circuit breaker. And the retryable set narrows to 5xx, 429 and timeouts, since any other 4xx will still be a 4xx in ten hours and retrying it only burns the ladder. Finally, terminal failure must be visible and reversible: persist a delivery-attempt record per event and expose a redrive tool that deduplicates, or one operator clicking "resend" becomes a duplicate storm at every subscriber.
 
 **Q: What is the one webhook security hole that has no analogue in broker-to-broker messaging?**
 **Short:** The subscriber URL is user-supplied, so your dispatcher can be tricked into making requests to internal addresses — server-side request forgery from inside the VPC.
@@ -801,7 +813,7 @@ SSRF through the subscription URL. In broker messaging every endpoint is one you
 **Fix applied**:
 1. Added `inbox_idempotency` table with `message_id PRIMARY KEY`
 2. Wrapped Kafka consumer in `@Transactional` with inbox INSERT + inventory decrement in same transaction
-3. Added monitoring: alert on `inbox_idempotency` table size growing faster than expected (indicates duplicates)
+3. Added monitoring: a counter of duplicate skips (the `ON CONFLICT DO NOTHING` path returned no row), with an alert on spikes, because a duplicate adds no row to the table and so cannot show up in its size
 4. Added integration test: process same message twice, assert inventory decremented exactly once
 
 **Root cause analysis also found**: The OrderService was using `kafkaTemplate.send()` outside the `@Transactional` boundary. If the DB commit succeeded but Kafka publish failed, the event was lost. Fixed with the outbox pattern — now events are published at-least-once, consumer handles deduplication for exactly-once semantics.

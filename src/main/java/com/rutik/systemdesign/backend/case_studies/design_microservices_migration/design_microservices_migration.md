@@ -116,14 +116,18 @@ validation, cutover, monolith code removal. Timed from the team's first two extr
 ```
 Seam analysis + ACL design                              1.5 weeks
 Service build (endpoints + own DB schema)               3.0 weeks
-CDC pipeline + backfill                                 1.5 weeks
-Dual-run validation (WALL CLOCK, not effort)            4.0 weeks   <- runs in parallel
-Traffic cutover 1% -> 100%                              2.0 weeks   <- runs in parallel
+CDC pipeline + backfill                                 1.5 weeks   <- during the build
+Dual-run validation (WALL CLOCK, not effort)            4.0 weeks
+Traffic cutover 1% -> 100%                              2.0 weeks   <- inside validation
 Monolith dead-code removal                              1.0 weeks
                                                        ----------
 Engineer-effort per slice                              ~7.0 engineer-weeks x 3 engineers = 21
-Wall-clock per slice                                   ~9-10 weeks
+Wall-clock per slice (1.5 + 3.0 + 4.0 + 1.0)           ~9.5 weeks
 ```
+
+Two rows overlap other rows, so the wall clock is shorter than the column sum. One engineer builds
+the CDC pipeline while the other two build the service. The canary ramp starts when the shadow run
+has 7 clean days, so it fills the last 2 weeks of the validation window.
 
 The validation and cutover weeks are wall-clock waiting, not effort, which is what makes
 **pipelining slices** the single biggest schedule lever: with 6 engineers you run two slices offset
@@ -131,7 +135,7 @@ by 4 weeks and the programme finishes in roughly half the serial time.
 
 ```
 Serial:    6 slices x 9.5 weeks                       =  57 weeks
-Two-track: 6 slices, offset 4 weeks                   =  ~32 weeks
+Two-track: 3 slices per track x 9.5, + 4-week offset  =  ~32 weeks
 Engineer-months:  6 x 21 engineer-weeks / 4           =  ~31 engineer-months
 ```
 
@@ -597,7 +601,7 @@ are live, and the two are used together on every slice.
 ```sql
 -- EXPAND: additive only. Old code keeps working; new code can start using the new shape.
 ALTER TABLE inventory_items ADD COLUMN sku_v2 text;                  -- nullable, no rewrite
-CREATE INDEX CONCURRENTLY idx_inventory_sku_v2 ON inventory_items (sku_v2);  -- no ACCESS EXCLUSIVE
+CREATE INDEX CONCURRENTLY idx_inventory_sku_v2 ON inventory_items (sku_v2);  -- writes keep flowing
 
 -- Backfill in bounded batches. NEVER a single UPDATE over 8.2M rows: that takes an
 -- ACCESS EXCLUSIVE-free but very long transaction, bloats the table, and blocks VACUUM.
@@ -621,8 +625,8 @@ END $$;
 
 Three rules that turn this from a pattern into a habit: every schema change ships in its own release
 separate from the code that uses it; `CREATE INDEX CONCURRENTLY` always, because a plain
-`CREATE INDEX` takes an `ACCESS EXCLUSIVE` lock and a 41-million-row index build is a multi-minute
-outage; and the contract phase never runs in the same week as the expand phase, because the whole
+`CREATE INDEX` takes a `SHARE` lock that blocks every `INSERT`, `UPDATE` and `DELETE` on the table
+for the whole build, and on a 41-million-row table that is a multi-minute write outage; and the contract phase never runs in the same week as the expand phase, because the whole
 point is that rollback stays available in between. Full treatment in
 [`../../database_migrations/database_migrations.md`](../../database_migrations/database_migrations.md).
 
@@ -668,6 +672,8 @@ public class InventoryShadowValidator {
     private final InventoryService inventoryService;
     private final MeterRegistry meterRegistry;
     private final AlertingService alertingService;
+    // Micrometer holds a gauge's object weakly: a boxed long passed per call is collected and reads NaN.
+    private final AtomicLong lastMismatches = new AtomicLong();
 
     @Scheduled(fixedDelay = 30000)  // every 30 seconds
     public void validateConsistency() {
@@ -681,7 +687,7 @@ public class InventoryShadowValidator {
             })
             .count();
 
-        meterRegistry.gauge("migration.inventory.mismatch_count", mismatches);
+        meterRegistry.gauge("migration.inventory.mismatch_count", lastMismatches).set(mismatches);
 
         if (mismatches > 5) {
             alertingService.alert("Inventory migration: " + mismatches + " mismatches in 100 samples");
@@ -881,7 +887,7 @@ not continued.
 **The shared database that made everything slower.** The first two extractions shipped in six weeks
 and both kept reading the monolith's tables, because separating the schema "could come later". A
 5-item checkout went from one in-process transaction to six network hops, and **p99 checkout moved
-from 180 ms to 1.4 s** — an 7.8x regression on the most valuable endpoint in the business. Worse,
+from 180 ms to 1.4 s**, a 7.8x regression on the most valuable endpoint in the business. Worse,
 the `@Transactional` boundary now held a HikariCP connection open across those hops, capping
 throughput at roughly 75 orders/second against a Black Friday plan of 400. It took **nine weeks** to
 unpick, more than the original extraction took to build. The rule that came out of it: **a service
@@ -895,7 +901,7 @@ platform-wide. The alert that existed measured the wrong thing: monitor `pg_repl
 directly, not the downstream event rate, because a healthy-looking zero and a catastrophic zero are
 indistinguishable from the consumer side.
 
-**The 94% migration that never finished.** Five of six slices reached `Primary` and stopped there.
+**The 83% migration that never finished.** Five of six slices reached `Primary` and stopped there.
 The monolith's code was still deployed, still compiled, still had its tables, and every schema
 change had to be applied in two places for **fourteen months**. Two engineers were permanently
 allocated to keeping the duplicate paths in step, the infrastructure bill carried both, and new
@@ -1006,6 +1012,7 @@ rewrite. The strangler fig's real advantage is that it never asks for that freez
 ## 11. Interview Discussion Points
 
 **Q: How do you handle in-flight requests during cutover?**
+**Short:** In-flight requests finish on their original backend, so key the flag on user id for sticky sessions and drain long-lived connections.
 
 The gateway weight change takes effect immediately with no pod restart, so in-flight requests
 complete against their original backend and only new requests route at the new weight. There is no
@@ -1018,6 +1025,7 @@ WebSockets or SSE the "immediate" claim is also false, because an existing conne
 its backend until it is closed, so plan for a drain window sized to your connection lifetime.
 
 **Q: What do you do if the new service has a bug after 50% traffic cutover?**
+**Short:** Flip the flag to 0% first, confirm the monolith absorbed the traffic, diagnose from traces, then restart the ladder at 1%.
 
 Flip the feature flag to 0% first, before diagnosing. This routes all traffic back to the monolith
 within seconds with no deployment, and the diagnosis stops being urgent the moment users are off the
@@ -1031,6 +1039,7 @@ changed. This whole answer only holds while the monolith is still warm and its d
 after the `Reclaimed` phase the rollback is a reverse-CDC operation, not a flag flip.
 
 **Q: How long do you run the CDC sync in parallel?**
+**Short:** Run it at least 4 weeks, gated on zero persistent mismatches for 7 consecutive days from a hot-key-weighted validator.
 
 Minimum 4 weeks, and the gate is not the duration but zero persistent mismatches for 7 consecutive
 days. The longer parallel run also doubles as a load test for the new service under real traffic
@@ -1042,6 +1051,7 @@ noise floor that trains everyone to ignore the alert. A validator that cries wol
 validator, since it converts a real signal into background noise.
 
 **Q: What is the distributed monolith anti-pattern and how do you avoid it?**
+**Short:** It is a set of services that share a database or must ship together, and you avoid it with GRANT-enforced table ownership and sagas.
 
 A distributed monolith is a system split into microservices that are still tightly coupled: they
 share a database, have circular synchronous dependencies, or must be deployed together. You now pay
@@ -1056,10 +1066,11 @@ during an incident and will never be removed afterwards. The diagnostic question
 must be released together, they are one service.
 
 **Q: How do you decompose the shared database?**
+**Short:** Use expand-contract one table at a time, with additive changes and throttled backfills first and the old column dropped only after a soak.
 
 Expand-contract, one table at a time, never in one release. Expand means additive-only changes — add
-the new column or table, add its index with `CREATE INDEX CONCURRENTLY` so you do not take an
-`ACCESS EXCLUSIVE` lock that turns a 41-million-row index build into a multi-minute outage, and
+the new column or table, add its index with `CREATE INDEX CONCURRENTLY` so you do not take the
+`SHARE` lock that blocks writes for the whole of a 41-million-row index build, and
 backfill in bounded batches with a sleep between them so the primary's I/O is not saturated. Both
 old and new shapes are live and correct throughout, which is what preserves rollback. Only once
 every reader has moved, and after a deliberate soak of at least a week, does the contract phase drop
@@ -1069,6 +1080,7 @@ schema in the same release as the code that stopped using it — that removes yo
 back exactly when you most want it.
 
 **Q: Which service do you extract first, and why is that not the one causing you the most pain?**
+**Short:** Extract the most independent service, such as read-only search, because the first slice exists to build and prove the migration machinery.
 
 Extract the easiest, most independent one — here, search: read-only, rebuildable from catalog events
 by re-indexing, and with no foreign keys crossing its boundary. The temptation is to start with
@@ -1081,6 +1093,7 @@ built. Choose the order from measurements, not intuition: table co-access from 3
 logs, foreign keys crossing each candidate boundary, and endpoint fan-in from traces.
 
 **Q: You have removed a transaction that used to span orders and inventory. What replaces it?**
+**Short:** A saga of local transactions with idempotent consumers and compensating actions replaces it, and the invariant becomes eventually true.
 
 A saga: a sequence of local transactions, each with a compensating action, coordinated by events
 rather than by a lock. Placing an order writes the order row and an outbox event in one local
@@ -1096,6 +1109,7 @@ reserved stock" is now eventually true rather than always true, and the product 
 live with that window.
 
 **Q: The migration is 94% done and has been for a year. What went wrong and how do you fix it?**
+**Short:** The Reclaimed phase has no owner, so make deletion a dated phase with a named owner and drill or retire the rollback path.
 
 The `Reclaimed` phase has no owner. Five services are live and correct, but the monolith's code and
 tables still exist, so every schema change is applied twice, both systems are paid for, and new
@@ -1108,6 +1122,7 @@ the rollback fortnightly so it is either genuinely available or honestly declare
 The remaining 6% is usually not hard, it is just nobody's job.
 
 **Q: When should you NOT migrate to microservices?**
+**Short:** Do not migrate when the pain is a slow pipeline, mismatched team boundaries, or missing observability, since a modular monolith is often cheaper.
 
 When the pain is not architectural. A 3-hour deploy is very often a 3-hour test suite, and splitting
 the codebase turns one slow suite into fourteen slow suites while adding network latency, partial
@@ -1122,6 +1137,7 @@ infrastructure here rises about 81%, the transition period costs more than eithe
 lasts most of a year.
 
 **Q: Name a migration that was reversed, and what it teaches.**
+**Short:** Segment moved back to a monolith in 2018 because every shared-library change had to be applied once per destination service.
 
 Segment. They moved from a monolith to a service and queue per destination, kept adding roughly
 three destinations a month, and found that operational overhead grew linearly with each one while a
@@ -1138,6 +1154,7 @@ frames and passing data in memory, not from "microservices being wrong". The com
 service count is a dial, not a direction.
 
 **Q: How do you know the migration is actually working, rather than just proceeding?**
+**Short:** Track the four DORA metrics from before slice one, and stop the programme if deploy frequency has not moved after three slices.
 
 Measure the outcome it was justified by, from before slice one. The four DORA metrics are the right
 frame: deployment frequency and change lead time are what the migration is *for* — here 2 per month

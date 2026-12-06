@@ -189,7 +189,7 @@ spec:
   trafficPolicy:
     # Circuit breaker at mesh level
     outlierDetection:
-      consecutiveGatewayErrors: 5       # 5 consecutive 5xx
+      consecutiveGatewayErrors: 5       # 5 consecutive 502/503/504
       interval: 30s                     # evaluated every 30s
       baseEjectionTime: 30s             # eject for 30s initially
       maxEjectionPercent: 50            # never eject more than 50% of instances
@@ -215,7 +215,7 @@ Three of these four numbers control how *fast* the breaker reacts. The fourth, `
 
 | Symbol | What it is |
 |--------|------------|
-| `consecutiveGatewayErrors: 5` | Consecutive 5xx responses from one instance before it becomes a candidate for ejection |
+| `consecutiveGatewayErrors: 5` | Consecutive gateway errors (502, 503 or 504) from one instance before it becomes a candidate for ejection. `consecutive5xxErrors` counts every 5xx |
 | `interval: 30s` | How often Envoy sweeps the pool and applies the ejection decision |
 | `baseEjectionTime: 30s` | How long the first ejection lasts. Repeat offenders are ejected for multiples of it |
 | `maxEjectionPercent: 50` | Hard cap on the fraction of the pool ejected at once, regardless of how many are failing |
@@ -500,9 +500,9 @@ than the two-and-a-half-minute staleness you were trying to fix.
 
 ## 7. Real-World Examples
 
-- **Google**: Envoy was created by Lyft and adopted widely; Google contributed heavily to Istio which uses Envoy; GCP's Traffic Director is a managed service mesh control plane
+- **Google**: Envoy was created by Lyft and adopted widely; Google contributed heavily to Istio which uses Envoy; Google Cloud Service Mesh (which took over Traffic Director) is a managed mesh control plane
 - **Lyft**: originated Envoy proxy to solve their microservices networking challenges (service discovery, circuit breaking, observability) without modifying application code
-- **Shopify**: uses Istio in production; automated mTLS rotation improved security posture; automatic distributed tracing via mesh removed need for per-service tracing instrumentation
+- **Shopify**: uses Istio in production; automated mTLS rotation improved security posture, and the proxies emit request metrics for every service
 - **Airbnb**: migrated from SmartStack (client-side discovery with Zookeeper) to Kubernetes-native discovery with Envoy sidecars
 
 ---
@@ -534,7 +534,7 @@ For liveness probes: NEVER check external dependencies (database, cache, downstr
 
 **Eureka registry cache causing stale instances**: A service instance was terminated but Eureka clients cached the old registry for `registry-fetch-interval-seconds=30`, and Spring Cloud LoadBalancer held its own instance list for another `spring.cloud.loadbalancer.cache.ttl=35s`. For up to a minute after instance termination, some requests were routed to the dead instance, causing connection refused errors. Fix: cut both client-side caches (`eureka.client.registry-fetch-interval-seconds: 5` and `spring.cloud.loadbalancer.cache.ttl: 5s`) and ensure HTTP clients have appropriate connect timeout and retry on first failure.
 
-**Istio breaking existing HTTP health checks during mTLS migration**: A team enabled `STRICT` mTLS across the namespace before updating health check endpoints to use HTTPS. Kubernetes HTTP health checks (non-mTLS) started failing because Istio rejected non-mTLS connections. All pods entered a crash loop. Fix: set mTLS to `PERMISSIVE` first (accepts both mTLS and plaintext), migrate health checks to use Istio's built-in bypass (port 15021 for health checks bypasses mTLS), then switch to `STRICT`.
+**Istio breaking existing HTTP health checks during mTLS migration**: A team had turned off Istio's probe rewrite (`sidecar.istio.io/rewriteAppHTTPProbers: "false"`) to debug a probe, then enabled `STRICT` mTLS across the namespace. The kubelet has no mesh certificate, so its plaintext liveness checks were rejected at the sidecar. All pods entered a crash loop. Fix: set mTLS to `PERMISSIVE` first (accepts both mTLS and plaintext), keep the probe rewrite on (the default in every built-in profile), which points the kubelet at the sidecar agent on port 15020 (`/app-health/<container>/livez`) and lets the agent call the app inside the pod, then switch to `STRICT`.
 
 ---
 
@@ -558,7 +558,7 @@ For liveness probes: NEVER check external dependencies (database, cache, downstr
 **Q: What is a service mesh and what problems does it solve?**
 **Short:** A service mesh is a sidecar-proxy layer providing mTLS, uniform retries/circuit breaking, tracing, and traffic control.
 
-A service mesh is a dedicated infrastructure layer for service-to-service communication. It solves: (1) mTLS between services without code changes (zero-trust security), (2) centralized retry/timeout/circuit breaker policy applied uniformly, (3) automatic distributed tracing and metrics for all service calls, (4) traffic control (canary releases, A/B testing, traffic mirroring) at the infrastructure level. Without a mesh, each service implements these concerns differently or not at all. The mesh uses a sidecar proxy (Envoy) injected into each pod; iptables rules redirect all pod traffic through the sidecar, making it transparent to applications.
+A service mesh is a dedicated infrastructure layer for service-to-service communication. It solves: (1) mTLS between services without code changes (zero-trust security), (2) centralized retry/timeout/circuit breaker policy applied uniformly, (3) uniform metrics and proxy-generated trace spans for all service calls (the app must still forward trace-context headers so the spans join into one trace), (4) traffic control (canary releases, A/B testing, traffic mirroring) at the infrastructure level. Without a mesh, each service implements these concerns differently or not at all. The mesh uses a sidecar proxy (Envoy) injected into each pod; iptables rules redirect all pod traffic through the sidecar, making it transparent to applications.
 
 **Q: What is the difference between liveness and readiness probes?**
 **Short:** Liveness failure restarts the container; readiness failure only removes the pod from load-balancer endpoints.
@@ -568,12 +568,12 @@ Liveness determines if the process is alive — failure triggers a container res
 **Q: What is the difference between client-side and server-side service discovery?**
 **Short:** Client-side discovery has the client query a registry and load balance itself; server-side puts that behind a load balancer.
 
-In client-side discovery, the service queries a registry (Eureka, Consul) for available instances and performs load balancing itself using a client-side library (Spring Cloud LoadBalancer). The client knows about all instances and can implement sophisticated routing (zone-aware, latency-based). The downside is logic in every service and a tightly coupled registry. In server-side discovery, the client makes a request to a load balancer or DNS name; the load balancer queries the registry. The client is simpler but there is an extra network hop. Kubernetes Services are a form of server-side discovery using iptables/IPVS at the node level, which adds minimal latency.
+In client-side discovery, the service queries a registry (Eureka, Consul) for available instances and performs load balancing itself using a client-side library (Spring Cloud LoadBalancer). The client knows about all instances and can implement sophisticated routing (zone-aware, latency-based). The downside is logic in every service and a tightly coupled registry. In server-side discovery, the client makes a request to a load balancer or DNS name; the load balancer queries the registry. The client is simpler but there is an extra network hop. Kubernetes Services are a form of server-side discovery using iptables or nftables rules at the node level, which adds minimal latency.
 
 **Q: How does Istio implement circuit breaking without code changes?**
 **Short:** Istio's DestinationRule outlierDetection ejects an unhealthy upstream instance at the Envoy sidecar level.
 
-Istio's `DestinationRule` `outlierDetection` configuration implements circuit breaking at the Envoy sidecar level. You configure: `consecutiveGatewayErrors` (how many 5xx responses before ejecting an instance), `interval` (how often to evaluate), `baseEjectionTime` (how long to eject for), and `maxEjectionPercent` (max percentage of instances to eject simultaneously). When Envoy detects that a specific upstream instance is returning errors, it stops routing traffic to that instance for the ejection period, then gradually re-admits it. This works for any service regardless of language or framework.
+Istio's `DestinationRule` `outlierDetection` configuration implements circuit breaking at the Envoy sidecar level. You configure: `consecutiveGatewayErrors` (how many consecutive 502, 503 or 504 responses before ejecting an instance; `consecutive5xxErrors` counts every 5xx), `interval` (how often to evaluate), `baseEjectionTime` (how long to eject for), and `maxEjectionPercent` (max percentage of instances to eject simultaneously). When Envoy detects that a specific upstream instance is returning errors, it stops routing traffic to that instance for the ejection period, then re-admits it. This works for any service regardless of language or framework.
 
 **Q: What is mTLS in a service mesh and why is it important?**
 **Short:** mTLS means both client and server present certificates, giving mutual authentication plus in-cluster encryption.
@@ -601,9 +601,9 @@ Split traffic between two DestinationRule subsets by weight in the VirtualServic
 A VirtualService controls where a request routes to, and a DestinationRule controls how the connection to a chosen destination behaves. VirtualService owns request-level routing: path matching, header-based routing, traffic-weight splitting between subsets, retries, timeouts, and fault injection. DestinationRule owns connection-level policy applied once the destination is chosen: subset definitions that map a label like `version: v2` to a name a VirtualService can reference, the `outlierDetection` circuit breaker, and `connectionPool` limits like `maxConnections: 100`. A common interview trap is describing the circuit breaker as a VirtualService feature — it lives entirely in DestinationRule's `trafficPolicy.outlierDetection` block, as shown in §6, and in practice the two are almost always defined together.
 
 **Q: What are the concrete steps to migrate a namespace from PERMISSIVE to STRICT mTLS without an outage?**
-**Short:** Deploy PERMISSIVE mTLS first, verify coverage and reroute health checks, then switch the namespace to STRICT.
+**Short:** Deploy PERMISSIVE mTLS first, verify that all traffic uses mTLS and that probes go through the sidecar agent, then switch to STRICT.
 
-Deploy PERMISSIVE mode first so every pod accepts both plaintext and mTLS, migrate health checks to Istio's mTLS-bypass port, then switch to STRICT. Step one: apply a `PeerAuthentication` with `mode: PERMISSIVE`, which lets sidecars accept both encrypted and plaintext traffic so nothing breaks while some callers still lack a sidecar. Step two: verify every caller-callee pair actually negotiates mTLS with `istioctl authn tls-check`, and repoint any Kubernetes health check that hits the pod directly to Istio's reserved port 15021 (`/healthz/ready`), which bypasses mTLS specifically for kubelet probes. Step three: only after tls-check shows 100% mTLS traffic and health checks pass through 15021, flip `PeerAuthentication` to `mode: STRICT` — the case study in §10 is the cautionary tale, since skipping straight to STRICT before fixing health checks crash-loops every pod in the namespace at once.
+Deploy PERMISSIVE mode first so every pod accepts both plaintext and mTLS, confirm that kubelet probes go through the sidecar agent, then switch to STRICT. Step one: apply a `PeerAuthentication` with `mode: PERMISSIVE`, which lets sidecars accept both encrypted and plaintext traffic so nothing breaks while some callers still lack a sidecar. Step two: verify that every caller-callee pair negotiates mTLS, with the `connection_security_policy="mutual_tls"` label on `istio_requests_total` or the Kiali security badges, and find any pod with `sidecar.istio.io/rewriteAppHTTPProbers: "false"`. Probe rewrite is on by default and points the kubelet at the sidecar agent on port 15020 (`/app-health/<container>/livez`), which calls the app inside the pod. Without it, the kubelet has no mesh certificate and STRICT rejects its probes. Step three: only after the metrics show 100% mTLS traffic and every probe goes through the agent, flip `PeerAuthentication` to `mode: STRICT` — the case study in §10 is the cautionary tale, since skipping straight to STRICT before fixing health checks crash-loops every pod in the namespace at once.
 
 **Q: What is the actual resource and latency cost of putting an Envoy sidecar in front of every pod?**
 **Short:** Roughly 0.20 vCPU and 60MB of RAM per sidecar, and about 2.7ms of added p99 latency for both proxies on a call combined, not per hop.
@@ -644,7 +644,7 @@ The two settings solve the same problem in incompatible ways, and only the start
 - Configure `maxEjectionPercent` on DestinationRule to prevent the circuit breaker from ejecting all instances simultaneously
 - Use `ServiceEntry` to register external services (third-party APIs, databases) in the mesh for uniform observability
 - Label all pods with `version` label for subset-based traffic splitting (canary deployments)
-- Test mTLS configuration with `istioctl authn tls-check`
+- Check mTLS coverage with the `connection_security_policy` label on `istio_requests_total`, or the Kiali security view
 - Monitor Envoy sidecar resource usage — CPU and memory overhead is real (~0.20 vCPU and ~60MB RAM per sidecar at 1,000 rps)
 - Use Kiali to visualize service topology and identify unexpected cross-service connections
 
@@ -658,7 +658,7 @@ The two settings solve the same problem in incompatible ways, and only the start
 1. Installed Istio with `PERMISSIVE` mTLS; validated all services continued to work
 2. Switched to `STRICT` mTLS — automatic certificate issuance and rotation for all 25 services took 2 days
 3. Removed all per-service circuit breaker and retry code; replaced with Istio DestinationRule and VirtualService configs
-4. Automatic distributed tracing (Kiali + Jaeger) revealed that 3 services had undocumented synchronous dependencies on a slow legacy service
+4. Proxy trace spans in Jaeger (after each service forwarded trace headers) and the Kiali traffic graph revealed that 3 services had undocumented synchronous dependencies on a slow legacy service
 5. Canary deployments via VirtualService weight routing replaced manual rolling deployments
 
 **Results**:

@@ -296,7 +296,7 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
         return
     }
     // 1. Quota FIRST. A tenant over budget is rejected before we spend CPU on it.
-    if !s.quota.Allow(meta.Tenant, len(r.ContentLength)) {
+    if !s.quota.Allow(meta.Tenant, r.ContentLength) {
         w.Header().Set("Retry-After", "60")
         http.Error(w, "tenant profile quota exhausted", http.StatusTooManyRequests)
         return
@@ -371,7 +371,7 @@ The key is the ELF build-id (`.note.gnu.build-id`, a 20-byte hash the linker emb
 |---|---|---|
 | Extract build-id | CI, at link time | `readelf -n ./service \| grep 'Build ID'` |
 | Upload debuginfo | CI, post-build | Strip to a `.debug` file, upload keyed by build-id. ~40 MB per binary |
-| Agent reports build-id | Runtime | Read from its own `/proc/self/notes` or the mapped ELF header |
+| Agent reports build-id | Runtime | Read the `.note.gnu.build-id` ELF note from `/proc/self/exe`, or from each mapped ELF listed in `/proc/self/maps` |
 | Resolve at ingest | Normalizer | Look up build-id, memoize the address→symbol map in an LRU |
 | Retain debuginfo | Debuginfo store | **>= the profile retention window.** See §9.2 |
 
@@ -742,14 +742,14 @@ The ingest quota deserves emphasis: **check it before you parse.** A tenant that
 
 | Layer | Choice | Alternatives | Note |
 |---|---|---|---|
-| In-process profiler (JVM) | async-profiler, JFR (`CPUTimeSample`, JDK 25+) | Honest Profiler | JFR's JDK 25 event removes safepoint bias without a native agent |
+| In-process profiler (JVM) | async-profiler, JFR (`jdk.CPUTimeSample`, JDK 25+) | Honest Profiler | The JDK 25 `jdk.CPUTimeSample` event (experimental, Linux only) samples by CPU time without a native agent |
 | In-process profiler (Go) | `runtime/pprof` + `net/http/pprof` | — | pprof is the native format, no conversion |
 | Whole-machine profiler | Parca Agent, Pyroscope eBPF profiler | `perf record` + a shipper | Covers languages with no agent, and kernel frames. See [`off_cpu_and_ebpf_analysis`](../../off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) |
 | Wire format | pprof (protobuf) | JFR binary, `perf.data`, OTLP profiles | Universal support; OTLP profiles are converging on it |
 | Profile backend | Grafana Pyroscope, Polar Signals Parca | Build on Parquet + DuckDB | Buy this. Building it is a multi-year team |
 | Debuginfo store | `parca-debuginfo`, or S3 keyed by build-id | debuginfod | Retention must exceed profile retention |
-| Benchmark store | PostgreSQL 17 (+ TimescaleDB if series get large) | ClickHouse | 10 GB/year. Postgres is correct and boring |
-| Change-point detection | E-Divisive (`ruptures`, or MongoDB's implementation) | PELT, BOCPD, Bayesian estimators | E-Divisive is non-parametric — no distributional assumption |
+| Benchmark store | PostgreSQL 19 (+ TimescaleDB if series get large) | ClickHouse | 10 GB/year. Postgres is correct and boring |
+| Change-point detection | E-Divisive (MongoDB's `signal-processing-algorithms`, or R `ecp`) | PELT, BOCPD, Bayesian estimators | E-Divisive is non-parametric — no distributional assumption |
 | Multiple-comparison control | Benjamini-Hochberg (`statsmodels.multitest`) | Bonferroni | Bonferroni over 54,000 tests kills every real signal |
 | Bisect | `git bisect run` + an adaptive-rep predicate | Custom search | The predicate is the work, not the search |
 | Runner isolation | cgroup v2 `cpuset` + `isolcpus` + `nohz_full`, governor pinned | Bare metal only | See [`os_and_io_performance`](../../os_and_io_performance/os_and_io_performance.md) |
@@ -952,50 +952,62 @@ The one non-linearity to watch is the detector: E-Divisive is O(n²) in the seri
 ## 11. Interview Discussion Points
 
 **Q: Why not store profiles in the metrics TSDB you already run? A profile is just labelled values.**
+**Short:** A TSDB stores one series per label combination, and every distinct stack is one, so profiles become millions of series that churn on every deploy.
 
 Because a metrics TSDB materializes one stored series per distinct label combination, and in a profile every distinct stack trace *is* a distinct combination. A typical service has ~1,500 unique stacks; across 12,000 pods that is roughly 18 million series per profile type, and the entire set churns on every deploy because stacks change. Profiling backends instead merge samples into a shared call-tree structure per time window, so more samples deepen existing nodes rather than creating new series. The follow-up worth raising yourself: the cardinality risk does not disappear, it re-enters through profile *tags*, which is why the ingest gateway enforces a label allowlist and rejects `request_id` with a 400.
 
 **Q: Walk me through why the 24-hour flame-graph query was 92 seconds, and what specifically you changed.**
+**Short:** Pod-minute storage units and read-time symbolization; symbolizing once at ingest and storing service-hour segments cut p95 to 1.4 s.
 
 Two independent multipliers. First, the unit of storage was the pod-minute, so one service-day was 30 pods x 1,440 minutes = 43,200 objects and 2.2 GB — even at 200-way parallelism that is 4.3 seconds of pure S3 round trips. Second, symbolization was deferred to read time at roughly 40 ms per profile, which is 29 CPU-minutes of work per query, repeated for every query. The fix changed both: symbolize once at ingest against a build-id-keyed debuginfo store, and make the storage unit the service-hour, giving 24 columnar segments totalling 216 MB. p95 went to 1.4 s. Neither change is clever, and both are effectively irreversible after a few hundred days of history, which is the real reason to get them right on day one.
 
 **Q: You have 9,000 benchmark series getting 54,000 new points a day. Your detector has a 1% false-positive rate. What happens?**
+**Short:** About 540 false alerts a day; it is a multiple-comparisons problem, fixed with a pipeline of filters rather than a lower alpha.
 
 540 false alerts a day, and a platform nobody reads within a fortnight. The important framing is that this is a *multiple-comparisons* problem, not a detector-quality problem — you cannot tune your way out of it by lowering alpha, because a low enough alpha stops detecting real 3% regressions. The fix is a pipeline of filters: seed known environment transitions so a base-image bump is one known change point rather than 9,000 discovered ones; alert only on *newly* appearing change points, not on the continued existence of old ones; require a practical effect-size floor of 3%; require the new level to persist for three points; and finally apply Benjamini-Hochberg across the daily batch to control the false *discovery* rate at 5%. On this fleet that takes 540 to about 15, of which roughly 14 are real. Note which filter does the most work: the environment seeding, which is not statistics at all.
 
 **Q: When do you bisect automatically, and how do you decide it is worth it?**
+**Short:** Only above about 40 commits, and only after you estimate the machine-hours from steps, repetitions and benchmark runtime.
 
 Never below about 40 commits — a human scanning that diff list beats 14 hours of machine time. Above that, compute the cost *before* starting: `steps = ceil(log2(window))`, `reps = 16(sigma/delta)²` where delta is half the detected effect size, times two for interleaved A/B, times the benchmark runtime. For a 340-commit window on a pinned runner at sigma 0.6% detecting a 4.8% effect, the formula gives `16 x (0.6/2.4)² = 1` rep, which the orchestrator raises to its floor of 4 — one measurement per arm cannot survive a single outlier — so 9 x 4 x 2 x 4 min = 4.8 machine-hours: approve it. The same detection on shared CI at sigma 6% needs 100 reps per step and comes to 120 machine-hours: refuse it, and return the three levers — narrow the window, move to a quieter runner, or split the range across two hosts. The estimate costs microseconds and is the difference between a work item with options and a job that silently never finishes.
 
 **Q: What is the difference between your CI gate and your change-point detector, and why do you need both?**
+**Short:** The gate blocks merges, so it must be near-certain and sees only large effects; the post-merge detector tolerates noise and resolves 3%.
 
 They sit at different points on the precision/recall curve because their costs of being wrong are different by orders of magnitude. The gate blocks a merge, so a false positive costs an engineer's afternoon and, more importantly, buys a permanent loss of trust — so it must be near-certain, which at a PR-time budget of twelve minutes and a handful of repetitions means it can only see effects above roughly 10%. The detector files a work item, so a false positive costs someone five minutes of reading; it runs post-merge over the full history with no latency pressure and can resolve 3%. Neither subsumes the other: the gate catches the catastrophic regression before it lands, the detector catches the slow, small, real ones that the gate structurally cannot see.
 
 **Q: Your gate has been running for five months and the baseline is 31% slower than when it started, with a green build every day. What went wrong?**
+**Short:** The ratchet was ungoverned: a 9% noise floor against a 5% gate trained the team to accept failing runs, and the accepted regressions added up.
 
 The ratchet was not governed. The benchmark ran on a burstable shared runner whose A/A noise floor was 9% against a 5% gate threshold, so the gate fired on roughly a third of clean pull requests. The team responded rationally by accepting each one, fourteen times, via a bot-approved workflow. Three specific defects, and each has a specific fix. The gate should never have been allowed to exist: the results API now refuses to mark a benchmark as gating unless a recorded A/A run shows the noise floor is below half the gate threshold, returning a 409 with both numbers. A service account accepted the baselines: acceptance now requires a human name and a written reason, reviewed by someone other than the author. And nobody could see the aggregate: the PR bot now shows cumulative drift since the last named absolute baseline, because fourteen individually reasonable 2% acceptances are invisible one at a time.
 
 **Q: A base-image update changed the JDK patch version on every runner. Your detector filed 1,900 tickets in 40 minutes. Fix it.**
+**Short:** Seed the env_hash change into the detector as a known change point, and open a new series segment when the comparability key changes.
 
 The immediate fix is that `env_hash` — the fingerprint of kernel, runtime, flags and image — is already recorded on every result, so a transition in it is a *known* change point and must be seeded into the detector rather than independently rediscovered on all 9,000 series. The deeper fix is that the results API should treat a comparability-key change as opening a new series segment, so the pre- and post-change points are never compared in the first place. And there is a third lesson that is more expensive than either: four teams muted the alert channel, two stayed muted for three weeks, and one shipped a real 22% regression into that silence. A muted channel is a latent outage of the whole platform, and nothing was watching for it — which is why the platform's headline dashboard is weekly active engineers, not ingest rate.
 
 **Q: Justify default-on profiling in production. A team tells you they will not accept unknown overhead on their latency-critical service.**
+**Short:** Publish and alert on an overhead SLO of under 1% of pod CPU at p99, and show the arithmetic: CPU sampling at 100 Hz costs about 0.05%.
 
 They are right to ask, and the answer has to be a measurement, not a policy. Publish the budget as an SLO — p99 per-pod profiling overhead under 1% of the pod's CPU request — instrument it, and alert on it like any other SLO, because default-on is only defensible while that number holds. Show the arithmetic: at 100 Hz with roughly 5 microseconds per stack capture on an 8-core host, that is 8 x 100 x 5 us = **4 ms of CPU per wall-second across 8 cores** — against 8 core-seconds of capacity, **0.05%** for CPU profiling alone. Be honest about the gap between that and the 0.7% fleet mean in the capacity plan: stack capture is the cheap part, and the rest is allocation and off-CPU instrumentation on the quarter of the fleet that enables them, plus encode and ship. Offer the levers before they ask: halve the sampling rate, which halves the overhead and still leaves hundreds of samples per second, or profile a rotating subset of pods GWP-style. And keep opt-out genuinely available and one config line away — six of our nine opt-outs were legitimate hard-real-time paths. The reason to fight for default-on is not that the overhead is zero; it is that opt-in adoption is bounded by how many teams you can personally persuade, and we measured that bound at 11 services out of 400 over eighteen months.
 
 **Q: The change-point detector names a commit. Why is that not the end of the investigation?**
+**Short:** A commit shows where to look; a normalized before-and-after differential profile shows which frames' share of CPU time moved.
 
 Because a commit is a location, not a mechanism. A 400-line commit tells you where to look and a one-line config-default change can be the most confusing of all. The differential profile closes the gap: capture CPU profiles from the commit before and the commit after, normalize both to fractions of total, and diff them so only frames whose *share* moved are shown. A 3,000-frame flame graph collapses to three to eight frames. Two details make it work or not work. Normalize before subtracting — if the "after" run is 4.8% slower overall, a raw diff paints every frame red at 4.8% and says nothing. And capture both sides in the same environment, which is why the platform prefers profiles taken during the bisect runs on the pinned host over production canary profiles, and warns explicitly when it has to fall back.
 
 **Q: You have a 400-day profile retention and a 30-day debuginfo lifecycle. What breaks, and when do you find out?**
+**Short:** Native profiles older than 30 days lose their symbols and become unreadable; tie debuginfo retention to profile retention in code.
 
 Native profiles older than 30 days render as raw hex addresses — byte-perfect, completely unreadable. You find out roughly five months in, during the first post-incident review that needs to compare against a six-week-old baseline, which is precisely the moment the data is most valuable and least recoverable. The fix is to treat debuginfo retention as a *dependency* of profile retention rather than an independent setting, and to enforce it in code by refusing to configure a profile retention longer than the debuginfo lifecycle. Two related points worth raising: JVM and Python profiles are unaffected because they symbolize in-process and arrive with names already inline, so the failure is silently partial across a mixed fleet; and debuginfo for 2,400 live binaries at 40 MB each is about 100 GB, roughly three dollars a month, so the policy that deleted it saved nothing at all.
 
 **Q: How do you stop one team from taking down profile ingest for everyone?**
+**Short:** A per-tenant token bucket checked before parsing, a label allowlist at the gateway, and per-tenant query limits on the read path.
 
 Three separate mechanisms for three separate failure modes, and the ordering matters. A per-tenant token bucket at the gateway, sized at twice the tenant's provisioned pod count in profiles per minute — and checked *before* parsing the body, because an abusive tenant that gets parsed before being rejected is consuming exactly the resource the quota protects. A label allowlist enforced at the same gateway, rejecting unknown labels with a 400 naming the offender, which is what stops the `request_id` cardinality bomb that OOM-crashlooped our normalizers for 2 hours 40 minutes. And per-tenant query concurrency plus a bytes-scanned budget on the read path, since a single unbounded time-range scan starves the query tier just as effectively. The lesson from the outage was not really the allowlist — it was that one tenant's ingest failure was allowed to become a fleet-wide failure, and isolating the ingest path mattered more than the specific bug that triggered it.
 
 **Q: If you had to cut this platform's cost in half tomorrow, what would you cut?**
+**Short:** Cut the sampling rate, since agent overhead is 49% of the bill and scales linearly with it; 50 Hz still resolves any function above 1-2%.
 
 Sampling rate, and nothing else, because 49% of the bill is agent overhead on production pods and it scales linearly in that one number. Going from 100 Hz to 50 Hz halves roughly $9,800 a month and still yields several hundred samples per second per host, enough to resolve any function above one or two percent of total time. The GWP-style alternative — full rate on a rotating 25% of pods — cuts it 4x and preserves fleet-level resolution, at the cost of per-pod resolution during an incident, which is a real loss worth naming. What you should *not* cut: storage is under 2% of the bill and cutting retention saves nothing while destroying the ability to diff against a six-week-old baseline. And cutting the pinned runner pool is the most expensive saving available, because the same bisect that takes 4.8 machine-hours at sigma 0.6% takes 120 at sigma 6% — you would save $7,300 a month in instances and spend far more than that in machine-hours and engineer-days.
 

@@ -39,7 +39,7 @@ Zero-downtime migration is the hardest part: deploying a schema change while old
 | Feature | Flyway | Liquibase |
 |---------|--------|-----------|
 | Primary format | SQL (preferred), Java | XML, YAML, JSON, SQL |
-| Rollback | Pro feature (manual undo scripts) | Built-in changeset rollback |
+| Rollback | Teams/Enterprise feature (manual undo scripts) | Built-in changeset rollback |
 | Changesets | Versioned migrations (V1__, V2__) | Named changesets with IDs |
 | Checksum | Per-file checksum | Per-changeset checksum |
 | Schema history table | flyway_schema_history | databasechangelog |
@@ -54,7 +54,7 @@ Zero-downtime migration is the hardest part: deploying a schema change while old
 |----------|-------------|------|---------|
 | Expand-Contract | Add new, keep old, migrate, remove old | Low | Column rename, type change |
 | Versioned views (pgroll, Reshape) | Tool-run expand-contract on PostgreSQL: old and new schema served as views, triggers sync both column versions | Low | PostgreSQL breaking change while two app versions are live |
-| Ghost table (pt-osc, gh-ost) | Copy-as-you-go with triggers | Medium | Large table ALTER |
+| Ghost table (pt-osc, gh-ost) | Copy in chunks; triggers (pt-osc) or binlog (gh-ost) keep it in sync | Medium | Large table ALTER |
 | Blue-Green DB | Two databases, cutover | High | Major restructuring |
 | Feature flag | Code supports both schemas behind flag | Low | Complex data migration |
 
@@ -261,6 +261,9 @@ gh-ost copies rows into a new ghost table in chunks while replaying the MySQL bi
 ```bash
 # gh-ost creates a ghost table, copies rows, uses MySQL binlog for changes
 # Zero downtime for ALTER TABLE on large tables
+# --max-load pauses the copy above 25 running threads; --critical-load aborts above 50
+# --chunk-size is rows per batch copy; --max-lag-millis pauses while replica lag > 1.5s
+# (a comment after a trailing backslash breaks the line continuation, so keep them here)
 
 gh-ost \
   --user="ghuser" \
@@ -270,11 +273,11 @@ gh-ost \
   --table="orders" \
   --alter="ADD COLUMN discount_code VARCHAR(50), ADD INDEX idx_discount_code(discount_code)" \
   --execute \
-  --max-load=Threads_running=25 \     # pause if DB load exceeds threshold
-  --critical-load=Threads_running=50 \ # abort if critical threshold exceeded
-  --chunk-size=1000 \                  # rows per batch copy
-  --throttle-control-replicas="mysql-replica:3306" \  # monitor replica lag
-  --max-lag-millis=1500 \              # pause if replica lag exceeds 1.5s
+  --max-load=Threads_running=25 \
+  --critical-load=Threads_running=50 \
+  --chunk-size=1000 \
+  --throttle-control-replicas="mysql-replica:3306" \
+  --max-lag-millis=1500 \
   --ok-to-drop-table \
   --initially-drop-ghost-table
 
@@ -404,7 +407,7 @@ public class TestDatabaseConfig {
     @Bean
     @Primary
     public DataSource testDataSource() {
-        PostgreSQLContainer container = new PostgreSQLContainer("postgres:17")
+        PostgreSQLContainer container = new PostgreSQLContainer("postgres:19")
             .withDatabaseName("testdb")
             .withUsername("test")
             .withPassword("test");
@@ -434,9 +437,9 @@ void v15MigrationAddsPhoneNumberColumn() {
 
 ## 7. Real-World Examples
 
-**GitHub zero-downtime migrations**: GitHub uses the expand-contract pattern consistently. Their blog post "gh-ost: triggerless online schema migrations for MySQL" describes how they built gh-ost to migrate hundreds of gigabyte tables with no downtime. Key insight: MySQL's LOCK=NONE for DDL has limitations; a proper ghost table approach works at any scale.
+**GitHub zero-downtime migrations**: GitHub uses the expand-contract pattern consistently. Their 2016 blog post "gh-ost: GitHub's online schema migration tool for MySQL" describes how they built gh-ost to migrate hundreds of gigabyte tables with no downtime. Key insight: MySQL's LOCK=NONE for DDL has limitations; a proper ghost table approach works at any scale.
 
-**Stripe schema evolution**: Stripe runs thousands of service deployments per week. Their philosophy: schema migrations are deployed before application code that uses new columns. Old columns are never dropped until confirmed to be unused by all deployed versions. They use a 90-day retention window — no column is dropped unless it has been unused for 90+ days (to account for any rollback scenario).
+**Stripe online migrations**: Stripe's 2017 post "Online migrations at scale" (Jacqueline Xu) describes moving subscriptions out of the Customer object with no downtime, using a four-step dual-writing pattern: dual write to the old and new tables, change every read path to the new table, change every write path to write only the new table, then remove the old data. A Hadoop job backfilled historical rows, and GitHub's Scientist library ran old and new read paths side by side and reported every mismatch before the cutover. It is expand-contract applied to a data model, with each step shipped and verified on its own.
 
 ---
 
@@ -452,7 +455,7 @@ void v15MigrationAddsPhoneNumberColumn() {
 
 | Migration tool | SQL support | Rollback | Spring integration |
 |---------------|-------------|---------|-------------------|
-| Flyway | Excellent | Manual (Undo in Pro) | Excellent |
+| Flyway | Excellent | Manual (Undo in Teams/Enterprise) | Excellent |
 | Liquibase | Good | Built-in | Excellent |
 
 ---
@@ -533,7 +536,7 @@ Flyway maintains a `flyway_schema_history` table in the target database. Each ro
 Versioned migrations (V1__, V2__) are applied once, in order, and never re-applied. Repeatable migrations (R__views.sql) are re-applied whenever their checksum changes. Use repeatable for database objects that should always reflect their latest definition: views, stored procedures, functions, and seed data. Every time R__views.sql changes, Flyway re-runs it, replacing the previous version of the views.
 
 **Q: How do you safely add a NOT NULL column to a large table?**
-**Short:** Add it nullable and backfill in batches; then on PostgreSQL 18 add NOT NULL ... NOT VALID and VALIDATE it, or on 12 to 17 validate a CHECK before SET NOT NULL.
+**Short:** Add it nullable and backfill in batches; then on PostgreSQL 18+ add NOT NULL ... NOT VALID and VALIDATE it, or on 12 to 17 validate a CHECK before SET NOT NULL.
 
 If one constant default fits every existing row, PostgreSQL 11+ makes `ALTER TABLE t ADD COLUMN new_col TYPE NOT NULL DEFAULT x` metadata-only, with no rewrite. Otherwise: (1) Add the column as nullable: `ALTER TABLE t ADD COLUMN new_col TYPE`. (2) Backfill in batches keyed on the primary key, because PostgreSQL `UPDATE` has no `LIMIT`: `UPDATE t SET new_col = default_val WHERE id IN (SELECT id FROM t WHERE new_col IS NULL LIMIT 10000)` (repeat until 0 rows). (3) On PostgreSQL 18+, add the constraint as NOT VALID, which takes a brief ACCESS EXCLUSIVE lock and no scan: `ALTER TABLE t ADD CONSTRAINT nn NOT NULL new_col NOT VALID`, with `SET lock_timeout = '2s'` first so it cannot queue traffic behind a long transaction. (4) Validate it: `ALTER TABLE t VALIDATE CONSTRAINT nn` scans under SHARE UPDATE EXCLUSIVE, so reads and writes continue. On PostgreSQL 12 to 17, NOT VALID is not allowed on NOT NULL, so steps 3 and 4 use `CHECK (new_col IS NOT NULL) NOT VALID` and `VALIDATE CONSTRAINT`, then `ALTER COLUMN new_col SET NOT NULL`, which sees the validated CHECK and skips the scan, then drop the CHECK.
 

@@ -302,7 +302,7 @@ A history that grows without bound eventually cannot be loaded and replayed in a
 **Patching, the general shape.** The universal fix is a **version gate**: branch explicitly on whether this particular execution's history already contains a marker recording that it took the new path.
 
 ```java
-// Temporal Java SDK 1.37 — GetVersion as the concrete vehicle for a version gate
+// Temporal Java SDK: GetVersion as the concrete vehicle for a version gate
 int version = Workflow.getVersion("use-fraud-check-v2", Workflow.DEFAULT_VERSION, 1);
 RiskScore score;
 if (version == Workflow.DEFAULT_VERSION) {
@@ -453,14 +453,14 @@ Verified against each project's own site/repository; every version, licence and 
 
 | Engine | Programming model | Log / state location | Deployment | Language support | Determinism burden | Licence |
 |---|---|---|---|---|---|---|
-| **Temporal** | Ordinary code, full replay | Separate Temporal Service (self-host or Temporal Cloud) | Self-host or managed | Go, Java, Python, TypeScript, .NET | Heaviest — whole function replays | MIT |
+| **Temporal** | Ordinary code, full replay | Separate Temporal Service (self-host or Temporal Cloud) | Self-host or managed | Go, Java, Python, TypeScript, .NET, PHP, Ruby | Heaviest — whole function replays | MIT |
 | **Cadence** | Ordinary code, full replay (Temporal's ancestor) | Separate Cadence cluster | Self-host (Uber runs it internally at large scale) | Go, Java | Heaviest, same shape as Temporal | Apache 2.0 |
 | **Netflix Conductor / Conductor OSS** | JSON/code-defined task graphs on a server-side engine | Separate Conductor server | Self-host, or Orkes' managed offering | Java server; clients in several languages | Task-graph model rather than arbitrary replayed code — less determinism burden, less expressive per task | Apache 2.0 (community-maintained as Conductor OSS since Netflix stepped back from the open-source project) |
 | **Restate** | Ordinary code, `ctx.run()`-wrapped steps, first-class virtual-object state | Self-hosted single binary Restate ships (no external DB required); Restate Cloud is the managed option | Self-host or Restate Cloud | TypeScript, Java, Kotlin, Python, Go, Rust | Journaled-invocation replay, with built-in stateful entities | Business Source License 1.1, converting to Apache 2.0 after four years |
 | **DBOS (DBOS Transact)** | A library imported into your own service; step functions checkpoint to your own Postgres | Your existing Postgres — no separate control-plane cluster | Runs inside your own process/deployment | TypeScript, Python, Java, Go | Lightest operationally (no new infra), same core determinism rule for step-call order | MIT |
-| **Inngest** | Step functions (`step.run()`) triggered by events/webhooks | Inngest's own event/step store (self-hosted server or Inngest Cloud) | Self-host or managed | TypeScript/JavaScript-first, with additional SDKs | Per-step checkpointing rather than whole-function replay | Apache 2.0 for the open-source engine (self-hosting requires signing keys as of 2026); managed Cloud is commercial |
+| **Inngest** | Step functions (`step.run()`) triggered by events/webhooks | Inngest's own event/step store (self-hosted server or Inngest Cloud) | Self-host or managed | TypeScript/JavaScript-first, with additional SDKs | Per-step checkpointing rather than whole-function replay | Server and CLI under the Server Side Public License with delayed publication under Apache 2.0; SDKs Apache 2.0; managed Cloud is commercial |
 | **Hatchet** | Task/workflow definitions with an SDK per language | Hatchet's own server (self-host or Hatchet Cloud) | Self-host or managed | Python, TypeScript, Go, Ruby | Task-graph-style, no full-function replay requirement | MIT |
-| **AWS Lambda durable functions** | Ordinary handler code with checkpointed steps and waits, replayed from the top on resume | Lambda-managed checkpoints; executions up to one year, no compute charge while waiting | Managed only | JavaScript, TypeScript, Python, Java, Go, .NET (C#) | Heaviest, same shape as Temporal | Proprietary AWS managed service |
+| **AWS Lambda durable functions** | Ordinary handler code with checkpointed steps and waits, replayed from the top on resume | Lambda-managed checkpoints; executions up to one year, no compute charge while waiting | Managed only | JavaScript and TypeScript (Node.js), Python, Java, C# (.NET); other runtimes through a custom Durable Execution SDK | Heaviest, same shape as Temporal | Proprietary AWS managed service |
 | **AWS Step Functions** | Declarative Amazon States Language (JSON) state machine | AWS-managed, fully hosted | Managed only | Language-agnostic — states typically invoke Lambda or direct AWS SDK integrations | None in the replay sense — there is no arbitrary code to replay; the cost is DSL expressiveness | Proprietary AWS managed service |
 | **Azure Durable Functions** | Orchestrator functions written as ordinary code, using the same event-sourcing/replay model as the central-log family | Azure Storage or a configured backend, managed by the Durable Task Framework | Managed (Azure Functions runtime) | C#, JavaScript/TypeScript, Python, PowerShell, Java | Same replay discipline as Temporal/Cadence — orchestrator code is genuinely replayed | Proprietary Azure managed service; the underlying Durable Task Framework/SDK is open source |
 

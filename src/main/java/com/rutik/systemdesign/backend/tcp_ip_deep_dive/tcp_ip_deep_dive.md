@@ -202,7 +202,7 @@ stateDiagram-v2
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    state "Slow Start<br/>(exponential: 1,2,4,8 MSS...)" as SlowStart
+    state "Slow Start<br/>(exponential: 10,20,40 MSS...)" as SlowStart
     state "Congestion Avoidance<br/>(linear: about 1 MSS/RTT)" as CongestionAvoidance
     state "Fast Recovery" as FastRecovery
 
@@ -219,7 +219,7 @@ stateDiagram-v2
     class FastRecovery lossN
 ```
 
-Slow start doubles cwnd every RTT (1, 2, 4, 8 MSS…) until ssthresh (e.g. 64 KB), then congestion avoidance grows linearly by about 1 MSS per RTT; a triple-duplicate ACK triggers fast recovery (ssthresh = cwnd × 0.7) while a full timeout resets to slow start (ssthresh = cwnd / 2, cwnd = 1 MSS).
+Slow start doubles cwnd every RTT from an initial window of 10 MSS on Linux (10, 20, 40 MSS…) until ssthresh (e.g. 64 KB), then congestion avoidance grows linearly by about 1 MSS per RTT; a triple-duplicate ACK triggers fast recovery (ssthresh = cwnd × 0.7 under CUBIC, × 0.5 under Reno) while a full timeout resets to slow start (ssthresh = cwnd / 2, cwnd = 1 MSS).
 
 **What this actually says.** "Probe aggressively while you know nothing, then creep once you have found the edge — and treat a lost packet as proof you went too far."
 
@@ -231,24 +231,21 @@ The asymmetry is deliberate: growth is multiplicative going up (doubling) but th
 | `cwnd` | Current congestion window, counted in MSS units |
 | `ssthresh` | Slow-start threshold. Above it, switch from doubling to linear growth |
 | `cwnd += MSS·(MSS/cwnd)` per ACK | Congestion avoidance. Summed over one full window of ACKs this adds exactly 1 MSS per RTT |
-| `ssthresh = cwnd × 0.7` | Fast recovery after triple dup-ACK. Loss was mild, so give back only 30% |
+| `ssthresh = cwnd × 0.7` | Fast recovery after triple dup-ACK under CUBIC. Loss was mild, so give back only 30% (Reno gives back 50%) |
 | `ssthresh = cwnd / 2, cwnd = 1` | Timeout. No ACKs came back at all, so assume the worst and restart from scratch |
 
-**Walk one example.** How many round trips a fresh connection needs before it stops being polite, with MSS = 1460 bytes and ssthresh = 64 KB:
+**Walk one example.** How many round trips a fresh connection needs before it stops being polite, with MSS = 1460 bytes, ssthresh = 64 KB and the Linux initial window of 10 MSS (RFC 6928, the default since kernel 2.6.39):
 
 ```
-  RTT 0    cwnd =  1 MSS  =   1,460 bytes
-  RTT 1    cwnd =  2 MSS  =   2,920
-  RTT 2    cwnd =  4 MSS  =   5,840
-  RTT 3    cwnd =  8 MSS  =  11,680
-  RTT 4    cwnd = 16 MSS  =  23,360
-  RTT 5    cwnd = 32 MSS  =  46,720          still under 65,536
-  RTT 6    cwnd = 64 MSS  =  93,440          crosses ssthresh -> linear from here
+  RTT 0    cwnd = 10 MSS  =  14,600 bytes
+  RTT 1    cwnd = 20 MSS  =  29,200
+  RTT 2    cwnd = 40 MSS  =  58,400          still under 65,536
+  RTT 3    cwnd = 80 MSS  = 116,800          crosses ssthresh -> linear from here
 
   ssthresh 65,536 / 1,460  =  44.9 MSS
 ```
 
-Six round trips to reach 64 KB. On an 80 ms intercontinental RTT that is `6 x 80 = 480 ms`
+Three round trips to reach 64 KB. On an 80 ms intercontinental RTT that is `3 x 80 = 240 ms`
 spent before the connection is even warm — and a short HTTP response finishes long before
 then, so it never leaves slow start at all. That is the arithmetic behind connection reuse:
 every new TCP connection pays the ramp again, which is why the Nginx `keepalive 32` upstream
@@ -275,7 +272,7 @@ Selective Acknowledgment (SACK) option allows the receiver to inform the sender 
 
 After active close, the closer enters TIME_WAIT for 2*MSL (Maximum Segment Lifetime). RFC 9293 §3.4.2 takes MSL to be 2 minutes, which would make TIME_WAIT 240 seconds; Linux does not derive it from MSL at all — it hardcodes `TCP_TIMEWAIT_LEN` in `include/net/tcp.h` at **60 seconds** and exposes no sysctl to change it (only a kernel rebuild does). Windows and the BSDs sit nearer the 120-second mark. The purpose: ensure the final ACK reaches the other side, and absorb stale duplicate packets from previous connection incarnations.
 
-**Problem**: A high-throughput HTTP server making many outbound connections (reverse proxy, service mesh, database client) accumulates TIME_WAIT sockets. The Linux ephemeral port range defaults to 32,768–60,999 (IANA's own suggested range is 49,152–65,535). At 60,000 TIME_WAIT sockets, new connections fail with "Cannot assign requested address" (EADDRNOTAVAIL).
+**Problem**: A high-throughput HTTP server making many outbound connections (reverse proxy, service mesh, database client) accumulates TIME_WAIT sockets. The Linux ephemeral port range defaults to 32,768–60,999 (IANA's own suggested range is 49,152–65,535). Once TIME_WAIT sockets to one destination IP:port fill the 28,232 ports of that range, new connections to it fail with "Cannot assign requested address" (EADDRNOTAVAIL).
 
 **Read it like this.** "A port is not free the moment you close it — it is rented for 2×MSL afterwards, so your sustainable connection rate is the port pool divided by how long each rental lasts."
 
@@ -303,7 +300,7 @@ This is Little's Law wearing a networking costume: sockets in TIME_WAIT are the 
     1,000 conn/s  x 60 s  =  60,000 sockets     EADDRNOTAVAIL
 
   After widening the range to 1024-65000:
-    63,976 / 60 s   =  1,066 conn/s       roughly 2.3x headroom
+    63,977 / 60 s   =  1,066 conn/s       roughly 2.3x headroom
 ```
 
 The 60,000 figure above is not arbitrary — it is exactly what 1,000 connections/second
@@ -340,7 +337,7 @@ echo 6  > /proc/sys/net/ipv4/tcp_keepalive_probes
 
 ### 6.3 Nagle's Algorithm
 
-Nagle's algorithm (RFC 896, 1984) batches small TCP writes: it holds outgoing data until either a full MSS can be sent or all outstanding unacknowledged data is ACKed. On its own that only reduces packet count on congested networks. The latency damage comes from the **interaction** with the receiver's delayed ACK (RFC 813, 1982): Nagle waits for an ACK that delayed ACK is deliberately withholding. The stall therefore lasts one delayed-ACK timeout, which on Linux is up to 40ms — a Linux implementation constant, not a value in either RFC.
+Nagle's algorithm (RFC 896, 1984) batches small TCP writes: it holds outgoing data until either a full MSS can be sent or all outstanding unacknowledged data is ACKed. On its own that only reduces packet count on congested networks. The latency damage comes from the **interaction** with the receiver's delayed ACK (RFC 813, 1982): Nagle waits for an ACK that delayed ACK is deliberately withholding. The stall therefore lasts one delayed-ACK timeout. On Linux that timer starts at 40ms (`TCP_DELACK_MIN`) and can grow to 200ms (`TCP_DELACK_MAX`); these are Linux implementation constants, not values in either RFC.
 
 ```mermaid
 flowchart LR
@@ -355,7 +352,7 @@ flowchart LR
     data([Data to send]) --> chk{"Unacked data pending<br/>AND size under MSS?"}
     chk -->|yes| buf[Buffer write<br/>wait for ACK]
     chk -->|no| send([Send immediately])
-    buf -.->|"delayed ACK<br/>up to 40ms"| wait((ACK arrives))
+    buf -.->|"delayed ACK<br/>40ms or more"| wait((ACK arrives))
     wait --> send
     nodelay[TCP_NODELAY<br/>disables Nagle] -.->|bypass| chk
 
@@ -422,7 +419,7 @@ A half-open connection leaks memory silently when no data is ever sent on the st
 - Multiple threads/processes to accept on the same port without a shared accept mutex
 - Zero-downtime restarts (new process binds port, old process drains)
 
-Nginx and newer Java runtimes use `SO_REUSEPORT` for their acceptor threads.
+Nginx uses `SO_REUSEPORT` when a `listen` directive carries the `reuseport` flag, and Netty's epoll transport exposes it as `EpollChannelOption.SO_REUSEPORT` for per-thread acceptors.
 
 ### 6.6 SYN Backlog and Accept Queue
 
@@ -470,11 +467,11 @@ echo 65535 > /proc/sys/net/ipv4/tcp_max_syn_backlog
 
 ## 7. Real-World Examples
 
-**Nginx as reverse proxy**: Nginx accepts HTTP connections on port 80/443, terminates TLS, and proxies to backend servers. It uses `SO_REUSEPORT` for worker processes and HTTP Keep-Alive with upstream servers (configured via `upstream` block with `keepalive 32`). Without upstream keepalive, Nginx creates a new TCP connection per request — causing connection rate spikes and TIME_WAIT accumulation.
+**Nginx as reverse proxy**: Nginx accepts HTTP connections on port 80/443, terminates TLS, and proxies to backend servers. It uses `SO_REUSEPORT` for worker processes (with `listen 443 reuseport`) and HTTP Keep-Alive with upstream servers (configured via `upstream` block with `keepalive 32`). Without upstream keepalive, Nginx creates a new TCP connection per request — causing connection rate spikes and TIME_WAIT accumulation.
 
 **HikariCP and TCP Keep-Alive**: HikariCP uses `connectionTestQuery` or JDBC4 `isValid()` to validate connections. But at the TCP level, a silent firewall can drop the underlying socket without either end knowing. HikariCP's `connectionTimeout`, `idleTimeout`, and `maxLifetime` settings exist partly for this reason. Configuring `socketTimeout` in the JDBC URL ensures the driver closes stale connections.
 
-**BBR congestion control at Google**: Google switched its B4 internal WAN from CUBIC to BBR (all B4 TCP traffic since 2016) and reported BBR throughput **2–25 times** greater than CUBIC's on those paths — a multiple, not a percentage. The far more modest public-internet figure comes from YouTube: about **4% higher network throughput on average globally**, over 14% in some countries, with median RTT down ~33%. BBR does not react to packet loss alone — it models bandwidth and RTT to find the optimal operating point. On high-bandwidth, high-latency links (inter-continental), BBR dramatically outperforms CUBIC.
+**BBR congestion control at Google**: Google switched its B4 internal WAN from CUBIC to BBR (all B4 TCP traffic since 2016) and reported BBR throughput **2–25 times** greater than CUBIC's on those paths — a multiple, not a percentage. The far more modest public-internet figure comes from YouTube: about **4% higher network throughput on average globally**, over 14% in some countries. The bigger YouTube gain was latency: the ACM Queue paper (Cardwell et al., 2016) reports that BBR cut median RTT by 53% on average globally and by more than 80% in the developing world. BBR does not react to packet loss alone — it models bandwidth and RTT to find the optimal operating point. On high-bandwidth, high-latency links (inter-continental), BBR dramatically outperforms CUBIC.
 
 ---
 
@@ -572,12 +569,12 @@ High-throughput servers making many short-lived outbound connections accumulate 
 **Q: What is Nagle's algorithm and when should you disable it?**
 **Short:** Nagle buffers small writes until a full MSS or ACK arrives; disable it with TCP_NODELAY for request-response protocols.
 
-Nagle's algorithm holds small TCP writes in a buffer until a full MSS is available or all outstanding data is ACKed, reducing small-packet overhead. It is specified in RFC 896 (1984), not in the base TCP spec. Disable it (TCP_NODELAY=true) for request-response protocols like Redis, JDBC, or gRPC, where a single small request must be sent immediately. The 40ms penalty is not caused by Nagle alone — it needs a peer running delayed ACK (RFC 813) so that the ACK Nagle is waiting for is itself deliberately delayed, and 40ms specifically is Linux's delayed-ACK maximum.
+Nagle's algorithm holds small TCP writes in a buffer until a full MSS is available or all outstanding data is ACKed, reducing small-packet overhead. It is specified in RFC 896 (1984), not in the base TCP spec. Disable it (TCP_NODELAY=true) for request-response protocols like Redis, JDBC, or gRPC, where a single small request must be sent immediately. The 40ms penalty is not caused by Nagle alone — it needs a peer running delayed ACK (RFC 813) so that the ACK Nagle is waiting for is itself deliberately delayed, and 40ms specifically is Linux's minimum delayed-ACK timeout (`TCP_DELACK_MIN`); the timer can stretch to 200ms (`TCP_DELACK_MAX`).
 
 **Q: Explain TCP slow start and congestion avoidance.**
 **Short:** Slow start doubles cwnd each RTT until ssthresh, then congestion avoidance grows it by one MSS per RTT.
 
-Slow start begins each new connection with cwnd=1 MSS and doubles it per RTT until reaching the slow start threshold (ssthresh). This avoids overwhelming the network immediately. Once ssthresh is reached, congestion avoidance takes over and increases cwnd by 1 MSS per RTT (linear). On packet loss (triple duplicate ACK), ssthresh is halved and cwnd is reduced; on timeout, cwnd is reset to 1 MSS (full slow start restart).
+Slow start begins each new connection with an initial window of 10 MSS on Linux (RFC 6928; RFC 5681 allows up to 4) and doubles cwnd per RTT until reaching the slow start threshold (ssthresh). This avoids overwhelming the network immediately. Once ssthresh is reached, congestion avoidance takes over and increases cwnd by 1 MSS per RTT (linear). On packet loss (triple duplicate ACK), ssthresh drops to half the window under Reno (0.7 times under CUBIC, the Linux default) and cwnd is reduced; on timeout, cwnd is reset to 1 MSS (full slow start restart).
 
 **Q: What is the difference between FIN and RST?**
 **Short:** FIN starts a graceful close where data can still flow one way; RST aborts the connection immediately.
@@ -607,7 +604,7 @@ CUBIC (Linux default) reacts to packet loss as a congestion signal: it reduces c
 **Q: What is the difference between SO_REUSEADDR and SO_REUSEPORT?**
 **Short:** SO_REUSEADDR lets a socket rebind a TIME_WAIT port; SO_REUSEPORT lets many sockets share one port for load spreading.
 
-SO_REUSEADDR allows binding a socket to a port still held in TIME_WAIT, which is what lets a server restart immediately instead of waiting the state out (60 seconds on Linux). SO_REUSEPORT allows multiple sockets (in different processes or threads) to bind to the same IP:port; the kernel load-balances incoming connections across them. Nginx and modern Java servers use SO_REUSEPORT for worker-per-core architectures.
+SO_REUSEADDR allows binding a socket to a port still held in TIME_WAIT, which is what lets a server restart immediately instead of waiting the state out (60 seconds on Linux). SO_REUSEPORT allows multiple sockets (in different processes or threads) to bind to the same IP:port; the kernel load-balances incoming connections across them. Nginx (with `listen ... reuseport`) and Netty's epoll transport use SO_REUSEPORT for worker-per-core architectures.
 
 **Q: What are half-open connections and how do they cause memory leaks?**
 **Short:** A half-open connection holds OS socket buffers indefinitely because no FIN or RST ever arrived to close it.

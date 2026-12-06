@@ -1203,7 +1203,7 @@ A JWT claim is a key-value pair in the token payload making a statement about th
 **Q: How would you implement tenant isolation in a multi-tenant API using JWT?**
 **Short:** Enforce tenant isolation by deriving tenantId only from the validated JWT and filtering every data query by it.
 
-Include a `tenantId` claim in the JWT when the user authenticates. In the resource server filter, extract `tenantId` from the validated token and store it in a request-scoped context (e.g., ThreadLocal or Spring `RequestAttributes`). Every data access layer method reads `tenantId` from context and adds it as a WHERE clause condition. Use Spring Data JPA's `@Filter` or row-level security in PostgreSQL to enforce this automatically. Never accept `tenantId` as a request parameter from the client — always derive it from the token. Validate that the requested resource's `tenantId` matches the token's `tenantId` at the service layer.
+Include a `tenantId` claim in the JWT when the user authenticates. In the resource server filter, extract `tenantId` from the validated token and store it in a request-scoped context (e.g., ThreadLocal or Spring `RequestAttributes`). Every data access layer method reads `tenantId` from context and adds it as a WHERE clause condition. Use Hibernate's `@Filter` (or Hibernate 6's `@TenantId`) or row-level security in PostgreSQL to enforce this automatically. Never accept `tenantId` as a request parameter from the client — always derive it from the token. Validate that the requested resource's `tenantId` matches the token's `tenantId` at the service layer.
 
 **Q: What are the security implications of storing a JWT in a cookie vs localStorage?**
 **Short:** localStorage is readable by any XSS payload, while HttpOnly cookies block JavaScript access but need explicit SameSite settings.
@@ -1312,7 +1312,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    kc(["Keycloak<br/>Auth Server<br/>RS256, realm per tenant"]) -->|"signed JWT"| gw["Spring Boot<br/>API Gateway<br/>extracts tenantId + roles"]
+    kc(["Keycloak<br/>Auth Server<br/>RS256, tenantId claim"]) -->|"signed JWT"| gw["Spring Boot<br/>API Gateway<br/>extracts tenantId + roles"]
     gw -->|"tenant-scoped"| proj["Project Service<br/>@PreAuthorize"]
     gw -->|"tenant-scoped"| team["Team Service<br/>@PreAuthorize"]
     gw -->|"tenant-scoped"| rep["Report Service<br/>@PreAuthorize"]

@@ -6,7 +6,7 @@ The parent module and its sibling [UDP & QUIC](../udp_and_quic/udp_and_quic.md) 
 
 ## 1. Concept Overview
 
-Four independent, mostly-unrelated changes are landing on the TLS/QUIC stack at once. **Post-quantum key exchange** (a hybrid of classical elliptic-curve Diffie-Hellman and a NIST-standardized lattice algorithm) is already the default for most browser-to-CDN traffic, defending against an attacker who records encrypted traffic today to decrypt it once a cryptographically relevant quantum computer exists. **Encrypted Client Hello (ECH)** hides the one plaintext field TLS 1.3 still leaked — the hostname — by encrypting the real ClientHello inside a decoy outer one. **QUIC multipath** extends QUIC's existing single-path connection-migration trick (already free, already in RFC 9000) into genuinely using two network paths — Wi-Fi and cellular — at the same time, and it is not yet a finished standard. **Certificate lifetime compression**, driven by a CA/Browser Forum ballot rather than a protocol change, has already cut the maximum TLS certificate validity from 398 days to **200 days**, in force since 15 March 2026, and takes it to 47 days by 2029 — which makes manual certificate renewal operationally impossible and ACME automation mandatory.
+Four independent, mostly-unrelated changes are landing on the TLS/QUIC stack at once. **Post-quantum key exchange** (a hybrid of classical elliptic-curve Diffie-Hellman and a NIST-standardized lattice algorithm) is already the default for most browser-to-CDN traffic, defending against an attacker who records encrypted traffic today to decrypt it once a cryptographically relevant quantum computer exists. **Encrypted Client Hello (ECH)** hides the one plaintext field TLS 1.3 still leaked — the hostname — by encrypting the real ClientHello inside a decoy outer one. **QUIC multipath** extends QUIC's existing single-path connection-migration trick (already free, already in RFC 9000) into genuinely using two network paths — Wi-Fi and cellular — at the same time. It was published as RFC 10069 in November 2026, so support in QUIC libraries and CDNs is still uneven. **Certificate lifetime compression**, driven by a CA/Browser Forum ballot rather than a protocol change, has already cut the maximum TLS certificate validity from 398 days to **200 days**, in force since 15 March 2026, and takes it to 47 days by 2029 — which makes manual certificate renewal operationally impossible and ACME automation mandatory.
 
 None of these four is optional infrastructure work a backend team can defer indefinitely — the first two are already live in the browsers and CDNs your users connect through today, whether or not your own stack has adopted them.
 
@@ -30,7 +30,7 @@ None of these four is optional infrastructure work a backend team can defer inde
 - **Hybrid, not pure post-quantum, is the deployed default** — the key exchange combines a classical algorithm and a post-quantum one so that breaking either one alone does not break the connection; see §4.1 for why.
 - **Key exchange and signatures are different problems moving at different speeds** — post-quantum key exchange is already widely deployed; post-quantum signatures are a much later, harder migration because of certificate chain size (§4.4).
 - **ECH's privacy guarantee depends on DNS privacy** — encrypting the ClientHello's hostname is pointless if the DNS lookup that fetches the ECH config itself leaks the hostname in plaintext.
-- **A protocol feature and its standardization status are two different facts** — QUIC multipath is real, running code exists, and it is still, as of this writing, an Internet-Draft, not an RFC. Say which one you mean.
+- **A protocol's standard status and its deployment status are two different facts** — QUIC multipath is a Proposed Standard (RFC 10069, November 2026), but an RFC does not mean your QUIC library, your CDN, or your users' clients support it. Say which one you mean.
 - **Certificate lifetime compression is a governance decision (CA/Browser Forum ballot), not a protocol RFC** — it changes an operational deadline, not a wire format.
 
 ---
@@ -55,7 +55,7 @@ ECH, standardized as **RFC 9849** (Proposed Standard, published March 2026), spl
 
 RFC 9000 (the base QUIC transport spec) already gives every QUIC connection **connection IDs** that decouple a connection's identity from any one 4-tuple (source IP, source port, destination IP, destination port) — this is what lets a phone's QUIC connection survive switching from Wi-Fi to cellular mid-download, covered in [UDP & QUIC §7](../udp_and_quic/udp_and_quic.md). That is **path migration**: one active path at a time, with the option to switch.
 
-**Multipath** is a different, larger claim: using two (or more) paths **simultaneously** for the same connection, each with its own congestion-control state, so a phone could stream over Wi-Fi and cellular at once rather than choosing one. This is specified in `draft-ietf-quic-multipath`, which is a late-stage IETF Internet-Draft (in IESG review as of this writing) — **not yet an RFC**. Do not describe multipath QUIC as standardized; describe migration (already standard, already in RFC 9000) and multipath (draft, not yet finalized) as two different maturity levels.
+**Multipath** is a different, larger claim: using two (or more) paths **simultaneously** for the same connection, each with its own congestion-control state, so a phone could stream over Wi-Fi and cellular at once rather than choosing one. This is specified in **RFC 10069**, "Managing Multiple Paths for a QUIC Connection" (Proposed Standard, November 2026). It adds explicit path identifiers, and endpoints signal support with the `initial_max_path_id` transport parameter, so both sides must implement the extension before a second path can carry data. The RFC does not specify how a sender schedules packets across paths; that choice stays with each implementation. Describe migration (in RFC 9000, works with any QUIC stack) and multipath (RFC 10069, needs the extension on both endpoints) as two different features with different support levels.
 
 ### 4.4 Why post-quantum signatures are a separate, harder problem than post-quantum key exchange
 
@@ -70,11 +70,11 @@ CA/Browser Forum **Ballot SC-081v3** passed April 2025 (29 in favor, 0 opposed; 
 | Effective date | Max certificate validity | Max domain-validation (DCV) reuse |
 |---|---|---|
 | Pre-ballot baseline (through 14 March 2026) | 398 days | 398 days |
-| March 15, 2026 — **in force today** | **200 days** | shortened per schedule |
-| March 15, 2027 | 100 days | shortened per schedule |
+| March 15, 2026 — **in force today** | **200 days** | 200 days |
+| March 15, 2027 | 100 days | 100 days |
 | March 15, 2029 | **47 days** | **10 days** |
 
-Verify the exact intermediate DCV-reuse values against the live ballot text at cabforum.org before quoting them in a design doc — the table above reproduces the certificate-validity column faithfully; the DCV reuse column tightens on the same schedule but the source page's public summary did not spell out every intermediate figure at time of writing.
+Some CAs apply the DCV-reuse cut early or round it down (DigiCert uses a 199-day window that started in February 2026), so check your CA's own dates as well as the ballot's.
 
 Let's Encrypt runs ahead of the ballot's caps on its own schedule (ISRG, "From 90 to 45", December 2, 2025):
 
@@ -116,8 +116,8 @@ flowchart LR
     classDef bad   fill:#3b4048,stroke:#e06c75,stroke-width:2px,color:#abb2bf
     classDef note  fill:#3b4048,stroke:#56b6c2,stroke-width:2px,color:#abb2bf
 
-    Client(["Client<br/>has ECH config from DNS"]) -->|"sends ONE TLS record"| Outer["ClientHelloOuter<br/>SNI = decoy name, e.g. shared CDN name"]
-    Outer -->|"contains encrypted extension"| Inner["ClientHelloInner<br/>encrypted: real SNI, real ALPN"]
+    Client(["Client<br/>has ECH config from DNS"]) -->|"sends ONE TLS record"| Outer("ClientHelloOuter<br/>SNI = decoy name, e.g. shared CDN name")
+    Outer -->|"contains encrypted extension"| Inner("ClientHelloInner<br/>encrypted: real SNI, real ALPN")
     Outer -->|"visible to<br/>on-path observer"| Observer(["Passive observer<br/>sees only the decoy name"])
     Inner -->|"decrypted by"| Server(["Origin server<br/>holds ECH private key"])
 
@@ -166,7 +166,7 @@ curl -v --curves X25519MLKEM768 https://example.com/ 2>&1 | grep -i "TLSv1.3\|(S
 curl -s https://pq.cloudflareresearch.com/ | head -20
 ```
 
-Read the `openssl s_client` output's `Server Temp Key` line — if it names `X25519MLKEM768` (or any `MLKEM`-suffixed group), the negotiated connection is hybrid post-quantum; if it falls back to `X25519` or `P-256` alone, either the client or server declined PQ, and the next debugging step is checking which side is missing support, not assuming the feature is broken.
+Read the `openssl s_client` output's `Negotiated TLS1.3 group` line (OpenSSL 3.5+ prints it; the older `Server Temp Key` line is now `Peer Temp Key`) — if it names `X25519MLKEM768` (or any `MLKEM`-suffixed group), the negotiated connection is hybrid post-quantum; if it falls back to `X25519` or `P-256` alone, either the client or server declined PQ, and the next debugging step is checking which side is missing support, not assuming the feature is broken.
 
 ### 6.2 What a backend team actually changes — usually the terminator, not the app
 
@@ -175,7 +175,7 @@ Typical deployment:
 
   Browser --- TLS terminates HERE ---> [ Load Balancer / CDN edge ] ---(often plain HTTP internally)---> App server
 
-  Post-quantum key exchange:  upgrade the TERMINATOR's TLS library (OpenSSL 3.2+, BoringSSL,
+  Post-quantum key exchange:  upgrade the TERMINATOR's TLS library (OpenSSL 3.5+, BoringSSL,
                                or the CDN vendor's own stack) — the app never touches a key share.
   ECH:                        configure the TERMINATOR with the ECH key pair + publish the
                                HTTPS/SVCB DNS record — the app never sees SNI either way.
@@ -183,7 +183,7 @@ Typical deployment:
                                app is unaffected as long as the terminator's cert stays valid.
 ```
 
-The exception is a JVM service that terminates or originates TLS itself through `javax.net.ssl` (embedded Tomcat or Netty with JSSE, `java.net.http.HttpClient`). JDK 27 (GA September 15, 2026) ships JEP 527, which puts `X25519MLKEM768` first in JSSE's default named-group list, so those services negotiate hybrid PQ key exchange after the runtime upgrade with no code change; `jdk.tls.namedGroups` overrides the list. JDK 25 LTS does not have JEP 527, so services held on the LTS line still get PQ only from a terminator in front of them (or from a non-JSSE provider such as BoringSSL through Netty's `netty-tcnative`).
+The exception is a JVM service that terminates or originates TLS itself through `javax.net.ssl` (embedded Tomcat or Netty with JSSE, `java.net.http.HttpClient`). JDK 27 (GA September 15, 2026) ships JEP 527, which puts `X25519MLKEM768` first in JSSE's default named-group list, so those services negotiate hybrid PQ key exchange after the runtime upgrade with no code change; `jdk.tls.namedGroups` overrides the list. The same change was backported to the JDK 25 LTS line in the October 2026 update (25.0.5), again with `X25519MLKEM768` on by default. A service on an older JDK 25 update, or on JDK 21, gets PQ only from a terminator in front of it (or from a non-JSSE provider such as BoringSSL through Netty's `netty-tcnative`).
 
 The one place application code is affected: **certificate-pinning code** (mobile apps, service-to-service mTLS clients) that hard-codes a certificate or public key hash now has to tolerate rotation on a much shorter cycle (§4.5) — pinning logic written assuming a year of stability will start breaking on the new 47-day cadence unless it already handles rotation gracefully.
 
@@ -242,7 +242,7 @@ openssl s_client -connect lb.example.com:443 -groups X25519MLKEM768 -tls1_3 </de
 |---|---|---|---|
 | Hybrid PQ key exchange | Larger ClientHello/ServerHello (~1.2 KB added); slightly more CPU per handshake | Defends against harvest-now-decrypt-later for data with a multi-year confidentiality horizon | TLS terminator (load balancer/CDN); occasionally a legacy middlebox that breaks outright |
 | ECH | Requires DNS support for HTTPS/SVCB records; requires DoH/DoT for the privacy guarantee to actually hold; breaks SNI-based network policies (corporate filtering, some parental controls) | Hides the real hostname from passive network observers, closing the last major plaintext metadata leak in TLS 1.3 | DNS operator, TLS terminator, and any network relying on SNI inspection for policy enforcement |
-| QUIC multipath | Not yet standardized; implementations are experimental; doubles congestion-control bookkeeping | Uses two network paths simultaneously instead of one-at-a-time migration | Client and server QUIC stack implementers; not yet a decision most backend teams need to make |
+| QUIC multipath | Standardized only in November 2026 (RFC 10069); library and CDN support is uneven; doubles congestion-control bookkeeping | Uses two network paths simultaneously instead of one-at-a-time migration | Client and server QUIC stack implementers; few backend teams need to decide on it yet |
 | Short-lived certificates (47-day target) | Manual certificate management becomes impossible; any team without a working ACME pipeline must build one before 2029 | Shrinks the exposure window if a private key or CA is compromised; forces automation that also improves reliability | PKI/platform teams; anyone still hand-renewing certificates |
 
 ---
@@ -253,7 +253,7 @@ openssl s_client -connect lb.example.com:443 -groups X25519MLKEM768 -tls1_3 </de
 
 **Do not rush ECH onto an internal, non-browser-facing service.** ECH's value is hiding the hostname from a passive on-path observer on the public internet; it adds DNS and terminator complexity for no benefit on an internal mTLS-only path where the two ends already trust each other and no censor or ISP sits between them.
 
-**Do not architect around QUIC multipath yet.** It is not standardized; building a system that depends on simultaneous dual-path QUIC today means depending on an Internet-Draft that could still change before becoming an RFC. Track it, do not deploy against it in production.
+**Do not architect around QUIC multipath until both endpoints support it.** RFC 10069 is a November 2026 Proposed Standard, so the wire format is fixed, but a design that depends on simultaneous dual-path QUIC also depends on your QUIC library, your CDN, and your users' clients all implementing the extension. Confirm that support first, and design the service to work over one path when the peer does not negotiate multipath.
 
 **Start building or verifying your ACME automation now, regardless of your current certificate lifetime** — by the 2029 deadline, 47-day certificates make manual renewal impossible at any scale beyond a handful of hosts, and the intermediate steps have already started biting — the 200-day cap has been in force since 15 March 2026 and the 100-day cap lands 15 March 2027 — so the automation work belongs in progress now, not deferred until the deadline is imminent.
 
@@ -267,7 +267,7 @@ openssl s_client -connect lb.example.com:443 -groups X25519MLKEM768 -tls1_3 </de
 
 **Assuming a "PQ-ready" claim means the signature chain is post-quantum too.** A CDN or load balancer advertising post-quantum support almost always means post-quantum *key exchange* only — the certificate itself is still signed with classical ECDSA or RSA. Conflating the two in a compliance document overstates what is actually protected; PQ signatures are a separate, much less mature migration (§4.4).
 
-**Treating QUIC connection migration and QUIC multipath as the same feature.** Migration (one active path, can switch) has been standard since RFC 9000 and needs nothing from a backend team beyond running QUIC at all. Multipath (multiple simultaneous active paths) is still a draft. A design doc that says "QUIC gives us multipath for free" is describing the wrong feature — it has migration for free; multipath is neither free nor finished.
+**Treating QUIC connection migration and QUIC multipath as the same feature.** Migration (one active path, can switch) has been standard since RFC 9000 and needs nothing from a backend team beyond running QUIC at all. Multipath (multiple simultaneous active paths) is a separate extension, RFC 10069, that both endpoints must implement and negotiate. A design doc that says "QUIC gives us multipath for free" is describing the wrong feature — it has migration for free; multipath needs the extension on both sides.
 
 **Discovering the certificate-lifetime ballot only when a renewal fails.** A team with a manual or semi-manual renewal process has years of runway before the 47-day endpoint bites — but the 200-day cap has been in force since 15 March 2026 and the 100-day cap lands 15 March 2027, so a process tuned for "renew once a year, comfortably" is already missing windows, not about to. Any certificate issued today expires inside seven months whether or not the runbook was updated.
 
@@ -282,9 +282,9 @@ openssl s_client -connect lb.example.com:443 -groups X25519MLKEM768 -tls1_3 </de
 | `pq.cloudflareresearch.com` | Quick browser/curl check of whether a client negotiates post-quantum |
 | Cloudflare Radar | Live, dated adoption statistics for PQ TLS and ECH across Cloudflare's network — the primary source to cite for a current percentage, not a cached blog post |
 | tldr.fail | Public tracker of middlebox/server incompatibilities with oversized (PQ) ClientHellos, with vendor names and patch dates |
-| JSSE | `X25519MLKEM768` first in the default named groups for `javax.net.ssl`; JDK 25 LTS lacks it |
-| OpenSSL (3.2+) / BoringSSL | TLS libraries with ML-KEM / hybrid group support; the terminator's library is almost always what needs upgrading |
-| ACME clients (Certbot, `acme.sh`, cloud-native ACME integrations) with ARI (RFC 9773) | Automated certificate issuance and renewal, with the renewal time taken from the CA's ARI window instead of a fixed timer |
+| JSSE | `X25519MLKEM768` first in the default named groups for `javax.net.ssl` on JDK 27 and JDK 25.0.5+ |
+| OpenSSL / BoringSSL | TLS libraries with ML-KEM / hybrid group support (OpenSSL 3.5+ has it natively and offers `X25519MLKEM768` by default); the terminator's library is almost always what needs upgrading |
+| Certbot / acme.sh / cert-manager | ACME clients for automated certificate issuance and renewal; pick one that supports ARI (RFC 9773) so the renewal time comes from the CA's window instead of a fixed timer |
 | `dig` | Inspect the DNS record type (RFC 9460) that carries an ECH config |
 
 ---
@@ -327,9 +327,9 @@ Before a client can send an ECH-protected ClientHello, it has to fetch the serve
 Russia's Roskomnadzor began blocking a specific network-level signature — Cloudflare's SNI combined with the ECH extension — in November 2024, targeting the combination rather than the TLS protocol generally, after citing its use for censorship circumvention. China and Iran take a different approach: rather than detecting ECH directly on the wire, they effectively prevent its use by censoring the encrypted-DNS traffic (DoH/DoT) a client needs to fetch the ECH config in the first place — since ECH depends on encrypted DNS to have any privacy value (see the prior question), blocking the DNS layer neutralizes ECH without needing to detect it in the TLS handshake at all.
 
 **Q: What is the difference between QUIC connection migration and QUIC multipath?**
-**Short:** Migration switches between one active path at a time (standardized); multipath uses several paths simultaneously (still a draft).
+**Short:** Migration moves a connection to one new path at a time (RFC 9000); multipath uses several paths at once and needs the RFC 10069 extension on both ends.
 
-QUIC's connection IDs (RFC 9000, already standardized) decouple a connection's identity from any single IP/port tuple, letting a client's connection survive switching networks — Wi-Fi to cellular — by migrating to a new path, one active path at a time, with essentially no application-visible interruption. This has been in the base spec since QUIC's original standardization. Multipath is a materially different, larger claim: using two or more paths *simultaneously* for the same connection, each with independent congestion-control state, roughly analogous to Multipath TCP. That capability is specified in `draft-ietf-quic-multipath`, which remained a late-stage IETF Internet-Draft, not yet an RFC, as of this writing — do not describe it as standardized.
+QUIC's connection IDs (RFC 9000, already standardized) decouple a connection's identity from any single IP/port tuple, letting a client's connection survive switching networks — Wi-Fi to cellular — by migrating to a new path, one active path at a time, with essentially no application-visible interruption. This has been in the base spec since QUIC's original standardization. Multipath is a materially different, larger claim: using two or more paths *simultaneously* for the same connection, each with independent congestion-control state, roughly analogous to Multipath TCP. That capability is specified in RFC 10069 (Proposed Standard, November 2026), which adds explicit path IDs and is negotiated through the `initial_max_path_id` transport parameter. Any QUIC stack can migrate, but multipath works only when both endpoints implement the extension, so check the library and the CDN before you design for it.
 
 **Q: What does the CA/Browser Forum's Ballot SC-081v3 actually change, and by when?**
 **Short:** It steps the max public TLS certificate lifetime down from 398 days to 200 (in force since March 2026), 100 in 2027, and 47 in 2029.
@@ -342,14 +342,14 @@ Ballot SC-081v3, passed by the CA/Browser Forum in April 2025 with unanimous sup
 A team manually renewing certificates on a roughly annual cadence has enough slack to survive occasional lapses in process discipline. At a 47-day maximum lifetime, a single missed renewal window causes an outage within weeks rather than months, and any fleet larger than a handful of hosts makes tracking renewal dates by hand infeasible. ACME (the protocol behind Let's Encrypt and most modern CAs' automated issuance) turns renewal into a scheduled, unattended job — the practical response to the ballot's schedule is standing up or verifying an ACME pipeline well before the 2029 deadline, not scaling up a manual process that is already fragile at the 200-day maximum in force since March 15, 2026. Let's Encrypt moves faster than the ballot: its default `classic` profile drops to 64 days on February 10, 2027 and to 45 days on February 16, 2028. At those lifetimes the client should take its renewal time from ACME Renewal Information (RFC 9773) rather than a fixed "renew at day N" timer, because ARI lets the CA spread load and pull renewals forward ahead of a mass revocation.
 
 **Q: A backend engineer says "we need to add post-quantum key exchange to our microservice's HTTP client code." Is that usually correct?**
-**Short:** Usually no. PQ key exchange lives in the TLS library at the terminator; a JVM terminating TLS itself gets it from the JDK 27 upgrade, not code.
+**Short:** Usually no. PQ key exchange lives in the TLS library at the terminator; a JVM terminating TLS itself gets it from a JDK upgrade (27, or 25.0.5+), not code.
 
-Post-quantum key exchange is a TLS handshake concern, handled entirely by the TLS library the terminating component (load balancer, CDN edge, or the service's own TLS termination) uses — OpenSSL 3.2+, BoringSSL, or a managed CDN's stack. An application's HTTP client code doesn't select key-exchange groups; it calls into whatever TLS stack is configured underneath it. For a JVM service whose own JSSE stack does the TLS, the change is the runtime version: JDK 27's JEP 527 offers `X25519MLKEM768` first by default, while JDK 25 LTS has no hybrid group, so an LTS fleet relies on the terminator. The one place application-level code is genuinely affected is certificate-pinning logic that hard-codes an expected certificate or public key, which needs to tolerate the certificate's now much shorter rotation cycle (§4.5) — that is a real application change; PQ key exchange itself is not.
+Post-quantum key exchange is a TLS handshake concern, handled entirely by the TLS library the terminating component (load balancer, CDN edge, or the service's own TLS termination) uses — OpenSSL 3.5+, BoringSSL, or a managed CDN's stack. An application's HTTP client code doesn't select key-exchange groups; it calls into whatever TLS stack is configured underneath it. For a JVM service whose own JSSE stack does the TLS, the change is the runtime version: JDK 27's JEP 527 offers `X25519MLKEM768` first by default, and the October 2026 JDK 25 update (25.0.5) backported the same default, so an LTS fleet gets it by staying current on updates; a fleet on an older JDK relies on the terminator. The one place application-level code is genuinely affected is certificate-pinning logic that hard-codes an expected certificate or public key, which needs to tolerate the certificate's now much shorter rotation cycle (§4.5) — that is a real application change; PQ key exchange itself is not.
 
 **Q: How would you verify whether a given server actually negotiates post-quantum key exchange, without trusting a vendor's marketing claim?**
-**Short:** Force the group with openssl s_client -groups and read the negotiated key back from the handshake output.
+**Short:** Force the group with openssl s_client -groups and read the negotiated group back from the handshake output.
 
-Run `openssl s_client -connect host:443 -groups X25519MLKEM768 -tls1_3 </dev/null` and inspect the `Server Temp Key` line in the output — if it names an `MLKEM`-suffixed group, the negotiation succeeded; if the connection falls back to a classical-only group or fails outright, either the server declined the offered group or something in the path (per §10) is incompatible with the larger ClientHello. `curl --curves X25519MLKEM768 -v` gives an equivalent check that's easier to script into CI. This is strictly better than trusting a vendor's "PQ-ready" claim, which — per §10's pitfall — frequently means key exchange only, not signatures.
+Run `openssl s_client -connect host:443 -groups X25519MLKEM768 -tls1_3 </dev/null` and inspect the `Negotiated TLS1.3 group` line in the output (OpenSSL 3.5+) — if it names an `MLKEM`-suffixed group, the negotiation succeeded; if the connection falls back to a classical-only group or fails outright, either the server declined the offered group or something in the path (per §10) is incompatible with the larger ClientHello. `curl --curves X25519MLKEM768 -v` gives an equivalent check that's easier to script into CI. This is strictly better than trusting a vendor's "PQ-ready" claim, which — per §10's pitfall — frequently means key exchange only, not signatures.
 
 **Q: What is the difference between a middlebox "failing open" versus "failing closed" when ECH breaks its SNI-based policy, and why does it matter?**
 **Short:** Failing open silently drops the security policy; failing closed blocks legitimate traffic — both are bad, differently.
@@ -359,7 +359,7 @@ A corporate TLS-inspecting appliance doing SNI-based allow/deny policy enforceme
 **Q: What should a backend or platform team actually prioritize among these four changes, and why in that order?**
 **Short:** ACME automation first (a hard deadline), then verify PQ key exchange at the terminator; ECH and multipath can wait.
 
-Certificate lifetime compression has a fixed, published, unavoidable deadline (§4.5) that breaks manual processes regardless of whether a team opts in — that makes ACME automation the one item on this list that isn't optional and should be prioritized first. Verifying (or enabling) post-quantum key exchange at the TLS terminator is next: it's almost entirely a configuration/library-version change with a clear, live threat model (HNDL) and no protocol immaturity risk. ECH is valuable but optional and depends on DNS infrastructure most teams haven't touched yet; correctly weigh it against whether the service is public-internet-facing at all. QUIC multipath isn't yet something to build against — track it, don't deploy on it.
+Certificate lifetime compression has a fixed, published, unavoidable deadline (§4.5) that breaks manual processes regardless of whether a team opts in — that makes ACME automation the one item on this list that isn't optional and should be prioritized first. Verifying (or enabling) post-quantum key exchange at the TLS terminator is next: it's almost entirely a configuration/library-version change with a clear, live threat model (HNDL) and no protocol immaturity risk. ECH is valuable but optional and depends on DNS infrastructure most teams haven't touched yet; correctly weigh it against whether the service is public-internet-facing at all. QUIC multipath is a standard since RFC 10069 (November 2026), but build on it only after you confirm your QUIC library, CDN, and clients support it.
 
 **Q: A negotiated TLS group is named X25519Kyber768 in one system's logs and X25519MLKEM768 in another's. Are these the same thing?**
 **Short:** Conceptually yes, but they are different, non-interoperable TLS codepoints from before and after standardization.
@@ -376,13 +376,13 @@ The client-facing server (the one presenting the outer ClientHello and holding t
 ## 13. Best Practices
 
 - Verify post-quantum negotiation with `openssl s_client -groups` or `curl --curves` against your own terminator rather than trusting a vendor's dashboard claim.
-- Upgrade the TLS *terminator's* library (OpenSSL 3.2+, BoringSSL, or your CDN's managed stack) — this is almost always where post-quantum key exchange and ECH both need to land, not application code.
+- Upgrade the TLS *terminator's* library (OpenSSL 3.5+, BoringSSL, or your CDN's managed stack) — this is almost always where post-quantum key exchange and ECH both need to land, not application code.
 - Explicitly size any hand-tuned TLS record/buffer setting on load balancers and proxies for a ~1.6 KB post-quantum ClientHello, and test with a forced-PQ handshake rather than trusting an old default.
 - Check tldr.fail before assuming a given middlebox, proxy, or appliance already handles oversized ClientHellos correctly.
 - Do not enable ECH on a network relying on SNI-based policy enforcement without first deciding how that policy will be enforced afterward — the conflict is structural, not a bug to patch around.
 - Treat "PQ-ready" claims in vendor documentation as key-exchange-only unless the document explicitly names a post-quantum signature algorithm for the certificate chain itself.
 - Start or verify ACME automation now — the 2026 and 2027 steps of the certificate-lifetime schedule are close enough that "not our problem until 2029" is already the wrong framing.
-- Track `draft-ietf-quic-multipath`'s progress toward RFC status before committing an architecture to simultaneous multi-path QUIC.
+- Confirm RFC 10069 multipath support in your QUIC library, CDN, and client population before committing an architecture to simultaneous multi-path QUIC.
 
 ---
 

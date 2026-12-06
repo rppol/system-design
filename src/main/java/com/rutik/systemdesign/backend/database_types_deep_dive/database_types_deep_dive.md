@@ -31,13 +31,13 @@ Every database is a set of engineering tradeoffs encoded in its storage engine. 
 | Relational (PostgreSQL) | B+tree heap + WAL | ACID | Vertical + read replicas | Complex queries, financial transactions |
 | Document (MongoDB) | B-tree + WiredTiger | Tunable (majority) | Sharding | Flexible schema, hierarchical data |
 | Key-Value (Redis) | In-memory skiplist/hash | Eventual (async replication) | Cluster (16384 slots) | Caching, session, leaderboards |
-| Key-Value (DynamoDB) | LSM-tree (proprietary) | Tunable (eventual/strong) | Fully managed | Serverless, known access patterns |
+| Key-Value (DynamoDB) | B-tree + replicated WAL per partition | Tunable (eventual/strong) | Fully managed | Serverless, known access patterns |
 | Wide-Column (Cassandra) | LSM-tree (SSTables) | Tunable (ONE to ALL) | Ring-based consistent hash | Write-heavy, time-series, IoT |
-| Time-Series (InfluxDB) | TSM (columnar) | Eventual | Sharding | Metrics, monitoring, IoT telemetry |
+| Time-Series (InfluxDB 3) | Parquet on object storage (columnar) | Eventual | Sharding | Metrics, monitoring, IoT telemetry |
 | Time-Series (TimescaleDB) | PostgreSQL + chunks | ACID | Vertical + partitioning | SQL + time-series, DevOps metrics |
 | Search (Elasticsearch) | Lucene inverted index | Near real-time (1s refresh) | Shards + replicas | Full-text search, log analytics |
 | Graph (Neo4j) | Native graph storage | ACID (Enterprise Raft) | Limited (sharding hard) | Social networks, fraud, recommendations |
-| NewSQL (CockroachDB) | RocksDB + Raft | Serializable | Auto-sharding | SQL + horizontal scale |
+| NewSQL (CockroachDB) | Pebble + Raft | Serializable | Auto-sharding | SQL + horizontal scale |
 
 ---
 
@@ -171,7 +171,7 @@ FROM pg_statio_user_indexes;
 - B-tree for indexes (not LSM); WiredTiger uses a combination: in-memory cache B-tree + checkpoints to disk
 - MVCC: document-level multi-version concurrency; snapshot isolation for transactions
 - Block compression: snappy by default; zstd for better ratio; `block_compressor=zstd`
-- Cache: `wiredTigerCacheSizeGB = max(0.5GB, (totalRAM_GB - 1) * 0.5)` default; tune to 50-70% of RAM
+- Cache: `wiredTigerCacheSizeGB = max(0.25GB, (totalRAM_GB - 1) * 0.5)` default; the OS file cache uses the rest, so raising it is rarely needed
 
 **BSON format**:
 - Binary JSON with type codes embedded: 0x01=double, 0x02=string (UTF-8 + length), 0x07=ObjectId (4-byte ts + 5-byte random + 3-byte counter), 0x08=bool, 0x09=datetime, 0x10=int32, 0x12=int64, 0x03=embedded document, 0x04=array
@@ -193,7 +193,7 @@ FROM pg_statio_user_indexes;
 
 **MongoDB concrete limits**:
 - Max document size: 16MB
-- Default WiredTiger cache: `max(50% RAM - 1GB, 256MB)`
+- Default WiredTiger cache: `max(50% of (RAM - 1GB), 256MB)`
 - Oplog default: 5% of disk
 - Max number of indexes per collection: 64
 
@@ -229,7 +229,7 @@ FROM pg_statio_user_indexes;
 ### Key-Value Stores — DynamoDB
 
 **Architecture**:
-- LSM-tree-based storage; rows partitioned by hash of partition key → physical partition
+- Rows partitioned by hash of partition key → physical partition; each partition is a Multi-Paxos replication group whose replicas store items in a B-tree plus a replicated write-ahead log (USENIX ATC 2022 paper)
 - Partition limit: 10GB storage, 3000 RCU + 1000 WCU per partition
 - Adaptive capacity: automatically redistributes throughput to hot partitions
 - `DAX` (DynamoDB Accelerator): in-memory cache with microsecond read latency; sits between app and DynamoDB
@@ -313,6 +313,7 @@ each stays under its own 3000/1000 ceiling.
 - STCS (Size-Tiered Compaction Strategy): groups similarly-sized SSTables; good for write-heavy; space-amplification during compaction
 - LCS (Leveled Compaction Strategy): fixed-size levels; reads more efficient (fewer SSTables to check); higher write amplification; good for read-heavy
 - TWCS (Time-Window Compaction Strategy): SSTables grouped by time window; expired windows deleted atomically; ideal for time-series data with TTL
+- UCS (Unified Compaction Strategy, Cassandra 5.0): one tunable strategy that can behave like STCS or LCS per level; the recommended choice for new tables on 5.0
 
 **Consistency levels**:
 - `ONE`: write/read acknowledged by 1 replica; lowest latency, highest availability, weakest consistency
@@ -367,13 +368,13 @@ guarantee. A read in DC-B may not see a write that only reached DC-A's local quo
 **Cassandra concrete numbers**:
 - Recommended max partition size: 100MB; max rows per partition: 2 billion (theoretical)
 - Default `gc_grace_seconds`: 864000 (10 days); tombstones not deleted until after this period
-- Default bloom filter FP rate: 0.1% (1 in 1000 reads hits a wrong SSTable)
+- Default `bloom_filter_fp_chance`: 0.01 (1%) for STCS, 0.1 (10%) for LCS
 - CommitLog segment size: 32MB default
 - MemTable flush threshold: 1/4 of heap committed to MemTable
 
 **Anti-patterns**:
-```
-// BROKEN: allow filtering = full partition scan
+```sql
+// BROKEN: allow filtering = full cluster scan
 SELECT * FROM orders WHERE status = 'PENDING' ALLOW FILTERING;
 
 // FIX: include status in partition key or use a materialized view
@@ -390,18 +391,17 @@ UPDATE user_activity SET events = events + [new_event] WHERE user_id = ?;
 
 ### Time-Series Databases — InfluxDB, TimescaleDB, Prometheus
 
-**InfluxDB 2.x / IOx**:
-- Data model: measurement + tag set (indexed) + field set (not indexed) + timestamp
-- Tags: string key-value pairs; indexed via inverted index; used for filtering; low cardinality required
-- Fields: numeric or string values; not indexed; high cardinality OK
-- TSM (Time-Structured Merge Tree): similar to LSM; columnar encoding per field per time range
-- InfluxDB 3.0 (IOx): Apache Parquet on object storage; Apache Arrow for in-memory; columnar OLAP queries; ~10x compression vs IOx predecessor
+**InfluxDB 3 (Core and Enterprise, GA April 2025)**:
+- Data model: table (measurement) + tags + fields + timestamp; tags and fields become columns
+- Storage: a write-ahead log flushed to Apache Parquet files on object storage (S3, GCS, Azure Blob, or local disk)
+- Query engine: Apache Arrow in memory and Apache DataFusion for SQL and InfluxQL; columnar scans, so high tag cardinality no longer blows up an inverted index the way it did in the TSM engine
+- Core is open source (MIT/Apache 2.0) and tuned for recent data; Enterprise adds compaction, high availability, and long-range queries
 
 **TimescaleDB**:
 - PostgreSQL extension; hypertable = regular PostgreSQL table partitioned into time-based chunks
 - Default chunk interval: 7 days; each chunk is an independent table segment
 - Chunk exclusion: query planner automatically skips chunks outside the query's time range
-- Columnar compression (per chunk): 90-95% compression typical; TimescaleDB converts chunks to columnar format after a configurable delay (e.g., compress chunks older than 7 days)
+- Columnstore (hypercore): `add_columnstore_policy('metrics', after => INTERVAL '7 days')` converts chunks older than 7 days to columnar form; 90-95% compression typical
 - Continuous aggregates: PostgreSQL materialized views that auto-refresh from the hypertable
 
 **Prometheus TSDB**:
@@ -409,13 +409,12 @@ UPDATE user_activity SET events = events + [new_event] WHERE user_id = ?;
 - TSDB: 2-hour in-memory blocks; WAL for recent data; persisted blocks compressed with Gorilla encoding
 - Gorilla encoding: delta-of-delta for timestamps (seconds between timestamps changes slowly); XOR encoding for float64 values (consecutive values differ by small XOR)
 - Typical compression: ~1.37 bytes/sample vs 12 bytes/sample uncompressed (8.7x compression)
-- Remote write: Prometheus → Thanos/Cortex/VictoriaMetrics for long-term storage and global queries
+- Remote write: Prometheus → Thanos/Grafana Mimir/VictoriaMetrics for long-term storage and global queries
 - PromQL: `rate(http_requests_total[5m])` = per-second rate over 5-minute window; `histogram_quantile(0.99, ...)` for percentiles from histograms
 
 **Time-series concrete numbers**:
 - Prometheus Gorilla encoding: ~1.37 bytes/sample
 - TimescaleDB compression: 90-95% vs uncompressed
-- InfluxDB IOx Parquet: ~10x compression
 - Prometheus default retention: 15 days; scrape interval: 15s
 
 ### Search Engines — Elasticsearch / OpenSearch
@@ -431,7 +430,7 @@ UPDATE user_activity SET events = events + [new_event] WHERE user_id = ?;
 **Elasticsearch architecture**:
 - Index = collection of shards; `number_of_shards` fixed at creation (changing requires reindex)
 - Routing: `shard = hash(_routing) % number_of_shards` (default `_routing = _id`)
-- Translog: WAL per shard; `index.translog.sync_interval=5s` (default); `fsync=request` for full durability
+- Translog: WAL per shard; default `index.translog.durability=request` fsyncs the translog before acknowledging each index or bulk request; `async` fsyncs every `index.translog.sync_interval` (5s) and can lose that window on a crash
 - Refresh: new documents become searchable after `index.refresh_interval=1s`; before refresh, documents are in translog but not in segments
 - Primary shard: handles writes; replica shard: copies of primary for redundancy + read scaling
 
@@ -445,13 +444,13 @@ UPDATE user_activity SET events = events + [new_event] WHERE user_id = ?;
 **Fielddata vs DocValues**:
 - DocValues: on-disk, memory-mapped columnar storage; built at index time; efficient
 - Fielddata: loaded into heap on-demand for text fields; NOT recommended for high-cardinality fields (memory exhaustion); use only for text analysis scripts
-- Circuit breaker: `indices.fielddata.circuit_breaker.limit=60%` heap prevents OOM from fielddata
+- Circuit breaker: `indices.breaker.fielddata.limit` (default 40% of heap) prevents OOM from fielddata
 
 **Elasticsearch concrete numbers**:
 - Recommended max shard size: 50GB
 - Shards per node: no fixed per-heap cap since 8.3; heap use grows with indices, fields per index, and shards, so size by mapped field count, keep each shard between 10GB and 50GB, and keep it under 200 million documents
 - Refresh interval: 1s (makes documents searchable)
-- Translog fsync: 5s (default, durability tradeoff)
+- Translog fsync: per request (default `request`); every 5s only with `durability=async`
 - Max document size: 2GB (practical limit much lower due to memory)
 
 ### Graph Databases — Neo4j
@@ -549,7 +548,7 @@ flowchart LR
 **NewSQL concrete numbers**:
 - CockroachDB range size: 512 MiB default (`range_max_bytes`); Raft heartbeat: 200ms
 - Spanner TrueTime uncertainty: ~1-7ms; globally consistent reads at any timestamp
-- TiKV region size: 96MB default; split at 144MB
+- TiKV region size: 256 MiB default (`region-split-size`, since TiDB 8.4); split at 384 MiB
 
 ---
 
@@ -575,8 +574,8 @@ flowchart LR
 | Horizontal scale | Read replicas | Sharding | Cluster | Ring | Shards   | Limited | Auto      |
 | Consistency      | ACID       | Tunable | Eventual | Tunable | Near-real-time | ACID | Serializable |
 | Schema           | Rigid      | Flexible | None   | Semi-rigid | Flexible  | Flexible | Rigid     |
-| Joins            | Yes        | No      | No     | No        | No (nested)   | Traversal | Yes    |
-| Transactions     | Full ACID  | Multi-doc | No   | LWT only  | No            | ACID   | Full ACID   |
+| Joins            | Yes        | `$lookup` | No     | No        | No (nested)   | Traversal | Yes    |
+| Transactions     | Full ACID  | Multi-doc | MULTI/EXEC (no rollback) | LWT only  | No            | ACID   | Full ACID   |
 | Best use case    | Financial  | Content | Cache  | IoT/Log   | Search        | Social | Global SQL  |
 
 ---
@@ -648,15 +647,15 @@ flowchart LR
 
 | Database | Key Tools | Managed Options |
 |----------|-----------|----------------|
-| PostgreSQL | pgAdmin, pg_stat_statements, EXPLAIN ANALYZE, pgBadger, pgBouncer | AWS RDS, Google Cloud SQL, Supabase |
+| PostgreSQL | pgAdmin, pg_stat_statements, EXPLAIN ANALYZE, pgBadger, pgBouncer | Amazon RDS, Google Cloud SQL, Supabase |
 | MongoDB | MongoDB Atlas, mongodump, mongostat, mongotop, Compass | MongoDB Atlas |
-| Redis | redis-cli, redis-benchmark, RedisInsight, RedisGears | AWS ElastiCache, Redis Cloud |
-| Cassandra | nodetool, cqlsh, DataStax OpsCenter, cassandra-stress | AWS Keyspaces, Astra DB (DataStax) |
-| Elasticsearch | Kibana, Elasticsearch Head, Curator | AWS OpenSearch, Elastic Cloud |
+| Redis | redis-cli, redis-benchmark, Redis Insight | Amazon ElastiCache, Redis Cloud |
+| Cassandra | nodetool, cqlsh, DataStax OpsCenter, cassandra-stress | Amazon Keyspaces, Astra DB (DataStax) |
+| Elasticsearch | Kibana, Elasticsearch index lifecycle management | Amazon OpenSearch Service, Elastic Cloud |
 | Neo4j | Neo4j Browser, APOC, GDS library, Bloom | Neo4j Aura |
-| InfluxDB | InfluxDB UI, Telegraf (agent), Chronograf | InfluxDB Cloud |
+| InfluxDB | InfluxDB 3 Explorer, Telegraf (agent) | InfluxDB Cloud |
 | TimescaleDB | psql, pgAdmin (it is PostgreSQL), timescaledb-tune | Tiger Cloud (TigerData) |
-| CockroachDB | CockroachDB Console, CockroachDB SQL shell | CockroachDB Serverless |
+| CockroachDB | CockroachDB Console, CockroachDB SQL shell | CockroachDB Cloud (Basic, Standard, Advanced) |
 
 ---
 
@@ -665,7 +664,7 @@ flowchart LR
 **Q: What is the difference between a B+tree and an LSM-tree and what does each optimize for?**
 **Short:** B+trees optimize for fast random reads, while LSM-trees optimize for fast sequential writes at the cost of read amplification.
 
-A B+tree is a balanced tree where all data is in leaf nodes. Writes require random I/O (find the right page, update it, write it back). Reads are efficient (O(log n) binary search). B+trees are optimized for read-heavy, random access workloads. LSM-tree (Log-Structured Merge Tree) writes are always sequential (append to MemTable → flush to SSTable). This makes writes extremely fast. Reads are slower because they may need to check multiple SSTables. LSM-trees are optimized for write-heavy, append-mostly workloads. PostgreSQL uses B+tree; Cassandra, RocksDB, and DynamoDB use LSM-tree variants.
+A B+tree is a balanced tree where all data is in leaf nodes. Writes require random I/O (find the right page, update it, write it back). Reads are efficient (O(log n) binary search). B+trees are optimized for read-heavy, random access workloads. LSM-tree (Log-Structured Merge Tree) writes are always sequential (append to MemTable → flush to SSTable). This makes writes extremely fast. Reads are slower because they may need to check multiple SSTables. LSM-trees are optimized for write-heavy, append-mostly workloads. PostgreSQL uses B+tree; Cassandra, RocksDB, and CockroachDB's Pebble use LSM-tree variants.
 
 **Q: What is MVCC and how does it work in PostgreSQL?**
 **Short:** PostgreSQL's MVCC tags each row with creating and deleting transaction IDs so readers and writers never block each other.
@@ -700,7 +699,7 @@ The partition key determines which node stores a row and how data is physically 
 **Q: What is Redis Cluster and what are its limitations?**
 **Short:** Redis Cluster shards data across 16384 hash slots, but multi-key operations and Lua scripts require all keys to share a slot.
 
-Redis Cluster distributes data across multiple nodes using 16384 hash slots. Each key is assigned a slot via `CRC16(key) % 16384`. Each cluster node is responsible for a range of slots. When a client connects to the wrong node, it receives a MOVED redirect to the correct node. Limitations: (1) Multi-key operations (MGET, MSET, sorted set unions) only work if all keys hash to the same slot — use hash tags `{user:123}` to force co-location; (2) Lua scripts must touch keys on the same slot; (3) Maximum 1000 nodes (practical limit is lower); (4) `cluster-require-full-coverage=yes` means if any slot loses all its replicas, the entire cluster refuses writes; (5) Adding/removing nodes requires slot migration which has temporary double memory usage.
+Redis Cluster distributes data across multiple nodes using 16384 hash slots. Each key is assigned a slot via `CRC16(key) % 16384`. Each cluster node is responsible for a range of slots. When a client connects to the wrong node, it receives a MOVED redirect to the correct node. Limitations: (1) Multi-key operations (MGET, MSET, sorted set unions) only work if all keys hash to the same slot — use hash tags `{user:123}` to force co-location; (2) Lua scripts must touch keys on the same slot; (3) Maximum 1000 nodes (practical limit is lower); (4) `cluster-require-full-coverage=yes` means if any slot loses all its replicas, the entire cluster refuses all queries, reads included; (5) Adding/removing nodes requires slot migration which has temporary double memory usage.
 
 **Q: How does Spanner achieve external consistency across globally distributed nodes?**
 **Short:** Spanner's TrueTime clock lets it wait out clock uncertainty at commit, guaranteeing commit timestamps reflect real-world transaction order.
@@ -735,7 +734,7 @@ CAP theorem states that a distributed system can guarantee at most two of: Consi
 **Q: What is write amplification and why does it matter for SSDs?**
 **Short:** LSM-tree compaction can rewrite Cassandra data 10-30x, burning through an SSD's finite write endurance far faster than expected.
 
-Write amplification is the ratio of actual data written to storage vs data the application intended to write. LSM-tree compaction multiplies writes: data written once to MemTable is flushed to L0, then merged to L1, then L2, etc. A Cassandra write may be written 10-30x due to compaction. SSDs have finite write endurance (typically 200-1000 TB written over device lifetime). High write amplification from a Cassandra cluster with LCS compaction can burn through SSD write endurance in years rather than the device's rated lifetime. Mitigation: choose TWCS or STCS over LCS for write-heavy workloads (lower write amplification); use higher-endurance SSD tiers for Cassandra nodes; monitor `disk_compaction_bytes_written` per node.
+Write amplification is the ratio of actual data written to storage vs data the application intended to write. LSM-tree compaction multiplies writes: data written once to MemTable is flushed to L0, then merged to L1, then L2, etc. A Cassandra write may be written 10-30x due to compaction. SSDs have finite write endurance (typically 200-1000 TB written over device lifetime). High write amplification from a Cassandra cluster with LCS compaction can burn through SSD write endurance in years rather than the device's rated lifetime. Mitigation: choose TWCS or STCS over LCS for write-heavy workloads (lower write amplification); use higher-endurance SSD tiers for Cassandra nodes; monitor compaction volume per node with the `Compaction.BytesCompacted` metric or `nodetool compactionstats`.
 
 ---
 
@@ -748,7 +747,7 @@ Write amplification is the ratio of actual data written to storage vs data the a
 - For Redis Cluster: use hash tags `{entity_id}` to co-locate related keys on the same slot when multi-key operations are needed
 - For PostgreSQL: run `pg_stat_statements` in production always; review top queries by `total_exec_time` weekly
 - For MongoDB: use `writeConcern: majority` for critical data; never use `w: 0` (fire and forget) for important writes
-- For Cassandra: monitor partition sizes with `nodetool cfstats` and tombstone counts; large partitions and tombstone accumulation are the two most common production problems
+- For Cassandra: monitor partition sizes with `nodetool tablestats` and tombstone counts; large partitions and tombstone accumulation are the two most common production problems
 - Plan for schema evolution from day one: use Avro/Protobuf with schema registry for Kafka events, additive migrations for relational, schema-less flexibility with validation in document stores
 
 ---

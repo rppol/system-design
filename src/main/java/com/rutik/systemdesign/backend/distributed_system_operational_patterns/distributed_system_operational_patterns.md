@@ -164,16 +164,16 @@ public class OrderService {
         // (name, configName): bulkhead(name) alone would use the default config
         ThreadPoolBulkhead paymentBulkhead = bulkheadRegistry.bulkhead("paymentService", "paymentService");
 
-        return ThreadPoolBulkhead.decorateSupplier(paymentBulkhead,
-            () -> paymentClient.charge(request))
-            .get()  // CompletableFuture
-            .exceptionally(ex -> {
-                if (ex.getCause() instanceof BulkheadFullException) {
-                    // Thread pool exhausted — fail fast, return degraded response
-                    return PaymentResult.degraded("Payment service busy");
-                }
-                throw new RuntimeException(ex);
-            });
+        // decorateSupplier returns Supplier<CompletionStage<T>>, and get() throws
+        // BulkheadFullException synchronously when the pool and queue are full
+        try {
+            return ThreadPoolBulkhead.decorateSupplier(paymentBulkhead,
+                    () -> paymentClient.charge(request))
+                .get()
+                .toCompletableFuture();
+        } catch (BulkheadFullException e) {
+            return CompletableFuture.completedFuture(PaymentResult.degraded("Payment service busy"));
+        }
     }
 }
 ```
@@ -245,6 +245,38 @@ spec:
       emptyDir: {}
     - name: app-config          # every mounted name MUST be declared here, or the
       emptyDir: {}              # API server rejects the Pod outright
+    - name: vault-agent-config  # agent.hcl: auto_auth (kubernetes method) + template stanzas
+      configMap:
+        name: order-service-vault-agent
+
+  # Native sidecars: init containers with restartPolicy: Always start before the app,
+  # keep running beside it, and stop after it, so no log line is lost at shutdown
+  initContainers:
+    # Sidecar: log shipping agent
+    # Reads logs from shared volume, ships to centralized logging system
+    - name: fluentd-sidecar
+      image: fluent/fluentd:v1.16
+      restartPolicy: Always
+      volumeMounts:
+        - name: shared-logs
+          mountPath: /var/log/app
+          readOnly: true
+      env:
+        - name: FLUENTD_OUTPUT_HOST
+          value: "elasticsearch.logging.svc.cluster.local"
+
+    # Sidecar: config sync agent
+    # Vault Agent renders secrets from Vault into the shared volume and re-renders on change
+    - name: config-sync
+      image: hashicorp/vault:2.2
+      restartPolicy: Always
+      args: ["agent", "-config=/vault/config/agent.hcl"]
+      volumeMounts:
+        - name: vault-agent-config
+          mountPath: /vault/config
+          readOnly: true
+        - name: app-config
+          mountPath: /vault/secrets
 
   containers:
     # Main application container
@@ -258,26 +290,6 @@ spec:
         - name: app-config      # the sidecar's output is only useful if the app reads it
           mountPath: /vault/secrets
           readOnly: true
-
-    # Sidecar: log shipping agent
-    # Reads logs from shared volume, ships to centralized logging system
-    - name: fluentd-sidecar
-      image: fluent/fluentd:v1.16
-      volumeMounts:
-        - name: shared-logs
-          mountPath: /var/log/app
-          readOnly: true
-      env:
-        - name: FLUENTD_OUTPUT_HOST
-          value: "elasticsearch.logging.svc.cluster.local"
-
-    # Sidecar: config sync agent
-    # Polls Vault/Consul for config changes, writes to shared volume
-    - name: config-sync
-      image: vault-agent:1.14
-      volumeMounts:
-        - name: app-config
-          mountPath: /vault/secrets
 ```
 
 ### Anti-Corruption Layer (ACL)
@@ -683,7 +695,7 @@ Do NOT use too many feature flags simultaneously — each flag doubles the code 
 
 **Kill switch read before the flag provider is ready**: A service registered its flag provider with the non-blocking `setProvider` and passed its readiness probe as soon as the HTTP server started. For the first 4-8 seconds of every pod start, each evaluation returned the call-site default with `PROVIDER_NOT_READY`, and the code used `true` as the default for a kill switch that on-call had turned off during an incident. A rolling deploy brought the broken feature back on every new pod until its provider synced. Fix: register with `setProviderAndWait` (or tie the readiness probe to the `PROVIDER_READY` event), use the safe value as every call-site default, and alert on evaluations whose `errorCode` is set.
 
-**Config server as SPOF**: The config server went down during a deployment. All services that tried to start could not fetch their configuration. A bad actor cascaded into all services failing to start. Fix: (1) enable `spring.cloud.config.fail-fast=false` for non-critical config, (2) enable config caching on the client (if server unreachable, use last-known-good config), (3) run config server in HA mode with multiple replicas.
+**Config server as SPOF**: The config server went down during a deployment. All services that tried to start could not fetch their configuration. The outage cascaded into all services failing to start. Fix: (1) enable `spring.cloud.config.fail-fast=false` for non-critical config, (2) enable config caching on the client (if server unreachable, use last-known-good config), (3) run config server in HA mode with multiple replicas.
 
 ---
 
@@ -740,7 +752,7 @@ Graceful shutdown ensures that when a pod is terminated, it completes in-flight 
 **Q: How do you implement feature flags safely at scale?**
 **Short:** Evaluate flags client-side against downloaded rules from a dedicated flag service, and give every flag an owner and a removal date.
 
-Use a dedicated feature flag service (Unleash, LaunchDarkly) that evaluates flags server-side based on context (user ID, percentage, environment). The application makes an SDK call that evaluates the flag locally against downloaded rules — no network call per request. Implement per-user or percentage-based targeting for gradual rollouts. Each flag must have: an owner, a description, an expected removal date, and a default value for when the flag service is unavailable. Use flags for dark launches (deployed but off), canary releases (10% of users), and kill switches (disable a misbehaving feature without a deployment). Clean up flags after full rollout — stale flags are technical debt.
+Use a dedicated feature flag service (Unleash, LaunchDarkly) that stores flag rules centrally and targets on context (user ID, percentage, environment). The application makes an SDK call that evaluates the flag locally against downloaded rules — no network call per request. Implement per-user or percentage-based targeting for gradual rollouts. Each flag must have: an owner, a description, an expected removal date, and a default value for when the flag service is unavailable. Use flags for dark launches (deployed but off), canary releases (10% of users), and kill switches (disable a misbehaving feature without a deployment). Clean up flags after full rollout — stale flags are technical debt.
 
 **Q: Why can an OpenFeature flag evaluation silently return its default value, and how do you catch it?**
 **Short:** Evaluation never throws: provider not ready, a missing flag, or a type mismatch return the call-site default, so read getBooleanDetails' errorCode and alert on it.
@@ -765,7 +777,7 @@ MDC is a ThreadLocal, and Kafka consumer threads are reused across every polled 
 **Q: How does Spring Cloud Config's @RefreshScope actually refresh a running bean without a restart?**
 **Short:** @RefreshScope proxies a bean and discards it on a refresh event, so Spring lazily rebuilds it from the environment on next access.
 
-`@RefreshScope` wraps the bean in a proxy that Spring destroys and recreates on next access after a refresh event, rather than mutating the live instance in place. Calling `POST /actuator/refresh` (or a Spring Cloud Bus message broadcast to `/actuator/bus-refresh` across all instances) triggers a `RefreshScopeRefreshedEvent`; the proxy's target bean is discarded and Spring lazily reconstructs it from the environment on the next method call, re-reading whatever `@Value` or `@ConfigurationProperties` fields it declares. This only refreshes beans explicitly annotated `@RefreshScope` — a `@Value` field on a plain `@Component` is bound once at startup and never changes, which is the single most common reason a "config refresh" silently does nothing. Prefer Spring Cloud Bus over calling `/actuator/refresh` on every instance individually — at 50+ instances, sequential curl loops take minutes and leave the fleet in an inconsistent state mid-rollout.
+`@RefreshScope` wraps the bean in a proxy that Spring destroys and recreates on next access after a refresh event, rather than mutating the live instance in place. Calling `POST /actuator/refresh` (or a Spring Cloud Bus message broadcast by `POST /actuator/busrefresh` to all instances) triggers a `RefreshScopeRefreshedEvent`; the proxy's target bean is discarded and Spring lazily reconstructs it from the environment on the next method call, re-reading whatever `@Value` or `@ConfigurationProperties` fields it declares. This only refreshes beans explicitly annotated `@RefreshScope` — a `@Value` field on a plain `@Component` is bound once at startup and never changes, which is the single most common reason a "config refresh" silently does nothing. Prefer Spring Cloud Bus over calling `/actuator/refresh` on every instance individually — at 50+ instances, sequential curl loops take minutes and leave the fleet in an inconsistent state mid-rollout.
 
 **Q: Why is it dangerous to put @RefreshScope directly on a DataSource bean?**
 **Short:** Refreshing a @RefreshScope DataSource tears down the live connection pool, abruptly failing every in-flight transaction on it.
@@ -775,7 +787,7 @@ Refreshing a `@RefreshScope` DataSource destroys the underlying connection pool 
 **Q: What is a feature flag kill switch and how does it differ from a gradual-rollout flag?**
 **Short:** A kill switch is a permanent, instantly-disablable safety flag, unlike a rollout flag that ramps to 100% and then gets deleted.
 
-A kill switch is a feature flag whose sole purpose is fast, one-way disablement of a misbehaving feature, not staged exposure. A rollout flag is designed to move gradually from 0% to 100% over days or weeks with monitoring gates in between, and it is expected to be deleted once the feature is fully live; a kill switch is designed to stay in the codebase indefinitely, defaults to enabled, and its only job is to let an on-call engineer flip it to off in seconds during an incident without a deployment. The critical implementation detail: a kill switch must be evaluated on every request with minimal caching, since Unleash SDKs poll for updated rules every 15 seconds by default, and a kill switch that takes 5 minutes to propagate defeats the purpose during an active incident. Wire kill switches into the same alerting dashboards as circuit breakers so the on-call runbook lists the flag name next to the metric it protects.
+A kill switch is a feature flag whose sole purpose is fast, one-way disablement of a misbehaving feature, not staged exposure. A rollout flag is designed to move gradually from 0% to 100% over days or weeks with monitoring gates in between, and it is expected to be deleted once the feature is fully live; a kill switch is designed to stay in the codebase indefinitely, its stored state is normally on (the feature runs) while its call-site default stays off, and its only job is to let an on-call engineer flip it to off in seconds during an incident without a deployment. The critical implementation detail: a kill switch must be evaluated on every request with minimal caching, since Unleash SDKs poll for updated rules every 15 seconds by default, and a kill switch that takes 5 minutes to propagate defeats the purpose during an active incident. Wire kill switches into the same alerting dashboards as circuit breakers so the on-call runbook lists the flag name next to the metric it protects.
 
 **Q: How do you prevent feature flag debt before it reaches the 200-flag state described in §10?**
 **Short:** Require an expiry date and owner on every flag, forbid flags gating other flags, and automate removal once telemetry shows zero reads.

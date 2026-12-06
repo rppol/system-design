@@ -27,7 +27,7 @@ Understanding UDP is essential for designing low-latency systems (gaming, VoIP, 
 - **Multiplexing**: Port numbers distinguish services. Source port is ephemeral (client); destination port is well-known (server).
 - **QUIC connection**: Identified by a Connection ID (not IP:port) — a variable-length value of 0 to 20 bytes chosen by the endpoint that has to route on it — enabling connection migration when the client's IP changes.
 - **QUIC streams**: Independent byte streams multiplexed over one QUIC connection. Loss in one stream does not block others.
-- **0-RTT**: QUIC clients with a cached server token can send application data in the first packet (0 round trips to establish).
+- **0-RTT**: QUIC clients with a cached TLS 1.3 session ticket from an earlier connection can send application data in the first packet (0 round trips to establish).
 
 ---
 
@@ -61,8 +61,7 @@ Entire UDP header is 8 bytes vs TCP's 20+ bytes. Minimal overhead for small mess
 
 | Feature | TCP | QUIC |
 |---------|-----|------|
-| Connection establishment | 1 RTT (+ 1 RTT TLS 1.2) | 0–1 RTT (TLS 1.3 built in) |
-| HoL blocking | Yes (at TCP level) | No (per-stream) |
+| Connection establishment | 1 RTT, plus 2 RTT for TLS 1.2 or 1 RTT for TLS 1.3 | 0–1 RTT (TLS 1.3 built in) |
 | Head-of-line blocking | Yes (all streams stall on segment loss) | No (only affected stream stalls) |
 | Multiplexing | No (HTTP/2 adds at app layer, loses to TCP HoL) | Yes (native streams) |
 | Connection migration | No (tied to IP:port 4-tuple) | Yes (Connection ID survives IP change) |
@@ -70,15 +69,15 @@ Entire UDP header is 8 bytes vs TCP's 20+ bytes. Minimal overhead for small mess
 | Packet loss handling | Retransmit + cwnd reduction | Per-stream retransmit; cwnd per-connection |
 | Ossification risk | High (middleboxes interfere with new TCP options) | Lower (encrypted headers, runs as UDP) |
 | User-space implementation | No (kernel) | Yes (can ship library updates without kernel upgrade) |
-| Deployment | Universal | Growing (Chrome/Firefox/Curl support; server: nginx, envoy) |
+| Deployment | Universal | All major browsers and curl; servers include nginx, Envoy, HAProxy, and Caddy; falls back to TCP where UDP 443 is blocked |
 
 ### 4.4 QUIC Stream Types
 
 | Stream Type | Description |
 |-------------|-------------|
-| Bidirectional stream | Client or server can send data; used for HTTP requests/responses |
-| Server-initiated unidirectional | Server pushes data (HTTP/3 push, SETTINGS) |
-| Client-initiated unidirectional | Client sends one-way (QPACK encoder stream) |
+| Bidirectional stream | Both ends send on it; HTTP/3 opens one client-initiated bidirectional stream per request/response |
+| Server-initiated unidirectional | Server's HTTP/3 control stream (SETTINGS), its QPACK encoder and decoder streams, and server push streams |
+| Client-initiated unidirectional | Client's HTTP/3 control stream and its QPACK encoder and decoder streams |
 
 ---
 
@@ -97,7 +96,7 @@ sequenceDiagram
     C->>S: ACK
     Note over C,S: RTT 1 — TCP handshake
     C->>S: ClientHello
-    S-->>C: ServerHello + Certificate + ServerDone
+    S-->>C: ServerHello + Certificate + ServerHelloDone
     Note over C,S: RTT 2 — TLS handshake
     C->>S: Finished
     S-->>C: Finished
@@ -218,7 +217,7 @@ sequenceDiagram
     Note over C,S: QUIC path
     C->>S: Packet from new IP, same Connection ID 0xABCDEF1234567890
     S-->>C: Connection ID recognized — path validated
-    Note over C,S: Sub-millisecond migration, no reconnect, no TLS re-handshake
+    Note over C,S: No reconnect and no TLS re-handshake, path check costs one RTT
 ```
 
 TCP identifies a connection by its 4-tuple, so a WiFi-to-LTE IP change looks like a brand-new connection and forces a full reconnect plus TLS re-handshake; QUIC identifies the connection by a Connection ID — variable length, 0 to 20 bytes — that survives the IP change, so the server only needs to validate the new path.
@@ -229,7 +228,7 @@ TCP identifies a connection by its 4-tuple, so a WiFi-to-LTE IP change looks lik
 
 ### 6.1 QUIC Packet Structure
 
-QUIC packets are encrypted (unlike TCP headers which are plaintext). Only the Connection ID and packet number are visible to middleboxes:
+QUIC packets are encrypted (unlike TCP headers which are plaintext). Middleboxes see only the header form bit, the version and Connection IDs (long header) or the Destination Connection ID (short header). Header protection masks the packet number:
 
 ```
 QUIC Packet:
@@ -252,7 +251,7 @@ QUIC Frames (inside encrypted payload):
 
 ### 6.2 0-RTT Security Considerations
 
-0-RTT data can be replayed by an attacker who intercepts the ClientHello. A server that processes 0-RTT data must make it idempotent (safe to execute multiple times). HTTP/3 restricts 0-RTT to safe HTTP methods (GET, HEAD, OPTIONS) — not POST, PUT, DELETE. Applications must not use 0-RTT for non-idempotent operations.
+0-RTT data can be replayed by an attacker who intercepts the ClientHello. A server that processes 0-RTT data must make it idempotent (safe to execute multiple times). Neither QUIC nor HTTP/3 enforces this. RFC 8470 gives the tools: a proxy marks forwarded early data with `Early-Data: 1`, and a server answers `425 Too Early` to make the client retry after the handshake. Browsers send only safe methods (GET, HEAD, OPTIONS) in 0-RTT. Applications must not use 0-RTT for non-idempotent operations.
 
 ### 6.3 DTLS (Datagram TLS)
 
@@ -265,7 +264,7 @@ DTLS is used for WebRTC data channels, VPN tunnels (WireGuard uses its own crypt
 
 ### 6.4 UDP Amplification Attacks
 
-DNS servers answer short queries with large responses. An attacker sends DNS queries with a spoofed source IP (the victim's IP). The DNS server sends large responses to the victim, amplifying traffic 10–100x. This is a UDP amplification DDoS attack. Mitigation: DNS servers rate-limit responses per source IP, use Response Rate Limiting (RRL), and require DNSSEC validation.
+DNS servers answer short queries with large responses. An attacker sends DNS queries with a spoofed source IP (the victim's IP). The DNS server sends large responses to the victim, amplifying traffic 10–100x. This is a UDP amplification DDoS attack. Mitigation: resolvers apply Response Rate Limiting (RRL) per source prefix and refuse recursion to clients outside their own network, and networks apply BCP 38 ingress filtering so spoofed source addresses never leave the attacker's ISP. DNSSEC does not help here, because signed responses are larger and amplify more.
 
 QUIC includes anti-amplification limits: until the server validates the client's address (3-way equivalent), the server sends at most 3x the bytes received. This prevents QUIC from being used as an amplification attack vector.
 
@@ -280,7 +279,7 @@ sequenceDiagram
     R-->>V: DNS response, up to 5 KB<br/>sent to the spoofed victim IP
     Note over R,V: 10x to 100x amplification —<br/>the resolver becomes an unwitting cannon
 
-    Note over R: mitigation — Response Rate Limiting<br/>plus DNSSEC validation per source IP
+    Note over R: mitigation — Response Rate Limiting<br/>plus BCP 38 ingress filtering
     Note over A,V: QUIC's anti-amplification rule — server replies with<br/>at most 3x bytes received until the client address is validated
 ```
 
@@ -320,7 +319,7 @@ Now apply QUIC's rule to the same shot:
   ratio of harm removed = 10000 / 300 = 33x weaker
 ```
 
-**Why the cap is `3` and not `1`.** A `1x` cap would forbid the server from ever sending more than it received, which breaks the legitimate handshake — the server's certificate chain alone is several KB against a small ClientHello. `3x` is the smallest multiple that still lets a real TLS handshake complete in one flight, which is why RFC 9000 picked it rather than something rounder. Without it, QUIC servers would be exactly as attractive a reflector as open DNS resolvers.
+**Why the cap is `3` and not `1`.** A `1x` cap would forbid the server from ever sending more than it received, which breaks the legitimate handshake: the server's certificate chain alone is several KB. RFC 9000 also makes the client pad every datagram that carries an Initial packet to at least 1,200 bytes, and servers drop smaller ones, so the 50-byte shot above is not possible against QUIC. The real budget before validation is 3 x 1,200 = 3,600 bytes per client datagram. A certificate chain larger than that costs an extra round trip, which is why QUIC servers keep chains short or use certificate compression (RFC 8879). Without the cap, QUIC servers would be exactly as attractive a reflector as open DNS resolvers.
 
 ### 6.5 QUIC CPU Cost and Kernel Offloads (UDP GSO, GRO, Pacing)
 
@@ -372,7 +371,7 @@ For wire-level checks, set `SSLKEYLOGFILE` on the client and give the key log to
 
 **DNS over UDP**: A DNS query for an A record is typically 30–50 bytes. The response is 50–500 bytes. Round-trip to a recursive resolver is 1–10ms. The simplicity of UDP (no handshake) is ideal — the response latency is the round-trip time to the resolver, nothing more.
 
-**Cloudflare QUIC deployment**: Cloudflare has deployed HTTP/3 on all their edge nodes since 2019. They report ~20ms reduction in page load time for mobile users (who frequently change IPs) due to connection migration, and significant reduction in connection establishment overhead.
+**Cloudflare QUIC deployment**: Cloudflare turned on HTTP/3 across its edge in September 2019. Its April 2020 comparison measured an average time to first byte of 176 ms over HTTP/3 against 201 ms over HTTP/2, about 12.4% faster, from the shorter handshake. Full page loads did not improve: HTTP/3 trailed HTTP/2 by 1-4% on average in North America, which Cloudflare attributed to BBR v1 on its HTTP/2 stack against CUBIC on its HTTP/3 stack.
 
 **Google QUIC history**: Google invented QUIC internally, used it for YouTube and Google Search, and then standardized it as RFC 9000. The standardized QUIC (IETF QUIC) differs from Google QUIC in several ways, but the core ideas are the same.
 
@@ -473,7 +472,7 @@ The two questions that actually decide the protocol are loss tolerance and wheth
 | qlog | Endpoint-written QUIC event log (`QLOGDIR` in quiche and quic-go, `--qlog-dir` in ngtcp2's examples) |
 | qvis | Browser visualizer for qlog: sequence diagram, congestion graph, stream multiplexing |
 | `ethtool` | Shows whether the NIC offers UDP segmentation offload (`tx-udp-segmentation`) |
-| `QUIC Tracker` | QUIC interoperability test suite |
+| QUIC Interop Runner | Interoperability test matrix that runs every major QUIC implementation against every other |
 | `curl --http3` | HTTP/3 client testing |
 
 ---
@@ -518,7 +517,7 @@ QUIC connections are identified by a Connection ID, not by the IP:port 4-tuple. 
 **Q: What are the security implications of 0-RTT data?**
 **Short:** 0-RTT data can be replayed by an attacker, so only idempotent requests like GET may safely use it.
 
-0-RTT data can be replayed by an attacker who captures the ClientHello and reuses it. The server must treat 0-RTT data as idempotent — only safe operations (HTTP GET, HEAD) should be accepted. HTTP/3 prohibits 0-RTT for non-idempotent requests. Applications must not process 0-RTT data for state-changing operations without idempotency guarantees.
+0-RTT data can be replayed by an attacker who captures the ClientHello and reuses it. The server must treat 0-RTT data as idempotent — only safe operations (HTTP GET, HEAD) should be accepted. Neither QUIC nor HTTP/3 enforces this: browsers send only safe methods in 0-RTT, and a server can answer `425 Too Early` (RFC 8470) to push a replayable request past the handshake. Applications must not process 0-RTT data for state-changing operations without idempotency guarantees.
 
 **Q: What is DTLS and where is it used?**
 **Short:** DTLS adapts TLS for UDP, adding replay protection and retransmission for lost handshake messages.
@@ -543,7 +542,7 @@ Choose HTTP/2 when: (1) your infrastructure (load balancers, firewalls) does not
 **Q: How does recvmmsg() improve UDP server performance?**
 **Short:** recvmmsg() receives many datagrams in one system call, cutting syscall overhead for high-rate UDP servers.
 
-recvmmsg() is a Linux system call that receives multiple datagrams in a single system call (batch receive). For high-rate UDP applications (10+ Gbps network), context switch overhead of one system call per datagram is prohibitive. recvmmsg() with batch size 64 reduces system calls by 64x, significantly improving throughput. sendmmsg() provides the same benefit for batch sends.
+recvmmsg() is a Linux system call that receives multiple datagrams in a single system call (batch receive). For high-rate UDP applications (10+ Gbps network), the fixed cost of one system call per datagram is prohibitive. recvmmsg() with batch size 64 reduces system calls by 64x, significantly improving throughput. sendmmsg() provides the same benefit for batch sends.
 
 **Q: What is selective reliability and why do game engines implement it over UDP?**
 **Short:** Game engines send stale position updates unreliably but retry critical events like damage until acknowledged.
@@ -563,7 +562,7 @@ Multicast delivery depends on IGMP snooping and multicast routing that most clou
 **Q: What is QUIC's ossification resistance and why does header encryption matter?**
 **Short:** QUIC encrypts nearly its whole packet so middleboxes cannot ossify around unencrypted header fields as TCP's did.
 
-Ossification is when middleboxes come to depend on a protocol's unencrypted header fields, making the protocol practically impossible to evolve later. TCP has ossified badly this way — new TCP options are frequently stripped or mishandled by middleboxes only ever tested against fields common decades ago. QUIC encrypts almost its entire packet, exposing only the Connection ID and packet number to the network, so middleboxes have nothing to ossify around beyond those two fields, and the protocol can keep evolving via software updates without waiting on middlebox vendors. This is also why QUIC runs over UDP rather than as a new IP-level protocol — UDP is the one transport virtually every middlebox already passes through untouched.
+Ossification is when middleboxes come to depend on a protocol's unencrypted header fields, making the protocol practically impossible to evolve later. TCP has ossified badly this way — new TCP options are frequently stripped or mishandled by middleboxes only ever tested against fields common decades ago. QUIC encrypts almost its entire packet, exposing only a few header bits, the version (long header only) and the Connection IDs, while header protection masks even the packet number, so middleboxes have almost nothing to ossify around, and the protocol can keep evolving via software updates without waiting on middlebox vendors. This is also why QUIC runs over UDP rather than as a new IP-level protocol — UDP is the one transport virtually every middlebox already passes through untouched.
 
 **Q: How does QUIC's per-stream and per-connection flow control work?**
 **Short:** QUIC enforces flow control with MAX_DATA for the connection and MAX_STREAM_DATA for each stream independently.

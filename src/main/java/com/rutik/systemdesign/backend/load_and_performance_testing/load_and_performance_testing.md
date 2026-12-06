@@ -154,7 +154,7 @@ export default function(data) {
 
   const createOk = check(createRes, {
     'order created': (r) => r.status === 201,
-    'has order id': (r) => r.json('id') !== null,
+    'has order id': (r) => r.json('id') != null,   // != also catches a missing field (undefined)
   });
   orderCreateRate.add(createOk);
 
@@ -344,7 +344,7 @@ FROM pg_stat_statements
 ORDER BY mean_exec_time DESC LIMIT 20;
 
 # 3. Connection pool exhaustion: HikariCP metrics
-# management.metrics.enable.hikaricp=true
+# (Spring Boot registers hikaricp.* meters automatically when Micrometer is on the classpath)
 # Alert: hikaricp.connections.pending > 0 for > 5 seconds
 
 # 4. GC pressure: JVM flags during load test
@@ -382,9 +382,9 @@ flowchart LR
 
 ## 7. Real-World Examples
 
-- **Twitter**: migrated from Ruby to Java partly after performance testing showed the JVM handles 10x more requests per server at same latency; now handles 600K TPS at peak
-- **LinkedIn**: performance regression testing catches p99 regressions > 10% before merge; reduced production incidents by 40%
-- **Stripe**: runs 24/7 soak tests in a shadow environment; found a memory leak in a JSON parser that only appeared after 6 hours under load
+- **Twitter**: moved its Tweet path from the Ruby on Rails monolith to JVM services, and in August 2013 that stack absorbed a peak of 143,199 Tweets per second (about 25x the daily average) during a *Castle in the Sky* broadcast in Japan
+- **LinkedIn**: its Redliner tool finds each service's capacity limit by shifting live production traffic onto a target host until a latency or error threshold breaks, so the capacity number comes from real request mix rather than a synthetic script
+- **Shopify**: before every Black Friday Cyber Monday it runs load tests with Genghis, its in-house load generator, against production infrastructure, so the flash-sale peak is rehearsed before real buyers arrive
 
 ---
 
@@ -412,7 +412,7 @@ Use soak tests specifically for detecting: memory leaks (heap growing 1MB/hour �
 
 ## 10. Common Pitfalls
 
-**Testing without warmup**: A team ran a 5-minute load test and reported p99 latency of 350ms. Production p99 was 80ms. The test included the first 2 minutes of JVM startup where the JIT had not yet compiled hot methods. Fix: run a 2-minute ramp-up period before collecting measurements, or use `--no-thresholds` for the ramp-up phase in k6.
+**Testing without warmup**: A team ran a 5-minute load test and reported p99 latency of 350ms. Production p99 was 80ms. The test included the first 2 minutes of JVM startup where the JIT had not yet compiled hot methods. Fix: run a 2-minute ramp-up period before collecting measurements. In k6, put the warmup and the measured phase in separate scenarios and set thresholds on the tagged sub-metric only, for example `'http_req_duration{scenario:steady}': ['p(99)<200']`. (`--no-thresholds` switches off every threshold for the whole run, so it cannot exclude only the warmup.)
 
 **Using averages in SLOs**: An SLO defined as "average response time < 100ms" passed while p99 was 2 seconds. The average was pulled down by the 95% of fast requests, masking the 1-in-20 slow requests. Fix: always define SLOs on percentiles (p95 < 200ms, p99 < 500ms).
 
@@ -462,7 +462,7 @@ Application layer: request rate (RPS), latency percentiles (p50, p95, p99, p999)
 **Q: How do you implement performance regression detection in CI?**
 **Short:** Run a fixed-RPS baseline test on every PR and fail the build if p99 or error rate regresses past a threshold.
 
-Establish a baseline: run a 10-minute load test at fixed RPS (e.g., 500 RPS) on the main branch and record p50/p95/p99. On each PR, run the same test and compare. Fail the build if p99 regresses more than 10% vs baseline, or error rate increases by more than 0.1%. Store results in a time-series database (InfluxDB) with build metadata (commit SHA, branch, date). Gatling's CI plugin outputs a baseline comparison report. k6 threshold assertions fail the exit code so CI pipelines can detect failures natively. Run performance tests in a separate, dedicated environment with production-equivalent resources.
+Establish a baseline: run a 10-minute load test at fixed RPS (e.g., 500 RPS) on the main branch and record p50/p95/p99. On each PR, run the same test and compare. Fail the build if p99 regresses more than 10% vs baseline, or error rate increases by more than 0.1%. Store results in a time-series database (InfluxDB) with build metadata (commit SHA, branch, date). Gatling Enterprise compares each run against a chosen baseline run. k6 threshold assertions fail the exit code so CI pipelines can detect failures natively. Run performance tests in a separate, dedicated environment with production-equivalent resources.
 
 **Q: What is a soak test and what does it detect?**
 **Short:** A soak test runs sustained load for hours and detects slow degradation like memory, connection, and thread leaks.
@@ -492,7 +492,7 @@ A closed model caps concurrency at a fixed number of virtual users that each wai
 **Q: How does an HDR histogram let a load testing tool compute accurate percentiles without storing every latency sample?**
 **Short:** An HDR histogram buckets latencies into fixed ranges, computing percentiles from bucket counts instead of raw samples.
 
-An HDR histogram buckets latency values into a fixed set of ranges at a configurable precision, representing millions of samples with a bounded, tiny memory footprint instead of storing every raw value. Instead of appending every measured latency to a growing array, which needs real memory and a full sort to compute p99 across a long high-RPS run, a High Dynamic Range histogram pre-allocates buckets across the expected value range at a fixed number of significant digits, typically 3, and increments a bucket counter in constant time as each sample arrives. Computing any percentile is then a linear scan of a fixed-size bucket array rather than a sort of raw data, which is why Gatling and k6 both use histogram-based percentile computation internally. The tradeoff is that HDR histograms report a value within the bucket's precision band rather than the exact microsecond, which for SLO purposes like p99 under 200ms is more than accurate enough.
+An HDR histogram buckets latency values into a fixed set of ranges at a configurable precision, representing millions of samples with a bounded, tiny memory footprint instead of storing every raw value. Instead of appending every measured latency to a growing array, which needs real memory and a full sort to compute p99 across a long high-RPS run, a High Dynamic Range histogram pre-allocates buckets across the expected value range at a fixed number of significant digits, typically 3, and increments a bucket counter in constant time as each sample arrives. Computing any percentile is then a linear scan of a fixed-size bucket array rather than a sort of raw data, which is why Gatling, wrk2 and Hyperfoil record latency in HdrHistogram internally. k6 is the exception: a local `Trend` metric keeps every sample in memory, which is why a long high-RPS k6 run grows its own memory footprint. The tradeoff is that HDR histograms report a value within the bucket's precision band rather than the exact microsecond, which for SLO purposes like p99 under 200ms is more than accurate enough.
 
 **Q: How do you apply Little's Law to size the number of virtual users needed for a load test?**
 **Short:** Little's Law says concurrency equals arrival rate times average response time, giving the VU count a closed test needs.
@@ -517,7 +517,7 @@ Thresholds should mirror the exact SLO the service is held to in production, not
 **Q: How can Little's Law reveal that a database connection pool, not application code, is capping load test throughput?**
 **Short:** If measured throughput falls short of what Little's Law predicts, a fixed-size resource pool is capping concurrency.
 
-If measured throughput plateaus below what Little's Law predicts for a given concurrency and latency, the bottleneck is a fixed-size resource pool, not the code path. Rearranging L = lambda times W to lambda = L divided by W: a HikariCP pool sized at 20 connections with each query taking 10ms supports at most 20 divided by 0.01, or 2000 queries per second from that pool alone, regardless of how many application instances or VUs are generating load. If a load test with 200 VUs and a measured 15ms average response time only achieves 1300 RPS instead of the much higher rate Little's Law would predict for the application tier alone, the gap points straight at a shared, fixed-capacity resource, almost always the DB connection pool or a downstream rate limiter, capping concurrency well below what the VU count suggests. This is the same diagnostic logic as the `hikaricp.connections.pending` metric in §6, just derived analytically first so you know what number to look for before opening a dashboard.
+If measured throughput plateaus below what Little's Law predicts for a given concurrency and latency, the bottleneck is a fixed-size resource pool, not the code path. Rearranging L = lambda times W to lambda = L divided by W: a HikariCP pool sized at 20 connections with each query taking 10ms supports at most 20 divided by 0.01, or 2000 queries per second from that pool alone, regardless of how many application instances or VUs are generating load. If a load test with 200 VUs achieves only 1300 RPS, Little's Law says each request spends 200 divided by 1300, or about 154ms, in the system. If the trace shows the application code itself takes only 15ms, the other ~139ms is waiting, and the gap points straight at a shared, fixed-capacity resource, almost always the DB connection pool or a downstream rate limiter, capping concurrency well below what the VU count suggests. This is the same diagnostic logic as the `hikaricp.connections.pending` metric in §6, just derived analytically first so you know what number to look for before opening a dashboard.
 
 ---
 
