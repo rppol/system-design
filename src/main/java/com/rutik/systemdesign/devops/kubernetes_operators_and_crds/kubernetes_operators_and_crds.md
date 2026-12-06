@@ -2,7 +2,7 @@
 
 > Phase 2 — Containers & Kubernetes · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Kubernetes **1.37** is the current minor; **`StorageVersionMigration` is GA and on by default in 1.37**, which is what makes the storage-version workflow in §6 a built-in step rather than a separate controller. Operator toolchains named here: **Kubebuilder v4.16.0** (2026-09-10) and **Operator SDK v1.42.3** (2026-06-26).
+> **Version anchor (2026-11-25).** Kubernetes **1.37** is the current minor; **`StorageVersionMigration` is GA and on by default in 1.37**, which is what makes the storage-version workflow in §6 a built-in step rather than a separate controller. Operator toolchains named here: **Kubebuilder v4.16.0** (2026-09-10) and **Operator SDK v1.42.3** (2026-06-26). Checked 2026-12-06: **controller-runtime v0.25.3** (2026-11-16), whose webhook interfaces are generic (`admission.Validator[T]`, `admission.Defaulter[T]`); ValidatingAdmissionPolicy is GA since 1.30 and MutatingAdmissionPolicy since 1.36.
 
 Kubernetes is extensible: you can teach it new object types (**Custom Resource Definitions**) and write controllers (**operators**) that reconcile them — applying the same "declare desired state, reconcile continuously" model to anything, from databases to certificates to your own platform abstractions. Operators are how complex stateful software (Postgres, Kafka, Prometheus) gets day-2 automation (backups, failover, upgrades) encoded as code.
 
@@ -192,6 +192,64 @@ kubectl get crd postgresclusters.db.example.com -o jsonpath='{.status.storedVers
 
 The same API rewrites Secrets after an encryption-at-rest key rotation.
 
+### Conversion webhooks: hub and spoke
+
+`StorageVersionMigration` rewrites stored objects, but something must still translate between versions whose shapes differ. With `conversion.strategy: None` (the default) the API server only rewrites `apiVersion`, which is correct only when every version has the same schema. When `v2` turns `spec.backup: daily` into `spec.backup: {schedule: daily, retentionDays: 30}`, the CRD needs `strategy: Webhook`:
+
+```yaml
+spec:
+  conversion:
+    strategy: Webhook
+    webhook:
+      conversionReviewVersions: ["v1"]          # required; the ConversionReview versions the webhook speaks
+      clientConfig:
+        service: {namespace: pg-operator-system, name: pg-operator-webhook, path: /convert}
+        caBundle: <base64 CA>                   # or let cert-manager's CA injector fill it
+```
+
+The API server sends a `ConversionReview` with a `uid`, a `desiredAPIVersion` and a list of `objects`. The webhook returns the same `uid`, the `convertedObjects` in the same order, and `result: {"status": "Success"}`. It may change only `metadata.labels` and `metadata.annotations`: a change to `name`, `uid` or `namespace` fails the request, and other metadata changes are ignored.
+
+Writing a converter for every pair of versions grows as N x (N - 1). controller-runtime uses hub and spoke instead. One version, usually the storage version, is the hub and implements `Hub()`. Every other version implements `ConvertTo(hub)` and `ConvertFrom(hub)`. To go from `v1` to `v3`, the webhook converts `v1` to the hub, then the hub to `v3`, so N versions need N - 1 converter pairs.
+
+```go
+// api/v2/postgrescluster_conversion.go: v2 is the hub (and the storage version).
+func (*PostgresCluster) Hub() {}
+
+// api/v1/postgrescluster_conversion.go: v1 is a spoke.
+const retentionKey = "db.example.com/v2-retention-days"
+
+func (src *PostgresCluster) ConvertTo(dstRaw conversion.Hub) error {
+    dst := dstRaw.(*v2.PostgresCluster)
+    dst.ObjectMeta = src.ObjectMeta
+    dst.Spec.Replicas, dst.Spec.Version = src.Spec.Replicas, src.Spec.Version
+    dst.Spec.Backup.Schedule = src.Spec.Backup
+    // v1 has no retentionDays: restore it from the annotation ConvertFrom left behind.
+    if d, ok := src.Annotations[retentionKey]; ok {
+        n, err := strconv.Atoi(d)
+        if err != nil { return err }
+        dst.Spec.Backup.RetentionDays = int32(n)
+        delete(dst.Annotations, retentionKey)
+    }
+    return nil
+}
+
+func (dst *PostgresCluster) ConvertFrom(srcRaw conversion.Hub) error {
+    src := srcRaw.(*v2.PostgresCluster)
+    dst.ObjectMeta = src.ObjectMeta
+    dst.Spec.Replicas, dst.Spec.Version = src.Spec.Replicas, src.Spec.Version
+    dst.Spec.Backup = src.Spec.Backup.Schedule
+    if src.Spec.Backup.RetentionDays != 0 {         // keep the v2-only field so v1 -> v2 round-trips
+        if dst.Annotations == nil { dst.Annotations = map[string]string{} }
+        dst.Annotations[retentionKey] = strconv.Itoa(int(src.Spec.Backup.RetentionDays))
+    }
+    return nil
+}
+```
+
+The annotation is the important part. A `v1` client reads the object, changes `replicas`, and writes it back. Without the annotation, `retentionDays` is lost on that round trip, because `v1` has no field to carry it.
+
+`ctrl.NewWebhookManagedBy(mgr, &v1.PostgresCluster{}).Complete()` registers the `/convert` handler when the scheme holds a hub and convertible spokes for the kind. The conversion webhook sits on the read path: every request, list or watch for a version other than the stored one goes through it. If its pods are down, those reads fail, which breaks every informer that watches that version. Run it with at least two replicas and a PodDisruptionBudget, and convert old objects with `StorageVersionMigration` so most reads need no conversion.
+
 ### A user creates an instance
 
 ```yaml
@@ -344,6 +402,133 @@ if cr.DeletionTimestamp != nil {
 }
 ```
 
+### Garbage collection: ownerReferences and propagation policy
+
+`SetControllerReference` writes an entry into the child's `metadata.ownerReferences` with the owner's `apiVersion`, `kind`, `name` and `uid`, `controller: true`, and `blockOwnerDeletion: true`. The garbage collector watches these references. When the owner is deleted, the client's `propagationPolicy` decides what happens to the children:
+
+| Policy | kubectl | What happens | Use it when |
+|--------|---------|--------------|-------------|
+| `Background` (default) | `--cascade=background` | The owner is deleted at once. The garbage collector deletes the children afterwards | Normal deletes |
+| `Foreground` | `--cascade=foreground` | The owner gets a `deletionTimestamp` and the `foregroundDeletion` finalizer and stays visible. The garbage collector deletes the children that have `blockOwnerDeletion: true`, then the owner | A script or controller must know that the children are gone when the owner disappears |
+| `Orphan` | `--cascade=orphan` | The `orphan` finalizer is added. The garbage collector removes the ownerReference from each child, then deletes the owner. The children stay | Replacing an owner without restarting its Pods, for example recreating a Deployment with a changed immutable field |
+
+```bash
+kubectl delete postgrescluster orders-db --cascade=foreground
+kubectl get postgrescluster orders-db -o jsonpath='{.metadata.finalizers}'   # ["foregroundDeletion", ...]
+```
+
+```http
+DELETE /apis/db.example.com/v1/namespaces/prod/postgresclusters/orders-db
+{"kind": "DeleteOptions", "apiVersion": "v1", "propagationPolicy": "Foreground"}
+```
+
+Three rules catch operator authors:
+
+1. **Cross-namespace owner references are not allowed.** A namespaced child can have a cluster-scoped owner or an owner in its own namespace. If the named owner is in another namespace, the garbage collector treats the reference as absent, and the child can be deleted as soon as its owners are confirmed absent. Since v1.20 it records a warning Event with reason `OwnerRefInvalidNamespace`. A cluster-scoped child can only have cluster-scoped owners.
+2. **Foreground waits only for children in the garbage collector's cache that have `blockOwnerDeletion: true`.** A child created at the same moment as the delete, or of a type the garbage collector cannot list and watch, does not block.
+3. **An ownerReference does nothing for objects outside the cluster.** An S3 bucket has no `ownerReferences` field. That is the finalizer's job (above).
+
+Use ownerReferences for every in-cluster child, so that deleting the CR cleans up with no code. Use a finalizer only for external state.
+
+### Admission webhooks for a custom resource
+
+OpenAPI schemas and CEL rules (`x-kubernetes-validations`) check one object against itself and, with transition rules (`self == oldSelf`), against its previous version. A webhook can do what CEL cannot: call an external system, or read another object. Kubebuilder scaffolds both kinds with controller-runtime. Since controller-runtime v0.25 the interfaces are generic over the API type (`admission.Validator[T]`, `admission.Defaulter[T]`). The untyped `CustomValidator` and `CustomDefaulter` remain as aliases for `Validator[runtime.Object]` and `Defaulter[runtime.Object]`.
+
+```go
+// +kubebuilder:webhook:path=/validate-db-example-com-v1-postgrescluster,mutating=false,failurePolicy=fail,sideEffects=None,groups=db.example.com,resources=postgresclusters,verbs=create;update,versions=v1,name=vpostgrescluster.kb.io,admissionReviewVersions=v1
+type PGValidator struct{ Client client.Reader }
+
+func (v *PGValidator) ValidateCreate(ctx context.Context, pc *dbv1.PostgresCluster) (admission.Warnings, error) {
+    return v.checkBackupSecret(ctx, pc)
+}
+
+func (v *PGValidator) ValidateUpdate(ctx context.Context, oldPC, newPC *dbv1.PostgresCluster) (admission.Warnings, error) {
+    return v.checkBackupSecret(ctx, newPC)
+}
+
+func (v *PGValidator) ValidateDelete(ctx context.Context, pc *dbv1.PostgresCluster) (admission.Warnings, error) {
+    return nil, nil
+}
+
+// A cross-object check: CEL on the CRD cannot see other objects, a webhook can.
+func (v *PGValidator) checkBackupSecret(ctx context.Context, pc *dbv1.PostgresCluster) (admission.Warnings, error) {
+    if pc.Spec.Backup == "none" {
+        return admission.Warnings{"backups are disabled for this cluster"}, nil
+    }
+    var s corev1.Secret
+    key := client.ObjectKey{Namespace: pc.Namespace, Name: pc.Name + "-backup-creds"}
+    if err := v.Client.Get(ctx, key, &s); err != nil {
+        return nil, fmt.Errorf("spec.backup=%s needs Secret %s: %w", pc.Spec.Backup, key.Name, err)
+    }
+    return nil, nil
+}
+
+func SetupPostgresClusterWebhook(mgr ctrl.Manager) error {
+    return ctrl.NewWebhookManagedBy(mgr, &dbv1.PostgresCluster{}).
+        WithValidator(&PGValidator{Client: mgr.GetAPIReader()}).
+        Complete()   // path: /validate-db-example-com-v1-postgrescluster
+}
+```
+
+A returned error denies the request with that message. Warnings reach the user in the `kubectl` output and do not block. The marker becomes this configuration, which is where the outage risk lives:
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: pg-operator-validating
+  annotations: {cert-manager.io/inject-ca-from: pg-operator-system/pg-operator-serving-cert}
+webhooks:
+  - name: vpostgrescluster.kb.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None              # required: None or NoneOnDryRun
+    failurePolicy: Fail            # the default; Ignore lets requests through when the webhook is unreachable
+    timeoutSeconds: 5              # default 10, allowed 1 to 30
+    clientConfig:
+      service: {namespace: pg-operator-system, name: pg-operator-webhook, path: /validate-db-example-com-v1-postgrescluster}
+    rules:
+      - apiGroups: ["db.example.com"]
+        apiVersions: ["v1"]
+        resources: ["postgresclusters"]
+        operations: ["CREATE", "UPDATE"]
+    namespaceSelector:             # never intercept the namespace the webhook itself runs in
+      matchExpressions:
+        - {key: kubernetes.io/metadata.name, operator: NotIn, values: [pg-operator-system, kube-system]}
+    matchConditions:               # CEL, up to 64 per webhook, evaluated before the call
+      - name: skip-node-requests
+        expression: '!("system:nodes" in request.userInfo.groups)'
+```
+
+`failurePolicy` applies only when the API server cannot get an answer: a network error, a timeout, a non-2xx status or a malformed response. An explicit `allowed: false` always denies, whatever the policy says. The webhook is called only if every `matchCondition` is true: if any one is false, the API server skips the call. If none is false but one fails to evaluate, the request is rejected under `Fail` and the webhook is skipped under `Ignore`.
+
+**When a policy replaces the webhook.** ValidatingAdmissionPolicy (GA in 1.30) and MutatingAdmissionPolicy (GA in 1.36) run CEL inside the API server. There is no server to deploy, no certificate to rotate, and no network hop that can time out. If a rule needs only the object, the old object, the request, or parameters from a referenced object, write it as a policy:
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: pg-odd-replicas}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["db.example.com"]
+        apiVersions: ["v1"]
+        resources: ["postgresclusters"]
+        operations: ["CREATE", "UPDATE"]
+  validations:
+    - expression: "object.spec.replicas % 2 == 1"
+      message: "replicas must be odd so the cluster keeps a quorum"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: pg-odd-replicas}
+spec:
+  policyName: pg-odd-replicas
+  validationActions: [Deny]
+```
+
+Keep the webhook only for checks that need an external call or a lookup that CEL cannot express, such as the Secret check above. A rule on one field of one object belongs in the CRD schema itself, as `x-kubernetes-validations`.
+
 ### Idempotency is the rule
 
 ```go
@@ -452,6 +637,29 @@ versions:
   - {name: v2, served: true,  storage: true}
 ```
 
+**Pitfall 5: A `failurePolicy: Fail` webhook that guards its own Pods.** An operator's mutating webhook matches Pod creates in every namespace with `failurePolicy: Fail`. The node that runs both webhook replicas dies. The Deployment controller tries to create replacement Pods, the API server calls the webhook for each create, the webhook has no running Pods, the call fails, and the create is rejected. The webhook cannot come back, and every other Pod create in the cluster fails with it.
+
+```yaml
+# BROKEN: matches everything, including the webhook's own namespace and kube-system
+failurePolicy: Fail
+rules: [{apiGroups: [""], apiVersions: ["v1"], resources: ["pods"], operations: ["CREATE"]}]
+```
+
+```yaml
+# FIX: exclude its own namespace and kube-system, keep the timeout short, and run it highly available
+failurePolicy: Fail
+timeoutSeconds: 3
+namespaceSelector:
+  matchExpressions:
+    - {key: kubernetes.io/metadata.name, operator: NotIn, values: [pg-operator-system, kube-system]}
+# plus: replicas >= 2, a PodDisruptionBudget, pod anti-affinity across nodes,
+# and an alert on apiserver_admission_webhook_rejection_count for this webhook.
+```
+
+Recovery during the outage is `kubectl delete mutatingwebhookconfiguration <name>`. The webhook configuration is not itself subject to webhooks, so the delete works. Then fix the configuration and re-apply it.
+
+**Pitfall 6: A cross-namespace ownerReference.** A cluster-wide operator in `pg-operator-system` sets its `PostgresCluster` in `prod` as the owner of a ConfigMap it writes in a shared `monitoring` namespace. The garbage collector cannot resolve a namespaced owner in another namespace, treats the reference as absent, and deletes the ConfigMap. The operator recreates it on the next reconcile, and the ConfigMap disappears again. FIX: put children in the owner's namespace, or use a cluster-scoped owner. For a child that must live elsewhere, use a finalizer on the owner and delete the child explicitly. Find existing cases with `kubectl get events -A --field-selector=reason=OwnerRefInvalidNamespace`.
+
 ---
 
 ## 11. Technologies & Tools
@@ -467,6 +675,8 @@ versions:
 | Crossplane | Provision cloud infra via CRDs |
 | kro | Compose existing resources into a new API from a `ResourceGraphDefinition`, no controller code |
 | OLM v1 (operator-controller) | Install/upgrade operators declaratively via the `ClusterExtension` API; upstream project, also shipped in OpenShift |
+| ValidatingAdmissionPolicy / MutatingAdmissionPolicy | In-process CEL admission rules; replace a webhook when no external call is needed |
+| cert-manager CA injector | Fills `caBundle` in webhook configurations and CRD conversion settings from a cert-manager Certificate |
 
 ---
 
@@ -524,6 +734,14 @@ When you run multiple operator replicas for availability, only one should active
 **Short:** The API server validates every custom resource against the CRD's mandatory structural OpenAPI schema at admission, with CEL rules for what OpenAPI can't express and ratcheting for objects already invalid.
 A CRD includes an OpenAPI v3 schema; the API server validates every custom resource against it at admission (types, required fields, enums, min/max), rejecting malformed CRs before they're stored or reconciled. In `apiextensions.k8s.io/v1` that schema is mandatory and must be *structural*: every object and array item carries a non-empty `type`, and unknown fields are pruned rather than persisted. Constraints OpenAPI can't express, such as cross-field rules or "this field is immutable once set", go in `x-kubernetes-validations` as CEL expressions, which the API server type-checks when the CRD is created and evaluates on every write. This catches user errors early (e.g., `replicas: 0` where minimum is 1) with clear messages, rather than the operator having to defensively handle garbage input at runtime. Tightening a rule later is safe because of validation ratcheting (GA in 1.33): an update to an object that violates the new rule still succeeds if it does not change the invalid part, so existing objects keep working until someone edits that field.
 
+**Q: Your validating webhook's Pods are all down and nobody can create Pods in the cluster. What happened and how do you prevent it?**
+**Short:** The webhook has failurePolicy Fail and matches Pod creates, so every create fails, including the creates that would restart the webhook; scope it away from its own namespace and run it highly available.
+With `failurePolicy: Fail`, which is the default, the API server rejects any request it cannot get an answer for: timeout, connection refused, or a bad response. If the webhook matches Pod creates in its own namespace, the replacement webhook Pods are rejected too, so it cannot recover. Delete the webhook configuration to restore service, since webhook configurations are not themselves intercepted. Prevent it with a `namespaceSelector` that excludes the webhook's namespace and `kube-system`, a short `timeoutSeconds`, at least two replicas with a PodDisruptionBudget and anti-affinity, `matchConditions` to skip requests the webhook does not care about, and `failurePolicy: Ignore` for webhooks whose job is only defaulting or advice.
+
+**Q: When should you use a ValidatingAdmissionPolicy instead of a validating webhook?**
+**Short:** Use the policy whenever the rule can be written in CEL over the request, the object and parameters, because it runs inside the API server with no server, certificate or network hop to fail.
+ValidatingAdmissionPolicy has been GA since 1.30, and MutatingAdmissionPolicy since 1.36. Both evaluate CEL in the API server. A policy and its binding replace a Deployment, a Service, a serving certificate, a CA bundle and a timeout, and it cannot cause the outage a dead webhook causes. CEL sees `object`, `oldObject`, `request` and an optional parameter object, but it cannot call an external API or read arbitrary other objects. Keep a webhook for checks that need those, such as confirming a referenced Secret exists or asking a quota service. Rules about one field of one custom resource belong in the CRD's own `x-kubernetes-validations`.
+
 **Q: Why should a reconciler use server-side apply with a field manager instead of Get-modify-Update?**
 **Short:** Server-side apply sends only the fields the operator owns, merges with other writers instead of failing on resourceVersion conflicts, and records ownership, so the operator stops overwriting fields an HPA or a user owns.
 Get-modify-Update sends the whole object with its `resourceVersion`, so any concurrent write returns a 409 conflict and a retry, and the operator easily clobbers fields it never meant to manage, such as `spec.replicas` that an HPA scales. With server-side apply the reconciler sends a partial object holding its full intent under a stable field manager (`client.FieldOwner("pg-operator")`); the API server merges it, records per-field ownership in `metadata.managedFields`, and the same call creates the object or does nothing if it already matches, which makes the reconcile idempotent by construction. Controllers pass `ForceOwnership` to take fields another manager holds, so leave out of the apply configuration any field another actor should control. A field the operator stops sending is deleted unless another manager owns it, so always send the complete intent.
@@ -536,9 +754,25 @@ kro's `ResourceGraphDefinition` declares a schema (`name: string | required=true
 **Short:** OwnerReferences let the garbage collector auto-delete in-cluster children when the owner is deleted, while finalizers gate the owner's own deletion for external cleanup.
 OwnerReferences let Kubernetes' built-in garbage collector automatically delete child objects when their owner is deleted. A finalizer instead blocks and gates deletion of the *owner itself* until custom cleanup logic runs, so setting `controllerutil.SetControllerReference(&cr, cj, r.Scheme)` on a created CronJob means deleting the parent `Database` CR cascades to delete that CronJob for free with no reconcile code required, while a finalizer handles cleanup the garbage collector cannot do, like deprovisioning an external S3 bucket. In practice you use both: OwnerReferences for in-cluster children, finalizers for anything that lives outside the cluster's own garbage collection.
 
+**Q: What is the difference between Foreground, Background and Orphan deletion?**
+**Short:** Background deletes the owner at once and the children later, Foreground keeps the owner until children with blockOwnerDeletion are gone, and Orphan keeps the children and removes their ownerReferences.
+The `propagationPolicy` on a delete request tells the garbage collector what to do with the objects whose `ownerReferences` point at the owner. `Background`, the default and `kubectl --cascade=background`, deletes the owner immediately and lets the garbage collector delete the children afterwards. `Foreground` sets a `deletionTimestamp` and the `foregroundDeletion` finalizer on the owner, deletes the children that have `blockOwnerDeletion: true`, and only then deletes the owner, so the owner's disappearance means its children are gone. `Orphan` adds the `orphan` finalizer, strips the ownerReference from each child, and deletes only the owner. Use Foreground when a script or controller must wait for full cleanup, and Orphan when you replace an owner but want its Pods to keep running.
+
+**Q: Why did your operator's ConfigMap in another namespace keep disappearing?**
+**Short:** Cross-namespace owner references are not allowed, so the garbage collector treats the namespaced owner as absent and deletes the child, and the operator recreates it in a loop.
+A namespaced object may name an owner that is cluster-scoped or in its own namespace. When the owner is a namespaced object in a different namespace, the garbage collector cannot find it, treats the reference as absent, and deletes the dependent once all its owners are confirmed absent. Since v1.20 it also records an `OwnerRefInvalidNamespace` warning Event, which you can list across the cluster with a field selector. Keep children in the owner's namespace, use a cluster-scoped owner, or clean up the out-of-namespace child explicitly from a finalizer.
+
 **Q: How do you evolve a CRD's schema without breaking existing custom resources?**
 **Short:** Add a new API version with a conversion webhook, move `storage: true` to it, run a StorageVersionMigration to rewrite stored objects, then retire the old version.
 Add a new API version to the CRD rather than mutating the existing version's schema in place, and mark exactly one version `storage: true` so etcd has a single source of truth while all served versions remain readable. When the new version's shape genuinely differs from the old one, you provide a **conversion webhook** that the API server calls to translate CRs between versions on the fly, so old and new clients both get a valid object. Skipping this and just editing the schema in place risks the API server rejecting every existing CR the next time it's read or reconciled. Moving `storage: true` only changes how new writes are encoded: objects already in etcd stay in the old version and `status.storedVersions` keeps listing it, and the API server refuses to drop a version still listed there. Create a `StorageVersionMigration` (`storagemigration.k8s.io/v1`, stable and on by default since Kubernetes 1.37) for the resource, wait for its `Succeeded` condition and for `storedVersions` to show only the new version, then set the old version `served: false` and remove it in a later release.
+
+**Q: How does a conversion webhook work, and why do operators use hub and spoke?**
+**Short:** The API server sends a ConversionReview with objects and a desired version, the webhook returns them converted; hub and spoke converts every version through one hub, so N versions need N - 1 converters.
+With `conversion.strategy: Webhook` the API server calls the webhook whenever a client reads or writes a version other than the one stored. The `ConversionReview` request carries a `uid`, the `desiredAPIVersion` and a list of `objects`, and the response returns the same `uid`, the `convertedObjects` in order, and `result.status: Success`. The webhook may change only labels and annotations in `metadata`. In controller-runtime, one version (usually the storage version) implements `Hub()` and every other version implements `ConvertTo(hub)` and `ConvertFrom(hub)`, so `v1` to `v3` goes through the hub and you write N - 1 converter pairs instead of N x (N - 1). A field that exists only in the newer version must survive a round trip through the older one, usually by stashing it in an annotation.
+
+**Q: Your conversion webhook is down. What breaks, and what keeps working?**
+**Short:** Every read or write of a non-storage version fails, so informers and clients that use the old version break, while clients that use the storage version keep working.
+The API server needs the webhook only when the requested version differs from the stored encoding of an object. Requests, lists and watches in the storage version succeed without it. Requests in any other served version fail, so a controller, GitOps tool or `kubectl` client that still uses `v1` cannot list or watch the resource. Run the conversion webhook with two or more replicas and a PodDisruptionBudget, move clients to the storage version, and run a `StorageVersionMigration` so that the stored objects all use one version.
 
 **Q: Why must an operator's RBAC be scoped to least privilege?**
 **Short:** An operator runs continuously with real privileges, so scoping RBAC to exactly what the reconciler touches limits damage from a bug or compromised image.

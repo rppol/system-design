@@ -75,6 +75,18 @@ The defining cost problem in tracing is **volume**: capturing every span on ever
 | Zipkin | Cassandra/ES/MySQL | Older, simple |
 | Vendor SaaS | managed | Datadog, Honeycomb, New Relic, Grafana Cloud Traces, Splunk Observability, AWS X-Ray |
 
+### Trace backend storage models
+
+The backend choice decides how an engineer finds a trace, and what the bill grows with. The three open-source shapes differ in what they index.
+
+| Shape | Example | What is indexed | How you find a trace | Cost grows with |
+|-------|---------|-----------------|----------------------|-----------------|
+| Indexed document or wide-row store | Jaeger v2 on Elasticsearch, OpenSearch or Cassandra | Service, operation, tags | Search by tag, then open | Number and cardinality of indexed tags |
+| Index-free blocks on object storage | Grafana Tempo | `trace_id`, plus bloom filters and Parquet columns for search | Arrive with a `trace_id` from an exemplar or a log, or scan with TraceQL | Bytes stored; broad searches cost scan time, not index space |
+| Columnar SQL store | Jaeger v2 on ClickHouse, or ClickHouse-based tools | Columns you choose, sorted by a key you choose | SQL or a UI over SQL | Bytes stored and the sort-key design |
+
+**Tempo 3.0 changed its write path.** Tempo 3.0 dropped the ingester and compactor. In microservices mode, distributors write spans to Kafka; block-builders read Kafka and write blocks to object storage; live-stores read Kafka and answer queries on recent data. Kafka now gives durability, so Tempo stores one copy (replication factor 1) where the 2.x ingesters kept three. Monolithic mode skips Kafka. A Tempo 3.x cluster therefore needs a Kafka-compatible log as a dependency, which is a capacity and on-call item to plan for. Tempo 3.0 also made TraceQL metrics generally available (see §6).
+
 ---
 
 ## 5. Architecture Diagrams
@@ -337,6 +349,135 @@ flowchart LR
 
 This three-pillar pivot is the payoff of putting `trace_id` in logs (see [observability_logging](../observability_logging/observability_logging.md)) and exemplars on metrics (see [observability_metrics_prometheus](../observability_metrics_prometheus/observability_metrics_prometheus.md)).
 
+### Investigating with TraceQL
+
+TraceQL selects spans with conditions in braces and joins spansets by their position in the tree. The structural operators always return the spans on the right side: `>>` finds descendants, `>` finds direct children, `<<` finds ancestors, and `~` finds siblings.
+
+```traceql
+// Slow Postgres calls anywhere under a failed checkout request
+{ resource.service.name = "checkout" && span:status = error } >> { span.db.system = "postgresql" && span:duration > 200ms }
+
+// Whole traces that started at the edge and took more than 2s
+{ trace:rootService = "api-gateway" && trace:duration > 2s }
+
+// TraceQL metrics (GA in Tempo 3.0): error rate and p99 per route, computed from stored spans
+{ resource.service.name = "payment-svc" && span:status = error } | rate() by (span.http.route)
+{ resource.service.name = "payment-svc" } | quantile_over_time(span:duration, .99) by (span.http.route)
+```
+
+The `trace:` intrinsics (`trace:duration`, `trace:rootName`, `trace:rootService`) have one value per trace, and Tempo answers them faster than span-level fields. Use them to narrow the search first.
+
+### Metrics computed from sampled traces are biased
+
+TraceQL metrics, and any dashboard built on stored spans, count only what the sampler kept. Tail sampling keeps errors at a different rate from successes, so a ratio computed from stored spans is wrong by design.
+
+```
+  Same day as the tail-sampling example above
+    true traffic   : 1,000,000 traces, 30,000 errors          true error rate = 3.0%
+    stored         : 30,000 errors + 48,500 ok = 78,500 traces
+
+  error rate computed from stored traces
+    30,000 / 78,500 = 38.2%                                   12.7x the true rate
+
+  p99 latency from stored traces
+    every trace over 1s was kept at 100%, fast ones at 5%     p99 reads far too high
+```
+
+Head sampling at a single probability `p` keeps every class at the same rate, so ratios from head-sampled data stay unbiased (with fewer samples). Tail sampling does not. The fix is to compute rates and latency percentiles from data that the sampler never touched: run the `span_metrics` connector in a pipeline that receives every span before `tail_sampling`, or use application metrics. Use the stored traces for what they are good at, which is examples to open, not counts.
+
+### What tail sampling costs on the network
+
+Tail sampling cuts storage, but every span still travels from the agents to the gateway tier. The `loadbalancing` exporter must send all spans of one trace to one gateway replica, so it cannot prefer a replica in the same availability zone as the agent. With replicas spread evenly over three zones, about two of every three spans cross a zone boundary.
+
+```
+  Assumptions (replace with your own measurements)
+    50,000 spans/s from all agents          500 bytes per span, uncompressed
+    3 availability zones, gateways spread evenly  ->  2/3 of spans cross a zone
+    AWS cross-AZ transfer: $0.01/GB out + $0.01/GB in = $0.02/GB
+
+  Raw volume agent -> gateway
+    50,000 x 500 B          = 25 MB/s
+    25 MB/s x 86,400 s      = 2.16 TB/day
+    cross-zone share        = 2.16 TB x 2/3 = 1.44 TB/day
+
+  Cost with no compression
+    1,440 GB x $0.02        = $28.80/day   ~ $864 per 30 days
+
+  Cost with gzip, assuming a 5x ratio on OTLP protobuf
+    1,440 GB / 5 x $0.02    = $5.76/day    ~ $173 per 30 days
+```
+
+Two practical points follow. The Collector's `otlp` and `otlphttp` exporters use gzip by default, so a config that sets `compression: none` to save CPU can multiply this line item. And head sampling at the SDK is the only control that reduces this traffic: tail sampling at 5% still moves 100% of spans to the gateway.
+
+### Trace context at the public edge
+
+A parent-based sampler honours the sampled flag in an inbound `traceparent`. On a public endpoint, any client can send `traceparent: 00-<any id>-<any id>-01` on every request and force your platform to record and keep traces at the client's choice of rate, or reuse one `trace_id` to merge thousands of requests into one huge trace. The W3C Trace Context specification lists denial of service against the tracing vendor as a risk and says to protect against abuse of the sampled flag.
+
+```python
+# BROKEN: the internet-facing service continues whatever trace the client sends.
+ctx = extract(request.headers)              # client controls trace_id and the sampled flag
+with tracer.start_as_current_span("edge.request", context=ctx, kind=SpanKind.SERVER):
+    handle(request)
+```
+
+```python
+# FIX: start a new root at the trust boundary and keep the client's context only as a link.
+from opentelemetry import trace
+from opentelemetry.context import Context
+from opentelemetry.propagate import extract
+from opentelemetry.trace import Link, SpanKind
+
+inbound = trace.get_current_span(extract(request.headers)).get_span_context()
+links = [Link(inbound)] if inbound.is_valid else []
+with tracer.start_as_current_span("edge.request", context=Context(),   # empty context = new root
+                                  links=links, kind=SpanKind.SERVER):
+    handle(request)                         # your sampler, not the client, decides
+```
+
+Inside the trust boundary, services continue the trace normally. Do the restart once, at the outermost component you control, and do not forward `tracestate` to external systems, because it can reveal which monitoring vendor and version you run.
+
+### A service mesh does not propagate context for you
+
+Istio and other Envoy-based meshes create a span for each request through the sidecar, so a mesh looks like free tracing. It is not. The sidecar cannot know which outbound call belongs to which inbound request inside your process, so Istio's documentation requires the application to copy the trace headers from each inbound request to every outbound request it causes. Without that, each hop appears as a separate two-span trace.
+
+```python
+# BROKEN: app behind an Istio sidecar, no OTel instrumentation, headers not forwarded.
+@app.route("/order")
+def order():
+    r = requests.get("http://payment/charge")    # sidecar sees a new request -> new trace
+    return r.text
+```
+
+```python
+# FIX (minimum): copy the trace headers the mesh uses from inbound to outbound.
+TRACE_HEADERS = ["traceparent", "tracestate", "x-request-id",
+                 "x-b3-traceid", "x-b3-spanid", "x-b3-parentspanid", "x-b3-sampled", "x-b3-flags"]
+
+@app.route("/order")
+def order():
+    fwd = {h: request.headers[h] for h in TRACE_HEADERS if h in request.headers}
+    r = requests.get("http://payment/charge", headers=fwd)
+    return r.text
+# Better: OTel auto-instrumentation for the web framework and HTTP client does this
+# and also adds the application's own spans between the two sidecar spans.
+```
+
+The header set depends on the tracer the mesh uses: Zipkin-style setups need the B3 headers, W3C setups need `traceparent` and `tracestate`. Forwarding all of them is harmless.
+
+### Measuring trace completeness
+
+A broken propagation path does not raise an error. It shows up as traces whose root span is in a service that should never be a root. If only `api-gateway` and the queue consumers receive external work, any other root service marks a break:
+
+```traceql
+// Traces that start in a service that should always be called by someone else
+{ trace:rootService = "payment-svc" }
+
+// Rate of server spans in traces that did not start at the gateway, per service
+{ span:kind = server && trace:rootService != "api-gateway" } | rate() by (resource.service.name)
+```
+
+Track the second query per service and alert when it rises after a deploy. A service that appears there for the first time has usually changed its HTTP client, thread pool or message library. The in-process causes and the queue cases are covered in [the OpenTelemetry deep dive](opentelemetry_deep_dive.md).
+
 ---
 
 ## 7. Real-World Examples
@@ -397,6 +538,12 @@ resp = http_client.post(downstream_url, json=payload, headers=headers)
 
 **Pitfall 4 — Leaking PII into span attributes.** Putting full request bodies, auth headers, emails, or SQL with literal values into span attributes leaks sensitive data into a long-retained, widely-readable trace store. FIX: redact in the Collector (`attributes` processor `delete`), follow OTel semantic conventions for what to capture, and never attach raw payloads/secrets to spans.
 
+**Pitfall 5: Expecting the service mesh to stitch traces.** A team turns on Istio tracing and sees a span for every hop, but each trace has two spans: the inbound sidecar span and one outbound call. The application never copied `traceparent` or the B3 headers from its inbound request to its outbound requests, and the sidecar cannot do it for the app. FIX: add OTel instrumentation to the app, or at minimum forward the trace headers (see §6).
+
+**Pitfall 6: Trusting `traceparent` from the internet.** A public API continues any inbound trace. A scraper sends `-01` (sampled) on every request, a parent-based sampler obeys, and trace ingest grows by the scraper's request rate. Another client reuses one `trace_id`, and one trace grows to millions of spans that no UI can open. FIX: start a new root span at the edge and keep the inbound context as a span link.
+
+**Pitfall 7: Dashboards built on tail-sampled spans.** An SLO panel computes error rate with TraceQL metrics over stored traces and shows 38% during a normal day, because errors are kept at 100% and successes at 5%. The on-call engineer pages a team for a fault that does not exist. FIX: compute rates and percentiles from `span_metrics` placed before `tail_sampling`, or from application metrics; use stored traces only as examples.
+
 ---
 
 ## 11. Technologies & Tools
@@ -413,6 +560,9 @@ resp = http_client.post(downstream_url, json=payload, headers=headers)
 | span_metrics | Derive RED metrics from spans; connector type, renamed from the now-deprecated `spanmetrics` |
 | AWS X-Ray / Datadog / Honeycomb / Grafana Cloud | Managed tracing backends (OTLP-compatible) |
 | Grafana | Unified trace/metric/log correlation UI |
+| TraceQL | Tempo's query language: span conditions, structural operators (`>>`, `>`, `<<`, `~`), and TraceQL metrics (`rate()`, `quantile_over_time()`) |
+| ClickHouse | Columnar store used as a Jaeger v2 backend and by ClickHouse-based tracing tools; SQL over span columns |
+| Istio / Envoy sidecars | Emit a span per proxied request; the application must still forward trace headers |
 
 ---
 
@@ -448,6 +598,11 @@ A single trace's spans are produced across many nodes/services, so any one Daemo
 
 The trace context (trace_id, current span_id, sampling flag) travels across service boundaries in the W3C `traceparent` header; each service extracts it on inbound requests and injects it on outbound calls so children link to parents. It breaks when a service uses a non-instrumented client or custom transport that drops the header — the downstream service then starts a brand-new root trace, splitting one logical request into disconnected fragments. The fix is instrumented clients or manual `inject`/`extract`, verified end-to-end.
 
+**Q: If you run Istio, do you still need to propagate trace headers in your application?**
+**Short:** Yes: the sidecar creates spans but cannot link an outbound call to the inbound request that caused it, so the app must forward `traceparent` or the B3 headers.
+
+Yes. The Envoy sidecar creates a span for each request it proxies, but it sees the inbound request and the outbound call as two unrelated connections, because the link between them exists only inside your process. Istio's documentation therefore requires each application to copy the trace headers from every inbound request to all outbound requests it triggers: `traceparent` and `tracestate` for W3C, or the `x-b3-*` set for Zipkin-style setups. Without that, every hop is a separate short trace and the service map has no depth. OTel auto-instrumentation for the web framework and HTTP client does the forwarding and adds the application's own spans, so it is the better fix than hand-copying headers.
+
 **Q: What does the OpenTelemetry Collector do and why use it instead of exporting directly?**
 **Short:** The Collector decouples instrumentation from any backend, centralizes sampling and redaction policy, and buffers/retries so a backend outage doesn't block services.
 
@@ -468,15 +623,35 @@ Semantic conventions are OpenTelemetry's standardized attribute names and struct
 
 The Collector's `span_metrics` connector — the type was renamed from `spanmetrics`, which survives only as a deprecated alias — derives RED metrics (Rate, Errors, Duration histograms) from the spans flowing through it, dimensioned by service and operation. You then scrape those as Prometheus metrics, getting per-service p50/p99 latency and error rates "for free" from your traces with one fewer instrumentation path to maintain. The tradeoff is the metrics are only as complete as your sampled spans, so combine with head/tail sampling awareness or use a pre-sampling tap.
 
+**Q: Why is an error rate computed from tail-sampled traces wrong?**
+**Short:** Tail sampling keeps errors at 100% and successes at a few percent, so stored traces over-represent errors; a 3% true error rate can read as 38% in stored data.
+
+Tail sampling keeps different classes of trace at different rates, so any ratio over stored traces is biased. With 1,000,000 traces, 3% errors, and a policy that keeps all errors plus 5% of the rest, the store holds 30,000 errors and 48,500 successes, so the stored error rate is 30,000 / 78,500 = 38.2% against a true 3%. Latency percentiles are skewed upward the same way, because every slow trace was kept. Head sampling at one probability keeps every class at the same rate, so its ratios stay unbiased. The fix is to compute rates and percentiles from data the sampler never touched, such as a `span_metrics` connector placed before `tail_sampling`, and to use stored traces only as examples to open.
+
 **Q: What's the difference between Jaeger and Tempo?**
 **Short:** Jaeger indexes traces in Cassandra or Elasticsearch for rich attribute search; Tempo stores traces cheaply in object storage indexed mainly by `trace_id`.
 
 Jaeger is a mature CNCF backend that indexes traces in Cassandra or Elasticsearch, giving rich search by service/operation/tags at the cost of running and storing those indexes. Tempo stores traces in cheap object storage (S3/GCS) indexed essentially only by `trace_id` (plus TraceQL search), trading some search richness for dramatically lower storage cost and operational simplicity. Choose Jaeger for rich attribute search, Tempo for cheap retention at scale where you usually arrive with a `trace_id` from a metric/log pivot.
 
+**Q: Should an internet-facing service continue the trace in an inbound `traceparent` header?**
+**Short:** No: a client can force the sampled flag or reuse a trace ID, so start a new root at the edge and keep the client's context only as a span link.
+
+No. A parent-based sampler obeys the sampled flag in the inbound header, so any client can force your platform to record and store traces at the rate it chooses, and a client that reuses one `trace_id` can merge millions of requests into one trace that no UI can load. The W3C Trace Context specification lists denial of service against the tracing system as a risk for this reason. Start a new root span at the outermost component you control, pass an empty context so your own sampler decides, and attach the inbound span context as a link so a partner can still correlate. Also stop sending `tracestate` to external systems, because it can reveal your monitoring vendor and version.
+
+**Q: How do you detect broken context propagation across a fleet before an incident does?**
+**Short:** Query for traces whose root span is in a service that should never be a root, such as an internal payment service, and alert when that rate rises after a deploy.
+
+A broken propagation path raises no error, so measure its effect: traces that start in the wrong place. If only the API gateway and queue consumers receive external work, a trace rooted in `payment-svc` means something upstream dropped the context. In Tempo this is `{ trace:rootService = "payment-svc" }` for examples, and `{ span:kind = server && trace:rootService != "api-gateway" } | rate() by (resource.service.name)` as a per-service rate you can graph and alert on. A service that appears in that rate for the first time after a deploy has usually changed its HTTP client, executor, or message library. Add the check to the release dashboard so a regression is found the same day, not during the next incident.
+
 **Q: What overhead does tracing add and how do you keep it low?**
 **Short:** Tracing overhead comes from per-span CPU, export network cost, and backend storage; keep it low with sampling, batched exports, and an offloading agent tier.
 
 Instrumentation adds per-span CPU/memory and the network cost of exporting spans, plus storage on the backend — all scaling with request volume. Keep it low by sampling (tail sampling keeps errors/slow but discards most successes), batching exports in the Collector, running an agent tier to offload export work from the app, and avoiding excessive manual spans on hot loops. Done right, overhead is a small single-digit percentage while you still keep 100% of the diagnostically valuable traces.
+
+**Q: Tail sampling cut your trace storage by 90%. Why did your network bill not move?**
+**Short:** Tail sampling decides at the gateway, so agents still send 100% of spans there, and trace-ID routing sends about two thirds of them across availability zones.
+
+Tail sampling decides after the gateway has received the whole trace, so every span still travels from the agents to the gateway tier. The `loadbalancing` exporter must route all spans of one trace to one replica, so it cannot keep traffic inside the agent's availability zone; with replicas over three zones, about two thirds of spans cross a zone. At 50,000 spans/s and 500 bytes per span that is 1.44 TB/day across zones, about $864 per 30 days at AWS's $0.01/GB charged on each side, or about $173 with a 5x gzip ratio. Keep the exporters' default gzip compression on, and add head sampling at the SDK if this traffic is the problem, because head sampling is the only control that reduces spans before they leave the node.
 
 **Q: What are the Collector's three deployment patterns, and which is the standard production layout?**
 **Short:** The standard layout is agent-to-gateway two-tier: per-node agents batch and tag locally, then forward to a central gateway that owns tail sampling.
@@ -508,7 +683,10 @@ AWS X-Ray is a managed, OTLP-compatible tracing backend, so apps can export stan
 - **Follow semantic conventions** (`http.*`, `db.*`, `service.name`) for portable, queryable telemetry.
 - **Inject `trace_id` into logs and attach exemplars to metrics** for one-click three-pillar pivots.
 - **Redact PII/secrets in the Collector** (`attributes` delete); never attach raw bodies/headers to spans.
-- **Derive RED metrics with `span_metrics`** to reduce duplicate instrumentation.
+- **Derive RED metrics with `span_metrics`** to reduce duplicate instrumentation, and place it before `tail_sampling` so rates are unbiased.
+- **Restart the trace at the public edge** and keep the inbound context as a link.
+- **Forward trace headers in the app even behind a mesh;** the sidecar cannot do it.
+- **Alert on traces rooted in internal services** to catch broken propagation after a deploy.
 - **Keep app instrumentation conventions** consistent (see [../../backend/observability_and_monitoring](../../backend/observability_and_monitoring/observability_and_monitoring.md)).
 
 ---

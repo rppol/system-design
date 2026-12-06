@@ -429,6 +429,79 @@ The section 14 team pushed static hit ratio "above 90%", which is the row that t
 
 A hot object is insensitive to TTL — at 2 req/s even a 60s TTL still hits 99.17%. A cold object is where TTL decides everything: at 0.05 req/s (one request every 20s), a 60s TTL yields only 3 requests per window, so 1 in 3 is a miss and the hit ratio collapses to 66.67%. This is why long TTLs plus versioned URLs (the section 8 "cache forever" row) matter most for the long tail, not for your homepage.
 
+### Origin Shield: one cache tier in front of the origin
+
+The hit-ratio math above is per cache. A CDN has more than one cache layer, and each layer that misses sends its own request upstream. In CloudFront a viewer request goes to an edge location, then on a miss to a regional edge cache, then to the origin. Viewers in many geographies use different regional edge caches, so each of them can miss on the same object and fetch it from the origin.
+
+Origin Shield adds one more layer: a regional edge cache in the AWS Region you choose, which every other layer must go through to reach the origin. It also collapses concurrent misses for the same object into as few as one origin request.
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    E1(["Edge<br/>Tokyo"]) --> R1(["Regional cache<br/>Tokyo"])
+    E2(["Edge<br/>Frankfurt"]) --> R2(["Regional cache<br/>Frankfurt"])
+    E3(["Edge<br/>Virginia"]) --> R3(["Regional cache<br/>us-east-1"])
+    R1 --> S(["Origin Shield<br/>us-east-1"])
+    R2 --> S
+    R3 -.->|"same Region:<br/>shield skipped"| O(["Origin<br/>us-east-1"])
+    S --> O
+
+    class E1,E2,E3 io
+    class R1,R2,R3 base
+    class S mathOp
+    class O train
+```
+
+With the shield in the origin's Region, Tokyo and Frankfurt misses meet at one cache before the origin. The regional cache that sits in the shield's own Region skips the shield, and CloudFront does not charge Origin Shield for those requests.
+
+```hcl
+origin {
+  domain_name = aws_lb.app.dns_name
+  origin_id   = "app-alb"
+  origin_shield {
+    enabled              = true
+    origin_shield_region = "us-east-1"   # the Region with the lowest latency to the origin
+  }
+}
+```
+
+Origin Shield is a property of each origin. Pick the Region of the origin if CloudFront offers Origin Shield there. For other Regions and for on-premises origins, pick the Origin Shield Region with the lowest latency to the origin.
+
+**What it means.** "Without a shield, the origin sees one miss per regional cache per TTL. With a shield, it sees one miss per TTL."
+
+```
+origin fetches per TTL, no shield   <=  R x objects        R = regional caches that receive traffic for the object
+origin fetches per TTL, with shield ~=  1 x objects
+shield requests billed              =   cacheable requests x (1 - h_edge) x f_other x rate / 10,000
+                                         + dynamic requests x rate / 10,000
+```
+
+| Symbol | What it is |
+|--------|------------|
+| `R` | Number of regional edge caches that see requests for the object |
+| `h_edge` | Hit ratio of the edge and regional layers before the shield |
+| `f_other` | Fraction of misses that come from regional caches in a Region other than the shield's |
+| `rate` | Origin Shield charge per 10,000 requests, from the CloudFront pricing page for the shield Region |
+| dynamic | `PUT`, `POST`, `PATCH`, `DELETE`, and `GET`/`HEAD` with caching off or TTL under 3,600 s. Always billed |
+
+**Walk one example.** A media origin publishes 20,000 objects per 10-minute window (new video segments and thumbnails). Viewers come through 8 regional caches. The origin does just-in-time packaging, so each fetch costs CPU.
+
+```
+   no shield    8 caches x 20,000 objects    = up to 160,000 origin fetches per window
+   with shield  1 x 20,000 objects           =        20,000 origin fetches per window
+   reduction    160,000 / 20,000             =  8x fewer origin fetches
+```
+
+The 8x is the upper bound. A cache that gets no request for an object in the window does not fetch it, so the real ratio depends on how evenly viewers spread across Regions. The gain is largest for live video, image transformation, and origins with a hard capacity limit. It is small for low-cacheability or dynamic content: every dynamic request pays the shield charge and gains no cache hit.
+
+Other CDNs have the same layer under other names: Cloudflare Tiered Cache, Fastly shielding, and Akamai Tiered Distribution. In a multi-CDN setup, AWS documents putting CloudFront with Origin Shield in front of the origin as the origin of the other CDNs, so every CDN shares one cache key and one origin-facing tier.
+
+To check it works, enable CloudFront standard logs. A hit at the shield shows as `OriginShieldHit` in `x-edge-detailed-result-type`.
+
 ### Route 53 latency routing + failover
 
 ```hcl
@@ -646,6 +719,9 @@ average client blackhole    = TTL / 2      (outages land uniformly inside the ca
 
 Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, which is exactly the "up to an hour" to "under a minute" result in section 14. But note the floor: 60s of blackholed users is still 60s of errors, and no health check anywhere makes it smaller. Anycast is qualitatively different rather than just faster — there is no cached answer to expire, so section 4's "near-instant (no DNS TTL)" is a statement about the formula not applying at all.
 
+
+**Pitfall 5: Origin Shield turned on for an API.** A team enables Origin Shield on every origin, including a JSON API that sends `Cache-Control: no-store`. The API's hit ratio stays at 0%, but every request now pays the shield charge and takes one more hop. FIX: enable the shield only on origins with cacheable content and a real duplicate-fetch problem, set its Region to the origin's Region, and confirm the gain with `OriginShieldHit` counts in the standard logs before you keep it.
+
 ---
 
 ## 11. Technologies & Tools
@@ -656,6 +732,7 @@ Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, w
 | Transit Gateway / NCC / Virtual WAN | Hub-and-spoke multi-VPC connectivity |
 | PrivateLink / PSC / Private Link | Private single-service exposure |
 | CloudFront / Cloudflare / Fastly | CDN, edge TLS/WAF/DDoS, edge compute |
+| CloudFront Origin Shield / Cloudflare Tiered Cache / Fastly shielding | Single mid-tier cache in front of the origin that collapses duplicate misses |
 | Global Accelerator | Anycast global routing, near-instant failover |
 | Route 53 / Cloud DNS / Traffic Manager | DNS + routing policies + health checks |
 | Direct Connect / VPN | Hybrid on-prem connectivity |
@@ -707,6 +784,14 @@ Peering and Transit Gateway forward packets by destination IP, so two VPCs with 
 **Q: How do you keep data-transfer costs under control in a multi-VPC/multi-Region setup?**
 **Short:** Keep traffic in-AZ and in-Region, use free VPC Gateway Endpoints for S3/DynamoDB, and front traffic with a CDN, since Transit Gateway bills per attachment-hour plus per-GB unlike simple peering.
 Keep traffic in-AZ and in-Region where possible (cross-AZ and especially cross-Region/internet transfer are billed), use VPC Gateway Endpoints for S3/DynamoDB (free) and PrivateLink instead of internet egress, and front user traffic with a CDN to offload origin egress. Be aware that Transit Gateway charges per attachment-hour plus per-GB processed, so for just two VPCs, peering (no per-GB TGW fee within a Region) can be cheaper. Use Cost Explorer to find the largest transfer line items — see [cloud_cost_optimization_finops](../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md).
+
+**Q: What is an origin shield, and when does it pay for itself?**
+**Short:** An origin shield is one cache tier that every other CDN cache must pass through to reach the origin, so the origin sees about one miss per object per TTL instead of one per regional cache.
+Without a shield, each regional edge cache that misses on an object fetches it from the origin, so a popular object can cost one origin fetch per regional cache per TTL. CloudFront Origin Shield adds a regional edge cache in a Region you pick (the one with the lowest latency to the origin) and routes all origin-bound traffic through it, and it collapses concurrent misses for the same object into as few as one origin request. It pays for itself when viewers are spread across many geographies and the origin is expensive per fetch: live video with just-in-time packaging, on-the-fly image transformation, an on-premises origin with limited bandwidth, or several CDNs that share one origin. It does not help dynamic or uncacheable traffic, which pays the per-request shield charge on every call. Cloudflare Tiered Cache and Fastly shielding are the same idea.
+
+**Q: Your origin sits in us-east-1. Which Origin Shield Region do you pick, and what happens to requests that already arrive in that Region?**
+**Short:** Pick us-east-1, the Region with the lowest latency to the origin; requests that reach the regional edge cache in that same Region skip the shield and are not billed for it.
+AWS tells you to enable Origin Shield in the same Region as the origin when CloudFront offers it there, or in the lowest-latency Origin Shield Region for other origins, including on-premises ones. A shield far from the origin adds a long hop on every miss and removes most of the gain. Requests that would naturally go to the regional edge cache in the shield's own Region bypass the shield, so they carry no Origin Shield charge and appear as a regular `Hit` rather than `OriginShieldHit` in the logs. Origin Shield is set per origin, so a distribution with an S3 origin in one Region and an ALB in another can shield each in its own Region.
 
 **Q: How do you handle cache invalidation after a deploy?**
 **Short:** Versioning asset URLs with a content hash lets a deploy produce new URLs so old cached objects simply age out, avoiding invalidation, which is slower and costs per path.

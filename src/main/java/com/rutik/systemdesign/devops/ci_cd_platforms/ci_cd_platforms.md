@@ -2,7 +2,7 @@
 
 > Phase 3 — CI/CD & GitOps · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** GitHub Actions majors used on this page: **`actions/checkout@v7`** (v7.0.1, 2026-07-20) and **`docker/build-push-action@v7`** (v7.4.0, 2026-09-15). GitHub-hosted runners give each job a fresh VM except the single-CPU runners, which are containers on a shared VM; GitHub Actions `concurrency` supports `queue: max` (up to 100 pending runs). GitLab CI's `resource_group` and `interruptible` keywords are from the current `.gitlab-ci.yml` reference. The examples pin each action to its full commit SHA with the version in a trailing comment, because a tag can be moved (see Pitfall 3).
+> **Version anchor (2026-12-06).** GitHub Actions majors used on this page: **`actions/checkout@v7`** (v7.0.1, 2026-07-20) and **`docker/build-push-action@v7`** (v7.4.0, 2026-09-15). Actions Runner Controller: **`gha-runner-scale-set` 0.15.1** (2026-10-23). GitHub-hosted runners give each job a fresh VM except the single-CPU runners, which are containers on a shared VM; GitHub Actions `concurrency` supports `queue: max` (up to 100 pending runs). GitLab CI's `resource_group` and `interruptible` keywords are from the current `.gitlab-ci.yml` reference. The examples pin each action to its full commit SHA with the version in a trailing comment, because a tag can be moved (see Pitfall 3).
 
 Knowing CI/CD *principles* (see [ci_cd_fundamentals](../ci_cd_fundamentals/ci_cd_fundamentals.md)) is necessary but not sufficient — you must also know the *platforms* that implement them and how to choose between them. GitHub Actions, GitLab CI, Jenkins, and Kubernetes-native engines (Tekton, Argo Workflows) make very different tradeoffs around hosting, configuration model, ecosystem, and where they run. This module compares them and covers the cross-cutting concerns (runners, secrets, reusability) that apply to all.
 
@@ -236,6 +236,85 @@ flowchart LR
 
 Demand spikes fan out to each platform's own autoscaling mechanism, but all three converge on the same principle: ephemeral, queue-driven runners so idle cost and cross-job state never accumulate.
 
+#### ARC runner scale sets: how the autoscaler works
+
+Actions Runner Controller (ARC) runs GitHub Actions runners as Kubernetes Pods. You install one controller chart (`gha-runner-scale-set-controller`) per cluster and one `gha-runner-scale-set` Helm release per pool. Each release registers a runner scale set with GitHub, and a workflow targets it with `runs-on: <runnerScaleSetName>`, which defaults to the Helm release name.
+
+```yaml
+# values for one scale set: helm install arc-linux oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set -f values.yaml
+githubConfigUrl: https://github.com/my-org
+githubConfigSecret: arc-github-app      # pre-created Secret with GitHub App id, installation id, private key
+runnerScaleSetName: arc-linux           # workflows use: runs-on: arc-linux
+minRunners: 2                           # idle runners kept warm
+maxRunners: 70                          # hard cap on runner Pods for this set
+template:
+  spec:
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner@sha256:...
+        command: ["/home/runner/run.sh"]
+        resources:
+          requests: {cpu: "2", memory: 4Gi}
+```
+
+```mermaid
+sequenceDiagram
+    participant GH as Actions service
+    participant L as Listener Pod
+    participant K as Kubernetes API
+    participant C as EphemeralRunner controller
+    participant R as Runner Pod
+    L->>GH: long-poll HTTPS, wait for Job Available
+    GH-->>L: Job Available
+    L->>K: patch EphemeralRunnerSet replicas
+    K-->>C: desired count changed
+    C->>GH: request JIT config token
+    C->>K: create runner Pod
+    R->>GH: register with JIT token, take one job
+    R-->>GH: job done
+    C->>K: delete runner Pod
+```
+
+The listener does not poll a queue length. It holds a long-poll connection to the Actions service, acquires jobs within its capacity, and patches the desired replica count. Each runner registers with a single-use just-in-time token, runs one job and is deleted, so every scale set is ephemeral by construction.
+
+The chart documents the target as **`minRunners` plus the number of jobs assigned to the scale set**, capped at `maxRunners`. `minRunners` is therefore idle headroom on top of demand, not a floor under it. With `minRunners: 2` and 10 assigned jobs, ARC asks for 12 runners. If no runner accepts a job, the Actions service unassigns it after 24 hours.
+
+ARC scales Pods, not nodes. A cluster autoscaler or Karpenter must add nodes when the new runner Pods do not fit, and that node boot sits inside the job's queue time.
+
+#### Worked example: sizing a runner pool with Little's law
+
+Little's law says the mean number of jobs in a system equals the arrival rate times the mean time each job spends in it: `L = lambda x W`. For a runner pool, `L` is busy runners, `lambda` is jobs started per minute, and `W` is runner-minutes per job including Pod start.
+
+```
+  Assumptions (replace with your own numbers)
+    peak arrival      lambda_peak = 6 jobs/min   for 10 h/day (working hours)
+    off-peak arrival  lambda_off  = 0.5 jobs/min for 14 h/day
+    job run time      8 min, plus 1 min Pod start and image pull  -> W = 9 min
+    runner request    2 vCPU / 4 GiB; 3 runner Pods fit on one 8 vCPU node
+    node price        $0.40 per node-hour (assumed on-demand rate)
+
+  Busy runners (Little's law)
+    peak      L = 6   x 9 = 54 runners  -> ceil(54 / 3) = 18 nodes
+    off-peak  L = 0.5 x 9 = 4.5 runners -> ceil(4.5 / 3) = 2 nodes
+
+  maxRunners: arrivals are bursty, so add headroom above the mean
+    54 x 1.3 = 70.2  -> maxRunners: 70
+
+  Runner-hours per day
+    peak      6   x 60 x 10 = 3,600 jobs x 9 min = 540 runner-hours
+    off-peak  0.5 x 60 x 14 =   420 jobs x 9 min =  63 runner-hours
+    total                                         = 603 runner-hours
+
+  Cost per day
+    autoscaled pool   603 / 3 = 201 node-hours x $0.40 = $80.40
+    fixed pool        18 nodes x 24 h = 432 node-hours x $0.40 = $172.80
+    warm floor        minRunners: 2 -> 1 extra node x 24 h x $0.40 = $9.60
+```
+
+The autoscaled pool costs about 47% of a pool fixed at peak size, and the `minRunners` floor adds about 12% on top of the autoscaled cost. That floor buys a ready runner for the first two jobs of a burst, which matters most when the cluster autoscaler would otherwise boot a node first.
+
+The arithmetic has limits that are worth stating in a design review. Little's law gives the mean, not the peak inside the busy hour, so check the real concurrency from your job history before you trust 1.3x. Bin packing is never perfect: DaemonSets and node overhead reduce the 3 Pods per node. And `W` includes the Pod start, so a large runner image raises both the cost and the queue time. A smaller image or a pre-pulled image on the node pool reduces both.
+
 ### Runner sandboxing: what "ephemeral" does and does not isolate
 
 An ephemeral runner gives each job a clean filesystem, which stops state and secrets leaking from one job to the next. It does not, by itself, stop a malicious job from attacking the machine it runs on, and on Kubernetes that machine is a node shared with other jobs. The isolation boundary is a separate choice:
@@ -382,13 +461,30 @@ runs-on: arc-runner-set              # the ARC scale set's installation name, no
 
 **Pitfall 3: Over-broad CI credentials / unpatched Jenkins.** CI holds deploy credentials and runs arbitrary code; a compromised pipeline or vulnerable Jenkins plugin is a direct path to production. FIX: OIDC + least-privilege deploy roles (no static admin keys), pin third-party actions to full commit SHAs and review them, patch the control plane, and isolate runners (see [devsecops_and_supply_chain_security](../devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md)). Pinning to a tag such as `@v46` is not pinning: in March 2025 an attacker repointed the version tags of `tj-actions/changed-files` (CVE-2025-30066) to a commit that printed runner secrets into workflow logs, and every workflow on a tag ran it. Since August 2025 the GitHub Actions allowed-actions policy (enterprise, organization, or repository) can require full-SHA pinning, which fails any workflow that uses an unpinned action, and can block an action or version with a `!` entry that is evaluated last. Let Renovate (`helpers:pinGitHubActionDigests`) or `pinact` keep the SHAs and their version comments current.
 
+
+**Pitfall 4: `minRunners: 0` on a cluster that must boot a node for every burst.** A team moves CI to ARC with `minRunners: 0` to save money, on a node pool that the cluster autoscaler scales from zero. Each morning burst now waits for the listener, then a node boot, then a multi-GB runner image pull before the first job starts, and developers report "CI is slow" although each job runs as fast as before. The time is in the queue, not in the job. FIX: keep a small `minRunners` warm during working hours, shrink or pre-pull the runner image, and track queue time (job created to job started) as its own metric next to job duration.
+
+```yaml
+# BROKEN: every burst pays node boot + image pull before any job starts
+minRunners: 0
+maxRunners: 70
+```
+
+```yaml
+# FIX: a warm floor sized to the first minutes of a burst; capacity above it still scales
+minRunners: 4
+maxRunners: 70
+# plus: a slim runner image, pinned by digest and pre-pulled on the runner node pool
+```
+
 ---
 
 ## 11. Technologies & Tools
 
 | Tool | Purpose |
 |------|---------|
-| GitHub Actions + ARC | SaaS CI/CD; autoscaling self-hosted runners |
+| GitHub Actions + ARC (`gha-runner-scale-set`) | SaaS CI/CD; ephemeral self-hosted runner Pods scaled by a listener per scale set |
+| Cluster autoscaler / Karpenter | Add nodes for pending runner Pods; ARC scales Pods only |
 | GitLab CI | All-in-one SCM + CI/CD + registry |
 | Jenkins + Kubernetes plugin | Extensible self-hosted CI; dynamic agents |
 | Tekton | Kubernetes-native pipelines (CRDs, reusable Tasks) |
@@ -440,6 +536,22 @@ It means the pipeline definition lives in the repo (YAML/Groovy/CRD), versioned 
 **Q: How do you scale self-hosted runners with demand?**
 **Short:** Autoscaling ephemeral runners on Kubernetes, such as GitHub's Actions Runner Controller, provisions runner Pods by queue depth and tears them down after each job.
 Autoscale ephemeral runners on a Kubernetes cluster: GitHub's Actions Runner Controller (ARC) provisions runner Pods based on queue depth and tears them down after each job; GitLab's Kubernetes executor and Jenkins' Kubernetes plugin do the equivalent. This gives clean isolation, elastic capacity for spikes, and no payment for idle runners — versus a fixed pool that's either over- or under-provisioned.
+
+**Q: How does ARC decide how many runner Pods to create?**
+**Short:** A listener Pod long-polls GitHub for job messages and patches the desired count to minRunners plus the jobs assigned to the scale set, capped at maxRunners.
+Each runner scale set has one listener Pod that keeps a long-poll HTTPS connection to the Actions service. When jobs for that scale set arrive, the listener acquires them within its capacity and patches the `EphemeralRunnerSet` replica count through the Kubernetes API. The target is `minRunners` plus the number of assigned jobs, never above `maxRunners`, so `minRunners` is idle headroom on top of demand. The EphemeralRunner controller then gets a just-in-time registration token per runner and creates the Pods. Each runner takes one job and is deleted afterwards.
+
+**Q: How would you size `maxRunners` and estimate the cost of a self-hosted runner pool?**
+**Short:** Use Little's law: busy runners equal job arrival rate times runner-minutes per job; size maxRunners above the peak mean for bursts, and price runner-hours divided by Pods per node.
+Little's law gives mean concurrency as `L = lambda x W`. At 6 jobs per minute and 9 minutes per job (8 to run, 1 to start the Pod), the peak needs about 54 busy runners, and with 30% burst headroom `maxRunners` is 70. Daily runner-hours are jobs times minutes per job: 4,020 jobs at 9 minutes is 603 runner-hours, which at 3 runners per node and an assumed $0.40 per node-hour is about $80 a day, against about $173 for 18 nodes held at peak size all day. Check the real busy-hour concurrency from job history, because Little's law gives a mean and CI arrivals are bursty.
+
+**Q: Why might jobs on an autoscaled ARC pool wait minutes before they start even though the jobs themselves are fast?**
+**Short:** With minRunners at 0 and nodes scaled from zero, each burst waits for a node to boot and the runner image to pull before the first job runs.
+ARC scales Pods, not nodes. When the new runner Pods do not fit, a cluster autoscaler or Karpenter must add a node, and the kubelet must pull the runner image, which can be several gigabytes. That time is queue time, so job duration looks normal while developers wait. Measure queue time separately, keep a small `minRunners` floor during working hours, and use a slim runner image pinned by digest and pre-pulled on the node pool. The floor costs a node or two of idle time a day, which is usually far cheaper than the waiting it removes.
+
+**Q: Should one ARC scale set serve every repository and job type?**
+**Short:** No: split scale sets by trust level and resource shape, because one set shares one Pod template, one node pool and one maxRunners cap.
+A scale set has one Pod template, so every job gets the same CPU and memory request, image, and isolation. Mixing a 16 GB integration job with 1 CPU lint jobs either wastes capacity or starves the big job, and mixing trusted deploy jobs with fork pull requests puts both on the same nodes and the same credentials path. Create separate sets, for example `arc-small`, `arc-large` and `arc-untrusted`, each with its own `maxRunners`, node pool and, for untrusted code, a stronger sandbox such as gVisor or a microVM runtime. Restrict which repositories can use each set with runner groups.
 
 **Q: GitLab CI `needs:` vs stages: what's the difference?**
 **Short:** Stages enforce sequential ordering across a whole phase, while `needs:` builds a DAG so a job starts as soon as its specific dependencies finish, enabling more parallelism.

@@ -2,7 +2,7 @@
 
 > Phase 5 — Cloud Platforms · Difficulty: Intermediate
 
-> **Version anchor (2026-10-19).** **Graviton5** runs the **M9g, C9g and R9g** families (EC2 instance-type docs, Nitro v6); Graviton4 runs the 8g generation (c8g, r8g, i8g). **EKS Pod Identity** is the default way to give EKS pods IAM roles: no per-cluster OIDC provider, one trust principal `pods.eks.amazonaws.com`, up to 5,000 associations per cluster. It does not run on Fargate, Windows EC2 nodes, Outposts, EKS Anywhere or self-managed clusters, where IRSA remains the mechanism.
+> **Version anchor (2026-10-19).** **Graviton5** runs the **M9g, C9g and R9g** families (EC2 instance-type docs, Nitro v6); Graviton4 runs the 8g generation (c8g, r8g, i8g). **EKS Pod Identity** is the default way to give EKS pods IAM roles: no per-cluster OIDC provider, one trust principal `pods.eks.amazonaws.com`, up to 5,000 associations per cluster. It does not run on Fargate, Windows EC2 nodes, Outposts, EKS Anywhere or self-managed clusters, where IRSA remains the mechanism. The IMDSv2 facts in §6 (token TTL up to 21,600 seconds, default hop limit 1, account-level `HttpTokensEnforced`) were checked against the EC2 User Guide on 2026-12-06.
 
 AWS is the dominant public cloud, and its primitives — **IAM** for identity, **VPC** for networking, **EC2** for compute, **S3/EBS** for storage, **ELB** for load balancing, **Route 53** for DNS, **RDS** for managed databases, and **EKS** for Kubernetes — are the building blocks every cloud architect composes. This module covers what each service does, how they fit together, the concrete limits and pricing that drive design decisions, and the **Well-Architected Framework** lens (six pillars) that ties them into defensible architectures.
 
@@ -293,6 +293,74 @@ flowchart LR
 
 An explicit Deny anywhere in the evaluated policies wins immediately; otherwise the request needs at least one explicit Allow or IAM denies it by default — the precedence that makes a stray wildcard Deny airtight but a missing Allow silently block access (Pitfall 3).
 
+### IMDSv2: how an instance gets its role credentials
+
+An instance profile does not put keys on disk. The Instance Metadata Service (IMDS) serves them over HTTP at the link-local address `169.254.169.254` (IPv6 `[fd00:ec2::254]` on Nitro instances, off by default). The SDK credential chain reads `iam/security-credentials/<role>` from it and refreshes the STS credentials before they expire. Any process that can send an HTTP request from the instance can do the same, so IMDS is the most common target of a server-side request forgery (SSRF) attack on AWS.
+
+IMDSv1 is a plain `GET`. IMDSv2 adds a session token:
+
+```bash
+# Step 1: PUT opens a session. TTL is 1 to 21600 seconds (6 hours).
+TOKEN=$(curl -sf -X PUT "http://169.254.169.254/latest/api/token" \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+
+# Step 2: every GET carries the token. With HttpTokens=required a GET without it gets 401.
+ROLE=$(curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" \
+  http://169.254.169.254/latest/meta-data/iam/security-credentials/)
+curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" \
+  "http://169.254.169.254/latest/meta-data/iam/security-credentials/$ROLE"
+```
+
+Use `-f` in scripts. Without it, curl stores an IMDS error body in `TOKEN` and exits 0, and every later call fails with a confusing 401.
+
+Three properties of the token step block the common SSRF shapes:
+
+| Property | What it blocks |
+|----------|----------------|
+| The token needs a `PUT` with a custom header | A typical SSRF bug lets the attacker choose a URL for a `GET`. It rarely lets the attacker choose the method and add headers |
+| IMDS rejects a `PUT` that carries `X-Forwarded-For` | A misconfigured reverse proxy or open WAF forwards the request and adds that header, so the proxy cannot open a session |
+| The `PUT` response has an IP TTL (hop limit) of 1 by default | The token packet dies after one hop, so it cannot reach a host behind a router. A container on a bridge network is one extra hop |
+
+The token is valid only on the instance that created it.
+
+```mermaid
+sequenceDiagram
+    participant App as App or SDK
+    participant IMDS as IMDS 169.254.169.254
+    participant Atk as SSRF via proxy
+    App->>IMDS: PUT /latest/api/token, TTL header
+    IMDS-->>App: token, IP TTL 1
+    App->>IMDS: GET credentials, token header
+    IMDS-->>App: role credentials
+    Atk->>IMDS: GET credentials, no token
+    IMDS-->>Atk: 401 when HttpTokens=required
+    Atk->>IMDS: PUT token with X-Forwarded-For
+    IMDS-->>Atk: rejected
+```
+
+The legitimate caller makes two calls. An SSRF that can only make a header-less `GET`, or only pass through a proxy that adds `X-Forwarded-For`, never gets a token.
+
+**The hop limit and containers.** With `HttpPutResponseHopLimit=1`, a pod or Docker container on a bridged network cannot receive the token. SDKs that try IMDSv2 first may wait for a timeout and then fall back to IMDSv1, which adds seconds to the first AWS call. AWS recommends a hop limit of `2` when the instance hosts containers. On EKS the better fix is to keep the limit at 1 and give pods their own identity with EKS Pod Identity or IRSA, so a pod has no reason to reach the node role at all.
+
+**Enforce it in layers.** Each control covers a different gap:
+
+```hcl
+resource "aws_launch_template" "app" {
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"   # IMDSv1 off
+    http_put_response_hop_limit = 1            # 2 only if containers need the node role
+  }
+}
+```
+
+1. Set the account default per Region: `aws ec2 modify-instance-metadata-defaults --http-tokens required --http-put-response-hop-limit 2`. It applies to new launches only and does not change running instances.
+2. Turn on enforcement with `--http-tokens-enforced enabled`. A launch that would allow IMDSv1 then fails, whatever the AMI or launch template says. Across an organization, an AWS Organizations declarative policy sets the same thing for every account and Region.
+3. Register AMIs with `--imds-support v2.0`. Instances from that AMI start with `HttpTokens=required` and hop limit 2. The setting cannot be undone on that AMI.
+4. Before step 2, find the callers that still use IMDSv1. The CloudWatch metric `MetadataNoToken` counts IMDSv1 calls per instance. Update those agents and SDKs first.
+
+Throttling is per instance, and link-local services (IMDS, Route 53 Resolver, NTP) share a 1,024 packets-per-second limit. Cache credentials until they near expiry instead of calling IMDS on every request.
+
 ### VPC + security group (Terraform)
 
 ```hcl
@@ -516,6 +584,27 @@ resource "aws_security_group_rule" "db_from_app" {
 
 **Pitfall 4 — NAT Gateway data charges for S3.** Routing S3 traffic through NAT costs ~$0.045/GB processed. FIX: add an **S3 Gateway VPC Endpoint** (free) so S3 traffic bypasses NAT entirely.
 
+**Pitfall 5: IMDSv1 left on behind a reverse proxy.** An app has an SSRF bug or a proxy that forwards any URL. The attacker sends a `GET` to `http://169.254.169.254/latest/meta-data/iam/security-credentials/<role>` and receives the instance role's keys. The 2019 Capital One breach followed this path: a misconfigured WAF forwarded requests to the metadata service, and the role it exposed could list and read S3 buckets.
+
+```hcl
+# BROKEN: IMDSv1 allowed, so a header-less GET returns credentials
+metadata_options {
+  http_endpoint = "enabled"
+  http_tokens   = "optional"
+}
+```
+
+```hcl
+# FIX: token required, hop limit 1, and the role scoped to what the app needs
+metadata_options {
+  http_endpoint               = "enabled"
+  http_tokens                 = "required"
+  http_put_response_hop_limit = 1
+}
+```
+
+IMDSv2 does not fix an over-broad role. Scope the role too, so a stolen credential reaches only what the app itself needs.
+
 **The idea behind it.** "Every per-GB price in AWS is a monthly bill waiting for you to multiply it by your actual traffic." The rates look trivial in isolation; the arithmetic is what turns a routing decision into a line item:
 
 ```
@@ -563,6 +652,7 @@ Durability that high means media failure stops being the risk worth designing ag
 | Tool/Service | Purpose |
 |--------------|---------|
 | IAM / IAM Identity Center | Identity, roles, SSO |
+| EC2 Instance Metadata Service (IMDSv2) | Instance role credentials and metadata, session-token access |
 | VPC, Security Groups, NACLs | Networking and isolation |
 | EC2 / Auto Scaling / EKS | Compute (VMs, scaling, Kubernetes) |
 | S3 / EBS / EFS | Object / block / shared-file storage |
@@ -628,6 +718,14 @@ Express One Zone stores objects in a directory bucket in one AZ, gives single-di
 **Q: How would you give an application running on EKS access to a specific S3 bucket securely?**
 **Short:** Bind a least-privilege IAM role to the pod's service account with EKS Pod Identity (IRSA on Fargate or Windows), so the pod gets temporary credentials instead of node-wide instance-profile access.
 Use EKS Pod Identity: create an IAM role with a least-privilege policy scoped to that bucket, trust the single principal `pods.eks.amazonaws.com`, create an EKS Pod Identity association from the role to the namespace and service account, and run the pod under that service account. The Pod Identity Agent DaemonSet hands the pod temporary credentials, with no static keys in the container and no per-cluster OIDC provider, so the same role serves every cluster through identical associations. Pod Identity does not run on Fargate, Windows EC2 nodes or self-managed clusters; there use IRSA (IAM Roles for Service Accounts), which trusts the cluster's OIDC provider with a `sub` condition naming the exact service account. Either way this is far safer than node-wide instance-profile permissions, which would grant access to every pod on the node; restrict IMDS so pods cannot fall back to the node role. See [workload_identity_and_federation](../kubernetes_security/workload_identity_and_federation.md) for the two side by side.
+
+**Q: What does IMDSv2 protect against, and how does it work?**
+**Short:** IMDSv2 requires a session token from a PUT with a custom header, so an SSRF or open proxy that can only send a plain GET cannot read the instance role credentials.
+IMDSv1 answers any `GET` to `169.254.169.254`, so an SSRF bug or a reverse proxy that forwards arbitrary URLs can read `iam/security-credentials/<role>` and steal the instance role's keys. IMDSv2 makes the caller first send `PUT /latest/api/token` with `X-aws-ec2-metadata-token-ttl-seconds` (1 to 21,600 seconds), then send the token in `X-aws-ec2-metadata-token` on every `GET`. IMDS also rejects a token `PUT` that carries `X-Forwarded-For`, and the `PUT` response has an IP hop limit of 1 by default, so a proxy or a host one router away cannot get a token. Set `HttpTokens=required` in the launch template, set the account default and enforcement per Region, and watch the `MetadataNoToken` metric to find callers that still use IMDSv1 before you switch it off.
+
+**Q: Why do containers on an EC2 node sometimes hang on their first AWS call after you require IMDSv2?**
+**Short:** The token response has an IP hop limit of 1, and the container bridge counts as an extra hop, so the SDK waits for a token that never arrives before it gives up or falls back.
+The IMDSv2 `PUT` response leaves with an IP TTL equal to `HttpPutResponseHopLimit`, which defaults to 1. A container on a bridged network is one more hop from IMDS than the host, so the token packet is dropped. SDKs that try IMDSv2 first then wait for a timeout and some fall back to IMDSv1; with IMDSv1 disabled the call fails. AWS recommends a hop limit of 2 for instances that host containers. On EKS a better answer is to keep the hop limit at 1 and give each pod its own role through EKS Pod Identity or IRSA, so pods never need the node role.
 
 **Q: What are the main ways to reduce VPC data transfer and egress costs?**
 **Short:** Keep traffic in-Region and in-AZ, use VPC Gateway Endpoints for S3/DynamoDB to skip NAT charges, and use PrivateLink or peering instead of the internet for cross-VPC traffic.

@@ -219,6 +219,174 @@ kubectl apply -k overlays/prod
 kubectl kustomize overlays/prod    # render to stdout (inspect before applying)
 ```
 
+### Kustomize generators: content-hash name suffixes
+
+A plain ConfigMap edit does not restart anything. The Deployment's pod template still names `web-config`, the template did not change, so the Deployment controller sees no reason to roll. Pods that read the ConfigMap as environment variables keep the old values until they restart for some other reason. `configMapGenerator` and `secretGenerator` fix this by building the object from literals or files and appending a hash of its contents to the name.
+
+```yaml
+# base/kustomization.yaml
+resources: [deployment.yaml]
+configMapGenerator:
+  - name: web-config
+    literals:
+      - LOG_LEVEL=info
+      - ENABLE_CACHE=true
+secretGenerator:
+  - name: web-tls
+    files: [tls.crt, tls.key]
+    type: kubernetes.io/tls
+---
+# overlays/prod/kustomization.yaml
+resources: [../../base]
+configMapGenerator:
+  - name: web-config
+    behavior: merge            # add or override keys in the base's generated ConfigMap
+    literals:
+      - LOG_LEVEL=warn
+```
+
+```bash
+kubectl kustomize overlays/prod | grep -E 'name: web-config'
+#   name: web-config-<hash>          the ConfigMap, renamed
+#   name: web-config-<hash>          the Deployment's envFrom/volume reference, rewritten to match
+```
+
+The rollout chain:
+
+1. You change `LOG_LEVEL` in the overlay.
+2. The content changes, so the hash changes, so the ConfigMap gets a new name.
+3. Kustomize rewrites every reference it knows about (pod `envFrom`, `env.valueFrom`, `volumes`) to the new name.
+4. The pod template is now different, so the Deployment starts a normal rolling update.
+5. The old ConfigMap stays in the cluster, so the old ReplicaSet can still start pods and `kubectl rollout undo` works.
+
+`behavior` takes `create` (the default), `merge` (add or override keys of a generator with the same name in a base) or `replace` (discard the base's keys). Set `disableNameSuffixHash: true`, per generator under `options` or for all generators under `generatorOptions`, only when something outside Kustomize looks the object up by a fixed name, for example a Helm chart or an operator that reads `web-config` literally. With the suffix off you lose the automatic rollout.
+
+Two limits of the mechanism:
+
+- **Name rewriting covers only fields Kustomize knows.** Built-in workload kinds are covered. A custom resource that names a ConfigMap in its own spec keeps the old, unsuffixed name unless you teach Kustomize the field with a `configurations:` entry (a `nameReference` transformer config). The symptom is a CR pointing at a ConfigMap that does not exist.
+- **Old generated objects pile up.** Each edit leaves one more `web-config-<hash>` behind. Argo CD and Flux prune objects that left the rendered set, and plain `kubectl apply` needs `--prune` with a label selector.
+
+### Kustomize `replacements`: copy one field into another
+
+`replacements` copies a value from a field of one resource into fields of other resources. It replaces the deprecated `vars`, which substituted `$(VAR)` strings and only worked in a fixed list of fields. A common use: put the Service name, after `namePrefix` has changed it, into a client's environment variable.
+
+```yaml
+# overlays/prod/kustomization.yaml
+resources: [../../base]
+namePrefix: prod-
+replacements:
+  - source:
+      kind: Service
+      name: prod-db              # the name AFTER namePrefix
+      fieldPath: metadata.name   # the default when fieldPath is omitted
+    targets:
+      - select: {kind: Deployment, name: prod-web}
+        fieldPaths:
+          - spec.template.spec.containers.[name=web].env.[name=DB_HOST].value
+```
+
+The base holds a placeholder value (`DB_HOST: placeholder`), so the base still renders as valid YAML on its own.
+
+### Helm hooks
+
+A hook is an ordinary manifest with a `helm.sh/hook` annotation. Helm runs it at a fixed point in the release lifecycle and does not track it as part of the release. The hook points are `pre-install`, `post-install`, `pre-upgrade`, `post-upgrade`, `pre-rollback`, `post-rollback`, `pre-delete`, `post-delete` and `test`.
+
+```yaml
+# templates/db-migrate-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "mychart.fullname" . }}-migrate
+  annotations:
+    "helm.sh/hook": pre-upgrade,pre-install
+    "helm.sh/hook-weight": "-5"                    # string; lower weights run first
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          args: ["migrate", "up"]
+          envFrom:
+            - secretRef: {name: db-credentials}    # must exist BEFORE the hook runs (Pitfall 4)
+```
+
+How Helm runs it:
+
+1. Helm renders all templates, then sorts the hooks for the current lifecycle point by weight in ascending order (ties sort by kind, then name).
+2. It creates each hook and, for a Job or Pod, waits until it runs to completion. A failed hook fails the whole `install` or `upgrade`. For other kinds, Helm moves on as soon as the API server accepts the object.
+3. Only after the `pre-upgrade` hooks succeed does Helm update the release's normal resources.
+4. `hook-delete-policy` decides cleanup: `before-hook-creation` (the default) deletes the previous hook object just before the next run, `hook-succeeded` deletes it after success, and `hook-failed` deletes it after failure. Keep a failed Job around (do not set `hook-failed`) when you need its logs.
+
+Because hook objects are outside the release, `helm uninstall` does not delete them. Use a delete policy, or `ttlSecondsAfterFinished` on the Job.
+
+### `helm test`
+
+A test is a hook with `helm.sh/hook: test`: a Pod or Job whose container exits 0 on success. `helm test <release>` runs the tests against the live release. Add `--logs` to print the test pods' output, which CI needs to explain a failure.
+
+```yaml
+# templates/tests/test-connection.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "mychart.fullname" . }}-test-connection"
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  containers:
+    - name: wget
+      image: busybox:1.37
+      command: ["wget", "-qO-", "http://{{ include "mychart.fullname" . }}:{{ .Values.service.port }}/healthz"]
+```
+
+```bash
+helm upgrade --install web ./mychart -f values-ci.yaml --rollback-on-failure --timeout 5m
+helm test web --logs --timeout 2m    # exit code is non-zero if any test pod fails
+```
+
+`helm test` proves the chart deployed something that answers. It does not replace `helm lint`, schema validation (`values.schema.json`) or `ct install` from chart-testing, which installs and tests every changed chart in a throwaway cluster.
+
+### Chart signing and provenance
+
+Helm's own signing is PGP based. `helm package --sign` writes `mychart-0.1.0.tgz` and `mychart-0.1.0.tgz.prov`. The `.prov` file is a PGP clear-signed document that holds the chart's `Chart.yaml` and the SHA-256 digest of the `.tgz`. A consumer checks it with `helm verify`, or with `--verify` on `install`, `upgrade` and `pull`. If verification fails, Helm aborts before it renders the chart.
+
+```bash
+gpg --export-secret-keys > ~/.gnupg/secring.gpg          # Helm signs only from a keyring FILE
+helm package --sign --key 'Release Bot' --keyring ~/.gnupg/secring.gpg ./mychart
+helm verify mychart-0.1.0.tgz --keyring release-bot.pub.asc
+helm push mychart-0.1.0.tgz oci://registry.example.com/charts   # .prov next to the .tgz is pushed too
+helm install web oci://registry.example.com/charts/mychart --version 0.1.0 --verify --keyring release-bot.pub.asc
+```
+
+`--key` matches a substring of the key's user ID (a name or email), not its fingerprint. In an OCI registry, `helm push` uploads a `.prov` file that sits next to the `.tgz` as an extra manifest layer with media type `application/vnd.cncf.helm.chart.provenance.v1.prov`, so `--verify` works against `oci://` charts as well.
+
+Many teams use Sigstore instead, because an OCI chart is an ordinary OCI artifact. Sign the pushed chart's digest with `cosign sign registry.example.com/charts/mychart@sha256:...` and check it at deploy time with `cosign verify`, or with Flux's `HelmRepository`/`OCIRepository` verification. One signing system then covers images and charts.
+
+### Worked example: release history size
+
+Helm stores each revision as a Secret named `sh.helm.release.v1.<release>.v<N>`. Its payload is base64(gzip(release JSON)), and the JSON holds the rendered manifest, the values and the chart's templates. A Kubernetes Secret is capped at 1 MiB (1,048,576 bytes).
+
+```
+Chart: kube-prometheus-stack style, many dashboards and rules
+Release JSON, gzip-compressed:            720 KiB
+base64 expansion (x 4/3):                 720 x 4/3 = 960 KiB
+Secret metadata, labels:                  ~1 KiB
+Total:                                    ~961 KiB of a 1,024 KiB cap  -> ~94% used
+
+Add 80 KiB of compressed dashboards:      800 x 4/3 = 1,067 KiB  -> over the cap
+Result: upgrade fails, "Too long: must have at most 1048576 bytes"
+
+History in etcd at the default --history-max 10:
+10 revisions x ~961 KiB                   ~9.4 MiB for ONE release
+```
+
+Two fixes follow from the arithmetic. Move bulky static content (dashboards as JSON) out of the chart into ConfigMaps that a sidecar or operator loads, which shrinks every revision. Keep `--history-max` at a small number such as 5 to 10, never 0 (unlimited). On large fleets, a few hundred releases with unlimited history is a measurable share of the 2 GiB default etcd quota.
+
 ### Helm + Kustomize together (and GitOps)
 
 ArgoCD/Flux can render a Helm chart *and* post-process with Kustomize, or use either natively. A common pattern: third-party software via Helm charts, first-party apps via Kustomize overlays, all committed to a GitOps repo (see [gitops_argocd_flux](../gitops_argocd_flux/gitops_argocd_flux.md)).
@@ -325,6 +493,29 @@ env:
 
 **Pitfall 3 — Unpinned chart/subchart versions.** `helm install jetstack/cert-manager` without a version pulls "latest," so the same command yields different results over time and pulls unreviewed changes (supply-chain risk). FIX: pin `--version`, vendor dependencies, and review chart contents.
 
+**Pitfall 4: A `pre-install` migration hook that needs a Secret from the same chart.** The migration Job works on every upgrade in staging, then the first install into a new prod namespace hangs until `--timeout` and fails. `pre-install` hooks run after rendering but before Helm creates any of the release's normal resources, so the `db-credentials` Secret the Job mounts does not exist yet. The pod sits in `CreateContainerConfigError`.
+
+```yaml
+# BROKEN: the Job's Secret is a normal release resource -> it does not exist during pre-install.
+# templates/db-credentials.yaml   (no hook annotation)
+# templates/db-migrate-job.yaml   "helm.sh/hook": pre-install,pre-upgrade  + envFrom db-credentials
+```
+
+```yaml
+# FIX: make the dependency a hook too, with a LOWER weight, so it exists first.
+# templates/db-credentials.yaml
+metadata:
+  name: db-credentials
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"                 # runs before the Job at -5
+    "helm.sh/hook-delete-policy": before-hook-creation
+# Better still: let External Secrets Operator create the Secret outside the chart,
+# so neither the hook nor the release owns the credential.
+```
+
+**Pitfall 5: A ConfigMap edit that never reaches the pods.** A team changes `LOG_LEVEL` in a ConfigMap rendered by Helm, `helm upgrade` succeeds, and the pods keep logging at the old level for days. The pods read the value through `envFrom`, and environment variables are fixed at container start. The pod template did not change, so no rollout happened. FIX: in Kustomize, generate the ConfigMap with `configMapGenerator` so the hash suffix changes the template. In Helm, add a checksum annotation to the pod template, `checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}`, so any config change changes the template and triggers a rolling update.
+
 ---
 
 ## 11. Technologies & Tools
@@ -337,6 +528,8 @@ env:
 | helm-secrets / SOPS | Encrypt values for Git |
 | chart-testing (ct) | Lint/test charts in CI |
 | Artifact Hub | Discover public charts |
+| GnuPG / `helm verify` | Sign charts and check `.prov` provenance files |
+| cosign | Sign and verify OCI charts by digest |
 | ArgoCD / Flux | Render Helm/Kustomize under GitOps |
 | OCI registries | Distribute charts (`helm push`) |
 
@@ -363,6 +556,10 @@ Use `helm upgrade --install --rollback-on-failure`: `--install` handles first-ti
 **Q: How do you handle secrets in Helm charts?**
 **Short:** Never put secrets in `values.yaml` — reference an externally-managed Secret via `secretKeyRef` and populate it from Vault via External Secrets Operator or SOPS.
 Never put secrets in `values.yaml` — it ends up in Git. Reference an externally-managed Kubernetes Secret via `secretKeyRef`, and populate that Secret from an external store (Vault) using the External Secrets Operator, or encrypt values with SOPS/helm-secrets if they must live in Git. The chart should reference secret *names*, not secret *values*.
+
+**Q: Why doesn't editing a ConfigMap restart the pods that use it, and how do you make it roll out?**
+**Short:** The pod template still names the same ConfigMap, so nothing changes and no rollout starts; a hash in the name (Kustomize generator) or a checksum annotation (Helm) changes the template.
+A Deployment rolls only when its pod template changes, and a ConfigMap edit leaves the template untouched because the template refers to the ConfigMap by name. Environment variables from `envFrom` are fixed at container start, so running pods keep the old values. A mounted volume does update after the kubelet sync delay, but only if the app rereads the file, and never for a `subPath` mount. Kustomize's `configMapGenerator` appends a content hash to the name and rewrites the references, so a value change produces a new name, a new template, and a normal rolling update. The old ConfigMap stays, so a rollback still has its config. In Helm, put `checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}` in the pod template annotations for the same effect.
 
 **Q: What changed between Helm 2 and Helm 3?**
 **Short:** Helm 3 removed the in-cluster Tiller server for client-only operation using kubeconfig RBAC; Helm 4 keeps that, renames `--atomic` to `--rollback-on-failure`, and Helm 3 security fixes end 2027-02-10.
@@ -404,6 +601,34 @@ Helm installs CRDs from a chart's crds/ directory only once, during the initial 
 **Short:** A Helm hook runs a one-off Job at a specific lifecycle point and finishes, while a Kubernetes Operator continuously reconciles a resource's state indefinitely.
 Helm hooks run a one-off Job at a specific point in a release's lifecycle, while a Kubernetes Operator continuously reconciles a resource's state. A hook is declared with an annotation like helm.sh/hook: pre-upgrade plus a hook-weight for ordering, and it runs imperatively once — a database migration before the new version's Pods start, for example — then it's done until the next release event triggers it again. An Operator's reconcile loop runs indefinitely, reacting to spec changes and correcting drift the moment live state diverges from desired state, which a one-shot hook can never do between releases. Reach for a hook when the task is finite and tied to install/upgrade/delete events; reach for an Operator when the resource needs ongoing management beyond any single release.
 
+**Q: What do `helm.sh/hook-weight` and `helm.sh/hook-delete-policy` control?**
+**Short:** Weight orders hooks at one lifecycle point (lowest first, as a quoted string), and the delete policy decides when Helm removes the hook object, defaulting to `before-hook-creation`.
+For each lifecycle point, Helm sorts the hooks by weight in ascending order, then by kind and name, and runs them one after another. A Job or Pod hook must run to completion before the next starts, and a failed hook fails the release. Weights are integers written as strings (`"-5"`), and the default is 0. The delete policy takes `before-hook-creation` (the default: delete the old object just before the next run), `hook-succeeded` or `hook-failed`, and you can combine them. Hook objects are not part of the release, so `helm uninstall` leaves them behind unless a delete policy or a Job `ttlSecondsAfterFinished` removes them. Avoid `hook-failed` on a migration Job, because the failed Job's logs are the evidence you need.
+
+**Q: Why does a `pre-install` migration hook hang when it mounts a Secret from the same chart?**
+**Short:** `pre-install` hooks run before Helm creates the release's normal resources, so the Secret the Job needs does not exist yet on a first install.
+Helm renders every template, runs the `pre-install` hooks, and only then creates the normal resources. A Secret or ConfigMap defined as a normal template is therefore missing when the Job starts, the pod stays in `CreateContainerConfigError`, and the install fails at `--timeout`. The bug hides in staging because there the Secret already exists from earlier installs, and `pre-upgrade` finds it. Make the dependency a hook with a lower weight so it is created first, or have External Secrets Operator create it outside the chart. Test every chart with a fresh install into an empty namespace in CI, not only with upgrades.
+
+**Q: How do you sign a Helm chart and verify it before install?**
+**Short:** `helm package --sign` writes a PGP-signed `.prov` file with the chart digest, and `helm verify` or `--verify` checks it; OCI charts can also be signed by digest with cosign.
+`helm package --sign --key <uid> --keyring <file>` produces the `.tgz` and a `.prov` file, a PGP clear-signed document holding `Chart.yaml` and the SHA-256 of the archive. `helm verify`, or `--verify` on `install`, `upgrade` and `pull`, checks the signature and digest, and Helm aborts before rendering if either is wrong. `helm push` uploads a `.prov` that sits next to the `.tgz` as an extra OCI layer, so `--verify` also works with `oci://` charts. Helm still needs the private key exported to a keyring file, because it does not sign from GnuPG's keybox. Teams that already sign images with Sigstore often sign the chart's OCI digest with `cosign sign` instead, so one verification policy covers images and charts.
+
+**Q: What does `helm test` verify, and what does it not?**
+**Short:** It runs Pods or Jobs annotated `helm.sh/hook: test` against the live release and passes if they exit 0; it does not lint, validate values, or test upgrades.
+A test is a hook manifest, usually a Pod that calls the Service or runs a client command, and `helm test <release>` creates it and checks its exit code. `--logs` prints the test pods' output, which a CI job needs to report why a test failed. It proves the release answers after deploy. It does not check that templates render cleanly (`helm lint`), that values match a schema (`values.schema.json`), or that an upgrade from the previous version works. `ct install` from chart-testing covers that last part by installing and testing each changed chart in a throwaway cluster.
+
+**Q: What is Kustomize `replacements`, and why did it replace `vars`?**
+**Short:** `replacements` copies a value from a field of one resource into chosen fields of others; it replaced `vars`, whose `$(VAR)` substitution worked only in a fixed set of fields.
+A replacement names a source (kind, name, `fieldPath`, which defaults to `metadata.name`) and one or more targets, each with a selector and `fieldPaths` such as `spec.template.spec.containers.[name=web].env.[name=DB_HOST].value`. The usual case is a value that only exists after a transform, such as a Service name after `namePrefix`, copied into a client's environment variable. `vars` did string substitution of `$(VAR)` and only in fields Kustomize had listed, so it failed silently elsewhere. `replacements` targets explicit paths and keeps the base valid, since the base holds a plain placeholder value instead of a `$(VAR)` token.
+
+**Q: When should you set `disableNameSuffixHash` on a Kustomize generator?**
+**Short:** Only when something outside Kustomize looks the object up by a fixed name, because turning the hash off also turns off the automatic rollout on change.
+The content hash is what makes a config change roll the pods, so disabling it gives up that benefit. Disable it when a consumer that Kustomize cannot rewrite needs a stable name: a Helm chart rendered elsewhere, an operator that reads `web-config` literally, or a manually written reference in another repo. For a custom resource you control, prefer to keep the hash and add a `configurations:` `nameReference` entry, so Kustomize rewrites the CR's field too. When you do disable it, add a Helm-style checksum annotation or a manual restart step, or config changes will stop reaching running pods.
+
+**Q: Why can a Helm upgrade of a large chart fail with a 1 MiB error?**
+**Short:** Helm stores each revision as a Secret holding base64(gzip(release JSON)), and a Kubernetes Secret is capped at 1 MiB, so a large chart can exceed the cap.
+Each revision becomes a Secret named `sh.helm.release.v1.<release>.v<N>` that holds the rendered manifest, the values and the chart templates. After gzip, base64 adds a third, so 800 KiB of compressed release data becomes about 1,067 KiB and the API server rejects it with `Too long: must have at most 1048576 bytes`. Charts with many embedded dashboards or large CRDs hit this. Move bulky static content into separately managed ConfigMaps, and keep `--history-max` small (the default is 10), because every retained revision also sits in etcd.
+
 **Q: Why do GitOps pipelines often render with `helm template` instead of running `helm install`/`upgrade` directly?**
 **Short:** ArgoCD renders charts locally like `helm template` and owns the deployed state itself, while Flux's helm-controller drives real `helm install`/`upgrade` actions with genuine Helm release Secrets.
 helm template renders manifests locally without contacting the cluster, which is why GitOps pipelines use it to produce plain YAML for diffing and syncing. That description fits ArgoCD's default Helm integration specifically: it renders a chart with its own internal equivalent of helm template and then applies and reconciles that plain output like any other manifest set, so under ArgoCD the GitOps tool itself — not Helm's release/Secret mechanism — owns the deployed state and drift detection. Flux is the contrast case: its helm-controller reconciles a HelmRelease custom resource by driving genuine helm install/upgrade/test/rollback actions through the Helm SDK and creates real Helm release Secrets, so helm list and helm history return meaningful results against a Flux-managed release in a way they never do under ArgoCD's template-and-apply mode. Never run helm upgrade manually against a release that ArgoCD or Flux also reconciles — under ArgoCD it fights the tool's own template-and-apply loop, and under Flux it races the helm-controller's own install/upgrade actions on that same release.
@@ -418,6 +643,9 @@ helm template renders manifests locally without contacting the cluster, which is
 - Keep templates **simple and readable**; inspect with `helm template`; lint with `chart-testing`.
 - Prefer **Kustomize for first-party apps under GitOps**, **Helm for distributing software**.
 - Store charts in an **OCI registry** for internal reuse; version with SemVer.
+- **Sign charts** (`.prov` or cosign) and install with `--verify` or a GitOps verification policy.
+- Generate config with **`configMapGenerator`** (or a checksum annotation in Helm) so config changes roll the pods.
+- Test every chart with a **fresh install into an empty namespace** in CI, so `pre-install` hook ordering bugs show up before prod.
 - Use **`--rollback-on-failure`** or GitOps `git revert` as the rollback mechanism — define which is authoritative.
 - **Move CI and GitOps tooling to Helm 4 before 2027-02-10**, when Helm 3 security fixes stop; rename `--atomic`/`--force` and convert `--post-renderer` scripts to plugins first.
 

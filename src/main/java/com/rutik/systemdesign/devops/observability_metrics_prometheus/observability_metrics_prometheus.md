@@ -2,16 +2,18 @@
 
 > Phase 6 — Observability & SRE · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** **Prometheus v3.16.0** (2026-11-05) is the current release;
-> the LTS line is **v3.13**, at **v3.13.5** (2026-10-21). Two things on this page are gated rather than on by
+> **Version anchor (2026-12-06).** **Prometheus v3.16.0** (2026-11-05) is the current release;
+> the LTS line is **v3.13**, at **v3.13.6** (2026-12-03). Two things on this page are gated rather than on by
 > default and the distinction is asked about constantly: **OTLP ingestion** needs
 > `--web.enable-otlp-receiver` and **exemplar storage** needs
 > `--enable-feature=exemplar-storage`. **Remote-Write 2.0 is still experimental** — the spec
-> sits at 2.0-rc.5 and reserves the right to break compatibility — so treat it as a negotiated
+> sits at 2.0-rc.7 and reserves the right to break compatibility, so treat it as a negotiated
 > upgrade, not a default. v3.15 also adds OpenMetrics 2.0 scraping, scraping over Unix domain sockets, zstd-compressed scrapes (`--enable-feature=zstd-scrape`), and the stable XOR2 float chunk encoding. Native histograms, by contrast, are stable, with scraping opt-in per
-> job. Sources: [Prometheus releases](https://github.com/prometheus/prometheus/releases),
+> job. **VictoriaMetrics v1.157.0** (2026-11-23) is the current release of the Apache-2.0
+> open-source edition; downsampling and per-label retention filters are Enterprise-only. Sources: [Prometheus releases](https://github.com/prometheus/prometheus/releases),
 > [OTLP guide](https://prometheus.io/docs/guides/opentelemetry/),
-> [Remote-Write 2.0 spec](https://prometheus.io/docs/specs/prw/remote_write_spec_2_0/).
+> [Remote-Write 2.0 spec](https://prometheus.io/docs/specs/prw/remote_write_spec_2_0/),
+> [VictoriaMetrics releases](https://github.com/VictoriaMetrics/VictoriaMetrics/releases).
 
 Prometheus is a **pull-based, time-series monitoring system** built around a multi-dimensional data model (metric name + key/value labels), a local TSDB, and a query language (PromQL) for slicing and aggregating that data. It scrapes HTTP `/metrics` endpoints on a fixed `scrape_interval` (the built-in default is 1m; almost every real deployment sets 15s or 30s), stores samples locally in 2-hour blocks, evaluates recording and alerting rules, and pushes firing alerts to Alertmanager. It is the de-facto standard for metrics in the cloud-native ecosystem and the metrics backend behind nearly every Kubernetes deployment.
 
@@ -31,7 +33,7 @@ The architecture is deliberately simple and pull-based:
 
 Four metric types: **Counter** (monotonic, only goes up — request counts, errors), **Gauge** (goes up/down — memory, queue depth, temperature), **Histogram** (bucketed observations — latency, emitted as `_bucket`, `_sum`, `_count`), and **Summary** (client-side quantiles — `_sum`, `_count`, plus pre-computed `quantile` labels). Histograms are aggregatable across instances (you can compute a fleet-wide p99); summaries are not (quantiles cannot be averaged).
 
-Prometheus is intentionally **not** a long-term, globally-aggregated, infinitely-scalable store. Single-node retention is bounded by local disk (commonly 15d–90d), and there is no native cross-cluster aggregation or HA dedup. That gap is filled by **Thanos**, **Cortex**, and **Grafana Mimir** — systems that sit alongside Prometheus to provide long-term object-storage retention, global query views, and horizontal scale.
+Prometheus is intentionally **not** a long-term, globally-aggregated, infinitely-scalable store. Single-node retention is bounded by local disk (commonly 15d-90d), and there is no native cross-cluster aggregation or HA dedup. That gap is filled by **Thanos**, **Cortex**, **Grafana Mimir** and **VictoriaMetrics**, systems that sit alongside Prometheus to provide long-term retention, global query views, and horizontal scale. The first three keep long-term data in object storage; VictoriaMetrics keeps it on block storage.
 
 GPU metrics from DCGM and GPU fleet health checks are covered in [GPU Observability and Fleet Health](../../mlops/gpu_observability_and_fleet_health/gpu_observability_and_fleet_health.md).
 
@@ -56,7 +58,7 @@ GPU metrics from DCGM and GPU fleet health checks are covered in [GPU Observabil
 3. **Cardinality is the budget.** Memory ~ active series; each series costs roughly 1–2 KB of RAM in the head plus per-sample chunk storage. Keep labels bounded.
 4. **Counters + `rate()`, not deltas.** Store monotonic counters; compute rates at query time. Counters survive restarts via reset detection in `rate()`/`increase()`.
 5. **Recording rules precompute; alerting rules evaluate.** Move expensive/repeated PromQL into recording rules; alert on the cheap precomputed series.
-6. **Local-first, then federate/remote-write.** A single Prometheus owns scraping; long-term and global views come from Thanos/Mimir/Cortex via remote-write or sidecar.
+6. **Local-first, then federate/remote-write.** A single Prometheus owns scraping; long-term and global views come from Thanos/Mimir/Cortex/VictoriaMetrics via remote-write or sidecar.
 7. **Histograms over summaries** when you need fleet-wide aggregatable quantiles.
 
 ---
@@ -92,6 +94,31 @@ A histogram can be exposed in either of two forms. The **classic** form emits on
 | Federation | Cross-Prometheus aggregates | A "global" Prometheus scrapes aggregated series from leaf Prometheis |
 | Thanos | Long-term + global query + HA dedup | Sidecar ships TSDB blocks to object storage; Querier fans out; Compactor downsamples |
 | Cortex / Mimir | Horizontally scalable multi-tenant | Prometheus `remote_write` into a clustered ingest/query backend |
+| VictoriaMetrics | Long-term + scale-out on block storage | `remote_write` into a single binary, or into a cluster of `vminsert` / `vmselect` / `vmstorage` |
+
+### Long-term storage backends compared
+
+| | Thanos | Cortex | Grafana Mimir | VictoriaMetrics |
+|---|---|---|---|---|
+| Ingest path | Sidecar next to each Prometheus, or the Receive component for `remote_write` | `remote_write` | `remote_write` | `remote_write`, plus InfluxDB, Graphite, OpenTSDB and other protocols |
+| Primary storage | Object storage (S3, GCS) | Object storage | Object storage | Block storage (EBS, persistent disk, local HDD); object storage only for `vmbackup` |
+| Query language | PromQL | PromQL | PromQL | MetricsQL, a PromQL superset with some intended differences |
+| Multi-tenancy | Through Receive tenant headers | Built in | Built in | Cluster mode: tenant ID in the URL path |
+| Downsampling | Yes, in the Compactor | No | No | Enterprise edition only |
+| Licence | Apache 2.0 | Apache 2.0 | AGPLv3 | Apache 2.0 (open-source edition) |
+| Smallest useful deployment | Sidecar + Querier + Store Gateway + Compactor | Several microservices | Monolithic mode, one binary | Single-node, one binary |
+
+**VictoriaMetrics in one paragraph.** It is a separate codebase, not built on Prometheus code. The single-node binary takes `remote_write` and answers PromQL-compatible queries. The cluster edition splits the work into three roles: `vminsert` (port 8480) hashes each series over its metric name and labels and spreads it across `vmstorage` nodes; `vmstorage` (port 8482) holds the data on local disk; `vmselect` (port 8481) fans each query out to every `vmstorage` node and merges the result. The `vmstorage` nodes do not talk to each other: it is a shared-nothing design. `vmagent` is the companion scrape-and-forward agent, and it buffers to disk at `-remoteWrite.tmpDataPath` while the remote end is down.
+
+```yaml
+# Prometheus remote_write into a VictoriaMetrics cluster. The "0" is the tenant (accountID).
+remote_write:
+  - url: http://vminsert:8480/insert/0/prometheus/api/v1/write
+# Grafana reads the same tenant through vmselect:
+#   http://vmselect:8481/select/0/prometheus
+```
+
+Two operational facts decide most VictoriaMetrics designs. First, **`-replicationFactor=N` on `vminsert` writes N copies to distinct `vmstorage` nodes, and you must turn on deduplication (`-dedup.minScrapeInterval`) on `vmselect` to merge them**; the same flag merges the duplicate samples from an HA pair of Prometheus servers. Second, **adding a `vmstorage` node does not move existing data**: new series land on the new node, old data stays where it is until retention removes it, so a cluster that is full on disk needs headroom added before it is full, not after.
 
 ---
 
@@ -657,6 +684,7 @@ Note that neither number is a latency or an error count — they are both *deadl
 | Latency metric | Histogram | Summary | Fleet-wide aggregatable quantiles vs cheaper per-instance |
 | Long-term storage | Local retention only | Thanos/Mimir/Cortex | Simplicity vs months/years + global view |
 | Scale-out | Federation | Remote-write to Cortex/Mimir | Simple aggregates vs full horizontal scale |
+| Long-term store media | Object storage (Thanos/Mimir) | Block storage (VictoriaMetrics) | Cheaper GB-month vs lower latency, and disk you must size and grow |
 | Query cost | Ad-hoc PromQL | Recording rules | Flexibility vs precomputed speed |
 | Cardinality | Rich labels | Bounded labels | Query power vs RAM/cost |
 | HA | Two identical Prometheis | Single + remote backup | Dedup complexity (Thanos) vs simplicity |
@@ -719,11 +747,13 @@ metric_relabel_configs:
 | Prometheus Operator | ServiceMonitor/PodMonitor CRDs on Kubernetes |
 | Thanos | Long-term object storage, global query, HA dedup, downsampling |
 | Grafana Mimir / Cortex | Horizontally scalable, multi-tenant remote-write backend |
+| VictoriaMetrics | Prometheus-compatible TSDB on block storage; single-node or `vminsert`/`vmselect`/`vmstorage` cluster; MetricsQL |
+| vmagent | Lightweight scrape and `remote_write` agent with an on-disk buffer; can shard and replicate across several remote URLs |
 | pint / promtool | Rule linting, cardinality checks, config validation |
 | Grafana | Dashboards over PromQL (see [visualization_and_alerting](../visualization_and_alerting/visualization_and_alerting.md)) |
 | OpenMetrics | Exposition-format specification, now developed inside the Prometheus project; Prometheus 3.15 scrapes the OpenMetrics 2.0 format |
 | Prometheus Agent mode | Scrape-and-`remote_write` only: no TSDB, no rules, no queries — for edge/forwarding tiers |
-| Remote-Write 2.0 (**experimental**, spec 2.0-rc.5) | Protocol version carrying metadata, exemplars, created timestamps and native histograms, with string interning to shrink payloads; sender and receiver negotiate 2.0 vs 1.0 per connection via `Content-Type` and `X-Prometheus-Remote-Write-Version`, a 2.0 sender falling back on a 415 |
+| Remote-Write 2.0 (**experimental**, spec 2.0-rc.7) | Protocol version carrying metadata, exemplars, created timestamps and native histograms, with string interning to shrink payloads; sender and receiver negotiate 2.0 vs 1.0 per connection via `Content-Type` and `X-Prometheus-Remote-Write-Version`, a 2.0 sender falling back on a 415 |
 
 ---
 
@@ -774,6 +804,16 @@ Samples land in an in-memory head block (backed by a WAL for crash recovery), wh
 
 All three add long-term storage and horizontal/global scale on top of Prometheus. Thanos uses a sidecar that ships local TSDB blocks to object storage with a Querier that fans out across sidecars and a Store Gateway, plus a Compactor for dedup and downsampling — minimal change to existing Prometheus. Cortex and Grafana Mimir — Mimir is Grafana Labs' AGPLv3 fork of Cortex, while Cortex itself continues as an Apache-2.0 CNCF project — both take Prometheus `remote_write` into a clustered, multi-tenant ingest/query system designed for tens of millions of series per tenant; Mimir is the more commonly chosen of the two for new builds and is the simpler to operate. Choose Thanos for an additive sidecar model, Mimir for a fully clustered remote-write backend.
 
+**Q: When would you pick VictoriaMetrics over Thanos or Mimir?**
+**Short:** Pick VictoriaMetrics when you want the fewest moving parts and fast queries on block storage; pick Thanos or Mimir when cheap object-storage retention or built-in downsampling matters more.
+
+Pick VictoriaMetrics when operational simplicity and query latency on block storage matter most. A single-node binary takes `remote_write` and covers many fleets, and the cluster edition has only three roles (`vminsert`, `vmselect`, `vmstorage`) with no object-store dependency. Thanos and Mimir keep long-term data in object storage, which costs less per GB-month and grows without disk planning, and Thanos includes downsampling in the open-source Compactor, while VictoriaMetrics keeps downsampling and per-label retention filters in its Enterprise edition. Two compatibility details also come up: VictoriaMetrics answers queries in MetricsQL, which accepts PromQL but intentionally does not extrapolate `rate()` and `increase()`, so a number can differ slightly from what Prometheus shows for the same query; and its licence is Apache 2.0, while Mimir is AGPLv3, which some legal teams treat differently. A sound rule is to choose by the storage medium you want to operate: disks you size (VictoriaMetrics) or a bucket you never size (Thanos, Mimir).
+
+**Q: You add a `vmstorage` node to a VictoriaMetrics cluster that is almost out of disk. Why does this not help at once?**
+**Short:** VictoriaMetrics does not rebalance existing data onto new vmstorage nodes; only new samples go there, and the old nodes stay full until retention removes their data.
+
+VictoriaMetrics does not rebalance existing data onto new `vmstorage` nodes. `vminsert` starts to send a share of new samples to the new node, but every byte already written stays on the old nodes until it falls out of retention, so the full disks stay full. The nodes are shared-nothing and never copy data between themselves, which is what keeps them simple to run and is also why this gap exists. The practical rule is to add `vmstorage` capacity when disk use crosses a threshold well below full, and to watch free disk per node rather than cluster-wide totals, because an uneven cluster can have one node at its limit while the average looks safe.
+
 **Q: What's the difference between `relabel_configs` and `metric_relabel_configs`?**
 **Short:** `relabel_configs` runs pre-scrape on target meta-labels to select and rewrite targets; `metric_relabel_configs` runs post-scrape to drop noisy series.
 
@@ -815,9 +855,9 @@ Prometheus is rejecting samples as out-of-order, and the reason is that you swap
 Use exemplars, which attach a trace ID to an *observation* rather than to the metric's label set. This is the whole point: putting `trace_id` in a label would create one time series per request and destroy the server, whereas an exemplar rides alongside a histogram bucket increment and costs nothing in series count. Grafana renders them as clickable dots on the latency graph that open the exact slow trace in Tempo or Jaeger. Three things to get right in practice. Storage is opt-in and in-memory — start Prometheus with `--enable-feature=exemplar-storage` and size `storage.exemplars.max_exemplars` (100,000 is a reasonable start), remembering the buffer is circular so a restart loses them and a busy server evicts them within minutes. Scraping them requires the OpenMetrics content type, which is why an endpoint that looks correct in a browser can still yield none. And because they are not persisted locally, long-term exemplar retention is one of the things Remote-Write 2.0 exists to carry. Instrument the handful of histograms an on-call actually pages on rather than everything; exemplars are for the hop from symptom to trace, not a second telemetry pipeline.
 
 **Q: Should you move your fleet to Remote-Write 2.0?**
-**Short:** Not as a default — the spec is still experimental at 2.0-rc.5 and reserves the right to break compatibility, so adopt it only where its payload savings or exemplar carriage solve a measured problem.
+**Short:** Not as a default, because the spec is still experimental at 2.0-rc.7 and reserves the right to break compatibility, so adopt it only where its payload savings or exemplar carriage solve a measured problem.
 
-Not as a blanket default, because it is still experimental. The specification sits at 2.0-rc.5 and explicitly reserves the right to break compatibility based on early-adopter feedback, so treat it as a negotiated upgrade on specific links rather than a fleet-wide flag day. What it buys is real: metadata, exemplars, created timestamps and native histograms travel in-band, and string interning shrinks payloads noticeably on high-label-count series — which matters most on an expensive egress path or into a backend you are billed by ingest for. The safety property that makes incremental adoption workable is content negotiation: a sender advertises `Content-Type: application/x-protobuf;proto=io.prometheus.write.v2.Request` with `X-Prometheus-Remote-Write-Version: 2.0.0`, and a receiver that does not understand it answers 415, at which point a 2.0 sender falls back to 1.0 rather than dropping data. So the practical answer is to enable it on one link where you can measure the payload reduction or where you actually need exemplars downstream, verify the negotiation is landing on 2.0 rather than silently falling back, and leave the rest on 1.0 until the spec is final.
+Not as a blanket default, because it is still experimental. The specification sits at 2.0-rc.7 and explicitly reserves the right to break compatibility based on early-adopter feedback, so treat it as a negotiated upgrade on specific links rather than a fleet-wide flag day. What it buys is real: metadata, exemplars, created timestamps and native histograms travel in-band, and string interning shrinks payloads noticeably on high-label-count series, which matters most on an expensive egress path or into a backend you are billed by ingest for. The safety property that makes incremental adoption workable is content negotiation: a sender advertises `Content-Type: application/x-protobuf;proto=io.prometheus.write.v2.Request` with `X-Prometheus-Remote-Write-Version: 2.0.0`, and a receiver that does not understand it answers 415, at which point a 2.0 sender falls back to 1.0 rather than dropping data. So the practical answer is to enable it on one link where you can measure the payload reduction or where you actually need exemplars downstream, verify the negotiation is landing on 2.0 rather than silently falling back, and leave the rest on 1.0 until the spec is final.
 
 ---
 
