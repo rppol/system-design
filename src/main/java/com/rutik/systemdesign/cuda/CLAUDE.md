@@ -85,29 +85,29 @@ landed is exactly what the re-audit was for.
 
 ---
 
-## Module List — 36 Modules (10 Phases)
+## Module List - 39 Modules (10 Phases)
 
 NVIDIA CUDA is the default platform in Phases 1-6, which every later phase assumes. Phases 7-9 give AMD ROCm/HIP, Apple Metal and Vulkan compute their own modules; Phase 10 holds the cross-vendor concept map and the portability survey (`gpu_portability_hip_sycl_and_beyond`, moved there from Phase 6 on 2026-11-25 with its ids unchanged; its HIP and Metal subsections are a paragraph plus links, and its Q&As are kept, never deleted). Code languages per phase are in Content Rules.
 
 | Phase | Modules |
 |-------|---------|
-| 1 — GPU Foundations | gpu_computing_foundations, gpu_hardware_architecture, cuda_toolkit_and_compilation |
-| 2 — Core CUDA Programming | cuda_programming_model_and_kernels, warps_and_simt_execution, cuda_memory_model_and_hierarchy, memory_management_and_data_transfer |
-| 3 — Performance Engineering (interview core) | memory_coalescing_and_access_patterns, shared_memory_and_bank_conflicts, occupancy_and_launch_configuration, synchronization_and_atomics, parallel_patterns_reduction_scan_histogram, warp_level_primitives_and_cooperative_groups |
-| 4 — Advanced Execution & Multi-GPU | streams_events_and_concurrency, cuda_graphs, multi_gpu_programming_and_nccl, dynamic_parallelism_and_advanced_kernels |
-| 5 — Libraries, Tensor Cores & Ecosystem | tensor_cores_and_mixed_precision, cuda_math_and_dnn_libraries, python_gpu_ecosystem, triton_and_kernel_dsls |
-| 6 — Profiling & Correctness | profiling_and_performance_analysis, debugging_correctness_and_numerics |
-| 7 — AMD ROCm & HIP | amd_gpu_architecture_cdna_and_rdna, hip_programming_and_porting, rocm_libraries_and_kernel_dsls, rocm_profiling_and_debugging, multi_gpu_on_amd_rccl_and_xgmi |
-| 8 — Apple Silicon & Metal | apple_silicon_gpu_architecture, metal_compute_programming, metal_performance_shaders_mlx_and_pytorch_mps, metal_profiling_and_debugging |
-| 9 — Vulkan Compute | vulkan_compute_fundamentals, vulkan_compute_advanced_and_ecosystem |
-| 10 — Cross-Vendor | cross_vendor_gpu_concept_map, gpu_portability_hip_sycl_and_beyond |
+| 1 - GPU Foundations | gpu_computing_foundations, gpu_hardware_architecture, cuda_toolkit_and_compilation |
+| 2 - Core CUDA Programming | cuda_programming_model_and_kernels, warps_and_simt_execution, cuda_memory_model_and_hierarchy, memory_management_and_data_transfer |
+| 3 - Performance Engineering (interview core) | memory_coalescing_and_access_patterns, shared_memory_and_bank_conflicts, occupancy_and_launch_configuration, synchronization_and_atomics, parallel_patterns_reduction_scan_histogram, warp_level_primitives_and_cooperative_groups, gpu_algorithms_sort_sparse_graph_and_search |
+| 4 - Advanced Execution & Multi-GPU | streams_events_and_concurrency, cuda_graphs, multi_gpu_programming_and_nccl, dynamic_parallelism_and_advanced_kernels, async_data_movement_and_warp_specialization |
+| 5 - Libraries, Tensor Cores & Ecosystem | tensor_cores_and_mixed_precision, cute_layout_algebra, cuda_math_and_dnn_libraries, python_gpu_ecosystem, triton_and_kernel_dsls |
+| 6 - Profiling & Correctness | profiling_and_performance_analysis, debugging_correctness_and_numerics |
+| 7 - AMD ROCm & HIP | amd_gpu_architecture_cdna_and_rdna, hip_programming_and_porting, rocm_libraries_and_kernel_dsls, rocm_profiling_and_debugging, multi_gpu_on_amd_rccl_and_xgmi |
+| 8 - Apple Silicon & Metal | apple_silicon_gpu_architecture, metal_compute_programming, metal_performance_shaders_mlx_and_pytorch_mps, metal_profiling_and_debugging |
+| 9 - Vulkan Compute | vulkan_compute_fundamentals, vulkan_compute_advanced_and_ecosystem |
+| 10 - Cross-Vendor | cross_vendor_gpu_concept_map, gpu_portability_hip_sycl_and_beyond |
 
 **Deep modules requiring 18 Q&As:** memory_coalescing_and_access_patterns, shared_memory_and_bank_conflicts, occupancy_and_launch_configuration, tensor_cores_and_mixed_precision, profiling_and_performance_analysis, hip_programming_and_porting, metal_compute_programming, cross_vendor_gpu_concept_map. All other modules: 15 Q&A floor. In the three multi-vendor deep modules, keep first sentences lexically distinct: warp, wavefront, SIMD-group and subgroup answers cluster, and near-identical openers feed each other's distractor pools.
 
-### Deep-dive sub-files — 4 files
+### Deep-dive sub-files - 5 files
 
 Each sub-file groups under its parent module (no `STUDY_ORDER` entry) and is listed in the
-`README.md` `<!-- study-paths -->` block. All four had their first factual pass on 2026-11-25
+`README.md` `<!-- study-paths -->` block. The first four had their first factual pass on 2026-11-25
 against NVIDIA primary sources (CUDA Programming Guide and driver/runtime API references, CUDA
 and NCCL release notes, NVIDIA product pages and blogs, the CUTLASS and DeepEP repositories).
 
@@ -116,14 +116,15 @@ and NCCL release notes, NVIDIA product pages and blogs, the CUTLASS and DeepEP r
 | `cuda_graphs/conditional_nodes_and_device_graph_launch.md` | `cuda_graphs` | IF/WHILE/SWITCH conditional nodes; device graph launch (fire-and-forget, tail, sibling) | 16 / 16 | IF/WHILE date from CUDA 12.3, not 12.4; conditional bodies cannot use device graph launch and device graphs cannot hold conditional nodes, so the two are alternatives, not layers |
 | `gpu_hardware_architecture/blackwell_and_rubin_architecture.md` | `gpu_hardware_architecture` | Blackwell two-die design and compute-capability map (10.0/10.3/11.0/12.x); Rubin 10.7 | 16 / 16 | Rubin is shipping and GA in CUDA 13.5; NVLink 6 is 3 TB/s per GPU on the product page (3.6 TB/s at launch); L2 has been split into two partitions since A100, so the "single-pool H100" contrast was cut |
 | `multi_gpu_programming_and_nccl/device_initiated_communication.md` | `multi_gpu_programming_and_nccl` | NCCL device API (LSA, Multimem, GIN), symmetric windows, Copy Engine collectives, NVSHMEM/IBGDA, DeepEP, NCCL EP | 19 / 19 | Device-API code rewritten to NCCL's documented signatures; CE collectives need `NCCL_CTA_POLICY_ZERO`; DeepEP V2.5 dropped NVSHMEM and needs NCCL 2.32.3+ |
+| `streams_events_and_concurrency/mps_and_gpu_sharing.md` | `streams_events_and_concurrency` | MPS daemon, server and client; per-client SM and memory limits; fault isolation; MPS vs MIG vs time-slicing vs green contexts | 17 / 17 | Fetched 2026-12-06 for driver branch r620: MPS v2 is the default protocol and v3 is opt-in; v3 memory partitions need CUDA 13.4+ and cgroup v2; k8s-device-plugin MPS sharing is experimental and not supported on MIG devices |
 | `streams_events_and_concurrency/green_contexts_and_sm_partitioning.md` | `streams_events_and_concurrency` | Green contexts (driver and CUDA 13.1+ runtime API), SM split granularity, MPS/MIG comparison | 16 / 16 | `cuGreenCtxStreamCreate` requires `CU_STREAM_NON_BLOCKING`; disjoint SMs do not guarantee concurrency; two documented cases add SMs |
 
 ---
 
 ## Learning Paths (Full + Senior)
 
-`README.md` documents the **Full Path** (all 36 modules = "10-Phase Learning Path") plus
-one curated tier: **Senior** (23 modules: the 17 CUDA modules plus `amd_gpu_architecture_cdna_and_rdna`,
+`README.md` documents the **Full Path** (all 39 modules = "10-Phase Learning Path") plus
+one curated tier: **Senior** (24 modules: the 18 CUDA modules plus `amd_gpu_architecture_cdna_and_rdna`,
 `hip_programming_and_porting`, `apple_silicon_gpu_architecture`, `metal_compute_programming`,
 `vulkan_compute_fundamentals` and `cross_vendor_gpu_concept_map`). **This section has no Principal tier and needs
 none** — no module declares one, `check_wiring()` skips a tier whose markers declare zero
@@ -136,7 +137,7 @@ opts out, and the module page (`<module>.md`) must always be listed. Order is ne
 the gitignored `questions/paths.json`, which the game fetches at boot. The Senior table in
 `README.md` sits between `<!-- study-path-table senior -->` / `<!-- /study-path-table -->`
 and is **generated** — regenerate with `python3 game/extract.py --write-paths`; a
-hand-edited or stale block fails `extract.py --strict` and the Pages deploy. The 11 case
+hand-edited or stale block fails `extract.py --strict` and the Pages deploy. The 13 case
 studies are all tagged `-`, so the Case Studies tab shows all of them with no Level
 filter. The README also carries a Knowledge-Question Map and a 5-week Study Plan (prose;
 no path impact).
@@ -146,7 +147,7 @@ learning-path position, or it sorts to the end of the Study browser.
 
 ---
 
-## Case Studies — 11 Total
+## Case Studies - 13 Total
 
 `case_studies/` — all use the 11-section principal template.
 Reference: `../llm/case_studies/design_gpu_inference_platform.md`
@@ -155,6 +156,8 @@ Learning-path index: `case_studies/case_studies.md` (mandatory; update with ever
 CUDA-native (8): optimize_matrix_multiplication_kernel, implement_high_performance_reduction, build_a_flash_attention_kernel, accelerate_2d_convolution_and_stencil, port_a_cpu_pipeline_to_gpu, optimize_llm_inference_kernels, write_a_blackwell_gemm_with_cute_dsl, optimize_moe_expert_parallel_dispatch
 
 Multi-vendor (3, added 2026-11-25, Phase E in `case_studies.md`): port_an_llm_kernel_to_amd_mi300, run_llm_inference_on_apple_silicon, ship_one_kernel_across_nvidia_amd_and_apple
+
+GPU algorithms (2, added 2026-12-06, Phase F in `case_studies.md`): implement_gpu_radix_sort_and_top_k, build_a_gpu_ann_search_kernel
 
 ---
 
@@ -213,7 +216,7 @@ When a module would restate one of the above, link it and add only the kernel-le
 - **Concrete numbers everywhere.** warp = 32; 128-byte coalesced transaction; 32 shared-memory banks (4 bytes each); 64K 32-bit registers/SM (256 KB); max 1024 threads/block; ~400-800 cycle global-memory latency; HBM3 ~3 TB/s (H100); TF32/BF16/FP8 Tensor-Core paths. No "a few"/"some".
 - **Mandatory BROKEN→FIX** — at least one in §10 and one in §14. Canonical CUDA pairs: uncoalesced→coalesced access; bank-conflict→padded shared array; divergent branch→predicated/warp-aligned; missing `cudaGetLastError`→`CUDA_CHECK` macro; race→`__syncthreads`/atomic.
 - **Diagrams — appeal-first (Mermaid preferred, ASCII for grids).** Use Mermaid for flows/lifecycles/pipelines (nvcc pipeline, stream overlap timeline, graph capture, kernel-launch lifecycle, roofline as xychart-beta). Use **ASCII grids** (fenced, no language tag) for the CUDA-native shapes where character alignment carries the meaning: memory-coalescing transaction maps, shared-memory bank-conflict grids, warp-divergence masks, thread-index grids, tiling layouts. Validate ASCII with `.claude/skills/visual-intuition-diagrams/diagram_tools.py check`. Run `/mermaid-diagrams` before writing any mermaid fence (One-Dark classDef, color-all-nodes-or-none). **No mermaid fences in this CLAUDE.md** — study files only.
-- **No emojis.** `---` between every top-level section. Em-dash in §6 heading: `## 6. How It Works — Detailed Mechanics`.
+- **No emojis.** `---` between every top-level section. New files use a hyphen in the §6 heading: `## 6. How It Works - Detailed Mechanics`. Older files keep the em dash form.
 
 ---
 
@@ -245,21 +248,20 @@ Re-check before quoting any Rubin, ROCm or Apple figure in new work.
 
 ---
 
-## Planned / Missing Topics (not yet created)
+## Planned / Missing Topics
 
-Gaps from the 2026-11-25 AI/infra gap analysis. The build was started and then dropped by the
-owner the same day; nothing below is on disk. Roadmap, not a queue: build only on explicit
-request, each with the full "Adding a New CUDA Module" or "Adding a New CUDA Case Study"
-procedure.
+Gaps from the 2026-11-25 AI/infra gap analysis. All six rows were built and wired on
+2026-12-06. Add a new gap as a new row and build it only on explicit request, with the full
+"Adding a New CUDA Module" or "Adding a New CUDA Case Study" procedure.
 
-| Topic | Planned path | Priority | Note |
-|-------|--------------|----------|------|
-| Async data movement and warp specialization | `async_data_movement_and_warp_specialization/` (Phase 4) | P0 | cp.async to TMA to TMA multicast; mbarrier phase/parity; `cuda::pipeline`; producer/consumer warps; warpgroups and wgmma; clusters and DSMEM; PDL; Hopper vs Blackwell tcgen05/TMEM |
-| CuTe layout algebra | `cute_layout_algebra/` | P1 | Layouts, composition, complement, divide/product, partitioning, swizzles, TiledMMA/TiledCopy, CuTe DSL; builds on the async module |
-| MPS and GPU sharing | `streams_events_and_concurrency/mps_and_gpu_sharing.md` (sub-file) | P1 | MPS daemon/server/client, per-client SM and memory limits, fault isolation, MPS vs MIG vs time-slicing vs green contexts |
-| GPU algorithms: sort, sparse, graph, search | `gpu_algorithms_sort_sparse_graph_and_search/` (Phase 3) | P1 | Onesweep radix sort, segmented sort, top-k, CSR/ELL/SELL SpMV/SpMM, frontier BFS, GPU hash tables, CAGRA/IVF-PQ. A partial draft (sections 1-4) was discarded |
-| Case study: GPU radix sort and top-k | `case_studies/implement_gpu_radix_sort_and_top_k.md` | P1 | Pairs with the algorithms module |
-| Case study: GPU ANN search kernel | `case_studies/build_a_gpu_ann_search_kernel.md` | P1 | CAGRA-style graph search plus IVF-PQ scan; links cuda to RAG and vector DBs |
+| Topic | Planned path | Priority | Note | Status |
+|-------|--------------|----------|------|--------|
+| Async data movement and warp specialization | `async_data_movement_and_warp_specialization/` (Phase 4) | P0 | cp.async to TMA to TMA multicast; mbarrier phase/parity; `cuda::pipeline`; producer/consumer warps; warpgroups and wgmma; clusters and DSMEM; PDL; Hopper vs Blackwell tcgen05/TMEM | DONE |
+| CuTe layout algebra | `cute_layout_algebra/` | P1 | Layouts, composition, complement, divide/product, partitioning, swizzles, TiledMMA/TiledCopy, CuTe DSL; builds on the async module | DONE |
+| MPS and GPU sharing | `streams_events_and_concurrency/mps_and_gpu_sharing.md` (sub-file) | P1 | MPS daemon/server/client, per-client SM and memory limits, fault isolation, MPS vs MIG vs time-slicing vs green contexts | DONE |
+| GPU algorithms: sort, sparse, graph, search | `gpu_algorithms_sort_sparse_graph_and_search/` (Phase 3) | P1 | Onesweep radix sort, segmented sort, top-k, CSR/ELL/SELL SpMV/SpMM, frontier BFS, GPU hash tables, CAGRA/IVF-PQ. A partial draft (sections 1-4) was discarded | DONE |
+| Case study: GPU radix sort and top-k | `case_studies/implement_gpu_radix_sort_and_top_k.md` | P1 | Pairs with the algorithms module | DONE |
+| Case study: GPU ANN search kernel | `case_studies/build_a_gpu_ann_search_kernel.md` | P1 | CAGRA-style graph search plus IVF-PQ scan; links cuda to RAG and vector DBs | DONE |
 
 ---
 
