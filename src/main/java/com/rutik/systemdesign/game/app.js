@@ -492,8 +492,8 @@ const STUDY_ORDER = {
   ],
   technologies: [
     "technologies/apache_airflow","technologies/temporal_durable_execution","technologies/ray_distributed_computing","technologies/nvidia_triton_inference_server","technologies/intel_openvino",
-    "technologies/envoy_proxy","technologies/cilium","technologies/hashicorp_vault",
-    "technologies/debezium_change_data_capture","technologies/apache_iceberg","technologies/apache_flink","technologies/trino",
+    "technologies/envoy_proxy","technologies/cilium","technologies/hashicorp_vault","technologies/keycloak_identity_and_access_management",
+    "technologies/debezium_change_data_capture","technologies/apache_iceberg","technologies/apache_flink","technologies/apache_spark","technologies/trino",
   ],
   soft_skills: [
     "soft_skills/engineering_career_ladders","soft_skills/scope_impact_and_ownership","soft_skills/staff_plus_archetypes",

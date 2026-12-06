@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-movement -->
 
-The 162 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 172 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Queues & streaming** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -163,6 +163,22 @@ Reach for it when a service's actual job is moving and transforming messages bet
 **Lang:** java
 **Roles:** data-movement/workflow-and-durable-execution @1, data-access/transactions-and-consistency @2
 
+### Apache Celeborn
+**Short:** Remote shuffle service for Spark that moves shuffle data off executor disks onto a separate cluster of shuffle workers.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+Executors push shuffle blocks to Celeborn workers, which merge them by partition, so a reducer reads a few large files instead of many small ones. Because the data no longer lives on the executor, Spark can remove executors during dynamic allocation without losing shuffle output. Alibaba donated it to the ASF. Use it on large or elastic clusters where local shuffle disks are the limit.
+
+### Apache DataFusion Comet
+**Short:** Rust accelerator that runs Spark SQL operators natively on Apache DataFusion and falls back to the JVM for anything it cannot run.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, data-stores/warehouse-and-olap @3
+
+Comet plugs in under the Spark planner, so your DataFrame and SQL code does not change. Supported operators run as vectorized Rust code over Arrow data, and the plan falls back to normal Spark execution at the first unsupported operator. Apple built it and donated it to the ASF. Check the fallback count in the plan before you claim a speedup.
+
 ### Apache Flink
 **Short:** Stateful stream processor with exactly-once semantics, event-time windows and CEP over unbounded streams.
 **Kind:** tech
@@ -172,6 +188,14 @@ Reach for it when a service's actual job is moving and transforming messages bet
 Flink runs a dataflow graph continuously over unbounded input, keeping large keyed state in an embedded RocksDB backend and checkpointing it to durable storage, which is how it restores exactly-once semantics after a failure. Event-time processing with watermarks lets it window correctly even when records arrive late or out of order, and its CEP library matches temporal patterns across a stream.
 
 The two jobs it is reached for most are real-time feature computation and consuming CDC streams into downstream stores. Reach for it when state is large, correctness under out-of-order data matters, and latency must stay in the sub-second range; if all your data already lives in Kafka and the job is small, Kafka Streams is far less to operate.
+
+### Apache Gluten
+**Short:** Apache project that offloads Spark SQL operators to native C++ engines, with Velox or ClickHouse as the backend.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, data-stores/warehouse-and-olap @3
+
+Gluten converts Spark's physical plan into a native plan, hands the supported parts to the backend engine, and falls back to the JVM for the rest. The Spark API and Catalyst stay the same, so the gain shows up in CPU time per query, not in code changes. It became a top-level Apache project on 2026-03-05.
 
 ### Apache Kafka
 **Short:** Distributed partitioned commit log used as a durable message broker and the backbone of event-streaming pipelines.
@@ -212,6 +236,14 @@ In an ML system it is where offline features get computed and training sets get 
 A graph is represented as two RDDs, vertices and edges, joined through a triplet view, and the Pregel API expresses iterative algorithms as rounds of message sending, aggregation and vertex-state update -- which is how PageRank, connected components, triangle counting and label propagation scale past one machine. Partitioning is edge-cut based, so the partition strategy you choose is what keeps shuffle volume tolerable on a skewed graph where a few vertices hold most of the degree.
 
 It is a Scala API over RDDs and receives little new development; GraphFrames is the DataFrame-based successor with Python bindings, and a graph database is the right shape for traversals served a request at a time. Reach for GraphX only for batch analytics over a graph that already lives inside a Spark job -- computing components or centrality across billions of edges as one stage of a larger pipeline -- and not as a query layer.
+
+### Apache Uniffle
+**Short:** Remote shuffle service that stores Spark shuffle data on separate shuffle servers for large or elastic clusters.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+Uniffle solves the same problem as Apache Celeborn: shuffle output on executor disks ties the data to the executor, and many small shuffle files overload disks on large jobs. Moving the data to dedicated servers lets executors scale down freely and makes reducer reads larger and fewer.
 
 ### Argo Workflows
 **Short:** Kubernetes-native DAG workflow engine where each step is a pod; used for CI, ML and data pipelines.
@@ -262,6 +294,14 @@ Source and target need not be the same engine — Oracle to PostgreSQL is the cl
 EMR provisions EC2 instances with Hadoop, Spark, Hive, Trino, HBase or Flink installed and configured: a primary node, core nodes that hold HDFS, and task nodes that hold none, which is precisely why task nodes are the ones you buy on Spot. Data normally lives in S3 through the EMRFS connector rather than in HDFS, so a cluster can be transient -- start it, run the step, write results to S3, terminate -- and EMR on EKS and EMR Serverless remove the EC2 layer entirely.
 
 Reach for it for large scheduled Spark or Hive batch work where Spot pricing on task nodes is a real saving and you want direct control over cluster configuration. The costs are the ones open-source Hadoop always carried: version and dependency management, tuning, and debugging a resource manager. Databricks or EMR Serverless trade a higher unit price for far less of that, and are the better answer when engineering time is the scarce resource.
+
+### AWS Glue
+**Short:** Serverless AWS service that runs Spark ETL jobs and hosts the Glue Data Catalog, billed per worker-second with no cluster to manage.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, platform-delivery/cloud-platform-and-cost @2
+
+Glue runs your Spark code on workers it starts for each job and stops after it, so you pay for the job and not for an idle cluster. The price is less control: you pick a worker type and count, and you cannot tune the cluster the way you can on EMR or Kubernetes. Reach for it when the jobs are periodic ETL on AWS and nobody wants to own a Spark cluster.
 
 ### AWS SNS
 **Short:** Managed pub/sub notification service fanning a message out to SQS queues, Lambda, HTTP endpoints, email or SMS.
@@ -713,6 +753,14 @@ Composer runs Airflow on GKE inside your project: DAG files sync from a Cloud St
 
 Reach for it when the pipeline mostly orchestrates Google Cloud services and you want Airflow's operators without owning the scheduler and its database. The costs are the familiar managed-Airflow ones: upgrades on the provider's cadence, PyPI dependency installs that can fail an environment update, and a bill that accrues whether or not any DAG runs. MWAA and Astronomer Astro are the equivalents, and self-hosting on Kubernetes is cheaper with a platform team.
 
+### Google Cloud Dataproc
+**Short:** Google Cloud's managed Spark and Hadoop service, offered as clusters you size or as serverless batches.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, platform-delivery/cloud-platform-and-cost @2
+
+Dataproc starts a Spark cluster in minutes or runs a batch without a cluster, and it reads from Cloud Storage and BigQuery. It is the Google Cloud counterpart to AWS EMR. Pick serverless for periodic jobs and a cluster when you need custom images or long-running notebooks.
+
 ### Google Cloud Datastream
 **Short:** Google Cloud's serverless change-data-capture service, streaming from PostgreSQL, MySQL, Oracle and SQL Server into BigQuery or storage.
 **Kind:** tech
@@ -1021,6 +1069,14 @@ You declare the expected frame as a schema or a typed model class, giving each c
 
 Reach for it at the seams, between ingestion and training and again between training and serving, so a column that silently changed type, gained nulls or shifted distribution is caught before it becomes a drift or leakage bug that only shows up in offline-online metric disagreement. It applies the same schema idea to pandas, Polars and PySpark frames, so one contract can guard batch and streaming paths.
 
+### Photon
+**Short:** Databricks' proprietary C++ vectorized engine that runs Spark SQL and DataFrame workloads under the unchanged Spark API.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, data-stores/warehouse-and-olap @2
+
+Photon replaces Spark's JVM operators with native vectorized ones and falls back to the JVM for operators it does not support. It runs only on Databricks. The open-source paths to the same idea are Apache Gluten with Velox and Apache DataFusion Comet.
+
 ### Prefect
 **Short:** Python-native workflow orchestrator; flows and tasks built dynamically at runtime, with retries and scheduling.
 **Kind:** tech
@@ -1046,6 +1102,14 @@ The practical consequence is dependency management: providers pull real client l
 **Kind:** tech
 **Lang:** python
 **Roles:** data-movement/event-streaming-and-processing @1
+
+### PySpark
+**Short:** The Python API for Apache Spark, with DataFrames, Spark SQL, pandas UDFs and the pandas API on Spark.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/batch-and-distributed-compute @1, ml-lifecycle/ml-platform-and-pipelines @3
+
+DataFrame code written in PySpark compiles to the same Catalyst plan as Scala code, so it runs at JVM speed. Python UDFs are the exception: rows go to Python worker processes, and that memory sits outside the JVM heap, which is why PySpark on Kubernetes defaults to a 0.40 memory overhead factor. Prefer built-in functions, then Arrow-based pandas UDFs, and plain Python UDFs last.
 
 ### Ra
 **Short:** The Erlang Raft implementation underneath RabbitMQ's quorum queues, streams and Khepri metadata store.
@@ -1194,6 +1258,14 @@ Reach for it when you want background jobs in a Python web application with almo
 Checks are written in SodaCL, a YAML dialect where each check names a dataset and an assertion -- row count within a range, missing or invalid values under a threshold, freshness inside a window, schema unchanged, or an arbitrary SQL metric compared against a bound. The work is pushed down to the warehouse as SQL rather than pulling data out, so validating a large table costs a query, and results come back as pass, warn or fail with failing rows sampled for triage.
 
 Reach for it when the data already lives in a warehouse and you want quality gates a data team can write and review without touching pipeline code, since the same check file runs in CI, in an orchestrator step or on a schedule. The costs are warehouse compute for every scan and a hosted control plane if you want the collaboration features. Great Expectations goes deeper in Python, and dbt tests are simpler when dbt already owns the models.
+
+### Spark Connect
+**Short:** Spark's client and server split, where a thin client sends unresolved plans over gRPC and gets Arrow batches back.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, apis-frameworks/rpc-graphql-and-streaming @2
+
+The client builds logical plans and sends them as protobuf over gRPC, port 15002 by default, to a server inside the driver. The client runs no JVM, so a client crash or a client library upgrade does not take down the driver. Since Spark 4.0 the Python client ships as the 1.5 MB `pyspark-client`. Code that touches `SparkContext` or RDDs does not run in Connect mode.
 
 ### Spark SQL
 **Short:** Spark's SQL and DataFrame engine with the Catalyst optimizer, for distributed queries over lake and warehouse data.
@@ -1472,6 +1544,14 @@ Reach for it inside a TFX pipeline, where the statistics and schema components m
 The workflow is three calls: generate statistics for a batch, infer or load a schema, and validate the batch against it. Skew and drift thresholds are configured on the schema itself rather than at call time -- an infinity-norm bound on a categorical feature, a divergence bound on a numeric one -- so the tolerance is versioned alongside the feature definition. The failure modes are worth separating: schema skew is a structural difference between training and serving data, feature skew is a value computed differently in the two paths, and distribution skew is the same pipeline seeing different data.
 
 Reach for it when a training pipeline must fail loudly on a bad batch rather than quietly training on it, since a silently changed upstream column is the classic cause of a model that degrades with no alert firing. Its notebook visualizations are also the fastest way to see what actually changed. Budget for schema maintenance, and expect to relax inferred domains that were too tight on the first sample.
+
+### Velox
+**Short:** Meta's open-source C++ vectorized execution library, used as a native backend by engines such as Apache Gluten.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** data-movement/batch-and-distributed-compute @1, data-stores/warehouse-and-olap @2
+
+Velox gives a query engine vectorized operators, expressions and memory management as a library, so the engine keeps its own planner and API. Under Spark it runs through Apache Gluten, which translates the Spark plan into Velox operators.
 
 ### VMware Tanzu RabbitMQ
 **Short:** The commercial RabbitMQ distribution, and the route to support past a community series' end-of-life.

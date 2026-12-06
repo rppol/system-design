@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: platform-delivery -->
 
-The 228 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 233 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Deploy & cloud** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -76,6 +76,22 @@ Reach for it when automation is delegated, whether to a support team running a r
 **Kind:** tech
 **Lang:** *
 **Roles:** platform-delivery/cloud-platform-and-cost @1, data-movement/batch-and-distributed-compute @2
+
+### Apache Spark Kubernetes Operator
+**Short:** Apache-maintained Kubernetes operator that runs Spark through SparkApplication and SparkCluster custom resources.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/batch-and-distributed-compute @2
+
+The operator watches the custom resources and creates the driver and executor pods for you, so a Spark job becomes a declarative object you apply with the rest of your manifests. It is the ASF's own operator. Kubeflow Spark Operator is the older community one with the same goal.
+
+### Apache YARN
+**Short:** Hadoop's cluster resource manager, which schedules Spark and Flink containers on Hadoop nodes and hosts Spark's push-based shuffle.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/batch-and-distributed-compute @2
+
+A ResourceManager hands out containers on NodeManagers, and Spark or Flink runs its driver and executors inside them. Spark's push-based shuffle (Magnet) runs as a YARN shuffle service. Most new deployments pick Kubernetes instead, so YARN is mostly the platform under existing Hadoop clusters.
 
 ### Apache YuniKorn
 **Short:** Apache batch scheduler for Kubernetes with hierarchical queues, fair sharing and placeholder-based gang scheduling.
@@ -1221,6 +1237,22 @@ KEDA adds a `ScaledObject` that reads an external signal — Kafka consumer lag,
 
 Use it for queue and event workers, where CPU is a poor proxy for demand: a consumer sitting 200k messages behind can look completely idle. Scale-to-zero costs a cold start on the next message, so it fits batch and asynchronous work far better than a latency-sensitive request path.
 
+### Keycloak Operator
+**Short:** Kubernetes operator that runs Keycloak as a StatefulSet and manages its rolling updates and realm imports.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/authentication-and-identity @2
+
+The `Keycloak` resource describes the server, and the operator turns it into a StatefulSet, Services and the update strategy. A `KeycloakRealmImport` resource creates a realm only when it does not exist yet, so re-applying edited realm JSON does not change a running realm. Use keycloak-config-cli or Terraform for ongoing realm changes.
+
+### keycloak-config-cli
+**Short:** CLI that applies realm configuration from JSON or YAML files to a running Keycloak through the Admin REST API.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1, security/authentication-and-identity @2
+
+It compares the files with the live realm and makes the changes, so a realm can live in Git and change on every deploy. This is the gap a `KeycloakRealmImport` leaves, because that resource only creates a realm the first time.
+
 ### KitOps
 **Short:** CNCF tool that packages model weights, datasets, code and config into one OCI artifact, a ModelKit, described by a Kitfile and handled with the kit CLI.
 **Kind:** tech
@@ -1326,6 +1358,14 @@ Reach for it for everything from a cluster, but prefer applying manifests that l
 **Kind:** api
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, platform-delivery/ci-cd-and-release @2
+
+### Kubeflow Spark Operator
+**Short:** Community Kubernetes operator that manages Spark applications as custom resources and creates their driver and executor pods.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/batch-and-distributed-compute @2
+
+You declare a Spark job as a custom resource and the operator runs `spark-submit` against the cluster for you, then tracks the job state. It predates the Apache Spark Kubernetes Operator, which the ASF maintains with the Spark project.
 
 ### KubeRay
 **Short:** Kubernetes operator that runs elastic Ray clusters, exposing Ray Train, Serve, Tune and Data as cluster workloads.

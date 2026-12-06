@@ -2326,7 +2326,7 @@ Its optimisation is splitting the vocabulary per grammar state into tokens that 
 
 You meet it as a backend flag rather than a library you call. Two things to keep in view: grammar compilation is real work amortised only when the same schema repeats, so a workload of many one-off schemas has a different cost profile; and it constrains syntax only -- a schema-valid answer can still be entirely wrong.
 
-### yarn
+### YaRN (context extension)
 **Short:** YaRN - a RoPE rescaling method extending a model's usable context beyond its training length; a llama.cpp CLI option.
 **Kind:** concept
 **Lang:** *

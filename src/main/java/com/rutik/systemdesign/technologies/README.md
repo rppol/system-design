@@ -46,6 +46,11 @@ This section covers:
   and the secret-zero problem, policies and identity, response wrapping, audit devices
   that refuse rather than drop, the four Kubernetes delivery mechanisms, and the OpenBao
   fork.
+- **Identity and Access Management** - Keycloak: realms and clients, SSO sessions and
+  client sessions, token lifespans and revocation latency, persistent sessions and their
+  caches, authentication flows, signing-key rotation, standard token exchange,
+  Organizations, federated client authentication and the JWT authorization grant, token
+  delegation for AI agents, the Operator, sizing, and multi-cluster v2.
 - **Change Data Capture** — Debezium: the two questions every CDC deployment reduces to
   (where do I start, can I keep reading), logical decoding and output plugins, what a
   replication slot actually pins, heartbeats and the idle-captured-table trap,
@@ -64,6 +69,10 @@ This section covers:
   checkpointing, checkpoint vs savepoint, the HashMap/RocksDB/ForSt state backends,
   two-phase-commit sinks, backpressure, Flink SQL, `maxParallelism` and key groups, and
   elastic scaling.
+- **Distributed Batch and Streaming Engine** - Apache Spark: the driver and executor
+  runtime, Catalyst and Adaptive Query Execution, join strategies, the sort-based shuffle,
+  the memory model and partition sizing, ANSI mode as the 4.0 default, Spark Connect,
+  Real-Time Mode, Declarative Pipelines, and native accelerators.
 - **Distributed SQL Query Engine** - Trino: the query lifecycle, memory pools and the
   low-memory killer, fault-tolerant execution, the cost-based optimizer, dynamic
   filtering, the Iceberg connector, federation, and access control.
@@ -74,9 +83,9 @@ Java 1.40.0, Python 1.34.0, TypeScript 1.24.0 and .NET 1.20.0 SDKs, and `tempora
 the module); Intel OpenVINO 2026.4.1 (API 2.0 `ov::` era); Envoy 1.40.0 (with Envoy
 Gateway 1.9.2, Istio 1.31.2 and Gateway API 1.6.3); Cilium 1.20.3; HashiCorp Vault 2.2.0
 and OpenBao 2.7.1 (with Vault Secrets Operator 1.5.0, vault-k8s 1.7.5, vault-csi-provider
-1.7.3 and External Secrets Operator 2.8.0); Debezium 3.7.0.Final (built against Apache
+1.7.3 and External Secrets Operator 2.8.0); Keycloak 26.8.2; Debezium 3.7.0.Final (built against Apache
 Kafka 4.3.1, with PostgreSQL as the worked connector); Apache Iceberg (Java) 1.12.0;
-Apache Flink 2.3.0; Trino 484. See each module's §1 for the exact version studied and
+Apache Flink 2.3.0; Apache Spark 4.3.0; Trino 484. See each module's §1 for the exact version studied and
 inline tags for version-specific features.
 
 See [`CLAUDE.md`](CLAUDE.md) for the scope & non-overlap boundary (why Kafka and vLLM
@@ -96,10 +105,12 @@ are *not* here), the module template, and how to add a new technology.
 | 6 | [envoy_proxy](envoy_proxy/envoy_proxy.md) | L7 Proxy & Service-Mesh Data Plane | Advanced | Listener/filter-chain/route/cluster/endpoint model, xDS + ADS ordering, LB policies and locality/priority/panic mode, the `enforcing_*` outlier trap, circuit breaking as five ceilings, retry budgets, the seven-layer timeout stack, `%RESPONSE_FLAGS%`, Wasm/Lua/ext_authz/ext_proc |
 | 7 | [cilium](cilium/cilium.md) | eBPF Networking (CNI) | Advanced | Pod-to-pod, pod-to-Service and egress packet paths, kube-proxy replacement, `CiliumNetworkPolicy` and the default-deny DNS trap, Hubble, Cluster Mesh, BGP Control Plane, Gateway API and Cilium Ingress, Cilium Service Mesh vs Istio Ambient, XDP/Maglev/DSR, netkit, WireGuard vs IPsec, Bandwidth Manager, the conntrack table ceiling |
 | 8 | [hashicorp_vault](hashicorp_vault/hashicorp_vault.md) | Secrets Management | Advanced | Barrier + four-layer key hierarchy, seal/unseal and why recovery keys cannot unseal, Integrated Storage, every secrets engine, the KV v2 `data/` policy trap, leases and the lease-count arithmetic, secret-zero and auth methods, `bound_claims` vs `claim_mappings`, policies + identity, response wrapping, audit refusal, Agent/VSO/CSI, quotas, rekey vs rotate, the OpenBao delta |
-| 9 | [debezium_change_data_capture](debezium_change_data_capture/debezium_change_data_capture.md) | Change Data Capture | Advanced | Logical decoding and output plugins, what a replication slot pins (`restart_lsn`, `confirmed_flush_lsn`, `catalog_xmin`), `flush.lsn.source` and the idle-captured-table heartbeat trap, `REPLICA IDENTITY` and `before: null`, TOAST and `__debezium_unavailable_value`, snapshot modes and their removals, the incremental-snapshot watermark algorithm, the four-quadrant position-loss recovery table, the never-compact schema-history topic, ordering per key / per table / never across tables, the five tombstone modes, the `EventRouter` defaults, why `tasks.max` is ignored |
-| 10 | [apache_iceberg](apache_iceberg/apache_iceberg.md) | Lakehouse Table Format | Advanced | Spec v2 vs v3, the metadata tree (metadata.json / manifest list / manifests) and the atomic pointer swap, hidden partitioning and partition evolution, column-ID schema evolution, copy-on-write vs merge-on-read, deletion vectors, snapshot expiry and orphan-file cleanup, compaction economics, the catalog tier (REST, Polaris, Glue, Nessie), and engine support. The vendor-neutral concept layer lives in [`database/lakehouse_and_table_formats`](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md). |
-| 11 | [apache_flink](apache_flink/apache_flink.md) | Stream Processing | Advanced | Event time, watermarks and allowed lateness, asynchronous barrier checkpointing, checkpoint vs savepoint, HashMap/RocksDB/ForSt state backends, two-phase-commit sinks, backpressure diagnosis, Flink SQL and dynamic tables, restart strategies and failover regions, FlinkCEP, state schema evolution, Reactive Mode and the Operator autoscaler, `maxParallelism` and key groups, Materialized Tables |
-| 12 | [trino](trino/trino.md) | Distributed SQL Query Engine | Advanced | Query lifecycle, memory pools and the low-memory killer, task concurrency and scheduling, fault-tolerant execution, cost-based optimizer and table statistics, dynamic filtering, the Iceberg connector, federation and cross-catalog joins, `EXPLAIN ANALYZE`, session vs configuration properties, access control, the file system cache |
+| 9 | [keycloak_identity_and_access_management](keycloak_identity_and_access_management/keycloak_identity_and_access_management.md) | Identity and Access Management | Advanced | Realms and clients, SSO vs client sessions, token timeouts and revocation latency, persistent sessions and caches, flows, key rotation, token exchange V2 vs V1, Organizations, federated client auth, JWT grant, agent delegation, Operator update strategies, sizing, multi-cluster v2 |
+| 10 | [debezium_change_data_capture](debezium_change_data_capture/debezium_change_data_capture.md) | Change Data Capture | Advanced | Logical decoding and output plugins, what a replication slot pins (`restart_lsn`, `confirmed_flush_lsn`, `catalog_xmin`), `flush.lsn.source` and the idle-captured-table heartbeat trap, `REPLICA IDENTITY` and `before: null`, TOAST and `__debezium_unavailable_value`, snapshot modes and their removals, the incremental-snapshot watermark algorithm, the four-quadrant position-loss recovery table, the never-compact schema-history topic, ordering per key / per table / never across tables, the five tombstone modes, the `EventRouter` defaults, why `tasks.max` is ignored |
+| 11 | [apache_iceberg](apache_iceberg/apache_iceberg.md) | Lakehouse Table Format | Advanced | Spec v2 vs v3, the metadata tree (metadata.json / manifest list / manifests) and the atomic pointer swap, hidden partitioning and partition evolution, column-ID schema evolution, copy-on-write vs merge-on-read, deletion vectors, snapshot expiry and orphan-file cleanup, compaction economics, the catalog tier (REST, Polaris, Glue, Nessie), and engine support. The vendor-neutral concept layer lives in [`database/lakehouse_and_table_formats`](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md). |
+| 12 | [apache_flink](apache_flink/apache_flink.md) | Stream Processing | Advanced | Event time, watermarks and allowed lateness, asynchronous barrier checkpointing, checkpoint vs savepoint, HashMap/RocksDB/ForSt state backends, two-phase-commit sinks, backpressure diagnosis, Flink SQL and dynamic tables, restart strategies and failover regions, FlinkCEP, state schema evolution, Reactive Mode and the Operator autoscaler, `maxParallelism` and key groups, Materialized Tables |
+| 13 | [apache_spark](apache_spark/apache_spark.md) | Distributed Batch and Streaming Engine | Advanced | Driver/executor runtime, Catalyst, AQE defaults, join strategies, sort-based shuffle and its protections, memory model arithmetic, partition sizing, ANSI mode in 4.0, Spark Connect, Real-Time Mode sizing, Declarative Pipelines, native accelerators |
+| 14 | [trino](trino/trino.md) | Distributed SQL Query Engine | Advanced | Query lifecycle, memory pools and the low-memory killer, task concurrency and scheduling, fault-tolerant execution, cost-based optimizer and table statistics, dynamic filtering, the Iceberg connector, federation and cross-catalog joins, `EXPLAIN ANALYZE`, session vs configuration properties, access control, the file system cache |
 
 ---
 
@@ -108,7 +119,7 @@ are *not* here), the module template, and how to add a new technology.
 The modules are **independent**: none depends on the others, so study order is a
 matter of which domain you need first, not a hard prerequisite chain.
 `STUDY_ORDER.technologies` groups them by domain: an orchestration and compute group,
-two contrast pairs (serving, and traffic and data plane), Vault on its own, and a four-module data run from
+two contrast pairs (serving, and traffic and data plane), a credential pair, and a five-module data run from
 Debezium to Trino:
 
 - **Orchestration group — apache_airflow ↔ temporal_durable_execution → ray_distributed_computing.**
@@ -128,15 +139,22 @@ Debezium to Trino:
   L3/L4 data plane and CNI underneath it, and Cilium hands L7 policy to an embedded
   Envoy (`cilium` §6.4), so reading them back to back shows where one layer stops and
   the other starts.
-- **The credential layer - hashicorp_vault.** Vault neither runs your workload nor
-  moves traffic to it: it is the control-plane dependency that lets both start at all.
-  Its most useful pairing is outside this section: read it against
-  [devops/secrets_management](../devops/secrets_management/secrets_management.md), which
-  owns the discipline while this module owns the product.
-- **Data run - debezium_change_data_capture → apache_iceberg → apache_flink → trino.**
+- **Credential pair - hashicorp_vault → keycloak_identity_and_access_management.** These
+  two neither run your workload nor move traffic to it. They are the control-plane
+  dependencies that let both start at all. Vault owns machine secrets and leases.
+  Keycloak owns the sessions and tokens of users, services and agents, and Vault's `jwt`
+  and `oidc` auth methods can accept those tokens. Outside this section, read Vault
+  against [devops/secrets_management](../devops/secrets_management/secrets_management.md),
+  which owns the discipline, and read Keycloak against
+  [backend/auth_and_authorization_systems](../backend/auth_and_authorization_systems/auth_and_authorization_systems.md),
+  which owns the OAuth 2.0 and OIDC protocol theory.
+- **Data run - debezium_change_data_capture → apache_iceberg → apache_flink → apache_spark → trino.**
   Debezium captures row changes from the database log, Iceberg is the table format they
-  land in, Flink is the stream processor that moves and transforms them, and Trino
-  queries the result. Debezium was deliberately not placed next to Temporal: both are
+  land in, Flink is the stream processor that moves and transforms them, Spark is the
+  batch engine that rewrites and aggregates those tables at scale, and Trino queries the
+  result. Spark comes right after Flink so the two engines read as a contrast. Flink
+  keeps state per key and handles each record as it arrives. Spark plans a job, cuts it
+  into stages at each shuffle, and runs streams as micro-batches or in Real-Time Mode. Debezium was deliberately not placed next to Temporal: both are
   fed by a durable log, but that would split the orchestration pair for a surface
   similarity. Debezium's contrast partners outside this section are
   [backend/kafka_deep_dive](../backend/kafka_deep_dive/kafka_deep_dive.md) for the log it
@@ -168,6 +186,9 @@ cilium  (eBPF networking / CNI)
        v  (independent - the credential layer everything else depends on)
 hashicorp_vault  (secrets management / identity broker)
        |
+       v  (credential pair - user and workload tokens beside machine secrets)
+keycloak_identity_and_access_management  (identity and access management)
+       |
        v  (independent - data movement between stores, not traffic to workloads)
 debezium_change_data_capture  (change data capture from the database log)
        |
@@ -176,6 +197,9 @@ apache_iceberg  (lakehouse table format)
        |
        v  (data run - the stream processor that writes those tables)
 apache_flink  (stream processing)
+       |
+       v  (data run - the batch engine for the same tables)
+apache_spark  (distributed batch and streaming engine)
        |
        v  (data run - the engine that queries them)
 trino  (distributed SQL query engine)
@@ -211,6 +235,8 @@ envoy_proxy
 hashicorp_vault
   hashicorp_vault.md  -
   workload_identity_and_the_end_of_stored_secrets.md  -
+keycloak_identity_and_access_management
+  keycloak_identity_and_access_management.md  -
 debezium_change_data_capture
   debezium_change_data_capture.md  -
   cdc_across_failover_and_into_the_lakehouse.md  -
@@ -220,6 +246,8 @@ cilium
   cilium.md  -
 apache_flink
   apache_flink.md  -
+apache_spark
+  apache_spark.md  -
 trino
   trino.md  -
 -->
@@ -248,11 +276,13 @@ object model, xDS delivery, load-balancing and health machinery, timeout stack,
 observability subsystems and extension surfaces, every layer of Cilium's eBPF packet
 paths, policy engine, Hubble, Cluster Mesh and encryption, every layer of Vault's barrier
 and key hierarchy, seal mechanics, secrets engines, lease economics, auth and policy
-model, delivery mechanisms and operational playbook, every layer of Debezium's snapshot
+model, delivery mechanisms and operational playbook, every layer of Keycloak's realms,
+sessions, flows, token exchange and Operator, every layer of Debezium's snapshot
 and streaming phases, replication-slot mechanics, offset and schema-history stores,
 transformation surface and failure modes, every layer of Iceberg's metadata tree,
 partitioning, delete files, maintenance and catalogs, every layer of Flink's event-time,
-checkpoint, state-backend and exactly-once machinery, and every layer of Trino's query
+checkpoint, state-backend and exactly-once machinery, every layer of Spark's planner,
+shuffle, memory model and Spark Connect, and every layer of Trino's query
 lifecycle, memory management, optimizer and connectors.
 
 ---
@@ -301,6 +331,9 @@ that answers them.
 | Someone deleted the KMS key your auto-unseal depends on. What is your recovery path? | [hashicorp_vault](hashicorp_vault/hashicorp_vault.md) |
 | What is the difference between `vault operator rekey` and `vault operator rotate`? | [hashicorp_vault](hashicorp_vault/hashicorp_vault.md) |
 | When would you choose OpenBao over Vault, and what actually breaks on migration? | [hashicorp_vault](hashicorp_vault/hashicorp_vault.md) |
+| A user is disabled in Keycloak, but they can still call your APIs for several more minutes. Why, and how do you shorten that window? | [keycloak_identity_and_access_management](keycloak_identity_and_access_management/keycloak_identity_and_access_management.md) |
+| You rotate the realm signing key and every user is logged out at once. What went wrong? | [keycloak_identity_and_access_management](keycloak_identity_and_access_management/keycloak_identity_and_access_management.md) |
+| How does standard token exchange V2 differ from the legacy V1 implementation, and what is the security trap when migrating? | [keycloak_identity_and_access_management](keycloak_identity_and_access_management/keycloak_identity_and_access_management.md) |
 | Your CDC connector stopped and now the PostgreSQL primary is out of disk — what happened? | [debezium_change_data_capture](debezium_change_data_capture/debezium_change_data_capture.md) |
 | Retained WAL is climbing but the connector is RUNNING with zero lag and zero errors — why? | [debezium_change_data_capture](debezium_change_data_capture/debezium_change_data_capture.md) |
 | You already bulk-copied the table — how do you tell Debezium to start streaming from that exact point? | [debezium_change_data_capture](debezium_change_data_capture/debezium_change_data_capture.md) |
@@ -312,6 +345,9 @@ that answers them.
 | A rescale from 8 to 16 parallelism restores cleanly, but a downstream operator's counts reset to zero - what happened? | [apache_flink](apache_flink/apache_flink.md) |
 | A `KafkaSink` with `EXACTLY_ONCE` starts failing after someone widened the checkpoint interval - why? | [apache_flink](apache_flink/apache_flink.md) |
 | All windowed output stops across every key while the job still checkpoints - what is the likely cause? | [apache_flink](apache_flink/apache_flink.md) |
+| A groupBy stage finishes all but one task in minutes and the last task runs for hours. AQE skew handling is on. Why does it not help? | [apache_spark](apache_spark/apache_spark.md) |
+| After upgrading to Spark 4.0, jobs that ran for years fail with CAST_INVALID_INPUT and DIVIDE_BY_ZERO. What changed and how do you fix it? | [apache_spark](apache_spark/apache_spark.md) |
+| Executors on Kubernetes keep dying with OOMKilled, but the Spark UI shows the heap half used. What is going on? | [apache_spark](apache_spark/apache_spark.md) |
 | A Trino cluster sits under 30% CPU but latency climbs as more analysts connect - what do you check first? | [trino](trino/trino.md) |
 | The low-memory killer removed a well-behaved query instead of the one causing the pressure - how? | [trino](trino/trino.md) |
 | A wide join keeps hitting "exceeded distributed user memory limit" - why does adding workers not fix it? | [trino](trino/trino.md) |
@@ -333,10 +369,12 @@ rehearse how the technology fits into a broader system design answer.
 | 6 | Traffic Layer & Data Plane | [envoy_proxy](envoy_proxy/envoy_proxy.md) | [backend/service_mesh_and_service_discovery](../backend/service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) (the mesh pattern and Istio's CRD surface over this data plane), [backend/api_gateway_patterns](../backend/api_gateway_patterns/api_gateway_patterns.md) (the gateway pattern Envoy implements), [devops/kubernetes_networking](../devops/kubernetes_networking/kubernetes_networking.md) (Gateway API, whose implementations are mostly Envoy), [hld/load_balancing](../hld/load_balancing/load_balancing.md) (the algorithms behind Envoy's LB policies) |
 | 7 | eBPF Networking | [cilium](cilium/cilium.md) | [devops/kubernetes_networking](../devops/kubernetes_networking/kubernetes_networking.md) (CNI and kube-proxy, which Cilium replaces), [backend/service_mesh_and_service_discovery](../backend/service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) (the sidecar mesh Cilium Service Mesh competes with), [devops/kubernetes_security](../devops/kubernetes_security/kubernetes_security.md) (the NetworkPolicy model `CiliumNetworkPolicy` extends), [backend/off_cpu_and_ebpf_analysis](../backend/off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) (eBPF as a general kernel mechanism) |
 | 8 | Secrets & Credential Brokering | [hashicorp_vault](hashicorp_vault/hashicorp_vault.md) | [devops/secrets_management](../devops/secrets_management/secrets_management.md) (the discipline this module's product implements — read it first, and note the deliberate non-overlap table in §1), [devops/kubernetes_security](../devops/kubernetes_security/kubernetes_security.md) (RBAC and etcd encryption, which is what VSO's native Secrets depend on), [backend/auth_and_authorization_systems](../backend/auth_and_authorization_systems/auth_and_authorization_systems.md) (the OIDC and JWT mechanics behind Vault's `jwt` auth), [devops/infrastructure_as_code_terraform](../devops/infrastructure_as_code_terraform/infrastructure_as_code_terraform.md) (how mounts, roles and policies should actually be managed) |
-| 9 | Change Data Capture | [debezium_change_data_capture](debezium_change_data_capture/debezium_change_data_capture.md) | [backend/kafka_deep_dive](../backend/kafka_deep_dive/kafka_deep_dive.md) (the log Debezium writes to — broker internals, partitions and the Netflix DBLog story all live there, not here), [database/polyglot_persistence_patterns](../database/polyglot_persistence_patterns/polyglot_persistence_patterns.md) (the outbox and derived-store *pattern* this module's `EventRouter` implements), [database/replication_and_high_availability](../database/replication_and_high_availability/replication_and_high_availability.md) and [database/postgresql_internals](../database/postgresql_internals/postgresql_internals.md) (logical replication, slots as a general primitive and the xmin horizon), [devops/case_studies/design_zero_downtime_infra_migration](../devops/case_studies/design_zero_downtime_infra_migration.md) (bulk copy plus CDC catch-up at 200 TB) |
-| 10 | Lakehouse Table Format | [apache_iceberg](apache_iceberg/apache_iceberg.md) | [database/lakehouse_and_table_formats](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) (the vendor-neutral concept layer this module is the product half of), [ml/data_pipelines_and_processing](../ml/data_pipelines_and_processing/data_pipelines_and_processing.md) (the pipelines that write these tables) |
-| 11 | Stream Processing | [apache_flink](apache_flink/apache_flink.md) | [hld/stream_processing](../hld/stream_processing/stream_processing.md) (the windowing and exactly-once concepts Flink implements), [backend/kafka_deep_dive](../backend/kafka_deep_dive/kafka_deep_dive.md) (the source and sink most Flink jobs read and write) |
-| 12 | Distributed SQL Query Engine | [trino](trino/trino.md) | [database/analytical_databases_and_olap](../database/analytical_databases_and_olap/analytical_databases_and_olap.md) (where a federated query engine sits against a warehouse), [database/sql_query_optimization](../database/sql_query_optimization/sql_query_optimization.md) (the plan-reading skills `EXPLAIN ANALYZE` needs), [database/lakehouse_and_table_formats](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) (the tables Trino reads through the Iceberg connector) |
+| 9 | Identity & Access | [keycloak_identity_and_access_management](keycloak_identity_and_access_management/keycloak_identity_and_access_management.md) | [backend/auth_and_authorization_systems](../backend/auth_and_authorization_systems/auth_and_authorization_systems.md) (the OAuth 2.0 and OIDC protocol theory this module does not restate), [spring/spring_security_jwt_oauth](../spring/spring_security_jwt_oauth/spring_security_jwt_oauth.md) (client and resource-server wiring against a Keycloak realm), [llm/llm_security/agent_identity_and_authorization.md](../llm/llm_security/agent_identity_and_authorization.md) (the agent identity pattern behind token exchange delegation) |
+| 10 | Change Data Capture | [debezium_change_data_capture](debezium_change_data_capture/debezium_change_data_capture.md) | [backend/kafka_deep_dive](../backend/kafka_deep_dive/kafka_deep_dive.md) (the log Debezium writes to — broker internals, partitions and the Netflix DBLog story all live there, not here), [database/polyglot_persistence_patterns](../database/polyglot_persistence_patterns/polyglot_persistence_patterns.md) (the outbox and derived-store *pattern* this module's `EventRouter` implements), [database/replication_and_high_availability](../database/replication_and_high_availability/replication_and_high_availability.md) and [database/postgresql_internals](../database/postgresql_internals/postgresql_internals.md) (logical replication, slots as a general primitive and the xmin horizon), [devops/case_studies/design_zero_downtime_infra_migration](../devops/case_studies/design_zero_downtime_infra_migration.md) (bulk copy plus CDC catch-up at 200 TB) |
+| 11 | Lakehouse Table Format | [apache_iceberg](apache_iceberg/apache_iceberg.md) | [database/lakehouse_and_table_formats](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) (the vendor-neutral concept layer this module is the product half of), [ml/data_pipelines_and_processing](../ml/data_pipelines_and_processing/data_pipelines_and_processing.md) (the pipelines that write these tables) |
+| 12 | Stream Processing | [apache_flink](apache_flink/apache_flink.md) | [hld/stream_processing](../hld/stream_processing/stream_processing.md) (the windowing and exactly-once concepts Flink implements), [backend/kafka_deep_dive](../backend/kafka_deep_dive/kafka_deep_dive.md) (the source and sink most Flink jobs read and write) |
+| 13 | Batch & Streaming Engine | [apache_spark](apache_spark/apache_spark.md) | [ml/data_pipelines_and_processing](../ml/data_pipelines_and_processing/data_pipelines_and_processing.md) (the pipeline pattern taught with PySpark), [hld/stream_processing](../hld/stream_processing/stream_processing.md) (the streaming theory Structured Streaming implements), [database/lakehouse_and_table_formats](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) (the tables Spark writes and compacts) |
+| 14 | Distributed SQL Query Engine | [trino](trino/trino.md) | [database/analytical_databases_and_olap](../database/analytical_databases_and_olap/analytical_databases_and_olap.md) (where a federated query engine sits against a warehouse), [database/sql_query_optimization](../database/sql_query_optimization/sql_query_optimization.md) (the plan-reading skills `EXPLAIN ANALYZE` needs), [database/lakehouse_and_table_formats](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) (the tables Trino reads through the Iceberg connector) |
 
 ---
 
@@ -354,9 +392,11 @@ rehearse how the technology fits into a broader system design answer.
 | HashiCorp Vault | 2.2.0 (2026-10-15), on the 2.x line GA'd as 2.0.0 on 2026-04-14 | **BUSL 1.1**, with the Licensor now **International Business Machines Corporation (IBM)**; the repo, Go module, docs domain, Helm chart and Terraform provider all still say hashicorp. Change Date +4 years, Change License MPL 2.0. From 2.x, Enterprise follows IBM's Support Cycle-2 model (fixes only in the latest fix release of a major line); 1.19.x is the remaining LTS line, in extended maintenance until April 2027. `[2.0]` made `sys/rekey`, `sys/generate-root` and the DR operation-token endpoint **authenticated** |
 | OpenBao | 2.7.1 (2026-10-01) | **MPL 2.0**, Linux Foundation. API-compatible at the fork point and diverging on operational surface: `[OpenBao 2.6]` removed `stored_shares` from `sys/init` and `sys/rekey/init` and runs containers as the unprivileged `openbao` user; `[OpenBao 2.7]` moved the KMS seals and the LDAP, Kerberos and RADIUS auth methods out to plugins, removed `file` storage, and added Control Groups |
 | Vault Kubernetes ecosystem | VSO 1.5.0, vault-k8s 1.7.5, vault-csi-provider 1.7.3, ESO 2.8.0 | The four delivery mechanisms are compared in `hashicorp_vault` §4.9, §6.19–§6.20 and §8.5. ESO 2.8.0 serves `external-secrets.io/v1`; `[ESO 0.17]` stopped serving `v1beta1` |
+| Keycloak | 26.8.2 (2026-11-05), a patch of 26.8.0 (2026-10-01) | **Apache 2.0**, CNCF incubating since 2023-04-10. Red Hat ships a downstream distribution, the Red Hat build of Keycloak. `[26.0]` made Organizations supported and persisted user sessions to the database by default. `[26.2]` made standard token exchange (RFC 8693) supported. `[26.8]` made multi-cluster v2, SCIM and client secret rotation supported and added token exchange delegation for AI agents as a preview |
 | Debezium | 3.7.0.Final (2026-09-29) | **Apache 2.0**, community-governed with Red Hat as corporate sponsor - **not a CNCF project**. Built against Apache Kafka 4.3.1; preceding lines end at 3.6.3.Final and 3.5.2.Final. Build requires Java 21; connector runtime baseline is Java 17, while Debezium Server, the Operator and the Quarkus Outbox extension require 21. `[3.7]` removed the Cassandra 3 connector and continuous mining for Oracle 12, and renamed `ByLogicalTableRouter` to `ToLogicalTopicRouter`. Earlier removals that break copied configs: `schema_only`/`schema_only_recovery` `[3.3.0.Alpha1]`, MySQL `never` `[3.6.0.Alpha2]`, `drop.tombstones`/`delete.handling.mode` `[3.2.0.Beta1]`, `wal2json` `[2.0.0.Alpha1]`. Support floors: PostgreSQL 14+ `[3.4]`, MySQL 8.0+ `[2.5]` |
 | Apache Iceberg | Java 1.12.0 (2026-09-29); PyIceberg 0.12.0 | Apache 2.0, ASF top-level project. Table spec v3 is ratified, but `format-version` still defaults to 2 for new tables; v3 is opt-in and one-way (v3 readers read v2 tables, not the reverse). `[1.12]` removed Spark 3.4 support; `[1.11]` made Spark 4.1 and Flink 2.1 the default build targets |
 | Apache Flink | 2.3.0 (2026-06-25); 1.20 is the 1.x LTS line | `[2.0]` (2025-03-24) is the boundary the module keeps returning to: the first major version in nine years. Ecosystem versions studied: Flink CDC 3.7.0 and the Flink Kubernetes Operator 1.16.1 (supports Flink 1.19.x to 2.3.x) |
+| Apache Spark | 4.3.0 (2026-10-30); 3.5.10 (2026-11-22) is the latest on the 3.5 line | `[4.0]` (2025-05-23) is the boundary the module keeps returning to: ANSI SQL mode on by default, JDK 17 as the default, Scala 2.13 only, and Mesos removed. `[4.1]` added Declarative Pipelines and Real-Time Mode for stateless Scala queries. `[4.3]` made Real-Time Mode stateful and started a quarterly feature-release cadence |
 | Trino | 484 (2026-10-15) | Single-number releases. Amazon Athena engine version 3 is built on Trino. Version-gated behaviour is tagged inline as `[484]`, `[483]`, `[Athena v3]` and `[SEP]` |
 
 ---

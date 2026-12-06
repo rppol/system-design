@@ -139,12 +139,15 @@ Listed in `STUDY_ORDER.technologies` order, which groups modules by domain:
 3. **Traffic and data-plane pair** - `envoy_proxy`, `cilium`. Both earlier pairs *run your
    workload*; these two *move traffic to* it. Cilium sits next to Envoy because its L7
    policy runs through an embedded Envoy (`cilium` §6.4).
-4. **Credential layer** - `hashicorp_vault`, a control-plane dependency of everything, not
-   a traffic component.
+4. **Credential layer** - `hashicorp_vault`, `keycloak_identity_and_access_management`,
+   control-plane dependencies of everything, not traffic components. Vault owns machine
+   secrets and leases. Keycloak owns user, service and agent sessions and tokens.
 5. **Data run** - `debezium_change_data_capture`, `apache_iceberg`, `apache_flink`,
-   `trino`: capture changes, land them in a table format, process the stream, query the
-   result. Debezium was deliberately not inserted beside Temporal, which would split the
-   orchestration pair for a surface similarity (both are fed by a durable log).
+   `apache_spark`, `trino`: capture changes, land them in a table format, process the
+   stream, rewrite and aggregate the tables in batch, query the result. Spark sits beside
+   Flink so the two engines read as a contrast. Debezium was deliberately not inserted
+   beside Temporal, which would split the orchestration pair for a surface similarity
+   (both are fed by a durable log).
 
 A new module goes into the group it belongs to, not at the end. Do not append blindly.
 
@@ -158,9 +161,11 @@ A new module goes into the group it belongs to, not at the end. Do not append bl
 | [`envoy_proxy/`](envoy_proxy/envoy_proxy.md) | L7 proxy / service-mesh data plane | Listener/filter-chain/route/cluster/endpoint model, xDS (LDS/RDS/CDS/EDS/SDS, ADS, Delta), LB policies plus locality/priority/panic mode, outlier detection and the `enforcing_*` trap, circuit breaking as five resource ceilings, retry budgets, the seven-layer timeout stack, stats cardinality, `%RESPONSE_FLAGS%`, Wasm/Lua/ext_authz/ext_proc/dynamic modules, admin interface and draining | Envoy 1.40.0 |
 | [`cilium/`](cilium/cilium.md) | eBPF networking / CNI | Pod-to-pod, pod-to-Service and egress packet paths; kube-proxy replacement; `CiliumNetworkPolicy` and the default-deny DNS trap; the embedded Envoy for L7 rules; Hubble; Cluster Mesh; BGP Control Plane; Gateway API and Cilium Ingress; Cilium Service Mesh vs Istio Ambient; XDP, Maglev and DSR; netkit; WireGuard vs IPsec; Bandwidth Manager | Cilium 1.20.3 |
 | [`hashicorp_vault/`](hashicorp_vault/hashicorp_vault.md) | Secrets management / identity broker | Barrier and the four-layer key hierarchy, seal/unseal and why recovery keys are not unseal keys, Integrated Storage, every secrets-engine family, the KV v2 policy trap, **leases and the lease-count arithmetic** (halving the TTL changes nothing and doubles issuance), auth methods and secret-zero, `bound_claims` vs `claim_mappings`, policies and identity, response wrapping, audit refusal, Agent/VSO/CSI, quotas, rekey vs rotate, and the OpenBao delta | Vault 2.2.0, OpenBao 2.7.1 |
+| [`keycloak_identity_and_access_management/`](keycloak_identity_and_access_management/keycloak_identity_and_access_management.md) | Identity and access management | Realms and clients, SSO vs client sessions, token timeouts and revocation latency, persistent sessions and caches, flows, key rotation, token exchange V2 vs V1, Organizations, federated client auth, JWT grant, agent delegation, Operator update strategies, sizing, multi-cluster v2 | Keycloak 26.8.2 |
 | [`debezium_change_data_capture/`](debezium_change_data_capture/debezium_change_data_capture.md) | Change data capture | The two questions — where do I start, can I keep reading; logical decoding and output plugins; what a replication slot pins (`restart_lsn`, `confirmed_flush_lsn`, `catalog_xmin`); `flush.lsn.source`, heartbeats and the idle-captured-table trap; `REPLICA IDENTITY` and the `before: null` consequence; TOAST and `__debezium_unavailable_value`; snapshot modes and their removals; the incremental-snapshot watermark algorithm; the four-quadrant position-loss recovery table and why a lost slot is data loss; the never-compact schema-history topic; ordering per key / per table / never across tables; `ExtractNewRecordState` and the five tombstone modes; the `EventRouter` defaults; why `tasks.max` is ignored | Debezium 3.7.0.Final |
 | [`apache_iceberg/`](apache_iceberg/apache_iceberg.md) | Lakehouse table format | Spec v2 vs v3; the metadata tree (metadata.json / manifest list / manifests) and the atomic pointer swap; hidden partitioning and partition evolution; column-ID schema evolution; copy-on-write vs merge-on-read; deletion vectors; snapshot expiry and orphan-file cleanup; compaction economics; the catalog tier (REST, Polaris, Glue, Nessie); engine support. The vendor-neutral concept layer lives in `../database/lakehouse_and_table_formats/` | Iceberg Java 1.12.0 |
 | [`apache_flink/`](apache_flink/apache_flink.md) | Stream processing | Event time and watermarks; asynchronous barrier checkpointing; checkpoint vs savepoint; HashMap, RocksDB and ForSt state backends; two-phase-commit sinks; backpressure diagnosis; Flink SQL and dynamic tables; restart strategies and failover regions; FlinkCEP; state schema evolution; Reactive Mode and the Operator autoscaler; `maxParallelism` and key groups; Materialized Tables | Flink 2.3.0 |
+| [`apache_spark/`](apache_spark/apache_spark.md) | Distributed batch and streaming engine | Driver/executor runtime, Catalyst, AQE defaults, join strategies, sort-based shuffle and its protections, memory model arithmetic, partition sizing, ANSI mode in 4.0, Spark Connect, Real-Time Mode sizing, Declarative Pipelines, native accelerators | Spark 4.3.0 |
 | [`trino/`](trino/trino.md) | Distributed SQL query engine | Query lifecycle; memory pools and the low-memory killer; task concurrency and scheduling; fault-tolerant execution; cost-based optimizer and table statistics; dynamic filtering; the Iceberg connector; federation and cross-catalog joins; `EXPLAIN ANALYZE`; session vs configuration properties; access control; file system cache | Trino 484 |
 
 ---
@@ -583,8 +588,8 @@ a Technology".
 
 | Technology | Planned slug | Group | Priority | Note |
 |------------|--------------|-------|----------|------|
-| Keycloak | `keycloak_identity_and_access_management` | Credential layer, beside `hashicorp_vault` | P1 | No owner today (cited in spring, hld, backend, llm). Realms, flows, token exchange, Organizations, Operator, HA with Infinispan, agent/workload identity. A bare `keycloak` breaks the two-token shape (precedent 5) |
-| Apache Spark | `apache_spark` | Data run, beside `apache_flink` | P1 | `ml/data_pipelines_and_processing` teaches the pattern with PySpark; this page would teach the engine: Catalyst, AQE, shuffle, Spark Connect, Spark 4.x |
+| Keycloak | `keycloak_identity_and_access_management` | Credential layer, beside `hashicorp_vault` | DONE | No owner today (cited in spring, hld, backend, llm). Realms, flows, token exchange, Organizations, Operator, HA with Infinispan, agent/workload identity. A bare `keycloak` breaks the two-token shape (precedent 5) |
+| Apache Spark | `apache_spark` | Data run, beside `apache_flink` | DONE | `ml/data_pipelines_and_processing` teaches the pattern with PySpark; this page would teach the engine: Catalyst, AQE, shuffle, Spark Connect, Spark 4.x |
 
 ---
 
