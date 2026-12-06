@@ -691,9 +691,9 @@ function openAppearance(anchorBtn) {
   const anchor = anchorBtn || el("#railAppear") || el("#moreBtn");
   if (!anchor) return;
   if (ex) { ex.classList.remove("closing"); armPopover(ex, anchor, closeAppearance, "#railAppear, #moreBtn"); return; }
-  const mode = curMode(), theme = curTheme();
+  const mode = curMode(), theme = curTheme(), rack = document.documentElement.dataset.rack;
   const pop = document.createElement("div");
-  pop.id = "appearPop"; pop.className = "appear-pop";
+  pop.id = "appearPop"; pop.className = "appear-pop rk-overlays";
   pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Appearance");
   pop.innerHTML = `
     <div class="ap-row">
@@ -712,6 +712,12 @@ function openAppearance(anchorBtn) {
             <span class="ap-dot" data-sw="${t.id}" aria-hidden="true"><span class="ap-check">&#10003;</span></span>
             <span class="ap-name">${esc(t.name)}</span>
           </button>`).join("")}
+      </div>
+    </div>
+    <div class="ap-row ap-col">
+      <span class="ap-lbl" id="apRackLbl">Rack style</span>
+      <div class="mode-seg" id="apRack" role="radiogroup" aria-labelledby="apRackLbl">
+        ${RACK_STYLES.map((r) => `<button class="mode-opt" role="radio" data-rack="${r}" aria-checked="${rack === r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join("")}
       </div>
     </div>
     <div class="ap-row">
@@ -746,6 +752,13 @@ function openAppearance(anchorBtn) {
     announce(`${b.getAttribute("aria-label")} theme`);
   }));
   wireRadioGroup(themeGrp);
+  const rackGrp = el("#apRack");
+  rackGrp.querySelectorAll(".mode-opt").forEach((b) => b.addEventListener("click", () => {
+    setRackStyle(b.dataset.rack);
+    rackGrp.querySelectorAll(".mode-opt").forEach((x) => x.setAttribute("aria-checked", x === b ? "true" : "false"));
+    announce(`${b.textContent} rack style`);
+  }));
+  wireRadioGroup(rackGrp);
   const snd = el("#apSound");
   snd.addEventListener("click", () => {
     sfx.toggle(); syncMuteBtn();
@@ -792,7 +805,7 @@ function toggleStreakPop() {
   const p = state.progress || {};
   const lastFreezes = (p.freezeUsedOn || []).slice(-3).reverse();
   const pop = document.createElement("div");
-  pop.className = "streak-pop"; pop.id = "streakPop";
+  pop.className = "streak-pop rk-overlays"; pop.id = "streakPop";
   pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Streak detail");
   pop.innerHTML = `
     <div class="tp-h">Streak</div>
@@ -987,7 +1000,7 @@ function floatXP(amount, anchor) {
 function showToast(msg, ms = 3600) {
   document.querySelectorAll(".toast").forEach((t) => t.remove());
   const o = document.createElement("div");
-  o.className = "toast"; o.textContent = msg;
+  o.className = "toast rk-overlays"; o.textContent = msg;
   document.body.appendChild(o);
   announce(msg);
   setTimeout(() => fadeOut(o), ms);
@@ -2614,10 +2627,12 @@ async function showResumeSheet(r, startNew) {
   el("#resumeSheet.closing")?.remove();
   if (el("#resumeSheet")) return;
   const o = document.createElement("div");
-  o.className = "pause-sheet"; o.id = "resumeSheet";
+  o.className = "pause-sheet rk-overlays"; o.id = "resumeSheet";
   o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Unfinished blitz");
   o.innerHTML = `<div class="pause-card">
+      <div class="rk-bar" aria-hidden="true"><span class="led"><i class="a on"></i></span>paused deck</div>
       <h2>You have an unfinished blitz (${r.done}/${r.total})</h2>
+      <div class="rk-load" aria-hidden="true"><i style="width:${Math.round((r.done / r.total) * 100)}%"></i></div>
       <p>A new one replaces it as soon as you answer or skip.</p>
       <div class="pause-btns">
         <button class="primary" id="resumeOld">Resume it</button>
@@ -3913,12 +3928,14 @@ function moment({ tier = "", title, sub = "", icon = "" }) {
     const HAP = { title: "levelup", level: "levelup", gold: "tier", foil: "tier", silver: "tier", bronze: "tier", streak: "tier", gauntlet: "seal", ledger: "tier" };
     if (HAP[tier]) haptic(HAP[tier]);
     const o = document.createElement("div");
-    o.className = "moment" + (tier ? " m-" + tier : "") + (reduced ? " reduced" : "");
+    o.className = "moment rk-overlays" + (tier ? " m-" + tier : "") + (reduced ? " reduced" : "");
     o.innerHTML = `${reduced ? "" : `<span class="moment-burst"></span>`}
       <div class="moment-card">
+        <div class="rk-bar" aria-hidden="true"><span class="led"><i class="on"></i></span>milestone</div>
         ${icon ? `<div class="moment-icon">${icon}</div>` : ""}
         <div class="moment-title">${esc(title)}</div>
         ${sub ? `<div class="moment-sub">${esc(sub)}</div>` : ""}
+        <div class="moment-hint" aria-hidden="true">Any key or click continues</div>
       </div>`;
     document.body.appendChild(o);
     announce(title + (sub ? ". " + sub : ""));
@@ -4175,14 +4192,14 @@ function openMoreSheet() {
   el("#moreSheet.closing")?.remove();
   if (el("#moreSheet")) return;
   const o = document.createElement("div");
-  o.className = "pause-sheet"; o.id = "moreSheet";
+  o.className = "pause-sheet rk-overlays"; o.id = "moreSheet";
   o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "More options");
   o.innerHTML = `<div class="pause-card more-card">
       <h2>More</h2>
       <div class="more-actions">
-        <button class="ghost" id="moreAppear">Appearance&hellip;</button>
-        <button class="ghost" id="moreSearch">Search&hellip;</button>
-        <button class="ghost" id="moreHelp">Help</button>
+        <button class="ghost" id="moreAppear">${icon("lucide:contrast")}Appearance&hellip;</button>
+        <button class="ghost" id="moreSearch">${icon("lucide:search")}Search&hellip;</button>
+        <button class="ghost" id="moreHelp">${icon("lucide:keyboard")}Help</button>
         <button class="primary" id="moreClose">Done</button>
       </div>
       <p class="more-about">Built from your own repo &middot; ${esc(state.bankInfo || "")}</p>
@@ -4192,7 +4209,7 @@ function openMoreSheet() {
   const close = (restore = true) => { release(restore); fadeOut(o); };
   o._close = close;
   el("#moreAppear").addEventListener("click", () => { close(false); openAppearance(el("#moreBtn")); });
-  el("#moreSearch").addEventListener("click", () => { close(false); openPalette(); });
+  el("#moreSearch").addEventListener("click", () => { close(); openPalette(); });
   el("#moreHelp").addEventListener("click", () => { close(false); toggleHelp(); });
   el("#moreClose").addEventListener("click", () => close());
   o.addEventListener("click", (e) => { if (e.target === o) close(); });
@@ -4471,6 +4488,18 @@ function fuzzyScore(query, text) {
   return score + Math.max(0, 12 - first);                        // earlier first hit -> better
 }
 
+// Wraps the characters fuzzyScore matched (same greedy walk) in <mark>.
+function palMark(query, text) {
+  const q = query.toLowerCase();
+  let qi = 0, out = "", run = "";
+  for (const ch of text) {
+    if (qi < q.length && ch.toLowerCase() === q[qi]) { run += ch; qi++; continue; }
+    if (run) { out += `<mark>${esc(run)}</mark>`; run = ""; }
+    out += esc(ch);
+  }
+  return out + (run ? `<mark>${esc(run)}</mark>` : "");
+}
+
 // Static command set (sections + every module's Read/Quiz, two entries per module).
 // Built once and cached; verbs are rebuilt per open (state-aware).
 let _palStatic = null;
@@ -4504,6 +4533,7 @@ function palVerbs() {
   out.push({ label: "Export progress", hint: "Action", run: () => exportProgress() });
   for (const t of ["midnight", "ocean", "forest", "ember", "fire", "rose", "orchid", "obsidian"]) out.push({ label: `Theme: ${t}`, hint: "Appearance", typed: true, run: () => applyTheme(t) });
   for (const m of ["dark", "light"]) out.push({ label: `Mode: ${m}`, hint: "Appearance", typed: true, run: () => applyMode(m) });
+  for (const r of RACK_STYLES) out.push({ label: `Rack style: ${r}`, hint: "Appearance", typed: true, run: () => setRackStyle(r) });
   return out;
 }
 // A cached section bank lets us offer full-text question search without a fetch.
@@ -4526,22 +4556,28 @@ function closePalette() {
 function openPalette() {
   if (_palette) return;
   const o = document.createElement("div");
-  o.className = "palette-overlay"; o.id = "paletteOverlay";
+  o.className = "palette-overlay rk-overlays"; o.id = "paletteOverlay";
   o.innerHTML = `<div class="palette" role="dialog" aria-label="Command palette" aria-modal="true">
-      <input type="text" class="pal-input" id="palInput" placeholder="Jump to a section, module, or command…" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="Command palette search" aria-controls="palList" />
-      <ul class="pal-list" id="palList" role="listbox"></ul></div>`;
+      <div class="rk-bar" aria-hidden="true"><span class="led"><i class="g on"></i></span>lora-01 &middot; palette<span class="rk-bar-r">Esc closes</span></div>
+      <div class="pal-prompt"><span class="pal-ps" id="palPs" aria-hidden="true"></span>
+        <input type="text" class="pal-input" id="palInput" placeholder="module or command" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="Command palette search" aria-controls="palList" />
+        <span class="pal-count" id="palCount"></span></div>
+      <div class="pal-cols" id="palCols" aria-hidden="true"></div>
+      <ul class="pal-list" id="palList" role="listbox" aria-label="Results"></ul>
+      <div class="pal-foot" aria-hidden="true"><span>Up, Down move</span><span>Enter run</span><span id="palTip"></span></div></div>`;
   document.body.appendChild(o);
   _palette = o;
   const input = el("#palInput"), list = el("#palList");
-  let results = [], sel = 0, search = null;                      // search = {section} sub-mode
+  let results = [], sel = 0, search = null, total = 0;           // search = {section} sub-mode; total = matches before the cap
 
   function topResults(query) {
     const cmds = query ? [] : palVerbs().filter((c) => !c.typed);
     if (query) {
       const all = [...palVerbs(), ...palStaticCommands()], scored = [];
-      for (const c of all) { const sc = fuzzyScore(query, c.label); if (sc >= 0) scored.push({ c, sc }); }
+      for (const c of all) { const sc = fuzzyScore(query, c.label); if (sc >= 0) scored.push({ ...c, sc }); }
       scored.sort((a, b) => b.sc - a.sc);
-      for (const x of scored.slice(0, 40)) cmds.push(x.c);
+      total = scored.length;
+      cmds.push(...scored.slice(0, 40));
     }
     // Final "search questions" affordance when a section bank is already loaded.
     const sec = query.length >= 2 ? palSearchSection(query) : null;
@@ -4552,8 +4588,9 @@ function openPalette() {
   function questionResults(query) {
     const bank = bankCache[search.section] || [];
     const toks = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = bank.filter((q) => { const t = (q.question || "").toLowerCase(); return toks.every((tk) => t.includes(tk)); }).slice(0, 8);
-    return hits.map((q) => ({ label: q.question, hint: q.moduleName, run: () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName) }));
+    const hits = bank.filter((q) => { const t = (q.question || "").toLowerCase(); return toks.every((tk) => t.includes(tk)); });
+    total = hits.length;
+    return hits.slice(0, 8).map((q) => ({ label: q.question, hint: q.moduleName, run: () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName) }));
   }
   function enterSearch(section, query) {
     search = { section };
@@ -4562,15 +4599,23 @@ function openPalette() {
   }
   const setActiveDesc = () => input.setAttribute("aria-activedescendant", results.length ? "pal-opt-" + sel : "");
   function render() {
-    results = search ? questionResults(input.value.trim()) : topResults(input.value.trim());
+    const query = input.value.trim();
+    results = search ? questionResults(query) : topResults(query);
     if (sel >= results.length) sel = Math.max(0, results.length - 1);
-    const grouped = !search && !input.value.trim();
-    list.innerHTML = results.length
-      ? results.map((r, i) => `${grouped && r.hint !== results[i - 1]?.hint
+    const grouped = !search && !query;
+    const shown = results.filter((r) => r.hint !== "search").length;
+    el("#palPs").textContent = search ? `lora/${search.section}>` : "lora>";
+    el("#palCount").textContent = grouped ? "" : `${total} match${total === 1 ? "" : "es"}${total > shown ? ` · top ${shown}` : ""}`;
+    el("#palCols").innerHTML = grouped || !total ? ""
+      : `<span></span><span>${search ? "question" : "command"}</span><span>${search ? "module" : "section"}</span><span>${search ? "" : "score"}</span>`;
+    el("#palTip").textContent = search ? "Esc returns to commands" : query ? "empty prompt lists Continue, Go to, Actions" : "type to filter modules and commands";
+    const empty = grouped || total ? "" : `<li class="pal-empty" role="presentation"><span class="pal-cur" aria-hidden="true">!</span><span>${search
+      ? `No question in ${esc(label(search.section))} has every word of “${esc(query)}”.<small>Esc returns to commands.</small>`
+      : `No command or module matches “${esc(query)}”.<small>Clear the prompt to list Continue, Go to and Actions.</small>`}</span></li>`;
+    list.innerHTML = empty + results.map((r, i) => `${grouped && r.hint !== results[i - 1]?.hint
           ? `<li class="pal-group" role="presentation">${r.hint === "Action" ? "Actions" : esc(r.hint)}</li>` : ""}
-        <li class="pal-item${i === sel ? " sel" : ""}" id="pal-opt-${i}" role="option" aria-selected="${i === sel}" data-i="${i}">
-          <span class="pal-label">${esc(r.label)}</span>${r.hint && !grouped ? `<span class="pal-hint">${esc(r.hint)}</span>` : ""}</li>`).join("")
-      : `<li class="pal-empty">${search ? "No questions match." : "No matches."}</li>`;
+        <li class="pal-item${i === sel ? " sel" : ""}${r.hint === "search" ? " pal-srch" : ""}" id="pal-opt-${i}" role="option" aria-selected="${i === sel}" data-i="${i}">
+          <span class="pal-cur" aria-hidden="true">&gt;</span><span class="pal-label">${r.sc == null ? esc(r.label) : palMark(query, r.label)}</span><span class="pal-hint">${grouped ? "" : esc(r.hint || "")}</span><span class="pal-sc">${r.sc ?? ""}</span></li>`).join("");
     list.querySelectorAll(".pal-item").forEach((li) => {
       li.addEventListener("mousemove", () => { sel = +li.dataset.i; markSel(); });
       li.addEventListener("click", () => activate(+li.dataset.i));
@@ -9414,11 +9459,11 @@ function maybeShowNudge() {
   if (nowHM() < "16:00") return;
   const due = dueReviews().length;
   const o = document.createElement("div");
-  o.className = "nudge-toast"; o.id = "nudgeToast";
+  o.className = "nudge-toast rk-overlays"; o.id = "nudgeToast";
   o.setAttribute("role", "status");
-  o.innerHTML = `<span>Your ${streak}-day streak ends at midnight. ${due ? Math.min(due, deckLen()) : deckLen()} questions cover it.</span>
+  o.innerHTML = `<span class="led" aria-hidden="true"><i class="a on"></i></span><span>Your ${streak}-day streak ends at midnight. ${due ? Math.min(due, deckLen()) : deckLen()} questions cover it.</span>
     <button class="nudge-start" id="nudgeStart">Start</button>
-    <button class="nudge-dismiss" id="nudgeDismiss" aria-label="Dismiss">&times;</button>`;
+    <button class="nudge-dismiss" id="nudgeDismiss" aria-label="Dismiss">${icon("lucide:x")}</button>`;
   document.body.appendChild(o);
   const dismiss = () => {
     const c = loadCoach(); c.nudgedOn = todayISO(); saveCoach(c);

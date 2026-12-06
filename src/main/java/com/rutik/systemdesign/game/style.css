@@ -2964,42 +2964,6 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
   .log-xp, .log-dur { grid-column: span 1; }
 }
 
-/* ---------- Cmd+K command palette --------------------------------------- */
-.palette-overlay {
-  position: fixed; inset: 0; z-index: 92;
-  display: flex; align-items: flex-start; justify-content: center;
-  padding: 11dvh 16px 16px;
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  animation: fade 0.16s var(--ease-out);
-}
-.palette {
-  width: min(560px, 100%);
-  background: color-mix(in srgb, var(--bg-2) 94%, transparent); border: 1px solid var(--glass-brd-hi); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow); overflow: hidden;
-  -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6);
-}
-.pal-input {
-  width: 100%; border: none; background: transparent; color: var(--text); font: inherit; font-size: 1.0625rem;
-  padding: 16px 18px; border-bottom: 1px solid var(--glass-brd); outline: none;
-}
-.pal-input::placeholder { color: var(--faint); }
-.pal-list { list-style: none; margin: 0; padding: 6px; max-height: 52vh; max-height: 52dvh; overflow-y: auto; overscroll-behavior: contain; }
-.pal-item {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
-  padding: 9px 12px; border-radius: var(--radius-sm); cursor: pointer;
-}
-.pal-item.sel { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.pal-label { color: var(--text); font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pal-hint { color: var(--faint); font-family: var(--mono); font-size: 0.6875rem; flex: none; }
-.pal-item.sel .pal-hint { color: var(--muted); }
-.pal-group {
-  padding: 10px 12px 4px; color: var(--faint); font-family: var(--mono); font-size: 0.6875rem;
-  text-transform: uppercase; letter-spacing: 0.08em;
-}
-.pal-group:first-child { padding-top: 4px; }
-.pal-empty { padding: 14px 12px; color: var(--muted); font-size: 0.875rem; }
-
 /* ---------- Mobile bottom tab bar (< 47rem only) ------------------------ */
 .tabbar {
   display: none;   /* the < 47rem media query flips this to flex */
@@ -4314,4 +4278,204 @@ body.interview-mode { background: radial-gradient(90% 55% at 50% 0%, color-mix(i
 /* [/RACK:progress] */
 
 /* [RACK:overlays] */
+/* Overlays mounted outside #app: palette, Appearance, streak, More, resume and pause
+   sheets, milestones, toast and nudge. All are body children, so the reader never matches. */
+:is(.rk-overlays, .pause-sheet) {
+  --ov-scrim: color-mix(in srgb, var(--floor) 86%, transparent);
+  --ov-term: color-mix(in srgb, var(--bg) 42%, #04050a);
+  --ov-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.85), 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+:where([data-mode="light"]) :is(.rk-overlays, .pause-sheet) {
+  --ov-scrim: color-mix(in srgb, var(--bg) 90%, transparent);
+  --ov-term: var(--face);
+  --ov-shadow: 0 30px 70px -24px rgba(15, 23, 42, 0.38), 0 6px 16px rgba(15, 23, 42, 0.12);
+}
+
+/* --- title bar: lamp, silkscreen label, right-hand readout --------------- */
+.rk-overlays .rk-bar {
+  display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+  font: 500 var(--fs-2xs)/1.2 var(--mono); letter-spacing: 0.02em; color: var(--muted); text-align: left;
+  background: color-mix(in srgb, var(--text) 4%, transparent); border-bottom: 1px solid var(--glass-brd);
+}
+.rk-overlays .rk-bar-r { margin-left: auto; font-variant-numeric: tabular-nums; }
+:where([data-rack="restrained"]) .rk-overlays .rk-bar { background: none; }
+:where([data-rack="hardware"]) .rk-overlays .rk-bar {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--text) 9%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* --- plates: every card-like overlay ------------------------------------ */
+.rk-overlays:is(.appear-pop, .streak-pop), .pause-card, .rk-overlays .moment-card {
+  background: var(--face); border: 1px solid var(--glass-brd-hi); border-radius: var(--radius);
+  box-shadow: var(--ov-shadow), var(--glass-hilite);
+}
+:where([data-rack="hardware"]) :is(.rk-overlays:is(.appear-pop, .streak-pop), .pause-card, .rk-overlays .moment-card) {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--face) 92%, #ffffff), var(--face));
+  border-color: var(--glass-brd);
+}
+.pause-sheet, .moment.rk-overlays { background: var(--ov-scrim); }
+
+/* --- command palette: terminal ------------------------------------------ */
+.palette-overlay.rk-overlays {
+  position: fixed; inset: 0; z-index: 92; display: flex; align-items: flex-start; justify-content: center;
+  padding: 12dvh 16px 16px; background: var(--ov-scrim); animation: fade 0.16s var(--ease-out);
+}
+.rk-overlays .palette {
+  container-type: inline-size; display: flex; flex-direction: column;
+  width: min(720px, 100%); max-height: calc(88dvh - 16px); overflow: hidden;
+  background: var(--ov-term); border: 1px solid var(--glass-brd-hi); border-radius: var(--radius-sm);
+  box-shadow: var(--ov-shadow); font: 0.84375rem/1.5 var(--mono); color: var(--muted);
+}
+:where([data-rack="hardware"]) .rk-overlays .palette {
+  border-color: rgba(0, 0, 0, 0.7);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--door) 80%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--ov-shadow);
+}
+:where([data-rack="hardware"][data-mode="light"]) .rk-overlays .palette { border-color: var(--glass-brd); }
+.rk-overlays .palette ::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); color: var(--text); }
+.rk-overlays .pal-prompt { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; font-size: 1rem; }
+.rk-overlays .pal-ps { flex: none; color: var(--accent-text); }
+.rk-overlays .pal-input {
+  flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none;
+  font: inherit; color: var(--text); caret-color: var(--accent);
+}
+.rk-overlays .pal-input::placeholder { color: var(--faint); }
+.rk-overlays .pal-count { flex: none; font-size: var(--fs-2xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rk-overlays :is(.pal-cols, .pal-item) {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 170px) 44px; column-gap: 10px; padding: 0 18px;
+}
+.rk-overlays .pal-cols { padding-bottom: 4px; border-bottom: 1px solid var(--glass-brd); font-size: var(--fs-2xs); color: var(--muted); }
+.rk-overlays .pal-cols:empty { display: none; }
+.rk-overlays .pal-cols > :last-child { text-align: right; }
+.rk-overlays .pal-list { list-style: none; margin: 0; padding: 4px 0; max-height: min(52dvh, 420px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--glass-brd-hi) transparent; }
+.rk-overlays .pal-item { min-height: 30px; align-items: center; cursor: pointer; white-space: nowrap; }
+.rk-overlays .pal-item.sel { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.rk-overlays .pal-cur { color: var(--accent-text); visibility: hidden; }
+.rk-overlays .pal-item.sel .pal-cur { visibility: visible; }
+.rk-overlays .pal-label { overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.rk-overlays .pal-label mark { background: none; color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.rk-overlays .pal-hint { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.rk-overlays .pal-sc { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rk-overlays .pal-srch:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--glass-brd); }
+.rk-overlays .pal-srch .pal-label { color: var(--accent-text); }
+.rk-overlays .pal-group { padding: 10px 18px 3px 44px; font-size: var(--fs-2xs); color: var(--muted); }
+.rk-overlays .pal-group::before { content: "# "; color: var(--accent-text); }
+.rk-overlays .pal-group:first-child { padding-top: 4px; }
+.rk-overlays .pal-empty { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 10px; padding: 12px 18px 14px; color: var(--text); white-space: normal; }
+.rk-overlays .pal-empty .pal-cur { visibility: visible; color: var(--warn-text); }
+.rk-overlays .pal-empty small { display: block; margin-top: 3px; font-size: var(--fs-2xs); color: var(--muted); }
+.rk-overlays .pal-foot {
+  display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 18px;
+  border-top: 1px solid var(--glass-brd); font-size: var(--fs-2xs); color: var(--muted);
+}
+@container (max-width: 34rem) {
+  .rk-overlays :is(.pal-cols, .pal-item) { grid-template-columns: 16px minmax(0, 1fr); padding: 0 14px; }
+  .rk-overlays .pal-item { min-height: 44px; padding-block: 5px; }
+  .rk-overlays .pal-hint { grid-column: 2; font-size: var(--fs-2xs); line-height: 1.3; }
+  .rk-overlays .pal-hint:empty, .rk-overlays :is(.pal-sc, .pal-cols > :nth-child(n+3)) { display: none; }
+  .rk-overlays :is(.pal-prompt, .pal-foot, .pal-empty) { padding-inline: 14px; }
+  .rk-overlays .pal-group { padding-left: 40px; }
+}
+@media (pointer: coarse) {
+  .rk-overlays .pal-item { min-height: 44px; }
+  .rk-overlays .pal-foot > :not(:last-child) { display: none; }
+}
+
+/* --- Appearance popover --------------------------------------------------- */
+.rk-overlays.appear-pop { width: 288px; }
+.rk-overlays .mode-seg {
+  gap: 0; padding: 0; overflow: hidden; border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-brd); background: color-mix(in srgb, var(--bg) 55%, #000000);
+}
+.rk-overlays.appear-pop .ap-col .mode-seg { max-width: none; }
+:where([data-mode="light"]) .rk-overlays .mode-seg { background: var(--bg); }
+.rk-overlays .mode-opt {
+  border-radius: 0; padding: 6px 8px; font-size: var(--fs-sm); font-weight: 500; color: var(--muted);
+}
+.rk-overlays .mode-opt + .mode-opt { border-left: 1px solid var(--glass-brd); }
+.rk-overlays .mode-opt[aria-checked="true"] { background: var(--face); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-text); }
+:where([data-rack="restrained"]) .rk-overlays .mode-opt[aria-checked="true"] { box-shadow: none; }
+:where([data-rack="hardware"]) .rk-overlays .mode-seg { padding: 2px; gap: 2px; border-color: transparent; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7); }
+:where([data-rack="hardware"]) .rk-overlays .mode-opt { border: 0; border-radius: 3px; }
+:where([data-rack="hardware"]) .rk-overlays .mode-opt[aria-checked="true"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--face) 80%, #ffffff), var(--face));
+  box-shadow: var(--glass-hilite), 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.rk-overlays .ap-sw[aria-checked="true"] .ap-dot { box-shadow: 0 0 0 2px var(--face), 0 0 0 4px var(--accent-text); }
+.rk-overlays .ap-switch { border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 55%, #000000); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5); }
+:where([data-mode="light"]) .rk-overlays .ap-switch { background: var(--bg); box-shadow: inset 0 1px 2px rgba(13, 23, 44, 0.2); }
+.rk-overlays .ap-switch[aria-checked="true"] { background: var(--accent-text); }
+.rk-overlays .ap-knob { border-radius: calc(var(--radius-sm) - 3px); }
+.rk-overlays .ap-switch[aria-checked="true"] .ap-knob { background: var(--face); }
+
+/* --- streak popover ------------------------------------------------------- */
+.rk-overlays.streak-pop { width: 300px; }
+.rk-overlays .sp-row b { font-family: var(--mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+.rk-overlays .sp-dates span { border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 5%, transparent); }
+
+/* --- sheets: resume, pause, prime, More ----------------------------------- */
+.pause-card { padding: 22px 24px; border-radius: var(--radius); }
+.rk-overlays .pause-card { overflow: hidden; }
+.pause-card .rk-bar { margin: -22px -24px 18px; }
+.pause-card h2 { font-size: var(--fs-headline); text-wrap: balance; }
+:is(.pause-btns, .more-actions) :is(.primary, .ghost) { min-height: 44px; padding: 9px 16px; border-radius: var(--radius-sm); font-size: 0.9375rem; font-weight: 600; }
+:is(.pause-btns, .more-actions) .primary {
+  background: var(--accent); color: var(--accent-ink); font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-sm);
+}
+:is(.pause-btns, .more-actions) .primary:hover { background: color-mix(in srgb, var(--accent) 86%, #ffffff); }
+:where([data-mode="light"]) :is(.pause-btns, .more-actions) .primary { background: var(--accent-text); color: #ffffff; }
+:where([data-mode="light"]) :is(.pause-btns, .more-actions) .primary:hover { background: color-mix(in srgb, var(--accent-text) 88%, #000000); }
+:where([data-rack="hardware"]) :is(.pause-btns, .more-actions) .primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.5); }
+:where([data-rack="restrained"]) :is(.pause-btns, .more-actions) .primary { box-shadow: none; }
+.rk-overlays .rk-load { height: 4px; margin: 6px 0 14px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.rk-overlays .rk-load i { display: block; height: 100%; background: var(--accent-text); }
+.rk-overlays.pause-sheet .pause-card:has(.rk-bar) { text-align: left; }
+.rk-overlays .more-card h2 { text-align: left; }
+.rk-overlays .more-actions .ghost { display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
+.rk-overlays .more-actions .icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.rk-overlays .more-about { font-family: var(--mono); }
+
+/* --- milestone ------------------------------------------------------------ */
+.rk-overlays .moment-card { gap: 10px; padding: 0 0 18px; width: min(400px, 100%); overflow: hidden; }
+.rk-overlays .moment-card .rk-bar { align-self: stretch; margin-bottom: 8px; }
+.rk-overlays .moment-card .led i { --lamp: var(--accent); }
+.rk-overlays:is(.m-gold, .m-silver, .m-bronze, .m-title) .moment-card .led i { --lamp: var(--warn); }
+.rk-overlays:is(.m-backlog, .m-goal, .m-capture, .m-foil) .moment-card .led i { --lamp: var(--good); }
+.rk-overlays.m-streak .moment-card .led i { --lamp: var(--flame); }
+.rk-overlays .moment-icon .icon { color: var(--accent-text); }
+.rk-overlays .moment-title {
+  padding: 0 24px; font-family: var(--font-ui); font-size: clamp(1.5rem, 5vw, 2.125rem); font-weight: 700;
+  line-height: 1.15; letter-spacing: -0.02em; text-shadow: none;
+}
+.rk-overlays .moment-sub { padding: 0 24px; }
+.rk-overlays .moment-hint { margin-top: 4px; font: var(--fs-2xs) var(--mono); color: var(--muted); }
+.rk-overlays .moment-tier { border-radius: var(--radius-sm); font-weight: 600; }
+.rk-overlays .moment-burst { border-radius: var(--radius); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* --- toast and nudge: status strips --------------------------------------- */
+:is(.toast, .nudge-toast).rk-overlays {
+  display: flex; align-items: center; gap: 10px; border-radius: var(--radius-sm);
+  background: var(--face); border: 1px solid var(--glass-brd-hi); box-shadow: var(--ov-shadow), var(--glass-hilite);
+}
+.toast.rk-overlays { padding: 10px 16px 10px 14px; }
+.toast.rk-overlays::before {
+  content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--good);
+}
+:where(:root:not([data-rack="restrained"]):not([data-mode="light"])) .toast.rk-overlays::before {
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--good) 70%, transparent);
+}
+.nudge-toast.rk-overlays { padding: 8px 8px 8px 14px; max-width: min(92dvw, 460px); }
+.rk-overlays .nudge-start {
+  border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+:where([data-mode="light"]) .rk-overlays .nudge-start { background: var(--accent-text); color: #ffffff; }
+.rk-overlays .nudge-dismiss {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); border-color: var(--glass-brd);
+}
+.rk-overlays .nudge-dismiss .icon { width: 15px; height: 15px; }
+@media (pointer: coarse), (max-width: 46.99rem) {
+  .rk-overlays :is(.nudge-dismiss, .nudge-start) { min-width: 44px; min-height: 44px; }
+  .rk-overlays .mode-opt { min-height: 44px; }
+}
 /* [/RACK:overlays] */
