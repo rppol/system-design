@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: platform-delivery -->
 
-The 179 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 309 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Deploy & cloud** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -29,6 +29,12 @@ Reach for it when workloads run on Azure and you want pull traffic and identity 
 
 It shortens the edit-push-wait loop that makes CI debugging miserable. The fidelity is approximate: the default runner images are far smaller than GitHub's, so a step relying on preinstalled tooling can fail locally and pass remotely; OIDC, hosted caches and some contexts are not reproduced; macOS and Windows runners are out of scope entirely. Treat a green `act` run as a syntax and logic check, not a guarantee.
 
+### actions/cache
+**Short:** GitHub Action that caches dependencies and build outputs between workflow runs.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, devtools/build-and-dependency-management @2
+
 ### AKS
 **Short:** Azure Kubernetes Service: a managed Kubernetes control plane with cloud-integrated nodes, identity and networking.
 **Kind:** tech
@@ -39,11 +45,56 @@ Azure runs and upgrades the Kubernetes control plane — API server, etcd, sched
 
 Reach for it when you are already on Azure and want real Kubernetes rather than a proprietary container service. It removes the control-plane ops, not the need to understand Kubernetes itself.
 
+### Alibaba Cloud ACK
+**Short:** Alibaba Cloud managed Kubernetes service that supports Cilium eBPF through its Terway networking mode.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
+### Alpine
+**Short:** Minimal Linux distribution built on musl libc and BusyBox, widely used as a small container base image.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+
+### Amazon ECR
+**Short:** AWS managed registry for container images with scan-on-push and cross-region replication.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+**Link:** https://aws.amazon.com/ecr/
+
+### Amazon ECS
+**Short:** AWS container orchestrator that schedules tasks and services on EC2 or Fargate.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+**Link:** https://aws.amazon.com/ecs/
+
+### Amazon EKS
+**Short:** AWS managed Kubernetes service that runs the control plane and joins worker nodes to it.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+**Link:** https://aws.amazon.com/eks/
+
+### Amazon VPC CNI
+**Short:** AWS CNI plugin that gives each Kubernetes pod a VPC IP address on EKS.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/service-mesh-and-discovery @3
+
 ### AMD GPU Operator
 **Short:** Operator that installs and manages AMD Instinct GPU software on Kubernetes: driver, device plugin, metrics exporter, test runner and DRA driver.
 **Kind:** tech
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, gpu/gpu-portability-and-precision @3
+
+### AnalysisTemplate
+**Short:** Argo Rollouts resource that defines metric checks used as a gate in a rollout.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/kubernetes-and-orchestration @2
 
 ### Ansible
 **Short:** Agentless configuration management and orchestration driven by YAML playbooks over SSH.
@@ -64,6 +115,18 @@ Reach for it for ad hoc fleet operations, configuring machines that already exis
 The component that runs playbooks is the automation controller, sold as Ansible Tower before it was folded into the platform, with AWX as its upstream project. Beyond running playbooks it is the governance layer: credentials are stored encrypted and attached to a job template so an operator can run a play against production without ever seeing the key, surveys turn variables into a form, workflow templates chain job templates with success and failure branches and approval nodes, and every run is recorded per host with its full output.
 
 Reach for it when automation is delegated, whether to a support team running a runbook they did not write or an application team given a self-service action, and when who ran what against which hosts must be auditable. It is a substantial service to operate or a subscription to buy, and it constrains playbooks to its project and inventory model. A small team already running playbooks from a reviewed CI pipeline gets much of the same control for far less.
+
+### ansible-builder
+**Short:** Ansible tool that builds execution environment images for playbooks.
+**Kind:** tech
+**Lang:** python
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1, platform-delivery/container-and-image @3
+
+### ansible-navigator
+**Short:** Ansible tool that runs playbooks inside an execution environment image.
+**Kind:** tech
+**Lang:** python
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1, platform-delivery/container-and-image @3
 
 ### Apache Spark Kubernetes Operator
 **Short:** Apache-maintained Kubernetes operator that runs Spark through SparkApplication and SparkCluster custom resources.
@@ -87,6 +150,12 @@ A ResourceManager hands out containers on NodeManagers, and Spark or Flink runs 
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/task-queue-and-jobs @2
 
+### apiserver_requested_deprecated_apis metric
+**Short:** Kubernetes API server metric that counts calls to deprecated APIs, with the removal release as a label.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, observability/metrics-and-monitoring @2
+
 ### Apple Background Assets
 **Short:** Apple framework that downloads app content outside the app binary, including Apple-hosted or self-hosted managed asset packs; used to deliver on-device model files.
 **Kind:** tech
@@ -99,6 +168,12 @@ A ResourceManager hands out containers on NodeManagers, and Spark or Flink runs 
 **Lang:** *
 **Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/kubernetes-and-orchestration @2
 
+### approver-policy
+**Short:** cert-manager add-on that approves CertificateRequests by policy with CEL rules.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/secrets-and-cryptography @2
+
 ### ARC
 **Short:** Actions Runner Controller: a Kubernetes operator that autoscales self-hosted GitHub Actions runners as pods.
 **Kind:** tech
@@ -108,6 +183,30 @@ A ResourceManager hands out containers on NodeManagers, and Spark or Flink runs 
 In the current `gha-runner-scale-set` design you install a controller plus one Helm release per scale set; a listener holds a long poll against GitHub for jobs targeting that set's `runs-on` label and creates an ephemeral runner pod per job, which is destroyed when the job ends.
 
 Reach for it when builds need cluster resources, private VPC access, or hardware GitHub does not sell, and when you want a fresh runner per job rather than a reused machine accumulating state. You take on node capacity and image-pull latency at the start of every job, plus the security question of what a workflow can reach from inside your cluster: a self-hosted runner exposed to a public repository's pull requests is a well-known compromise path.
+
+### Argo CD ApplicationSet
+**Short:** Argo CD resource that generates many Applications from one template across clusters, folders or pull requests.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/kubernetes-and-orchestration @2
+
+### Argo CD Notifications
+**Short:** Argo CD add-on that sends notifications on sync and deploy events to chat and webhooks.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, observability/alerting-and-incident-response @2
+
+### Argo CD oci:// sources
+**Short:** Argo CD feature that reads manifests and charts from OCI artifacts.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/container-and-image @3
+
+### Argo CD source hydrator
+**Short:** Argo CD feature that renders Helm or Kustomize and commits plain manifests before sync.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
 
 ### Argo Rollouts
 **Short:** Kubernetes controller for progressive delivery: canary and blue-green rollouts gated by automated metric analysis.
@@ -157,6 +256,13 @@ Atlantis is a webhook server wired to your VCS: opening a pull request that touc
 
 The value is that credentials live on the Atlantis host, not on engineers' laptops — nobody needs production cloud keys locally, the plan everyone reviewed is exactly the plan that runs, and every apply has an audit trail attached to a reviewed change. The corollary is that Atlantis holds the keys to your infrastructure and must be treated as production-grade infrastructure itself: locked down, patched, and with its VCS webhook authenticated.
 
+### AWS AppConfig
+**Short:** AWS service that validates and rolls out feature flags and dynamic configuration to running apps.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/feature-flags-and-experimentation @1
+**Link:** https://aws.amazon.com/systems-manager/features/appconfig/
+
 ### AWS CDK
 **Short:** AWS Cloud Development Kit: define infrastructure in TypeScript, Python, Java or Go and synthesize CloudFormation.
 **Kind:** tech
@@ -176,6 +282,19 @@ The win is genuine abstraction, with loops, types, unit tests and reusable const
 A stack is a set of resources managed as one unit from a YAML or JSON template; CloudFormation builds the dependency graph, creates or updates resources in order, and rolls the whole stack back to its previous state when any resource fails. A change set shows what an update would do before you run it, drift detection compares live resources against the template, and nested stacks plus StackSets extend the model across accounts and regions.
 
 It is the AWS-native option, so there is no state file to store or lock and IAM is the only permission model; it is also what CDK and SAM emit underneath. The pain is well known: slow updates, uninformative failures, properties that force replacement rather than modification, and coverage of new services that sometimes trails the API. Terraform is the alternative when you want faster feedback or anything beyond AWS.
+
+### AWS CodeDeploy
+**Short:** AWS deployment service that rolls code out to EC2, Lambda and on-premises servers in waves.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+
+### AWS CodePipeline
+**Short:** AWS managed service that models a release as stages and actions from source to deploy.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+**Link:** https://aws.amazon.com/codepipeline/
 
 ### AWS ECR
 **Short:** AWS-managed OCI container registry with IAM-based access control, image scanning on push and lifecycle rules.
@@ -214,6 +333,12 @@ which is usually the case for bursty or low-density workloads and for teams with
 engineering capacity. The limits follow from the isolation: no privileged containers or
 daemonsets, no GPUs, a fixed set of CPU-and-memory combinations, and start-up measured in tens
 of seconds. A dense, steady-state fleet is normally cheaper on EC2 capacity.
+
+### AWS Load Balancer Controller
+**Short:** AWS controller that creates ALB and NLB load balancers for Kubernetes Ingress and Service objects.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/proxy-and-load-balancer @2
 
 ### AWS Parameter Store
 **Short:** SSM Parameter Store: hierarchical application config and SecureString secrets, cheaper than Secrets Manager.
@@ -255,6 +380,12 @@ AWX is the upstream open-source project behind Red Hat's automation controller. 
 
 Reach for it when playbooks are run by people who did not write them, or when production secrets must not sit on laptops. It is a real service to operate, with a database, a task queue and a Kubernetes-based deployment through its operator, so a small team running playbooks from a reviewed CI job gains little from adding it.
 
+### Azure CNI Powered by Cilium
+**Short:** Azure CNI control plane with the Cilium eBPF dataplane, default on AKS Automatic.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### Azure Files CSI
 **Short:** Kubernetes CSI driver mounting Azure Files shares as ReadWriteMany volumes for pods needing a shared filesystem.
 **Kind:** tech
@@ -264,6 +395,33 @@ Reach for it when playbooks are run by people who did not write them, or when pr
 The driver provisions or mounts an Azure Files share as a Kubernetes volume over SMB, or NFS 4.1 on premium accounts. Because a file share allows concurrent mounts from many nodes, it is one of the few ways to get a `ReadWriteMany` volume on Azure, where managed disks are `ReadWriteOnce`, and dynamic provisioning through a StorageClass creates the share and its secret for you. Mount options carry the identity mapping, so `uid`, `gid` and `fileMode` decide what a non-root container can actually write.
 
 Reach for it when several pods genuinely need one shared filesystem: uploaded assets, a shared cache, a legacy application expecting a directory. Do not put a database or any small-file latency-sensitive workload on it, because SMB round trips make per-file operations far slower than a block volume; Azure Disks or object storage is the better answer there.
+
+### Azure Kubernetes Service
+**Short:** Azure managed Kubernetes service that runs the control plane for your node pools.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+**Link:** https://azure.microsoft.com/products/kubernetes-service/
+
+### Azure Pipelines
+**Short:** Azure DevOps service that builds, tests and deploys code with YAML pipelines on hosted or self-hosted agents.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+**Link:** https://azure.microsoft.com/products/devops/pipelines/
+
+### Bicep
+**Short:** Azure declarative language that compiles to ARM templates to define and deploy Azure resources.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1
+**Link:** https://learn.microsoft.com/azure/azure-resource-manager/bicep/
+
+### branch protection
+**Short:** Git host feature that blocks direct pushes and requires reviews or checks on a branch.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, workbench/version-control-and-code-hosting @2
 
 ### Buildah
 **Short:** Daemonless, rootless OCI image builder that can build from a Containerfile or by scripting layers directly.
@@ -275,6 +433,12 @@ Buildah builds OCI images with no daemon: `buildah bud` consumes a Containerfile
 
 Reach for it in CI and on hosts where a Docker daemon is unacceptable, and when you want an image assembled from a package manager or a tarball without inventing a Containerfile. It builds only, since running containers is Podman's job on the same underlying libraries, and its build cache is weaker than BuildKit's, so a heavily layered multi-stage build is usually faster under `buildx`.
 
+### buildctl
+**Short:** BuildKit command-line client that builds images and dumps the LLB build graph.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
+
 ### BuildKit
 **Short:** Docker's concurrent image builder with cache mounts and daemonless in-cluster builds for CI.
 **Kind:** tech
@@ -284,6 +448,12 @@ Reach for it in CI and on hosts where a Docker daemon is unacceptable, and when 
 BuildKit rebuilt Docker's builder around a dependency graph rather than a linear list of instructions, so independent stages of a multi-stage Dockerfile run concurrently and only the stages the target actually needs are executed. Its cache is content-addressed and exportable, which is what makes CI caching work, with `--cache-to` and `--cache-from` pushing and pulling layers through a registry so a fresh runner starts warm. Dockerfile frontend features add cache mounts for package-manager directories, secret mounts so a token never lands in a layer, and bind mounts for build context.
 
 It is the default builder in modern Docker, and it also runs as a standalone rootless daemon inside a Kubernetes pod, which is how images get built in a cluster without mounting the node's docker socket. The friction is that the cache is only as good as its key: copying the whole source tree early in the file invalidates everything after it.
+
+### BuildKit rewrite-timestamp
+**Short:** BuildKit option that rewrites file timestamps in image layers for reproducible builds.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1, security/supply-chain-and-runtime-security @2
 
 ### Buildkite
 **Short:** Hosted CI/CD control plane that orchestrates pipelines while the build agents run on your own infrastructure.
@@ -325,6 +495,12 @@ CDKTF reuses the CDK's construct programming model but synthesizes Terraform JSO
 
 Reach for it when you want a real language over Terraform's provider ecosystem, with loops, types and shared abstractions published as packages, while keeping Terraform's state and workflow. The costs are an extra synthesis layer, so plan output and errors refer to generated JSON rather than your source; a much smaller community than either HCL or the AWS CDK; and no help at all with state management, which is still Terraform's problem. Pulumi is the alternative that replaces Terraform rather than wrapping it.
 
+### cert-manager CA injector
+**Short:** cert-manager component that injects CA bundles into webhook and CRD configurations.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/secrets-and-cryptography @2
+
 ### Chainguard images
 **Short:** Minimal, distroless-style container base images rebuilt continuously to keep CVE counts near zero, signed with SBOMs.
 **Kind:** tech
@@ -355,6 +531,12 @@ Chef converges a node by compiling and executing a run list of recipes written i
 
 It suits large, long-lived fleets of mutable machines where continuous enforcement and a searchable node inventory matter. The costs are the agent and server to operate and Ruby as a prerequisite for anyone touching infrastructure. Ansible is the lighter agentless alternative for the same work, and on cloud-native estates the whole model loses ground to immutable images built with Packer and replaced rather than converged.
 
+### cibuildwheel
+**Short:** Tool that builds Python wheels for many Python versions and platforms in CI.
+**Kind:** tech
+**Lang:** python
+**Roles:** platform-delivery/ci-cd-and-release @1, devtools/build-and-dependency-management @2
+
 ### Cilium
 **Short:** eBPF-based Kubernetes CNI delivering Pod networking, L3-L7 network policy, load balancing and a sidecar-free mesh.
 **Kind:** tech
@@ -364,6 +546,24 @@ It suits large, long-lived fleets of mutable machines where continuous enforceme
 Cilium attaches eBPF programs to kernel hooks on each node, so forwarding, load balancing and policy enforcement happen in the kernel datapath with no iptables chains and no userspace proxy. That lets it replace kube-proxy outright and keep Service lookup cost flat as the number of services grows. Identity is a label-derived security identity rather than an address, so policy survives pod churn, and because eBPF can parse application protocols it enforces L7 rules such as an HTTP method and path, a Kafka topic or a DNS name. Hubble exposes the same datapath as flow-level observability.
 
 Reach for it when policy must be identity-aware or protocol-aware, when iptables rule volume has become a scaling problem, or when you want mesh features without a sidecar per pod. The price is a recent kernel and a genuinely deep system to debug when something misbehaves; Calico is the simpler choice if plain NetworkPolicy is all you need.
+
+### cilium CLI
+**Short:** Command-line tool that installs Cilium, checks its status and runs connectivity tests.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/service-mesh-and-discovery @2
+
+### Cilium Gateway API
+**Short:** Gateway API implementation inside the Cilium dataplane.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/api-gateway @2
+
+### cilium-dbg
+**Short:** Debug CLI inside the Cilium agent: status, services, BPF load balancer maps and identities.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/service-mesh-and-discovery @2
 
 ### Cinc
 **Short:** Licence-free community rebuild of Chef: the same Ruby cookbooks and agent/pull converge model, distributed without the trademarked branding.
@@ -395,6 +595,12 @@ client-go is the Go client the Kubernetes components themselves use. Beneath the
 
 Reach for it directly when writing something low-level or when a framework's abstractions are in the way; for an ordinary operator, controller-runtime wraps exactly this machinery and removes hundreds of lines of wiring. Two invariants hold either way: never mutate an object obtained from a lister, because it is the shared cache, and watches can be dropped and resynced, so reconcile from observed state rather than assuming an event arrives exactly once.
 
+### Cloud Hypervisor
+**Short:** Rust virtual machine monitor for cloud workloads, used as a backend by Kata Containers.
+**Kind:** tech
+**Lang:** rust
+**Roles:** platform-delivery/container-and-image @1
+
 ### Cloud Native Buildpacks
 **Short:** Standard for turning source into an OCI image without a Dockerfile: detect, build and rebase reproducible layers.
 **Kind:** tech
@@ -425,6 +631,12 @@ CloudNativePG runs PostgreSQL on Kubernetes without a StatefulSet: its operator 
 
 Reach for it when Postgres has to live in the cluster, giving one platform, one RBAC model and GitOps for databases too, and you accept operating a database. The honest comparison is against a managed service, which removes this work entirely, and the operator does not remove the need for someone who understands vacuum, tuning and storage performance. A fast CSI class or local NVMe matters more than any operator setting.
 
+### Cluster API Add-on Provider for Helm
+**Short:** Cluster API provider that installs add-ons as Helm charts on workload clusters.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### Cluster Autoscaler
 **Short:** Kubernetes add-on that grows and shrinks node groups when pods cannot be scheduled or nodes sit idle.
 **Kind:** tech
@@ -434,6 +646,12 @@ Reach for it when Postgres has to live in the cluster, giving one platform, one 
 It watches for pods stuck Pending because no node can fit them and asks the cloud provider to add an instance to a node group whose shape would satisfy them; nodes that stay underutilized for a configured period get drained and removed. Because it works within pre-declared groups, the instance shapes have to be modeled up front, and a heterogeneous fleet - GPU types, spot versus on-demand, architectures - means one group per shape with matching labels and taints.
 
 Scale-down is where it disappoints in practice: a node is not removed if its pods have no controller, use local storage, are blocked by a PodDisruptionBudget, or are kube-system pods without one, so a single stray pod pins an expensive instance indefinitely. Karpenter is the alternative that provisions instance shapes directly from pod requirements instead of choosing among predefined groups.
+
+### Cluster Inventory API
+**Short:** Kubernetes multicluster API that gives tools one common list of clusters.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### Cluster Operator
 **Short:** Strimzi's Kubernetes operator that provisions and reconciles Kafka clusters and exports their JMX metrics.
@@ -445,6 +663,44 @@ The Cluster Operator watches the `Kafka` custom resource and its relatives and m
 
 It is the piece that makes running Kafka on Kubernetes tractable, and it is what you interact with rather than the brokers themselves. The tradeoff is the usual one for stateful workloads on Kubernetes: storage class performance, rack-aware placement and disruption budgets are yours to get right, and a broker rolled at the wrong moment is an availability event. A managed Kafka removes all of it if you are not committed to your own cluster.
 
+### cluster-proportional-autoscaler
+**Short:** Kubernetes add-on that scales a Deployment in proportion to cluster size.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
+### ClusterNetworkPolicy
+**Short:** Kubernetes cluster-scoped network policy resource with admin and baseline tiers that replaces AdminNetworkPolicy.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/supply-chain-and-runtime-security @2
+
+### cmctl
+**Short:** cert-manager CLI that checks, renews, approves and denies certificate resources.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/secrets-and-cryptography @2
+
+### Colima
+**Short:** Command line tool that runs container runtimes and Kubernetes in a Lima VM on macOS and Linux.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+**Link:** https://github.com/abiosoft/colima
+
+### Composition functions
+**Short:** Crossplane functions that hold the logic of a composition as code in a container.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, platform-delivery/infrastructure-as-code-and-config @2
+
+### ConfigCat
+**Short:** Hosted feature flag and remote config service with targeting rules and SDKs for many languages.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/feature-flags-and-experimentation @1
+**Link:** https://configcat.com/
+
 ### containerd
 **Short:** OCI container runtime handling image pull, snapshots and container lifecycle; the default Kubernetes CRI.
 **Kind:** tech
@@ -454,6 +710,12 @@ It is the piece that makes running Kafka on Kubernetes tractable, and it is what
 containerd is the daemon between the kubelet and the OCI runtime. It implements the CRI, so it handles image pull and unpack through content-addressed stores and snapshotters, manages container and task lifecycle, sets up networking through a CNI plugin, and delegates the final job of creating the process to `runc` or another OCI runtime by way of a shim process per container. That shim is what lets containerd itself be restarted or upgraded without killing running containers.
 
 On any current Kubernetes distribution this is what actually runs your pods, and Docker's own engine uses it underneath as well. You touch it directly when debugging on a node, with `crictl` for the CRI view and `ctr` for the low-level one, and when configuring registry mirrors, authentication or an alternative runtime handler in its `config.toml`. CRI-O is the alternative, narrower in scope and the default on OpenShift.
+
+### containerd hosts.toml
+**Short:** containerd per-registry config file for mirrors and CA certificates on each node.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
 
 ### containers
 **Short:** Running untrusted code (such as an MCP server) inside an isolated container as a sandbox boundary.
@@ -531,6 +793,18 @@ crun is an OCI runtime written in C doing the same job as `runc`: take an OCI bu
 
 Swap it in when container startup latency or per-container memory overhead is measurable, which shows up on nodes packing hundreds of short-lived containers. It is a drop-in for `runc` in containerd or CRI-O through a runtime handler, and it is the default in Podman on Fedora-family systems. `runc` remains the reference implementation and the more widely deployed default, so it is the safer choice without a specific reason.
 
+### CSI sidecars
+**Short:** Standard sidecar containers shipped with a CSI driver that watch the API and call the driver.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-stores/object-and-file-storage @2
+
+### csi-driver-spiffe
+**Short:** cert-manager CSI driver that gives pods SPIFFE X.509 SVIDs.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/authentication-and-identity @2
+
 ### ctr
 **Short:** containerd's low-level debugging CLI for inspecting images, containers and namespaces beneath Kubernetes.
 **Kind:** tech
@@ -540,6 +814,19 @@ Swap it in when container startup latency or per-container memory overhead is me
 `ctr` ships with containerd as a debugging client for containerd's own API, below the CRI layer. Everything in containerd lives in a namespace and Kubernetes uses `k8s.io`, which is why `ctr images ls` looks empty until you add `-n k8s.io`, the single most common confusion with the tool. From there it lists and pulls images, inspects content and snapshots, and can create tasks directly.
 
 Reach for it when you need containerd's own view: verifying that an image and its layers are really present on a node, testing registry credentials or a mirror configuration, or importing an image tarball onto an air-gapped node. It is explicitly unsupported as an operational interface and bypasses the kubelet entirely, so anything it creates is invisible to Kubernetes. Use `crictl` for the pod and container view the kubelet shares.
+
+### Depot
+**Short:** Hosted service that runs Docker image builds and CI runners with persistent layer caches.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, devtools/build-and-dependency-management @3
+**Link:** https://depot.dev/
+
+### DeviceTaintRule
+**Short:** Kubernetes resource that taints devices to fence them from scheduling.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### distroless
 **Short:** Google base images containing only the app and its runtime deps, with no shell or package manager, cutting CVE surface.
@@ -581,6 +868,44 @@ Multi-platform is the headline capability: `--platform linux/amd64,linux/arm64` 
 
 Use it whenever consumers of an image sit on more than one architecture, and prefer native nodes over emulation for anything that compiles, where QEMU can be an order of magnitude slower. Remember that a multi-platform result cannot be loaded into the local daemon's image store and has to be pushed to a registry, and that a registry-backed cache shared across CI jobs is what stops every build starting cold.
 
+### Docker Compose
+**Short:** Docker tool that defines and runs multi-container local stacks from one YAML file.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1, platform-delivery/infrastructure-as-code-and-config @3
+
+### Docker Desktop
+**Short:** Desktop app that bundles Docker Engine, Compose and a local Kubernetes cluster for macOS, Windows and Linux.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+**Link:** https://www.docker.com/products/docker-desktop/
+
+### Docker Hardened Images
+**Short:** Docker base images that are minimal and have few known CVEs, shipped with an SBOM and signed provenance.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1, security/supply-chain-and-runtime-security @2
+
+### Docker Hub
+**Short:** Public registry for container images, hosting official images and user repositories.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+**Link:** https://hub.docker.com/
+
+### docker inspect
+**Short:** Docker command that prints low-level details of a container, image or network.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+
+### docker network
+**Short:** Docker command group that creates and manages bridge, overlay and macvlan networks.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1, platform-delivery/kubernetes-and-orchestration @3
+
 ### Docker Swarm
 **Short:** Docker's built-in container orchestrator: simpler than Kubernetes, with services, overlay networks and rolling updates.
 **Kind:** tech
@@ -591,6 +916,12 @@ Swarm mode is built into the Docker engine: `docker swarm init` turns a daemon i
 
 Reach for it when a small team needs multi-host container scheduling with almost no learning curve and the whole system is already Compose files. Be clear-eyed about momentum: development is minimal, the ecosystem has largely moved on, and managed offerings and tooling target Kubernetes. Anything expected to grow or to outlive the team that built it is safer on Kubernetes or a managed container service.
 
+### dora.dev Quick Check
+**Short:** DORA self-assessment survey that scores a team on the five delivery metrics.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+
 ### EKS
 **Short:** Amazon Elastic Kubernetes Service: AWS-managed Kubernetes control plane with managed and Fargate node groups.
 **Kind:** tech
@@ -600,6 +931,12 @@ Reach for it when a small team needs multi-host container scheduling with almost
 AWS runs and patches the control plane — API server and etcd, replicated across availability zones — while you supply capacity as managed node groups, Karpenter-provisioned instances, or serverless Fargate pods. The integrations are the reason to choose it: the VPC CNI gives each pod a routable VPC address so security groups apply to pods directly, and pod identity maps a Kubernetes service account onto an IAM role, so workloads get scoped AWS credentials with no static keys.
 
 It fits when you want conformant Kubernetes without owning etcd backups and control-plane upgrades. You still own node upgrades, add-on version skew and a per-cluster control-plane charge, so a single small service is usually better served by ECS, Fargate or Lambda.
+
+### EKS upgrade insights
+**Short:** EKS feature that reports deprecated API use and add-on readiness before a cluster upgrade.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### envsubst
 **Short:** GNU gettext CLI substituting environment variables into a template file; the simplest config templating step.
@@ -629,6 +966,24 @@ Assignment and analysis are deliberately separated: your application or feature-
 
 On a self-managed control plane this is the backup tool, because a Kubernetes cluster's entire state lives in etcd and a snapshot plus the certificate authority is what restoring it requires. It is also the diagnostic for the failures that take an API server down: a member behind on Raft, a database that hit its space quota and went read-only, slow disk showing as elevated fsync latency. Do not write keys directly, since Kubernetes owns that encoding and nothing validates it below the API server.
 
+### Event-Driven Ansible
+**Short:** Ansible feature that runs playbooks from rulebooks when an event arrives.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1, observability/alerting-and-incident-response @3
+
+### external-resizer
+**Short:** Kubernetes CSI sidecar that changes volume IOPS, throughput or type on a bound PVC.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-stores/object-and-file-storage @2
+
+### Falco Operator
+**Short:** Kubernetes operator that deploys and configures Falco, its rules and plugins declaratively.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/supply-chain-and-runtime-security @2
+
 ### Feature flags
 **Short:** Runtime switches that decouple deploy from release, enabling dark launches, gradual rollout and instant rollback.
 **Kind:** concept
@@ -639,6 +994,13 @@ A flag is a conditional in running code whose value comes from configuration rat
 
 They are what makes trunk-based development and continuous deployment safe, and they turn a rollback from a rebuild into a configuration change. The cost is combinatorial, since every live flag doubles the number of states and no test suite covers the product of a dozen of them. Give every flag an owner and a removal date, treat a stale flag as a defect, and keep flags that gate risk separate from those that gate entitlement.
 
+### Firebase Remote Config
+**Short:** Firebase service that changes app behavior and appearance from the cloud, with conditions and staged rollouts.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/feature-flags-and-experimentation @1
+**Link:** https://firebase.google.com/products/remote-config
+
 ### Firecracker
 **Short:** AWS microVM monitor giving VM-grade isolation with ~125ms boot; the substrate under Lambda, Fargate and agent sandboxes.
 **Kind:** tech
@@ -648,6 +1010,12 @@ They are what makes trunk-based development and continuous deployment safe, and 
 Firecracker is a virtual machine monitor on KVM that deliberately implements almost no devices, offering a virtio block device, a virtio network device, a serial console and a one-button keyboard controller. That minimal model is why a microVM boots in roughly a hundred milliseconds with a few megabytes of overhead, and why its attack surface is small enough to trust between tenants. Each microVM is a process configured through a REST API, jailed with seccomp and cgroups, and snapshot and restore let a fully booted guest be resumed rather than started.
 
 Reach for it when you need a hardware isolation boundary with container-like startup, which is the shape of multi-tenant function and container platforms and of sandboxes running untrusted or model-generated code. It is a building block rather than a product, since you supply the kernel image, root filesystem, networking and an orchestrator. Kata Containers packages the same idea behind an OCI runtime, and gVisor trades hardware isolation for a userspace kernel with no VM at all.
+
+### flagd
+**Short:** OpenFeature feature flag evaluation daemon that serves flags from files, HTTP or Kubernetes sources.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/ci-cd-and-release @1
 
 ### Flagger
 **Short:** Kubernetes progressive-delivery operator that shifts traffic for canaries and gates promotion on metrics.
@@ -697,6 +1065,24 @@ Three controllers do the work. The image-reflector controller scans a registry r
 
 This keeps Git as the single source of truth while removing the manual tag bump after every build, and the commit becomes a reviewable, revertible record of the deploy. It requires write credentials to the repository, so scope that deploy key tightly and consider committing to a branch that a pull request gates for production. Tag scanning against a large repository costs registry API calls, and an immutable tagging scheme is a prerequisite for any of it to be safe.
 
+### Flux ImageUpdateAutomation
+**Short:** Flux resource that watches image registries and commits to Git when a matching tag appears.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/kubernetes-and-orchestration @2
+
+### Flux OCIRepository
+**Short:** Flux source resource that pulls manifests and charts from OCI artifacts.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/kubernetes-and-orchestration @2
+
+### flux push artifact
+**Short:** Flux CLI command that pushes manifests or charts to an OCI registry as an artifact.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/container-and-image @3
+
 ### Gateway API
 **Short:** Kubernetes successor to Ingress: role-oriented CRDs for L7 routing, TLS termination and traffic splitting.
 **Kind:** spec
@@ -706,6 +1092,12 @@ This keeps Git as the single source of truth while removing the manual tag bump 
 Gateway API splits what Ingress crammed into one object across three roles. A `GatewayClass` is the implementation, supplied by whoever runs the infrastructure; a `Gateway` is a deployed listener with ports, protocols and TLS, owned by the cluster operator; and `HTTPRoute`, `GRPCRoute` and their siblings are owned by application teams and attach to a Gateway, subject to rules the Gateway sets about which namespaces may attach. Routing is expressive where Ingress was not, with matching on headers, methods and query parameters, weighted backends for canaries, and request and header filters as typed fields rather than controller-specific annotations.
 
 Reach for it for new ingress, particularly where routing is shared between teams or where traffic splitting previously happened through annotations nobody could port. Ingress is not removed and keeps working, so migration is incremental. The caveat is that implementations differ in which parts of the spec they support and how mature the experimental channel features are, so check your controller before designing around a feature.
+
+### gh-action-pypi-publish
+**Short:** GitHub Action that publishes to PyPI through trusted publishing with OIDC.
+**Kind:** tech
+**Lang:** python
+**Roles:** platform-delivery/ci-cd-and-release @1
 
 ### GHCR
 **Short:** GitHub Container Registry: OCI registry wired to repo permissions and Actions tokens.
@@ -727,6 +1119,18 @@ A workflow is YAML committed under `.github/workflows`, triggered by repository 
 
 The security model is where teams get hurt. A third-party action runs with your workflow token, so pin it to a commit SHA rather than a moving tag; `pull_request_target` and workflows triggered by forks execute in a privileged context and are the classic escalation path; and concurrency groups are what stop two deploys of the same environment overlapping.
 
+### GitHub deployments API
+**Short:** GitHub API for deployment records created by Actions environments.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+
+### GitLab cache
+**Short:** GitLab CI keyword that caches files between jobs under a key.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, devtools/build-and-dependency-management @2
+
 ### GitLab CI
 **Short:** All-in-one platform bundling Git hosting, YAML-defined CI/CD pipelines and a container/package registry.
 **Kind:** tech
@@ -736,6 +1140,12 @@ The security model is where teams get hurt. A third-party action runs with your 
 Pipelines are declared in a `.gitlab-ci.yml` in the repository, so the build changes in the same merge request as the code; jobs are grouped into stages, run on runners you host or GitLab hosts, and pass artifacts and caches between each other. Because the same project also holds issues, merge requests, the container registry and environment/deployment tracking, a release is traceable end to end without integrating separate tools.
 
 Reach for it when you want one platform rather than stitching source control, CI and a registry together. Self-managing GitLab is a real operational commitment; the SaaS tier avoids that but ties you to their runners and quotas.
+
+### GitLab DORA metrics
+**Short:** GitLab built-in DORA metrics for lead time and change failure rate.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, observability/metrics-and-monitoring @2
 
 ### GitLab Registry
 **Short:** Container and package registry built into GitLab projects, sharing their permissions and CI credentials.
@@ -747,6 +1157,12 @@ The container registry is part of a GitLab project, so image paths mirror the pr
 
 Reach for it when GitLab is already the platform, giving one permission model, one audit trail, and a one-click path from an image back to the pipeline that built it. Self-managed instances need attention to registry storage, since garbage collecting untagged layers is a maintenance task rather than something that happens by itself. If your runtime is a cloud provider's, its own registry keeps pull traffic in-region and integrates with its IAM.
 
+### GitOps Promoter
+**Short:** Argo tool that promotes changes between environment branches by pull request with status gates.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/ci-cd-and-release @1
+
 ### GKE
 **Short:** Google Kubernetes Engine: managed Kubernetes control plane and node pools on GCP.
 **Kind:** tech
@@ -756,6 +1172,24 @@ Reach for it when GitLab is already the platform, giving one permission model, o
 Google runs and upgrades the control plane and etcd; you choose between Standard mode, where you manage node pools, machine types, and autoscaling, and Autopilot, where Google manages nodes and bills per pod resource request. Release channels decide how aggressively your cluster tracks new Kubernetes versions, and node auto-upgrade and auto-repair keep the fleet current.
 
 The integration is the real reason to use it over self-managed Kubernetes on GCP: Workload Identity maps a Kubernetes service account to a Google service account so pods get cloud credentials without static keys, Ingress provisions Cloud Load Balancing, and logs and metrics land in Cloud Operations by default. Reach for it whenever you are on GCP and want Kubernetes without owning control-plane operations.
+
+### GKE Dataplane V2
+**Short:** Google GKE networking mode built on Cilium, default for Autopilot.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
+### GKE Pod snapshots
+**Short:** GKE feature that saves and restores a whole pod, set up with PodSnapshotPolicy resources.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
+### GKE Sandbox
+**Short:** GKE node pools that run pods in gVisor sandboxes.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### Goldilocks
 **Short:** Fairwinds tool that runs VPA in recommendation mode and dashboards suggested CPU/memory requests per workload.
@@ -777,6 +1211,18 @@ Artifact Registry is the successor to Container Registry and handles more than i
 
 Reach for it for anything running on Google Cloud, where per-repository IAM, regional locality with GKE and Cloud Run, and the Binary Authorization gate are the reasons to prefer it over a generic registry. It is provider-specific, and the remote-repository and scanning features carry charges on top of storage and egress, so a small project publishing public images may be better served by GHCR.
 
+### goreleaser
+**Short:** Go release tool that builds cross-platform binaries and archives and publishes images, SBOMs and signatures.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/ci-cd-and-release @1, devtools/build-and-dependency-management @2
+
+### Grove
+**Short:** NVIDIA Kubernetes custom resource for topology-aware gang scheduling of multi-part deployments.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### GrowthBook
 **Short:** Open-source feature flag and experimentation platform that analyzes A/B tests in your own data warehouse with Bayesian or frequentist statistics.
 **Kind:** tech
@@ -792,6 +1238,13 @@ Reach for it for anything running on Google Cloud, where per-repository IAM, reg
 Harbor is a registry you run yourself, storing OCI images and other OCI artifacts such as Helm charts, with projects as the unit of RBAC and quota. On top of plain storage it adds the controls a regulated pipeline needs: vulnerability scanning on push with a policy that can block pulling an image with a critical CVE, signature verification so unsigned images are refused, tag immutability and retention rules with garbage collection, and replication to or from another registry.
 
 That replication is what makes it practical in air-gapped or multi-region setups — mirror upstream images inward so builds do not depend on a public registry's availability or rate limits, and push outward to a regional registry so nodes pull locally. Reach for it when images must stay inside your network, or when a managed registry's policy controls are not enough.
+
+### Harness
+**Short:** Delivery platform with CI, CD, feature flags and cloud cost modules.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/feature-flags-and-experimentation @3
+**Link:** https://www.harness.io/
 
 ### HCP Terraform
 **Short:** HashiCorp's managed Terraform service: remote locked state, PR-driven plan/apply runs and policy gates.
@@ -812,6 +1265,12 @@ Reach for it when more than a couple of people apply Terraform and you want the 
 A chart is a directory of templated manifests plus a `values.yaml` of defaults. Installing one renders the templates against your overrides and records the result as a named release with revision history, so `helm rollback` restores the previous revision without you having kept the old YAML anywhere. That gives you a single versioned artifact for an application that is really a dozen objects — Deployment, Service, Ingress, ConfigMap, ServiceAccount, HPA.
 
 The standing complaint is that templating YAML with a text templating engine is fragile and indentation bugs surface as invalid manifests. Run `helm template` and review the rendered output rather than trusting the values file alone.
+
+### helm verify
+**Short:** Helm command that checks a chart signature and its .prov provenance file.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/supply-chain-and-runtime-security @2
 
 ### helm-diff
 **Short:** Helm plugin that renders the diff between the released manifests and a pending upgrade.
@@ -839,10 +1298,22 @@ Humanitec is a platform orchestrator. Developers write a workload specification,
 
 Reach for it when a platform team wants a contract with developers instead of a folder of copied Helm values per environment, and wants environment-specific decisions and credentials to stay on their side of that line. It is a commercial product with an adoption cost, and it inserts another abstraction between an engineer and the manifests they end up debugging. Assembling the same pattern from Crossplane, Kustomize and Argo CD is the alternative teams weigh it against.
 
+### ingress2gateway
+**Short:** Kubernetes SIG Network tool that converts Ingress resources into Gateway API resources.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/api-gateway @2
+
 ### Intel Device Plugins Operator
 **Short:** Operator that deploys Intel's Kubernetes device plugins for GPUs and accelerators such as QAT, SGX, DSA and IAA through custom resources.
 **Kind:** tech
 **Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
+### Intel resource drivers for Kubernetes
+**Short:** Intel drivers that expose GPU, Gaudi and QAT devices to Kubernetes through Dynamic Resource Allocation.
+**Kind:** tech
+**Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### Jenkins
@@ -853,11 +1324,31 @@ Reach for it when a platform team wants a contract with developers instead of a 
 
 A pipeline is code, a `Jenkinsfile` in the repository written declaratively or as scripted Groovy, and the controller schedules its stages onto agents that can be long-lived machines or containers provisioned per build by the Kubernetes plugin. Its reach comes from the plugin ecosystem, where essentially every tool, cloud and protocol has an integration, and from the fact that it runs entirely on infrastructure you own, which is often the deciding factor in regulated or air-gapped environments. That same ecosystem is the liability, since plugins are the main source of security advisories and upgrade breakage and the controller becomes a stateful pet nobody wants to touch. For a new project a hosted YAML-configured CI is usually less work; Jenkins earns its place where self-hosting or an unusual integration is mandatory.
 
+### Jib
+**Short:** Google tool for Maven and Gradle that builds Java container images without a Dockerfile or Docker daemon.
+**Kind:** tech
+**Lang:** java
+**Roles:** platform-delivery/container-and-image @1, devtools/build-and-dependency-management @2
+**Link:** https://github.com/GoogleContainerTools/jib
+
 ### JobSet
 **Short:** Kubernetes SIG API that runs a group of Jobs as one unit with shared failure and success policies, used for multi-slice and driver-worker training.
 **Kind:** tech
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, model-training/distributed-training @2
+
+### k3s
+**Short:** Lightweight certified Kubernetes distribution packaged as a single small binary, built for edge and small clusters.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+**Link:** https://k3s.io/
+
+### K8sGPT
+**Short:** CLI that scans a Kubernetes cluster for problems and explains them with an LLM.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, observability/alerting-and-incident-response @3
 
 ### k9s
 **Short:** Terminal UI for Kubernetes: browse and edit resources, tail logs and exec into pods far faster than typing kubectl.
@@ -869,11 +1360,29 @@ k9s renders the cluster as a live terminal UI: a resource view refreshes continu
 
 Reach for it for interactive investigation, where its advantage over `kubectl` is that state updates in front of you instead of requiring another command, whether watching a rollout, following a pod through its restarts, or comparing containers' logs. Keep it out of automation and out of production change management, because it puts destructive actions one keystroke away in whichever context happens to be current; scripts and reviewed manifests should still do the writing.
 
+### kagent
+**Short:** CNCF agent framework for Kubernetes cluster operations and triage.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, llm-apps/agent-framework @2
+
 ### KAI Scheduler
 **Short:** NVIDIA's open-source Kubernetes GPU scheduler with hierarchical queues, fractional GPU sharing and gang scheduling; a CNCF Sandbox project and the core of Run:ai.
 **Kind:** tech
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/task-queue-and-jobs @2, gpu/multi-gpu-and-collectives @3
+
+### Kargo
+**Short:** Promotion controller that moves freight through stages with Project, Warehouse and Stage resources.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/ci-cd-and-release @1
+
+### Karmada
+**Short:** Multi-cluster Kubernetes system for placement, overrides and failover.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### Karpenter
 **Short:** Kubernetes node autoscaler that provisions just-in-time, right-sized, Spot-aware instances for pending pods.
@@ -894,6 +1403,12 @@ Reach for it to cut cluster cost and to stop maintaining a node group per instan
 Kata is an OCI runtime that, instead of creating a namespaced process, boots a lightweight virtual machine per pod and runs the containers inside it under their own guest kernel. A hypervisor such as Firecracker, Cloud Hypervisor or QEMU provides the boundary, an agent inside the guest manages the workload, and virtio devices plus a shared filesystem connect it back to the host. Kubernetes selects it per pod through a `RuntimeClass`, so a cluster can run most pods on `runc` and only the sensitive ones under Kata.
 
 Reach for it for multi-tenant clusters, untrusted or customer-supplied workloads, and anything where a kernel vulnerability crossing between tenants is unacceptable. The costs are startup latency and memory overhead per pod, plus friction from the separate kernel, since device access, host-path mounts and GPU passthrough all need explicit configuration and the node must support nested virtualization where applicable. gVisor is the lighter alternative, intercepting syscalls in userspace rather than booting a VM.
+
+### Kayenta
+**Short:** Automated canary analysis platform that scores a canary against a baseline with statistics.
+**Kind:** tech
+**Lang:** java
+**Roles:** platform-delivery/ci-cd-and-release @1, observability/metrics-and-monitoring @3
 
 ### KEDA
 **Short:** Kubernetes autoscaler that scales workloads (to zero) off event sources like Kafka lag or queue depth.
@@ -937,6 +1452,12 @@ Knative Serving turns a container into a request-driven service. A `Service` res
 
 Reach for it when you want Cloud Run-style semantics on your own cluster, on a cloud that does not offer them, or across clouds. The costs are a sidecar per pod, a networking layer to install and operate, and cold starts whenever it scales to zero. KEDA is the lighter option if all you need is event-driven scaling of ordinary Deployments.
 
+### ko
+**Short:** Go tool that builds and pushes container images for Go apps with no Dockerfile.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1, devtools/build-and-dependency-management @2
+
 ### kopf
 **Short:** Python Kubernetes operator framework: decorate handlers on CRD events instead of writing a Go controller.
 **Kind:** tech
@@ -952,6 +1473,12 @@ Reach for it when the operator's logic is glue around Python libraries, such as 
 **Kind:** tech
 **Lang:** go
 **Roles:** platform-delivery/container-and-image @1, data-stores/object-and-file-storage @3
+
+### kro
+**Short:** Kubernetes tool that composes resources into a custom API from a ResourceGraphDefinition.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### kube-proxy
 **Short:** Kubernetes node agent that programs iptables/IPVS rules so Service virtual IPs load-balance to pod endpoints.
@@ -1017,6 +1544,12 @@ Reach for it for everything from a cluster, but prefer applying manifests that l
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, platform-delivery/ci-cd-and-release @2
 
+### KubeFleet
+**Short:** Multi-cluster resource placement with progressive rollout, from Azure.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### Kubeflow Spark Operator
 **Short:** Community Kubernetes operator that manages Spark applications as custom resources and creates their driver and executor pods.
 **Kind:** tech
@@ -1024,6 +1557,18 @@ Reach for it for everything from a cluster, but prefer applying manifests that l
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/batch-and-distributed-compute @2
 
 You declare a Spark job as a custom resource and the operator runs `spark-submit` against the cluster for you, then tracks the job state. It predates the Apache Spark Kubernetes Operator, which the ASF maintains with the Spark project.
+
+### Kubelet credential providers
+**Short:** Kubelet plugin that fetches short-lived image registry credentials, so nodes need no static Secrets.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, platform-delivery/container-and-image @2
+
+### kubelet Node Allocatable
+**Short:** Kubelet setting that reserves node resources and sets eviction thresholds.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, runtime-systems/memory-processes-and-os @2
 
 ### KubeRay
 **Short:** Kubernetes operator that runs elastic Ray clusters, exposing Ray Train, Serve, Tune and Data as cluster workloads.
@@ -1044,6 +1589,18 @@ Reach for it when Ray workloads such as distributed training, tuning, batch infe
 You declare desired state to the API server — this many replicas of this image, exposed this way — and controllers reconcile reality toward it continuously: a Deployment manages ReplicaSets which manage Pods, the scheduler places Pods by resource requests and constraints, kubelet runs the containers, and Services plus cluster DNS give stable addressing over an unstable set of Pod IPs. Cluster state lives in etcd, and the same reconcile loop underlies rollouts, rollbacks, and self-healing after a node dies.
 
 What it buys is that failure recovery and deployment mechanics stop being scripts you maintain. What it costs is a large operational surface — networking plugins, storage classes, RBAC, resource requests and limits, and a quarterly upgrade cadence. Reach for it when you run enough services that orchestration is a real problem; one small app is better served by a managed container service or a PaaS.
+
+### Kubernetes AI Conformance
+**Short:** CNCF certification checklist for running AI workloads on Kubernetes.
+**Kind:** spec
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, ml-lifecycle/ml-platform-and-pipelines @2
+
+### Kubernetes CronJob
+**Short:** Kubernetes resource that creates Jobs on a cron schedule with concurrency policy.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/task-queue-and-jobs @2
 
 ### Kubernetes Deployment
 **Short:** Kubernetes workload object managing a ReplicaSet, giving native rolling updates tuned by maxSurge/maxUnavailable.
@@ -1069,6 +1626,12 @@ What it buys is that failure recovery and deployment mechanics stop being script
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1
 
+### Kubernetes Jobs
+**Short:** Kubernetes resource that runs pods to completion with retry limits.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### Kubernetes plugin
 **Short:** Jenkins plugin that provisions ephemeral build agents as Kubernetes pods for elastic self-hosted CI.
 **Kind:** tech
@@ -1076,6 +1639,18 @@ What it buys is that failure recovery and deployment mechanics stop being script
 **Roles:** platform-delivery/ci-cd-and-release @1, platform-delivery/kubernetes-and-orchestration @2
 
 Configured against a cluster, the plugin turns a pipeline's `agent { kubernetes { yaml ... } }` block into a pod launched for that one build: the containers declared in the pod spec become the tool images individual stages run in, and the pod is deleted when the build ends. That replaces long-lived static agents with capacity that scales to zero, and it kills the drift problem where a build passes only on the one machine that happens to have the right JDK installed. The costs are per-build latency from scheduling and image pulls, and having to think explicitly about workspace persistence and dependency caches across ephemeral pods. Reach for it when a self-hosted Jenkins already sits beside a Kubernetes cluster; a greenfield pipeline is usually better served by a CI system with ephemeral runners built in.
+
+### Kubernetes pod certificates
+**Short:** Kubernetes projected volume and request kind that gives pods certificates with keys that the kubelet makes.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/secrets-and-cryptography @2
+
+### Kubernetes projected ServiceAccount tokens
+**Short:** Kubernetes service account tokens that expire, are bound to an audience and are mounted into pods.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/authentication-and-identity @2
 
 ### Kueue
 **Short:** Kubernetes job queueing controller adding quotas, fair sharing and gang admission for batch and training jobs.
@@ -1087,6 +1662,12 @@ Kueue sits in front of the Kubernetes scheduler and decides when a job may start
 
 Reach for it on a shared GPU cluster where teams need guaranteed shares and partially admitted jobs would waste expensive accelerators. It queues rather than preempts by default, so a long-running job still holds the quota it took, and it governs jobs rather than long-lived services. Volcano is the alternative when you also want a batch scheduler making placement decisions such as GPU topology awareness.
 
+### Kueue MultiKueue
+**Short:** Kueue feature that dispatches batch jobs across clusters.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/batch-and-distributed-compute @2
+
 ### Kustomize
 **Short:** Template-free Kubernetes manifest customization: base manifests plus per-environment overlays and patches.
 **Kind:** tech
@@ -1096,6 +1677,12 @@ Reach for it on a shared GPU cluster where teams need guaranteed shares and part
 A base directory holds plain, valid Kubernetes YAML, and each overlay directory patches it, whether through a strategic merge patch, a JSON patch, or the built-in transformers for name prefixes, common labels, images, replica counts and config maps. It is built into kubectl, so applying an overlay is a flag rather than another tool in the chain.
 
 Because there is no templating language, the base is always applyable on its own and diffs stay readable, which is the main argument for it. That is also its limit: anything conditional or loop-shaped that Helm expresses with template logic becomes an awkward patch or a second overlay. Reach for it for environment variation on manifests your own team owns, and for Helm when you are packaging software for other people to install through a values contract.
+
+### KYAML
+**Short:** Strict YAML subset with quoted strings and flow style, for Kubernetes manifests.
+**Kind:** spec
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, apis-frameworks/data-formats-and-api-contracts @2
 
 ### LaunchDarkly
 **Short:** Commercial feature-flag and progressive-delivery platform, also used to run product experiments.
@@ -1133,6 +1720,12 @@ It is a dynamic provisioner that satisfies a claim by creating a directory on wh
 
 Reach for it when a cluster needs dynamic provisioning to exist at all, such as a single-node development cluster, a throwaway CI cluster or an edge box with no CSI driver available. Understand what you gave up: the data lives on one node's disk, so a rescheduled pod finds an empty volume, there is no replication, no snapshot and no capacity enforcement, and losing the node loses the data. Anything with a durability requirement needs a real CSI driver or a replicated storage layer.
 
+### MCS API
+**Short:** Kubernetes Multi-Cluster Services API for service discovery across clusters.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/service-mesh-and-discovery @2
+
 ### Metacontroller
 **Short:** Kubernetes add-on that lets you write operators as simple webhooks, avoiding a full controller-runtime codebase.
 **Kind:** tech
@@ -1151,6 +1744,12 @@ Reach for it when the operator is genuinely a transformation, where this custom 
 
 It scrapes the resource metrics each kubelet exposes, keeps only the most recent value in memory, and serves it through the `metrics.k8s.io` aggregated API, which is what makes `kubectl top` and CPU or memory based Horizontal and Vertical Pod Autoscaling work at all. Because it keeps no history it is not monitoring: there is nothing to graph, alert on or look back at, so a cluster still needs Prometheus or an equivalent beside it. It is not present by default on every distribution, and a cluster where `kubectl top` errors and HPAs sit at `<unknown>` is usually just missing it. Scaling on a custom or external metric needs a separate adapter, since metrics-server serves only CPU and memory.
 
+### Microsoft DSC v3
+**Short:** Microsoft declarative configuration engine, rewritten as a cross-platform and agentless command line tool.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1
+
 ### Multus
 **Short:** Kubernetes CNI meta-plugin that attaches extra network interfaces to a pod, used to give GPU pods dedicated RDMA NICs.
 **Kind:** tech
@@ -1162,6 +1761,19 @@ It scrapes the resource metrics each kubelet exposes, keeps only the most recent
 **Kind:** api
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, security/supply-chain-and-runtime-security @2, runtime-systems/io-networking-and-syscalls @3
+
+### Nix
+**Short:** Package manager and build system that builds each package from a pure function of its inputs, giving reproducible environments and system configs.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1, devtools/build-and-dependency-management @2
+**Link:** https://nixos.org/
+
+### node.kubernetes.io/out-of-service taint
+**Short:** Kubernetes taint that lets the control plane force-delete Pods and detach volumes of a powered-off node.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-stores/object-and-file-storage @3
 
 ### Nomad
 **Short:** HashiCorp's lightweight scheduler that orchestrates containers, binaries and VMs from one binary.
@@ -1217,6 +1829,18 @@ Reach for it on any cluster with GPU nodes, because keeping driver, toolkit and 
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1
 
+### nydus
+**Short:** Container image format and service (RAFS) with cross-image dedup and lazy pull.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
+
+### nydus-snapshotter
+**Short:** containerd snapshotter that lets containerd run nydus lazy-pull images.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1, platform-delivery/kubernetes-and-orchestration @3
+
 ### OCI registries
 **Short:** Registries speaking the OCI distribution spec, storing container images and increasingly Helm charts and artifacts.
 **Kind:** tech
@@ -1226,6 +1850,13 @@ Reach for it on any cluster with GPU nodes, because keeping driver, toolkit and 
 The OCI distribution specification is a small HTTP API covering blob upload and manifest put and get, and everything in a registry is content-addressed by digest with a tag as a mutable pointer to one. Because a manifest simply names a config blob and a list of layer blobs with a media type, anything can be stored this way, which is why Helm charts, WebAssembly modules, SBOMs, signatures and model artifacts now live in registries beside images. A manifest list, or image index, is what makes one tag resolve to a different image per platform.
 
 Consolidating artifacts into the registry you already run buys one authentication model, one replication path and one retention policy. The consequences to keep in mind are that a tag is not an identity, so pin deployments to digests when it matters, that garbage collecting unreferenced blobs is an operational task, and that support for the referrers API linking signatures and attestations to an image still varies between implementations.
+
+### Octopus Deploy
+**Short:** Release and deployment automation server that promotes builds across environments with runbooks.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+**Link:** https://octopus.com/
 
 ### official Helm chart
 **Short:** The Apache Airflow community Helm chart deploying scheduler, webserver and autoscaling workers on Kubernetes.
@@ -1237,6 +1868,12 @@ The Apache Airflow community chart deploys the whole stack as one release: sched
 
 Reach for it rather than assembling the components yourself, because the chart encodes the version compatibility between them and runs the database migration job on upgrade. What needs your attention is what it cannot decide: a Fernet key and webserver secret that must stay stable across upgrades or existing connections become unreadable, log persistence, and resource requests for the scheduler, which is the component that fails first under load.
 
+### OFREP
+**Short:** OpenFeature remote evaluation protocol: HTTP API for flag evaluation.
+**Kind:** spec
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+
 ### OLM v1
 **Short:** Operator Lifecycle Manager v1: installs and upgrades Kubernetes operators declaratively through the ClusterExtension API.
 **Kind:** tech
@@ -1247,6 +1884,12 @@ The v1 API is deliberately small. A `ClusterCatalog` object, served by catalogd,
 
 Reach for it when a cluster runs third-party operators and you want their versions and permissions declared alongside everything else rather than a folder of applied YAML. It is the upstream project and also ships in OpenShift. A cluster with three operators whose vendors publish Helm charts does not need it.
 
+### Open Cluster Management
+**Short:** CNCF multi-cluster management with hub, klusterlet, Placement and ManifestWork.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### OpenFeature
 **Short:** CNCF specification and SDKs for a vendor-neutral feature-flag evaluation API, so the flag backend can be swapped behind one provider interface.
 **Kind:** spec
@@ -1256,6 +1899,13 @@ Reach for it when a cluster runs third-party operators and you want their versio
 Application code calls a standard evaluation API against a context, and a provider implementation binds that call to whichever flag backend is in use. Hooks wrap the evaluation for logging, metrics and validation, so that telemetry is written once rather than reimplemented against each vendor's SDK.
 
 The point is the seam, not the feature set: a flag SDK reaches into every service, which is exactly what makes changing vendors expensive later. Adopt it when that lock-in is the concern, and note that it supplies no flag backend of its own -- you still choose and run one.
+
+### OpenShift
+**Short:** Red Hat Kubernetes platform that adds a web console, built-in CI/CD, an image registry and a stricter security model.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+**Link:** https://www.redhat.com/en/technologies/cloud-computing/openshift
 
 ### OpenTofu
 **Short:** MPL-licensed community fork of Terraform; a drop-in CLI for declaring and applying infrastructure state.
@@ -1313,6 +1963,13 @@ Reach for it when product managers and marketers need to run experiments without
 **Lang:** go
 **Roles:** platform-delivery/container-and-image @1
 
+### OrbStack
+**Short:** Docker and Linux VM runtime for macOS that starts quickly and uses little memory.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+**Link:** https://orbstack.dev/
+
 ### Packer
 **Short:** HashiCorp tool that bakes versioned immutable machine images (AMIs, OVAs, container images) from a declarative template.
 **Kind:** tech
@@ -1329,6 +1986,12 @@ Reach for it to move configuration work from boot time to build time, since an i
 **Lang:** *
 **Roles:** platform-delivery/ci-cd-and-release @1, inference/model-format-and-edge @2
 
+### PodDisruptionBudget
+**Short:** Kubernetes resource that limits voluntary disruption of a set of Pods.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### Podman
 **Short:** Daemonless, rootless OCI container engine and image builder with a Docker-compatible CLI.
 **Kind:** tech
@@ -1338,6 +2001,18 @@ Reach for it to move configuration work from boot time to build time, since an i
 Podman runs containers without a long-running daemon: the CLI forks the container process directly under your user, with `conmon` holding the terminal and exit status, so a container is a child of your session rather than of a root-owned service. Rootless operation uses user namespaces plus subordinate uid and gid mappings, so root inside the container maps to an unprivileged host user. The CLI mirrors Docker's closely enough that aliasing works, it exposes a Docker-compatible API socket for tools expecting one, and pods group containers sharing a network namespace the way Kubernetes does, with a command that even emits a Pod manifest.
 
 Reach for it where a root daemon is unacceptable, which covers most hardened and multi-user Linux hosts, and where systemd should supervise containers, since Quadlet generates unit files from container definitions. The friction is at the edges: rootless networking goes through a userspace proxy with different performance and source-address behaviour, low ports need configuration, and tooling that assumes a Docker socket sometimes needs help finding Podman's.
+
+### PowerShell DSC
+**Short:** Microsoft declarative configuration engine for Windows, built on PowerShell.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1
+
+### PriorityClass
+**Short:** Kubernetes resource that sets pod scheduling priority and preemption.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### Pulumi
 **Short:** Infrastructure as code written in real languages (TypeScript, Python, Go, C#, Java) over a state-managed provider model.
@@ -1369,6 +2044,20 @@ The official operator reconciles a `RabbitmqCluster` custom resource into a Stat
 
 That second half is what changes a design: broker topology stops being imperative setup and becomes declarative state living beside the application manifests and reconciled continuously. Reach for it whenever RabbitMQ runs on Kubernetes at all, because the alternative is a hand-maintained StatefulSet that gets the ordering of a quorum-aware rolling restart wrong. Note that the topology operator's reconciliation and the broker's own definitions import can both claim ownership of the same object, so pick one.
 
+### Rancher
+**Short:** Management platform that provisions and operates many Kubernetes clusters from one console.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+**Link:** https://www.rancher.com/
+
+### Rancher Desktop
+**Short:** Open source desktop app that runs a container engine and a local Kubernetes cluster.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+**Link:** https://rancherdesktop.io/
+
 ### Readiness and liveness
 **Short:** Distinct health probes: readiness gates traffic until dependencies load, liveness restarts a wedged process.
 **Kind:** concept
@@ -1378,6 +2067,31 @@ That second half is what changes a design: broker topology stops being imperativ
 They answer different questions and Kubernetes acts on them differently. A failing readiness probe removes the pod's address from its Service endpoints, so traffic stops arriving while the container keeps running; a failing liveness probe kills the container and the kubelet restarts it. A startup probe exists to cover slow initialization, disabling the other two until it first succeeds, which is the correct fix for a container a liveness probe keeps killing during a long warm-up.
 
 The classic outage is a liveness probe that checks a downstream dependency: the database wobbles, every replica fails liveness at once, and the cluster restarts a fleet that was otherwise healthy. Liveness should test only that this process is not wedged and that a restart would help, while dependency checks belong in readiness. Also make readiness fail on shutdown before the process stops accepting connections, or endpoint removal races the terminating pod and requests are dropped mid-rollout.
+
+### regctl
+**Short:** CLI that inspects and edits images in registries, including referrers.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
+
+### release-please
+**Short:** Tool from Google that opens release pull requests, bumps versions and writes changelogs from Conventional Commits.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+**Link:** https://github.com/googleapis/release-please
+
+### ROCm Kubernetes device plugin
+**Short:** AMD Kubernetes device plugin that allocates amd.com/gpu and scores GPU subsets by NUMA and xGMI.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, gpu/multi-gpu-and-collectives @2
+
+### RootlessKit
+**Short:** User-namespace fake-root tool that rootless dockerd and buildkitd run inside.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
 
 ### runc
 **Short:** The reference OCI runtime: creates and runs a container from a bundle using Linux namespaces and cgroups.
@@ -1395,6 +2109,12 @@ You never invoke it directly outside debugging, but containerd, CRI-O, Docker an
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, platform-delivery/container-and-image @2
 
+### runwasi
+**Short:** containerd subproject that runs WebAssembly as Kubernetes workloads.
+**Kind:** tech
+**Lang:** rust
+**Roles:** platform-delivery/container-and-image @1
+
 ### Salt
 **Short:** Configuration-management system with a high-fan-out push/pull model over YAML plus Jinja state files.
 **Kind:** tech
@@ -1404,6 +2124,19 @@ You never invoke it directly outside debugging, but containerd, CRI-O, Docker an
 Salt's distinguishing piece is its transport: minions hold a persistent message-bus connection to the master, so a command fans out to thousands of hosts and returns in seconds instead of opening an SSH session each. Configuration is declarative state files in YAML rendered through Jinja, with pillar data supplying per-minion values and grains supplying facts, and the beacon and reactor system lets a minion-side event trigger a state run, which is how Salt does event-driven automation. An agentless SSH mode exists for hosts that cannot run a minion.
 
 Reach for it at fleet sizes where per-host SSH becomes the bottleneck, or when you want remote execution and configuration management in one tool with an event bus underneath. The costs are master and minion infrastructure to secure, where key acceptance is a real trust decision, a YAML-plus-Jinja layering that becomes hard to read, and a community that has thinned relative to Ansible's.
+
+### SaltStack
+**Short:** Configuration management and remote execution system that applies state files to minions over an event bus.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1
+**Link:** https://saltproject.io/
+
+### Security Profiles Operator
+**Short:** Kubernetes operator that distributes seccomp, SELinux and AppArmor profiles to nodes.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/supply-chain-and-runtime-security @2
 
 ### semantic-release
 **Short:** CI tool deriving the next semver version from Conventional Commits and publishing the tag, changelog and release.
@@ -1473,6 +2206,19 @@ Reach for it when you cannot rebuild an image properly, such as a vendor image o
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, model-training/distributed-training @2
 
+### soci-snapshotter
+**Short:** AWS containerd snapshotter that lazy-pulls image layers using an index next to the image.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
+
+### Spacelift
+**Short:** IaC orchestration platform that runs Terraform, OpenTofu, Pulumi and Ansible with policy checks and drift detection.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1
+**Link:** https://spacelift.io/
+
 ### Spinnaker
 **Short:** Multi-cloud continuous delivery platform with pipeline stages for canary, blue-green and rollback deployments.
 **Kind:** tech
@@ -1483,11 +2229,24 @@ Spinnaker is a multi-cloud delivery platform assembled from a set of microservic
 
 Reach for it in a large organization deploying across several clouds where release governance, meaning approvals, staged promotion across environments and regions and automated canaries, is the actual requirement. The cost is substantial, since it is many services to run and upgrade and it predates the Kubernetes-native GitOps generation. Smaller teams get most of the value from Argo CD with Argo Rollouts or Flagger at a fraction of the weight.
 
+### SPIRE Controller Manager
+**Short:** SPIRE component that manages registration entries as Kubernetes CRDs.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/authentication-and-identity @2
+
 ### SR-IOV Network Device Plugin
 **Short:** Kubernetes device plugin that advertises a NIC's SR-IOV virtual functions as allocatable resources, so each pod gets its own VF.
 **Kind:** tech
 **Lang:** go
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, runtime-systems/io-networking-and-syscalls @3
+
+### SST
+**Short:** Framework that defines and deploys full-stack apps on AWS and Cloudflare from TypeScript config.
+**Kind:** tech
+**Lang:** js
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1
+**Link:** https://sst.dev/
 
 ### stakater/Reloader
 **Short:** Kubernetes controller that triggers a rolling restart when a mounted ConfigMap or Secret changes.
@@ -1498,6 +2257,18 @@ Reach for it in a large organization deploying across several clouds where relea
 You opt in with an annotation on the Deployment, StatefulSet or DaemonSet, either an auto annotation that follows everything the pod template mounts or references, or a reload annotation naming specific objects, and the controller then patches a dummy environment variable in the pod template on change, which is what makes the Deployment controller perform an ordinary rolling update.
 
 Reach for it because the gap is real and surprising: a ConfigMap mounted as a volume is updated in place after a delay, one consumed through `envFrom` is not updated at all, and an application that reads its configuration once at startup silently keeps the old values either way. The alternative needing no controller is putting a hash of the config into a pod template annotation, which Helm charts commonly do; Reloader is the answer when you do not control the chart or the config changes outside the release.
+
+### stargz-snapshotter
+**Short:** containerd snapshotter that converts images to eStargz and lazy-pulls them.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
+
+### startupProbe
+**Short:** Kubernetes probe that gates liveness and readiness checks until a slow app has started.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### Statsig
 **Short:** Experimentation platform for feature flags and A/B tests with automated metric readouts.
@@ -1519,6 +2290,13 @@ Strimzi runs Kafka on Kubernetes through custom resources. A `Kafka` resource de
 
 Reach for it when Kafka must run inside your own cluster for data residency, cost or platform consistency, and you want topic and user management to be declarative. What it does not remove is Kafka expertise, since partition sizing, retention, storage class performance, rack awareness and rolling restarts remain yours, and a broker rolled at the wrong moment is an availability incident. A managed Kafka removes that operational surface at a price.
 
+### Talos Linux
+**Short:** Immutable Linux OS with no shell or SSH, managed through an API, that exists only to run Kubernetes.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+**Link:** https://www.talos.dev/
+
 ### Tekton
 **Short:** Kubernetes-native CI/CD: pipelines and reusable Tasks modeled as CRDs, each step running in its own pod.
 **Kind:** tech
@@ -1528,6 +2306,12 @@ Reach for it when Kafka must run inside your own cluster for data residency, cos
 A Task is a list of steps, each a container image with a command, and all steps of one task run in a single pod sharing a workspace volume; a Pipeline wires tasks into a DAG and a PipelineRun is one execution. Because those are all Kubernetes custom resources, your CI history is objects you can query with `kubectl` and secure with RBAC, rather than state locked inside a CI server. Tasks are reusable and shareable, so a pipeline becomes mostly composition of published tasks with parameters.
 
 It suits platform teams standardising delivery on Kubernetes, especially alongside signing of the artifacts a run produced. The cost is that you are assembling a CI system out of primitives rather than buying one with a finished UI.
+
+### Temporal Worker Controller
+**Short:** Kubernetes operator that automates Temporal pinned worker versioning on a fleet.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-movement/workflow-and-durable-execution @2
 
 ### Terraform
 **Short:** Declarative cloud-agnostic infrastructure-as-code tool: HCL config, provider plugins, state file, plan and apply.
@@ -1544,6 +2328,12 @@ Two habits separate calm operations from incidents. Save the plan and apply that
 **Kind:** api
 **Lang:** *
 **Roles:** platform-delivery/infrastructure-as-code-and-config @1, devtools/static-analysis-and-linting @2
+
+### Terraform Stacks
+**Short:** HCP Terraform feature that plans components and deployments as one unit.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/infrastructure-as-code-and-config @1
 
 ### terraform test
 **Short:** Terraform 1.6+ native test framework running assertions against plans or real applies from HCL test files.
@@ -1587,6 +2377,18 @@ Test Kitchen runs a matrix of platforms against a configuration-management codeb
 
 Reach for it when cookbooks or roles run on several distributions and a regression would otherwise be found in production. The costs are wall-clock time, since real machines boot per platform per run, and maintaining the matrix as distributions come and go. Its relevance tracks that of mutable-machine configuration management generally; on immutable infrastructure the equivalent check is building an image with Packer and testing that artifact.
 
+### tini
+**Short:** Minimal init process for containers that forwards signals and reaps zombies.
+**Kind:** tech
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1, runtime-systems/memory-processes-and-os @3
+
+### trust-manager
+**Short:** cert-manager add-on that distributes CA bundles to namespaces.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/secrets-and-cryptography @2
+
 ### Unleash
 **Short:** Open-source feature flag server for runtime toggles, gradual rollout and kill switches across services.
 **Kind:** tech
@@ -1622,6 +2424,12 @@ Reach for it for cluster-level disaster recovery and for the migration case. Be 
 Volcano is a batch scheduler that runs alongside or in place of the default Kubernetes scheduler for jobs that name it. Its unit is a pod group with a minimum member count, and gang scheduling means it admits either all of them or none, which is what a distributed training job needs, since half the workers running while the rest wait deadlocks the collective and burns accelerators. Queues carry weights and capacities for fair sharing between teams, plugins add binpack, task topology and NUMA or GPU-topology-aware placement, and it supports preemption and reclaim between queues.
 
 Reach for it on a shared cluster running distributed training or HPC-style jobs, where the default scheduler's pod-at-a-time model produces deadlock and fragmentation. The costs are a second scheduler to operate and reason about, workloads that must be labelled to use it, and a feature surface aimed at batch that adds nothing for long-running services. Kueue is the lighter alternative when you need quota and gang admission but are content to let the default scheduler place pods.
+
+### VolumeAttributesClass
+**Short:** Kubernetes resource that changes IOPS or volume type of a bound PVC through CSI.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, data-stores/object-and-file-storage @2
 
 ### VPA
 **Short:** Kubernetes Vertical Pod Autoscaler: recommends or applies right-sized CPU and memory requests from observed usage.
