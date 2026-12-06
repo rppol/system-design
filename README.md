@@ -739,6 +739,7 @@ you cannot teach Server Components honestly without the framework that implement
 | [Fiber & Reconciliation](src/main/java/com/rutik/systemdesign/react/fiber_and_reconciliation/fiber_and_reconciliation.md) | The fiber node, current/workInProgress double buffering, the work loop, render vs commit, lanes |
 | [Concurrent Rendering & Transitions](src/main/java/com/rutik/systemdesign/react/concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md) | Interruptible rendering, `startTransition`, `useDeferredValue`, priority lanes, effect timing |
 | [Suspense & Error Boundaries](src/main/java/com/rutik/systemdesign/react/suspense_and_error_boundaries/suspense_and_error_boundaries.md) | Boundary placement, the `use()` hook, streaming SSR, request waterfalls, what boundaries miss |
+| [View Transitions & Animation](src/main/java/com/rutik/systemdesign/react/view_transitions_and_animation/view_transitions_and_animation.md) | `<ViewTransition>` and `addTransitionType`, exit animations vs unmount, FLIP in a reconciled tree, list motion under concurrency, `prefers-reduced-motion` |
 | [React Performance & Profiling](src/main/java/com/rutik/systemdesign/react/react_performance_and_profiling/react_performance_and_profiling.md) | Profiler API, React Performance Tracks, `<Activity>`, virtualization, `React.lazy`, measuring first |
 | [The React Compiler](src/main/java/com/rutik/systemdesign/react/the_react_compiler/the_react_compiler.md) | Compiler 1.0, Babel AST to HIR, mutability analysis, conditional memoization, the directives |
 
@@ -774,6 +775,7 @@ you cannot teach Server Components honestly without the framework that implement
 | [Design a Dashboard with Server Components](src/main/java/com/rutik/systemdesign/react/case_studies/design_a_dashboard_with_server_components.md) | The client/server boundary in a real app, streaming a slow widget, per-widget Suspense, `"use cache"` lifetimes |
 | [Design a Micro-Frontend Platform](src/main/java/com/rutik/systemdesign/react/case_studies/design_a_micro_frontend_platform.md) | Module Federation vs Multi-Zones vs iframes, shared-dependency versioning, independent deploys |
 | [Design an AI Chat Streaming UI](src/main/java/com/rutik/systemdesign/react/case_studies/design_an_ai_chat_streaming_ui.md) | Token streaming over SSE, backpressure into the DOM, cancel and regenerate, markdown-safe rendering |
+| [Design a Data Grid and Spreadsheet at 100k Cells](src/main/java/com/rutik/systemdesign/react/case_studies/design_a_data_grid_and_spreadsheet.md) | Two-axis virtualization, a `useSyncExternalStore` cell store, focus that survives unmount, Excel clipboard paste, undo for bulk edits |
 
 See the [React Master Index](src/main/java/com/rutik/systemdesign/react/README.md) for the full learning path, the Senior/Principal tiers, and the cross-reference map.
 
@@ -1537,7 +1539,7 @@ Each chapter covers the book's sections in depth with Mermaid/ASCII diagrams, a 
 | **Go backend / platform engineer** | `go/` phases 1-3 (language → concurrency → runtime) → phase 4 (stdlib services) → Go case studies → `devops/` for the platform layer |
 | **Rust systems / backend engineer** | `rust/` phases 1-3 (ownership, types, concurrency and async) → phase 5 (services) → Rust case studies; `cs_fundamentals/memory_models_and_concurrency_theory` for the theory under atomics |
 | **Frontend / full-stack engineer** | `frontend_platform/` phase 1 (browser + DOM + CSS) → `typescript/` phases 1-2 (language) → `react/` phases 1-4 → React case studies → `frontend_platform/` phase 4 for Web Vitals and a11y |
-| **Frontend system-design interview (2 weeks)** | `react/` phases 1-2 → `frontend_platform/web_performance_and_core_web_vitals` and `accessibility_and_wcag` → all 7 React case studies |
+| **Frontend system-design interview (2 weeks)** | `react/` phases 1-2 → `frontend_platform/web_performance_and_core_web_vitals` and `accessibility_and_wcag` → all 8 React case studies |
 | **Performance engineer** | `backend/performance_engineering_method/` → `backend/tail_latency_and_fan_out/` → `backend/queueing_theory_for_capacity/` → `backend/off_cpu_and_ebpf_analysis/` → `backend/performance_incident_playbook/` |
 | **MLOps / ML platform engineer** | `mlops/` phases 1-2 (artifacts, gates, release) → phase 3 (serving infrastructure) → phase 5 (running AI in production) → MLOps case studies; `devops/` for the Kubernetes and GPU substrate |
 | **LLM/AI engineer** | `llm/foundations_and_architecture/` → `llm/rag_fundamentals/` → `llm/agents_and_tool_use/` → LLM case studies |

@@ -97,7 +97,7 @@ full table lives in `server_components_and_server_functions` §12 and §10.
 
 ---
 
-## Module List — 21 Modules (5 Phases)
+## Module List - 22 Modules (5 Phases)
 
 | # | Module Directory | Phase | Key Concepts |
 |---|-----------------|-------|-------------|
@@ -122,6 +122,7 @@ full table lives in `server_components_and_server_functions` §12 and §10.
 | 19 | `styling_and_design_systems/` | 5 — Application Engineering | Tailwind v4, CSS Modules, vanilla-extract, Panda, why runtime CSS-in-JS struggles with RSC, shadcn and Base UI, tokens |
 | 20 | `testing_and_frontend_ci/` | 5 | RTL, role queries, `act()`, Vitest browser mode, Playwright, MSW 3, Storybook 10, visual regression, the UI test pyramid |
 | 21 | `react_architecture_and_antipatterns/` | 5 | Feature-sliced structure, the client/server seam, micro-frontends and Module Federation, migration, the antipattern catalogue |
+| 22 | `view_transitions_and_animation/` | 2 | `<ViewTransition>` and `addTransitionType` `[19.3]`, exit animations vs unmount, FLIP in a reconciled tree, list motion under concurrency, `useDeferredValue` crossfades, `prefers-reduced-motion` |
 
 **Two ordering decisions that are deliberate, not accidents:**
 
@@ -142,7 +143,7 @@ None. **Never name a file `*_deep_dive.md` or `*_internals.md`** — `DEEP_NAME_
 
 ---
 
-## Case Studies — 7
+## Case Studies - 8
 
 11-section principal template, **900-1100 lines each**, 10-16 Q&As in §11.
 
@@ -155,6 +156,7 @@ None. **Never name a file `*_deep_dive.md` or `*_internals.md`** — `DEEP_NAME_
 | `case_studies/design_a_dashboard_with_server_components.md` | The client/server boundary in a real app, streaming a slow widget, per-widget Suspense, `"use cache"` lifetimes |
 | `case_studies/design_a_micro_frontend_platform.md` | Module Federation vs Multi-Zones vs iframes, shared-dependency versioning, independent deploys, runtime failure isolation |
 | `case_studies/design_an_ai_chat_streaming_ui.md` | Token streaming over SSE, backpressure into the DOM, optimistic user turn, cancel and regenerate, markdown-safe rendering |
+| `case_studies/design_a_data_grid_and_spreadsheet.md` | Two-axis virtualization, a cell store outside React read through `useSyncExternalStore`, keyboard focus that survives unmount, Excel clipboard paste, undo for bulk edits |
 
 Quality bar: executable code in §4; at least one `// BROKEN` to `// FIX` pair in §4; §6 names
 **real companies with real published numbers**, never "a large e-commerce site"; §9
@@ -177,7 +179,7 @@ case study, no exceptions.**
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 21 modules) plus two curated tiers, which are
+`README.md` documents the **Full Path** (all 22 modules) plus two curated tiers, which are
 **different cuts, not nested depths**. Membership is declared ONCE, in the
 `<!-- study-paths -->` block in this section's `README.md`, with case studies under a
 `case_studies` pseudo-module. Order comes from `STUDY_ORDER.react` in `game/app.js`.
