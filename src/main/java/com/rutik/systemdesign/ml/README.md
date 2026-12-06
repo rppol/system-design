@@ -18,11 +18,11 @@ Key insight: the majority of ML failures are not algorithm failures — they are
 
 ## What This Section Covers
 
-Forty-eight modules organized across eight learning phases take you from linear algebra through production MLOps. Twelve topics contain deep-dive sub-files (42 sub-files total), and `case_studies/cross_cutting/` contains five shared-primitive files, all following the same 14-section template used throughout this repository. Twenty-seven end-to-end case studies — each covering a real-world ML system — demonstrate how individual concepts combine into full system designs. A dedicated algorithm-selection module (#34) consolidates the "which algorithm, when and why" rationale referenced by every case study. The section is structured so it can be read sequentially as a learning curriculum or used as a reference when preparing for a specific interview topic.
+Fifty modules organized across eight learning phases take you from linear algebra through production MLOps. Thirteen topics contain deep-dive sub-files (45 sub-files total), and `case_studies/cross_cutting/` contains five shared-primitive files, all following the same 14-section template used throughout this repository. Thirty end-to-end case studies, each covering a real-world ML system, demonstrate how individual concepts combine into full system designs. A dedicated algorithm-selection module (#34) consolidates the "which algorithm, when and why" rationale referenced by every case study. The section is structured so it can be read sequentially as a learning curriculum or used as a reference when preparing for a specific interview topic.
 
 ---
 
-## All Topics (48 Modules)
+## All Topics (50 Modules)
 
 | # | Topic | Key Concepts | Phase | Difficulty |
 |---|-------|-------------|-------|------------|
@@ -74,12 +74,14 @@ Forty-eight modules organized across eight learning phases take you from linear 
 | 46 | [Fairness and Responsible AI](fairness_and_responsible_ai/fairness_and_responsible_ai.md) | Fairness definitions + impossibility, disparate impact, pre/in/post-processing mitigation, proxies, model cards, EU AI Act | 7 — Advanced Topics | Advanced |
 | 47 | [MLflow Deep Dive](mlflow_deep_dive/mlflow_deep_dive.md) | Tracking server and backend schema, artifact access modes, the `MLmodel` format, signatures and enforcement, registry aliases vs stages, autolog gaps, MLflow 3 migration, tracing and prompt registry | 5 — ML Systems & Infrastructure | Advanced |
 | 48 | [Transfer Learning and Domain Adaptation](transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md) | Pretrain-then-adapt ladder (feature extraction, fine-tuning, discriminative LRs), covariate/label/concept shift, importance weighting, domain-adversarial training, MMD, BatchNorm adaptation, test-time adaptation, self-training, negative transfer | 7 — Advanced Topics | Advanced |
+| 49 | [JAX and XLA](jax_and_xla/jax_and_xla.md) | Tracing and jaxprs, jit/grad/vmap, pytrees, jax.sharding (Explicit/Auto) and shard_map, XLA HLO and fusion, Pallas, recompilation pitfalls | 5 - ML Systems & Infrastructure | Advanced |
+| 50 | [Continual Learning](continual_learning/continual_learning.md) | Stability-plasticity, task/domain/class-incremental, EWC/SI, LwF, replay (ER, DER++, iCaRL), A-GEM, class-IL bias correction, ACC/BWT/FWT and forgetting metrics, loss of plasticity | 7 - Advanced Topics | Advanced |
 
 ---
 
 ## Sub-Files Index
 
-Forty-two deep-dive sub-files provide topic-level detail beyond what a single README can cover. Each follows the full 14-section template with a minimum of 15 interview Q&As.
+Forty-five deep-dive sub-files provide topic-level detail beyond what a single README can cover. Each follows the full 14-section template with a minimum of 15 interview Q&As.
 
 ### supervised_learning/ (4 sub-files)
 
@@ -99,7 +101,7 @@ Forty-two deep-dive sub-files provide topic-level detail beyond what a single RE
 | [xgboost_lightgbm.md](ensemble_methods/xgboost_lightgbm.md) | XGBoost and LightGBM | Second-order gradients, GOSS, EFB, histogram-based splits, GPU training, hyperparameters |
 | [stacking_and_blending.md](ensemble_methods/stacking_and_blending.md) | Stacking and Blending | Meta-learners, cross-val stacking, blending, model diversity, leakage prevention |
 
-### computer_vision/ (5 sub-files)
+### computer_vision/ (7 sub-files)
 
 | File | Topic | Key Concepts |
 |------|-------|-------------|
@@ -108,6 +110,8 @@ Forty-two deep-dive sub-files provide topic-level detail beyond what a single RE
 | [vision_transformers.md](computer_vision/vision_transformers.md) | Vision Transformers | ViT, DeiT, Swin Transformer, patch embeddings, positional encodings, attention maps |
 | [self_supervised_vision.md](computer_vision/self_supervised_vision.md) | Self-Supervised Vision | MAE, DINO, SimCLR for vision, contrastive pretraining, linear probing, fine-tuning |
 | [open_vocabulary_and_vision_foundation.md](computer_vision/open_vocabulary_and_vision_foundation.md) | Open-Vocabulary Detection and Vision Foundation Models | Grounding DINO, OWL-ViT/OWLv2, CLIP text queries, DINOv2/DINOv3 backbones, naming classes at inference time |
+| [video_understanding.md](computer_vision/video_understanding.md) | Video Understanding | 3D CNN, two-stream, SlowFast, TimeSformer, VideoMAE, temporal action localization, frame sampling |
+| [three_d_vision_and_neural_rendering.md](computer_vision/three_d_vision_and_neural_rendering.md) | 3D Vision and Neural Rendering | Depth, PointNet, PointPillars, BEV (LSS, BEVFormer), NeRF, 3D Gaussian Splatting |
 
 ### recommender_systems/ (6 sub-files)
 
@@ -183,6 +187,12 @@ Forty-two deep-dive sub-files provide topic-level detail beyond what a single RE
 |------|-------|-------------|
 | [offline_rl.md](reinforcement_learning/offline_rl.md) | Offline Reinforcement Learning | Learning from logged data, BCQ, CQL, IQL, Decision Transformer, off-policy evaluation |
 
+### ml_interview_patterns/ (1 sub-file)
+
+| File | Topic | Key Concepts |
+|------|-------|-------------|
+| [ml_interview_formats_and_rounds.md](ml_interview_patterns/ml_interview_formats_and_rounds.md) | ML Interview Formats and Rounds | ML coding from scratch, breadth round, ML design round, project deep dive, what each round measures |
+
 ### case_studies/cross_cutting/ (5 shared-primitive files)
 
 Infrastructure patterns referenced by multiple case studies. Read just-in-time when a case study references the topic.
@@ -199,9 +209,9 @@ See [`case_studies/cross_cutting/cross_cutting.md`](case_studies/cross_cutting/c
 
 ---
 
-## Case Studies (27)
+## Case Studies (30)
 
-All case studies are in `case_studies/`. All 27 use the 11-section principal template (same format as LLM case studies); studies #1–10 moved to it from the old 12-section layout on 2026-11-25. See [`case_studies/case_studies.md`](case_studies/case_studies.md) for the full learning-path index with dependency map and interview prep shortcuts.
+All case studies are in `case_studies/`. All 30 use the 11-section principal template (same format as LLM case studies); studies #1 to #10 moved to it from the old 12-section layout on 2026-11-25. See [`case_studies/case_studies.md`](case_studies/case_studies.md) for the full learning-path index with dependency map and interview prep shortcuts.
 
 | # | Case Study | Core ML Concepts | Template | Link |
 |---|-----------|-----------------|----------|------|
@@ -232,6 +242,9 @@ All case studies are in `case_studies/`. All 27 use the 11-section principal tem
 | 25 | Design a Document AI Extraction Service | Layout-aware extraction for accounts-payable invoices, per-vendor memory, LLM vs fine-tuned extractor | Principal | [design_document_ai_extraction](case_studies/design_document_ai_extraction.md) |
 | 26 | Design a Company-Wide Experimentation Platform | Concurrent tests on shared traffic, assignment, guardrail metrics, cross-test interference | Principal | [design_experimentation_platform](case_studies/design_experimentation_platform.md) |
 | 27 | Design an LLM + Classical Hybrid Support-Ticket Triage System | Distilled classifier for head categories, LLM for the long tail, routing between them | Principal | [design_llm_hybrid_support_triage](case_studies/design_llm_hybrid_support_triage.md) |
+| 28 | Design a Notification Ranking System | Uplift-based send decisions, one dual variable for the harm price, per-user volume budgets, fatigue features, long-horizon holdouts | Principal | [design_notification_ranking](case_studies/design_notification_ranking.md) |
+| 29 | Design People You May Know | Friends-of-friends with Adamic-Adar, personalized PageRank, GraphSAGE retrieval, reciprocity ranking P(send) x P(accept), privacy gate, network effects in A/B tests | Principal | [design_people_you_may_know](case_studies/design_people_you_may_know.md) |
+| 30 | Design a Visual Search System | Detect and crop the query, metric learning across the catalog-photo gap, IVF-PQ with filters in the scan, one slot per product, re-embedding migration | Principal | [design_visual_search](case_studies/design_visual_search.md) |
 
 ---
 
@@ -265,7 +278,8 @@ Phase 3 — Deep Learning Foundations
         v
 Phase 4 — Domain Specializations
   computer_vision      -->  [sub-files: object_detection, image_segmentation, vision_transformers,
-                             self_supervised_vision, open_vocabulary_and_vision_foundation]
+                             self_supervised_vision, open_vocabulary_and_vision_foundation,
+                             video_understanding, three_d_vision_and_neural_rendering]
   natural_language_processing  -->  [sub-files: bert_and_pretrained_models, attention_and_seq2seq,
                                text_representation_and_retrieval, nlp_evaluation_and_metrics,
                                tokenization_deep_dive, word_embeddings, sequence_labeling_and_crf,
@@ -289,6 +303,7 @@ Phase 5 — ML Systems & Infrastructure
   experiment_tracking_and_versioning
   mlflow_deep_dive
   gpu_and_hardware_optimization
+  jax_and_xla
   active_learning_and_weak_supervision  -->  [sub-file: semi_supervised_learning]
         |
         v
@@ -304,6 +319,7 @@ Phase 7 — Advanced Topics
   self_supervised_and_contrastive_learning
   meta_learning_and_few_shot
   transfer_learning_and_domain_adaptation
+  continual_learning
   causal_inference_and_ml
   adversarial_ml_and_robustness
   privacy_preserving_ml
@@ -313,7 +329,7 @@ Phase 7 — Advanced Topics
         |
         v
 Phase 8 — Interview Consolidation
-  ml_interview_patterns
+  ml_interview_patterns  -->  [sub-file: ml_interview_formats_and_rounds]
 
 [Cross-Cutting Reference — consult any phase]
   model_selection_and_algorithm_choice  ← "which algorithm, when & why"
@@ -384,6 +400,8 @@ computer_vision
   self_supervised_vision.md  -
   vision_transformers.md     -
   open_vocabulary_and_vision_foundation.md  -
+  video_understanding.md  -
+  three_d_vision_and_neural_rendering.md  -
 natural_language_processing
   natural_language_processing.md        senior
   text_classification.md                senior
@@ -437,6 +455,8 @@ mlflow_deep_dive
   mlflow_deep_dive.md  senior
 gpu_and_hardware_optimization
   gpu_and_hardware_optimization.md  -
+jax_and_xla
+  jax_and_xla.md  senior
 active_learning_and_weak_supervision
   active_learning_and_weak_supervision.md  principal
   semi_supervised_learning.md              -
@@ -456,6 +476,8 @@ meta_learning_and_few_shot
   meta_learning_and_few_shot.md  -
 transfer_learning_and_domain_adaptation
   transfer_learning_and_domain_adaptation.md  senior, principal
+continual_learning
+  continual_learning.md  senior, principal
 causal_inference_and_ml
   causal_inference_and_ml.md  principal
 adversarial_ml_and_robustness
@@ -470,6 +492,7 @@ uncertainty_quantification_and_conformal_prediction
   uncertainty_quantification_and_conformal_prediction.md  principal
 ml_interview_patterns
   ml_interview_patterns.md  senior, principal
+  ml_interview_formats_and_rounds.md  senior, principal
 model_selection_and_algorithm_choice
   model_selection_and_algorithm_choice.md  principal
 case_studies
@@ -500,17 +523,20 @@ case_studies
   design_llm_hybrid_support_triage.md  principal
   design_experimentation_platform.md  principal
   design_document_ai_extraction.md  senior, principal
+  design_notification_ranking.md  principal
+  design_people_you_may_know.md  principal
+  design_visual_search.md  senior
 -->
 ## Learning Paths
 
-This section is exhaustive by design — 48 modules from the math spine to production ML and the research frontier. That is the right depth for a reference and the wrong shape for someone two weeks from an interview. So there are **two ways through it**; the browser learning game's **Study** view surfaces both as a **Full / Interview** toggle (Full is the default).
+This section is exhaustive by design: 50 modules from the math spine to production ML and the research frontier. That is the right depth for a reference and the wrong shape for someone two weeks from an interview. So there are **two ways through it**; the browser learning game's **Study** view surfaces both as a **Full / Interview** toggle (Full is the default).
 
-### Full Path (48 modules)
+### Full Path (50 modules)
 
 The complete curriculum in the order above — see [Recommended Learning Order](#recommended-learning-order). Use it for genuine mastery: the math foundations, every domain (CV, time series, RL, GNNs), the advanced-research row (causal, SSL, privacy, adversarial, conformal), and every infrastructure deep-dive. Nothing is dropped.
 
 <!-- study-path-table senior -->
-### Senior Path (29 modules)
+### Senior Path (31 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -536,15 +562,17 @@ The complete curriculum in the order above — see [Recommended Learning Order](
 | 28 | [distributed_training](distributed_training/distributed_training.md) | module page only |
 | 29 | [experiment_tracking_and_versioning](experiment_tracking_and_versioning/experiment_tracking_and_versioning.md) | module page only |
 | 30 | [mlflow_deep_dive](mlflow_deep_dive/mlflow_deep_dive.md) | module page only |
-| 33 | [model_serving_and_inference](model_serving_and_inference/model_serving_and_inference.md) | module page only |
-| 34 | [model_compression_and_efficiency](model_compression_and_efficiency/model_compression_and_efficiency.md) | module page only |
-| 35 | [monitoring_and_drift_detection](monitoring_and_drift_detection/monitoring_and_drift_detection.md) | module page only |
-| 36 | [mlops_and_ci_cd](mlops_and_ci_cd/mlops_and_ci_cd.md) | module page only |
-| 40 | [transfer_learning_and_domain_adaptation](transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md) | module page only |
-| 44 | [interpretability_and_explainability](interpretability_and_explainability/interpretability_and_explainability.md) | module page only |
-| 47 | [ml_interview_patterns](ml_interview_patterns/ml_interview_patterns.md) | module page only |
+| 32 | [jax_and_xla](jax_and_xla/jax_and_xla.md) | module page only |
+| 34 | [model_serving_and_inference](model_serving_and_inference/model_serving_and_inference.md) | module page only |
+| 35 | [model_compression_and_efficiency](model_compression_and_efficiency/model_compression_and_efficiency.md) | module page only |
+| 36 | [monitoring_and_drift_detection](monitoring_and_drift_detection/monitoring_and_drift_detection.md) | module page only |
+| 37 | [mlops_and_ci_cd](mlops_and_ci_cd/mlops_and_ci_cd.md) | module page only |
+| 41 | [transfer_learning_and_domain_adaptation](transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md) | module page only |
+| 42 | [continual_learning](continual_learning/continual_learning.md) | module page only |
+| 46 | [interpretability_and_explainability](interpretability_and_explainability/interpretability_and_explainability.md) | module page only |
+| 49 | [ml_interview_patterns](ml_interview_patterns/ml_interview_patterns.md) | 2 files |
 
-**Not in this path** (19 of 48, Full Path only): `linear_algebra_and_calculus`, `recurrent_neural_networks`, `generative_models`, `computer_vision`, `speech_and_audio_ml`, `multi_task_and_multi_objective_learning`, `anomaly_detection`, `reinforcement_learning`, `gpu_and_hardware_optimization`, `active_learning_and_weak_supervision`, `graph_neural_networks`, `self_supervised_and_contrastive_learning`, `meta_learning_and_few_shot`, `causal_inference_and_ml`, `adversarial_ml_and_robustness`, `privacy_preserving_ml`, `fairness_and_responsible_ai`, `uncertainty_quantification_and_conformal_prediction`, `model_selection_and_algorithm_choice`
+**Not in this path** (19 of 50, Full Path only): `linear_algebra_and_calculus`, `recurrent_neural_networks`, `generative_models`, `computer_vision`, `speech_and_audio_ml`, `multi_task_and_multi_objective_learning`, `anomaly_detection`, `reinforcement_learning`, `gpu_and_hardware_optimization`, `active_learning_and_weak_supervision`, `graph_neural_networks`, `self_supervised_and_contrastive_learning`, `meta_learning_and_few_shot`, `causal_inference_and_ml`, `adversarial_ml_and_robustness`, `privacy_preserving_ml`, `fairness_and_responsible_ai`, `uncertainty_quantification_and_conformal_prediction`, `model_selection_and_algorithm_choice`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior ML / MLE interview** actually probes, anchored on the phases this section already flags as highest-yield (classical ML, ML system design, production ML, interview consolidation). Same learning order, a strict subset of the Full Path. Each group below says why it earns senior time.
@@ -561,7 +589,7 @@ A ruthless cut to what a **senior ML / MLE interview** actually probes, anchored
 | Consolidation | The design framework, anti-patterns, and the "which algorithm, when & why" matrix — final review |
 
 <!-- study-path-table principal -->
-### Principal Path (17 modules)
+### Principal Path (18 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -570,20 +598,21 @@ A ruthless cut to what a **senior ML / MLE interview** actually probes, anchored
 | 19 | [recommender_systems](recommender_systems/recommender_systems.md) | 3 files |
 | 22 | [multi_task_and_multi_objective_learning](multi_task_and_multi_objective_learning/multi_task_and_multi_objective_learning.md) | module page only |
 | 26 | [ml_system_design](ml_system_design/ml_system_design.md) | 5 files |
-| 32 | [active_learning_and_weak_supervision](active_learning_and_weak_supervision/active_learning_and_weak_supervision.md) | module page only |
-| 35 | [monitoring_and_drift_detection](monitoring_and_drift_detection/monitoring_and_drift_detection.md) | module page only |
-| 36 | [mlops_and_ci_cd](mlops_and_ci_cd/mlops_and_ci_cd.md) | module page only |
-| 40 | [transfer_learning_and_domain_adaptation](transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md) | module page only |
-| 41 | [causal_inference_and_ml](causal_inference_and_ml/causal_inference_and_ml.md) | module page only |
-| 42 | [adversarial_ml_and_robustness](adversarial_ml_and_robustness/adversarial_ml_and_robustness.md) | module page only |
-| 43 | [privacy_preserving_ml](privacy_preserving_ml/privacy_preserving_ml.md) | module page only |
-| 44 | [interpretability_and_explainability](interpretability_and_explainability/interpretability_and_explainability.md) | module page only |
-| 45 | [fairness_and_responsible_ai](fairness_and_responsible_ai/fairness_and_responsible_ai.md) | module page only |
-| 46 | [uncertainty_quantification_and_conformal_prediction](uncertainty_quantification_and_conformal_prediction/uncertainty_quantification_and_conformal_prediction.md) | module page only |
-| 47 | [ml_interview_patterns](ml_interview_patterns/ml_interview_patterns.md) | module page only |
-| 48 | [model_selection_and_algorithm_choice](model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md) | module page only |
+| 33 | [active_learning_and_weak_supervision](active_learning_and_weak_supervision/active_learning_and_weak_supervision.md) | module page only |
+| 36 | [monitoring_and_drift_detection](monitoring_and_drift_detection/monitoring_and_drift_detection.md) | module page only |
+| 37 | [mlops_and_ci_cd](mlops_and_ci_cd/mlops_and_ci_cd.md) | module page only |
+| 41 | [transfer_learning_and_domain_adaptation](transfer_learning_and_domain_adaptation/transfer_learning_and_domain_adaptation.md) | module page only |
+| 42 | [continual_learning](continual_learning/continual_learning.md) | module page only |
+| 43 | [causal_inference_and_ml](causal_inference_and_ml/causal_inference_and_ml.md) | module page only |
+| 44 | [adversarial_ml_and_robustness](adversarial_ml_and_robustness/adversarial_ml_and_robustness.md) | module page only |
+| 45 | [privacy_preserving_ml](privacy_preserving_ml/privacy_preserving_ml.md) | module page only |
+| 46 | [interpretability_and_explainability](interpretability_and_explainability/interpretability_and_explainability.md) | module page only |
+| 47 | [fairness_and_responsible_ai](fairness_and_responsible_ai/fairness_and_responsible_ai.md) | module page only |
+| 48 | [uncertainty_quantification_and_conformal_prediction](uncertainty_quantification_and_conformal_prediction/uncertainty_quantification_and_conformal_prediction.md) | module page only |
+| 49 | [ml_interview_patterns](ml_interview_patterns/ml_interview_patterns.md) | 2 files |
+| 50 | [model_selection_and_algorithm_choice](model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md) | module page only |
 
-**Not in this path** (31 of 48, Full Path only): `linear_algebra_and_calculus`, `probability_and_statistics`, `optimization_theory`, `information_theory`, `supervised_learning`, `ensemble_methods`, `unsupervised_learning`, `feature_engineering`, `model_evaluation_and_selection`, `neural_network_fundamentals`, `convolutional_neural_networks`, `recurrent_neural_networks`, `training_deep_networks`, `generative_models`, `computer_vision`, `natural_language_processing`, `information_retrieval_and_search`, `speech_and_audio_ml`, `time_series_forecasting`, `anomaly_detection`, `reinforcement_learning`, `data_pipelines_and_processing`, `distributed_training`, `experiment_tracking_and_versioning`, `mlflow_deep_dive`, `gpu_and_hardware_optimization`, `model_serving_and_inference`, `model_compression_and_efficiency`, `graph_neural_networks`, `self_supervised_and_contrastive_learning`, `meta_learning_and_few_shot`
+**Not in this path** (32 of 50, Full Path only): `linear_algebra_and_calculus`, `probability_and_statistics`, `optimization_theory`, `information_theory`, `supervised_learning`, `ensemble_methods`, `unsupervised_learning`, `feature_engineering`, `model_evaluation_and_selection`, `neural_network_fundamentals`, `convolutional_neural_networks`, `recurrent_neural_networks`, `training_deep_networks`, `generative_models`, `computer_vision`, `natural_language_processing`, `information_retrieval_and_search`, `speech_and_audio_ml`, `time_series_forecasting`, `anomaly_detection`, `reinforcement_learning`, `data_pipelines_and_processing`, `distributed_training`, `experiment_tracking_and_versioning`, `mlflow_deep_dive`, `gpu_and_hardware_optimization`, `jax_and_xla`, `model_serving_and_inference`, `model_compression_and_efficiency`, `graph_neural_networks`, `self_supervised_and_contrastive_learning`, `meta_learning_and_few_shot`
 <!-- /study-path-table -->
 
 A different cut, not senior-plus-extras. The Principal Path probes what a staff ML engineer is accountable for beyond a model: problem framing, measurement that survives contact with a business, and the consequences of shipping a wrong prediction. Roughly half of it is material the Senior Path never covers, and it is usually the smaller list -- depth of judgment, not depth of syllabus.

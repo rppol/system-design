@@ -5,7 +5,7 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 
 ---
 
-## Module List — 48 Modules
+## Module List - 50 Modules
 
 | Module Directory | Phase | Key Concepts | Sub-files |
 |-----------------|-------|-------------|-----------|
@@ -24,7 +24,7 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | `training_deep_networks/` | 3 | LR warmup, gradient clipping, mixed precision, augmentation | — |
 | `pytorch_deep_dive/` | 3 | Storage/strides/views, autograd tape, caching allocator, torch.compile guards and recompilation, autocast policy, DataLoader workers, nn.Module internals, torch.export | — |
 | `generative_models/` | 3 | VAEs, GANs, Diffusion (DDPM), mode collapse, FID | — |
-| `computer_vision/` | 4 | Object detection, segmentation, ViT, CLIP, SSL | object_detection, image_segmentation, vision_transformers, self_supervised_vision, open_vocabulary_and_vision_foundation |
+| `computer_vision/` | 4 | Object detection, segmentation, ViT, CLIP, SSL | object_detection, image_segmentation, vision_transformers, self_supervised_vision, open_vocabulary_and_vision_foundation, video_understanding, three_d_vision_and_neural_rendering |
 | `natural_language_processing/` | 4 | Word2Vec, GloVe, TF-IDF, NER, CRF, topic modeling | bert_and_pretrained_models, attention_and_seq2seq, text_representation_and_retrieval, nlp_evaluation_and_metrics, tokenization_deep_dive, word_embeddings, sequence_labeling_and_crf, text_classification, topic_modeling, language_modeling, syntactic_parsing |
 | `recommender_systems/` | 4 | Two-tower, collaborative filtering, LTR, bandits | collaborative_filtering, deep_learning_recommenders, retrieval_and_ranking, content_and_hybrid, online_learning_and_bandits, generative_recommenders |
 | `time_series_forecasting/` | 4 | ARIMA, Prophet, DeepAR, Temporal Fusion Transformer | time_series_foundation_models |
@@ -42,7 +42,7 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | `graph_neural_networks/` | 7 | GCN, GraphSAGE, GAT, GIN, message passing, PyG | — |
 | `self_supervised_and_contrastive_learning/` | 7 | NT-Xent, BYOL, ELECTRA, graph SSL, tabular SSL | — |
 | `causal_inference_and_ml/` | 7 | Potential outcomes, propensity scores, uplift, CausalForest | — |
-| `ml_interview_patterns/` | 8 | Design framework, debug checklist, tradeoff templates | — |
+| `ml_interview_patterns/` | 8 | Design framework, debug checklist, tradeoff templates | ml_interview_formats_and_rounds |
 | `model_selection_and_algorithm_choice/` | Cross-cutting | Algorithm decision matrix, problem-type → algorithm mapping, data-size vs complexity regimes | — |
 | `active_learning_and_weak_supervision/` | 5 | Uncertainty/diversity sampling, QBC, BALD, Snorkel labeling functions, label model, data-centric AI | semi_supervised_learning |
 | `adversarial_ml_and_robustness/` | 7 | FGSM/PGD/C&W evasion, poisoning, backdoors, model extraction, membership inference, adversarial training, randomized smoothing | — |
@@ -57,16 +57,18 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | `meta_learning_and_few_shot/` | 7 | N-way K-shot, Prototypical Networks, MAML/Reptile, episodic training, metric vs optimization-based | — |
 | `fairness_and_responsible_ai/` | 7 | Fairness definitions + impossibility, disparate impact, pre/in/post mitigation, proxies, model cards, EU AI Act | — |
 | `transfer_learning_and_domain_adaptation/` | 7 | Pretrain-then-adapt ladder, covariate/label/concept shift, importance weighting, DANN, MMD, BatchNorm adaptation, test-time adaptation, self-training, negative transfer | — |
+| `jax_and_xla/` | 5 | Tracing and jaxprs, jit/grad/vmap, pytrees, jax.sharding and shard_map, XLA HLO and fusion, Pallas, recompilation | - |
+| `continual_learning/` | 7 | Stability-plasticity, task/domain/class-incremental, EWC/SI, LwF, replay (ER, DER++, iCaRL), A-GEM, ACC/BWT/FWT, loss of plasticity | - |
 
 ---
 
-## Sub-Files — 42 Topic Sub-Files
+## Sub-Files - 45 Topic Sub-Files
 
 | Module | Sub-files |
 |--------|-----------|
 | `supervised_learning/` | linear_models, support_vector_machines, decision_trees, bayesian_methods |
 | `ensemble_methods/` | random_forests, gradient_boosting, xgboost_lightgbm, stacking_and_blending |
-| `computer_vision/` | object_detection, image_segmentation, vision_transformers, self_supervised_vision, open_vocabulary_and_vision_foundation |
+| `computer_vision/` | object_detection, image_segmentation, vision_transformers, self_supervised_vision, open_vocabulary_and_vision_foundation, video_understanding, three_d_vision_and_neural_rendering |
 | `natural_language_processing/` | bert_and_pretrained_models, attention_and_seq2seq, text_representation_and_retrieval, nlp_evaluation_and_metrics, tokenization_deep_dive, word_embeddings, sequence_labeling_and_crf, text_classification, topic_modeling, language_modeling, syntactic_parsing |
 | `recommender_systems/` | collaborative_filtering, deep_learning_recommenders, retrieval_and_ranking, content_and_hybrid, online_learning_and_bandits, generative_recommenders |
 | `ml_system_design/` | design_framework, feature_store_design, training_pipeline_design, ab_testing_for_ml, latency_and_throughput_optimization, classical_ml_vs_llm |
@@ -76,13 +78,14 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | `recurrent_neural_networks/` | state_space_models |
 | `time_series_forecasting/` | time_series_foundation_models |
 | `reinforcement_learning/` | offline_rl |
+| `ml_interview_patterns/` | ml_interview_formats_and_rounds |
 
 ---
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 48 modules = "Recommended Learning Order")
-plus two curated tiers: **Senior** (29 modules) and **Principal** (17). They are
+`README.md` documents the **Full Path** (all 50 modules = "Recommended Learning Order")
+plus two curated tiers: **Senior** (31 modules) and **Principal** (18). They are
 different cuts, not nested depths — senior is the craft (train it, debug the leakage,
 ship the serving path), principal is the judgment (which modelling approach at what cost,
 what failure modes, what you tell a team *not* to do), so principal is the smaller list
@@ -96,7 +99,7 @@ which the game fetches at boot. The tier tables in `README.md` sit between
 `<!-- study-path-table <tier> -->` markers and are **generated** — regenerate with
 `python3 game/extract.py --write-paths`; a hand-edited or stale block fails
 `extract.py --strict` and the Pages deploy. Case studies are tiered the same way from the
-`case_studies` entry of that block (13 senior / 13 principal of the 27), driving the Level
+`case_studies` entry of that block (14 senior / 15 principal of the 30), driving the Level
 filter on the game's Case Studies tab. The README also carries a Knowledge-Question Map
 and a 6-week Study Plan (prose; no path impact).
 
@@ -115,24 +118,24 @@ on explicit request (each needs the full "Adding a New ML Module" procedure + ST
 | Fairness / Responsible AI | DONE (2026-07-07) | Built as `fairness_and_responsible_ai/` (standalone) |
 | Information retrieval / search | DONE (2026-07-07) | Built as `information_retrieval_and_search/` (standalone) |
 | Transfer learning & domain adaptation | DONE (2026-11-25) | Built as `transfer_learning_and_domain_adaptation/` |
-| JAX and XLA | P1 (2026-11-25 gap analysis; dropped, not built) | Planned as `jax_and_xla/` (not `_deep_dive`, which marks technology product pages): tracing and jaxprs, jit/grad/vmap, pytrees, `jax.sharding` and `shard_map`, XLA HLO and fusion, Pallas, recompilation pitfalls |
-| Continual learning | P1 (2026-11-25; dropped, not built) | Planned as `continual_learning/`: stability-plasticity, EWC/SI, replay, LwF, class- vs task-incremental, forgetting and backward-transfer metrics |
-| ML interview formats and rounds | P1 (2026-11-25; dropped, not built) | Planned as `ml_interview_patterns/ml_interview_formats_and_rounds.md`: ML coding from scratch, breadth, ML design, project deep dive |
-| Video understanding | P1 (2026-11-25; dropped, not built) | Planned as `computer_vision/video_understanding.md`: 3D CNN, two-stream, TimeSformer/VideoMAE, temporal action localization, frame-sampling cost |
-| 3D vision and neural rendering | P1 (2026-11-25; dropped, not built) | Planned as `computer_vision/three_d_vision_and_neural_rendering.md`: depth, PointNet, BEV, NeRF, 3D Gaussian Splatting |
-| Case study: notification ranking | P1 (2026-11-25; dropped, not built) | `case_studies/design_notification_ranking.md`: volume optimization, fatigue, multi-objective, holdouts |
-| Case study: people you may know | P1 (2026-11-25; dropped, not built) | `case_studies/design_people_you_may_know.md`: graph candidate generation, GNN ranking, privacy |
-| Case study: visual search | P1 (2026-11-25; dropped, not built) | `case_studies/design_visual_search.md`: image embedding retrieval, product matching, cold start |
+| JAX and XLA | DONE (2026-12-06) | Built as `jax_and_xla/` (not `_deep_dive`, which marks technology product pages) |
+| Continual learning | DONE (2026-12-06) | Built as `continual_learning/` |
+| ML interview formats and rounds | DONE (2026-12-06) | Built as `ml_interview_patterns/ml_interview_formats_and_rounds.md` |
+| Video understanding | DONE (2026-12-06) | Built as `computer_vision/video_understanding.md` |
+| 3D vision and neural rendering | DONE (2026-12-06) | Built as `computer_vision/three_d_vision_and_neural_rendering.md` |
+| Case study: notification ranking | DONE (2026-12-06) | Built as `case_studies/design_notification_ranking.md` |
+| Case study: people you may know | DONE (2026-12-06) | Built as `case_studies/design_people_you_may_know.md` |
+| Case study: visual search | DONE (2026-12-06) | Built as `case_studies/design_visual_search.md` |
 
 ---
 
-## Case Studies — 27 Total
+## Case Studies - 30 Total
 
 `case_studies/` directory. Learning-path index: `case_studies/case_studies.md` (mandatory; update with every new case study).
 
-**Principal 11-section (all 27).** The first ten were migrated from the old 12-section layout on 2026-11-25 (owner decision): design_recommendation_engine, design_fraud_detection, design_search_ranking, design_image_classification_pipeline, design_ads_click_prediction, design_anomaly_detection, design_demand_forecasting, design_content_feed_ranking, design_autonomous_driving_perception, design_ml_platform
+**Principal 11-section (all 30).** The first ten were migrated from the old 12-section layout on 2026-11-25 (owner decision): design_recommendation_engine, design_fraud_detection, design_search_ranking, design_image_classification_pipeline, design_ads_click_prediction, design_anomaly_detection, design_demand_forecasting, design_content_feed_ranking, design_autonomous_driving_perception, design_ml_platform
 
-**Built on the principal template from the start (17):** design_churn_prediction, design_credit_risk_scoring, design_eta_prediction, design_marketplace_matching, design_customer_ltv_prediction, design_multi_touch_attribution, design_dynamic_pricing, design_nlp_classification_pipeline, design_real_time_personalization, design_semantic_search_engine, design_ner_pipeline, design_question_answering_system, design_video_recommendation, design_harmful_content_detection, design_document_ai_extraction, design_experimentation_platform, design_llm_hybrid_support_triage
+**Built on the principal template from the start (20):** design_churn_prediction, design_credit_risk_scoring, design_eta_prediction, design_marketplace_matching, design_customer_ltv_prediction, design_multi_touch_attribution, design_dynamic_pricing, design_nlp_classification_pipeline, design_real_time_personalization, design_semantic_search_engine, design_ner_pipeline, design_question_answering_system, design_video_recommendation, design_harmful_content_detection, design_document_ai_extraction, design_experimentation_platform, design_llm_hybrid_support_triage, design_notification_ranking, design_people_you_may_know, design_visual_search
 
 ---
 
