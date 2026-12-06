@@ -524,6 +524,102 @@ still revealed by find-in-page and anchor links**, and it remains in the DOM, so
 stages it skips — belongs to
 [the rendering pipeline](../browser_architecture_and_the_rendering_pipeline/browser_architecture_and_the_rendering_pipeline.md).
 
+### 6.10 Selectors, scope and positioning that replace JavaScript
+
+Five features moved work from JavaScript and naming conventions into the cascade. Check the
+status column before you use one without a fallback. The data comes from the `web-features`
+package, which Baseline is built on.
+
+| Feature | Replaces | Status |
+|---------|----------|--------|
+| `:has()` | a script that toggles a class on the parent | Baseline widely available (Chrome 105, Safari 15.4, Firefox 121) |
+| native nesting | Sass nesting | Baseline widely available (Chrome 120, Safari 17.2, Firefox 117) |
+| `@property` | animating a value no transition can interpolate | Baseline newly available since 2024-07-09 |
+| `@scope` | BEM prefixes, CSS Modules for scoping | Baseline newly available since 2026-03-24 |
+| anchor positioning | Popper or Floating UI for tooltips and menus | core ships in Chrome 125, Safari 26 and Firefox 147; not yet Baseline as a whole |
+
+**`:has()` selects on what an element contains or what follows it.** It is the first selector
+that looks down or forward instead of up the tree.
+
+```css
+.card:has(img)                  { grid-template-rows: 180px auto; }   /* only cards with an image */
+.field:has(input:invalid)       { --ring: var(--danger); }
+form:has(input:user-invalid) button[type="submit"] { opacity: .5; }
+h2:has(+ p)                     { margin-block-end: .25em; }           /* h2 directly followed by p */
+```
+
+Every DOM change inside the subject can now restyle an ancestor, so the browser must check
+more elements on each mutation. Anchor the selector to a small subject (`.card:has(...)`),
+not to `body:has(...)` or `:has(...)` with no subject, which make every change in the page a
+candidate for re-matching.
+
+**Native nesting matches Sass in shape, not in specificity.** A nested rule behaves as if the
+parent selector were wrapped in `:is()`, and `:is()` takes the specificity of its *most
+specific* argument:
+
+```css
+#sidebar, .panel {
+  & a { color: var(--link); }
+}
+/* equals :is(#sidebar, .panel) a  -> specificity (1,0,1) for BOTH branches,
+   so `.panel a` now beats any later (0,2,1) rule. Sass would emit `.panel a` at (0,1,1). */
+```
+
+Keep IDs out of selector lists that you nest under, and do not nest deeper than three levels.
+A deep nest yields long selectors that are hard to override.
+
+**`@scope` limits a rule to a subtree, with a lower boundary.**
+
+```css
+@scope (.card) to (.card__slot) {
+  img   { border-radius: 8px; }        /* card images, but not images inside the slot */
+  :scope { padding: 16px; }            /* the .card itself */
+}
+```
+
+The scope root in the prelude adds no specificity, so `img` inside `@scope` stays (0,0,1).
+When two scoped rules tie on specificity, **scoping proximity** decides: the rule whose scope
+root is fewer DOM levels away wins, before source order is consulted. This settles the
+nested theme case that plain classes cannot: a `.light` region inside a `.dark` region gets
+light colors, whichever rule comes last in the file.
+
+**`@property` gives a custom property a type.** An unregistered custom property is a token
+string, so the browser cannot interpolate it and a transition jumps. A registered one has a
+syntax, an initial value and an inheritance flag:
+
+```css
+@property --angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.spinner { background: conic-gradient(from var(--angle), #61afef, #282c34);
+           transition: --angle 600ms linear; }
+.spinner:hover { --angle: 360deg; }    /* animates, because --angle is now an <angle> */
+```
+
+`inherits: false` also has a cost benefit: a change on one element does not restyle its whole
+subtree through inheritance.
+
+**Anchor positioning ties one element's position to another, in CSS.**
+
+```css
+.trigger { anchor-name: --menu; }
+.menu {
+  position: absolute;
+  position-anchor: --menu;
+  top: anchor(bottom);
+  left: anchor(left);
+  position-try-fallbacks: flip-block;  /* open upward when there is no room below */
+}
+```
+
+Combined with `popover` (the top layer), this replaces the JavaScript positioning library
+for most tooltips and menus. The menu is placed during layout, not by a script that reads the
+anchor's box and writes `top` and `left` on every scroll. Keep the JavaScript fallback until
+the browsers you support all ship it, and feature-detect with
+`@supports (anchor-name: --x)`.
+
 ---
 
 ## 7. Real-World Examples
@@ -621,6 +717,64 @@ as its own compositing root, and Elements shows a "stacking context" badge.
 carry the same default — the grid idiom is `minmax(0, 1fr)` in place of `1fr`. The symptom is
 always the same: a container that is wider than its declared `max-width`, with no rule
 anywhere in DevTools that explains the width.
+
+### Pitfall 3: one unlayered vendor rule outranks every layer
+
+A team moves its CSS into `@layer reset, base, components, utilities`, then imports a date
+picker's stylesheet the old way. Every rule in that file is unlayered, so it beats all four
+layers whatever its specificity.
+
+```css
+/* BROKEN: the vendor file is unlayered, so (0,0,1) beats (0,3,0) */
+@layer reset, base, components, utilities;
+@import url("datepicker.css");                    /* contains: button { all: unset; } */
+@layer components { .toolbar .actions .btn { padding: 8px 12px; } }   /* (0,3,0), loses */
+
+/* FIX: put the vendor file in a layer you declare before your own */
+@layer reset, vendor, base, components, utilities;
+@import url("datepicker.css") layer(vendor);
+```
+
+The numbers make the failure easy to miss. The vendor selector `button` has specificity
+(0,0,1). Your selector has (0,3,0), three classes against one type selector, and it still
+loses, because layer order is compared before specificity. DevTools shows the vendor rule
+winning with no `!important` anywhere. Search the bundle for `@import` and `<link>` sheets
+outside a layer each time you add a dependency.
+
+### Pitfall 4: `container-type` on a shrink-to-fit element collapses it to 0px
+
+```css
+/* BROKEN: the card is a flex item with no width of its own, so it renders 0px wide */
+.toolbar { display: flex; }
+.card    { container-type: inline-size; }          /* inside .toolbar */
+
+/* FIX: give the container an inline size that does not come from its content */
+.card    { container-type: inline-size; flex: 1 1 320px; }    /* or inline-size: 100% */
+```
+
+`container-type: inline-size` applies inline-size containment: the element's own content no
+longer counts toward its width. A block in normal flow still fills its parent, so the bug
+hides in a simple test page. Inside a flex row, an inline-block, a floated element or an
+absolutely positioned element, the width comes from the content, so the container ends up
+0px wide and every `@container (min-width: 400px)` query is false. Check the computed
+width in DevTools first when a container query never matches.
+
+### Pitfall 5: inputs under 16px make iOS Safari zoom the page
+
+```css
+/* BROKEN: a compact form, 14px text. On focus, iOS Safari zooms in, and the layout is
+   now wider than the screen until the user pinches back */
+input, select, textarea { font-size: 14px; }
+
+/* FIX: 16px or more on form controls, scale the rest of the design around it */
+input, select, textarea { font-size: max(16px, 1rem); }
+```
+
+iOS Safari zooms in on focus when a form control's computed font size is below 16px. The
+common workaround, `maximum-scale=1` in the viewport `<meta>`, also blocks pinch zoom in
+browsers that honor it, such as Chrome on Android, which fails WCAG 1.4.4 (resize text to
+200%). Set controls to at least 16px. If the
+design needs smaller text, change the text around the control, not the control.
 
 ---
 
@@ -771,6 +925,32 @@ independently, and gaps and line names inherit too. The alternatives are fixed h
 not `block`, which is why `all: unset` on a `<div>` leaves an inline box. `revert` restores the
 UA stylesheet, so `all: revert` is the right reset for a widget root, and `revert-layer` rolls
 back to the previous cascade layer instead of the previous origin.
+
+**Q: What does `:has()` let CSS do that it could not before, and what does it cost?**
+**Short:** It styles an element by what it contains or what follows it, which replaces scripts that toggle parent classes, at the cost of more style invalidation on each DOM change.
+
+`.field:has(input:invalid)` styles the wrapper of an invalid input, and `h2:has(+ p)` styles a
+heading followed by a paragraph. Before `:has()`, both needed JavaScript that watched the
+child and set a class on the parent. It is Baseline widely available (Chrome 105, Safari
+15.4, Firefox 121). Because a change deep inside the subject can now restyle the ancestor,
+anchor `:has()` to a narrow subject such as `.card`, never to `body` or a bare `:has()`.
+
+**Q: Why can native CSS nesting produce a different specificity than Sass?**
+**Short:** A nested rule treats the parent list like `:is()`, which takes the highest specificity in the list, so nesting under `#id, .class` gives both branches ID-level specificity.
+
+Sass expands `#sidebar, .panel { a {} }` into two selectors with their own specificity,
+(1,0,1) and (0,1,1). Native nesting resolves it as `:is(#sidebar, .panel) a`, so both branches
+get (1,0,1), and `.panel a` suddenly beats later rules it used to lose to. The fix is to
+keep IDs out of lists you nest under, or to wrap the low-specificity part in `:where()`.
+
+**Q: How do `@scope` and its proximity rule differ from a descendant selector?**
+**Short:** `@scope` adds a lower boundary and adds no specificity for the scope root, and when specificity ties, the rule with the nearer scope root wins before source order.
+
+`.card img` matches every image in the card, including those in nested slots, and adds the
+class to its specificity. `@scope (.card) to (.card__slot) { img {} }` stops at the slot and
+keeps `img` at (0,0,1). Proximity solves nested themes: in a `.light` region inside `.dark`,
+the light rules win because their root is closer, whatever order the rules have in the file.
+It is Baseline newly available since 2026-03-24.
 
 **Q: What does `content-visibility: auto` buy, and what is the risk?**
 **Short:** Skipping layout, style and paint for off-screen subtrees cuts initial layout dramatically, but without contain-intrinsic-size the elements report zero height and the page jumps.
