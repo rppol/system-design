@@ -515,19 +515,36 @@ not evidence of quality** — presenting it as one is how a team invents coverag
 
 ## 7. Real-World Examples
 
-**A payment that silently never happened.** A checkout handler called
-`recordPurchase(order)` without awaiting it. The function posted to an analytics endpoint and
-then wrote a ledger row; when the endpoint 502'd, the promise rejected, nothing caught it, and
-the ledger row was never written. The order still completed, so no user complained. Finance
-found the gap 23 days later, 1,180 orders short. Enabling `no-floating-promises` across `src/`
-found 41 more instances of the same shape, four of them on paths that wrote data.
+**Cloudflare, 2025-09-12: a dependency array that took down the dashboard and the API.** A
+React `useEffect` in the Cloudflare dashboard called the Tenant Service API. Its dependency
+array held an object that was recreated on every state or prop change, so React treated it as
+new on each render and ran the effect again. The call ran many times per render instead of
+once. Combined with a Tenant Service update released at the same time, the load overwhelmed
+the service. The Tenant Service takes part in API request authorization, so API requests
+failed with 5xx errors as well. The impact lasted from 17:57 to 19:12 UTC. The lint lesson is
+narrow and real: `react-hooks/exhaustive-deps` checks that every value the effect reads is
+listed, and it cannot see that a listed object has a new identity on each render. Pair the
+rule with stable values (`useMemo`, primitive IDs in the array) and with server-side
+protection, which is why Cloudflare's remediations included retry jitter and automatic
+rollback rather than a lint change.
 
-**A suppressed dependency array that shipped stale prices.** A currency selector's effect read
-`currency` but listed `[]`, with an `// eslint-disable-next-line react-hooks/exhaustive-deps`
-and the comment "runs once on mount". It did run once, and it captured the currency at mount, so
-switching from USD to EUR re-rendered every label without refetching. The bug survived four
-months and two reviewers because the disable comment read like a decision. The fix was three
-lines and removed the comment.
+**eslint-config-prettier, 2025-07: the lint toolchain as the attack.** An attacker phished
+the credentials of a maintainer and published versions 8.10.1, 9.1.1, 10.1.6 and 10.1.7 of
+`eslint-config-prettier` (CVE-2025-54313, CVSS 7.5). On install, an `install.js` script
+launched a malicious `node-gyp.dll` on Windows. Related packages from the same maintainer,
+including `eslint-plugin-prettier` and `synckit`, were also affected. The fixed versions are
+8.10.2, 9.1.2 and 10.1.8. A lint config is a `devDependency`, and teams often update those
+with less review than runtime code, yet it runs on every developer machine and CI runner
+that installs it. Pin the lockfile, review dev-tool updates like runtime updates, and
+disable install scripts by default (supply-chain controls are in
+[Package Management and Supply Chain](../package_management_and_supply_chain/package_management_and_supply_chain.md)).
+
+**Airbnb and Mercedes-Benz: moving the syntactic pass to oxlint.** In the Oxlint 1.0
+announcement (2025-06-10), Airbnb reported running multi-file rules over 126,000+ files in
+7 seconds on CI, where ESLint's versions of those rules timed out. Mercedes-Benz reported a
+71% drop in lint time after switching from ESLint, and up to 97% on some projects. Both kept
+the lesson that section 8 tabulates: the native linter takes the fast syntactic rules, and
+ESLint with typescript-eslint keeps the type-aware rules that no port yet covers fully.
 
 ---
 
