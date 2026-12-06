@@ -546,6 +546,142 @@ export default async function sitemap() {
 </a>
 ```
 
+### 6.8 The `react-dom` APIs underneath each strategy
+
+Every strategy in this module comes down to a small set of `react-dom` calls. A framework makes them for you, so the question "what does your framework actually call" has a short answer:
+
+| Strategy | Server or build call | Client call |
+|----------|----------------------|-------------|
+| CSR | none | `createRoot(el).render(<App />)` |
+| Streaming SSR on Node | `renderToPipeableStream` from `react-dom/server` | `hydrateRoot` |
+| Streaming SSR on Web streams (edge, Deno) | `renderToReadableStream` from `react-dom/server` | `hydrateRoot` |
+| SSG, one complete page | `prerenderToNodeStream` or `prerender` from `react-dom/static` | `hydrateRoot` |
+| Partial prerender, build the shell | `prerender` with an `AbortSignal`, then store `postponed` | none |
+| Partial prerender, fill the holes per request | `resumeToPipeableStream` or `resume` from `react-dom/server` | `hydrateRoot` |
+| Partial prerender, finish the page at build | `resumeAndPrerenderToNodeStream` or `resumeAndPrerender` from `react-dom/static` | `hydrateRoot` |
+| A crawler gets complete HTML | `renderToPipeableStream`, piped in `onAllReady` | `hydrateRoot` |
+
+Each pair names a Node streams API first and its Web streams twin second. React 19.2 made the Web streams APIs available in Node too, but React still recommends the Node streams APIs there, because Node streams are faster in Node and Web streams do not compress by default, which loses most of the benefit of streaming.
+
+**`react-dom/static` waits for everything.** `prerender` and `prerenderToNodeStream` arrived in React 19 for static generation. They resolve only after every Suspense boundary has its data, and they return `{ prelude, postponed }`: `prelude` is the HTML stream, and `postponed` is `null` when the prelude is complete. They do not stream content as it loads, which is the difference from `renderToPipeableStream`. Only data that suspends, such as a promise read with `use`, is waited for. A fetch inside an effect never runs on the server, so its content is missing from the file.
+
+```tsx
+// scripts/build-page.tsx: runs once per route at build time.
+import { prerenderToNodeStream } from "react-dom/static";
+import { createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+
+export async function buildPage(route: string, outFile: string) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);   // a hung fetch must not hang the build
+  try {
+    const { prelude, postponed } = await prerenderToNodeStream(<Document route={route} />, {
+      bootstrapModules: ["/assets/client-4c1d.js"],
+      signal: controller.signal,
+    });
+    if (postponed) console.warn(`${route}: aborted, unfinished boundaries shipped as fallbacks`);
+    await pipeline(prelude, createWriteStream(outFile));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+```
+
+An abort does not throw away the page. The prelude holds all the HTML rendered before the abort, and every boundary with unfinished children is written in its fallback state, so a slow product-reviews query ships as a skeleton that the client fills after client hydration. `nonce` is not an option on any prerender API. A CSP nonce must be unique per request, so a nonce baked into a static file is both wrong and insecure. A page that needs a script nonce must render per request.
+
+**Partial prerendering with `postponed` `[19.2]`.** The `postponed` value turns an aborted prerender into a resumable one. It is an opaque, JSON-serializable object that records where rendering stopped.
+
+```tsx
+// Build: render until the parts that do not depend on the request are done, then stop.
+const { prelude, postponed } = await prerender(<App path={path} />, { signal: controller.signal });
+await cdn.put(`/shell${path}.html`, prelude);                    // the static shell
+await kv.set(`postponed:${path}`, JSON.stringify(postponed));    // where rendering stopped
+
+// Request: the CDN sends the shell, and the server streams only the holes.
+const state = JSON.parse(await kv.get(`postponed:${path}`));
+const holes = await resume(<App path={path} />, state);         // Web streams
+```
+
+`resume` and `resumeToPipeableStream` continue the same tree into an SSR stream for one request. `resumeAndPrerender` and `resumeAndPrerenderToNodeStream` continue it into static HTML instead, and they also return a new `postponed` if they are aborted again. These are the primitives a framework's partial prerendering can sit on. Next.js 16 exposes the same idea through Cache Components (§6.6), so application code there does not call them directly.
+
+**The options bag on `renderToPipeableStream`.** §6.1 used three options. The full set decides status codes, CSP, resource hints and what a crawler receives.
+
+| Option | What it controls |
+|--------|------------------|
+| `bootstrapScripts`, `bootstrapModules`, `bootstrapScriptContent` | The `<script>` tags that load the client entry. Omit all three and React never runs in the browser |
+| `identifierPrefix` | The `useId` prefix. It must equal the prefix passed to `hydrateRoot`, or every generated id mismatches |
+| `nonce` | The CSP `script-src` nonce, or `{ script, style }` for separate values |
+| `onShellReady` | The shell rendered. Set the status code and call `pipe` here to stream |
+| `onShellError` | The shell failed and no bytes were sent. Send a fallback document. `onShellReady` and `onAllReady` never fire |
+| `onAllReady` | Every boundary resolved. Pipe here for crawlers and static output, with no progressive loading |
+| `onError` | Any server error, recoverable or not. The default calls `console.error`, so keep that call when you override it |
+| `onHeaders`, `maxHeadersLength` | Preconnect and preload hints as a `Link` value for a response header or a 103 Early Hints response. The length cap defaults to 2,000 UTF-16 code units |
+| `progressiveChunkSize` | The target size in bytes of each streamed chunk |
+| `formState` | The `useActionState` result of a progressive-enhancement form post. Pass the same value to `hydrateRoot` |
+| `importMap` | An inline import map written before any module script |
+| `onBrowserBailout` `[19.3]` | Called when `use(browser())` leaves a fallback for the client to replace |
+
+```tsx
+app.get("/*", (req, res) => {
+  let didError = false;
+  const crawler = isCrawler(req.headers["user-agent"]);
+  const send = () => {
+    res.statusCode = didError ? 500 : 200;
+    res.setHeader("content-type", "text/html");
+    pipe(res);
+  };
+
+  const { pipe, abort } = renderToPipeableStream(<App url={req.url} />, {
+    bootstrapModules: ["/assets/index-8f2c.js"],
+    identifierPrefix: "app",                       // hydrateRoot must pass "app" too
+    nonce: res.locals.cspNonce,                    // fresh per request, matches the CSP header
+    onHeaders(headers) {
+      if (headers.Link) res.writeEarlyHints({ link: headers.Link });
+    },
+    onShellReady() { if (!crawler) send(); },     // people get the stream now
+    onAllReady() { if (crawler) send(); },        // crawlers get one complete document
+    onShellError() { res.statusCode = 500; res.send("<h1>Server error</h1>"); },
+    onError(error) { didError = true; console.error(error); },
+  });
+  setTimeout(abort, 10_000);
+});
+```
+
+`didError` reflects only the errors that happened before the shell flushed. An error inside a boundary fires `onError` but still ends in `onShellReady`, and once the shell is sent the status code is fixed. A response that must be a 500 when some piece of content fails needs that content in the shell. `renderToReadableStream` has the same options in Promise form: it resolves to the stream when the shell is ready, rejects on a shell error, and exposes `stream.allReady` for the crawler case.
+
+**Client roots and their error callbacks.** `createRoot` and `hydrateRoot` both take three error callbacks as root options. React 19 added `onCaughtError` and `onUncaughtError` beside the older `onRecoverableError`:
+
+| Callback | Fires when | Typical handling |
+|----------|-----------|------------------|
+| `onUncaughtError(error, errorInfo)` | An error escapes every error boundary and React unmounts the root | Report it and show a full-page crash screen |
+| `onCaughtError(error, errorInfo)` | An error boundary caught an error and rendered its fallback | Report it, often filtered by known error types |
+| `onRecoverableError(error, errorInfo)` | React recovered on its own, for example by client-rendering a boundary after a client hydration mismatch | Report it as a warning, with `error.cause` when present |
+
+`errorInfo.componentStack` carries the component stack in each case, and by default React logs all three to the console.
+
+```tsx
+import { hydrateRoot } from "react-dom/client";
+
+hydrateRoot(document, <App />, {
+  identifierPrefix: "app",                                        // same as the server
+  onRecoverableError(error, info) {
+    // The page works, but the server HTML for a subtree was discarded and rendered twice.
+    rum.warn("recoverable", { error, cause: (error as Error).cause, stack: info.componentStack });
+  },
+  onCaughtError(error, info) {
+    rum.error("caught", { error, stack: info.componentStack });
+  },
+  onUncaughtError(error, info) {
+    rum.error("uncaught", { error, stack: info.componentStack });
+    showCrashPage();
+  },
+});
+```
+
+`onRecoverableError` is the one that matters most for this module. A client hydration mismatch in production does not break the page: React discards the server HTML for the nearest boundary and renders it again on the client (§6.3). Without this callback the only trace is a console line no one reads, while the route pays for two renders and a possible layout shift on every visit. Route it to real-user monitoring and alert on its rate per route.
+
+Two mistakes repeat. The options go to `createRoot` or `hydrateRoot`, never to `root.render`, which accepts one argument and warns "You passed a second argument to root.render(...) but it only accepts one argument." And calling `root.render` on a `hydrateRoot` root before client hydration finishes clears the server HTML and switches the whole root to client rendering, which throws away the reason the page was server-rendered.
+
 ---
 
 ## 7. Real-World Examples
