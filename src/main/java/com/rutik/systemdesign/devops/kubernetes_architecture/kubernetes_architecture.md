@@ -349,6 +349,61 @@ kubectl get pods --watch        # the same primitive controllers use
 
 **Watch cache warm-up after an API server restart.** Each API server serves most watches and lists from an in-memory watch cache, not from etcd. Two KEP-4568 gates govern a restarting API server. With `ResilientWatchCacheInitialization` (on by default since 1.31, stable since 1.34), a cache that is still warming answers watches and most lists with HTTP 429 instead of hanging them or sending them all to etcd; GETs and unfiltered lists that carry a `limit` still go to etcd. With `WatchCacheInitializationPostStartHook` (on by default in 1.36, stable and locked on in 1.37), the API server also holds readiness until the caches for built-in resources are filled. A controller that treats 429 as fatal, or retries it in a tight loop without backoff, crash-loops or adds load after every control-plane restart; client-go's default retry and backoff already handles it.
 
+### resourceVersion, watch resume and `410 Gone`
+
+Every object and every list response carries a `resourceVersion` (RV). It is an opaque string that the API server derives from the etcd revision. Clients must not parse it or compare two values for order. A client uses it in one way: "send me every change after this point".
+
+The list-then-watch pattern that every informer runs:
+
+1. LIST the collection and read `metadata.resourceVersion` from the list response, for example `9041`.
+2. WATCH with `resourceVersion=9041`. This is "Start at Exact": no synthetic `ADDED` events, only changes after 9041.
+3. Store the RV of each event received. When the watch connection ends (timeout, API server restart, load balancer reset), open a new watch from the last stored RV.
+
+Step 3 only works while the server still has the history after that RV. Two windows limit it:
+
+| Window | Default | What happens past it |
+|--------|---------|----------------------|
+| etcd history | The API server compacts etcd every 5 minutes (`--etcd-compaction-interval=5m`), so clusters keep about the last 5 minutes of changes | A watch or exact read from an older RV fails |
+| Watch cache | A per-resource ring of recent events in API server memory, sized dynamically | A watch served from the cache with an RV older than its oldest event fails with "too old resource version" |
+
+Both failures surface as `410 Gone`: an HTTP 410 on the request, or an `ERROR` event inside an open watch stream with a `Status` of code 410. The client cannot recover the missed events. The documented recovery is to clear the local cache, LIST again, and start a new watch from the new list's RV. client-go's reflector does this for you and logs the event:
+
+```
+W1206 10:42:07 reflector.go: watch of *v1.Pod ended with: too old resource version: 9041 (9350)
+```
+
+One such line is normal after an API server restart. The same line every few minutes from one controller is not, because each one is a full relist.
+
+```mermaid
+sequenceDiagram
+    participant R as Reflector
+    participant A as kube-apiserver
+    R->>A: LIST pods
+    A-->>R: items, resourceVersion 9041
+    R->>A: WATCH from 9041
+    A-->>R: events up to 9120
+    Note over R,A: connection drops, 6 minutes pass, etcd compacts
+    R->>A: WATCH from 9120
+    A-->>R: ERROR 410, too old resource version
+    R->>A: LIST pods again
+    A-->>R: items, resourceVersion 9874
+    R->>A: WATCH from 9874
+```
+
+The reflector resumes from its last RV on a normal disconnect. Only when that RV has left the server's history does it pay for a full relist.
+
+**Why a quiet watch hits 410 more often than a busy one.** The RV a client stores only advances when it receives an event. A kubelet watches only the pods on its own node, so it can go many minutes with no event while other writes move the etcd revision far ahead. After a disconnect, its stored RV is older than the history window, so it relists although nothing it cares about changed. Watch bookmarks fix this. With `allowWatchBookmarks=true` the server may send a `BOOKMARK` event that holds an object with only `metadata.resourceVersion` set, which means "you have every change up to this RV". The client stores it and resumes from a recent point. The docs give no interval and no promise that any bookmark arrives, so a client must still handle 410. client-go informers request bookmarks by default.
+
+**Worked example: the cost of 410 storms.** Assume a 20,000-pod cluster, about 8 KiB per pod object as JSON, and 300 informers that list pods cluster-wide (operators, agents, admission controllers):
+
+```
+  one full relist           20,000 pods x 8 KiB          = ~156 MiB serialized
+  after a control-plane restart, every informer relists
+                            300 informers x 156 MiB      = ~46 GiB through the API server
+```
+
+With streaming lists (`WatchList`, covered next) the API server sends the initial state as watch events from its cache, so each relist costs about one object of memory at a time instead of the whole collection. Bookmarks cut how often a relist happens, and streaming lists cut what each relist costs. A controller that treats 410 as fatal and exits makes this worse, because each restart adds another full LIST.
+
 ### Read-path scaling: consistent reads from cache and streaming lists
 
 APF bounds how many requests run at once, but it bounds CPU better than memory: a LIST makes the API server fetch every object, decode it, and serialize the whole response before sending the first byte. Two features change what a LIST costs.
@@ -533,6 +588,14 @@ kube-proxy programs node-level networking so that a Service's stable virtual IP 
 **Q: How does the scheduler decide where a pod goes?**
 **Short:** It filters nodes for feasibility, such as resources, taints and affinity, then scores the feasible ones and binds the Pod to the top-ranked node.
 For each unscheduled Pod it runs a two-phase process: **filtering** (which nodes are feasible — enough CPU/memory, tolerations match taints, node selectors/affinity satisfied) and **scoring** (rank feasible nodes by spread, resource balance, affinity preferences), then binds the Pod to the top node by writing `nodeName`. It only schedules; the kubelet then starts the containers.
+
+**Q: What does `410 Gone` mean on a Kubernetes watch, and how should a client handle it?**
+**Short:** The resourceVersion the client asked to resume from is older than the history the API server still holds, so the client must relist and start a new watch from the list's resourceVersion.
+A watch resumes from the last `resourceVersion` the client saw. The API server can only replay changes it still has: etcd is compacted every 5 minutes by default, and the watch cache holds a limited ring of recent events. If the requested RV is older than both, the server answers HTTP 410, or sends an `ERROR` event with code 410 ("too old resource version") on an open stream. The missed events are gone, so the only correct recovery is to clear the local cache, LIST again, and watch from the new list's RV. client-go's reflector does this on its own, so a hand-written watch loop is the usual place this goes wrong: exiting or retrying the same RV in a loop instead of relisting.
+
+**Q: What are watch bookmarks, and why do they reduce relists?**
+**Short:** A bookmark is a watch event that carries only a newer resourceVersion, so a client watching a quiet resource can resume from a recent point instead of an RV that has aged out of history.
+A client's stored RV only advances when it receives an event. A watch with a narrow filter, such as a kubelet watching its own node's pods, can go minutes with no events while the cluster's revision moves on, so after a disconnect its RV is already compacted and the resume fails with 410, forcing a full relist. With `allowWatchBookmarks=true`, the API server may send a `BOOKMARK` event whose object holds only `metadata.resourceVersion`, which tells the client it has every change up to that point. The client saves that RV and resumes cleanly. The API gives no interval and does not promise to send any bookmark, so clients still need the 410 path; client-go informers request bookmarks by default.
 
 **Q: A controller you wrote is slowing the whole cluster. What's likely wrong?**
 **Short:** It's almost certainly overloading the API server with full `List()` polling instead of watch-backed informers, missing selectors, or unbounded hot-looping.

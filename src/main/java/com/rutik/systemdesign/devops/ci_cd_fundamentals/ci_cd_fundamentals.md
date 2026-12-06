@@ -2,7 +2,7 @@
 
 > Phase 3 — CI/CD & GitOps · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** Node.js **26** is the active LTS line (since 2026-10-28), so the pipeline builds on `node-version: 26`. GitHub Actions concurrency now has a `queue: max` option (up to 100 pending runs per group, not combinable with `cancel-in-progress: true`), and a matrix is capped at 256 jobs per workflow run. GitHub Actions majors used on this page: **`actions/checkout@v7`** (v7.0.1, 2026-07-20), **`actions/setup-node@v7`** (v7.1.0, 2026-10-08), **`docker/build-push-action@v7`** (v7.4.0, 2026-09-15) and **`aws-actions/configure-aws-credentials@v6`** (v6.3.0, 2026-09-15). The pipeline example pins each action to its full commit SHA with the version in a trailing comment, because a tag can be moved.
+> **Version anchor (2026-12-06).** Node.js **26** is the active LTS line (since 2026-10-28), so the pipeline builds on `node-version: 26`. GitHub Actions concurrency now has a `queue: max` option (up to 100 pending runs per group, not combinable with `cancel-in-progress: true`), and a matrix is capped at 256 jobs per workflow run. GitHub Actions majors used on this page: **`actions/checkout@v7`** (v7.0.1, 2026-07-20), **`actions/setup-node@v7`** (v7.1.0, 2026-10-08), **`docker/build-push-action@v7`** (v7.4.0, 2026-09-15) **`aws-actions/configure-aws-credentials@v6`** (v6.3.0, 2026-09-15) and **`actions/cache@v6`** (v6.1.0, 2026-06-26). The Actions cache facts (10 GB default per repository, 7-day eviction, read-only cache tokens for untrusted default-branch triggers since 2026-06-26) and GitLab's `cache:key:files` limit of 10 files were checked on 2026-12-06. The pipeline example pins each action to its full commit SHA with the version in a trailing comment, because a tag can be moved.
 
 CI/CD is the automated path from a code commit to running software. **Continuous Integration** merges and verifies every change frequently (build + test on each commit); **Continuous Delivery/Deployment** automates the release of verified changes to production. Done well, it turns deployment from a risky quarterly event into a boring, many-times-a-day non-event — the single biggest lever on engineering velocity and reliability.
 
@@ -259,6 +259,65 @@ That is why caching is the single biggest lever here and not merely one optimiza
 
 The 8x is a ratio, so it is unaffected by which step dominates; the 342s is what a developer actually feels per push. Multiply it by daily pipeline volume and the cache stops looking like a nicety — at 100 runs a day it is 9.5 hours of returned waiting, which is exactly the difference between the sub-10-minute PR feedback the Best Practices call for and the 40-minute pipeline Pitfall 3 warns gets bypassed.
 
+### Cache-key design
+
+A cache entry has a key, a path and a scope. The key decides when the cache is reused, the path decides what is saved, and the scope decides who can read and write it. Most cache bugs come from treating the three as one decision.
+
+```yaml
+- uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+  id: npm-cache
+  with:
+    path: ~/.npm                      # the download cache, not node_modules
+    key: npm-${{ runner.os }}-node26-${{ hashFiles('**/package-lock.json') }}
+    restore-keys: |
+      npm-${{ runner.os }}-node26-
+      npm-${{ runner.os }}-
+- run: npm ci                         # always runs: npm ci deletes node_modules and installs from the lockfile
+```
+
+How `actions/cache` looks up an entry:
+
+1. It tries the exact `key`. A match sets the `cache-hit` output to `true`.
+2. If there is no exact match, it tries each `restore-keys` line in order as a prefix. If one prefix matches several entries, it restores the most recently created one. `cache-hit` stays `false`.
+3. After the job, if the exact key did not exist, it saves a new entry under `key`. An entry is immutable, so a changed cache needs a new key.
+
+Build the key from everything that changes the cached content, most stable part first: the OS, the toolchain version, then `hashFiles()` of the lockfile. The restore keys then step down from most to least specific. A partial hit after a lockfile change restores most packages, and `npm ci` downloads only the few that changed.
+
+**Scope.** A run can restore caches created on its own branch or on the default branch. A `pull_request` run can also restore from the base branch, and its own saves go to the merge ref `refs/pull/<n>/merge`, so only re-runs of that PR can read them. This is why the first PR run after a lockfile change misses: the new key exists nowhere yet, so the run falls back to the restore keys. It also means a cache saved on `main` warms every new branch. Saves on feature branches do not help each other.
+
+**Size and eviction.** Each repository gets 10 GB by default. Admins can raise the limit, and use above 10 GB is billed. GitHub deletes entries not accessed for 7 days, and at the limit it deletes the least recently accessed entries first. There is no limit on the number of entries, only on total size.
+
+**What eviction thrash costs.** Assume a monorepo that saves a 1.2 GB Docker layer cache (`type=gha`) and a 300 MB dependency cache on every branch push:
+
+```
+  bytes per branch          1.2 GB + 0.3 GB         = 1.5 GB
+  branches that fit         10 GB / 1.5 GB          = 6 branches
+  active branches per week                          = 40
+
+  -> entries from main are evicted within hours by feature-branch saves
+  -> a new branch starts cold: 390s run instead of 48s (the table above)
+  -> worst case, every push starts cold:
+     40 branches x 5 pushes/day x 342s lost         = 19 hours of waiting per day
+```
+
+Two fixes, both cheaper than a larger quota: save the large layer cache only from `main` (feature branches restore it but do not write it), and keep per-branch keys for the small dependency cache only.
+
+**GitLab uses the same ideas with different keywords.** `cache:key:files` takes up to 10 files or patterns and builds the key from a SHA of their content. `cache:key:prefix` adds a fixed part such as the job name, and `cache:fallback_keys` lists keys to try in order, like `restore-keys`. `cache:policy: pull` makes a job read without uploading, which is the GitLab form of "only main writes". GitLab keeps caches for protected and unprotected branches apart by default, so a feature branch cannot write a cache that a protected branch reads.
+
+```yaml
+test:
+  cache:
+    key:
+      files: [package-lock.json]
+      prefix: $CI_JOB_NAME
+    fallback_keys: [$CI_JOB_NAME-default]
+    paths: [.npm/]
+    policy: pull-push
+  script: [npm ci --cache .npm --prefer-offline, npm test]
+```
+
+**Cache poisoning.** A cache is a write path into later builds. If untrusted code can save an entry under a key that a release job restores, it can plant a modified dependency or build tool, and the release job runs it with release credentials. The classic route was a `pull_request_target` or `issue_comment` workflow that checked out a fork's code: those triggers run in the default-branch context, so their saves landed in the cache that `main` reads. Since 2026-06-26 GitHub issues read-only cache tokens to triggers that a non-collaborator can start in default-branch context, and `actions/cache` logs a warning and skips the save. The rule still applies on every platform: a job that runs untrusted code must not write a cache that a trusted job reads, and a release job should build from a clean install rather than from a restored cache.
+
 ### Parallelism and the dependency graph
 
 Independent jobs run concurrently and `needs:` expresses ordering, so test, lint and scan in parallel cost the slowest of the three, not the sum. Three more controls decide how a real pipeline behaves under load.
@@ -419,6 +478,26 @@ jobs:
     concurrency: {group: deploy-prod, cancel-in-progress: false, queue: max}
 ```
 
+
+**Pitfall 5: Caching `node_modules` and skipping the install on any restore.** A team caches `node_modules` with a lockfile-hash key plus a broad restore key, and skips `npm install` when the cache step reports a restore. After a dependency bump, the restore key brings back last week's tree, the install step is skipped, and CI tests a package set that matches no lockfile. Production, built from a clean `npm ci`, behaves differently. `cache-hit` is `true` only for an exact key match, so the bug appears when the skip condition checks something else, or when the team drops the hash from the key to "get more hits".
+
+```yaml
+# BROKEN: stale node_modules restored by prefix, install skipped
+- uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+  with: {path: node_modules, key: deps-${{ runner.os }}, restore-keys: deps-}
+- run: test -d node_modules || npm install
+```
+
+```yaml
+# FIX: cache the download directory, key on the lockfile, always install from the lockfile
+- uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+  with:
+    path: ~/.npm
+    key: npm-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+    restore-keys: npm-${{ runner.os }}-
+- run: npm ci
+```
+
 ---
 
 ## 11. Technologies & Tools
@@ -428,6 +507,7 @@ jobs:
 | GitHub Actions / GitLab CI / Jenkins | Pipeline orchestration (see [ci_cd_platforms](../ci_cd_platforms/ci_cd_platforms.md)) |
 | Argo Workflows / Tekton | Kubernetes-native pipelines |
 | Docker buildx / rootless BuildKit | Image builds (with cache) |
+| `actions/cache` / GitLab `cache:` | Keyed dependency caches with prefix fallback (`restore-keys`, `fallback_keys`) |
 | Artifact registries (ECR, GAR, Artifactory) | Store/promote artifacts (see [artifact_and_registry_management](../artifact_and_registry_management/artifact_and_registry_management.md)) |
 | Trivy / SonarQube / Semgrep | Scanning, SAST, quality gates |
 | OIDC (cloud federation) | Keyless cloud auth from CI |
@@ -493,6 +573,22 @@ Usually not — PRs should run fast unit and contract tests to keep feedback und
 **Q: How should build caches be keyed, and what breaks if you get it wrong?**
 **Short:** Caches should be keyed by hashing the lockfile or Dockerfile so they invalidate only on real input changes; too loose reuses a stale install, too tight loses the speedup entirely.
 Cache dependency directories and build layers by hashing the lockfile or Dockerfile, so the cache invalidates only when those inputs actually change. This is the mechanism behind the module's roughly 8x cache speedup — a 6.5-minute run collapsing to about 50 seconds — where `cache-from`/`cache-to` keyed on `type=gha` reuses layers whenever the Dockerfile and its context are unchanged. Key the cache too loosely (say, ignoring the lockfile) and a dependency bump silently reuses a stale cached install, exactly the drift "build once, promote the same artifact" is meant to prevent. Key it too tightly and you lose the speedup entirely because every run counts as a cache miss. Hash the actual inputs that determine build output so cache correctness and cache speed move together instead of trading off.
+
+**Q: In GitHub Actions, in what order does `actions/cache` look for a cache, and what does `cache-hit` tell you?**
+**Short:** It tries the exact key first, then each restore-keys prefix in order, taking the newest entry per prefix; cache-hit is true only for an exact key match.
+The action first looks for an entry whose key equals `key`. If none exists, it walks the `restore-keys` lines in order, treats each as a prefix, and restores the most recently created entry that matches the first prefix with any match. The `cache-hit` output is `true` only for the exact match, and `false` for a restore-key match or no match. At the end of the job it saves a new entry under `key` if that key did not exist, because entries are immutable. So a partial restore is a starting point, not a finished install: run the package manager in lockfile mode (`npm ci`) after every restore, and never use a restore as a reason to skip the install.
+
+**Q: Why does a pull request's cache not help the next pull request or `main`?**
+**Short:** PR runs save to their merge ref, readable only by re-runs of that PR; runs read their own branch, the base branch and the default branch, so only main's caches are shared widely.
+GitHub scopes caches by ref. A run can restore entries from its own branch and from the default branch, and a `pull_request` run can also read its base branch. A PR run saves to `refs/pull/<n>/merge`, so only later runs of the same PR can restore it. The consequence is that the cache that warms everyone is the one saved on `main`. Make sure `main` runs the same cached steps with the same keys as PRs, or every new branch starts cold. GitLab keeps a similar wall between protected and unprotected branches by default.
+
+**Q: How can a CI cache become a supply-chain attack path?**
+**Short:** If untrusted code can save an entry under a key a trusted job restores, it can plant a modified dependency or tool that later runs with release credentials.
+A cache is code or data that a later job runs without checking it. The known route on GitHub was a `pull_request_target`, `issue_comment` or similar workflow that ran fork code in the default-branch context, where its saves went into the cache `main` and release jobs read. GitHub has issued read-only cache tokens to those untrusted triggers since 2026-06-26, so `actions/cache` skips the save with a warning. The design rules still hold on any platform: jobs that run untrusted code must not write caches that trusted jobs read, use `cache:policy: pull` or the equivalent on such jobs, and build release artifacts from a clean, lockfile-pinned install.
+
+**Q: Your repository's Actions cache keeps missing even though keys look correct. What do you check?**
+**Short:** Check eviction: at the 10 GB default limit GitHub drops least recently used entries and deletes ones unused for 7 days, so large per-branch saves can push out main's cache.
+Each repository gets 10 GB by default, entries unused for 7 days are deleted, and at the limit the least recently accessed entries go first. A large Docker layer cache saved by every branch push fills the quota fast: at 1.5 GB per branch only about six branches fit, so the entries from `main` that every new branch needs are evicted within hours. Look at the cache list in the repository settings or the API for total size and entry ages. Then let only `main` write the large caches, keep per-branch keys for small dependency caches, and raise the limit only if that still does not fit.
 
 **Q: When would you choose self-hosted runners over a managed CI runner fleet?**
 **Short:** Self-hosted runners suit special hardware like GPUs or ARM or tighter cost control, while managed runners trade that control for zero infrastructure upkeep billed per minute.

@@ -391,6 +391,74 @@ flowchart LR
 
 The rulebook decides *whether* to act; the job template it calls is an ordinary playbook with RBAC, credentials, and an audit log in the controller, so a remediation is reviewable the same way a scheduled run is. Two guards matter in production: throttle a rule (`throttle` with `once_within` or `once_after` and a `group_by_attributes` key) so a flapping alert does not start one job per firing, and restrict automatic actions to steps that are safe to repeat, leaving anything destructive to a human approval in a workflow template.
 
+### Managing Windows hosts: WinRM, SSH and DSC
+
+Ansible reaches a Linux host over SSH and runs Python there. A Windows host has no Python, so Ansible ships PowerShell module code and runs it through one of three connections:
+
+| Connection | Transport | When to use it |
+|------------|-----------|----------------|
+| `winrm` | WS-Management over HTTP 5985 or HTTPS 5986, through the `pywinrm` library | The long-standing default. Works on every supported Windows version |
+| `psrp` | PowerShell Remoting Protocol over the same WinRM listener, through `pypsrp` | Same ports and auth, often faster for file copies |
+| `ssh` | OpenSSH Server, an optional Windows feature on Windows Server 2019 and later | Officially supported since ansible-core 2.18. One protocol for the whole fleet, key-based auth |
+
+```yaml
+# inventory/group_vars/windows.yml
+ansible_connection: winrm
+ansible_port: 5986                          # HTTPS listener
+ansible_winrm_transport: kerberos           # domain accounts, encrypted, can delegate
+ansible_winrm_server_cert_validation: validate
+# For SSH instead:
+# ansible_connection: ssh
+# ansible_shell_type: powershell            # must match the host's DefaultShell
+```
+
+```yaml
+# playbook: same idempotent model, Windows modules from ansible.windows
+- hosts: windows
+  tasks:
+    - name: IIS role present
+      ansible.windows.win_feature:
+        name: Web-Server
+        state: present
+    - name: App pool service running
+      ansible.windows.win_service:
+        name: W3SVC
+        state: started
+        start_mode: auto
+```
+
+Most core Ansible modules (`copy`, `template`, `service`) do not run on Windows. Use the `win_*` modules from the `ansible.windows` and `community.windows` collections.
+
+**WinRM authentication decides what is safe.** The transport choice is a security decision, not a detail:
+
+| Transport | Local accounts | Domain accounts | Delegates credentials | Encrypts over HTTP |
+|-----------|----------------|-----------------|-----------------------|--------------------|
+| Basic | Yes | No | No | No |
+| Certificate | Yes | No | No | No |
+| NTLM | Yes | Yes | No | Yes |
+| Kerberos | No | Yes | Yes | Yes |
+| CredSSP | Yes | Yes | Yes | Yes |
+
+Basic and Certificate send nothing encrypted on port 5985, so use them only on the HTTPS listener. Kerberos is the default choice in a domain. CredSSP sends the user's credentials to the target, so a compromised target gets a reusable credential. Use it only when nothing else works.
+
+**The double-hop problem.** NTLM, Basic and certificate sessions cannot authenticate from the target to a third machine. A task on `web01` that reads `\\fileserver\share` fails with access denied, although the same user can read the share from a desktop. Three fixes, in order of preference: Kerberos with delegation enabled on the account, `become` (runas) so the task runs with a local logon token, or a scheduled task. CredSSP also works but carries the credential risk above.
+
+**PowerShell DSC is the Windows-native declarative layer.** Windows PowerShell DSC (built into Windows PowerShell 5.1) uses the Local Configuration Manager (LCM), an agent that applies MOF documents and can pull them from a pull server, which makes it Puppet-shaped. Microsoft DSC v3 is a separate, cross-platform tool: the `dsc` CLI reads YAML or JSON configuration documents, has no LCM and no pull server, and can still run existing PowerShell DSC resources through adapters. v3.0.0 went GA on 2025-03-12, and v3.3.0 on 2026-09-17.
+
+```yaml
+# web.dsc.config.yaml, applied with: dsc config set --file web.dsc.config.yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Spooler stopped
+    type: Microsoft.Windows/Service
+    properties:
+      name: Spooler
+      startType: Disabled
+      state: Stopped
+```
+
+Because DSC v3 has no agent, something else must run it on a schedule or on a trigger: Ansible, a scheduled task, or Azure Machine Configuration. In practice Ansible owns orchestration (order, rolling batches, inventory) and calls DSC resources through `ansible.windows.win_dsc` when a vendor ships only a DSC resource.
+
 ### Dry-run and convergence checking
 
 ```bash
@@ -463,6 +531,23 @@ molecule test                                           # test an Ansible role i
 
 **Pitfall 5 — Big-bang fleet runs with no canary.** A bad config templated to all 500 hosts at once takes the whole tier down. FIX: use rolling execution (`serial: 10%` in Ansible) and run on a canary group first, gating the rest on its health.
 
+**Pitfall 6: WinRM Basic auth on port 5985 "for now".** A team enables `AllowUnencrypted` and Basic auth to get a first Windows playbook running, and the setting ships in the golden image. Every run now sends a local administrator password in Base64 across the network. FIX: use the HTTPS listener on 5986 with certificate validation, Kerberos for domain hosts, and `ansible_winrm_message_encryption: always`. Or move the fleet to SSH with keys.
+
+```yaml
+# BROKEN
+ansible_port: 5985
+ansible_winrm_transport: basic
+ansible_winrm_server_cert_validation: ignore
+```
+
+```yaml
+# FIX
+ansible_port: 5986
+ansible_winrm_transport: kerberos
+ansible_winrm_server_cert_validation: validate
+ansible_winrm_message_encryption: always
+```
+
 ---
 
 ## 11. Technologies & Tools
@@ -482,6 +567,8 @@ molecule test                                           # test an Ansible role i
 | Molecule | Test Ansible roles in containers |
 | Test Kitchen / InSpec | Test + compliance-verify Chef/Puppet output |
 | cloud-init | First-boot bootstrap on cloud instances |
+| WinRM (`pywinrm`, `pypsrp`) / OpenSSH for Windows | Ansible transports to Windows hosts |
+| PowerShell DSC / Microsoft DSC v3 (`dsc`) | Windows-native declarative configuration; v3 is agentless and cross-platform |
 
 ---
 
@@ -502,6 +589,18 @@ Immutable infrastructure treats servers as disposable: instead of reconfiguring 
 **Q: How does Packer fit into the IaC and CM ecosystem?**
 **Short:** Packer builds a versioned, immutable image by booting a base, running CM provisioners, and snapshotting the result, which Terraform then references to launch instances.
 Packer builds golden machine images (AMIs, VM images, container images) by booting a base, running provisioners (shell, Ansible, Chef), and snapshotting the result into a versioned, immutable artifact. It sits between CM and provisioning: CM tooling provisions the image, and Terraform then references that AMI to launch instances or auto-scaling groups. This pipeline — Packer bakes, Terraform deploys, ASG replaces — is the canonical immutable-infrastructure workflow.
+
+**Q: How does Ansible manage Windows hosts when it is agentless and Windows has no Python?**
+**Short:** Ansible sends PowerShell module code over WinRM, PSRP or OpenSSH and runs it on the host, using the win_* modules from the ansible.windows collection instead of the Python core modules.
+On Linux, Ansible copies Python modules over SSH and runs them. On Windows it uses `ansible_connection: winrm` (WS-Management on 5985 HTTP or 5986 HTTPS through `pywinrm`), `psrp` (PowerShell Remoting over the same listener), or `ssh` against the OpenSSH Server feature, which ansible-core 2.18 made officially supported. The module code is PowerShell, so tasks use `ansible.windows.win_feature`, `win_service` and similar modules rather than `service` or `template`. In a domain, use Kerberos over HTTPS. For a new fleet, SSH with keys gives one protocol across Linux and Windows.
+
+**Q: A WinRM task on a Windows server cannot read a file share that the same user can open from a desktop. Why?**
+**Short:** It is the double-hop problem: NTLM, Basic and certificate sessions cannot pass the user's credentials on to a third machine, so the share sees an anonymous request.
+WinRM authenticates the user to the target, but with NTLM, Basic or certificate auth the target holds no credential it can present to another server, so `\\fileserver\share` denies access. Fix it with Kerberos and delegation enabled for the account, with `become` so the task runs under a local logon token, or with a scheduled task that runs as the user. CredSSP also delegates, but it sends the reusable credential to the target, so a compromised target can reuse it. Treat CredSSP as the last option.
+
+**Q: How do Windows PowerShell DSC and Microsoft DSC v3 differ, and where does Ansible fit?**
+**Short:** PowerShell DSC uses the LCM agent and optional pull servers, while DSC v3 is an agentless cross-platform CLI that reads YAML or JSON documents and needs an outside tool such as Ansible to run it.
+Windows PowerShell DSC (Windows PowerShell 5.1) applies MOF documents through the Local Configuration Manager, which can pull configurations and re-apply them on a schedule, so it behaves like a pull-based CM agent. Microsoft DSC v3, GA since March 2025, is a separate `dsc` CLI for Windows, Linux and macOS: it reads YAML or JSON configuration documents with typed resources such as `Microsoft.Windows/Service`, has no LCM and no pull server, and can still call existing PowerShell DSC resources through adapters. Because nothing runs it on its own, teams invoke it from Ansible, a scheduled task, or Azure Machine Configuration. Ansible usually owns ordering and rolling batches, and calls a DSC resource through `ansible.windows.win_dsc` when that is the only resource a vendor ships.
 
 **Q: Ansible vs Puppet vs Chef vs Salt: how do you choose?**
 **Short:** Ansible suits pragmatic agentless orchestration, Puppet suits large fleets needing continuous pull-based compliance, Chef gives procedural programmability, and Salt excels at high fan-out real-time operations.

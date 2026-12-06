@@ -2,7 +2,7 @@
 
 > Phase 3 — CI/CD & GitOps · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** Docker Hub pull limits per 6 hours: **100 for unauthenticated pulls per IPv4 address or IPv6 /64**, 200 for authenticated Personal accounts, unlimited for Pro, Team and Business. **Harbor v2.15.5** (2026-11-12) is the current self-hosted OCI registry release. Examples use `node:26`, the active Node.js LTS line since 2026-10-28.
+> **Version anchor (2026-11-25).** Docker Hub pull limits per 6 hours: **100 for unauthenticated pulls per IPv4 address or IPv6 /64**, 200 for authenticated Personal accounts, unlimited for Pro, Team and Business. **Harbor v2.15.5** (2026-11-12) is the current self-hosted OCI registry release. Examples use `node:26`, the active Node.js LTS line since 2026-10-28. Checked 2026-12-06: `KubeletEnsureSecretPulledImages` is beta and on by default since Kubernetes 1.35, ServiceAccount tokens for kubelet credential providers are beta since 1.34, and **ORAS v1.4.0** (2026-11-17) is current.
 
 Build outputs — container images, language packages (npm/Maven/PyPI), Helm charts, OS packages — are **artifacts** that must be stored, versioned, secured, and promoted from build to production. Artifact repositories (Artifactory, Nexus) and container registries (ECR, GAR, Harbor) are the system of record for "what can run." Getting versioning, immutability, retention, and promotion right is what makes "build once, promote the same artifact" (see [ci_cd_fundamentals](../ci_cd_fundamentals/ci_cd_fundamentals.md)) actually work.
 
@@ -205,12 +205,50 @@ resource "aws_ecr_repository" "app" {
 
 ### Pull-through cache (insulate from public outages/rate limits)
 
+A pull-through cache is a remote repository that fetches an image from the public registry on the first pull and serves later pulls from its own storage. ECR creates one rule per upstream and Region:
+
 ```bash
-# Configure a remote/proxy repo (Artifactory/Nexus/ECR pull-through cache) for Docker Hub.
-# Builds pull from the proxy; first pull caches, later pulls are local + immune to Hub rate limits.
-# Anonymous Docker Hub pulls are rate-limited (e.g., ~100 pulls / 6h per IP) -> a busy CI fleet
-# WILL hit it without a cache, causing intermittent "toomanyrequests" build failures.
+# Docker Hub needs credentials: store a Docker Hub access token as a Secrets Manager secret.
+# The secret name must start with ecr-pullthroughcache/ and be in the same account and Region.
+aws ecr create-pull-through-cache-rule \
+  --ecr-repository-prefix docker-hub \
+  --upstream-registry-url registry-1.docker.io \
+  --credential-arn "$DOCKERHUB_SECRET_ARN" \
+  --region us-east-1
+
+# Public registries without auth need no secret.
+aws ecr create-pull-through-cache-rule \
+  --ecr-repository-prefix k8s --upstream-registry-url registry.k8s.io --region us-east-1
 ```
+
+```dockerfile
+# Before: FROM node:26   (an official image lives under library/ on Docker Hub)
+FROM 111122223333.dkr.ecr.us-east-1.amazonaws.com/docker-hub/library/node:26
+```
+
+The first pull creates the repository `docker-hub/library/node` in ECR and caches the image. Later pulls come from ECR and use IAM, not Docker Hub's anonymous limit. Add a repository creation template so cached repositories get your lifecycle policy and scan settings. Artifactory and Nexus do the same with a remote (proxy) repository, and Harbor with a proxy cache project.
+
+**Worked example: when a CI fleet hits the Docker Hub limit.** Docker Hub counts a pull as one `GET` of a manifest. Unauthenticated pulls are limited to 100 per 6 hours per IPv4 address. CI runners in private subnets reach the internet through a NAT gateway, so they all share its public IP.
+
+```
+  Assumptions
+    400 CI jobs/hour, each pulls 3 images from Docker Hub
+    all runners leave through 1 NAT gateway  ->  1 public IPv4
+
+  Pull rate through the NAT IP
+    400 x 3                        = 1,200 pulls/hour
+    limit                          = 100 pulls / 6 h per IP
+    time to exhaust the limit      = 100 / 1,200 h  = 5 minutes
+    blocked for the rest of the window: 5 h 55 min of "toomanyrequests"
+
+  Authenticated Personal account (200 / 6 h): 200 / 1,200 h = 10 minutes. Still not enough.
+
+  With a pull-through cache, 12 distinct images in use
+    upstream pulls                 = about 12 (one per image on first pull, plus refreshes)
+    CI pulls served from ECR       = 1,200/hour, under IAM, no Docker Hub limit
+```
+
+The arithmetic shows why the fix is a cache and not a paid account alone. A paid Docker Hub plan raises the limit, but the cache also removes Docker Hub from the build's critical path, so a Docker Hub outage no longer stops CI.
 
 ### Provenance & SBOM attach (supply chain)
 
@@ -221,6 +259,99 @@ cosign attest --predicate sbom.json --type spdxjson "$DIGEST"   # attach signed 
 # cyclonedx for CycloneDX JSON. A mismatch signs fine and fails at verify/decode time.
 # Admission can later verify both the signature AND the SBOM attestation (see devsecops module).
 ```
+
+### Dependency confusion: how a public package beats a private one
+
+In February 2021 Alex Birsan showed that he could run code inside more than 35 organizations, including Apple, Microsoft, PayPal, Shopify, Netflix, Yelp and Uber, all under bug bounty or pre-approved test terms. He collected over $130,000 in bounties. He found internal package names in leaked `package.json` files and public JavaScript, published packages with the same names and a higher version on npm, PyPI and RubyGems, and the build systems installed them.
+
+The mechanism is version resolution across more than one source:
+
+1. A build is set up to read from the internal registry and the public one.
+2. The internal registry has `acme-billing` at `1.4.2`. The attacker publishes `acme-billing` at `99.0.0` on the public registry.
+3. The resolver sees both and picks the highest version that satisfies the constraint, `99.0.0`.
+4. The package's install script runs on the build agent or developer laptop.
+
+`pip install --extra-index-url` is the classic case: pip treats every index as equal and takes the highest version from any of them. Fixes, from most to least important:
+
+| Fix | How |
+|-----|-----|
+| One source per package name | Point every client at one virtual repository only (`--index-url`, not `--extra-index-url`). Configure the virtual repository so internal names never resolve from the public proxy: Artifactory exclude patterns on the remote repository or priority resolution on the local one, Nexus routing rules |
+| Scopes and namespaces | npm: put internal packages under a scope you own and pin that scope to the internal registry. Maven: use a `groupId` from a domain you own |
+| Claim the public name | Register the scope or organization on npm and the project names on PyPI, so nobody else can publish them |
+| Resolver that stops at the first index | uv's default index strategy uses the first index that has the package and does not compare versions across indexes |
+| Lockfiles with hashes | `package-lock.json` integrity hashes and `pip install --require-hashes` refuse a different artifact, even with the same name and version |
+
+```ini
+# .npmrc: every @acme package comes only from the internal registry
+@acme:registry=https://npm.internal.example.com/
+registry=https://npm.internal.example.com/   # public packages through the internal proxy
+```
+
+### `imagePullSecrets` and kubelet credential providers
+
+The kubelet, not the Pod, pulls the image. It gets registry credentials from one of two places.
+
+**A Secret on the Pod or its ServiceAccount.** The Secret has type `kubernetes.io/dockerconfigjson` and must be in the Pod's namespace.
+
+```bash
+kubectl create secret docker-registry regcred -n payments \
+  --docker-server=registry.example.com --docker-username=ci-puller --docker-password="$TOKEN"
+# Attach it to the ServiceAccount: every new Pod that uses it gets the secret added.
+kubectl patch serviceaccount default -n payments \
+  -p '{"imagePullSecrets":[{"name":"regcred"}]}'
+```
+
+The ServiceAccount admission plugin copies `imagePullSecrets` from the ServiceAccount into each new Pod, so patching the ServiceAccount does not change Pods that already exist. A Secret in another namespace is invisible to the Pod.
+
+**A kubelet credential provider plugin.** For cloud registries, a static Secret is the wrong tool: an ECR authorization token is valid for 12 hours, so a Secret made from one breaks the next day. The kubelet instead runs an exec plugin that returns fresh credentials for matching image names:
+
+```yaml
+# /etc/kubernetes/credential-provider.yaml, passed with
+#   --image-credential-provider-config=... --image-credential-provider-bin-dir=/usr/local/bin
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: ecr-credential-provider
+    matchImages: ["*.dkr.ecr.*.amazonaws.com"]
+    defaultCacheDuration: "12h"
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+```
+
+Managed node images (EKS, GKE, AKS) ship and configure their provider, which is why pulls from the cloud's own registry work with no Secret. Since Kubernetes 1.34 (beta, on by default) a provider can also receive the Pod's ServiceAccount token, so the credential can be scoped per workload instead of per node.
+
+**Cached images and `IfNotPresent`.** Without extra checks, a Pod with `imagePullPolicy: IfNotPresent` can start a private image that another Pod already pulled to the node, with no credentials at all. `KubeletEnsureSecretPulledImages` (beta and on by default since 1.35) makes the kubelet check that the Pod's credentials were the ones used for a successful pull before it reuses the image. The kubelet's `imagePullCredentialsVerificationPolicy` sets how strict this is, from `NeverVerify` to `AlwaysVerify`. The default, `NeverVerifyPreloadedImages`, skips only images that were pulled outside the kubelet.
+
+### Air-gapped mirroring
+
+An air-gapped cluster has no route to any public registry. Images must cross the gap as files and land in an internal registry that the nodes use as a mirror.
+
+```bash
+# Connected side: copy the image AND its signatures and attestations (referrers) to an OCI layout on disk.
+oras cp --include-referrers \
+  --to-oci-layout registry.example.com/prod/app@sha256:4f1c... ./transfer/app:1.8.0
+
+# Or many images from a list with skopeo:
+skopeo sync --all --src yaml --dest dir images.yaml ./transfer     # --all keeps every platform
+
+# Move ./transfer across the gap (approved media, data diode), then on the isolated side:
+oras cp --include-referrers --from-oci-layout ./transfer/app:1.8.0 registry.internal/prod/app:1.8.0
+```
+
+The digest does not change in the copy because it is the hash of the content. A manifest that pins `@sha256:4f1c...` and a cosign signature made on the connected side both stay valid on the isolated side. That is the main reason to pin by digest in an air-gapped flow: the same reference works in both environments, and verification proves that nothing changed in transit. Copy the referrers too, or admission policies that require a signature will reject every image.
+
+Nodes keep their original image names, and containerd redirects the pull to the mirror:
+
+```toml
+# /etc/containerd/certs.d/docker.io/hosts.toml
+# (containerd config.toml: [plugins."io.containerd.cri.v1.images".registry] config_path = "/etc/containerd/certs.d")
+server = "https://registry-1.docker.io"     # unreachable in the air gap; remove it to fail fast
+
+[host."https://registry.internal"]
+  capabilities = ["pull", "resolve"]         # "resolve" lets this host turn tags into digests
+  ca = "/etc/containerd/certs.d/docker.io/internal-ca.crt"
+```
+
+A host with only `pull` serves content by digest but cannot resolve a tag, which is the safer setting for a mirror you trust less. Create one directory per upstream (`docker.io`, `registry.k8s.io`, `quay.io`), or a `_default` directory that applies to every registry.
 
 ---
 
@@ -273,6 +404,25 @@ image: registry.example.com/prod/app@sha256:abc123...   # exact, traceable, sign
 
 **Pitfall 3 — No retention policy; storage (and cost) grow unbounded.** Every CI run pushes an image; untagged/old images accumulate into terabytes. FIX: lifecycle policies — expire untagged images after N days, keep the last N tagged releases per repo — and exempt signed/prod artifacts you need for rollback/audit.
 
+
+**Pitfall 4: `--extra-index-url` opens the door to dependency confusion.** A Python build reads internal packages from a private index and everything else from PyPI. Someone publishes the internal package name on PyPI with a higher version, and the next build installs it and runs its code on the CI agent.
+
+```bash
+# BROKEN: pip merges both indexes and installs the highest version from either one
+pip install --extra-index-url https://pypi.internal.example.com/simple acme-billing
+```
+
+```bash
+# FIX: one index only, a virtual repo that never resolves internal names from the public proxy,
+# plus hash-pinned requirements so a different artifact is refused
+pip install --index-url https://pypi.internal.example.com/simple \
+  --require-hashes -r requirements.lock
+```
+
+Also register the internal names on the public registry, so the attack has nothing to publish into.
+
+**Pitfall 5: An `imagePullSecret` built from an ECR token.** A team copies the output of `aws ecr get-login-password` into a `docker-registry` Secret, and every new Pod pulls fine. The next day, Pods on new nodes fail with `ImagePullBackOff` and `no basic auth credentials`, while Pods on old nodes keep running from the node cache. The ECR token expired after 12 hours. FIX: delete the Secret and use the node's ECR credential provider (or, off AWS nodes, a controller that refreshes the Secret on a schedule), and give the node or workload role `ecr:GetAuthorizationToken` plus pull rights on the repository.
+
 ---
 
 ## 11. Technologies & Tools
@@ -288,6 +438,9 @@ image: registry.example.com/prod/app@sha256:abc123...   # exact, traceable, sign
 | Notation (Notary Project) | OCI-native signing on an x.509/PKI trust model — the alternative to cosign where an existing CA hierarchy is mandated |
 | syft | SBOM generation (SPDX, CycloneDX) |
 | crane / skopeo | Copy/inspect images without a daemon |
+| ORAS (`oras cp --include-referrers`) | Copy OCI artifacts with their signatures and attestations, to and from OCI layouts on disk |
+| Kubelet credential providers (`ecr-credential-provider` and cloud equivalents) | Short-lived registry credentials for the kubelet without static Secrets |
+| containerd `hosts.toml` | Per-registry mirror and CA configuration on each node |
 
 ---
 
@@ -304,6 +457,26 @@ The registry must store the immutable artifact (by digest) and allow you to move
 **Q: Why use a pull-through cache / proxy repository?**
 **Short:** It caches public-registry artifacts locally, giving resilience to outages and rate limits, faster pulls, and a control point to scan what enters the environment.
 It caches artifacts from public registries (Docker Hub, npm, Maven Central) locally, so builds don't depend on the public internet for every pull. Benefits: resilience to public-registry outages and removals (yanked packages), immunity to anonymous rate limits (Docker Hub throttles unauthenticated pulls, breaking busy CI), faster pulls, and a control point for scanning/allow-listing what enters your environment.
+
+**Q: What is dependency confusion, and how do you prevent it?**
+**Short:** A build that resolves one package name from internal and public registries picks the highest version, so an attacker publishes the internal name publicly with a higher version and their code runs.
+Alex Birsan showed it in 2021 against more than 35 organizations, including Apple, Microsoft and PayPal: he found internal package names, published them on npm, PyPI and RubyGems with high version numbers, and build systems installed them because resolvers pick the highest version across all configured sources. `pip --extra-index-url` is the classic trigger. Prevent it by pointing clients at one virtual repository that never resolves internal names from the public proxy (Artifactory exclude patterns or priority resolution, Nexus routing rules), using npm scopes and Maven group IDs you own, registering your internal names on the public registries, and installing from lockfiles with hashes. A resolver that stops at the first index, such as uv's default, also blocks it.
+
+**Q: A Pod gets `ImagePullBackOff` from a private registry although an `imagePullSecret` exists. What do you check?**
+**Short:** Check that the Secret is in the Pod's namespace, has type kubernetes.io/dockerconfigjson with the right server, is attached to this Pod or its ServiceAccount, and holds a token that has not expired.
+The kubelet only sees Secrets in the Pod's own namespace, and the server in the Secret must match the image's registry host. A Secret attached to the ServiceAccount is copied into Pods only when they are created, so Pods from before the change do not have it. Run `kubectl get pod -o jsonpath='{.spec.imagePullSecrets}'` to see what the Pod really has, and read the event text: `unauthorized` or `no basic auth credentials` means wrong or expired credentials. For a cloud registry, a Secret built from a short-lived token (an ECR token lasts 12 hours) is the usual cause; use the kubelet credential provider instead.
+
+**Q: What is a kubelet credential provider, and why is it better than a static `imagePullSecret` for ECR, GAR or ACR?**
+**Short:** It is an exec plugin the kubelet runs to get fresh registry credentials for matching image names, so nothing long-lived sits in a Secret and short-lived cloud tokens never go stale.
+The kubelet reads a `CredentialProviderConfig` (`kubelet.config.k8s.io/v1`) that maps image patterns such as `*.dkr.ecr.*.amazonaws.com` to a plugin binary. On a pull it runs the plugin, which uses the node's cloud identity to get a token, and caches the result for the returned or default duration. ECR tokens expire after 12 hours, so a Secret built from one fails the next day while the plugin keeps working. Since Kubernetes 1.34 the plugin can also receive the Pod's ServiceAccount token, which lets credentials follow the workload instead of the node. Managed node images configure the provider for their own registry.
+
+**Q: How do you get images into an air-gapped cluster without breaking signature verification?**
+**Short:** Copy images by digest together with their referrers to an OCI layout on disk, import them into the internal registry, and point containerd at it with hosts.toml; digests and signatures stay valid.
+A digest is the hash of the content, so copying an image to another registry does not change it, and a cosign signature or attestation made on the connected side still verifies on the isolated side. Use `oras cp --include-referrers --to-oci-layout` (or `skopeo sync --all` for lists of images) to write images and their signatures to disk, carry the files across, and push them with `--from-oci-layout`. On each node, a `hosts.toml` under `/etc/containerd/certs.d/<registry>/` sends pulls for `docker.io` or `registry.k8s.io` to the internal mirror, so manifests keep their original image names. If you forget the referrers, admission policies that require signatures reject every image.
+
+**Q: Why can a Pod start a private image it has no credentials for, and what closes that gap?**
+**Short:** With imagePullPolicy IfNotPresent the kubelet reuses an image another Pod already pulled to the node; KubeletEnsureSecretPulledImages makes it check the Pod's own credentials before reuse.
+Without extra checks, the image cache on a node is shared by every Pod that lands there, so a Pod in another namespace with no `imagePullSecret` can run a private image that a different team pulled earlier. The `KubeletEnsureSecretPulledImages` feature, beta and on by default since Kubernetes 1.35, records which credentials pulled each image and requires a matching successful pull for the requesting Pod, re-pulling from the registry if needed. The kubelet's `imagePullCredentialsVerificationPolicy` sets the strictness; the default `NeverVerifyPreloadedImages` exempts only images pulled outside the kubelet. Before this feature, the common workaround was `imagePullPolicy: Always` on sensitive workloads.
 
 **Q: How do you stop a registry's storage from growing forever?**
 **Short:** Retention and lifecycle policies expire untagged images and keep only the last N tagged releases per repo, exempting signed prod artifacts needed for rollback.
@@ -364,6 +537,8 @@ Deleting a tag only removes the pointer to a manifest, not the underlying image 
 - **Promote by immutable digest**; enable **tag immutability**; never deploy `latest` to prod.
 - **Build once, promote** across environments (copy/label/replicate) — never rebuild per env.
 - **Proxy/cache public registries** to survive outages and rate limits; control what enters.
+- Resolve each **internal package name from one source only**, and claim those names on the public registries.
+- Give nodes a **kubelet credential provider** for cloud registries instead of Secrets built from short-lived tokens.
 - **Scan on push** (Trivy), **sign + attach SBOMs** (cosign/syft), and **admit only verified digests**.
 - Enforce **RBAC** on push/pull; the registry holds "what runs in prod."
 - Apply **retention/lifecycle policies**; keep enough prod releases for rollback/audit.
