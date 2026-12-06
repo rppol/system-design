@@ -304,14 +304,17 @@
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.12);
 }
 /* Each rack style overrides after light mode, then re-states its own light values. */
+:where([data-rack="restrained"]:not([data-mode="light"]) body > :not(#reader, .mermaid-overlay)) {
+  --bg: color-mix(in srgb, var(--mesh-1) 4%, #0e1116);
+}
 :where([data-rack="restrained"] body > :not(#reader, .mermaid-overlay)) {
-  --door: color-mix(in srgb, var(--bg) 55%, var(--floor));
+  --door: color-mix(in srgb, var(--mesh-1) 3%, #0a0d11);
   --face: color-mix(in srgb, var(--text) 5%, var(--bg));
   --glass-hilite: 0 0 transparent;
   --radius: 10px; --radius-lg: 12px; --radius-sm: 8px;
 }
 :where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) {
-  --door: color-mix(in srgb, var(--mesh-1) 30%, #272b34);
+  --door: color-mix(in srgb, var(--mesh-1) 20%, #161823);
   --face: color-mix(in srgb, var(--text) 11%, var(--bg));
   --glass-brd: rgba(0, 0, 0, 0.72);
   --glass-hilite: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
@@ -332,6 +335,7 @@
 
 * { box-sizing: border-box; }
 html { background: var(--bg); scrollbar-width: thin; scrollbar-color: var(--glass-brd-hi) transparent; }
+html[data-rack="restrained"]:not([data-mode="light"]) { background: color-mix(in srgb, var(--mesh-1) 4%, #0e1116); }
 html, body { margin: 0; height: 100%; }
 body {
   background: transparent;
@@ -3718,18 +3722,31 @@ body.nav-hidden #tabbar { display: none !important; }
     color-mix(in srgb, var(--text) 22%, var(--door)));
 }
 :where(:root:not([data-rack="restrained"])) .rail::before {
-  left: 1px; top: 0; bottom: 0; width: 6px;
-  background: var(--metal) left 0 top 16% / 6px 44px no-repeat, var(--metal) left 0 bottom 16% / 6px 44px no-repeat;
+  left: 3px; top: 0; bottom: 0; width: 10px;
+  background: var(--metal) left 0 top 16% / 10px 44px no-repeat, var(--metal) left 0 bottom 16% / 10px 44px no-repeat;
 }
 :where(:root:not([data-rack="restrained"])) .rail::after {
-  right: 3px; top: 50%; width: 5px; height: 88px; margin-top: -44px; border-radius: 3px;
+  right: 16px; top: 50%; width: 7px; height: 96px; margin-top: -48px; border-radius: 4px;
   background: var(--metal); box-shadow: 0 2px 3px rgba(0, 0, 0, 0.3);
 }
+@media (min-width: 47rem) and (not ((orientation: landscape) and (max-height: 30rem))) {
+  :where(:root:not([data-rack="restrained"]):not([data-rail="collapsed"])) .rail {
+    padding: calc(22px + env(safe-area-inset-top)) 30px 22px calc(22px + env(safe-area-inset-left));
+  }
+  :where([data-rack="themed"]:not([data-rail="collapsed"])) .rail { box-shadow: inset 0 0 0 10px var(--door), inset 0 0 0 11px var(--glass-brd); }
+}
+:root[data-rail="collapsed"] .rail::after { display: none; }
+@media (orientation: landscape) and (max-height: 30rem) { :root .rail::after { display: none; } }
 :where([data-rack="hardware"]) .rail {
+  --panel: linear-gradient(var(--door), var(--door)) 11px 11px / calc(100% - 22px) calc(100% - 22px) no-repeat;
   background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px),
-    linear-gradient(180deg, color-mix(in srgb, var(--door) 90%, #ffffff), var(--door));
+    var(--panel),
+    radial-gradient(circle, rgba(0, 0, 0, 0.75) 1.6px, transparent 2px) 0 0 / 7px 7px,
+    linear-gradient(90deg, var(--door), color-mix(in srgb, var(--door) 78%, #000000));
   border-right-color: rgba(0, 0, 0, 0.6);
+}
+:where([data-rack="hardware"][data-mode="light"]) .rail {
+  background: var(--panel), radial-gradient(circle, rgba(13, 23, 44, 0.28) 1.6px, transparent 2px) 0 0 / 7px 7px, var(--door);
 }
 :where([data-rack="hardware"]) .rail-item.active {
   background: rgba(0, 0, 0, 0.28); border-color: transparent;
@@ -3857,6 +3874,8 @@ body.nav-hidden #tabbar { display: none !important; }
 :where(:root:not([data-rack="restrained"]):not([data-mode="light"]) body > :not(#reader, .mermaid-overlay)) .led .on {
   box-shadow: 0 0 6px 1px color-mix(in srgb, var(--lamp) 70%, transparent);
 }
+:is(.help-overlay, .pause-sheet, .moment, .palette-overlay) { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+@media (min-width: 47rem) { .topbar { background: var(--bg); border-bottom-color: transparent; } }
 /* [/RACK:shared] */
 
 /* [RACK:today] */
