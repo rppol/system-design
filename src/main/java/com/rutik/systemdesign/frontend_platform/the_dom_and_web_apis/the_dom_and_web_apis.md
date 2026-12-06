@@ -27,6 +27,7 @@ owns the **object model and the APIs on top of it**, and not what surrounds it:
 | XSS sinks, CSP, Trusted Types, sanitization | [Browser Security and the Client Threat Model](../browser_security_and_the_client_threat_model/browser_security_and_the_client_threat_model.md) |
 | The accessibility tree, ARIA, keyboard and focus | [Accessibility and WCAG](../accessibility_and_wcag/accessibility_and_wcag.md) |
 | Prototypes, `this`, closures, ESM live bindings | [JavaScript Language Semantics](../javascript_language_semantics/javascript_language_semantics.md) |
+| IndexedDB, the Cache API, storage quotas and offline data | [PWA, Service Workers and Offline](../pwa_service_workers_and_offline/pwa_service_workers_and_offline.md); schema and transaction depth in [Client Storage and IndexedDB](../client_storage_and_indexeddb/client_storage_and_indexeddb.md) |
 
 The boundary crossed by accident is the first: **that module tells you what reading
 `offsetHeight` costs; this one tells you what it is an interface to, and which API lets you
@@ -491,19 +492,166 @@ function removeItem(id) {
 }                                                    // Three sources of truth, two stale.
 ```
 
-The declarative answer collapses the three into one: write `ui = f(state)`, mutate only `state`,
-and let the framework compute the DOM operations. That is the entire value proposition — not
-speed. A framework does strictly more work than a correct hand-written mutation; it wins because
-"correct" is hard to keep true across 400 interactions.
+Count the update sites. With three representations of the cart and two operations, the code
+needs 3 x 2 = 6 writes, and the author made 5. Each new representation (a mini-cart, a page
+title, an `aria-live` total) adds one write to every operation, and each new operation adds
+one write per representation. A product with 10 representations and 40 operations has 400
+places that must agree, and a reviewer has to check all of them on every change.
 
-The honest counterweight: **the DOM is fast enough that a hand-written app can be fast.** This
-repository's own learning game is the worked example — `game/app.js` is roughly 578 KB of
-dependency-free vanilla JavaScript with no build step, no virtual DOM and no framework, running
-a full reader, a quiz engine, spaced-repetition scheduling and Mermaid rendering. It works
-because it obeys the discipline a framework would enforce: state lives in one object, render
-functions are the only writers, the DOM is rebuilt from state rather than patched. That is a
-convention, and a convention holds only as long as everyone reads the file — the real tradeoff
-is not milliseconds, it is how many people can safely change the code.
+The declarative answer collapses the representations into one: write `ui = f(state)`, mutate
+only `state`, and let the framework compute the DOM operations. The 3 x 2 grid becomes 2
+state writes and one render function. That is the value proposition, not speed. A framework
+does strictly more work than a correct hand-written mutation, and it ships code to do it:
+
+| Runtime (measured 2026-12-06) | Minified + gzip |
+|-------------------------------|-----------------|
+| React 19.3.1: `react` + `react-dom/client` + `scheduler` 0.28.0 | 79 KB |
+| Preact 10.29.8 (`preact.min.js`) | 4.8 KB |
+| No framework | 0 KB |
+
+The React figure is the production CommonJS builds minified with esbuild 0.28.2 and
+compressed with `gzip -9`. At 1.6 Mbps (a slow 4G profile) 79 KB takes about 0.4 s to
+download, before parse and compile. That cost buys one source of truth.
+
+The DOM is fast enough that a hand-written app can also be fast. This repository's own
+learning game is the worked example. `game/app.js` is 594,796 bytes (191 KB with `gzip -9`)
+and 10,416 lines of dependency-free JavaScript with no build step, no virtual DOM and no
+framework. It runs a full reader, a quiz engine, spaced-repetition scheduling and Mermaid
+rendering. It works because it obeys the rule a framework would enforce: state lives in one
+object, render functions are the only writers, and the DOM is rebuilt from state rather than
+patched. That is a convention, and a convention holds only while every contributor follows
+it. The real tradeoff is not milliseconds. It is how many people can change the code safely.
+
+### 6.11 Feature detection, progressive enhancement and Baseline as a policy
+
+A page meets browsers that differ by years. Three tools decide what each user gets.
+
+**Detect the feature, not the browser.** A user-agent string names a browser and a version.
+It does not say whether a feature is on, behind a flag, or turned off by policy, and Chrome
+reduces the detail in it. Ask the platform directly:
+
+```js
+if ("IdentityCredential" in window) { /* FedCM */ }
+if (typeof structuredClone === "function") { /* ... */ }
+if (HTMLElement.prototype.hasOwnProperty("popover")) { /* popover attribute */ }
+if (CSS.supports("anchor-name: --a")) { /* anchor positioning */ }
+if ("navigation" in window) { /* Navigation API, see 6.12 */ }
+```
+
+```css
+.tooltip { position: absolute; top: 100%; }                 /* works everywhere */
+@supports (anchor-name: --a) {
+  .tooltip { position-anchor: --trigger; top: anchor(bottom); }   /* better where supported */
+}
+```
+
+Detection has two traps. A property can exist and not work: an API exposed only in a secure
+context or behind a permission is present but fails when called, so wrap the first call in
+`try`. And a polyfill that runs first makes every later check pass, so detect before you
+load it.
+
+**Polyfill, ponyfill or nothing.** A polyfill patches the global (`Array.prototype.at`) so
+old and new code use one name. A ponyfill is an ordinary import (`import at from "./at.js"`)
+that leaves globals alone, which a library should prefer (see the prototype-patching
+pitfall in
+[JavaScript Language Semantics](../javascript_language_semantics/javascript_language_semantics.md)).
+Load polyfills conditionally, so modern browsers pay nothing:
+
+```js
+if (!("groupBy" in Object)) await import("./polyfills/object-group-by.js");
+```
+
+**Progressive enhancement** layers the page so each layer is optional. HTML that works with
+no script, such as a real `<form action>` and real `<a href>` links. CSS that improves it,
+with `@supports` around the newer parts. JavaScript that intercepts the form or the link
+when it loads. A script that fails to load, which happens on flaky mobile networks, then
+costs features, not the whole page.
+
+**Baseline turns "can we use it" into a rule.** The `web-features` project assigns each
+feature a status across the core browser set: Chrome, Edge, Firefox and Safari, desktop and
+mobile.
+
+| Status | Meaning | Example (2026-12-06) |
+|--------|---------|----------------------|
+| Limited availability | missing in at least one core browser | Speculation Rules, FedCM |
+| Newly available | in every core browser, from the date the last one shipped | Navigation API since 2026-01-13 |
+| Widely available | 30 months after newly available | `:has()` since 2026-06-19 |
+
+A team policy built on it has three parts:
+
+1. Pick a target, usually Baseline widely available, and write it down once.
+2. Make the tools read the same target. Browserslist accepts the query
+   `baseline widely available`. Vite 8's default `build.target` is
+   `'baseline-widely-available'`, fixed for the major release at
+   `['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4']`. The `use-baseline`
+   rule in `@eslint/css`, Biome's `useBaseline`, and `stylelint-plugin-use-baseline` flag
+   CSS that is above the target and not inside `@supports`.
+3. Allow a feature above the target only behind a check from this section, with a fallback
+   that keeps the task possible.
+
+Baseline covers only the core browsers. If your analytics show real traffic from an older
+embedded webview or a browser outside that set, add it to the Browserslist query with
+`with downstream` or an explicit version.
+
+### 6.12 Client-side routing and the Navigation API
+
+A single-page app changes the URL without a document load. The History API did this with
+two calls and one event, and every router has to work around its gaps:
+
+| History API gap | Effect |
+|-----------------|--------|
+| no event for link clicks or `pushState` | the router must catch every `<a>` click itself and also wrap `history.pushState` |
+| `popstate` fires only for back and forward | a router has two code paths for one concept |
+| no way to read the history stack | "is there a previous entry in this app?" cannot be answered |
+| scroll and focus are not managed | each router writes its own restoration, and most skip focus |
+
+The Navigation API puts every same-document navigation through one event. It is Baseline
+newly available since 2026-01-13 (Chrome 102, Firefox 147, Safari 26.2), so keep the History
+fallback for older browsers.
+
+```js
+navigation.addEventListener("navigate", (event) => {
+  // Let the browser handle what a router must not take over
+  if (!event.canIntercept || event.hashChange || event.downloadRequest !== null) return;
+  const url = new URL(event.destination.url);
+  if (!routes.has(url.pathname)) return;               // a real page load
+
+  event.intercept({
+    async handler() {
+      const view = await routes.get(url.pathname)({ signal: event.signal });
+      render(view);
+      document.querySelector("h1")?.focus();           // h1 needs tabindex="-1"
+      announce(document.title);                        // aria-live region
+    },
+  });
+});
+
+navigation.addEventListener("navigateerror", (e) => showError(e.error));
+```
+
+One handler now covers link clicks, form submissions, `navigation.navigate()`, and back and
+forward, with `event.navigationType` set to `push`, `replace`, `reload` or `traverse`. The
+URL changes at once, and the browser shows a loading state until the handler's promise
+settles. `event.signal` aborts when the user starts another navigation, so pass it to
+`fetch`. The browser restores scroll after a traversal once the handler finishes.
+
+The API also exposes the stack, which History never did:
+
+```js
+navigation.currentEntry.getState();            // state for this entry, structured clone
+navigation.entries();                          // same-origin entries for this tab
+const prev = navigation.entries()[navigation.currentEntry.index - 1];
+if (prev) navigation.traverseTo(prev.key);     // back, but only inside this app
+else navigation.navigate("/");
+```
+
+A route change is invisible to a screen reader unless the app reports it. A document load
+reads the new title and puts focus at the top. A client-side change does neither. After each
+route change, move focus to the new view's heading or `<main>`, and update `document.title`.
+Announce the change in a polite live region. Accessibility rules for focus are in
+[Accessibility and WCAG](../accessibility_and_wcag/accessibility_and_wcag.md). Framework
+routers built on these primitives are covered in
+[Meta-Frameworks and Routing](../../react/meta_frameworks_and_routing/meta_frameworks_and_routing.md).
 
 ---
 
@@ -782,13 +930,52 @@ whatever the clipboard's HTML flavour holds. A `Range` addresses positions as `(
 so splitting one text node invalidates every stored offset after it. This is why ProseMirror,
 Lexical and Slate keep an explicit document model and cancel `beforeinput` to drive it.
 
+**Q: Why detect a feature instead of checking the user-agent string?**
+**Short:** The user-agent names a browser, not whether a feature is on, so a direct check such as `"x" in window` or `CSS.supports()` stays correct when browsers ship, flag or disable features.
+
+A UA check encodes a guess about a version and breaks when that browser ships the feature,
+when a flag or enterprise policy turns it off, or when an embedded webview reuses the
+string. Chrome also reduces the detail in its UA string. Test the API itself, run the first
+call inside `try` because a present API can still fail without permission or a secure
+context, and run detection before any polyfill loads, or the polyfill makes every check pass.
+
+**Q: What do Baseline "newly available" and "widely available" mean, and how does a team use them?**
+**Short:** Newly available means every core browser ships the feature; widely available means 30 months have passed since then, and a team sets one tier as the target its tools enforce.
+
+The core set is Chrome, Edge, Firefox and Safari on desktop and mobile. The Navigation API
+became newly available on 2026-01-13, and `:has()` became widely available on 2026-06-19.
+Write the target once and point the tools at it: the Browserslist query
+`baseline widely available`, Vite 8's default `build.target` of
+`'baseline-widely-available'`, and the `use-baseline` CSS lint rule in `@eslint/css` or
+Biome. Allow features above the target only behind `@supports` or a JavaScript check.
+
+**Q: What does the Navigation API fix in client-side routing compared with the History API?**
+**Short:** One `navigate` event reports every same-document navigation, including link clicks and back and forward, and `event.intercept()` turns it into a route change with built-in scroll restoration.
+
+With `pushState` and `popstate`, a router must catch every `<a>` click, wrap `pushState`, and
+handle `popstate` separately, because the platform fires an event only for traversals. The
+Navigation API fires `navigate` for all of them, gives an `AbortSignal` that fires when the
+user navigates again, exposes `navigation.entries()` so the app can see its own stack, and
+restores scroll after the handler settles. It is Baseline newly available since 2026-01-13
+(Chrome 102, Firefox 147, Safari 26.2), so keep a History fallback.
+
+**Q: What must a single-page app do on a route change so screen-reader users notice it?**
+**Short:** Move focus to the new view's heading or `<main>`, update `document.title`, and announce the change in a polite live region, because a client-side route change does none of this.
+
+A document load reads the new title and starts at the top of the page. A client-side change
+swaps content under the user's current focus, which often sits on a link that no longer
+exists. Give the heading `tabindex="-1"`, focus it after the new view renders, and set the
+title. Do this inside the Navigation API handler, or after the router commits, so focus
+moves once the content is on screen.
+
 **Q: If the DOM is fast, why do frameworks exist?**
 **Short:** Imperative DOM code fails on maintainability rather than speed — state and DOM become separate representations of the same fact and drift apart across hundreds of interactions.
 
 Add an item in three places and forget one on removal, and you have three sources of truth, two
 stale. The declarative answer collapses them: mutate state, let the framework derive the DOM. A
 framework does strictly more work than a correct hand-written mutation. Vanilla stays viable
-with discipline — this repo's `game/app.js` is 578 KB of dependency-free JS, no build step.
+with discipline: this repo's `game/app.js` is 594,796 bytes of dependency-free JS with no build
+step, while React 19.3.1's runtime adds about 79 KB minified and gzipped before any app code.
 
 ---
 
