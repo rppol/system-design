@@ -66,51 +66,53 @@ This section is deliberately scoped to **not duplicate** adjacent sections. Wher
 
 | # | Module Directory | Phase | Difficulty | Key Topics |
 |---|-----------------|-------|------------|------------|
-| 1 | [linux_and_os_fundamentals](linux_and_os_fundamentals/linux_and_os_fundamentals.md) | 1 — Foundations | Intermediate | Processes, signals, file descriptors, cgroups v2, namespaces, systemd, /proc, ulimits, OOM killer |
-| 2 | [shell_scripting_and_automation](shell_scripting_and_automation/shell_scripting_and_automation.md) | 1 — Foundations | Beginner | Bash, `sed`/`awk`/`jq`, Python for ops, idempotent scripts, exit codes, `set -euo pipefail` |
-| 3 | [networking_for_devops](networking_for_devops/networking_for_devops.md) | 1 — Foundations | Intermediate | DNS, DHCP, CIDR/subnetting (IPv4 and IPv6), NAT, NAT64/DNS64, firewalls, L4/L7 load balancing, TLS/mTLS/certs, Nginx/Envoy reverse proxy |
-| 4 | [version_control_and_git_workflows](version_control_and_git_workflows/version_control_and_git_workflows.md) | 1 — Foundations | Beginner | Git internals, trunk-based vs GitFlow, monorepo vs polyrepo, hooks, release tagging |
-| 5 | [containers_and_docker](containers_and_docker/containers_and_docker.md) | 2 — Containers & K8s | Intermediate | Namespaces/cgroups, image layers, multi-stage builds, distroless, BuildKit, ENTRYPOINT/CMD, Docker networking, HEALTHCHECK, Docker Compose, Dockerfile best practices |
-| 6 | [container_runtimes_and_oci](container_runtimes_and_oci/container_runtimes_and_oci.md) | 2 — Containers & K8s | Advanced | containerd, runc, CRI-O, OCI image/runtime spec, gVisor/Kata isolation, plus 1 deep-dive sub-file |
-| 7 | [kubernetes_architecture](kubernetes_architecture/kubernetes_architecture.md) | 2 — Containers & K8s | Advanced | API server, etcd, scheduler, controller-manager, kubelet, kube-proxy, reconciliation loop, plus 1 deep-dive sub-file (cluster lifecycle and fleet upgrades) |
-| 8 | [kubernetes_workloads_and_objects](kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md) | 2 — Containers & K8s | Intermediate | Pods, init and native sidecar containers, Deployments, StatefulSets, DaemonSets, Indexed Jobs and failure policies, CronJobs, Services, Gateway API routes, PodDisruptionBudgets, ConfigMap/Secret, Downward API |
-| 9 | [kubernetes_networking](kubernetes_networking/kubernetes_networking.md) | 2 — Containers & K8s | Advanced | CNI (Calico/Cilium/eBPF), kube-proxy modes, Gateway API (and the frozen Ingress API), NetworkPolicy, CoreDNS, dual-stack Services, plus 2 deep-dive sub-files (Cilium/eBPF, IPv6 and dual-stack) |
-| 10 | [kubernetes_storage_and_state](kubernetes_storage_and_state/kubernetes_storage_and_state.md) | 2 — Containers & K8s | Intermediate | PV/PVC, StorageClass, CSI, StatefulSet storage, volume snapshots |
-| 11 | [kubernetes_scheduling_and_autoscaling](kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md) | 2 — Containers & K8s | Advanced | Affinity/taints/tolerations, requests/limits, QoS, HPA/VPA/KEDA, Cluster Autoscaler/Karpenter, PDB, plus 1 deep-dive sub-file |
-| 12 | [capacity_and_quota_management](capacity_and_quota_management/capacity_and_quota_management.md) | 2 — Containers & K8s | Advanced | ResourceQuota, LimitRange, PriorityClass and preemption ordering, cloud service quotas, quota exhaustion as an incident class, headroom math, in-place resize |
-| 13 | [kubernetes_security](kubernetes_security/kubernetes_security.md) | 2 — Containers & K8s | Advanced | RBAC, ServiceAccounts, Pod Security Standards, admission control, secrets-at-rest, image policy, plus 1 deep-dive sub-file |
-| 14 | [runtime_security_and_ebpf_observability](runtime_security_and_ebpf_observability/runtime_security_and_ebpf_observability.md) | 2 — Containers & K8s | Advanced | Falco and Tetragon, eBPF-for-security, seccomp and AppArmor, runtime detection and enforcement, alert triage and rule tuning |
-| 15 | [helm_and_package_management](helm_and_package_management/helm_and_package_management.md) | 2 — Containers & K8s | Intermediate | Helm charts/templating/releases, Kustomize overlays, repositories |
-| 16 | [kubernetes_operators_and_crds](kubernetes_operators_and_crds/kubernetes_operators_and_crds.md) | 2 — Containers & K8s | Advanced | CRDs, custom controllers, operator pattern, Operator SDK, reconcile loop |
-| 17 | [multi_cluster_and_fleet_management](multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md) | 2 — Containers & K8s | Advanced | Cluster API, Karmada and Open Cluster Management, placement policy, fleet-wide GitOps, cross-cluster identity and failover, blast-radius control |
-| 18 | [ci_cd_fundamentals](ci_cd_fundamentals/ci_cd_fundamentals.md) | 3 — CI/CD & GitOps | Intermediate | Pipeline anatomy, stages, artifacts, caching, parallelism, concurrency groups, matrix builds, test sharding, ephemeral runners |
-| 19 | [ci_cd_platforms](ci_cd_platforms/ci_cd_platforms.md) | 3 — CI/CD & GitOps | Intermediate | GitHub Actions, GitLab CI, Jenkins, Argo Workflows/Tekton, CircleCI (comparison), runner sandboxing, deploy serialization |
-| 20 | [deployment_strategies](deployment_strategies/deployment_strategies.md) | 3 — CI/CD & GitOps | Advanced | Rolling/blue-green/canary, feature flags, progressive delivery (Argo Rollouts/Flagger) |
-| 21 | [gitops_argocd_flux](gitops_argocd_flux/gitops_argocd_flux.md) | 3 — CI/CD & GitOps | Advanced | Declarative delivery, ArgoCD, Flux, drift detection, app-of-apps, sync waves, plus 1 deep-dive sub-file |
-| 22 | [artifact_and_registry_management](artifact_and_registry_management/artifact_and_registry_management.md) | 3 — CI/CD & GitOps | Intermediate | Container/artifact registries, Artifactory/Nexus, SemVer, promotion across envs |
-| 23 | [infrastructure_as_code_terraform](infrastructure_as_code_terraform/infrastructure_as_code_terraform.md) | 4 — IaC & Config | Advanced | Core, state, modules, providers, workspaces, drift, import, remote backends, locking |
-| 24 | [terraform_advanced_and_alternatives](terraform_advanced_and_alternatives/terraform_advanced_and_alternatives.md) | 4 — IaC & Config | Advanced | Terragrunt, Pulumi, CloudFormation/CDK, OpenTofu, Terratest, policy (Sentinel/OPA) |
-| 25 | [configuration_management](configuration_management/configuration_management.md) | 4 — IaC & Config | Intermediate | Ansible/Chef/Puppet/Salt, idempotency, push vs pull, immutable infra, Packer |
-| 26 | [secrets_management](secrets_management/secrets_management.md) | 4 — IaC & Config | Advanced | HashiCorp Vault, dynamic secrets, AWS/GCP secret managers, External Secrets Operator, SOPS, sealed-secrets, rotation |
-| 27 | [certificate_and_pki_lifecycle](certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md) | 4 — IaC & Config | Advanced | X.509 and chain validation, private CA hierarchy, ACME and DNS-01, cert-manager and trust-manager, mTLS rotation at fleet scale, short-lived certificates, certificate expiry as an incident class |
-| 28 | [cloud_fundamentals_and_aws](cloud_fundamentals_and_aws/cloud_fundamentals_and_aws.md) | 5 — Cloud | Intermediate | IAM, VPC, EC2, S3/EBS, ELB/ALB, Route53, RDS, EKS, Well-Architected Framework |
-| 29 | [gcp_and_azure_essentials](gcp_and_azure_essentials/gcp_and_azure_essentials.md) | 5 — Cloud | Intermediate | GKE/GCS/Cloud Run/IAM, AKS/Blob/Entra ID; AWS↔GCP↔Azure mapping |
-| 30 | [serverless_and_faas](serverless_and_faas/serverless_and_faas.md) | 5 — Cloud | Intermediate | Lambda/Cloud Functions/Knative, cold starts, event-driven, API Gateway, Step Functions |
-| 31 | [cloud_networking_and_cdn](cloud_networking_and_cdn/cloud_networking_and_cdn.md) | 5 — Cloud | Advanced | VPC peering, Transit Gateway, PrivateLink, CloudFront/Cloudflare CDN, global LB, DNS strategies |
-| 32 | [cloud_cost_optimization_finops](cloud_cost_optimization_finops/cloud_cost_optimization_finops.md) | 5 — Cloud | Intermediate | Tagging, rightsizing, spot/reserved/savings plans, FinOps practice, cost allocation/showback, plus 1 deep-dive sub-file |
-| 33 | [observability_metrics_prometheus](observability_metrics_prometheus/observability_metrics_prometheus.md) | 6 — Observability & SRE | Advanced | Prometheus architecture, PromQL, exporters, recording/alerting rules, Thanos/Mimir/Cortex, cardinality |
-| 34 | [observability_logging](observability_logging/observability_logging.md) | 6 — Observability & SRE | Intermediate | Aggregation, EFK/ELK, Loki, structured logging, retention/sampling, parsing pipelines |
-| 35 | [observability_tracing_and_otel](observability_tracing_and_otel/observability_tracing_and_otel.md) | 6 — Observability & SRE | Advanced | OpenTelemetry collector pipelines, Jaeger/Tempo, sampling, span propagation, plus 1 deep-dive sub-file |
-| 36 | [visualization_and_alerting](visualization_and_alerting/visualization_and_alerting.md) | 6 — Observability & SRE | Intermediate | Grafana dashboards, Alertmanager routing, PagerDuty / Jira Service Management Operations, alert fatigue, SLO burn-rate alerts |
-| 37 | [sre_principles_and_slos](sre_principles_and_slos/sre_principles_and_slos.md) | 6 — Observability & SRE | Advanced | SLI/SLO/SLA, error budgets, toil, capacity planning, Google SRE practices |
-| 38 | [incident_management_and_oncall](incident_management_and_oncall/incident_management_and_oncall.md) | 6 — Observability & SRE | Intermediate | Incident command, severity levels, on-call rotations, blameless postmortems, runbooks, MTTR/MTTD |
-| 39 | [devsecops_and_supply_chain_security](devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md) | 7 — DevSecOps & Reliability | Advanced | SAST/DAST/SCA, image scanning (Trivy/Grype), SBOM, Sigstore/cosign, SLSA levels, secret scanning, plus 1 deep-dive sub-file |
-| 40 | [policy_as_code_and_compliance](policy_as_code_and_compliance/policy_as_code_and_compliance.md) | 7 — DevSecOps & Reliability | Advanced | OPA/Rego, Gatekeeper, Kyverno, CIS benchmarks, SOC2/PCI/HIPAA controls, admission control |
-| 41 | [disaster_recovery_and_resilience](disaster_recovery_and_resilience/disaster_recovery_and_resilience.md) | 7 — DevSecOps & Reliability | Advanced | RTO/RPO, multi-region DR (active-active/passive), failover, restore drills |
-| 42 | [platform_engineering_and_idp](platform_engineering_and_idp/platform_engineering_and_idp.md) | 7 — DevSecOps & Reliability | Intermediate | Internal developer platforms, Backstage, golden paths, self-service, Crossplane, plus 1 deep-dive sub-file |
-| 43 | [ml_platform_and_gpu_infrastructure](ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) | 8 — Specialized Platforms & Performance | Advanced | NVIDIA GPU Operator, device plugin, MIG/time-slicing, Karpenter GPU NodePools, Kubeflow/Ray on K8s, training vs serving infra, plus 1 deep-dive sub-file |
-| 44 | [event_streaming_operations](event_streaming_operations/event_streaming_operations.md) | 8 — Specialized Platforms & Performance | Advanced | Strimzi/Kafka operator, partition & disk sizing, consumer-lag monitoring, rebalancing, rack awareness, tiered storage |
-| 45 | [performance_and_load_testing](performance_and_load_testing/performance_and_load_testing.md) | 8 — Specialized Platforms & Performance | Intermediate | k6, Locust, distributed load generation, soak/spike/capacity tests, latency percentiles, CI performance gates |
+| 1 | [linux_and_os_fundamentals](linux_and_os_fundamentals/linux_and_os_fundamentals.md) | 1 - Foundations | Intermediate | Processes, signals, file descriptors, cgroups v2, namespaces, systemd, /proc, ulimits, OOM killer |
+| 2 | [shell_scripting_and_automation](shell_scripting_and_automation/shell_scripting_and_automation.md) | 1 - Foundations | Beginner | Bash, `sed`/`awk`/`jq`, Python for ops, idempotent scripts, exit codes, `set -euo pipefail` |
+| 3 | [networking_for_devops](networking_for_devops/networking_for_devops.md) | 1 - Foundations | Intermediate | DNS, DHCP, CIDR/subnetting (IPv4 and IPv6), NAT, NAT64/DNS64, firewalls, L4/L7 load balancing, TLS/mTLS/certs, Nginx/Envoy reverse proxy |
+| 4 | [version_control_and_git_workflows](version_control_and_git_workflows/version_control_and_git_workflows.md) | 1 - Foundations | Beginner | Git internals, trunk-based vs GitFlow, monorepo vs polyrepo, hooks, release tagging |
+| 5 | [containers_and_docker](containers_and_docker/containers_and_docker.md) | 2 - Containers & K8s | Intermediate | Namespaces/cgroups, image layers, multi-stage builds, distroless, BuildKit, ENTRYPOINT/CMD, Docker networking, HEALTHCHECK, Docker Compose, Dockerfile best practices |
+| 6 | [container_runtimes_and_oci](container_runtimes_and_oci/container_runtimes_and_oci.md) | 2 - Containers & K8s | Advanced | containerd, runc, CRI-O, OCI image/runtime spec, gVisor/Kata isolation, plus 1 deep-dive sub-file |
+| 7 | [kubernetes_architecture](kubernetes_architecture/kubernetes_architecture.md) | 2 - Containers & K8s | Advanced | API server, etcd, scheduler, controller-manager, kubelet, kube-proxy, reconciliation loop, plus 1 deep-dive sub-file (cluster lifecycle and fleet upgrades) |
+| 8 | [kubernetes_workloads_and_objects](kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md) | 2 - Containers & K8s | Intermediate | Pods, init and native sidecar containers, Deployments, StatefulSets, DaemonSets, Indexed Jobs and failure policies, CronJobs, Services, Gateway API routes, PodDisruptionBudgets, ConfigMap/Secret, Downward API |
+| 9 | [kubernetes_networking](kubernetes_networking/kubernetes_networking.md) | 2 - Containers & K8s | Advanced | CNI (Calico/Cilium/eBPF), kube-proxy modes, Gateway API (and the frozen Ingress API), NetworkPolicy, CoreDNS, dual-stack Services, plus 2 deep-dive sub-files (Cilium/eBPF, IPv6 and dual-stack) |
+| 10 | [kubernetes_storage_and_state](kubernetes_storage_and_state/kubernetes_storage_and_state.md) | 2 - Containers & K8s | Intermediate | PV/PVC, StorageClass, CSI, StatefulSet storage, volume snapshots |
+| 11 | [kubernetes_scheduling_and_autoscaling](kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md) | 2 - Containers & K8s | Advanced | Affinity/taints/tolerations, requests/limits, QoS, HPA/VPA/KEDA, Cluster Autoscaler/Karpenter, PDB, plus 1 deep-dive sub-file |
+| 12 | [capacity_and_quota_management](capacity_and_quota_management/capacity_and_quota_management.md) | 2 - Containers & K8s | Advanced | ResourceQuota, LimitRange, PriorityClass and preemption ordering, cloud service quotas, quota exhaustion as an incident class, headroom math, in-place resize |
+| 13 | [kubernetes_security](kubernetes_security/kubernetes_security.md) | 2 - Containers & K8s | Advanced | RBAC, ServiceAccounts, Pod Security Standards, admission control, secrets-at-rest, image policy, plus 1 deep-dive sub-file |
+| 14 | [runtime_security_and_ebpf_observability](runtime_security_and_ebpf_observability/runtime_security_and_ebpf_observability.md) | 2 - Containers & K8s | Advanced | Falco and Tetragon, eBPF-for-security, seccomp and AppArmor, runtime detection and enforcement, alert triage and rule tuning |
+| 15 | [helm_and_package_management](helm_and_package_management/helm_and_package_management.md) | 2 - Containers & K8s | Intermediate | Helm charts/templating/releases, Kustomize overlays, repositories |
+| 16 | [kubernetes_operators_and_crds](kubernetes_operators_and_crds/kubernetes_operators_and_crds.md) | 2 - Containers & K8s | Advanced | CRDs, custom controllers, operator pattern, Operator SDK, reconcile loop |
+| 17 | [multi_cluster_and_fleet_management](multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md) | 2 - Containers & K8s | Advanced | Cluster API, Karmada and Open Cluster Management, placement policy, fleet-wide GitOps, cross-cluster identity and failover, blast-radius control |
+| 18 | [ci_cd_fundamentals](ci_cd_fundamentals/ci_cd_fundamentals.md) | 3 - CI/CD & GitOps | Intermediate | Pipeline anatomy, stages, artifacts, caching, parallelism, concurrency groups, matrix builds, test sharding, ephemeral runners |
+| 19 | [ci_cd_platforms](ci_cd_platforms/ci_cd_platforms.md) | 3 - CI/CD & GitOps | Intermediate | GitHub Actions, GitLab CI, Jenkins, Argo Workflows/Tekton, CircleCI (comparison), runner sandboxing, deploy serialization |
+| 20 | [deployment_strategies](deployment_strategies/deployment_strategies.md) | 3 - CI/CD & GitOps | Advanced | Rolling/blue-green/canary, feature flags, progressive delivery (Argo Rollouts/Flagger) |
+| 21 | [gitops_argocd_flux](gitops_argocd_flux/gitops_argocd_flux.md) | 3 - CI/CD & GitOps | Advanced | Declarative delivery, ArgoCD, Flux, drift detection, app-of-apps, sync waves, plus 1 deep-dive sub-file |
+| 22 | [artifact_and_registry_management](artifact_and_registry_management/artifact_and_registry_management.md) | 3 - CI/CD & GitOps | Intermediate | Container/artifact registries, Artifactory/Nexus, SemVer, promotion across envs |
+| 23 | [infrastructure_as_code_terraform](infrastructure_as_code_terraform/infrastructure_as_code_terraform.md) | 4 - IaC & Config | Advanced | Core, state, modules, providers, workspaces, drift, import, remote backends, locking |
+| 24 | [terraform_advanced_and_alternatives](terraform_advanced_and_alternatives/terraform_advanced_and_alternatives.md) | 4 - IaC & Config | Advanced | Terragrunt, Pulumi, CloudFormation/CDK, OpenTofu, Terratest, policy (Sentinel/OPA) |
+| 25 | [configuration_management](configuration_management/configuration_management.md) | 4 - IaC & Config | Intermediate | Ansible/Chef/Puppet/Salt, idempotency, push vs pull, immutable infra, Packer |
+| 26 | [secrets_management](secrets_management/secrets_management.md) | 4 - IaC & Config | Advanced | HashiCorp Vault, dynamic secrets, AWS/GCP secret managers, External Secrets Operator, SOPS, sealed-secrets, rotation |
+| 27 | [certificate_and_pki_lifecycle](certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md) | 4 - IaC & Config | Advanced | X.509 and chain validation, private CA hierarchy, ACME and DNS-01, cert-manager and trust-manager, mTLS rotation at fleet scale, short-lived certificates, certificate expiry as an incident class |
+| 28 | [cloud_fundamentals_and_aws](cloud_fundamentals_and_aws/cloud_fundamentals_and_aws.md) | 5 - Cloud | Intermediate | IAM, VPC, EC2, S3/EBS, ELB/ALB, Route53, RDS, EKS, Well-Architected Framework |
+| 29 | [gcp_and_azure_essentials](gcp_and_azure_essentials/gcp_and_azure_essentials.md) | 5 - Cloud | Intermediate | GKE/GCS/Cloud Run/IAM, AKS/Blob/Entra ID; AWS↔GCP↔Azure mapping |
+| 30 | [serverless_and_faas](serverless_and_faas/serverless_and_faas.md) | 5 - Cloud | Intermediate | Lambda/Cloud Functions/Knative, cold starts, event-driven, API Gateway, Step Functions |
+| 31 | [cloud_networking_and_cdn](cloud_networking_and_cdn/cloud_networking_and_cdn.md) | 5 - Cloud | Advanced | VPC peering, Transit Gateway, PrivateLink, CloudFront/Cloudflare CDN, global LB, DNS strategies |
+| 32 | [cloud_cost_optimization_finops](cloud_cost_optimization_finops/cloud_cost_optimization_finops.md) | 5 - Cloud | Intermediate | Tagging, rightsizing, spot/reserved/savings plans, FinOps practice, cost allocation/showback, plus 1 deep-dive sub-file |
+| 33 | [observability_metrics_prometheus](observability_metrics_prometheus/observability_metrics_prometheus.md) | 6 - Observability & SRE | Advanced | Prometheus architecture, PromQL, exporters, recording/alerting rules, Thanos/Mimir/Cortex, cardinality |
+| 34 | [observability_logging](observability_logging/observability_logging.md) | 6 - Observability & SRE | Intermediate | Aggregation, EFK/ELK, Loki, structured logging, retention/sampling, parsing pipelines |
+| 35 | [observability_tracing_and_otel](observability_tracing_and_otel/observability_tracing_and_otel.md) | 6 - Observability & SRE | Advanced | OpenTelemetry collector pipelines, Jaeger/Tempo, sampling, span propagation, plus 1 deep-dive sub-file |
+| 36 | [continuous_profiling](continuous_profiling/continuous_profiling.md) | 6 - Observability & SRE | Advanced | Pyroscope v2, Parca, eBPF agents, pprof scrape, span profiles, OTel Profiles (alpha), symbolization, cardinality, overhead and storage math |
+| 37 | [visualization_and_alerting](visualization_and_alerting/visualization_and_alerting.md) | 6 - Observability & SRE | Intermediate | Grafana dashboards, Alertmanager routing, PagerDuty / Jira Service Management Operations, alert fatigue, SLO burn-rate alerts |
+| 38 | [sre_principles_and_slos](sre_principles_and_slos/sre_principles_and_slos.md) | 6 - Observability & SRE | Advanced | SLI/SLO/SLA, error budgets, toil, capacity planning, Google SRE practices |
+| 39 | [incident_management_and_oncall](incident_management_and_oncall/incident_management_and_oncall.md) | 6 - Observability & SRE | Intermediate | Incident command, severity levels, on-call rotations, blameless postmortems, runbooks, MTTR/MTTD |
+| 40 | [devsecops_and_supply_chain_security](devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md) | 7 - DevSecOps & Reliability | Advanced | SAST/DAST/SCA, image scanning (Trivy/Grype), SBOM, Sigstore/cosign, SLSA levels, secret scanning, plus 1 deep-dive sub-file |
+| 41 | [policy_as_code_and_compliance](policy_as_code_and_compliance/policy_as_code_and_compliance.md) | 7 - DevSecOps & Reliability | Advanced | OPA/Rego, Gatekeeper, Kyverno, CIS benchmarks, SOC2/PCI/HIPAA controls, admission control |
+| 42 | [disaster_recovery_and_resilience](disaster_recovery_and_resilience/disaster_recovery_and_resilience.md) | 7 - DevSecOps & Reliability | Advanced | RTO/RPO, multi-region DR (active-active/passive), failover, restore drills |
+| 43 | [platform_engineering_and_idp](platform_engineering_and_idp/platform_engineering_and_idp.md) | 7 - DevSecOps & Reliability | Intermediate | Internal developer platforms, Backstage, golden paths, self-service, Crossplane, plus 1 deep-dive sub-file |
+| 44 | [developer_experience_metrics](developer_experience_metrics/developer_experience_metrics.md) | 7 - DevSecOps & Reliability | Advanced | DORA five as event model and SQL, SPACE, DevEx, DX Core 4, DORA 2025 profiles and AI Capabilities Model, small-sample statistics, survey sizing, AI-tool measurement |
+| 45 | [ml_platform_and_gpu_infrastructure](ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) | 8 - Specialized Platforms & Performance | Advanced | NVIDIA GPU Operator, device plugin, MIG/time-slicing, Karpenter GPU NodePools, Kubeflow/Ray on K8s, training vs serving infra, plus 1 deep-dive sub-file |
+| 46 | [event_streaming_operations](event_streaming_operations/event_streaming_operations.md) | 8 - Specialized Platforms & Performance | Advanced | Strimzi/Kafka operator, partition & disk sizing, consumer-lag monitoring, rebalancing, rack awareness, tiered storage |
+| 47 | [performance_and_load_testing](performance_and_load_testing/performance_and_load_testing.md) | 8 - Specialized Platforms & Performance | Intermediate | k6, Locust, distributed load generation, soak/spike/capacity tests, latency percentiles, CI performance gates |
 
 ---
 
@@ -168,6 +170,7 @@ Phase 6 — Observability & SRE
 |  observability_tracing_and_otel     visualization_and_     |
 |  sre_principles_and_slos            alerting               |
 |  incident_management_and_oncall                            |
+|  continuous_profiling                                      |
 +------------------------------------------------------------+
                                |
                                v
@@ -177,6 +180,7 @@ Phase 7 — DevSecOps & Reliability
 |  policy_as_code_and_compliance                             |
 |  disaster_recovery_and_resilience                          |
 |  platform_engineering_and_idp                              |
+|  developer_experience_metrics                              |
 +------------------------------------------------------------+
                                |
                                v
@@ -286,6 +290,8 @@ observability_logging
 observability_tracing_and_otel
   observability_tracing_and_otel.md  senior
   opentelemetry_deep_dive.md         senior
+continuous_profiling
+  continuous_profiling.md  senior
 visualization_and_alerting
   visualization_and_alerting.md  -
 sre_principles_and_slos
@@ -302,6 +308,8 @@ disaster_recovery_and_resilience
 platform_engineering_and_idp
   platform_engineering_and_idp.md  senior, principal
   ai_workloads_and_agent_operations.md  senior, principal
+developer_experience_metrics
+  developer_experience_metrics.md  senior
 ml_platform_and_gpu_infrastructure
   ml_platform_and_gpu_infrastructure.md  senior, principal
   gpu_scheduling_and_inference_ops.md  senior, principal
@@ -329,14 +337,14 @@ case_studies
 -->
 ## Learning Paths
 
-This section is exhaustive by design — 45 modules from Linux/OS internals and container runtimes through the full Kubernetes stack, CI/CD, IaC, cloud platforms, observability, SRE, DevSecOps, and specialized GPU/MLOps and event-streaming platforms. That is the right depth for a reference and the wrong shape for someone two weeks from an interview. So there are **two ways through it**; the browser learning game's **Study** view surfaces them as a **Full / Senior / Principal** toggle (Full is the default).
+This section is exhaustive by design: 47 modules from Linux/OS internals and container runtimes through the full Kubernetes stack, CI/CD, IaC, cloud platforms, observability, SRE, DevSecOps, and specialized GPU/MLOps and event-streaming platforms. That is the right depth for a reference and the wrong shape for someone two weeks from an interview. So there are **two ways through it**; the browser learning game's **Study** view surfaces them as a **Full / Senior / Principal** toggle (Full is the default).
 
-### Full Path (45 modules)
+### Full Path (47 modules)
 
 The complete curriculum in the order above — see [8-Phase Learning Path](#4-8-phase-learning-path). Use it for genuine mastery: Linux/OS and Git foundations, the full Kubernetes stack (storage, Helm, Operators/CRDs), every CI/CD and IaC alternative, GCP/Azure alongside AWS, FinOps, the complete DevSecOps & Reliability phase, and the Specialized Platforms electives (GPU/MLOps, event streaming, performance testing). Nothing is dropped.
 
 <!-- study-path-table senior -->
-### Senior Path (31 modules)
+### Senior Path (33 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -366,13 +374,15 @@ The complete curriculum in the order above — see [8-Phase Learning Path](#4-8-
 | 33 | [observability_metrics_prometheus](observability_metrics_prometheus/observability_metrics_prometheus.md) | module page only |
 | 34 | [observability_logging](observability_logging/observability_logging.md) | module page only |
 | 35 | [observability_tracing_and_otel](observability_tracing_and_otel/observability_tracing_and_otel.md) | 2 files |
-| 37 | [sre_principles_and_slos](sre_principles_and_slos/sre_principles_and_slos.md) | module page only |
-| 38 | [incident_management_and_oncall](incident_management_and_oncall/incident_management_and_oncall.md) | module page only |
-| 39 | [devsecops_and_supply_chain_security](devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md) | 2 files |
-| 42 | [platform_engineering_and_idp](platform_engineering_and_idp/platform_engineering_and_idp.md) | 2 files |
-| 43 | [ml_platform_and_gpu_infrastructure](ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) | 2 files |
+| 36 | [continuous_profiling](continuous_profiling/continuous_profiling.md) | module page only |
+| 38 | [sre_principles_and_slos](sre_principles_and_slos/sre_principles_and_slos.md) | module page only |
+| 39 | [incident_management_and_oncall](incident_management_and_oncall/incident_management_and_oncall.md) | module page only |
+| 40 | [devsecops_and_supply_chain_security](devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md) | 2 files |
+| 43 | [platform_engineering_and_idp](platform_engineering_and_idp/platform_engineering_and_idp.md) | 2 files |
+| 44 | [developer_experience_metrics](developer_experience_metrics/developer_experience_metrics.md) | module page only |
+| 45 | [ml_platform_and_gpu_infrastructure](ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) | 2 files |
 
-**Not in this path** (14 of 45, Full Path only): `shell_scripting_and_automation`, `version_control_and_git_workflows`, `kubernetes_storage_and_state`, `helm_and_package_management`, `kubernetes_operators_and_crds`, `artifact_and_registry_management`, `terraform_advanced_and_alternatives`, `configuration_management`, `gcp_and_azure_essentials`, `visualization_and_alerting`, `policy_as_code_and_compliance`, `disaster_recovery_and_resilience`, `event_streaming_operations`, `performance_and_load_testing`
+**Not in this path** (14 of 47, Full Path only): `shell_scripting_and_automation`, `version_control_and_git_workflows`, `kubernetes_storage_and_state`, `helm_and_package_management`, `kubernetes_operators_and_crds`, `artifact_and_registry_management`, `terraform_advanced_and_alternatives`, `configuration_management`, `gcp_and_azure_essentials`, `visualization_and_alerting`, `policy_as_code_and_compliance`, `disaster_recovery_and_resilience`, `event_streaming_operations`, `performance_and_load_testing`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior DevOps / SRE / Platform engineering interview** actually probes, anchored on the phases this section already flags as highest-yield (the Kubernetes core, CI/CD & GitOps, and Observability & SRE). Same learning order, a strict subset of the Full Path. Each group below says why it earns senior time.
@@ -402,10 +412,10 @@ The judgment cut: which approach at what cost, what fails and how you would know
 | # | Module | Files |
 |---|--------|-------|
 | 32 | [cloud_cost_optimization_finops](cloud_cost_optimization_finops/cloud_cost_optimization_finops.md) | 2 files |
-| 42 | [platform_engineering_and_idp](platform_engineering_and_idp/platform_engineering_and_idp.md) | 2 files |
-| 43 | [ml_platform_and_gpu_infrastructure](ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) | 2 files |
+| 43 | [platform_engineering_and_idp](platform_engineering_and_idp/platform_engineering_and_idp.md) | 2 files |
+| 45 | [ml_platform_and_gpu_infrastructure](ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md) | 2 files |
 
-**Not in this path** (42 of 45, Full Path only): `linux_and_os_fundamentals`, `shell_scripting_and_automation`, `networking_for_devops`, `version_control_and_git_workflows`, `containers_and_docker`, `container_runtimes_and_oci`, `kubernetes_architecture`, `kubernetes_workloads_and_objects`, `kubernetes_networking`, `kubernetes_storage_and_state`, `kubernetes_scheduling_and_autoscaling`, `capacity_and_quota_management`, `kubernetes_security`, `runtime_security_and_ebpf_observability`, `helm_and_package_management`, `kubernetes_operators_and_crds`, `multi_cluster_and_fleet_management`, `ci_cd_fundamentals`, `ci_cd_platforms`, `deployment_strategies`, `gitops_argocd_flux`, `artifact_and_registry_management`, `infrastructure_as_code_terraform`, `terraform_advanced_and_alternatives`, `configuration_management`, `secrets_management`, `certificate_and_pki_lifecycle`, `cloud_fundamentals_and_aws`, `gcp_and_azure_essentials`, `serverless_and_faas`, `cloud_networking_and_cdn`, `observability_metrics_prometheus`, `observability_logging`, `observability_tracing_and_otel`, `visualization_and_alerting`, `sre_principles_and_slos`, `incident_management_and_oncall`, `devsecops_and_supply_chain_security`, `policy_as_code_and_compliance`, `disaster_recovery_and_resilience`, `event_streaming_operations`, `performance_and_load_testing`
+**Not in this path** (44 of 47, Full Path only): `linux_and_os_fundamentals`, `shell_scripting_and_automation`, `networking_for_devops`, `version_control_and_git_workflows`, `containers_and_docker`, `container_runtimes_and_oci`, `kubernetes_architecture`, `kubernetes_workloads_and_objects`, `kubernetes_networking`, `kubernetes_storage_and_state`, `kubernetes_scheduling_and_autoscaling`, `capacity_and_quota_management`, `kubernetes_security`, `runtime_security_and_ebpf_observability`, `helm_and_package_management`, `kubernetes_operators_and_crds`, `multi_cluster_and_fleet_management`, `ci_cd_fundamentals`, `ci_cd_platforms`, `deployment_strategies`, `gitops_argocd_flux`, `artifact_and_registry_management`, `infrastructure_as_code_terraform`, `terraform_advanced_and_alternatives`, `configuration_management`, `secrets_management`, `certificate_and_pki_lifecycle`, `cloud_fundamentals_and_aws`, `gcp_and_azure_essentials`, `serverless_and_faas`, `cloud_networking_and_cdn`, `observability_metrics_prometheus`, `observability_logging`, `observability_tracing_and_otel`, `continuous_profiling`, `visualization_and_alerting`, `sre_principles_and_slos`, `incident_management_and_oncall`, `devsecops_and_supply_chain_security`, `policy_as_code_and_compliance`, `disaster_recovery_and_resilience`, `developer_experience_metrics`, `event_streaming_operations`, `performance_and_load_testing`
 <!-- /study-path-table -->
 
 ## Knowledge-Question Map
@@ -531,7 +541,8 @@ Worked examples use AWS; this is the quick translation table referenced througho
 ## Known Gaps & Planned Work
 
 Recorded 2026-09-04 from a verified gap review of all 51 files; rechecked 2026-11-25 over
-57 files (45 module pages + 12 deep-dive sub-files) and the 16 case studies. Every entry
+57 files (45 module pages + 12 deep-dive sub-files) and the 16 case studies. Updated 2026-12-06
+after the B-list expansion and the two new modules (59 files: 47 module pages + 12 sub-files). Every entry
 below is briefable on its own — pick one, read the entry, start. Nothing here is a blocker
 for the section shipping; it is the ordered backlog of what would make it better.
 
@@ -543,40 +554,39 @@ and `devsecops_and_supply_chain_security/regulated_supply_chain.md` has a dated
 `Regulatory anchor` and `Tooling anchor`. No backfill remains; the open work is keeping the
 anchors current (`CLAUDE.md` re-verify rule).
 
-### B. Thin modules — 23 of 45 sit under the section's own 700-line bar (median 691)
+### B. Thin modules: 18 of 47 sit under the section's own 700-line bar (median 732)
 
-Line counts measured 2026-11-25 (after the four-module expansion pass and the four new modules). Ranked by interview frequency times the size of the gap,
-with the specific missing content named so each is briefable without re-reading the file.
+Line counts measured 2026-12-06. Items 1 to 10 were done on 2026-12-06. The list stays as a record of what each expansion added.
 
-1. **`containers_and_docker` (700, now at the bar).** Compose, `HEALTHCHECK`, Docker networking and the ENTRYPOINT-vs-CMD table were added 2026-11-25 and are done. Still missing: BuildKit's LLB and a rootless-daemon section beyond the existing mentions.
-2. **`kubernetes_workloads_and_objects` (753, above the bar).** Init containers, native sidecars, the Pod phase state machine, PDB, Downward API, `externalTrafficPolicy` and Indexed Jobs were added 2026-11-25 and are done. Still missing: `postStart`/`preStop` lifecycle-hook semantics.
-3. **`kubernetes_storage_and_state` (728, above the bar).** The CSI sidecar architecture (external-provisioner/attacher/resizer/snapshotter/node-driver-registrar) and `fsGroup` handling were added 2026-11-25 and are done. Still missing: raw block volumes, PVC cloning, `subPath` gotchas, and `CSIStorageCapacity` beyond a single mention. `kubernetes_scheduling_and_autoscaling` (838) gained in-place pod resize the same day.
-4. **`platform_engineering_and_idp` (552).** Section 6 has no worked-math block. Its Crossplane v2 and DORA claims are correct and current; add one sentence noting v1-style XRDs still work via the `LegacyCluster` scope default, which *does* support claims — the migration escape hatch a reader will hit on their first upgrade.
-5. **`devsecops_and_supply_chain_security` (479).** **Zero worked-arithmetic blocks anywhere.** Missing in-toto's layout/link model (one mention); `slsa-verifier` (never named, despite SLSA being the headline); reproducible-build mechanics. Dependency confusion sits in a Q&A rather than in section 10 where a pitfall belongs.
-6. **`helm_and_package_management` (485).** Missing `configMapGenerator`/`secretGenerator` content-hash suffixing — the most-used Kustomize feature — plus Helm hook YAML, chart signing/provenance, `helm test`, and Kustomize `replacements`.
-7. **`ci_cd_platforms` (564) and `ci_cd_fundamentals` (590).** Concurrency groups, build matrices, test-sharding math, path filters and runner sandboxing (gVisor/Kata/Firecracker) were added 2026-11-25. Still under the bar; the next additions are cache-key design and a self-hosted runner autoscaling worked example.
-8. **`artifact_and_registry_management` (446 — now the thinnest in the section).** Section 6 has one comment-only bash block. Dependency confusion gets two words in the module whose subject *is* registry supply chain. Missing `imagePullSecrets` mechanics and air-gapped mirroring.
-9. **`kubernetes_operators_and_crds` (642).** Missing garbage-collection propagation policies (`Foreground`/`Background`/`Orphan`), conversion-webhook code, and admission-webhook implementation.
-10. **`observability_tracing_and_otel` (574).** A 574-line parent under a 2,043-line child.
+1. **`containers_and_docker` (886).** Done 2026-12-06: BuildKit frontend, LLB and solver, and rootless dockerd.
+2. **`kubernetes_workloads_and_objects` (864).** Done 2026-12-06: `postStart`/`preStop` hook semantics and grace-period math.
+3. **`kubernetes_storage_and_state` (884).** Done 2026-12-06: PVC cloning, raw block volumes, `subPath` gotchas, `CSIStorageCapacity`.
+4. **`platform_engineering_and_idp` (698).** Done 2026-12-06: section 6 worked math, the Crossplane v2 pipeline and the `LegacyCluster` scope default.
+5. **`devsecops_and_supply_chain_security` (786).** Done 2026-12-06: in-toto layout and link model, SLSA provenance verification, reproducible builds, worked math. The `slsa-framework/slsa-verifier` repo was archived 2026-12-02. The module teaches its successor `slsa-framework/verifier` v0.1.2.
+6. **`helm_and_package_management` (713).** Done 2026-12-06: `configMapGenerator`/`secretGenerator` hash suffixes, Helm hooks, chart signing and provenance, `helm test`, Kustomize `replacements`.
+7. **`ci_cd_platforms` (676) and `ci_cd_fundamentals` (686).** Done 2026-12-06: cache-key design and a self-hosted runner autoscaling worked example. Both stay a little under the bar.
+8. **`artifact_and_registry_management` (621).** Done 2026-12-06: dependency confusion, `imagePullSecrets` mechanics, air-gapped mirroring.
+9. **`kubernetes_operators_and_crds` (876).** Done 2026-12-06: garbage-collection propagation policies, conversion-webhook code, admission-webhook implementation.
+10. **`observability_tracing_and_otel` (752).** Done 2026-12-06: the parent page grew by about 180 lines. The 2,043-line deep dive is unchanged.
 
 Second tier, same treatment, lower priority:
 
 | Module | Lines | Missing |
 |--------|-------|---------|
-| `kubernetes_architecture` | 723 | Watch `410 Gone` handling; built-in admission controllers; the API aggregation layer; etcd encryption-at-rest / KMS v2; static pods beyond one mention. Upgrades are now covered by the `cluster_lifecycle_and_fleet_upgrades.md` sub-file |
-| `cloud_networking_and_cdn` | 824 | Origin shield; multi-CDN failover; CNAME flattening at the apex |
-| `cloud_fundamentals_and_aws` | 720 | IMDSv2; SCPs and permission boundaries; VPC Flow Logs |
+| `kubernetes_architecture` | 786 | Watch `410 Gone` handling done 2026-12-06. Still missing: built-in admission controllers, the API aggregation layer, etcd encryption-at-rest / KMS v2, and static pods beyond one mention. Upgrades are now covered by the `cluster_lifecycle_and_fleet_upgrades.md` sub-file |
+| `cloud_networking_and_cdn` | 909 | Origin shield done 2026-12-06. Still missing: multi-CDN failover and CNAME flattening at the apex |
+| `cloud_fundamentals_and_aws` | 818 | IMDSv2 done 2026-12-06. Still missing: SCPs, permission boundaries and VPC Flow Logs |
 | `serverless_and_faas` | 742 | Function URLs; response streaming; Lambda extensions; Cloudflare Workers |
 | `deployment_strategies` | 632 | Shadow/dark traffic; ring rollout; session affinity during a canary |
-| `configuration_management` | 654 | Windows DSC / WinRM |
+| `configuration_management` | 753 | Done 2026-12-06: Windows DSC and WinRM |
 | `gcp_and_azure_essentials` | 545 | The only cloud module with no worked arithmetic; no VPC Service Controls, Shared VPC, or Azure Policy vs RBAC |
-| `container_runtimes_and_oci` | 487 | containerd runtime-handler registration; CDI; user namespaces |
+| `container_runtimes_and_oci` | 491 | containerd runtime-handler registration; CDI; user namespaces |
 | `version_control_and_git_workflows` | 552 | Commit signing — absent from the Git module |
 
 ### C. Content gaps
 
 - **IPv6 and dual-stack — resolved 2026-11-25.** `networking_for_devops` has an IPv6 addressing and subnetting section, `kubernetes_networking` covers dual-stack Services (`ipFamilyPolicy`, `ipFamilies`), and the new `kubernetes_networking/ipv6_and_dual_stack.md` sub-file carries the full treatment.
-- **VictoriaMetrics is missing from the module pages.** `observability_metrics_prometheus/observability_metrics_prometheus.md` names Thanos, Cortex and Mimir and stops. VictoriaMetrics appears only inside two case studies. Add it to the section 4 comparison and to section 11.
+- **VictoriaMetrics: done 2026-12-06.** `observability_metrics_prometheus` covers it in the section 4 comparison and in section 11.
 
 ### D. Case studies
 
@@ -590,17 +600,17 @@ re-scoped to pipelines, tracking and the registry and delegates GPU scheduling t
 instead of re-deriving the ladder; `design_observability_platform` (20 TB/day, 90 days) and
 `design_log_aggregation_pipeline` (50 TB/day, 1 year) each state that they are different
 organisations. No open case-study items.
-### E. Proposed modules (2 open of 6)
+### E. Proposed modules: done (6 of 6)
 
-Each is justified by a primitive the section already uses but no module owns. Four of the six were written 2026-11-25 (E1, E2, E3, E6, marked done below); E4 and E5 remain open.
+Each is justified by a primitive the section already uses but no module owns. Four of the six were written 2026-11-25 (E1, E2, E3, E6) and the last two on 2026-12-06 (E4, E5).
 
 | # | Module | Placement | Status and justification |
 |---|--------|-----------|---------------|
 | 1 | `multi_cluster_and_fleet_management` | after `kubernetes_operators_and_crds` | **Done 2026-11-25** (22 Q&As, 1,085 lines). Cluster API, Karmada / Open Cluster Management and placement policy; fleet upgrade orchestration lives in `kubernetes_architecture/cluster_lifecycle_and_fleet_upgrades.md` and the end-to-end program in `design_kubernetes_fleet_upgrade_program`. |
 | 2 | `runtime_security_and_ebpf_observability` | after `kubernetes_security` | **Done 2026-11-25** (22 Q&As, 1,099 lines). Falco, Tetragon, seccomp and AppArmor: the eBPF-for-security owner this section lacked. |
 | 3 | `certificate_and_pki_lifecycle` | after `secrets_management` | **Done 2026-11-25** (24 Q&As, 1,062 lines). cert-manager, ACME and DNS-01, private CA hierarchy, mTLS rotation at fleet scale, and the expiry outage as an incident class. |
-| 4 | `continuous_profiling` | after `observability_tracing_and_otel` | **Zero hits section-wide** for Pyroscope, Parca or the phrase "continuous profiling". The OTel deep dive covers the Profiles *signal*; nothing covers the practice. |
-| 5 | `developer_experience_metrics` (or a large section-expansion of `platform_engineering_and_idp`) | with or inside `platform_engineering_and_idp` | **SPACE, DevEx and "four keys" have zero occurrences section-wide**; DORA stands alone. The section's own note that DORA's benchmark bands are unsourceable strengthens the case for teaching the frameworks rather than the numbers. |
+| 4 | `continuous_profiling` | after `observability_tracing_and_otel` | **Done 2026-12-06** (22 Q&As, 870 lines). Pyroscope v2, Parca, eBPF agents, span profiles, OTel Profiles and the overhead and storage math. The OTel deep dive covers the Profiles signal. This module covers the practice. |
+| 5 | `developer_experience_metrics` | after `platform_engineering_and_idp` | **Done 2026-12-06** (22 Q&As, 758 lines). DORA as an event model, SPACE, DevEx, DX Core 4 and small-sample statistics. It teaches the frameworks, not benchmark bands. It is in the Senior tier only. The Principal tier is an open owner decision (item F). |
 | 6 | `capacity_and_quota_management` | after `kubernetes_scheduling_and_autoscaling` | **Done 2026-11-25** (26 Q&As, 1,104 lines). `ResourceQuota`, `LimitRange`, `PriorityClass` and preemption ordering, cloud service quotas, quota exhaustion as an incident class, headroom math. |
 
 **Already covered — checked, do not re-commission:** eBPF/Cilium dataplane, progressive delivery and feature flags, supply-chain attestation, database operators, cost attribution.
@@ -618,7 +628,7 @@ curation call, not a defect to fix automatically. **Needs an owner decision.**
 
 ## 8. Build Status & Implementation Tracker
 
-> **BUILD COMPLETE through Chunk 12.** Core (chunks 0–10): 38 modules + 6 cross-cutting primitives + 12 case studies + finalized `case_studies/case_studies.md`. **Phase 8 expansion (chunk 11): 41 modules total + 7 cross-cutting primitives + 13 case studies.** Later additions bring the section to 45 modules + 12 deep-dive sub-files + 16 case studies + 8 cross-cutting primitives (`cluster_lifecycle_and_fleet_upgrades` and `ipv6_and_dual_stack` were added 2026-11-25, and chunk 12 added `capacity_and_quota_management`, `runtime_security_and_ebpf_observability`, `multi_cluster_and_fleet_management`, `certificate_and_pki_lifecycle` and `design_kubernetes_fleet_upgrade_program` the same day). No NEXT UP pointer remains.
+> **BUILD COMPLETE through Chunk 13.** Core (chunks 0-10): 38 modules + 6 cross-cutting primitives + 12 case studies + finalized `case_studies/case_studies.md`. **Phase 8 expansion (chunk 11): 41 modules total + 7 cross-cutting primitives + 13 case studies.** Later additions bring the section to 45 modules + 12 deep-dive sub-files + 16 case studies + 8 cross-cutting primitives (`cluster_lifecycle_and_fleet_upgrades` and `ipv6_and_dual_stack` were added 2026-11-25, and chunk 12 added `capacity_and_quota_management`, `runtime_security_and_ebpf_observability`, `multi_cluster_and_fleet_management`, `certificate_and_pki_lifecycle` and `design_kubernetes_fleet_upgrade_program` the same day). Chunk 13 (2026-12-06) added `continuous_profiling` and `developer_experience_metrics`, for 47 modules. No NEXT UP pointer remains.
 >
 > Chunk 11 added Phase 8 — Specialized Platforms & Performance: 3 modules (`ml_platform_and_gpu_infrastructure`, `event_streaming_operations`, `performance_and_load_testing`), 1 case study (`design_ml_platform_infrastructure`), 1 cross-cutting primitive (`gpu_node_lifecycle`). Future additions should append modules/case studies following the "Adding a DevOps module" instructions in CLAUDE.md and flip new rows below.
 
@@ -633,12 +643,13 @@ curation call, not a defect to fix automatically. **Needs an owner decision.**
 | **4** | Phase 3 modules 18–22 (CI/CD & GitOps) | done |
 | **5** | Phase 4 modules 23–26 (IaC & config) | done |
 | **6** | Phase 5 modules 28–32 (Cloud) | done |
-| **7** | Phase 6 modules 33–38 (Observability & SRE) | done |
-| **8** | Phase 7 modules 39–42 (DevSecOps & reliability) | done |
+| **7** | Phase 6 modules 33-35 and 37-39 (Observability & SRE) | done |
+| **8** | Phase 7 modules 40-43 (DevSecOps & reliability) | done |
 | **9** | 6 cross-cutting primitives + case studies 1–6 | done |
 | **10** | Case studies 7–12 + finalize `case_studies/case_studies.md` | done |
-| **11 — Phase 8 expansion** | Modules 43–45 (GPU/MLOps, streaming ops, perf/load testing) + case study `design_ml_platform_infrastructure` + cross-cutting `gpu_node_lifecycle` | done |
+| **11 - Phase 8 expansion** | Modules 45-47 (GPU/MLOps, streaming ops, perf/load testing) + case study `design_ml_platform_infrastructure` + cross-cutting `gpu_node_lifecycle` | done |
 | **12 — Fleet, quota, runtime-security and PKI expansion (2026-11-25)** | Modules 12, 14, 17, 27 (`capacity_and_quota_management`, `runtime_security_and_ebpf_observability`, `multi_cluster_and_fleet_management`, `certificate_and_pki_lifecycle`) + case study `design_kubernetes_fleet_upgrade_program` | done |
+| **13 - Backlog expansion (2026-12-06)** | Modules 36 and 44 (`continuous_profiling`, `developer_experience_metrics`), thin-module items B1 to B10, five second-tier gaps and VictoriaMetrics | done |
 
 ### Module File Status
 
@@ -688,19 +699,21 @@ curation call, not a defect to fix automatically. **Needs an owner decision.**
 | 34 | `observability_logging/observability_logging.md` | 6 | 7 | done | 15 |
 | 35 | `observability_tracing_and_otel/observability_tracing_and_otel.md` | 6 | 7 | done | 15 |
 | 35a | `observability_tracing_and_otel/opentelemetry_deep_dive.md` | 6 | 7 | done | 15 |
-| 36 | `visualization_and_alerting/visualization_and_alerting.md` | 6 | 7 | done | 15 |
-| 37 | `sre_principles_and_slos/sre_principles_and_slos.md` | 6 | 7 | done | 18 |
-| 38 | `incident_management_and_oncall/incident_management_and_oncall.md` | 6 | 7 | done | 15 |
-| 39 | `devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md` | 7 | 8 | done | 15 |
-| 39a | `devsecops_and_supply_chain_security/regulated_supply_chain.md` | 7 | - | done | 15 |
-| 40 | `policy_as_code_and_compliance/policy_as_code_and_compliance.md` | 7 | 8 | done | 15 |
-| 41 | `disaster_recovery_and_resilience/disaster_recovery_and_resilience.md` | 7 | 8 | done | 15 |
-| 42 | `platform_engineering_and_idp/platform_engineering_and_idp.md` | 7 | 8 | done | 15 |
-| 42a | `platform_engineering_and_idp/ai_workloads_and_agent_operations.md` | 7 | - | done | 15 |
-| 43 | `ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md` | 8 | 11 | done | 18 |
-| 43a | `ml_platform_and_gpu_infrastructure/gpu_scheduling_and_inference_ops.md` | 8 | - | done | 15 |
-| 44 | `event_streaming_operations/event_streaming_operations.md` | 8 | 11 | done | 15 |
-| 45 | `performance_and_load_testing/performance_and_load_testing.md` | 8 | 11 | done | 15 |
+| 36 | `continuous_profiling/continuous_profiling.md` | 6 | 13 | done | 15 |
+| 37 | `visualization_and_alerting/visualization_and_alerting.md` | 6 | 7 | done | 15 |
+| 38 | `sre_principles_and_slos/sre_principles_and_slos.md` | 6 | 7 | done | 18 |
+| 39 | `incident_management_and_oncall/incident_management_and_oncall.md` | 6 | 7 | done | 15 |
+| 40 | `devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md` | 7 | 8 | done | 15 |
+| 40a | `devsecops_and_supply_chain_security/regulated_supply_chain.md` | 7 | - | done | 15 |
+| 41 | `policy_as_code_and_compliance/policy_as_code_and_compliance.md` | 7 | 8 | done | 15 |
+| 42 | `disaster_recovery_and_resilience/disaster_recovery_and_resilience.md` | 7 | 8 | done | 15 |
+| 43 | `platform_engineering_and_idp/platform_engineering_and_idp.md` | 7 | 8 | done | 15 |
+| 43a | `platform_engineering_and_idp/ai_workloads_and_agent_operations.md` | 7 | - | done | 15 |
+| 44 | `developer_experience_metrics/developer_experience_metrics.md` | 7 | 13 | done | 15 |
+| 45 | `ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md` | 8 | 11 | done | 18 |
+| 45a | `ml_platform_and_gpu_infrastructure/gpu_scheduling_and_inference_ops.md` | 8 | - | done | 15 |
+| 46 | `event_streaming_operations/event_streaming_operations.md` | 8 | 11 | done | 15 |
+| 47 | `performance_and_load_testing/performance_and_load_testing.md` | 8 | 11 | done | 15 |
 
 ### Case Study & Cross-Cutting File Status
 

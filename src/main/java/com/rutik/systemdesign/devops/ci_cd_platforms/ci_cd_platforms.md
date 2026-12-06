@@ -215,7 +215,7 @@ flowchart LR
 
     Demand(["demand spikes"])
     Need{"need more<br/>runners"}
-    ARC("GitHub ARC on K8s:<br/>scale Pods on queue depth")
+    ARC("GitHub ARC on K8s:<br/>listener gets job messages,<br/>one Pod per assigned job")
     GLK("GitLab K8s executor:<br/>fresh Pod per job")
     JenK("Jenkins K8s plugin:<br/>dynamic agent Pods")
     Principle(("ephemeral +<br/>autoscaled"))
@@ -234,7 +234,7 @@ flowchart LR
     class Principle base
 ```
 
-Demand spikes fan out to each platform's own autoscaling mechanism, but all three converge on the same principle: ephemeral, queue-driven runners so idle cost and cross-job state never accumulate.
+Demand spikes fan out to each platform's own autoscaling mechanism, but all three converge on the same principle: ephemeral, job-driven runners so idle cost and cross-job state never accumulate.
 
 #### ARC runner scale sets: how the autoscaler works
 
@@ -534,8 +534,8 @@ With OIDC federation, the runner presents a short-lived, signed identity token t
 It means the pipeline definition lives in the repo (YAML/Groovy/CRD), versioned and code-reviewed alongside the application. Benefits: history/auditability, review of pipeline changes, reproducibility, and the ability to branch pipeline changes. All modern platforms support it — GitHub `.github/workflows`, GitLab `.gitlab-ci.yml`, Jenkins `Jenkinsfile`, Tekton CRDs — though older Jenkins setups with UI-clicked freestyle jobs are an anti-pattern to migrate away from.
 
 **Q: How do you scale self-hosted runners with demand?**
-**Short:** Autoscaling ephemeral runners on Kubernetes, such as GitHub's Actions Runner Controller, provisions runner Pods by queue depth and tears them down after each job.
-Autoscale ephemeral runners on a Kubernetes cluster: GitHub's Actions Runner Controller (ARC) provisions runner Pods based on queue depth and tears them down after each job; GitLab's Kubernetes executor and Jenkins' Kubernetes plugin do the equivalent. This gives clean isolation, elastic capacity for spikes, and no payment for idle runners — versus a fixed pool that's either over- or under-provisioned.
+**Short:** Run ephemeral runner Pods on Kubernetes: GitHub's Actions Runner Controller creates one Pod per job assigned to the scale set and deletes it after the job.
+Autoscale ephemeral runners on a Kubernetes cluster. In GitHub's Actions Runner Controller (ARC), a listener Pod per runner scale set long-polls the Actions service for job messages and sets the runner count to `minRunners` plus the assigned jobs, capped at `maxRunners`. It does not read a queue length. Each runner takes one job and is then deleted. GitLab's Kubernetes executor and Jenkins' Kubernetes plugin also create a fresh Pod per job. This gives clean isolation, elastic capacity for spikes, and no payment for idle runners, unlike a fixed pool that is either too large or too small.
 
 **Q: How does ARC decide how many runner Pods to create?**
 **Short:** A listener Pod long-polls GitHub for job messages and patches the desired count to minRunners plus the jobs assigned to the scale set, capped at maxRunners.
