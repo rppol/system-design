@@ -557,7 +557,7 @@ over-decomposed plan; you have to not generate it.
 |------|----------|-------|
 | `semantic-kernel` (Python) | Framework | `pip install semantic-kernel>=1.0` (current: 1.45.0) |
 | `Microsoft.SemanticKernel` (NuGet) | Framework | C# package |
-| `agent-framework` (Python) | Successor | Microsoft Agent Framework 1.0 — where new Microsoft-stack agent work goes |
+| Microsoft Agent Framework (`agent-framework`, Python) | Successor | Microsoft Agent Framework 1.0 — where new Microsoft-stack agent work goes |
 | `Microsoft.Agents.AI` (NuGet) | Successor | Microsoft Agent Framework 1.0, C# package |
 | Azure OpenAI | LLM provider | Native SK integration |
 | Azure Cognitive Search | Vector store | Semantic Memory backend |

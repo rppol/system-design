@@ -611,7 +611,7 @@ The browser API and the rollout in Report-Only mode belong to [Browser Security 
 | Knip | Finds unused files, exports and dependencies after a slice migration |
 | TypeScript | Project references for compile-time boundary enforcement |
 | Storybook | Independent design-system versioning and visual contracts |
-| Solid | Fine-grained signal reactivity, the main model contrast |
+| SolidJS | Fine-grained signal reactivity, the main model contrast |
 | Preact Signals | Signals usable inside React, for landscape comparison |
 
 ---

@@ -586,7 +586,7 @@ interface CardProps { children: ReactNode }
 | @types/react | Owns `ReactNode`, `ComponentPropsWithoutRef`, and the three `useRef` overloads |
 | typescript-eslint | Rules for consistent type imports and banning `any` in props |
 | Zod | Validates Server Function arguments, which types cannot |
-| tsc | `--extendedDiagnostics` reports instantiation counts for a slow polymorphic type |
+| TypeScript (`tsc`) | `--extendedDiagnostics` reports instantiation counts for a slow polymorphic type |
 | Biome | Faster lint and format; type-aware React rules are narrower than typescript-eslint |
 | Vitest | Type-level assertions alongside runtime tests via `expectTypeOf` |
 | tsd | Asserts a published component's props type across releases |

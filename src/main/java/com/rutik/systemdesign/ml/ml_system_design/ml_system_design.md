@@ -492,7 +492,7 @@ The broken model scores a near-perfect offline AUC because the feature almost is
 |----------|---------|-------|
 | Feature Store | Feast, Databricks-Tecton, Agent Platform Feature Store, Hopsworks | Feast (open-source, self-hosted) / Databricks-Tecton (managed, real-time) / Hopsworks / cloud-native (Agent Platform Feature Store on GCP, formerly Vertex AI Feature Store; SageMaker Feature Store) |
 | Training Orchestration | Kubeflow Pipelines, Airflow, Prefect, Metaflow | Kubeflow tightly integrated with K8s |
-| Experiment Tracking | MLflow, Weights & Biases, Comet | MLflow is open-source standard |
+| Experiment Tracking | MLflow, Weights & Biases, Comet ML | MLflow is open-source standard |
 | Model Serving | TF Serving, NVIDIA Triton, BentoML, Ray Serve | NVIDIA Triton best for multi-framework GPU serving |
 | ANN Search | FAISS, ScaNN, Milvus, Weaviate, Pinecone | FAISS for self-hosted; Pinecone managed |
 | Stream Processing | Apache Flink, Kafka Streams, Spark Structured Streaming | Flink lowest latency |

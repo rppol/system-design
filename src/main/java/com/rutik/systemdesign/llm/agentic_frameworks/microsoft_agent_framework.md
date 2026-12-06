@@ -550,7 +550,7 @@ Two Azure-facing PyPI packages currently coexist: `agent-framework-foundry` (the
 
 | Package | Registry | Version | Purpose |
 |---|---|---|---|
-| `agent-framework` | PyPI | 1.26.0 (checked 2026-11-25) | Bundles `agent-framework-core`; the main Python entry point |
+| Microsoft Agent Framework (`agent-framework`) | PyPI | 1.26.0 (checked 2026-11-25) | Bundles `agent-framework-core`; the main Python entry point |
 | `agent-framework-foundry` | PyPI | tracks `agent-framework` | Microsoft Foundry integration (`FoundryChatClient`, etc.) |
 | `agent-framework-azure-ai` | PyPI | 1.0.0rc6 (2026-03-30) | Azure AI integration; coexists with `agent-framework-foundry` — which is canonical going forward is not yet disambiguated in Microsoft's own docs |
 | `agent-framework-copilotstudio` | PyPI | preview, install with `--pre` | Microsoft Copilot Studio integration |

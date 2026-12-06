@@ -694,7 +694,7 @@ FIX:    Document the loss of the CoT signal, add action and output monitors, pro
 | Coconut | Continuous-thought fine-tuning | Curriculum plus latent-mode forward (see the paper's code link) |
 | Mixture-of-Recursions | Token-level recursion depth | 135M to 1.7B |
 | Logit lens / coda lens / linear probes | Reading latent states | Inconsistent on Huginn (Lu et al.) |
-| lm-evaluation-harness / BigCode Evaluation Harness / EvalPlus | Benchmarks used in these papers | Run depth sweeps, not one number |
+| lm-evaluation-harness / BigCodeBench / EvalPlus | Benchmarks used in these papers | Run depth sweeps, not one number |
 | ARC Prize testing policy | Independent verification of small-model claims | Hidden semi-private set plus ablations, used for HRM |
 | Hugging Face Transformers | Needed to feed hidden states as inputs (Coconut-style) | Any causal LM exposing embeddings |
 
