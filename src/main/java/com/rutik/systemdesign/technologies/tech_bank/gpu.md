@@ -29,7 +29,7 @@ Both older names still turn up in build scripts, distribution packages and paper
 **Short:** AWS Elastic Fabric Adapter, an EC2 network interface for OS-bypass traffic over the SRD protocol, used by NCCL through libfabric.
 **Kind:** tech
 **Lang:** *
-**Roles:** gpu/multi-gpu-and-collectives @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** gpu/multi-gpu-and-collectives @1, cloud/cloud-networking-and-dns @3
 
 ### AMX
 **Short:** Intel Advanced Matrix Extensions: tile-based BF16 and INT8 matrix instructions on Sapphire Rapids and later Xeon.
@@ -995,7 +995,7 @@ Reach for it when several small models or several users must share a card with h
 **Short:** Splitting an A100/H100 into MIG slices and pinning one server replica per slice for hard memory and SM isolation.
 **Kind:** concept
 **Lang:** *
-**Roles:** gpu/multi-gpu-and-collectives @1, inference/model-server @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** gpu/multi-gpu-and-collectives @1, inference/model-server @2
 
 The pattern is to configure a card into fixed instances, expose them through the Kubernetes device plugin, and schedule one model-server replica per instance so a replica's request for a GPU resolves to a slice rather than the whole board. Each replica then owns a private framebuffer and a private share of SMs and memory bandwidth, so a traffic spike on one model cannot evict another's weights or starve its decode loop.
 

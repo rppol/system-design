@@ -755,7 +755,7 @@ tracing sinks in the client code, and with a scanner that executes JavaScript.
 | OWASP ZAP | Active scanning including DOM XSS | proxy plus AJAX spider |
 | Burp Suite | Manual request tampering and repeater | intercepting proxy |
 | gitleaks | Finding secrets in build output and history | `gitleaks detect --source ./dist` |
-| Socket | Behavioural review of package installs | CI check on pull requests |
+| Socket.dev | Behavioural review of package installs | CI check on pull requests |
 
 ---
 

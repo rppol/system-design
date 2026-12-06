@@ -445,15 +445,9 @@ All six share the same root cause wearing different clothes: something was assum
 
 Most of this list is not new to this module — it is the standard classical-ML and LLM-ops toolchain from elsewhere in this section and `llm/`, assembled here for what each tool's *job* is inside this specific decision, not as a fresh inventory. The two rows worth calling out because they are easy to skip: an eval harness is what turns "the LLM seemed fine" into a number (Section 10's sixth pitfall), and calibration tooling is what makes a classical score usable as a threshold input at all (Section 8) — neither is optional once a design depends on either claim.
 
-**Mapped to the three phases a hybrid actually goes through**, since a tool's relevance depends on which phase of Section 14's rollout you're in:
+A tool's relevance depends on which phase of Section 14's rollout you are in. In the bootstrap phase, with no labels yet, LLM-as-labeler, weak supervision and structured-output tooling turn LLM output into a usable training set. In the serve phase, in production, serving frameworks, feature stores, calibration tooling and LLM gateways give a low-latency classical path with a cost-controlled LLM fallback. In the monitor phase, which never ends, eval harnesses, LLM observability and cost/latency observability catch drift, prompt and model-version regressions, and cost creep.
 
-| Phase | What's needed | Tools from the table above |
-|-------|-----------------|------------------------------|
-| Bootstrap (no labels yet) | Turn LLM output into a usable training set | LLM-as-labeler, weak supervision, structured-output tooling |
-| Serve (in production) | Low-latency classical path, cost-controlled LLM fallback | Serving frameworks, feature stores, calibration tooling, LLM gateways |
-| Monitor (ongoing) | Catch drift, prompt/model-version regressions, and cost creep | Eval harnesses, LLM observability, cost/latency observability |
-
-A team that has only invested in the "serve" column is the team Section 10's pitfalls describe — the system works until a model version changes, a cost creeps up unnoticed, or a stakeholder asks for a real accuracy number and there isn't one.
+A team that has only invested in the serve phase is the team Section 10's pitfalls describe — the system works until a model version changes, a cost creeps up unnoticed, or a stakeholder asks for a real accuracy number and there isn't one.
 
 ## 12. Interview Questions with Answers
 

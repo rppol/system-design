@@ -145,7 +145,7 @@ Reach for it when local embedding quality is the bottleneck and you can afford t
 **Short:** AWS-managed OpenSearch: inverted-index search and log analytics, with a k-NN plugin for vector and hybrid retrieval.
 **Kind:** tech
 **Lang:** *
-**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/vector-store @2, observability/logging @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/vector-store @2, observability/logging @3
 
 A domain is a managed cluster: you choose data-node instance types and counts, optional dedicated master nodes and storage tiers, and AWS handles patching, snapshots to S3 and blue/green deployments for configuration changes. Access control is layered unusually, with an IAM resource policy over the whole cluster and optional fine-grained control mapping roles down to individual indices, documents and fields. The `k-NN` plugin adds vector fields backed by HNSW graphs, so one domain answers BM25, vector and filtered hybrid queries.
 
@@ -181,6 +181,16 @@ It wraps Lucene behind command-line indexers and searchers built around the stan
 
 Reach for it when you need a defensible lexical baseline, which is the number every dense retriever must beat before it is worth deploying, or when reproducing published results. It is a JVM research toolkit rather than a serving system; from Python, pyserini exposes the same indexes with less ceremony, and production lexical search belongs in Elasticsearch, OpenSearch or Solr.
 
+### Apache Solr
+**Short:** Apache Lucene-based search server: inverted-index full-text search, faceting and distributed SolrCloud sharding.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/document @3
+
+Solr exposes Lucene over HTTP with a schema: fields are declared with types and analyzer chains up front, which catches mapping mistakes at index time rather than producing puzzling matches later. Its distinguishing strengths are faceting and grouping, including pivot facets, ranges and JSON facet aggregations, along with function queries and request-handler configuration that let ranking be composed declaratively. SolrCloud adds sharding, replication and leader election coordinated through ZooKeeper.
+
+Reach for it in a JVM shop that wants deep faceted search over structured content, or where it already runs well, since feature-wise it remains a capable engine and its schema discipline suits catalogues. Weigh the ecosystem honestly, though, because mindshare, managed offerings, log-analytics tooling and vector-search investment have all moved to Elasticsearch and OpenSearch, so a new deployment usually starts there instead.
+
 ### autofaiss
 **Short:** Builder that reads a corpus and a memory budget and emits the FAISS index-factory string and search parameters for it.
 **Kind:** tech
@@ -205,7 +215,7 @@ Reach for it when you want strong open-weight retrieval embeddings you can run y
 **Short:** AWS Bedrock managed RAG: ingests S3 documents, chunks and embeds them, and answers queries with citations.
 **Kind:** tech
 **Lang:** *
-**Roles:** search-retrieval/rag-and-document-processing @1, data-stores/vector-store @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** search-retrieval/rag-and-document-processing @1, data-stores/vector-store @3
 
 You point it at an S3 prefix or another supported source, choose a chunking strategy and an embedding model, and pick a vector store such as OpenSearch Serverless, Aurora PostgreSQL with pgvector, or a third-party database, and the ingestion job parses, chunks, embeds and writes the vectors, re-syncing when the source changes. At query time `Retrieve` returns matching chunks while `RetrieveAndGenerate` runs the whole retrieve-then-answer loop against a Bedrock model and returns citations pointing back at the source documents.
 
@@ -275,7 +285,7 @@ Reach for it for prototypes, demos and small single-node applications where you 
 **Short:** Hosted model provider whose Rerank API rescoring a candidate list is the common second stage in RAG.
 **Kind:** tech
 **Lang:** *
-**Roles:** search-retrieval/reranking @1, applied-ml/nlp-and-text @3
+**Roles:** search-retrieval/reranking @1, llm-apps/model-api-providers @2, applied-ml/nlp-and-text @3
 
 Cohere sells enterprise-oriented models through an API and, unusually, also publishes open weights for several of its Command models under a non-commercial licence, which makes private and VPC deployment a real conversation for customers who cannot send text to a vendor. The retrieval line is the part most stacks touch: Embed for dense vectors with explicit input types, Rerank as a hosted cross-encoder over a candidate list, and Command models trained to answer from supplied documents with inline citations.
 
@@ -335,7 +345,7 @@ Reach for it when the workload is batched and the corpus fits in GPU memory: ind
 **Short:** Hosted deployment and evaluation surface for Haystack RAG pipelines.
 **Kind:** tech
 **Lang:** *
-**Roles:** search-retrieval/rag-and-document-processing @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** search-retrieval/rag-and-document-processing @1
 
 It is the commercial platform around Haystack: pipelines are defined with the same components and YAML the open-source framework uses, then deployed as managed endpoints with model and store connections handled for you. The surface that justifies it is evaluation, with labelled question sets, ground-truth answers and side-by-side comparison of pipeline variants, so a change to the chunker or the retriever is judged by numbers on a held-out set rather than by trying three prompts and forming an impression.
 
@@ -371,7 +381,7 @@ Reach for it as a strong, permissively licensed self-hosted baseline, particular
 **Short:** Elastic's managed hosting for Elasticsearch and Kibana: provisioned clusters with upgrades and scaling handled.
 **Kind:** tech
 **Lang:** *
-**Roles:** search-retrieval/lexical-and-hybrid-search @1, platform-delivery/cloud-platform-and-cost @3, observability/logging @3
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, observability/logging @3
 
 You pick a region and a deployment template and get a cluster with data tiers, dedicated master nodes, Kibana and the commercial plugins wired together; scaling is an edit to the deployment that performs a rolling change, and searchable snapshots let frozen data live in object storage while remaining queryable. It is also where Elastic's licensed features land first, including the newer query language, machine-learning jobs and the built-in inference and semantic-text tooling, because the company operates it itself.
 
@@ -381,7 +391,7 @@ Reach for it when you want Elastic's own stack rather than the fork, and want up
 **Short:** Elastic's serverless offering: object-storage-backed Elasticsearch with no nodes, shards or cluster sizing to manage.
 **Kind:** tech
 **Lang:** *
-**Roles:** search-retrieval/lexical-and-hybrid-search @1, platform-delivery/cloud-platform-and-cost @2, observability/logging @3
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, observability/logging @3
 
 Instead of a cluster you size, you create a project and get an endpoint. Data lives in object storage and the indexing and search paths scale against it independently, so the decisions that dominate a self-managed deployment — primary shard count, data-tier layout, node roles, heap — are not exposed at all, and neither are the operations built on them, such as force-merging or hand-driven tier migration.
 
@@ -453,36 +463,6 @@ In FAISS the index type is the entire design decision. `IndexFlat` is exact brut
 
 It is a library, not a service, and the gap is the point: no metadata filtering, no updates in place beyond add and remove-by-id, no replication, no query language — just an index you can write to a file and load again. That is what a vector database wraps and operates for you. Reach for FAISS directly for offline retrieval, for benchmarking recall against exact search, and for embedding a searchable index inside a process.
 
-### faiss-cpu
-**Short:** The default FAISS PyPI distribution: the full CPU index surface, requiring Python 3.10 or newer.
-**Kind:** tech
-**Lang:** python
-**Roles:** search-retrieval/ann-index-library @1
-
-This is the wheel almost everyone installs, carrying the whole CPU index surface — flat, IVF, HNSW, NSG, product and scalar quantizers, RaBitQ, on-disk inverted lists and the SIMD fast-scan kernels — with no CUDA dependency. It is a separate PyPI project from the GPU distributions rather than an extra of one package, so switching backends means changing the requirement line, not adding a marker.
-
-Reach for it unless you have a batched GPU workload, which is most of the time: a request-path similarity search is usually faster on CPU once kernel launch and transfer are counted. Pin the exact version, because the index file format is a serialised object graph with no compatibility contract across feature releases.
-
-### faiss-gpu
-**Short:** FAISS's classic CUDA distribution on PyPI, with a five-year publishing gap between 1.7.2 and 1.14.3.
-**Kind:** tech
-**Lang:** python
-**Roles:** search-retrieval/ann-index-library @1, gpu/gpu-math-libraries @3
-
-It ships the classic CUDA backend, which implements only four index classes — flat, IVF-flat, IVF scalar-quantizer and IVF-PQ — with hard ceilings of 2048 on both `k` and `nprobe`, a fixed list of legal PQ code sizes, and no graph index at all. The packaging history is the part that catches people: Meta published no PyPI wheel between January 2022 and June 2026, shipping GPU builds through conda instead, so a loose requirement can resolve to a 2022 library on one machine and a 2026 one on another.
-
-Reach for it for batched work where the GPU is saturated — index building, deduplication, candidate generation, computing exact ground truth. Pin the version rather than avoiding the project: these are the official Meta-maintained wheels, not community rebuilds, and a GPU index must be converted back to CPU before it can be written to disk.
-
-### faiss-gpu-cuvs
-**Short:** FAISS's GPU distribution built on NVIDIA cuVS, which is where the CAGRA graph index becomes available.
-**Kind:** tech
-**Lang:** python
-**Roles:** search-retrieval/ann-index-library @1, gpu/gpu-math-libraries @3
-
-It is the third and newest FAISS distribution, delegating GPU work to NVIDIA's cuVS rather than to the classic hand-written CUDA backend, which is what brings the `CAGRA` graph index within reach of a FAISS program — the graph index the CPU library has in HNSW and the classic GPU backend has never had. Wheel packaging landed alongside the 1.14 line, and the requirements are stricter than the other two distributions on both the Python and the CUDA side.
-
-Reach for it when you want graph-index recall on a GPU, or when you are already standing up a RAPIDS-flavoured stack. It is the least mature of the three packaging routes, with the shortest release history on PyPI, so treat a version bump as something to re-benchmark rather than to take on trust.
-
 ### FAISS HNSW
 **Short:** FAISS's graph-based approximate index: navigable small-world layers give log-ish search over millions of vectors.
 **Kind:** tech
@@ -522,6 +502,36 @@ Reach for it up to roughly a hundred thousand vectors, and always as the ground 
 It partitions the corpus into `nlist` k-means cells and stores each vector as a product-quantization code of the residual from its cell centroid, which is why the same code budget buys far more accuracy here than product quantization applied to the raw vector. A query scores only the `nprobe` nearest cells, using a per-query lookup table so each candidate costs table reads rather than distance arithmetic. Both stages must be trained on a representative sample before the first vector is added.
 
 Reach for it above roughly ten million vectors, or wherever memory rather than recall is the binding constraint: a few dozen bytes per vector puts a billion-vector index on one machine. Two properties decide designs around it — the inverted lists store explicit ids, so removal preserves them, and the centroids are frozen at training time, so a drifting corpus needs a scheduled rebuild.
+
+### faiss-cpu
+**Short:** The default FAISS PyPI distribution: the full CPU index surface, requiring Python 3.10 or newer.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/ann-index-library @1
+
+This is the wheel almost everyone installs, carrying the whole CPU index surface — flat, IVF, HNSW, NSG, product and scalar quantizers, RaBitQ, on-disk inverted lists and the SIMD fast-scan kernels — with no CUDA dependency. It is a separate PyPI project from the GPU distributions rather than an extra of one package, so switching backends means changing the requirement line, not adding a marker.
+
+Reach for it unless you have a batched GPU workload, which is most of the time: a request-path similarity search is usually faster on CPU once kernel launch and transfer are counted. Pin the exact version, because the index file format is a serialised object graph with no compatibility contract across feature releases.
+
+### faiss-gpu
+**Short:** FAISS's classic CUDA distribution on PyPI, with a five-year publishing gap between 1.7.2 and 1.14.3.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/ann-index-library @1, gpu/gpu-math-libraries @3
+
+It ships the classic CUDA backend, which implements only four index classes — flat, IVF-flat, IVF scalar-quantizer and IVF-PQ — with hard ceilings of 2048 on both `k` and `nprobe`, a fixed list of legal PQ code sizes, and no graph index at all. The packaging history is the part that catches people: Meta published no PyPI wheel between January 2022 and June 2026, shipping GPU builds through conda instead, so a loose requirement can resolve to a 2022 library on one machine and a 2026 one on another.
+
+Reach for it for batched work where the GPU is saturated — index building, deduplication, candidate generation, computing exact ground truth. Pin the version rather than avoiding the project: these are the official Meta-maintained wheels, not community rebuilds, and a GPU index must be converted back to CPU before it can be written to disk.
+
+### faiss-gpu-cuvs
+**Short:** FAISS's GPU distribution built on NVIDIA cuVS, which is where the CAGRA graph index becomes available.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/ann-index-library @1, gpu/gpu-math-libraries @3
+
+It is the third and newest FAISS distribution, delegating GPU work to NVIDIA's cuVS rather than to the classic hand-written CUDA backend, which is what brings the `CAGRA` graph index within reach of a FAISS program — the graph index the CPU library has in HNSW and the classic GPU backend has never had. Wheel packaging landed alongside the 1.14 line, and the requirements are stricter than the other two distributions on both the Python and the CUDA side.
+
+Reach for it when you want graph-index recall on a GPU, or when you are already standing up a RAPIDS-flavoured stack. It is the least mature of the three packaging routes, with the shortest release history on PyPI, so treat a version bump as something to re-benchmark rather than to take on trust.
 
 ### FlashRank
 **Short:** Tiny, fast cross-encoder reranking library for resource-constrained RAG deployments.
@@ -1010,16 +1020,6 @@ The training half matters as much: contrastive losses such as MultipleNegativesR
 **Kind:** api
 **Lang:** python
 **Roles:** search-retrieval/reranking @1, applied-ml/nlp-and-text @3
-
-### Solr
-**Short:** Apache Lucene-based search server: inverted-index full-text search, faceting and distributed SolrCloud sharding.
-**Kind:** tech
-**Lang:** *
-**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/document @3
-
-Solr exposes Lucene over HTTP with a schema: fields are declared with types and analyzer chains up front, which catches mapping mistakes at index time rather than producing puzzling matches later. Its distinguishing strengths are faceting and grouping, including pivot facets, ranges and JSON facet aggregations, along with function queries and request-handler configuration that let ranking be composed declaratively. SolrCloud adds sharding, replication and leader election coordinated through ZooKeeper.
-
-Reach for it in a JVM shop that wants deep faceted search over structured content, or where it already runs well, since feature-wise it remains a capable engine and its schema discipline suits catalogues. Weigh the ecosystem honestly, though, because mindshare, managed offerings, log-analytics tooling and vector-search investment have all moved to Elasticsearch and OpenSearch, so a new deployment usually starts there instead.
 
 ### SPLADE
 **Short:** Learned sparse retrieval model that expands a query/document into weighted vocabulary terms usable by an inverted index.

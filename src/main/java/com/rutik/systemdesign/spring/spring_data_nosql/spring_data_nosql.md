@@ -912,8 +912,8 @@ public void credit(String accountId, BigDecimal amount) {
 
 | Tool | Role |
 |---|---|
-| Spring Data MongoDB 5.x (5.0 with Boot 4.0, 5.1 with Boot 4.1) | Repository abstraction, `MongoTemplate`, aggregation, index management |
-| Spring Data Redis 4.x | `RedisTemplate`/`ReactiveRedisTemplate`, `@RedisHash` repositories, pub/sub |
+| Spring Data MongoDB | 5.x (5.0 with Boot 4.0, 5.1 with Boot 4.1): repository abstraction, `MongoTemplate`, aggregation, index management |
+| Spring Data Redis | 4.x: `RedisTemplate`/`ReactiveRedisTemplate`, `@RedisHash` repositories, pub/sub |
 | MongoDB Java Driver (sync + reactive streams) | Wire-protocol client `MongoTemplate`/`ReactiveMongoTemplate` delegate to |
 | Lettuce | Default Redis client since Spring Boot 2.0 — Netty-based, thread-safe, reactive-native |
 | Valkey | BSD-licensed Redis 7.2.4 fork (Linux Foundation); Lettuce and Jedis connect to it unchanged |

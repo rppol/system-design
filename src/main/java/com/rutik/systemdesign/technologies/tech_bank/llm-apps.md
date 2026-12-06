@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: llm-apps -->
 
-The 252 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 239 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **LLM apps & agents** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -59,6 +59,12 @@ Memory is scoped to a thread and a resource such as a user, and combines three m
 
 Reach for it when an assistant must feel continuous across sessions rather than replaying a transcript. The cost is that recalled messages and the working-memory block are prepended to every prompt, so an untuned recall count quietly doubles input tokens -- and a wrong fact written into working memory persists and biases every later turn until something overwrites it.
 
+### @modelcontextprotocol/client
+**Short:** MCP TypeScript SDK client module: the tier-1 Node.js entry point for connecting to MCP servers.
+**Kind:** api
+**Lang:** js
+**Roles:** llm-apps/tool-use-and-mcp @1
+
 ### @modelcontextprotocol/inspector
 **Short:** Browser UI that connects to any MCP server to explore its tools/resources and issue test calls interactively.
 **Kind:** tech
@@ -68,12 +74,6 @@ Reach for it when an assistant must feel continuous across sessions rather than 
 Run it against a server command or URL and it launches a local web app that connects as a genuine MCP client: it performs the initialize handshake, lists tools, resources and prompts, gives you a generated form per tool, and shows the raw JSON-RPC traffic in both directions alongside anything the server writes to stderr.
 
 Use it as the first step whenever a server misbehaves, before the server is ever wired into a model -- most failures are a malformed input schema, a capability the server never advertised, or a handler that throws, and all three are obvious in the message log. What it cannot tell you is whether a model will choose the tool correctly; that depends on the description and is a separate experiment.
-
-### @modelcontextprotocol/client
-**Short:** MCP TypeScript SDK client module: the tier-1 Node.js entry point for connecting to MCP servers.
-**Kind:** api
-**Lang:** js
-**Roles:** llm-apps/tool-use-and-mcp @1
 
 ### @modelcontextprotocol/sdk
 **Short:** Official TypeScript SDK for building MCP servers and clients over stdio or streamable HTTP transports.
@@ -261,19 +261,11 @@ Agents built on Fetch.ai's uAgents framework register themselves with a descript
 
 Reach for it if you are specifically building on Fetch.ai's stack and want discovery without running your own directory. The bet is ecosystem-shaped: value depends entirely on other useful agents being registered and on that network staying alive, whereas an MCP server or a plain HTTP endpoint reaches every client without joining anything.
 
-### aider
-**Short:** Open-source terminal coding agent that edits a git repo and commits its own changes.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, devtools/version-control-and-workbench @2
-
-You run it inside a git repository and add the files it may edit; aider builds a repository map so the model has structure beyond those files, asks for changes as diffs, applies them, and commits each change with a generated message -- so git history is the undo mechanism and reverting a bad edit is an ordinary revert. It can run your tests or linter and feed the failures back for another pass, and it works with whichever model you point it at through an API key. The explicit file-adding is deliberate: the context is what you chose, which keeps token cost predictable and stops it wandering through a large repository. Reach for it for surgical, well-scoped edits in code you already understand, from the terminal you are already in; a task that requires exploring many unfamiliar files is where more autonomous agents fit better.
-
 ### Amazon Bedrock
 **Short:** AWS managed service exposing many foundation-model providers behind one API, with guardrails, batching and VPC access.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/llm-gateway-and-routing @1, platform-delivery/cloud-platform-and-cost @2, inference/model-server @3
+**Roles:** llm-apps/model-api-providers @1, llm-apps/llm-gateway-and-routing @2, inference/model-server @3
 
 One request shape covers Anthropic, Meta, Mistral, Cohere and Amazon's own models, and the call stays inside your AWS account -- IAM for authentication, VPC endpoints for private networking, CloudWatch and CloudTrail for logs and audit. Around inference it adds Guardrails for content filtering and PII redaction, batch inference at reduced cost, and provisioned throughput when you need reserved capacity.
 
@@ -283,7 +275,7 @@ Reach for it when the governance story is the requirement: an enterprise that al
 **Short:** Managed Bedrock feature that predicts per-request response quality and routes between two models in one family.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/llm-gateway-and-routing @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** llm-apps/llm-gateway-and-routing @1
 
 A small routing model reads the incoming prompt and predicts how much worse the cheaper model's answer would be than the stronger one's; if the predicted gap is inside a tolerance you configure, the request goes to the cheap model. Routing happens inside Bedrock, so the client sends one request to a router identifier and never sees which model answered.
 
@@ -299,6 +291,26 @@ The package exposes synchronous and asynchronous clients over the Messages endpo
 
 Reach for it whenever Python calls Claude directly and you want the whole vendor surface -- thinking, tool use, prompt caching, structured output -- without an abstraction filtering it. The tradeoff is coupling: the request shape is Anthropic's, so supporting a second provider means either duplicating call sites or putting a gateway in front.
 
+### Anthropic API
+**Short:** Hosted endpoint for Claude models with native tool use, streaming and cache_control prompt caching.
+**Kind:** model
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1, inference/model-server @2, llm-apps/tool-use-and-mcp @2, caching/semantic-and-llm-cache @2, applied-ml/nlp-and-text @3
+
+The Messages endpoint takes a system prompt and an alternating list of user and assistant turns, and returns content as a list of typed blocks, so a tool call arrives as structured data rather than as text to be parsed. Tools are declared as JSON schemas, the model emits a tool-use block, and you reply with a matching tool-result block in the next user turn. Streaming is server-sent events at block granularity rather than one flat token stream.
+
+Prompt caching is explicit: you place a `cache_control` breakpoint at the end of the stable prefix, and everything before it is cached, so long system instructions and tool definitions are written once and read cheaply afterwards. Reach for it when you want frontier capability without hosting anything; the standing costs are per-token pricing at volume, data leaving your boundary, and a model roster that changes on the vendor's schedule.
+
+### Anthropic APIs
+**Short:** Hosted Claude model endpoints for chat, tool use and long-context prompting with no training code required.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1, inference/model-server @2, llm-apps/prompting-context-and-structured-output @3, llm-apps/tool-use-and-mcp @3
+
+Around the core chat endpoint sits the rest of the surface: a batch mode for work that tolerates latency, token counting so a prompt can be sized before it is sent, file and document handling, and long context windows that change the shape of a request, since whole documents and codebases go into the prompt rather than through a retrieval layer. The same models are also offered through cloud marketplaces, which matters when data residency or an existing cloud contract decides where inference may run.
+
+Reach for it when the work is text and reasoning and you want no training or serving infrastructure at all. Design around the two things you do not control: rate limits, which are per-organization and shape how much concurrency you can actually use, and model retirement, which means pinning a model identifier and keeping an evaluation set you can re-run whenever you have to move.
+
 ### Anthropic Claude Opus
 **Short:** Anthropic's highest-reasoning hosted Claude tier, typically used as the orchestrator in multi-agent systems.
 **Kind:** model
@@ -309,7 +321,7 @@ Opus is the reasoning-heavy end of the Claude family, aimed at long-horizon and 
 
 Reach for it as the planner in a system where cheaper models do the fan-out -- the orchestrator that decides what to do, delegating reading, extraction and summarisation to Sonnet or Haiku instances whose output it reads. The common waste is the opposite: routing every request to the top tier, paying several times the per-token price for classification work a small model handles identically.
 
-### Anthropic Claude Sonnet 5
+### Anthropic Claude Sonnet
 **Short:** Anthropic's hosted general-purpose Claude model, called over the provider API for agentic and long-context work.
 **Kind:** model
 **Lang:** *
@@ -333,7 +345,7 @@ Reach for it when the target is a whole desktop rather than a browser, and treat
 **Short:** Anthropic's web console: a Workbench for iterating on prompts, evaluation test cases, plus API keys, workspaces and usage tracking.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/prompting-context-and-structured-output @1, ml-lifecycle/evaluation-and-benchmarks @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** llm-apps/prompting-context-and-structured-output @1, ml-lifecycle/evaluation-and-benchmarks @2, llm-apps/model-api-providers @3
 
 The Workbench is the part engineers use daily: a system prompt, a message list, a model and sampling parameters, run and inspect, with tool definitions available so a function-calling prompt can be exercised without writing a client. Alongside it sit helpers that draft or rewrite a prompt from a description of the task, and an evaluation surface where a prompt is run against a set of test inputs so two versions can be compared side by side rather than judged from one lucky sample. The account-level half of the console is where API keys are issued, workspaces separate one project's keys and spend limits from another's, and usage and cost are broken down.
 
@@ -435,6 +447,16 @@ It is a curated README: categorised links to servers for databases, cloud provid
 
 Use it to check whether a server already exists before writing one, which is often the case. Treat it as a bibliography rather than a registry: there is no namespace verification, no install tooling and no freshness guarantee, and installing a server means running someone else's code alongside your agent with whatever credentials you hand it. The official registry adds provenance that a list cannot.
 
+### Azure OpenAI
+**Short:** Microsoft-hosted OpenAI model endpoints with Azure identity, networking, quota and compliance controls.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1, inference/model-server @2, llm-apps/llm-gateway-and-routing @3
+
+The unit of use is a deployment: you place a named deployment of a model version in a region, and requests carry the deployment name rather than the model name, which is what lets you pin a version and swap it without touching client code. Capacity is either provisioned throughput, reserved and predictable, or pay-as-you-go tokens per minute, and both are regional quota you request rather than an elastic pool you draw from.
+
+The reason to choose it over the vendor's own endpoint is the surrounding platform: directory-based identity and managed identities instead of API keys, private endpoints so traffic never crosses the public internet, customer-managed keys, and configurable content filtering. The costs are that model availability lags by region, that quota is a real operational obstacle, and that the API version is an explicit parameter you must track.
+
 ### BabyAGI
 **Short:** Early autonomous-agent script keeping a task queue: execute the next task with an LLM, then re-plan.
 **Kind:** tech
@@ -503,7 +525,7 @@ It wraps Playwright and hands the model a compressed, indexed view of the page b
 **Short:** Hosted headless-browser infrastructure giving agents fresh, scalable Chrome sessions with proxies and recording.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/agentic-environments @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** llm-apps/agentic-environments @1
 
 It runs the Chrome instances so you do not have to: your existing Playwright or Puppeteer code connects to a hosted session over the DevTools protocol instead of launching a local browser, and the platform adds proxies, session recording, a live view you can watch or take over, fingerprint handling, and persistent contexts that carry logins between sessions.
 
@@ -559,21 +581,11 @@ The family is tiered -- a top reasoning tier, a balanced mid tier and a small fa
 
 Pick the tier per route rather than per application: the top tier for planning and hard reasoning, the mid tier as the default workhorse, the small tier for classification and bulk transformation. The expensive mistake is sending everything to the largest model, and the second most expensive is not caching a system prompt that is identical on every request.
 
-### Claude Code
-**Short:** Anthropic's terminal coding agent: autonomous file editing, subagents, prompt caching and MCP tool access.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @2
-
-It runs in a terminal against a real repository — reading files, editing them, running builds and tests, and iterating on the output rather than emitting a patch blind. Project conventions come from a `CLAUDE.md` it reads each session, extra capabilities from MCP servers, and long or parallelizable work can be delegated to subagents that return a summary instead of filling the main context.
-
-The skill in using it is scoping: it is strongest when done is checkable — a failing test, a lint error, a migration to apply — and weakest when the goal is vague. Every edit lands in your working tree, so a clean git state before a large change is the real undo button.
-
 ### Claude Code Agent tool
 **Short:** Claude Code's built-in tool for spawning isolated subagents with their own context to run a delegated task.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/agent-framework @1, llm-apps/tool-use-and-mcp @2, llm-apps/agentic-environments @3
+**Roles:** llm-apps/agent-framework @1, llm-apps/tool-use-and-mcp @2, workbench/ai-coding-agent @3
 
 It spawns a subagent with a fresh context window, its own tool set and often a cheaper model; the parent sends a prompt, the subagent runs its own loop to completion, and only its final report comes back. That is the point -- a search that reads fifty files costs the parent a paragraph instead of fifty file bodies -- and several can run concurrently when the work fans out.
 
@@ -597,41 +609,11 @@ Reach for it for wide, independent investigation and for long jobs whose interme
 **Lang:** *
 **Roles:** llm-apps/tool-use-and-mcp @1
 
-### Cline
-**Short:** Open-source VS Code coding agent that plans, edits files and runs commands using a model you choose.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1
-
-It works in explicit plan and act modes, and every file edit and terminal command is surfaced as a diff or a command for approval before it runs, with auto-approval opt-in per action type. You supply your own API key, so any provider works including a local model, and it consumes MCP servers for extra capability.
-
-Reach for it when you want a capable agent inside your editor and would rather pay per token than per seat, or when policy requires seeing every change before it lands. The costs follow from the design: approval per step is safe and slow, and because it re-reads context aggressively, token spend is high and visible. Subscription products bundle inference and hide both.
-
 ### Cloudflare AI Gateway
 **Short:** Cloudflare's managed edge proxy for LLM APIs with caching, rate limiting, retries, provider fallback, logging and cost analytics.
 **Kind:** tech
 **Lang:** *
 **Roles:** llm-apps/llm-gateway-and-routing @1, traffic-edge/api-gateway @2, caching/semantic-and-llm-cache @3
-
-### Codeium
-**Short:** AI code completion and chat assistant embedded in the IDE, free for individual use.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1
-
-It made its name by offering in-editor completion and chat free for individuals, running its own models rather than reselling a frontier API, which is also what let it offer a self-hosted deployment for teams that could not send code to a vendor. Editor plugins covered a wide range of IDEs, with repository context feeding completions beyond the current file.
-
-The product line was subsequently rebranded to Windsurf, whose editor is its successor, so material under the old name may not match what ships today -- check the current product before relying on a feature. As a category, a free completion plugin is the low-commitment entry point; a full agentic editor is the tier above, and self-hosting is the reason to choose this branch of the family.
-
-### Codestral
-**Short:** Mistral's open-weight code model with a 32K context, tuned for fast completion and fill-in-the-middle.
-**Kind:** model
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, applied-ml/nlp-and-text @3
-
-It is trained specifically for code across many languages, and its distinguishing capability is fill-in-the-middle: a dedicated completion endpoint takes a prefix and a suffix and generates the span between them, which is what inline IDE completion actually needs and what plain left-to-right generation does poorly. Weights are published under Mistral's non-production licence, so you can download and evaluate them but commercial use needs a separate agreement.
-
-Reach for it when you want a self-hostable completion model rather than a hosted assistant. Two things to check on the specific release you pull: the licence, which is the usual blocker for shipping it in a product, and the context length, which has changed across releases. For chat and multi-file reasoning a general frontier model still does better.
 
 ### Computer use docker reference
 **Short:** Anthropic's quickstart container image providing a sandboxed desktop (VNC, browser, shell) for the computer-use tool.
@@ -642,36 +624,6 @@ Reach for it when you want a self-hostable completion model rather than a hosted
 The image bundles everything the loop needs on one machine: a minimal Linux desktop with a window manager, a browser, a tool that synthesises mouse and keyboard events, a VNC server with a web viewer so you can watch and take over, and a small app running the model loop. It exists so you can see the screenshot-act-screenshot cycle working before building your own harness.
 
 Use it to learn the action-execution layer and to reproduce behaviour when debugging. Do not ship it: it is a single container with no hardening beyond the container boundary, no session isolation, no persistence and no scaling story, and a computer-use agent is precisely the workload where a container is the wrong boundary. Production wants a disposable virtual machine per session with controlled egress.
-
-### Continue
-**Short:** Open-source, model-agnostic coding agent extension for VS Code and JetBrains.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1
-
-Configuration is the product: a single file declares a model per role -- chat, inline completion, embeddings, reranking -- so you can pair a hosted frontier model for conversation with a small local model for tab completion. Context providers pull in files, the indexed codebase, terminal output or documentation on demand, and rules and prompt templates live in the repository beside the code.
-
-Reach for it when you want to choose your own models, or mix hosted and local, rather than accept a vendor's bundle. The cost is setup and ownership: you pick the models, hold the keys, and inherit whatever completion quality your choice delivers, which is usually below a tuned commercial product until you have spent time on it.
-
-### Continue.dev
-**Short:** Open-source IDE coding-assistant plugin that can point at self-hosted or local models for privacy-sensitive codebases.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, devtools/version-control-and-workbench @2
-
-Because every role in its configuration is just a model endpoint, pointing the chat and completion models at a local runtime or an internal inference server keeps source code inside the network -- the extension itself carries no vendor dependency. Teams share a single configuration so everyone gets the same models, context providers and rules without each developer wiring it up.
-
-Reach for it when code cannot leave the perimeter and a hosted assistant is therefore off the table. Two costs: local completion models are noticeably weaker than hosted frontier ones, so expectations set by a commercial product will not be met, and you now own GPU capacity, model updates and the latency budget that inline completion is unforgiving about.
-
-### Copilot coding agent
-**Short:** GitHub's PR-native coding agent that takes an assigned issue and opens a pull request with the change.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, devtools/version-control-and-workbench @2
-
-You assign an issue to it and the work happens on GitHub's infrastructure: an ephemeral environment defined by an Actions workflow clones the repository, the agent explores, makes commits on a branch, and opens a draft pull request. Progress is visible in the pull request timeline, and you steer by leaving review comments, which it answers with further commits.
-
-Reach for it for well-scoped, test-covered issues where the review surface -- a pull request -- is already the team's workflow, since nothing leaves that surface. The limits are the environment, which is only as capable as the workflow you configured, and the task shape: it does mechanical and localised changes well and architecture badly. It requires a paid plan and repository configuration.
 
 ### Copy.ai
 **Short:** SaaS product generating marketing and sales copy at scale from LLM workflows and brand-tuned templates.
@@ -713,21 +665,11 @@ The loop is draft, verify, revise -- but verification is external. Instead of as
 
 Its premise is that self-critique adds little because the critic shares the generator's blind spots, while a tool contributes information the model did not have. That bounds where it works: use it wherever a cheap external check exists -- executable code, checkable facts, validatable schemas -- and skip it for judgment, style or taste, where each round is extra latency and tokens for no signal.
 
-### Cursor IDE
-**Short:** AI-native code editor with inline edit, composer and background agents, and a built-in MCP client.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, devtools/version-control-and-workbench @2, llm-apps/tool-use-and-mcp @3
-
-It is a VS Code fork, so extensions, keybindings and settings mostly carry over, and the additions are the point: multi-line predictive completion, inline edit on a selection, and a chat/agent surface that plans and applies changes across several files at once. It indexes the repository so the model retrieves related files rather than seeing only the buffer you have open, which is what makes whole-codebase questions and refactors work.
-
-Being an MCP client means you can attach your own servers - an issue tracker, a database, internal docs - and have the agent call them as tools. Reach for it when the work is editing an existing codebase in place; a chat window is a poor fit for changes that span files, and a terminal agent is a better fit when the loop is build-test-fix rather than reading code.
-
 ### Cursor MCP config
 **Short:** Cursor's mcp.json configuration declaring which MCP servers the editor launches and exposes to its agent.
 **Kind:** api
 **Lang:** *
-**Roles:** llm-apps/tool-use-and-mcp @1, llm-apps/agentic-environments @2
+**Roles:** llm-apps/tool-use-and-mcp @1, workbench/ai-coding-agent @2
 
 ### Custom DistilBERT
 **Short:** A small DistilBERT classifier fine-tuned in-house to route prompts between strong and weak models at low latency.
@@ -749,16 +691,6 @@ The SDK creates a sandbox in around a second, then you execute commands, run cod
 
 Reach for it when an agent writes code that must actually run and you do not want to operate the compute. The costs are a hosted dependency billed by runtime and an isolation guarantee that is only as good as the network and filesystem policy you configure. If the code is yours and known, a plain container or a subprocess is cheaper; if it is genuinely hostile, check the isolation boundary carefully.
 
-### Devin
-**Short:** Commercial autonomous software-engineering agent that runs long sessions in its own VM with a plan UI.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1
-
-It takes a task rather than a keystroke: given an issue, it plans, then works inside its own sandboxed VM with a shell, an editor, and a browser, running tests and iterating over a session that can last hours before opening a pull request. The plan is visible and steerable, so you can correct a wrong assumption partway rather than only judging the final diff.
-
-Reach for it when the work is well-scoped and machine-verifiable — a failing test to fix, a mechanical migration across many files, a dependency upgrade — because a test suite is what makes autonomous iteration converge. It is a commercial product billed by consumption rather than per seat, so a long autonomous session has a real cost, and reviewing what it produces is still your job.
-
 ### Docker sandboxes
 **Short:** Containers used as disposable isolated environments for executing untrusted model-generated code.
 **Kind:** concept
@@ -776,16 +708,6 @@ Reach for it when the code is semi-trusted: your own generated snippets, a depen
 **Roles:** llm-apps/prompting-context-and-structured-output @1, llm-apps/agent-framework @3, ml-lifecycle/evaluation-and-benchmarks @3
 
 You declare a signature such as `question -> answer` and compose modules like `ChainOfThought` or `ReAct`; the prompt text is generated rather than written, and an optimizer then searches over few-shot demonstrations and instruction wordings, scoring candidates with your own metric on your own examples. The problem it attacks is that hand-tuned prompt strings are brittle and get re-tuned every time the model changes, whereas a compiled program is simply recompiled against the new model. It fits pipelines where labelled examples and a real metric exist, such as a RAG chain whose retrieval and answer steps can both be scored. With no metric and no examples there is nothing to optimize, and a plain prompt is the honest choice.
-
-### dspy-ai
-**Short:** DSPy framework that declares LLM programs as typed modules and compiles prompts and few-shot demos automatically.
-**Kind:** tech
-**Lang:** python
-**Roles:** llm-apps/prompting-context-and-structured-output @1, llm-apps/agent-framework @2
-
-The unit is a module with a typed signature -- inputs and outputs named and described -- composed the way you would compose functions, with prebuilt modules for chain-of-thought and tool-using loops. Compilation is a real step: an optimiser runs your program over labelled examples, scores candidates with your metric, and searches over demonstrations and instruction wordings, producing a compiled artefact you save and load rather than a prompt you paste.
-
-Reach for it when a pipeline has a metric and examples and you expect to change models, since recompiling is cheaper than re-tuning strings by hand. Budget for compilation itself: an optimiser run makes many model calls before it produces anything, and the compiled artefact must be versioned and re-run when the pipeline changes. Without a metric there is nothing to optimise.
 
 ### dspy.LM
 **Short:** DSPy's unified language-model client abstracting OpenAI, Anthropic, Cohere, Ollama and HuggingFace backends.
@@ -829,7 +751,7 @@ It is the dominant electronic health record in large US health systems, and clin
 
 The engineering is rarely the hard part. Each health system is a separate procurement with security review, a data agreement covering protected health information, and validation before clinicians touch it, so integration timelines are measured in quarters. And the value case is clinician minutes saved, which evaporates if the draft needs heavy editing.
 
-### FastMCP
+### fastmcp
 **Short:** Decorator-based Python framework for building MCP servers: expose tools, resources and prompts with type hints.
 **Kind:** tech
 **Lang:** python
@@ -853,7 +775,7 @@ Reach for it when the input is genuinely mixed media or very long, which is wher
 **Short:** Google's hosted Gemini endpoint, notable for a million-token context window and native multimodal input.
 **Kind:** model
 **Lang:** *
-**Roles:** llm-apps/prompting-context-and-structured-output @1, llm-apps/tool-use-and-mcp @3
+**Roles:** llm-apps/model-api-providers @1, llm-apps/prompting-context-and-structured-output @2, llm-apps/tool-use-and-mcp @3
 
 A request is a list of content parts, so text, inline media and references to previously uploaded files sit side by side in one call, with a separate files service for anything large. The very large context window changes an architectural decision: for a corpus that fits, putting the whole thing in the prompt is a real alternative to building a retrieval pipeline, and grounding against web search is available as a server-side tool.
 
@@ -864,16 +786,6 @@ Reach for it when multimodal input or long-document work is central. The tradeof
 **Kind:** api
 **Lang:** *
 **Roles:** llm-apps/prompting-context-and-structured-output @1
-
-### GitHub Copilot
-**Short:** The most widely used IDE code-completion and chat assistant, sold as a per-seat subscription.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, devtools/version-control-and-workbench @2
-
-It began as inline completion trained on public code and is now a suite: ghost-text suggestions, chat with repository and file context, multi-file edits, code review, and an agent that opens pull requests -- available across the major IDEs and the GitHub web interface, with a model picker so the underlying model is not fixed. Distribution through the editor is its real advantage.
-
-Reach for it when predictable per-seat pricing and enterprise administration matter more than control over the loop. That is also the limit: you cannot see or shape how context is assembled, so behaviour is what the vendor ships. The settings that matter before a rollout are the public-code filter, indexing scope and telemetry, not the model choice.
 
 ### GitHub modelcontextprotocol/servers
 **Short:** The official repository of reference MCP servers - filesystem, git, fetch and more - to copy or run as-is.
@@ -931,11 +843,15 @@ Reach for it when you need a capability that has not landed in core yet and you 
 **Lang:** python
 **Roles:** llm-apps/agent-framework @1, llm-apps/llm-gateway-and-routing @3
 
-### Humanloop
-**Short:** Prompt management platform: a versioned prompt registry, non-engineer editing UI, evaluations and A/B deployment.
+### HuggingFace Inference API
+**Short:** HuggingFace's hosted endpoint service for running any Hub model behind an HTTP API without managing GPUs.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/prompting-context-and-structured-output @1, ml-lifecycle/evaluation-and-benchmarks @2, observability/tracing-apm-and-llm-observability @3
+**Roles:** llm-apps/model-api-providers @1, inference/model-server @2, llm-apps/llm-gateway-and-routing @2
+
+There are two shapes behind the name. The serverless surface routes a request for a Hub model to a provider, either the Hub's own capacity or a third-party inference partner, with no instance to create, which makes it the fastest way to call a model but leaves cold starts, capacity and provider differences outside your control. Dedicated inference endpoints are the other shape: you pick a model, a cloud region and an instance type and get an autoscaling deployment of your own, optionally scaling to zero.
+
+Reach for the serverless path for prototypes, demos and low-volume calls, and for the dedicated path when a model must be always available, private to your network, or built on a custom container and handler. At sustained volume both cost more per token than running the same model yourself, and the serverless one is convenience rather than a latency guarantee.
 
 ### Instructor
 **Short:** Coerces LLM output into validated Pydantic models, retrying on schema failure, with one API across providers.
@@ -1101,16 +1017,6 @@ Reach for it when the agent needs durability or control flow a single prompt-and
 **Lang:** python
 **Roles:** llm-apps/agent-framework @1, data-movement/workflow-and-durable-execution @2, llm-apps/prompting-context-and-structured-output @3
 
-### LangGraph Cloud
-**Short:** Managed hosting for LangGraph agents: durable execution with built-in checkpointing, scaling and observability.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agent-framework @1, platform-delivery/cloud-platform-and-cost @3, observability/tracing-apm-and-llm-observability @3
-
-It is the managed tier of the graph runtime: a compiled graph is deployed as a service where a task queue and horizontal workers execute runs, a managed database holds checkpoints and the long-term store, and the platform layers on a streaming API, scheduled runs, endpoints for resuming an interrupted graph after human approval, and a visual debugger over the trace.
-
-Reach for it when durability and human-in-the-loop are the requirement and you would rather not build the queue, the checkpoint store and the resume endpoints yourself. The cost is hosting fees and coupling for what is ultimately a process plus a Postgres database -- self-hosting the same graph is entirely feasible, and the platform earns its keep on the operational plumbing rather than on the runtime.
-
 ### LangGraph interrupt
 **Short:** LangGraph call that pauses a graph inside a node and surfaces state to the caller for human-in-the-loop approval.
 **Kind:** api
@@ -1159,6 +1065,16 @@ It gives an agent memory that outlives a single conversation: rather than replay
 
 Reach for it when an assistant must remember preferences or prior decisions across sessions. Memory written automatically also accumulates stale and contradictory entries, so decide how entries get updated and forgotten before treating any of them as authoritative.
 
+### LangSmith Deployment
+**Short:** Managed hosting for LangGraph agents: durable execution with built-in checkpointing, scaling and observability.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, cloud/serverless-and-paas @3, observability/tracing-apm-and-llm-observability @3
+
+It is the managed tier of the graph runtime: a compiled graph is deployed as a service where a task queue and horizontal workers execute runs, a managed database holds checkpoints and the long-term store, and the platform layers on a streaming API, scheduled runs, endpoints for resuming an interrupted graph after human approval, and a visual debugger over the trace.
+
+Reach for it when durability and human-in-the-loop are the requirement and you would rather not build the queue, the checkpoint store and the resume endpoints yourself. The cost is hosting fees and coupling for what is ultimately a process plus a Postgres database -- self-hosting the same graph is entirely feasible, and the platform earns its keep on the operational plumbing rather than on the runtime.
+
 ### LangSmith Prompt Hub
 **Short:** Versioned prompt registry in LangSmith, tied to its datasets and evals so a prompt change can be scored.
 **Kind:** tech
@@ -1191,7 +1107,7 @@ The library normalises every provider to the OpenAI chat-completions shape, so `
 **Short:** Self-hosted LLM gateway giving one OpenAI-shaped endpoint over many providers with keys, budgets and fallback.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/llm-gateway-and-routing @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** llm-apps/llm-gateway-and-routing @1
 
 The proxy is LiteLLM run as a server: you define model deployments in a config file, and clients point any OpenAI-compatible SDK at its base URL using a virtual key it issued, so provider credentials live only in the proxy and never in application code or a notebook. That central position is what makes governance possible -- per-key and per-team budgets and rate limits, spend attributed by key, tag and model, request logging into your observability backend, and routing policy (weighted deployments, least-busy selection, cross-provider fallback) changed without redeploying a single client. Reach for it when several teams or services share model access and somebody must answer who spent what and cut off a runaway job. The cost is a hop in the request path that is now a shared dependency, so it needs the same availability and latency budget as any other piece of production infrastructure.
 
@@ -1337,7 +1253,7 @@ It addresses payment authorisation only. Discovery, cart construction, order sta
 **Short:** Mastra's CLI: scaffolds an agent project and runs the local dev server and playground.
 **Kind:** tech
 **Lang:** js
-**Roles:** llm-apps/agent-framework @1, devtools/version-control-and-workbench @3
+**Roles:** llm-apps/agent-framework @1, workbench/terminal-and-shell @3
 
 One command scaffolds a project with agents, tools and workflows laid out in a conventional directory structure, and another runs a local server plus a playground where you chat with an agent, step through a workflow, and inspect each tool call and trace. A build command produces a deployable server bundle from the same project.
 
@@ -1433,7 +1349,7 @@ Reach for it when an agent needs to read a specific page and a full browser is o
 **Short:** Reference MCP server exposing git read, search and mutation operations as agent tools.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/tool-use-and-mcp @1, devtools/version-control-and-workbench @2
+**Roles:** llm-apps/tool-use-and-mcp @1, workbench/version-control-and-code-hosting @2
 
 It exposes git as typed tools over a repository path -- status, diffs against the index or a ref, log, show, staging, commit, branch creation and checkout -- so an agent inspects and mutates history through structured arguments and structured results instead of parsing the output of a shell command. Network operations are not part of it as shipped.
 
@@ -1485,7 +1401,7 @@ The idea outlived the name -- the project was renamed Letta, so MemGPT now refer
 **Short:** Inception Labs' hosted diffusion language model, aimed at very fast code completion.
 **Kind:** model
 **Lang:** *
-**Roles:** llm-apps/agentic-environments @1, applied-ml/vision-speech-and-multimodal @3
+**Roles:** llm-apps/model-api-providers @1, applied-ml/vision-speech-and-multimodal @3
 
 It is a diffusion language model rather than an autoregressive one: instead of emitting tokens strictly left to right, it iteratively denoises a block of tokens in parallel, so throughput per generated token is far higher than a comparable autoregressive model. That is the whole pitch for code completion, where latency is the difference between a suggestion being useful and being ignored.
 
@@ -1510,6 +1426,16 @@ The document-passing idea is worth stealing even if the framework is not. Its ce
 It is the single supported path Microsoft points at for building agents on .NET and Python, folding AutoGen's multi-agent orchestration together with Semantic Kernel's plugins, connectors and enterprise plumbing. Tools arrive over MCP and agent-to-agent messaging over A2A, so the interop surfaces are protocol-level rather than framework-specific, and it plugs into Azure's Foundry tooling for deployment, evaluation and tracing.
 
 Reach for it when the organization is already on Azure and .NET, where the alternatives are thin. Elsewhere the Python agent ecosystem is considerably denser, and Microsoft publishes a migration guide for the AutoGen code this supersedes.
+
+### Microsoft Dragon Copilot
+**Short:** Healthcare vertical AI product that listens to a clinical visit and drafts the encounter note.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, applied-ml/vision-speech-and-multimodal @2
+
+It is ambient documentation: a microphone captures the clinician-patient conversation, speech recognition transcribes it with speaker separation, and a model turns the transcript into a structured encounter note in the expected sections, delivered into the electronic health record for the clinician to review, edit and sign. The clinician remains the author of record.
+
+The value proposition is minutes saved per encounter, which only materialises if the draft needs light editing rather than rewriting -- so review is not optional, and an unedited hallucinated finding in a medical record is a serious harm rather than an inconvenience. Deployment gates are procurement-shaped: protected health information handling, consent, and per-system integration rather than technical difficulty.
 
 ### MLflow AI Gateway
 **Short:** MLflow's provider-agnostic LLM endpoint: one API over many providers with keys resolved server-side.
@@ -1650,16 +1576,6 @@ service and running a sidecar in another language is not worth it. It is a best-
 SDK, so protocol revisions and newer features land later than in the Python and TypeScript
 ones — check the last release and the implemented revision before depending on either.
 
-### Nuance DAX Copilot
-**Short:** Healthcare vertical AI product that listens to a clinical visit and drafts the encounter note.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, applied-ml/vision-speech-and-multimodal @2
-
-It is ambient documentation: a microphone captures the clinician-patient conversation, speech recognition transcribes it with speaker separation, and a model turns the transcript into a structured encounter note in the expected sections, delivered into the electronic health record for the clinician to review, edit and sign. The clinician remains the author of record.
-
-The value proposition is minutes saved per encounter, which only materialises if the draft needs light editing rather than rewriting -- so review is not optional, and an unedited hallucinated finding in a medical record is a serious harm rather than an inconvenience. Deployment gates are procurement-shaped: protected health information handling, consent, and per-system integration rather than technical difficulty.
-
 ### Official MCP Registry
 **Short:** The canonical registry of Model Context Protocol servers: verified reverse-DNS namespaces and server.json metadata.
 **Kind:** tech
@@ -1675,6 +1591,16 @@ Consume it to discover servers or to let a client or a downstream registry mirro
 **Kind:** api
 **Lang:** python
 **Roles:** llm-apps/agent-framework @1
+
+### OpenAI API
+**Short:** Hosted OpenAI model endpoint with decoding controls, automatic prompt caching, function calling and remote MCP support.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1, inference/model-server @2, caching/semantic-and-llm-cache @2, llm-apps/tool-use-and-mcp @3, ml-lifecycle/labeling-and-synthetic-data @3
+
+An HTTP endpoint for chat and completion, embeddings, images, audio, and moderation, with streaming, function/tool calling, JSON-schema structured outputs, and a batch mode at a discount for work that tolerates latency. Decoding is controlled through `temperature`, `top_p`, presence and frequency penalties, `logit_bias`, and a best-effort `seed`.
+
+Prompt caching applies automatically to a repeated prefix above a minimum length, which turns prompt layout into a cost decision: put the stable system instructions and tool definitions first and the varying user turn last, or you get no cache hits at all. Reach for it when you want frontier quality without hosting anything; the standing tradeoffs are per-token cost at volume, user data leaving your boundary, and models being retired on the vendor's schedule rather than yours.
 
 ### OpenAI computer tool
 **Short:** OpenAI Responses API tool giving a model screenshot input and mouse/keyboard actions to drive a computer.
@@ -1718,7 +1644,7 @@ Study it as a design reference rather than a dependency -- the user-facing contr
 **Short:** OpenAI's browser console for interactive prompt iteration, parameter sweeps and inspecting token probabilities.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/prompting-context-and-structured-output @1, devtools/version-control-and-workbench @3
+**Roles:** llm-apps/prompting-context-and-structured-output @1, workbench/api-client-and-http-debugging @3
 
 It is a browser console over the API: choose a model, edit the system and user messages, adjust parameters, attach tools and an output schema, run, and copy out code that reproduces the exact request. A comparison mode runs the same input against two configurations side by side, and prompts can be saved and versioned rather than living in a browser tab.
 
@@ -1756,16 +1682,6 @@ The real decision behind this pairing is where inference runs. A hosted frontier
 
 Hosted wins for prototyping, spiky traffic and the hard tail of prompts where quality decides the product. Self-hosted wins once volume is high and steady, latency must be predictable, or compliance forbids egress. Most serious systems end up with both -- a small model for the mechanical majority and a frontier API for what it cannot handle -- which is why an interface that abstracts the two is worth having early.
 
-### OpenHands
-**Short:** Open-source coding-agent platform you self-host: sandboxed shell, editor and browser for an agent to work in.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, llm-apps/agent-framework @2
-
-The agent acts through a small event interface -- run a command, edit a file, browse, message the user -- and those actions execute inside a sandboxed container that holds the workspace, while a web interface shows the terminal, the editor, the browser and the event stream as it happens. It is model-agnostic, so you point it at whichever provider or local model you have.
-
-Reach for it when an autonomous coding agent must run on your own infrastructure, with your own model, and you can operate the container layer. The honest comparison is against commercial coding agents: capability depends heavily on the model you choose, and the polish gap is real -- what you get in exchange is inspectable code and no data leaving your environment.
-
 ### OpenRouter
 **Short:** Aggregator giving one OpenAI-compatible endpoint over 400+ models and 70+ providers, with fallback lists.
 **Kind:** tech
@@ -1793,16 +1709,6 @@ Given a regex, a JSON Schema or a grammar, it precomputes an automaton over the 
 Audio moves through a pipeline of processors as frames -- voice activity detection, speech to text, context aggregation, the model, text to speech, transport -- and separate control frames carry interruption, so a barge-in cancels downstream work mid-utterance instead of the agent talking over the user. Each stage is a swappable vendor, and transports cover WebRTC, WebSockets and telephony.
 
 Reach for it when you want to assemble a voice agent from specific vendors rather than accept a bundled stack. The cost is that latency is additive across every stage and one slow vendor ruins the interaction, and the genuinely hard part is turn detection -- knowing when the human has finished speaking -- which is tuning work, not a model call.
-
-### Plandex
-**Short:** Terminal coding agent that plans a change set first and checkpoints work so edits can be reviewed or rolled back.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, llm-apps/agent-framework @2
-
-Work is organised as a version-controlled plan: files are added to context explicitly, proposed changes accumulate in a sandbox separate from your working tree, and you review, apply or roll back at plan granularity, with branches and history over the plan itself. Long tasks are decomposed into subtasks it works through, and it can execute commands and iterate on failures.
-
-Reach for it for large multi-file changes where you want a reviewable, revertible change set before anything touches your tree. The sandbox and plan machinery is ceremony for a one-file edit, so the smaller the change the less it earns; a terminal agent that commits directly to git gives the same undo with less structure.
 
 ### Playwright MCP
 **Short:** MCP server exposing Playwright browser control as tools, so an agent can navigate and act on real web pages.
@@ -1841,16 +1747,6 @@ Prompts live in a registry with versions and labels, so the application fetches 
 It drives Chrome over the DevTools protocol from Node, exposing navigation, selector queries, evaluation of arbitrary JavaScript in the page, request interception, and screenshot or PDF capture, and it downloads a matched browser build on install so versions cannot drift. It is the raw automation layer -- what the page shows and what gets clicked is entirely your code's decision.
 
 Reach for it when you want scripted, deterministic browser work and the pages are known. For new projects Playwright, from the same lineage, covers more browsers and more languages and is usually the better default. As an agent substrate it is the bottom layer: an LLM-driven wrapper still has to decide what representation of the page to show the model, which is the actual design problem.
-
-### pyautogen
-**Short:** The pip package for AutoGen, Microsoft's conversational multi-agent framework.
-**Kind:** tech
-**Lang:** python
-**Roles:** llm-apps/agent-framework @1
-
-The name is the trap. It was the distribution for the original conversational multi-agent library, whose successor generation split into separate core, agent-chat and extension packages with an incompatible API, and the project has since been absorbed into Microsoft's unified agent framework. Two very different codebases therefore answer to roughly the same name.
-
-Before copying any AutoGen example, establish which generation it targets -- the old single-package imports and the new split packages do not interoperate, and a tutorial that runs fine against one produces import errors against the other. For new work, start from the current supported framework rather than either historical package.
 
 ### PyAutoGUI
 **Short:** Cross-platform Python library driving real mouse and keyboard events for desktop automation and computer-use agents.
@@ -1902,7 +1798,7 @@ Reach for it where such a signal is cheap and automatic, which is why it shows u
 **Short:** Hosted inference marketplace: run open-weight models behind an API and pay per second of GPU time.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/llm-gateway-and-routing @1, platform-delivery/cloud-platform-and-cost @2, inference/model-server @3
+**Roles:** llm-apps/model-api-providers @1, llm-apps/llm-gateway-and-routing @2, inference/model-server @3
 
 Models are packaged as containers with a declared input and output schema and published under an owner, name and version, then run behind a uniform prediction API with streaming and webhooks. GPUs are allocated on demand and billed by the second, so an idle model costs nothing -- which is what makes trying twenty open models cheap.
 
@@ -2004,16 +1900,6 @@ Reach for it when you want breadth of coverage cheaply. The consequence is a two
 **Lang:** python
 **Roles:** llm-apps/tool-use-and-mcp @1, search-retrieval/lexical-and-hybrid-search @3
 
-### sk-nightly
-**Short:** Semantic Kernel nightly build feed: latest unreleased features, unstable and not for production pinning.
-**Kind:** tech
-**Lang:** csharp
-**Roles:** llm-apps/agent-framework @1
-
-It is a pre-release package feed published from the mainline branch, so a fix or a new connector is consumable before it reaches the stable feed. You add the feed to the project's package configuration and pin an explicit build number, since these are not semantically versioned releases.
-
-Reach for it only to unblock -- a bug fixed upstream but not yet released, or a connector you need this week. There is no stability guarantee: APIs change between nightlies, and old builds are eventually removed, so a pinned version can vanish and break a build months later. Move back to a released version as soon as one carries the fix.
-
 ### Skyvern
 **Short:** LLM+vision browser automation agent that fills forms and drives workflows on sites without hand-written selectors.
 **Kind:** tech
@@ -2084,7 +1970,7 @@ It maps LLM work onto Spring idioms: a fluent client over a model bean, provider
 
 Reach for it when the application is already Spring Boot and you want model calls to look like the rest of the codebase -- injected beans, externalised configuration, existing observability. Outside that stack it makes little sense, and being a fast-moving project through its first major release, older tutorials reference renamed classes and reorganised starter coordinates.
 
-### spring-ai-anthropic-spring-boot-starter
+### spring-ai-starter-model-anthropic
 **Short:** Spring Boot starter auto-configuring a Spring AI ChatModel backed by Anthropic Claude, with tool calling.
 **Kind:** tech
 **Lang:** java
@@ -2094,7 +1980,7 @@ The starter auto-configures a Claude-backed chat model from properties -- key, m
 
 Reach for it to run an existing Spring AI application on Claude with a dependency and a property change. Two frictions: starter artifact coordinates were reorganised around the framework's first major release, so an older tutorial's dependency may not resolve, and anything Anthropic-specific lives off the common interface -- which is fine until you assumed the abstraction was complete.
 
-### spring-ai-ollama-spring-boot-starter
+### spring-ai-starter-model-ollama
 **Short:** Spring AI starter wiring a ChatModel to a local Ollama server, so a Spring app can call open models with no API key.
 **Kind:** tech
 **Lang:** java
@@ -2104,7 +1990,7 @@ It points chat and embedding models at a local model server's HTTP API using a b
 
 Reach for it for local development without burning API credits, and for deployments where source or documents must not leave the network. The costs are capability and operations: local models are noticeably weaker at tool calling and structured output, so a chain tuned against a frontier model often needs prompt work, and you now own the hardware, the model pulls and the startup latency.
 
-### spring-ai-openai-spring-boot-starter
+### spring-ai-starter-model-openai
 **Short:** Spring AI starter auto-configuring OpenAI chat, embedding and image clients from properties.
 **Kind:** tech
 **Lang:** java
@@ -2196,16 +2082,6 @@ Its contribution is the agent-computer interface. Rather than handing a model a 
 
 It runs each task instance in a container against a real repository and is the open baseline that later agent papers compare against. Reach for it as a reference implementation to read, extend, or benchmark against; for daily engineering work a maintained commercial coding agent is more capable.
 
-### Tabby
-**Short:** Self-hosted open-source coding assistant: an on-prem Copilot serving completions from models you control.
-**Kind:** tech
-**Lang:** *
-**Roles:** llm-apps/agentic-environments @1, inference/model-server @2
-
-It is a self-hosted completion server: a single binary serving a code model, with a repository indexer that supplies cross-file context and IDE extensions that talk to your endpoint instead of a vendor's. It runs on CUDA, ROCm or Apple hardware, and can also proxy to a hosted model when you want the deployment shape without local weights.
-
-Reach for it when code cannot leave the network and a hosted assistant is therefore ruled out. The costs are the usual self-hosting trade: completion quality tracks whatever model you can afford to run, which is below the frontier, and a GPU plus the upgrade and monitoring burden is the price of the privacy guarantee.
-
 ### Tavily Search
 **Short:** Search API built for agents: returns cleaned, ranked, LLM-ready content and snippets instead of raw SERP HTML.
 **Kind:** tech
@@ -2226,7 +2102,7 @@ Reach for it when an agent needs current information and you do not want to own 
 **Short:** Managed inference provider running open-weight models behind an OpenAI-compatible API, plus fine-tuning.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/llm-gateway-and-routing @1, inference/model-server @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** llm-apps/model-api-providers @1, inference/model-server @2, llm-apps/llm-gateway-and-routing @3
 
 It serves a large catalogue of open-weight models behind an OpenAI-compatible endpoint, so switching from a hosted frontier API is a base URL and a model name. Beyond shared inference it offers dedicated endpoints for reserved capacity, fine-tuning that returns weights you can download, and GPU clusters for training.
 
@@ -2304,7 +2180,7 @@ Reach for it for any TypeScript full-stack chat or agent interface, which is whe
 **Short:** Google Cloud managed runtime for deployed agents with sessions, memory, autoscaling and integrated evaluation.
 **Kind:** tech
 **Lang:** *
-**Roles:** llm-apps/agent-framework @1, platform-delivery/cloud-platform-and-cost @2, ml-lifecycle/ml-platform-and-pipelines @3
+**Roles:** llm-apps/agent-framework @1, cloud/serverless-and-paas @2, ml-lifecycle/ml-platform-and-pipelines @3
 
 It is a managed runtime for agents you wrote yourself: package an agent built with any of the common frameworks or plain Python, deploy it, and the platform runs it behind an endpoint with autoscaling, managed sessions, a memory service that extracts and retrieves user facts across sessions, tracing into the cloud's observability stack, and hooks into the evaluation service.
 

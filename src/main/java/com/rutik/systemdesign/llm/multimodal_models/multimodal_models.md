@@ -543,7 +543,7 @@ Pitfall 4 above is the one that surprises teams in production, because an image 
 | **Llama 4 Scout / Maverick** | Open VLM | MoE; self-hostable |
 | **Qwen3-VL / InternVL3.5** | Open VLM | Open weights; OCR and GUI tasks |
 | **gpt-transcribe / gpt-live-transcribe** | ASR | OpenAI hosted; file and realtime transcription |
-| **Whisper large-v3** | ASR | Open weights; multilingual; self-hostable |
+| **Whisper** | ASR | large-v3: open weights; multilingual; self-hostable |
 | **ElevenLabs** | TTS + voice clone | Commercial; highest quality |
 | **Stable Diffusion** | Text-to-image | Open; massive ecosystem |
 | **GPT Image 2.5** | Text-to-image + editing | OpenAI; Sunburst (quality) and Flare (fast) |

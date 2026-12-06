@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: finance -->
 
-The 117 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 118 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Payments & finance** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -446,6 +446,16 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** spec
 **Lang:** *
 **Roles:** finance/payments-and-acquiring @1, apis-frameworks/data-formats-and-api-contracts @2
+
+### OpenMeter
+**Short:** Usage metering and billing service aggregating events such as LLM token consumption into per-customer billable units.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/ledger-billing-and-treasury @1, observability/metrics-and-monitoring @3
+
+OpenMeter ingests raw usage as CloudEvents and aggregates them against meters you define, where a meter names the event type, the value to aggregate, the aggregation such as sum, count or unique count, and the fields to group by, such as customer or model. The aggregated result is queryable per subject and time window and can be pushed into a billing system or used to enforce entitlements and quotas inside the product. Ingestion is designed to be idempotent so a replayed event does not double-count.
+
+Reach for it when a product bills or limits on consumption rather than seats, whether tokens, API calls or gigabytes processed, and the ledger of what a customer used has to be trustworthy enough to invoice from. That is the hard part and the reason not to build it out of your metrics stack, since Prometheus and its relatives are lossy and downsampled by design, which is fine for dashboards and unacceptable for a bill. If billing is per-seat or per-plan, this is machinery you do not need.
 
 ### OpenSanctions
 **Short:** Open dataset that merges sanctions lists and PEP data into one entity graph with the relationships between entities.

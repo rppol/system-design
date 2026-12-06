@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: runtime-systems -->
 
-The 517 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 516 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Runtime & OS** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -299,7 +299,7 @@ You almost never write it by hand: oneDNN, OpenVINO and ONNX Runtime detect it a
 **Short:** Pattern-action text processing language for column extraction and record-level transformation in shell pipelines.
 **Kind:** tech
 **Lang:** *
-**Roles:** runtime-systems/text-encoding-and-regex @1, devtools/version-control-and-workbench @3
+**Roles:** runtime-systems/text-encoding-and-regex @1, workbench/terminal-and-shell @3
 
 It reads one record at a time, by default a line, splits it on whitespace or the separator given to `-F`, and runs every pattern-action block whose pattern matches. Fields are `$1` through `$NF` and `BEGIN` and `END` blocks run before and after the stream. Because it also has associative arrays, accumulating into `sum[$1] += $2` computes a group-by over a stream of any size without sorting it.
 
@@ -361,7 +361,7 @@ Reach for it to confirm that an implementation behaves the way its analysis clai
 **Short:** Python stdlib binary search and sorted-insert module; also the name of git's binary-search regression hunt.
 **Kind:** api
 **Lang:** python
-**Roles:** runtime-systems/collections-and-algorithms @1, devtools/version-control-and-workbench @2
+**Roles:** runtime-systems/collections-and-algorithms @1, workbench/version-control-and-code-hosting @2
 
 ### Bitset
 **Short:** Compact bit-array structure storing one bit per element; the backing for Bloom filters and bitmask dynamic programming.
@@ -661,16 +661,6 @@ For a typical server, where strings and their arrays are usually the largest liv
 **Lang:** java
 **Roles:** runtime-systems/concurrency-and-async @1, runtime-systems/runtime-internals-and-types @2
 
-### Coq
-**Short:** Proof assistant for machine-checked mathematics; used to verify inductive proofs about algorithms.
-**Kind:** tech
-**Lang:** *
-**Roles:** runtime-systems/collections-and-algorithms @1
-
-It is a dependently typed language in which a proposition is a type and a proof is a term inhabiting it, so checking a proof is type-checking. You build the term interactively with tactics, and a small trusted kernel re-checks the finished term, so a buggy tactic cannot produce an unsound proof. Programs extract to OCaml or Haskell, making a verified algorithm into code you can run.
-
-Reach for it when correctness is worth an order of magnitude more effort than testing and the artifact is small and formal, such as a compiler pass or a cryptographic protocol. The costs are honest: verification is measured in person-years, refactoring drags the proofs along, and a proof is only as meaningful as a specification that can itself be wrong. For distributed protocols, TLA+ finds most real bugs far more cheaply.
-
 ### cortex-m
 **Short:** Low-level access to Arm Cortex-M processors from Rust: core peripherals, interrupt control and critical sections.
 **Kind:** tech
@@ -771,7 +761,7 @@ faster.
 **Short:** Ubiquitous CLI and library for HTTP and other protocols; the default tool for probing endpoints and inspecting TLS.
 **Kind:** tech
 **Lang:** *
-**Roles:** runtime-systems/io-networking-and-syscalls @1, apis-frameworks/web-framework-and-http-client @2, devtools/testing-and-mocking @3
+**Roles:** runtime-systems/io-networking-and-syscalls @1, workbench/api-client-and-http-debugging @2, apis-frameworks/web-framework-and-http-client @2, devtools/testing-and-mocking @3
 
 The command line is a thin shell over libcurl, which implements HTTP/1.1, HTTP/2 and HTTP/3 along with FTP, SMTP and more, so anything the tool does is available from a program or a language binding. The options compose: `-H` adds a header, `-L` follows redirects, `--resolve` pins a hostname to an address so you can hit one backend directly, and `-w` prints timing fields such as `time_starttransfer`.
 
@@ -2608,7 +2598,7 @@ Reach for it when a format has real structure, meaning nesting, recursion or ope
 **Short:** General-purpose interpreted language; the default escalation when shell automation outgrows shell scripts.
 **Kind:** tech
 **Lang:** python
-**Roles:** runtime-systems/runtime-internals-and-types @1, devtools/version-control-and-workbench @3
+**Roles:** runtime-systems/language-runtimes-and-distributions @1, runtime-systems/runtime-internals-and-types @2, workbench/terminal-and-shell @3
 
 CPython compiles source to bytecode, caches it so imports skip re-parsing, and executes it in an interpreter loop over a stack machine. Objects are reference counted with a cyclic collector behind them, so most memory is freed deterministically. Until the free-threaded builds a global interpreter lock served one thread of bytecode at a time, which explains the concurrency advice: threads suit I/O because the lock is released while waiting, while CPU-bound parallelism needs processes.
 
@@ -2618,7 +2608,7 @@ As the successor to a shell script it wins the moment the task needs data struct
 **Short:** Stdlib async REPL that starts with a running event loop so top-level await works interactively.
 **Kind:** api
 **Lang:** python
-**Roles:** runtime-systems/concurrency-and-async @1, devtools/version-control-and-workbench @2
+**Roles:** runtime-systems/concurrency-and-async @1, workbench/terminal-and-shell @2
 
 ### python -m asyncio ps/pstree
 **Short:** Python 3.14 CLI attaching to a running PID to print its live await graph, without restarting the process.
@@ -2794,7 +2784,7 @@ The grapheme support is why text that must respect user-perceived characters —
 **Short:** Web regex workbench with step-by-step match debugging and a backtracking step counter for catastrophic patterns.
 **Kind:** tech
 **Lang:** *
-**Roles:** runtime-systems/text-encoding-and-regex @1, devtools/version-control-and-workbench @3
+**Roles:** runtime-systems/text-encoding-and-regex @1, workbench/ide-editor-and-notebook @3
 
 It compiles your pattern against a chosen engine, with PCRE2, ECMAScript, Python, Java, Go and .NET all available, highlights matches and capture groups live, and explains the pattern token by token. The feature that earns it a place here is the debugger, which steps through the match and shows every backtrack with a running step counter and a cap that aborts a runaway pattern.
 
@@ -2962,7 +2952,7 @@ Reach for it for exploratory statistical graphics, where distributions, category
 **Short:** Unix stream editor applying regex substitutions and line operations to text piped through it.
 **Kind:** tech
 **Lang:** *
-**Roles:** runtime-systems/text-encoding-and-regex @1, devtools/version-control-and-workbench @2
+**Roles:** runtime-systems/text-encoding-and-regex @1, workbench/terminal-and-shell @2
 
 It reads input a line at a time into a pattern space, applies your commands and prints the result. Substitution is the command everyone uses, with a flag for every occurrence on the line and references to the match and its capture groups in the replacement. Addresses restrict a command to a line number, a range or a regex match. In-place editing exists but its backup-suffix argument differs between GNU and BSD, the usual reason a script works on Linux and fails on macOS.
 
@@ -3358,13 +3348,13 @@ tcpdump installs a BPF filter in the kernel and copies only matching packets to 
 **Short:** Web/Node API decoding a byte buffer into a JavaScript string for a given encoding, with streaming and BOM handling.
 **Kind:** api
 **Lang:** js
-**Roles:** runtime-systems/text-encoding-and-regex @1
+**Roles:** runtime-systems/text-encoding-and-regex @1, frontend/browser-platform-apis @2
 
 ### TextEncoder
 **Short:** Web and Node API converting a JavaScript string to UTF-8 bytes, with TextDecoder doing the reverse.
 **Kind:** api
 **Lang:** js
-**Roles:** runtime-systems/text-encoding-and-regex @1
+**Roles:** runtime-systems/text-encoding-and-regex @1, frontend/browser-platform-apis @2
 
 ### thenComparing
 **Short:** Comparator method chaining a tie-breaker onto an existing ordering; the JDK's canonical Strategy composition.
@@ -3698,7 +3688,7 @@ The value is that one screen separates four saturation stories that look identic
 **Short:** Encrypted tunnel joining networks; in cloud designs the site-to-site link giving a VPC reach into on-prem.
 **Kind:** concept
 **Lang:** *
-**Roles:** runtime-systems/io-networking-and-syscalls @1, platform-delivery/cloud-platform-and-cost @2, security/authentication-and-identity @3
+**Roles:** runtime-systems/io-networking-and-syscalls @1, cloud/cloud-networking-and-dns @2, security/authentication-and-identity @3
 
 A VPN carries private-network traffic inside an encrypted tunnel across a network you do not trust, and the two shapes matter differently. A site-to-site tunnel joins two networks by terminating on a gateway at each end with routes pointing the relevant prefixes at it, so hosts on either side address each other as if adjacent. A remote-access VPN terminates on a user's device instead. IPsec and WireGuard operate at the IP layer, while TLS-based options tunnel over port 443.
 

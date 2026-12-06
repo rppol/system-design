@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-stores -->
 
-The 135 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 124 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Databases** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -43,7 +43,7 @@ Reach for it when the working set is far too large for RAM but you still need su
 **Short:** Async botocore fork; non-blocking AWS SDK calls (S3, SQS, DynamoDB) from asyncio code.
 **Kind:** tech
 **Lang:** python
-**Roles:** data-stores/object-and-file-storage @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-stores/object-and-file-storage @1, cloud/cloud-cli-and-sdk @2
 
 botocore builds and signs AWS requests and parses responses, but sends them over a blocking HTTP client. aiobotocore replaces that layer with aiohttp while keeping botocore's model-driven API generation, so every service and operation is still available and the calls look like boto3 with `await` and an async context manager around the client. The aioboto3 package layers boto3's higher-level resource interfaces on top of it.
 
@@ -53,19 +53,19 @@ Reach for it when an asyncio service makes many AWS calls — S3 uploads, SQS po
 **Short:** AWS serverless, pay-per-query SQL service over data in S3; engine version 3 runs on Trino.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-stores/warehouse-and-olap @1
 
 ### Amazon FSx for Lustre
 **Short:** AWS managed Lustre parallel file system with throughput provisioned per TiB, often linked to S3 and used for training data and checkpoints.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/object-and-file-storage @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/object-and-file-storage @1
 
 ### Amazon Neptune
 **Short:** AWS managed property-graph and RDF database queried with Gremlin, openCypher or SPARQL.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/graph-db @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/graph-db @1
 
 Neptune is AWS's managed graph database. One cluster stores both a property graph, queried with Gremlin or openCypher, and RDF triples queried with SPARQL, on a shared storage layer replicated across availability zones with a single writer and read replicas you can add for query throughput.
 
@@ -75,7 +75,7 @@ Reach for it when the questions are about relationships several hops deep — fr
 **Short:** Single-Availability-Zone S3 storage class that uses directory buckets for single-digit-millisecond access and high request rates.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/object-and-file-storage @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/object-and-file-storage @1
 
 ### Amazon S3 Object Lock
 **Short:** S3 feature that stores objects write-once-read-many, with retention periods and legal holds in governance or compliance mode.
@@ -119,6 +119,16 @@ It is engine-neutral -- Spark, Flink, Trino, Snowflake and others read and write
 **Lang:** *
 **Roles:** data-stores/warehouse-and-olap @1, data-movement/event-streaming-and-processing @2
 
+### Apache Parquet
+**Short:** Columnar on-disk file format with per-column compression and predicate pushdown; the lakehouse default.
+**Kind:** spec
+**Lang:** *
+**Roles:** data-stores/warehouse-and-olap @1, apis-frameworks/data-formats-and-api-contracts @2, data-stores/object-and-file-storage @3
+
+A file is a sequence of row groups; inside each, every column is stored contiguously as a chunk of pages, dictionary- and run-length-encoded where that helps and then compressed. Each chunk's metadata carries min and max values and null counts, and the footer holds the schema and the index to all of it — so a reader opens the footer, decides which row groups can possibly match a predicate, and reads only the columns the query projects. Nested structures are flattened using definition and repetition levels rather than stored as blobs.
+
+Reach for it as the default format for anything analytical at rest: columnar layout plus compression typically cuts both storage and scan time by an order of magnitude against CSV or JSON. It is immutable and write-once, so an update means rewriting files — exactly the gap Iceberg, Delta Lake and Hudi were built to fill.
+
 ### Apache Parquet on S3
 **Short:** Columnar Parquet files kept in S3 as the offline store for training data, backfills and analytical scans.
 **Kind:** tech
@@ -128,12 +138,6 @@ It is engine-neutral -- Spark, Flink, Trino, Snowflake and others read and write
 This is the plain-files pattern underneath every lakehouse: columnar Parquet objects laid out in Hive-style partition prefixes, so a query engine lists only the prefixes it needs, reads only the columns the projection names, and skips row groups using the min and max statistics in each file's footer. Nothing coordinates the writers, so a directory is only ever as consistent as the job that last wrote to it.
 
 Reach for it for the offline half of a system — training sets, feature backfills, analytical scans, archives — where compute is transient and storage should be cheap and engine-neutral. Its limits are exactly what table formats exist to fix: no atomic multi-file commit, no row-level update or delete, no schema enforcement, and a small-files problem that quietly destroys scan performance. Add Iceberg, Delta Lake or Hudi when those start to hurt.
-
-### Apache Polaris
-**Short:** Apache top-level Iceberg REST catalog with storage credential vending and role-based access control over tables.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1, security/authorization-and-policy @3
 
 ### APOC
 **Short:** Neo4j's standard procedure and function library: graph algorithms, import/export, refactoring and utilities.
@@ -159,7 +163,7 @@ Reach for it when the workload genuinely mixes both shapes — entity records pl
 **Short:** AWS managed MySQL/PostgreSQL-compatible database with a shared storage layer, fast replicas and auto failover.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/relational @1, data-access/replication-ha-and-backup @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/relational @1, data-access/replication-ha-and-backup @2
 
 Aurora keeps the MySQL or PostgreSQL query engine and replaces everything below it. The engine writes only redo log records, which go to a storage fleet spread over six replicas in three availability zones; storage applies them to build pages, and a write is durable once a quorum acknowledges. There are no full-page writes, no replica separately replaying a log, and no checkpoint stalls, which is where the throughput advantage over the stock engines comes from.
 
@@ -195,7 +199,7 @@ The constraint that shapes everything is attachment: a managed disk attaches to 
 **Short:** Microsoft's managed relational database service with built-in HA, automated backups and elastic scaling.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/relational @1, platform-delivery/cloud-platform-and-cost @2, data-access/replication-ha-and-backup @3
+**Roles:** data-stores/relational @1, data-access/replication-ha-and-backup @3
 
 It is the SQL Server engine run as a service, evergreen rather than versioned, in three shapes worth telling apart: a single database, an elastic pool where many small databases share capacity, and managed instance, which restores near-full instance-level compatibility including the agent and cross-database queries. Purchasing is by vCore or DTU, with a Business Critical tier that keeps local replicas for fast failover and a Hyperscale tier that separates compute from a page-server storage layer for very large databases and quick restores.
 
@@ -205,7 +209,7 @@ Reach for it when the application is already T-SQL and you want backups, patchin
 **Short:** Google Cloud serverless columnar data warehouse for analytics, offline feature/metric computation and cost analysis.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1, data-movement/batch-and-distributed-compute @3, ml-lifecycle/ml-platform-and-pipelines @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/warehouse-and-olap @1, data-platform/lakehouse-and-data-platform @2, data-movement/batch-and-distributed-compute @3, ml-lifecycle/ml-platform-and-pipelines @3
 
 Storage and compute are decoupled: tables live in a columnar format Google manages, and a query is handed to a worker pool with no cluster for you to size, patch or keep running. Because the on-demand model charges for bytes scanned, partitioning and clustering are not tuning niceties but the primary cost control — an unqualified scan of an unpartitioned table is a bill, not merely a slow query.
 
@@ -221,7 +225,7 @@ It is the natural home for the offline half of an ML system, computing features 
 **Short:** Azure's object storage service for unstructured blobs, with hot, cool and archive access tiers.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/object-and-file-storage @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/object-and-file-storage @1
 
 Objects are blobs inside containers inside a storage account, and the account is where the consequential choices live: the redundancy option, from locally redundant up to geo-redundant across regions, and the access tier — hot, cool, cold and archive — which trades storage price against retrieval price and, for archive, a rehydration delay measured in hours. Lifecycle rules move or delete blobs by age. Block blobs are the usual type, with append and page blobs for logs and virtual disks.
 
@@ -271,7 +275,7 @@ The tradeoffs are all on the write side: inserts want to arrive in large batches
 **Short:** Google Cloud's managed MySQL/PostgreSQL/SQL Server service with automated backups, replicas and failover.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/relational @1, platform-delivery/cloud-platform-and-cost @2, data-access/replication-ha-and-backup @3
+**Roles:** data-stores/relational @1, data-access/replication-ha-and-backup @3
 
 Google's managed instances of MySQL, PostgreSQL and SQL Server: you choose a machine type and disk, and the service handles patching, backups, point-in-time recovery from the transaction log, read replicas and optional high availability with a synchronous standby in a second zone. Connections normally go through the Auth Proxy or a connector library, which handles IAM authentication and TLS so the instance needs no public address.
 
@@ -317,27 +321,11 @@ Reach for it as the primitive under any Kubernetes backup tool — Velero and th
 **Short:** DataStax's managed Cassandra-as-a-service with serverless scaling, a REST/GraphQL data API and vector search.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/wide-column @1, data-stores/vector-store @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/wide-column @1, data-stores/vector-store @3
 
 It is Cassandra run as a service with the operational model inverted: no nodes to size, no repairs to schedule, capacity that scales with use and, on the serverless tier, scales to zero. Alongside CQL it exposes REST, GraphQL and document APIs plus a data API used by AI frameworks, and it supports vector columns with approximate nearest-neighbour search, which is how it is often used as a retrieval store rather than only a wide-column database.
 
 Reach for it when the data model genuinely wants Cassandra's partition-key design and you would rather not run repairs, compaction tuning and node replacements. The tradeoffs are the usual managed ones — consumption billing that rewards efficient partition design and punishes scatter-gather queries, and a control plane you cannot self-host — while Cassandra's modelling discipline still applies in full.
-
-### DataStax Studio
-**Short:** Notebook-style GUI for developing and profiling CQL against Cassandra/DataStax clusters.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/wide-column @1, devtools/version-control-and-workbench @3
-
-### dbt
-**Short:** Templated-SQL transformation tool that builds versioned warehouse models with tests, docs and lineage.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1, data-movement/data-quality-and-lineage @2, ml-lifecycle/ml-platform-and-pipelines @3
-
-A model is a `SELECT` statement in a file; dbt compiles the Jinja templating and `ref()` calls into real table names, derives the dependency graph from those references, and executes the models in order as create-table-as or create-view statements, or incrementally with a merge predicate. Because the graph comes from the code itself, lineage, documentation and a per-model test suite — uniqueness, not-null, accepted values, referential checks — all fall out of the same source.
-
-It transforms inside the warehouse and does nothing else: extraction and loading are someone else's job and all compute belongs to the engine underneath. Reach for it to give analytics code what application code has had for years — version control, environments, tests, CI. The recurring failure is sprawl: hundreds of thin models nobody can prune.
 
 ### Delta Lake
 **Short:** Lakehouse table format adding ACID transactions, schema enforcement and time travel on top of Parquet in object storage.
@@ -367,7 +355,7 @@ Its internal hash table and snapshotting design also cut memory per key and avoi
 **Short:** AWS fully managed key-value/document store with predictable latency, optional strong reads and serverless scaling.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/key-value-and-embedded @1, data-stores/document @2, data-access/transactions-and-consistency @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/key-value-and-embedded @1, data-stores/document @2, data-access/transactions-and-consistency @3
 
 Access patterns are designed before the table, not after: the partition key decides which physical partition an item lives on, the sort key gives range and prefix queries within it, and any other lookup needs a secondary index or a full table scan. Throttling is per partition, so one hot key throttles while the table as a whole has headroom - which is why high-cardinality keys and write sharding matter more here than raw capacity numbers.
 
@@ -377,7 +365,7 @@ Reads are eventually consistent unless you ask for a strongly consistent one, an
 **Short:** AWS Elastic Block Store: network-attached block volumes for EC2 and ReadWriteOnce Kubernetes persistent volumes.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/object-and-file-storage @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/object-and-file-storage @1
 
 A volume is network-attached but presented as a raw block device, so you put a filesystem on it and the instance treats it like a local disk, durable across stop and start and snapshottable for backup. The constraint that shapes designs is attachment: a volume lives in one Availability Zone and, outside Multi-Attach on the provisioned-IOPS types, is mounted by a single instance at a time. That is precisely why the Kubernetes CSI driver exposes it as `ReadWriteOnce` and why a Deployment backed by one EBS volume cannot scale past a single pod. Use it for databases and other single-writer stateful workloads, reach for EFS when several nodes must share a filesystem, and use S3 when the access pattern is really object storage.
 
@@ -405,7 +393,7 @@ Reach for it when workloads genuinely need POSIX semantics on a shared mount: a 
 **Short:** Google Cloud's serverless document database with real-time listeners and offline sync for mobile and web clients.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/document @1, platform-delivery/cloud-platform-and-cost @3, apis-frameworks/rpc-graphql-and-streaming @3
+**Roles:** data-stores/document @1, apis-frameworks/rpc-graphql-and-streaming @3
 
 Documents live in collections and may nest subcollections, and every query is served by an index, which is the defining constraint: composite queries need a composite index declared in advance and there are no ad-hoc scans, so query cost tracks results returned rather than data stored. Client SDKs talk to it directly, with security rules — not your backend — deciding what each authenticated user may read or write, and a listener holds an open channel so a changed document is pushed to every subscriber.
 
@@ -445,7 +433,7 @@ The attachment rule shapes designs the same way it does on other clouds: a zonal
 **Short:** Google Cloud Storage: managed object storage with buckets, storage classes and lifecycle policies.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/object-and-file-storage @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-stores/object-and-file-storage @1
 
 Objects sit in a flat namespace inside a bucket, with strong read-after-write consistency, optional versioning, and storage classes that trade a lower storage price for retrieval fees and minimum storage durations. A bucket is regional, dual-region or multi-region, which is a durability and latency decision made at creation time, and lifecycle rules handle tiering and expiry. Uniform bucket-level access with IAM is the modern permission model rather than per-object ACLs.
 
@@ -471,7 +459,7 @@ Reach for it when a human needs to understand a graph — checking whether a kno
 **Short:** Google's globally distributed SQL database giving external consistency via TrueTime and 2PC over Paxos.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/relational @1, data-access/transactions-and-consistency @2, data-access/replication-ha-and-backup @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/relational @1, data-access/transactions-and-consistency @2, data-access/replication-ha-and-backup @3
 
 Data is range-partitioned into splits, each split a Paxos group replicated across zones or regions, so losing a replica costs no failover step. A transaction spanning splits is two-phase commit layered over those groups, which defuses the usual objection to 2PC — that a coordinator crash blocks participants indefinitely — because the coordinator's own state is replicated.
 
@@ -603,12 +591,6 @@ It separates storage from compute: data is persisted as segments in object stora
 
 Reach for it when the corpus no longer fits a single-node index or when you need multi-tenancy, replication and online index rebuilds. Below that scale the operational surface is real and a library index or a vector extension inside the database you already run is far less to look after.
 
-### Milvus stores
-**Short:** Spring AI's Milvus VectorStore binding, one of the interchangeable backends behind the VectorStore interface.
-**Kind:** api
-**Lang:** java
-**Roles:** data-stores/vector-store @1, search-retrieval/rag-and-document-processing @3
-
 ### MinIO
 **Short:** S3-API-compatible object storage you run yourself, on-premise or in a cluster, with erasure coding across drives.
 **Kind:** tech
@@ -640,31 +622,11 @@ A replica set gives automatic failover, with write concern and read preference a
 **Short:** MongoDB's managed cloud service: sharded document clusters with backups, full-text search and vector search.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/document @1, data-access/replication-ha-and-backup @2, data-stores/vector-store @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/document @1, data-access/replication-ha-and-backup @2, data-stores/vector-store @3
 
 Atlas provisions replica sets and sharded clusters on AWS, Azure or Google Cloud and owns everything around them: patching, continuous backup with point-in-time restore, monitoring with index and query advisors, private networking, encryption and IP access lists. Two features push it beyond hosting — Atlas Search embeds Lucene indexes next to the data for real full-text queries, and Atlas Vector Search adds approximate nearest-neighbour indexes so a document and its embedding live in the same collection under the same filter.
 
 Reach for it when MongoDB is the right data model and running it yourself is not worth the staff; the free and serverless tiers make it the default for prototypes. Against it: cost climbs quickly with cluster tier and storage, tuning options are narrower than a self-managed deployment, and the search and vector features exist only here, so building on them is a commitment.
-
-### MongoDB Compass
-**Short:** Official MongoDB GUI for browsing collections, building queries, analyzing schemas and reading explain plans.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/document @1, observability/profiling-and-performance @2, devtools/version-control-and-workbench @3
-
-Connect with a URI and you get collection browsing, an aggregation-pipeline builder that previews each stage's output, index listing and creation, and a schema view that samples documents to show which fields exist, their types and how often. The explain plan view is the payoff: it shows whether a query used an index or fell back to a collection scan, and how many documents it examined versus returned.
-
-Reach for it when diagnosing a slow query, meeting an undocumented collection, or checking an index actually gets used before shipping. Routine and scripted work still belongs in `mongosh` or the driver.
-
-### mongosh
-**Short:** MongoDB's official shell: query, explain() plan inspection, index and schema analysis.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/document @1, observability/profiling-and-performance @2, devtools/version-control-and-workbench @3
-
-The modern shell is a Node.js REPL with the full JavaScript language available, so a query, a loop over its cursor and a bulk write can be one script, and the same file runs non-interactively from CI. It replaced the legacy shell and adds syntax highlighting, completion and better error messages while keeping the same collection API the drivers mirror.
-
-The reason to know it well is diagnosis. Running a query with execution statistics shows whether it used an index and how many documents were examined against how many were returned, the current-operation view finds what is blocking everything else, and index statistics reveal indexes that exist but are never used. Keep destructive one-liners out of production sessions: there is no undo, and an update without a filter reaches every document.
 
 ### mongostat
 **Short:** MongoDB CLI printing a live per-second view of server ops, connections, queues and memory.
@@ -703,16 +665,6 @@ Writes land in the buffer pool and the redo log, with the change buffer smoothin
 **Roles:** data-stores/graph-db @1, applied-ml/recommenders-and-graph-ml @3
 
 Relationships are stored as direct pointers between records rather than being reconstructed by joining tables at query time, so a multi-hop traversal costs roughly what the subgraph you touch costs instead of degrading as the whole dataset grows. That property is what makes recommendation, fraud-ring and lineage queries practical. Cypher expresses those traversals declaratively as ASCII-art patterns, and the ecosystem adds APOC for procedures and the Graph Data Science library for algorithms such as PageRank and community detection. It is the usual store behind GraphRAG-style knowledge graphs and for serving edges to a GNN at inference time, and a poor fit for high-volume aggregate scans, where a columnar store wins easily.
-
-### Neo4j Browser
-**Short:** Neo4j's web workbench for running Cypher and visualizing the returned subgraph.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/graph-db @1, devtools/version-control-and-workbench @3
-
-The browser is a web application served by the database itself: you connect over Bolt, type Cypher into a command bar, and results come back as a rendered subgraph you can expand node by node, or as a table, or as raw JSON. Labels get colours and captions you set in the UI, and built-in commands report indexes, constraints and store statistics, which makes it the usual medium for teaching a graph model to someone new.
-
-Reach for it to explore a graph, sanity-check a model, or profile a query — `PROFILE` returns the operator tree with database hits, which is how you find a traversal that scanned every node because a label index was missing. It renders exactly what you return, so a query without a limit on a large graph buries the canvas, and non-technical exploration is better served by a purpose-built visualisation tool.
 
 ### nodetool compactionstats
 **Short:** Cassandra nodetool command showing running compactions and pending compaction backlog per table.
@@ -782,16 +734,6 @@ Its distinguishing implementation is undo-based MVCC: a reader reconstructs the 
 
 Reach for it where it already is — the migration cost of a large PL/SQL estate is what keeps it in place, rather than a feature nobody else has. The reasons to leave are per-core licensing with audits, and the fact that PostgreSQL now covers most of the technical ground. Treat any migration as a rewrite of the procedural layer, not a data copy.
 
-### Apache Parquet
-**Short:** Columnar on-disk file format with per-column compression and predicate pushdown; the lakehouse default.
-**Kind:** spec
-**Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1, apis-frameworks/data-formats-and-api-contracts @2, data-stores/object-and-file-storage @3
-
-A file is a sequence of row groups; inside each, every column is stored contiguously as a chunk of pages, dictionary- and run-length-encoded where that helps and then compressed. Each chunk's metadata carries min and max values and null counts, and the footer holds the schema and the index to all of it — so a reader opens the footer, decides which row groups can possibly match a predicate, and reads only the columns the query projects. Nested structures are flattened using definition and repetition levels rather than stored as blobs.
-
-Reach for it as the default format for anything analytical at rest: columnar layout plus compression typically cuts both storage and scan time by an order of magnitude against CSV or JSON. It is immutable and write-once, so an update means rewriting files — exactly the gap Iceberg, Delta Lake and Hudi were built to fill.
-
 ### pg_hint_plan
 **Short:** PostgreSQL extension adding per-query planner hints; core Postgres has no native hint syntax.
 **Kind:** tech
@@ -852,7 +794,7 @@ Install it when Haystack is the orchestration layer and you would rather not run
 **Short:** Managed MySQL platform built on Vitess offering horizontal sharding and branch-and-merge non-blocking schema changes.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/relational @1, data-access/schema-and-migration @2, data-access/replication-ha-and-backup @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/relational @1, data-access/schema-and-migration @2, data-access/replication-ha-and-backup @3
 
 It runs MySQL under Vitess, which is where both distinctive features come from. Sharding is Vitess's: a keyspace is split by a vindex and the routing tier scatters or targets queries, so growing past one write primary does not mean rewriting the application. Branching is a schema workflow built on top — a development branch copies the production schema, changes are made there, and a deploy request applies the diff as an online, non-blocking schema change that can be reverted.
 
@@ -898,7 +840,7 @@ It is written in Rust, single-binary, and runs embedded in memory for tests or c
 **Short:** Amazon's managed relational database service: provisioned Postgres, MySQL and more with backups and failover.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/relational @1, platform-delivery/cloud-platform-and-cost @2, data-access/replication-ha-and-backup @2
+**Roles:** data-stores/relational @1, data-access/replication-ha-and-backup @2
 
 RDS provisions an instance running the actual engine — PostgreSQL, MySQL, MariaDB, SQL Server, Oracle — on block storage, and manages everything around it: automated backups with point-in-time recovery, minor-version patching in a maintenance window, parameter and option groups instead of editing config files, read replicas built on the engine's native replication, and Multi-AZ, which keeps a synchronous standby in another availability zone and fails over by moving the endpoint.
 
@@ -949,24 +891,6 @@ Encountering the name today means you are reading pre-8.0 material or running a 
 The query engine, in core since Redis 8 rather than a separate distribution, lets a hash or JSON field hold a vector and indexes it either flat, which is exact brute force, or with HNSW for approximate search, alongside the numeric, tag and text fields of the same index. A search or aggregate query combines a nearest-neighbour clause with ordinary filters, so similarity and metadata predicates are evaluated together, and all of it lives in the same instance as your cache and key-value data.
 
 Reach for it when Redis is already in the stack and the corpus is modest: it saves a whole system and latency is excellent because everything is in memory. That is also the limit — vectors are large, so memory cost scales unpleasantly with corpus size and dimensionality, and index rebuilds and persistence are memory-bound too. Past a few million vectors, a purpose-built store or pgvector beside your data is cheaper.
-
-### redis-cli
-**Short:** Redis command-line client for key inspection, MONITOR, latency checks and memory analysis.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/key-value-and-embedded @1, caching/distributed-cache @2, observability/profiling-and-performance @3
-
-Beyond running commands interactively, redis-cli carries the diagnostics you reach for when a cache misbehaves: sampling modes that find the one key holding a gigabyte or the type consuming the memory, latency measurement from where you are standing, a scan mode that iterates keys without the blocking `KEYS` command, and `INFO` for memory, eviction, persistence and replication state. `MONITOR` streams every command the server executes, which is the fastest way to see what an application is genuinely sending — and a real throughput cost, so use it briefly.
-
-The rule tying all of that together is that Redis executes commands on a single thread: anything you run by hand that touches many keys stalls every other client, which is exactly why the sampling variants exist.
-
-### RedisInsight
-**Short:** Official Redis GUI for browsing the keyspace and running the profiler, slowlog and memory analysis.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/key-value-and-embedded @1, observability/profiling-and-performance @3
-
-RedisInsight connects to a standalone, Cluster or Sentinel deployment and gives you a keyspace browser that walks keys with `SCAN` rather than `KEYS`, plus type-aware editors for hashes, sorted sets, streams and JSON, so inspecting a value does not require composing the right command first. Its Workbench runs commands with inline documentation, the profiler is a UI over `MONITOR`, the slowlog view surfaces commands that exceeded the configured threshold, and memory analysis breaks the keyspace down by prefix and type -- the fastest way to find which key pattern is eating the instance. Reach for it when debugging or exploring an instance by hand rather than for anything automated. Note that `MONITOR` streams every command the server executes and costs real throughput, so profile briefly and never leave it running against a busy production node.
 
 ### RedisJSON
 **Short:** Redis's JSON document type and JSON.* commands, allowing atomic reads and updates of a path inside a document.
@@ -1020,7 +944,7 @@ Reach for it on bare metal or in a private cloud where you need all three and ha
 **Short:** AWS object storage with versioning and lifecycle tiers; also the usual Terraform remote-state backend.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/object-and-file-storage @1, platform-delivery/cloud-platform-and-cost @2, platform-delivery/infrastructure-as-code-and-config @3
+**Roles:** data-stores/object-and-file-storage @1, platform-delivery/infrastructure-as-code-and-config @3
 
 Objects live in a flat namespace under a bucket, addressed by key, with strong read-after-write consistency, optional versioning, lifecycle rules that tier or expire data into cheaper classes, server-side encryption, and access governed by IAM plus bucket policies. Throughput scales by parallelizing across keys, and durability is high enough that it is the default place to put anything you cannot afford to lose.
 
@@ -1040,13 +964,13 @@ Because it speaks CQL and works with the same drivers, the migration story is la
 **Short:** Cloud data warehouse with storage and compute separated into independently scaled virtual warehouses.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1
+**Roles:** data-stores/warehouse-and-olap @1, data-platform/lakehouse-and-data-platform @2
 
 Storage is columnar micro-partitions in the cloud provider's object store, immutable and automatically clustered by ingestion order with per-partition metadata used to prune scans. Compute is a virtual warehouse — an independently sized, independently billed cluster that reads that shared storage — so two teams can run heavy queries without contending, and a warehouse suspends when idle. Because storage is immutable and versioned, time travel to an earlier state and zero-copy cloning of a whole database are cheap metadata operations, which is what makes per-developer environments practical.
 
 Reach for it when analytics should be a service with no infrastructure and elastic, isolated compute. Watch cost rather than performance: oversized warehouses, generous idle timeouts and large unclustered tables are where the money goes, and auto-scaling makes it easy to spend without noticing.
 
-### spring-ai-pgvector-store
+### spring-ai-starter-vectorstore-pgvector
 **Short:** Spring AI starter backing a VectorStore with Postgres pgvector for similarity search from Java.
 **Kind:** tech
 **Lang:** java
@@ -1076,17 +1000,11 @@ SQLite is a C library linked into your process, so a query is a function call ag
 
 It is the right answer for an embedded or on-device store, an application file format, a test fixture, or a local cache. It is the wrong answer for concurrent write traffic from many clients, which needs a server-based engine.
 
-### Starburst
-**Short:** Commercial Trino vendor, selling the self-managed Starburst Enterprise and the Starburst Galaxy SaaS.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1
-
 ### Synapse
 **Short:** Azure Synapse Analytics: managed data warehouse with dedicated/serverless SQL pools and integrated Spark.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-stores/warehouse-and-olap @1, data-movement/batch-and-distributed-compute @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-stores/warehouse-and-olap @1, data-movement/batch-and-distributed-compute @3, data-platform/lakehouse-and-data-platform @3
 
 Synapse packages several engines behind one workspace: dedicated SQL pools, which distribute data across compute nodes by hash, round robin or replication; serverless SQL, which queries Parquet and CSV in a data lake with nothing provisioned and bills by data scanned; Spark pools; and pipelines that are the Data Factory engine under another name.
 
@@ -1166,16 +1084,6 @@ Valkey is the community continuation of Redis, forked from the last BSD-licensed
 
 It is what the major managed caching services now offer by default, and most distributions have followed. Reach for it wherever you would have reached for Redis and licence terms matter, such as vendoring it into a product or offering it as a service. The practical caution is divergence over time: features and modules added on either side will not necessarily exist on the other, so check anything beyond the core commands.
 
-### valkey-cli
-**Short:** Valkey's command-line client and benchmark tool, command-compatible with redis-cli and redis-benchmark.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/key-value-and-embedded @1, caching/distributed-cache @2, devtools/version-control-and-workbench @3
-
-It is the fork's copy of the familiar command-line client, so the interface is the one you already know: interactive command entry, a scan mode that iterates keys without the blocking `KEYS` command, sampling modes that find the single key or the type eating memory, a latency mode that measures round-trip time from where you are standing, and an option to pull a snapshot. A benchmark tool ships alongside it.
-
-Because the protocol is unchanged, the Redis client works against a Valkey server and vice versa, so the choice is mostly about which package your image already has. The same discipline applies as always: `MONITOR` streams every command the server executes and costs real throughput, and any command that touches many keys stalls every other client, because the command loop still runs them one at a time.
-
 ### VAST Data
 **Short:** All-flash shared storage platform that serves the same data over NFS, SMB and S3, used for AI datasets and checkpoints.
 **Kind:** tech
@@ -1192,7 +1100,7 @@ Voldemort was LinkedIn's implementation of the Dynamo paper: a consistent-hash r
 
 That last part was its distinctive use: batch-computed data such as recommendations, built offline and swapped into the serving cluster atomically. As something to adopt it is history, since the project is no longer active and the mainstream Dynamo-style options are Cassandra, ScyllaDB and DynamoDB. It stays worth knowing as a clean worked example of quorum tuning and of what it costs to push conflict resolution onto the client.
 
-### VoltDB
+### Volt Active Data
 **Short:** In-memory partitioned NewSQL database running stored procedures single-threaded per partition for serializability.
 **Kind:** tech
 **Lang:** *

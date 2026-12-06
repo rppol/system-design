@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: ml-lifecycle -->
 
-The 184 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 175 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **MLOps & evaluation** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -44,6 +44,16 @@ free. Two things to plan: sync frequency is your freshness budget and continuous
 more, and embeddings are served by Vector Search rather than here. The legacy `featurestores`
 API and optimized online serving are on a published sunset schedule, so check which generation
 a tutorial targets.
+
+### Agent Platform Managed Training
+**Short:** Google Cloud's managed training service: submit custom or distributed training jobs on managed CPU/GPU/TPU pools.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, model-training/distributed-training @2
+
+You package training code as a container image or a Python distribution, submit a custom job describing the machine types and accelerators you want, and the service provisions the workers, runs the job, streams logs, writes checkpoints and artifacts to Cloud Storage, then tears the cluster down. For multi-worker runs it injects the cluster specification into each replica's environment, so a standard PyTorch or TensorFlow distributed launch works without you managing VMs or networking. Hyperparameter tuning jobs run the same container repeatedly under a search strategy.
+
+Reach for it on Google Cloud when you need a burst of GPUs or TPUs for hours rather than a standing cluster, and when checkpoints must survive a preempted node. The tradeoffs are per-second accelerator pricing and non-trivial job startup time, which makes it a poor fit for a tight edit-run loop.
 
 ### Agent Platform Pipelines
 **Short:** Google Cloud's managed Kubeflow Pipelines runner, formerly Vertex AI Pipelines; serverless DAG execution with no cluster to operate.
@@ -221,7 +231,7 @@ tree usually matches it for far less compute.
 **Short:** AWS end-to-end ML platform: managed notebooks, distributed training jobs, model registry and autoscaling endpoints.
 **Kind:** tech
 **Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, inference/model-server @2, model-training/distributed-training @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, inference/model-server @2, model-training/distributed-training @2
 
 It is a family of services behind one SDK rather than a single product. A training job is a
 container image plus an S3 input channel and an instance type, run on hardware AWS provisions
@@ -758,14 +768,6 @@ score. Their training-compute figures are inferred from public information and c
 uncertainty, so treat them as well-argued estimates rather than measurements, and cite the
 retrieval date because the series move.
 
-### Eppo
-**Short:** Warehouse-native experimentation and feature-flag platform for running and analysing A/B tests.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/evaluation-and-benchmarks @1, platform-delivery/ci-cd-and-release @3
-
-Assignment and analysis are deliberately separated: your application or feature-flag SDK writes which variant each user saw into your own warehouse, and Eppo computes results by querying that data in place, so metric definitions sit beside the rest of your analytics and the raw event data never leaves. On top of that it runs the statistics teams most often get wrong unaided, including sequential and CUPED-adjusted tests, multiple-comparison handling, and sample-ratio-mismatch checks that catch a broken assignment before anyone reads the result. Reach for it once experiment volume outgrows hand-written SQL and a spreadsheet; a handful of tests a year does not need a platform.
-
 ### evalb
 **Short:** Standard parser evaluation program computing bracketing precision, recall and F1 against gold constituency trees.
 **Kind:** tech
@@ -1026,8 +1028,8 @@ accuracy anywhere else. Its limits are the cost and subjectivity of expert gradi
 fact that a one-shot deliverable omits the iteration, context and accountability a real job
 carries -- a strong result does not imply the work can be automated end to end.
 
-### Google Vertex AI AutoML
-**Short:** Vertex AI's managed AutoML for tabular and image models: upload data, get a trained and deployable model.
+### Google Agent Platform AutoML
+**Short:** Google Agent Platform's managed AutoML for tabular and image models: upload data, get a trained and deployable model.
 **Kind:** tech
 **Lang:** *
 **Roles:** ml-lifecycle/ml-platform-and-pipelines @1, ml-lifecycle/experiment-tracking-and-tuning @3, model-training/classical-ml-and-boosting @3
@@ -1462,7 +1464,7 @@ Reach for it when data scientists need reproducible, scalable pipelines without 
 **Short:** Azure's managed AI platform, formerly Azure AI Foundry, for deploying models, building agents and connecting tools, with Global, Data Zone and regional deployments.
 **Kind:** tech
 **Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, inference/model-server @2, platform-delivery/cloud-platform-and-cost @2
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, inference/model-server @2, llm-apps/model-api-providers @2
 
 ### Microsoft NNI
 **Short:** Archived Microsoft toolkit for hyperparameter tuning and neural architecture search: ASHA, PBT, DARTS, ENAS.
@@ -1695,16 +1697,6 @@ where a topology-only benchmark cannot separate it from a baseline. The same cav
 to any tabular benchmark: small fixed spaces, one training protocol, small datasets, and
 conclusions that do not automatically survive at production scale.
 
-### Neptune
-**Short:** Hosted experiment tracker logging runs, metrics, params and artifacts, with a model registry for ML teams.
-**Kind:** tech
-**Lang:** python
-**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1
-
-You log metrics, parameters, artifacts and environment metadata from inside the training script, and each run becomes a queryable record you can compare against every other — which configuration produced which curve, on which data, at which commit. The payoff arrives months later, when a model in production has to be traced back to the exact run and inputs that produced it.
-
-It competes with MLflow and Weights and Biases for the same job, so the choice usually turns on hosting model, retention and price rather than capability. Note the unrelated Amazon Neptune graph database shares the name.
-
 ### NVIDIA Isaac Sim
 **Short:** Photorealistic robotics simulator on Omniverse, used to generate synthetic training data and do sim-to-real.
 **Kind:** tech
@@ -1752,16 +1744,6 @@ right-sized model and then pruning and quantizing it is simpler and usually as g
 An eval is a dataset of samples in JSONL plus a registry entry naming a template. Basic templates check the completion programmatically, by exact, inclusion or fuzzy match against a reference, while model-graded templates hand the completion and the criteria to a model and use its judgement. That split is the important idea: cheap deterministic checks where the answer is checkable, a judge only where it is not.
 
 Reach for it as a reference for how to structure your own eval harness, and for the community registry when you want an off-the-shelf task. Most teams outgrow it, because the evals that actually catch regressions are specific to their product's failure modes and need their own graders and reporting.
-
-### Optimizely
-**Short:** Commercial experimentation platform for online A/B tests, feature rollout and result analysis.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/evaluation-and-benchmarks @1, platform-delivery/ci-cd-and-release @2
-
-You define an experiment with variations and a primary metric; the SDK assigns each visitor deterministically by hashing their id against the traffic allocation, so the same user always sees the same variation without a server round trip, and events flow back for significance analysis in the results view. The same targeting and rollout machinery drives feature flags, which means a flag, a staged rollout and an A/B test are one mechanism rather than three.
-
-Reach for it when product managers and marketers need to run experiments without an engineer per test. What decides whether the results mean anything is outside the tool: a primary metric chosen before launch, a sample size computed rather than guessed, randomization at the right unit, and the discipline not to stop the test the first time the dashboard shows a win.
 
 ### Optuna
 **Short:** Hyperparameter optimization framework: TPE/Bayesian search, Hyperband pruning, distributed studies over any loop.
@@ -2081,7 +2063,7 @@ It also implements chrF and TER for the same reason. Use corpus-level scoring ra
 **Short:** AWS-managed feature store pairing an online low-latency store with an offline S3/Athena store.
 **Kind:** tech
 **Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
 
 A feature group is defined by a record identifier and an event-time column, and every write
 lands in both stores at once: an online store keyed by identifier for single-digit-millisecond
@@ -2137,25 +2119,6 @@ treat the specification and the gold set as your responsibility rather than thei
 tracks guideline clarity more than it tracks the vendor. The costs are price per label, the
 lead time of a taxonomy change, and sending data outside. For a few thousand labels, a small
 internal team with Label Studio or Prodigy is faster and cheaper.
-
-### scikit-optimize
-**Short:** Bayesian optimization library for expensive black-box tuning; sequential model-based search over hyperparameters.
-**Kind:** tech
-**Lang:** python
-**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1, model-training/classical-ml-and-boosting @3
-
-It fits a surrogate model to the points evaluated so far -- a Gaussian process by default, or
-a random forest or gradient-boosted trees for spaces with categorical and integer dimensions
--- and picks the next point by maximizing an acquisition function such as expected improvement
-or lower confidence bound, trading exploration of uncertain regions against exploitation of
-good ones. A drop-in search wrapper exposes that loop behind the same interface as
-`GridSearchCV`.
-
-Reach for it when each evaluation is expensive and the space is small and continuous, which is
-the regime where a Gaussian-process surrogate is genuinely informative. Two limits: releases
-have been infrequent enough that compatibility with current scikit-learn and NumPy needs
-checking, and there is no early stopping of hopeless runs. Optuna covers the same ground with
-pruning and active maintenance.
 
 ### scikit-plots
 **Short:** Plotting helpers for scikit-learn results: ROC/PR curves, confusion matrices, calibration and lift charts.
@@ -2312,16 +2275,6 @@ rule to label to model. It is an enterprise product with the pricing and deploym
 implies, so reach for it when programmatic labelling is an ongoing organizational process
 rather than one project. For a single dataset labelled by engineers, the open-source library
 in a notebook does the same work.
-
-### Statsig
-**Short:** Experimentation platform for feature flags and A/B tests with automated metric readouts.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/evaluation-and-benchmarks @1, platform-delivery/ci-cd-and-release @2
-
-The SDK evaluates flags and experiment assignments against a rule configuration and logs an exposure event each time, and the platform joins those exposures to your metrics to produce lifts with confidence intervals. Because assignment and analysis live in the same system, the common experiment mistakes it removes are analysing users who were never actually exposed and computing significance in a spreadsheet after the fact.
-
-Reach for it when you want feature flags and experiment readouts in one place rather than exporting assignment logs into a notebook. The parts that remain your responsibility are choosing metrics that are not trivially gameable, sizing the experiment, and resisting the urge to stop it the first time a chart looks good.
 
 ### Supervisely
 **Short:** Cloud computer-vision annotation platform supporting semantic and instance segmentation plus dataset management.
@@ -2500,26 +2453,6 @@ Each metric is an `nn.Module` with `update()`, `compute()`, and `reset()` that a
 
 It covers classification, regression, retrieval, segmentation, calibration such as expected calibration error, and text metrics, with `MetricCollection` to compute and log a group at once and per-task variants for multi-task heads. Reach for it in any Lightning or plain PyTorch loop instead of re-implementing metrics or moving tensors to the CPU for scikit-learn on every batch.
 
-### TorchSSL
-**Short:** PyTorch library of semi-supervised algorithms (FixMatch, FlexMatch, MixMatch) for learning from mostly unlabeled data.
-**Kind:** tech
-**Lang:** python
-**Roles:** ml-lifecycle/labeling-and-synthetic-data @1, model-training/deep-learning-framework @3
-
-A single codebase implementing the consistency-regularization family under one training loop
-and one set of conventions: pseudo-labelling, Mean Teacher, MixMatch, ReMixMatch, UDA,
-FixMatch and FlexMatch. The shared idea is that an unlabelled example is augmented weakly and
-strongly, the weak view's confident prediction becomes the target for the strong view, and a
-confidence threshold decides which unlabelled examples contribute -- FlexMatch's contribution
-being to make that threshold per-class and adaptive rather than one global constant.
-
-Its value is comparability. Semi-supervised results are notoriously sensitive to augmentation,
-optimizer and training length, so a comparison across papers is usually a comparison of
-implementations. Reach for it to get a fair baseline before claiming a new method helps. It
-focuses on image classification with older backbones and very long schedules; the successor
-benchmark extends the same setup across vision, text and audio with pretrained backbones and
-far less compute.
-
 ### TPOT
 **Short:** Tabular AutoML that searches pipelines by genetic programming and exports the winner as plain scikit-learn code.
 **Kind:** tech
@@ -2569,23 +2502,6 @@ You wrap an application so its inputs, retrieved contexts and outputs are record
 
 Reach for it during iteration, when you are comparing prompt, chunking or retriever variants and need to know which stage a change actually improved. As with any judge-based evaluation, the scores are only as trustworthy as the judge, so check a sample of them against your own reading before treating a number as a gate.
 
-### Unity Catalog
-**Short:** Databricks' governance layer for data and models; a model is a three-level catalog.schema.name entity with grants and lineage.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, ml-lifecycle/experiment-tracking-and-tuning @2
-
-What it changes for models is the identity. A registered model is not a flat name in a
-per-workspace registry but a three-level `catalog.schema.model` object governed by the same
-grants, audit log and lineage graph as the tables that trained it, so "who may promote this"
-and "which table produced this" are answered by one system rather than three.
-
-That also explains a discontinuity worth knowing: Unity Catalog-backed registries never
-supported the older stage field, only aliases and version tags, so migration guidance that
-still mentions stages does not apply. Reach for it when governance is a requirement rather than
-a preference. The obvious limit is that it is Databricks-only, so a portability-first
-architecture keeps the artifact format open and treats the catalog as one deployment target.
-
 ### USB
 **Short:** Unified Semi-supervised learning Benchmark: reference FixMatch/FlexMatch/UDA/Mean Teacher baselines for fair comparison.
 **Kind:** tech
@@ -2627,7 +2543,7 @@ nothing external substitutes for an eval on your own traffic.
 **Short:** Google Cloud's managed ML platform: training jobs, pipelines, model registry, endpoints and hosted foundation models.
 **Kind:** tech
 **Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, inference/model-server @2, platform-delivery/cloud-platform-and-cost @2, ml-lifecycle/experiment-tracking-and-tuning @3
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, inference/model-server @2, ml-lifecycle/experiment-tracking-and-tuning @3
 
 Its unifying idea is that every artifact has a managed resource behind it -- a dataset, a
 model, an endpoint, a pipeline job, an experiment -- with lineage recorded between them, so a
@@ -2642,29 +2558,11 @@ provisioned and charged continuously, a minimum replica count means an idle mode
 money, and accelerator quota is per-region and slow to raise. A low-traffic model is cheaper
 on Cloud Run; a busy training fleet is cheaper on your own cluster.
 
-### Vertex AI Feature Store
-**Short:** Google Cloud's managed feature store serving the same feature definitions online for inference and offline for training.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
-
-The current design keeps BigQuery as the source of truth rather than copying data into a
-proprietary store: register a feature group over a table or view, define a feature view
-selecting the columns and entity key, and a scheduled or continuous sync materializes it into
-an online serving store for low-latency lookups. Training reads the BigQuery table directly,
-so there is one copy of the feature logic and no separate offline store to keep in step.
-
-Reach for it when your features already land in BigQuery, which is when the setup cost is
-close to zero. Two things to plan: sync frequency is your freshness budget and continuous sync
-costs more, and embeddings are served by Vector Search rather than here. An older generation
-of this product is on a published sunset schedule, so check which API a tutorial is using
-before following it.
-
 ### Vertex AI Model Registry
 **Short:** Google Cloud registry that versions trained models and their lineage, and hands them to Vertex endpoints.
 **Kind:** tech
 **Lang:** *
-**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1, ml-lifecycle/ml-platform-and-pipelines @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1, ml-lifecycle/ml-platform-and-pipelines @2
 
 A registered model is a resource with numbered versions and aliases, each version recording
 the container image it serves with, its artifact location, the evaluation metrics attached to
@@ -2684,35 +2582,6 @@ enough registry.
 **Kind:** tech
 **Lang:** *
 **Roles:** ml-lifecycle/ml-platform-and-pipelines @1, data-movement/workflow-and-durable-execution @2
-
-### Vertex AI Training
-**Short:** Google Cloud's managed training service: submit custom or distributed training jobs on managed CPU/GPU/TPU pools.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, model-training/distributed-training @2, platform-delivery/cloud-platform-and-cost @3
-
-You package training code as a container image or a Python distribution, submit a custom job describing the machine types and accelerators you want, and Vertex provisions the workers, runs the job, streams logs, writes checkpoints and artifacts to Cloud Storage, then tears the cluster down. For multi-worker runs it injects the cluster specification into each replica's environment, so a standard PyTorch or TensorFlow distributed launch works without you managing VMs or networking. Hyperparameter tuning jobs run the same container repeatedly under a search strategy.
-
-Reach for it on Google Cloud when you need a burst of GPUs or TPUs for hours rather than a standing cluster, and when checkpoints must survive a preempted node. The tradeoffs are per-second accelerator pricing and non-trivial job startup time, which makes it a poor fit for a tight edit-run loop.
-
-### Vertex Feature Store
-**Short:** Google Cloud's managed feature store serving the same features online and offline with point-in-time correctness.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
-
-The mechanism that matters is one definition serving two very different access patterns: a
-training query reads the underlying table with the event-time column used to exclude values
-that did not exist at label time, while a serving call fetches the latest row for one entity
-key from the materialized online store in milliseconds. Because both derive from the same
-feature view, the model at inference receives features computed exactly as they were during
-training.
-
-That correspondence is the reason to adopt a feature store at all -- training-serving skew and
-temporal leakage are the two failures it exists to prevent, and both are silent. Reach for it
-when your feature pipelines already end in BigQuery. It stores and serves rather than
-computes: the jobs producing feature values remain yours to build and schedule, and the sync
-interval is a freshness limit you have to design around.
 
 ### VQAv2
 **Short:** Visual question answering benchmark of open-ended questions over natural images, balanced against language priors.

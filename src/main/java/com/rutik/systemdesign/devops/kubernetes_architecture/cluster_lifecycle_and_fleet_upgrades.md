@@ -336,7 +336,7 @@ aws eks list-insights --cluster-name prod-eu-1 --filter categories=UPGRADE_READI
 
 | Tool | Purpose |
 |---|---|
-| `kubeadm upgrade plan / apply / node` | Self-managed control-plane and node upgrades |
+| `kubeadm upgrade` | Self-managed control-plane and node upgrades |
 | `aws eks update-cluster-version`, managed node group `updateConfig` | EKS control plane and node pool upgrades |
 | EKS upgrade insights | Deprecated API usage, add-on and node readiness before an upgrade |
 | GKE release channels and maintenance windows | Automatic, scheduled upgrades |

@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: observability -->
 
-The 318 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 311 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Observability** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -155,7 +155,7 @@ Reach for it as the default on AWS, because it already collects most of what you
 **Short:** AWS-supported build of the OpenTelemetry Collector and SDKs, with AWS components and Lambda layers that bundle the SDK.
 **Kind:** tech
 **Lang:** *
-**Roles:** observability/tracing-apm-and-llm-observability @1, observability/metrics-and-monitoring @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** observability/tracing-apm-and-llm-observability @1, observability/metrics-and-monitoring @2
 
 ADOT is upstream OpenTelemetry packaged and supported by AWS: a Collector distribution carrying AWS receivers and exporters alongside the standard component set, plus per-language SDK distributions and Lambda layers that instrument a function by adding a layer rather than a dependency. Because it speaks OTLP throughout, it exports to X-Ray, CloudWatch or any third-party backend without changing instrumentation.
 
@@ -305,31 +305,11 @@ Reach for it first for any front-end performance or integration question: what t
 **Short:** The managed log sinks of each cloud: CloudWatch Logs, GCP Cloud Logging and Azure Monitor Logs.
 **Kind:** tech
 **Lang:** *
-**Roles:** observability/logging @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** observability/logging @1
 
 All three share a shape: an agent or the platform itself writes structured records into a named stream, retention is a per-stream setting, and a query language sits over the store — Logs Insights on AWS, the Logging query language on GCP, KQL on Azure Monitor. The advantage over anything self-hosted is that the platform's own control plane and managed services already log there, with no collection to build.
 
 Reach for them when the workload is single-cloud and running a log store yourself is not worth the effort. The costs are ingestion per gigabyte, bytes scanned per query, and defaults that frequently never expire, so retention policy and dropping fields nobody searches are most of the tuning. Portability is the real tradeoff, since queries and dashboards do not move, which is the argument for Loki, Elastic or an OpenTelemetry pipeline.
-
-### CloudTrail
-**Short:** AWS service recording every API call in the account as an auditable event log for forensics and compliance.
-**Kind:** tech
-**Lang:** *
-**Roles:** observability/logging @1, security/privacy-and-compliance @3, security/supply-chain-and-runtime-security @3
-
-It records control-plane API calls — who, from which address, with which credentials, against which resource, and whether the call was denied — as JSON events delivered to an S3 bucket and optionally to CloudWatch Logs and EventBridge. Management events are recorded by default with ninety days of console history, while data events covering object-level access and function invocations are opt-in because their volume is far higher.
-
-Reach for it whenever the question is what changed and who changed it, since an incident's root cause is often a console action nobody mentioned and compliance regimes require the trail regardless. Deliver to a locked bucket in a separate account with log file validation enabled, because stopping the trail is an attacker's first move. It is not application logging and it is not real time, so expect minutes of delay.
-
-### Confluence
-**Short:** Atlassian's team wiki, and the usual home for the runbooks and diagnosis guides an alert links to.
-**Kind:** tech
-**Lang:** *
-**Roles:** observability/alerting-and-incident-response @1, devtools/version-control-and-workbench @3
-
-In the incident path its job is narrow: hold the page an alert links to, addressably, so the on-call opens one URL and finds what this alert means, what to check first, which dashboard and query to open, and the mitigation with its blast radius. Search, page hierarchy and permissions are what make it the default over a folder of documents.
-
-The cost is drift. A runbook describing a system two rewrites ago is worse than none, and a wiki has no build that fails when it goes stale -- which is the argument for keeping whatever must track the code as runbooks-as-code in Git beside the alert rule, and leaving here the material that is genuinely prose.
 
 ### Confluent Control Center
 **Short:** Confluent's commercial web console for Kafka: broker health, consumer lag, topic browsing and Schema Registry management in one place.
@@ -361,7 +341,7 @@ Reach for it when many Prometheus servers need a single query view and retention
 **Short:** Practice of instrumenting per-request cost and latency so the marginal-cost curve is visible before scale bites.
 **Kind:** concept
 **Lang:** *
-**Roles:** observability/metrics-and-monitoring @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** observability/metrics-and-monitoring @1, cloud/finops-and-cost @2
 
 The practice is to emit cost and latency as first-class metrics on the request path you already instrument: compute units or tokens consumed, provider price applied, and the wall time of each external call, tagged by feature, tenant and model or instance type. Because the tags match the rest of your telemetry, a spend spike is attributable to an endpoint and a customer rather than discovered on next month's invoice.
 
@@ -603,12 +583,6 @@ Events flow through input, filter and output plugins with a tag deciding routing
 
 It is a Ruby process with a C core, heavier than Fluent Bit and lighter than Logstash, so the common topology now puts Fluent Bit on every node and reserves Fluentd, if used at all, for a central aggregator doing routing and enrichment. Reach for it when you need a plugin that exists nowhere else. For a plain node collector, or a pipeline where transformation dominates, Fluent Bit and Vector are the current defaults.
 
-### Flux.metrics
-**Short:** Reactor operator publishing per-operator throughput and latency metrics from a Flux into Micrometer.
-**Kind:** api
-**Lang:** java
-**Roles:** observability/metrics-and-monitoring @1, runtime-systems/concurrency-and-async @2
-
 ### forward
 **Short:** OpenTelemetry Collector connector that feeds one pipeline's output into another, so a shared prefix of processors runs exactly once.
 **Kind:** api
@@ -739,7 +713,7 @@ That baseline-and-diff loop is what makes it useful for retention hunting, since
 **Short:** Proxy-based LLM observability: request logging, cost attribution and prompt management with no code changes.
 **Kind:** tech
 **Lang:** *
-**Roles:** observability/tracing-apm-and-llm-observability @1, llm-apps/llm-gateway-and-routing @2, platform-delivery/cloud-platform-and-cost @3, llm-apps/prompting-context-and-structured-output @3
+**Roles:** observability/tracing-apm-and-llm-observability @1, llm-apps/llm-gateway-and-routing @2, llm-apps/prompting-context-and-structured-output @3
 
 Integration is a base-URL change: point the OpenAI or Anthropic client at the Helicone endpoint and every request is proxied and logged with its prompt, response, token counts, latency and computed cost, attributed to whatever user or session id you pass in a header. Sitting in the request path also lets it cache identical requests, rate-limit per key and serve prompt versions, none of which needs application code. That is the appeal and the caveat together, because a proxy outage becomes your outage; the asynchronous logging integration avoids that at the cost of the proxy-side features. Reach for it when you want per-feature cost attribution quickly without instrumenting every call site.
 
@@ -951,16 +925,6 @@ Reach for it when a JVM is slow or leaking and you need evidence instead of a gu
 **Lang:** java
 **Roles:** observability/profiling-and-performance @1, runtime-systems/concurrency-and-async @2
 
-### Jira
-**Short:** Atlassian issue tracker; in ops workflows it is where postmortem action items are filed and chased to done.
-**Kind:** tech
-**Lang:** *
-**Roles:** observability/alerting-and-incident-response @1
-
-Its role in an operations workflow is narrow and specific: the retrospective produces action items, and each becomes an issue with an owner, a priority and a due date in the team's ordinary backlog, so remediation competes for planning attention alongside feature work instead of living in a document nobody reopens. Incident tooling generally creates these issues automatically and links them back to the incident record.
-
-Reach for it because incident processes fail at follow-through far more often than at response, and a tracker with a review cadence is the only durable fix. Label incident-derived items so completion rate stays measurable, since otherwise they disappear into a large backlog. Any tracker the team already uses does this job equally well, and Linear is the common alternative; reviewing the list matters more than the product.
-
 ### Jira Service Management Operations
 **Short:** Atlassian's on-call and alerting surface inside Jira Service Management: schedules, routing, escalation and acknowledgement.
 **Kind:** tech
@@ -1148,16 +1112,6 @@ The derived groups are why high-performance-computing people reach for it, since
 Decorate the function with `@profile` and run the script under `kernprof`; the report gives per-line hit counts, total time, and percentage of that function's runtime. That is the granularity `cProfile` cannot reach — `cProfile` tells you which function is hot, this tells you which line inside it, which is what you need when the hot function is fifty lines of your own code rather than a library call.
 
 Instrumented functions run roughly three to five times slower, so the workflow is to find the hot function with a whole-program profiler first and point `line_profiler` at only that one. It reports wall time per line and cannot see inside a C extension, so a line that calls into NumPy shows the total, not the breakdown; memory behaviour needs a separate tool entirely.
-
-### Linear
-**Short:** Issue tracker used to carry postmortem action items and engineering work to completion.
-**Kind:** tech
-**Lang:** *
-**Roles:** observability/alerting-and-incident-response @1, devtools/version-control-and-workbench @3
-
-Its part in an operations workflow is the same as any tracker's: retrospective action items become issues with owners, created automatically by the incident tool so nothing depends on someone remembering. What differs is deliberate constraint, since cycles, a triage inbox and enforced states mean remediation work gets scheduled into an iteration rather than accumulating in an unbounded backlog nobody grooms.
-
-Reach for it because incident processes fail at follow-through far more often than at response, and the durable fix is putting the work where the team already plans. Keep a label or project for incident-derived items so completion rate stays visible, otherwise they vanish among feature tickets. Jira does the same job, and which one you use matters far less than actually reviewing the list.
 
 ### loadbalancing
 **Short:** OpenTelemetry Collector exporter that hashes a routing key so every span of a trace reaches the same downstream Collector.
@@ -1466,14 +1420,6 @@ Pair it with a Zipkin reporter to send spans to a collector; trace and span ids 
 Micrometer Tracing is a facade over tracing implementations the way SLF4J is over logging, and this bridge binds it to OpenTelemetry. With it on the classpath, Spring Boot's instrumented components — `RestClient` and `WebClient` calls, controller handling, `@Scheduled` tasks, messaging listeners, and anything you wrap in an `Observation` — emit OpenTelemetry spans and propagate W3C `traceparent` headers across services; add `opentelemetry-exporter-otlp` and they ship to a Collector, Tempo, or Jaeger.
 
 It also injects trace and span ids into the logging MDC, which is what lets a log line be correlated back to the trace that produced it. Pick exactly one bridge — this or the Brave/Zipkin one — because two tracing implementations on the classpath conflict, and remember that sampling is configured on the Spring side, so a fully sampled service in production is a bill and a load problem, not just noise.
-
-### Microsoft Teams
-**Short:** Chat platform used as the incident war room and notification channel, with bots wiring alerts into threads.
-**Kind:** tech
-**Lang:** *
-**Roles:** observability/alerting-and-incident-response @1
-
-In an incident process the useful property is that a channel is both the coordination surface and the record: declaring an incident opens a dedicated channel, responders work there, and the timestamped transcript becomes the raw material for the postmortem timeline instead of somebody reconstructing it from memory. Alerting tools reach it through incoming webhooks or a bot, so a Grafana or PagerDuty notification lands as a card in the right channel with links back to the dashboard, and a meeting attached to the channel gives you a voice bridge without leaving the tool. The failure mode is routing everything into one channel until people mute it -- keep the urgent page on a pager and leave chat for the informational stream and the coordination. Reach for it when the organisation already runs on Teams; the value comes from the discipline of channel-per-incident, not from the product.
 
 ### MLflow Tracing
 **Short:** MLflow's GenAI observability surface: OpenTelemetry-shaped spans for retrieval, tool and model calls, stored beside runs.
@@ -2330,13 +2276,13 @@ The operational hazard is renaming. `db.statement` became `db.query.text`, `db.s
 **Short:** Sentry SDK integration capturing unhandled asyncio task exceptions and emitting a span per task.
 **Kind:** api
 **Lang:** python
-**Roles:** observability/tracing-apm-and-llm-observability @1, observability/logging @2, runtime-systems/concurrency-and-async @3
+**Roles:** observability/error-tracking-and-rum @1, observability/tracing-apm-and-llm-observability @2, observability/logging @2, runtime-systems/concurrency-and-async @3
 
 ### sentry-sdk
 **Short:** Sentry client that captures unhandled exceptions with stack traces and request context, and groups them into issues.
 **Kind:** tech
 **Lang:** python
-**Roles:** observability/alerting-and-incident-response @1, observability/tracing-apm-and-llm-observability @2, observability/logging @3
+**Roles:** observability/error-tracking-and-rum @1, observability/alerting-and-incident-response @2, observability/tracing-apm-and-llm-observability @2, observability/logging @3
 
 Its centre is error capture: an unhandled exception is caught by an integration for your framework and the event carries the full stack with local variable values, the request, user and release context, and breadcrumbs describing what happened beforehand. The server groups events into issues by a fingerprint derived from the stack, so ten thousand occurrences of one bug appear as one issue with a count and a first-seen release.
 
@@ -2363,16 +2309,6 @@ It depends entirely on span kinds being correct, which is the trap: a queue publ
 **Kind:** api
 **Lang:** *
 **Roles:** observability/profiling-and-performance @1, data-access/drivers-and-connection-pooling @2, data-stores/relational @3
-
-### Slack
-**Short:** Team chat used as the incident war room and the channel alert bots and non-urgent notifications land in.
-**Kind:** tech
-**Lang:** *
-**Roles:** observability/alerting-and-incident-response @1
-
-In an operations context it plays two roles: the destination alerting systems route non-urgent notifications to, and the place an incident is coordinated. The practice that makes the second useful is a dedicated channel per incident, which keeps the discussion out of the general channels and leaves a timestamped record to build the postmortem from, with bots posting alert context, deploy events and runbook links into the same channel.
-
-What it is not is an alerting system. Grouping, deduplication, escalation and the guarantee that someone acknowledged the page belong in Alertmanager and a paging tool; a message in a channel can be muted, missed or scrolled past, so treat chat alone as insufficient for anything that must wake a human.
 
 ### SLF4J
 **Short:** Java logging facade: code against slf4j-api and bind whichever backend (Logback, Log4j2) is on the classpath.
@@ -2424,7 +2360,7 @@ Placement decides whether it is useful or actively misleading. Downstream of a s
 **Short:** Enterprise log aggregation and search platform with dashboards and alerting over indexed machine data.
 **Kind:** tech
 **Lang:** *
-**Roles:** observability/logging @1, observability/alerting-and-incident-response @2, observability/metrics-and-monitoring @3
+**Roles:** observability/logging @1, observability/alerting-and-incident-response @2, observability/metrics-and-monitoring @3, security/cloud-security-and-siem @3
 
 It ingests essentially any text stream through forwarders, indexes it by time with a schema applied at search time rather than at write time, and queries with SPL — a piped language whose statistical, correlation, and lookup commands make most log-analytics questions a single line. Alerts, dashboards, and long-retention archives are built on the same searches.
 
@@ -2434,7 +2370,7 @@ Its reputation follows its pricing, historically tied to daily indexed volume, w
 **Short:** Splunk's managed APM, metrics and RUM platform, distinct from its log-indexing product, with OpenTelemetry as the instrumentation path.
 **Kind:** tech
 **Lang:** *
-**Roles:** observability/tracing-apm-and-llm-observability @1, observability/metrics-and-monitoring @2, observability/alerting-and-incident-response @3
+**Roles:** observability/tracing-apm-and-llm-observability @1, observability/metrics-and-monitoring @2, observability/error-tracking-and-rum @3, observability/alerting-and-incident-response @3
 
 It is the observability half of Splunk's portfolio rather than the log platform most people mean by the name: traces and service maps, infrastructure and application metrics, real-user monitoring and synthetics in one product. Instrumentation is OpenTelemetry rather than a proprietary agent, and Splunk ships its own Collector distribution and per-language SDK distributions to supply it.
 

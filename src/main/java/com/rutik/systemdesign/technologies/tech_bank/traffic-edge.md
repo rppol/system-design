@@ -25,7 +25,7 @@ Release v1.2.0 (2026-10-07) renamed the project from Envoy AI Gateway to Agent R
 **Short:** AWS managed application networking that connects and authorizes services across VPCs and accounts without sidecars.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, traffic-edge/proxy-and-load-balancer @2, security/authentication-and-identity @3
+**Roles:** traffic-edge/service-mesh-and-discovery @1, cloud/cloud-networking-and-dns @2, traffic-edge/proxy-and-load-balancer @2, security/authentication-and-identity @3
 
 A service network is the unit of configuration: you register services with their listeners, associate the VPCs and accounts allowed to reach them, and a client then calls a stable DNS name without VPC peering, transit-gateway routes or overlapping-CIDR gymnastics. Authorization is IAM policy on the service or the network rather than security-group ranges, so a rule saying which role may call which path becomes expressible, and routing rules support weighted targets for canaries over health-checked target groups.
 
@@ -45,7 +45,7 @@ Set quotas per client, so one integration stuck in a retry loop cannot consume e
 **Short:** Google Cloud's full-lifecycle API gateway and management platform: policies, quotas, keys and developer portal.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/api-gateway @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/api-gateway @1
 
 A proxy in Apigee is a chain of declarative policies attached to request and response flows — verify an API key or OAuth token, enforce a quota, spike-arrest a burst, transform XML to JSON, mask fields in the log — so most gateway behaviour is configuration rather than code, with JavaScript or Java callouts for the rest. On top of that sits the API-management half: products that bundle endpoints into a purchasable unit, a developer portal for self-service key issuance, and per-product analytics and monetization.
 
@@ -65,7 +65,7 @@ Reach for it as the default HTTP front door on AWS, since it is far cheaper per 
 **Short:** Managed AWS ingress that fronts services with auth, throttling quotas, request mapping and usage plans.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/api-gateway @1, traffic-edge/rate-limiting-and-resilience @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/api-gateway @1, traffic-edge/rate-limiting-and-resilience @2
 
 It fronts Lambda functions, containers, or any HTTP backend and takes over the edge concerns you would otherwise hand-write: authorization through IAM, Cognito, or a custom Lambda authorizer, per-key throttling via usage plans and API keys, request/response mapping, and access logs to CloudWatch. Throttling is enforced per account per Region, and the steady rate is adjustable on request while the burst quota is not, so one noisy API can eat the budget of every other API in the same account.
 
@@ -75,7 +75,7 @@ Two flavours exist: REST APIs carry the full feature set (usage plans, request v
 **Short:** AWS Network Load Balancer: L4 TCP/UDP distribution with static IPs, ultra-low latency and millions of RPS.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/proxy-and-load-balancer @1
 
 It works at the connection level, hashing a flow's addresses and ports to pick a target and forwarding without parsing the payload, which is why it adds very little latency, handles protocols other than HTTP, and can preserve the client's source IP to the target instead of relying on an `X-Forwarded-For` header. It holds a static address per availability zone, or your own Elastic IP, scales without pre-warming, and can terminate TLS while leaving the protocol above it opaque.
 
@@ -87,11 +87,21 @@ Reach for it for TCP and UDP services, for protocols an L7 balancer does not und
 **Lang:** *
 **Roles:** traffic-edge/service-mesh-and-discovery @1, traffic-edge/rate-limiting-and-resilience @2, data-access/replication-ha-and-backup @3
 
+### AWS WAF
+**Short:** AWS web application firewall: managed and custom rules blocking common attack patterns at the edge.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1, security/supply-chain-and-runtime-security @2, traffic-edge/rate-limiting-and-resilience @2
+
+Rules live in a web ACL attached to CloudFront, an Application Load Balancer, API Gateway, AppSync or Cognito, and each request is evaluated in priority order until one allows, blocks, counts or challenges it. Managed rule groups from AWS and vendors cover the common families, and your own rules match on headers, URI, body, IP set, geography or a rate-based counter. Every rule consumes capacity units from a fixed budget per ACL, which is the real constraint on how elaborate a policy can get.
+
+Reach for it as the edge layer absorbing scanner traffic, obvious injection attempts and abusive request rates before they reach your application. Deploy every new rule in count mode first and read the sampled requests, because a managed group promoted straight to block will refuse legitimate traffic. It filters patterns, not logic, so it does not fix the injectable query or the missing authorization check underneath.
+
 ### Azure API Management
 **Short:** Microsoft's managed API gateway: routing, policy, authentication, quotas, versioning and a developer portal.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/api-gateway @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/api-gateway @1
 
 The unit of work is a policy document attached to an API, an operation or a product: an XML pipeline with inbound, backend, outbound and error sections in which you validate a JWT, rate-limit by subscription key, rewrite a URL, cache a response, transform a payload or call another service. Most gateway behaviour is therefore declarative configuration hung off an API definition imported from OpenAPI, while products bundle APIs with subscription keys and quotas and a developer portal handles self-service onboarding.
 
@@ -101,7 +111,7 @@ Reach for it when publishing APIs to partners or across an enterprise on Azure, 
 **Short:** Azure's L7 load balancer with URL-path routing, TLS termination and an optional web application firewall.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, traffic-edge/api-gateway @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/proxy-and-load-balancer @1, traffic-edge/api-gateway @2, traffic-edge/edge-network-dns-and-waf @3
 
 It is a regional L7 reverse proxy: listeners terminate TLS, rules map hostnames and URL paths to backend pools of virtual machines, scale sets, App Services or raw addresses, and probes decide which members are healthy. Cookie-based session affinity, connection draining during deployments, zone-redundant autoscaling and header rewriting are built in, and the WAF variant runs OWASP core rule sets in detection or prevention mode within the same hop.
 
@@ -111,7 +121,7 @@ Reach for it when Azure workloads need path-based routing with a web application
 **Short:** Azure's managed authoritative DNS service for hosting zones and records.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** traffic-edge/edge-network-dns-and-waf @1, traffic-edge/service-mesh-and-discovery @2, cloud/cloud-networking-and-dns @2
 
 Public zones are served from anycast name servers and delegated to by pointing the registrar's NS records at them, while private zones resolve only for the virtual networks you link, with optional auto-registration writing an A record for each virtual machine as it is created, which is how internal names stay off the public internet. Records are ordinary Azure resources, so role-based access control, resource locks, tags and Terraform or Bicep apply to a record set exactly as they do to a virtual machine.
 
@@ -121,7 +131,7 @@ Reach for it when the estate is on Azure and you want DNS under the same identit
 **Short:** Azure's regional L4 load balancer distributing TCP/UDP flows across backend VMs and scale sets.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/proxy-and-load-balancer @1
 
 It is a software-defined L4 balancer implemented in the platform's own network stack rather than as an appliance in the path, distributing flows by a hash over source and destination address and port. Rules bind a frontend address and port to a backend pool with a health probe, and it does not proxy, so the backend sees the client's connection. Outbound rules with explicitly allocated SNAT ports govern whether those machines can reach the internet at all, and exhausting those ports is a classic and confusing failure.
 
@@ -171,7 +181,7 @@ Reach for it when you want breaker behaviour in a small service without adopting
 **Short:** Google Cloud managed authoritative DNS with routing policies and health checks for discovery and failover.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/cloud-platform-and-cost @2, runtime-systems/io-networking-and-syscalls @3
+**Roles:** traffic-edge/edge-network-dns-and-waf @1, traffic-edge/service-mesh-and-discovery @2, cloud/cloud-networking-and-dns @2, runtime-systems/io-networking-and-syscalls @3
 
 You create a managed zone and record sets, and Google serves them from its anycast name servers; private zones resolve only inside chosen VPCs, which is how internal service names stay off the public internet. Routing policies do the traffic work -- weighted for splits, geolocation for regional steering, and failover backed by health checks that pull an unhealthy endpoint's address out of the answer -- and DNSSEC signing is a per-zone toggle. Reach for it when your workloads are on GCP and you want zones managed in the same IAM and Terraform world as everything else. Remember that DNS failover is bounded by client TTL caching and by resolvers that ignore short TTLs, so treat it as a coarse regional lever, never a fast one.
 
@@ -189,7 +199,7 @@ Reach for it when the backend runs on GKE, Compute Engine or Cloud Run and you w
 **Short:** Google Cloud's managed xDS control plane, formerly Traffic Director, configuring Envoy sidecars, gateways and proxyless gRPC clients.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, traffic-edge/proxy-and-load-balancer @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/service-mesh-and-discovery @1, traffic-edge/proxy-and-load-balancer @2
 
 It is the control-plane half of a mesh delivered as a Google-operated service: you express routing, traffic splitting, health checking and security policy through GCP APIs or Gateway API, and it compiles that intent into xDS and streams it to whatever data plane you run. The unusual reach is the client set, since the same configuration serves Envoy sidecars in GKE, Envoy gateways at the edge, workloads on plain virtual machines, and gRPC clients consuming CDS and EDS directly with no proxy in the path at all.
 
@@ -289,7 +299,7 @@ Reach for it as the first step whenever a pod cannot reach a service, before cha
 **Short:** AWS ECS built-in service discovery and sidecar mesh giving named endpoints, mTLS and traffic telemetry.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/service-mesh-and-discovery @1
 
 You give a service a discoverable name within a namespace and ECS injects a managed proxy into each task; clients then call the logical name, and the proxy resolves it and load-balances across healthy tasks with no load balancer in the path and no registry to operate. Because the proxy sees every request it also emits per-client and per-server metrics covering request counts, errors and latency percentiles, which is the part teams notice first, since that visibility otherwise needs a mesh or instrumentation in every service.
 
@@ -299,7 +309,7 @@ Reach for it for east-west traffic between ECS services when a full mesh is more
 **Short:** AWS Elastic Load Balancing: managed L4 (NLB) and L7 (ALB) load balancers with health checks and TLS termination.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/proxy-and-load-balancer @1
 
 The name covers a family rather than one product: the Application Load Balancer parses HTTP and routes on host, path and headers, the Network Load Balancer forwards TCP and UDP flows at connection level with static addresses, and the Classic balancer predates both and is best avoided in new work. All of them register targets, run health checks, integrate with ACM for TLS, scale their own capacity, and are billed hourly plus a capacity-unit charge.
 
@@ -423,7 +433,7 @@ Reach for it when a FastAPI service needs per-route limits enforced consistently
 **Short:** Google Cloud's managed API management gateway: proxies, quotas, key/OAuth security, monetization and developer portal.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/api-gateway @1, traffic-edge/rate-limiting-and-resilience @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/api-gateway @1, traffic-edge/rate-limiting-and-resilience @3
 
 Under Google Cloud it is provisioned as a project resource with organizations, environments and environment groups, running on Google-managed infrastructure, while a hybrid installation places the message processors in your own Kubernetes cluster and keeps the management plane in the cloud. Analytics land in Google's own stack, and identity, billing and Terraform provisioning follow ordinary GCP conventions rather than living in a separate console with a separate account model.
 
@@ -433,7 +443,7 @@ Reach for it on GCP when the requirement is genuine API management, meaning prod
 **Short:** Google Cloud's global anycast L4/L7 load balancer serving one IP worldwide with regional backends.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/proxy-and-load-balancer @1
 
 The global external tier is genuinely anycast: one address is announced from Google's edge worldwide, the connection terminates at the nearest point of presence, and the request travels Google's backbone to whichever regional backend has capacity, which removes a slow public-internet path and a DNS round trip from every connection. Backends are grouped into backend services with health checks and capacity scalers, URL maps handle host and path routing, and Cloud CDN and Cloud Armor attach at the same hop.
 
@@ -443,7 +453,7 @@ Reach for it when users are worldwide and you want one address, automatic region
 **Short:** AWS anycast edge service entering traffic at the nearest PoP over the AWS backbone, with fast regional failover.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/proxy-and-load-balancer @1, cloud/cloud-networking-and-dns @3
 
 It gives you two static anycast addresses announced from AWS edge locations, so a client's connection is established at the nearest point of presence and then carried over the AWS backbone to the endpoint, skipping most of the public internet's congestion and route churn. Traffic dials weight each endpoint group per region, health checks pull an unhealthy region out within seconds, and because the client-facing address never changes, failover involves no DNS record change and no TTL to wait out.
 
@@ -603,15 +613,15 @@ On a cloud, a Service of type LoadBalancer is fulfilled by the provider's API; o
 
 Reach for it in any self-hosted cluster where you want the standard Service type to work instead of node ports plus an external proxy. Understand the mode: layer-2 is trivial to configure but gives failover rather than balancing, with one node's bandwidth as the ceiling and a brief outage while the address moves, while BGP balances properly but needs the network team and rehashes flows when the topology changes.
 
-### mitmproxy
-**Short:** Interactive TLS-intercepting proxy for inspecting, replaying and rewriting HTTP traffic while debugging a client.
+### ModSecurity
+**Short:** Open-source web application firewall module for nginx/Apache, usually run with the OWASP Core Rule Set.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, runtime-systems/io-networking-and-syscalls @2, devtools/testing-and-mocking @3
+**Roles:** traffic-edge/edge-network-dns-and-waf @1, security/supply-chain-and-runtime-security @2, traffic-edge/proxy-and-load-balancer @2
 
-It sits between client and server and generates a certificate per host on the fly from its own certificate authority, so once that authority is trusted by the client the session is decrypted, inspected and re-encrypted onwards, making every request and response visible. It runs as an interactive terminal application, a web interface or a headless runner, and its addon API lets Python hooks rewrite headers, inject faults, delay or replay traffic, which turns it from a viewer into a test harness.
+The engine parses an HTTP transaction into phases covering request headers, request body, response headers, response body and logging, and evaluates `SecRule` directives against variables at each phase, applying transformations before matching so an attack cannot hide behind URL encoding or case. In practice nobody writes the rules: the OWASP Core Rule Set is what gets deployed, scoring each match into an anomaly total and blocking only when the total crosses a threshold, with paranoia levels trading detection against false positives.
 
-Reach for it when the client is not yours to instrument, such as a mobile app or a vendor SDK, and you need to see exactly what it sends, or to fake a backend response. Two constraints decide whether it works at all: certificate pinning defeats interception by design, and it is a debugging tool rather than a production proxy. Treat any capture as containing credentials, because it usually does.
+Reach for it when you terminate TLS on your own nginx or Apache and want rule-based filtering without a cloud WAF. Start in detection-only mode and tune exclusions against real traffic, because the Core Rule Set at default paranoia will block legitimate requests carrying JSON, base64 or free text. The project is now maintained under OWASP after its original vendor stepped back, body inspection costs memory and latency, and none of it substitutes for parameterised queries and output encoding.
 
 ### Netflix Hystrix
 **Short:** Legacy JVM resilience library providing circuit breakers, bulkheads and fallbacks; superseded by Resilience4j.
@@ -675,16 +685,6 @@ Polly wraps a call in a pipeline of resilience strategies — retry with backoff
 
 In .NET it plugs into the HTTP client factory so outbound calls inherit a policy without call sites changing. It is the ecosystem's counterpart to Resilience4j on the JVM, and the patterns transfer directly between them.
 
-### PrivateLink
-**Short:** AWS PrivateLink: expose or consume a single service privately over VPC endpoints, never traversing the internet.
-**Kind:** tech
-**Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/cloud-platform-and-cost @2
-
-An interface VPC endpoint is an elastic network interface in your own subnet with a private address, and it fronts either an AWS service or a service another account published behind a Network Load Balancer. Traffic to it never touches an internet gateway or a NAT gateway, security groups on the interface control who may use it, and an endpoint policy can restrict which API actions and resources are permitted through it.
-
-Reach for it for private access to AWS APIs from isolated subnets and for consuming partner services without peering. Two practical points dominate: private DNS must be enabled or configured so the service's normal hostname resolves to the endpoint, otherwise clients silently keep using the public path, and interface endpoints carry an hourly charge per availability zone plus data processing, which becomes significant across many services and accounts. Gateway endpoints for S3 and DynamoDB are free where they apply.
-
 ### Proxy-Wasm
 **Short:** The ABI specification letting a sandboxed WebAssembly module run as a proxy filter, implemented by Envoy and others.
 **Kind:** spec
@@ -695,16 +695,6 @@ It defines the callbacks a module receives for each phase of a request and the h
 
 Reach for it when an extension must be portable and sandboxed, and when a bug should fail a request rather than crash the proxy. The honest cost is operational rather than latency: building, versioning, distributing and debugging a WebAssembly module is a discipline most teams underestimate, and calling an external service over the authorization or processing filters is usually simpler when a network hop is acceptable.
 
-### PSC
-**Short:** Google Private Service Connect: exposes one service privately across VPCs or projects without public IPs or peering.
-**Kind:** tech
-**Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/cloud-platform-and-cost @2
-
-A producer publishes a service attachment in front of an internal load balancer, and a consumer creates an endpoint reserving an internal address in their own VPC that points at it. Connections travel Google's network and reach the producer from a dedicated NAT subnet, which is what allows two organisations with identical private ranges to connect without renumbering anything. The producer explicitly accepts or rejects each consumer project, so exposure is a per-consumer decision rather than a network-wide one.
-
-Reach for it for consuming Google APIs privately, for reaching managed services such as Cloud SQL, and for publishing your own service to other projects or customers without peering. The same caveats apply as elsewhere: an endpoint per service to create and pay for, DNS entries so the intended name resolves privately, and a deliberately one-way connection. Where two networks genuinely need full mutual reachability, VPC peering or a connectivity hub is the right tool.
-
 ### pybreaker
 **Short:** Python circuit-breaker library with configurable failure thresholds, listeners and Redis-backed shared state.
 **Kind:** tech
@@ -714,12 +704,6 @@ Reach for it for consuming Google APIs privately, for reaching managed services 
 Wrap a call in a `CircuitBreaker` and after `fail_max` consecutive failures the breaker opens: subsequent calls raise `CircuitBreakerError` immediately instead of each one waiting out a timeout. After `reset_timeout` it goes half-open and allows a single trial call, which either closes it again or reopens it. That converts a sick dependency from a sink for threads and latency into a fast, cheap failure your code can fall back from — a cached value, a degraded response, a queued retry.
 
 Practical details that decide whether it helps: an exclude list so expected exceptions (a 404, a validation error) do not count as failures and trip the breaker on healthy traffic; listeners to log and emit metrics on state change, because a silently open breaker looks exactly like a working system serving wrong answers; and a Redis-backed state store when you want a fleet of workers to share one breaker rather than each discovering the outage independently. Always pair it with a request timeout — a breaker never trips on calls that simply hang forever.
-
-### Redis INCR
-**Short:** Atomic Redis counter increment - the simplest distributed fixed-window rate limiter, at the cost of boundary bursts.
-**Kind:** api
-**Lang:** *
-**Roles:** traffic-edge/rate-limiting-and-resilience @1, caching/distributed-cache @2
 
 ### Resilience4j
 **Short:** JVM fault-tolerance library: circuit breaker, retry, bulkhead, time limiter and rate limiter as composable decorators.
@@ -745,7 +729,7 @@ The trap is that state lives in one JVM: with N replicas the effective limit is 
 **Short:** AWS managed DNS with health checks and latency/weighted/failover routing policies.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/service-mesh-and-discovery @1, platform-delivery/cloud-platform-and-cost @2, traffic-edge/proxy-and-load-balancer @3
+**Roles:** traffic-edge/edge-network-dns-and-waf @1, traffic-edge/service-mesh-and-discovery @2, cloud/cloud-networking-and-dns @2, traffic-edge/proxy-and-load-balancer @3
 
 Route 53 is authoritative DNS with routing policies attached to record sets: weighted for canaries and gradual shifts, latency-based to send a client to the nearest healthy region, failover backed by health checks, geolocation, and multivalue answers. Health checks probe endpoints independently of the resolver path and pull failing records out of rotation.
 
@@ -905,7 +889,7 @@ Reach for it at the edge of a container platform where the topology changes cons
 **Short:** Azure's DNS-based global traffic router: weighted, geographic and priority routing with endpoint health checks.
 **Kind:** tech
 **Lang:** *
-**Roles:** traffic-edge/proxy-and-load-balancer @1, traffic-edge/service-mesh-and-discovery @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** traffic-edge/proxy-and-load-balancer @1, traffic-edge/service-mesh-and-discovery @2, cloud/cloud-networking-and-dns @3
 
 It works purely in DNS. A client resolving your name receives an answer chosen by the profile's routing method, whether priority for failover, weighted for splits, performance for the lowest-latency region, geographic, subnet or multivalue, and the client then connects directly to that endpoint, so no traffic passes through the service itself. Endpoints can be Azure resources, external hostnames or nested profiles, and health probes remove a failing endpoint from the answers it hands out.
 
@@ -920,6 +904,22 @@ Reach for it for global distribution across regions, clouds or on-premises endpo
 It sits between clients and a pool of servers, hashes each key onto a member of the pool, multiplexes many client connections onto a few backend ones, and drops nodes that stop responding. Clients speak ordinary Redis or Memcached and know nothing about the topology, which is what made large sharded caches feasible before the protocol grew its own cluster mode.
 
 It is legacy today: there is no replication, no failover, and no live resharding, so a node loss loses that shard's data and a topology change means a restart. Reach for it only when you find it already deployed, and treat Redis Cluster or a cluster-aware client as the migration target.
+
+### Valkey INCR
+**Short:** Atomic Valkey or Redis counter increment, the simplest distributed fixed-window rate limiter, at the cost of boundary bursts.
+**Kind:** api
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1, caching/distributed-cache @2
+
+### WAF
+**Short:** Web application firewall: rule-based filtering of HTTP requests at the edge, plus per-endpoint rate limiting.
+**Kind:** concept
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1, security/supply-chain-and-runtime-security @2, traffic-edge/rate-limiting-and-resilience @2
+
+A web application firewall inspects HTTP requests, and sometimes responses, against rules before they reach the application: signatures for injection, cross-site scripting and traversal patterns, protocol validation, address and geography lists, bot signals, and per-endpoint rate limits. Mature rule sets score matches into an anomaly total and act on the total rather than blocking on any single hit, which is what keeps false positives tolerable. It must terminate or otherwise see inside TLS to work at all.
+
+Deploy one to absorb background scanning, buy time on a newly disclosed vulnerability while a real fix ships, and enforce rate limits at the edge instead of in every service. Be honest about what it is: pattern matching over a request, so it does not know your authorization rules, cannot see a broken object-level access check, and is bypassable by an attacker who understands encoding. Always run new rules in count mode first, since a default rule set will block legitimate requests carrying JSON, markup or free text.
 
 ### waypoint proxy
 **Short:** An Envoy deployed per service or namespace in Istio ambient mode, handling L7 policy only for workloads that need it.

@@ -715,7 +715,7 @@ Grouping at index time stores one vector per product group, which shrinks the in
 | ScaNN | ANN with anisotropic quantization | Strong recall per byte | Fewer index types than FAISS |
 | Milvus, Vespa or a managed vector database | Sharded serving with filters and updates | Handles sharding, replication, filtered search | Less control over index internals, cost |
 | PyTorch with timm or open_clip | Backbones and embedding training | Wide model zoo (ResNet, ViT, CLIP) | Training at scale needs a distributed setup |
-| Triton Inference Server or TorchServe | GPU serving of detector and embedder | Dynamic batching, multiple models per GPU | Another service to operate |
+| Triton Inference Server | GPU serving of detector and embedder | Dynamic batching, multiple models per GPU | Another service to operate |
 | Kafka | Listing and stock events | Ordered, replayable | Consumers must handle re-embedding bursts |
 | Grounding DINO or a fine-tuned YOLO-family detector | Object detection and crops on the query | Open-vocabulary or fast closed-set detection | Open-vocabulary models are slower; closed-set needs labels per category |
 | Bigtable, Cassandra or local NVMe stores | Full-precision vectors keyed by image id and version | Point reads for the re-rank shortlist | Remote stores add latency at 500 reads per query |

@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-movement -->
 
-The 172 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 169 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Queues & streaming** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -61,16 +61,6 @@ It implements AMQP 0.9.1 framing directly on an asyncio transport -- connection 
 
 You would depend on it directly only when writing your own client abstraction, or when you need control over frames, heartbeat intervals and channel lifecycle that a higher layer hides. For application code the answer is aio-pika, which is built on it and supplies the robust connection, declared-queue objects, channel pools and the per-message process context manager you would otherwise reimplement, generally worse.
 
-### Airbyte
-**Short:** Open-source ELT platform with hundreds of connectors syncing SaaS and database sources into a warehouse or lake.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-movement/event-streaming-and-processing @1, data-stores/warehouse-and-olap @3, data-movement/data-quality-and-lineage @3
-
-Each connector is a container speaking the Airbyte protocol over stdout -- `spec`, `check`, `discover`, `read` -- so a source emits records and state messages and a destination consumes them. That contract is why connectors can be written in any language and why building a custom one is routine rather than exotic. Syncs run full-refresh or incremental, with the cursor column or CDC log position carried in the state blob the platform persists between runs, and destinations land raw data that a typing-and-deduplication step or dbt turns into modelled tables.
-
-Reach for it when the problem is breadth -- many low-volume SaaS and database sources whose connectors nobody wants to write and maintain -- and self-hosting is acceptable. The costs are uneven quality across the long tail of community connectors and a deployment that is heavier than the volume it moves. Fivetran is the managed alternative when reliability outweighs cost, and a dedicated Debezium pipeline beats it for high-volume database replication.
-
 ### Airflow
 **Short:** DAG scheduler for data and training pipelines: Python-defined tasks, dependency management, retries and backfills.
 **Kind:** tech
@@ -85,7 +75,7 @@ The rule people learn late is that Airflow is an orchestrator, not a compute eng
 **Short:** Managed Apache Kafka across AWS, GCP, Azure and others, run as single-tenant clusters rather than shared multi-tenant capacity.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2
 
 You pick a cloud, a region and a plan, and Aiven provisions dedicated virtual machines running upstream Apache Kafka rather than a fork, so client libraries, configuration keys and operational knowledge transfer unchanged. The surrounding pieces are separate managed services you enable and wire together -- Kafka Connect for connectors, Karapace for the schema registry and REST proxy, Flink for stream processing, and metric integrations that push into Prometheus, Datadog or a managed Grafana.
 
@@ -105,7 +95,7 @@ Reach for it when the workload is already inside AWS and you would rather size s
 **Short:** AWS-managed RabbitMQ; removes cluster operations at the cost of trailing upstream versions and an allowlisted plugin set.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/message-broker @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/message-broker @1
 
 A managed broker service running RabbitMQ on AWS-operated instances, handling provisioning, patching and multi-availability-zone deployment. It offers single-instance and clustered deployment modes, integrates with CloudWatch and VPC networking, and exposes the standard AMQP and management endpoints, so existing clients connect unchanged.
 
@@ -115,7 +105,7 @@ The constraint to settle during design rather than during implementation is what
 **Short:** AWS-managed Apache Kafka: provisioned or serverless brokers with tiered storage, IAM auth and less tuning surface.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2
 
 MSK runs genuine open-source Kafka brokers inside your VPC: you choose the version, the instance type and the broker count, and clients connect with unmodified Kafka libraries. AWS owns provisioning, patching, broker replacement and the metadata quorum; you still own topics, partition counts, retention and consumer-group hygiene. Authentication is IAM through a SASL mechanism that maps Kafka authorization onto IAM policy, or SASL/SCRAM from Secrets Manager, or mutual TLS. Tiered storage moves older log segments off broker volumes so retention is not bounded by attached disk.
 
@@ -125,7 +115,7 @@ Reach for it when you want Kafka semantics without operating brokers and the res
 **Short:** AWS-managed Apache Airflow: hosted scheduler, workers and web UI for DAG orchestration without cluster ops.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/workflow-and-durable-execution @1
 
 It runs the Airflow scheduler, web server and workers as a managed environment: DAG files, plugins and a `requirements.txt` are read from an S3 bucket, workers autoscale between a minimum and maximum count, logs and metrics go to CloudWatch, and the environment sits in your VPC so tasks can reach private databases and services. You pick an Airflow version and an environment size instead of sizing instances, and the metadata database is managed and not directly reachable.
 
@@ -135,7 +125,13 @@ Reach for it when you want Airflow's operator ecosystem without running the sche
 **Short:** Anthropic endpoint for submitting many messages as one asynchronous batch job at reduced cost.
 **Kind:** api
 **Lang:** *
-**Roles:** data-movement/batch-and-distributed-compute @1, llm-apps/llm-gateway-and-routing @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/batch-and-distributed-compute @1, llm-apps/llm-gateway-and-routing @3, llm-apps/model-api-providers @3
+
+### Anyscale
+**Short:** Managed Ray platform from Ray's creators that runs Ray clusters, jobs and services in your cloud account or theirs.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, cloud/serverless-and-paas @2
 
 ### Apache Beam
 **Short:** Unified batch and streaming pipeline model whose portable jobs run on Flink, Spark or Dataflow.
@@ -269,7 +265,7 @@ Reach for it in an asyncio service where background work is IO-bound and Celery'
 **Short:** Commercial managed Apache Airflow platform with hosted schedulers, deploy tooling and observability for DAGs.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, ml-lifecycle/ml-platform-and-pipelines @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/workflow-and-durable-execution @1, ml-lifecycle/ml-platform-and-pipelines @3
 
 Astro packages Airflow as a hosted control plane plus deployments you push images to: the `astro` CLI builds a Docker image from your project, runs that same image locally, and deploys it onto a managed scheduler and worker pool, with worker queues letting heavy and light tasks land on differently sized workers. On top of stock Airflow it adds deployment-level access control, alerting, lineage and DAG-run analytics, and it tracks upstream releases closely because much of the maintainer effort comes from the same company.
 
@@ -289,7 +285,7 @@ Source and target need not be the same engine — Oracle to PostgreSQL is the cl
 **Short:** Managed Hadoop/Spark clusters on EC2, commonly run on Spot instances for cheap large-scale batch processing.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/batch-and-distributed-compute @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/batch-and-distributed-compute @1
 
 EMR provisions EC2 instances with Hadoop, Spark, Hive, Trino, HBase or Flink installed and configured: a primary node, core nodes that hold HDFS, and task nodes that hold none, which is precisely why task nodes are the ones you buy on Spot. Data normally lives in S3 through the EMRFS connector rather than in HDFS, so a cluster can be transient -- start it, run the step, write results to S3, terminate -- and EMR on EKS and EMR Serverless remove the EC2 layer entirely.
 
@@ -299,7 +295,7 @@ Reach for it for large scheduled Spark or Hive batch work where Spot pricing on 
 **Short:** Serverless AWS service that runs Spark ETL jobs and hosts the Glue Data Catalog, billed per worker-second with no cluster to manage.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/batch-and-distributed-compute @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/batch-and-distributed-compute @1, data-platform/elt-and-integration @2
 
 Glue runs your Spark code on workers it starts for each job and stops after it, so you pay for the job and not for an idle cluster. The price is less control: you pick a worker type and count, and you cannot tune the cluster the way you can on EMR or Kubernetes. Reach for it when the jobs are periodic ETL on AWS and nobody wants to own a Spark cluster.
 
@@ -307,7 +303,7 @@ Glue runs your Spark code on workers it starts for each job and stops after it, 
 **Short:** Managed pub/sub notification service fanning a message out to SQS queues, Lambda, HTTP endpoints, email or SMS.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/message-broker @1, observability/alerting-and-incident-response @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/message-broker @1, observability/alerting-and-incident-response @3, apis-frameworks/communication-apis @3
 
 A publish goes to a topic and the service delivers a copy to every subscription, retrying on a per-protocol schedule and optionally capturing what never lands on a subscription-level dead-letter queue. Filter policies evaluate message attributes at the topic, so a subscriber receives only the messages matching its policy and filtering stays out of consumer code. Standard topics are at-least-once and unordered; FIFO topics preserve order within a message group and may only deliver to SQS FIFO queues.
 
@@ -317,7 +313,7 @@ Reach for it when one event must reach several independent consumers, and for th
 **Short:** Managed queue service: at-least-once standard queues and FIFO queues with a 5-minute dedup window, reached over HTTPS.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/message-broker @1, data-movement/task-queue-and-jobs @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/message-broker @1, data-movement/task-queue-and-jobs @2
 
 Consumers pull rather than being pushed to: a receive call hides a message for a visibility timeout, and unless the consumer deletes it inside that window the message reappears for someone else. That makes idempotent handlers and a visibility timeout longer than real processing time non-negotiable. A redrive policy moves a message to a dead-letter queue after a configured receive count, and long polling avoids burning API calls on empty receives.
 
@@ -327,7 +323,7 @@ Reach for it to decouple a producer from a slow or bursty consumer inside AWS wi
 **Short:** Managed state-machine service (ASL JSON) for saga orchestration across services, with per-step retries and visibility.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/workflow-and-durable-execution @1
 
 You define the workflow as a JSON state machine in the Amazon States Language — task, choice, parallel, map and wait states — and the service drives it, persisting state after every transition and retrying individual steps under a per-state retry and catch policy. That makes it the orchestrated form of the saga pattern: compensation logic lives in one state machine instead of being scattered across services, and the execution history is a visible audit trail an operator can read without adding logging.
 
@@ -425,7 +421,7 @@ Reach for it when Kafka is already the transport and ClickHouse is the analytics
 **Short:** Managed RabbitMQ hosting across the major clouds, with per-plan node counts and its own monitoring layer.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/message-broker @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/message-broker @1
 
 A hosting provider that runs RabbitMQ clusters on the major cloud platforms, sizing each plan by node count and instance class and layering its own metrics, alarms and log integration on top of the standard management plugin.
 
@@ -443,7 +439,7 @@ A workflow is a JSON definition of tasks and their wiring; the server owns state
 **Short:** Fully managed Kafka service bundling Schema Registry, connectors and stream processing without cluster ops.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2
 
 It runs Kafka as a service with the surrounding ecosystem attached rather than as bare brokers: Schema Registry for Avro, Protobuf and JSON Schema contracts with compatibility enforcement, managed source and sink connectors, stream processing, role-based access control and stream lineage. Cluster types run from a shared multi-tenant tier up to dedicated clusters with private networking, billing is by throughput, storage and connector task rather than broker hours, and retention is effectively unbounded because older segments live in object storage.
 
@@ -498,16 +494,6 @@ Reach for it when the pipeline's product is data and you want lineage, partition
 It builds a task graph and hands it to a scheduler — threads, processes, or a distributed cluster of workers. `dask.dataframe` and `dask.array` mirror the pandas and NumPy APIs over partitioned chunks, so a dataset larger than memory is processed partition by partition, while `dask.delayed` and the futures interface let you parallelize arbitrary Python. Because workers are separate processes, CPU-bound Python escapes the GIL.
 
 Everything is lazy until you call `.compute()`, which is what lets it fuse and schedule work — and also what surprises people whose "fast" line was doing nothing. Reach for it when the data does not fit in RAM or the work is embarrassingly parallel and you want to keep the pandas API; if the data fits on one machine, pandas or Polars is usually faster than paying the scheduling and shuffle overhead.
-
-### Databricks
-**Short:** Managed Spark and lakehouse platform unifying batch/streaming ETL, SQL analytics and the ML lifecycle.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-movement/batch-and-distributed-compute @1, ml-lifecycle/ml-platform-and-pipelines @2, data-stores/warehouse-and-olap @2, platform-delivery/cloud-platform-and-cost @3
-
-It is Spark plus a managed control plane: clusters and SQL warehouses run in your cloud account, notebooks and jobs are the interface, and Delta Lake -- Parquet files plus a transaction log -- supplies ACID commits, time travel and schema enforcement over object storage. Unity Catalog centralizes table, volume and model governance with lineage, Photon is a vectorized native engine under SQL and DataFrame queries, and MLflow, declarative pipelines and model serving cover the ML lifecycle in the same workspace.
-
-Reach for it when a team wants batch, streaming, SQL analytics and machine learning over one governed set of tables rather than three separate stacks with three copies of the data. The costs are compute spend that grows quietly, platform units billed on top of cloud instance cost, and enough platform-specific surface that leaving is a project. EMR or self-managed Spark on Kubernetes is cheaper when you have the operations capacity to run it.
 
 ### DBOS
 **Short:** Durable execution library that checkpoints workflow and step state into your own Postgres instead of a separate orchestrator service.
@@ -621,7 +607,7 @@ Reach for it when you want Celery's job -- durable background work with retries 
 **Short:** Azure Functions extension for stateful serverless orchestration: fan-out/fan-in, timers and approval workflows in code.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/workflow-and-durable-execution @1, cloud/serverless-and-paas @2
 
 An orchestrator function calls activity functions and awaits them, and the extension replays that function from the top on every resumption, consulting an append-only history in Azure Storage to short-circuit the calls that already completed -- which is exactly why an orchestrator must be deterministic and must not read the clock, generate randomness or perform IO directly. Fan-out and fan-in, durable timers, waiting on an external event for human approval, and entity functions holding small addressable state all fall out of that one mechanism.
 
@@ -631,7 +617,7 @@ Reach for it when the code already lives in Azure Functions and you want durable
 **Short:** Git-native version control for datasets, models and ML pipelines using content-addressable remote storage.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/data-quality-and-lineage @1, ml-lifecycle/experiment-tracking-and-tuning @2, devtools/version-control-and-workbench @2
+**Roles:** data-movement/data-quality-and-lineage @1, ml-lifecycle/experiment-tracking-and-tuning @2, workbench/version-control-and-code-hosting @2
 
 DVC keeps the data out of git and a pointer in it. Adding a dataset hashes it into a content-addressable cache and commits a small metafile, so checking out an old commit and running `dvc checkout` reconstructs exactly the data that commit was trained on, with the bytes living in S3, GCS or any configured remote. Pipeline stages declared in `dvc.yaml` record their dependencies and outputs, and `dvc repro` re-runs only the stages whose inputs actually changed.
 
@@ -663,7 +649,7 @@ Reach for it to maintain a search read model from an event stream: writes go to 
 **Short:** AWS serverless event bus: rule-based routing, schema registry and scheduled events between services.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/message-broker @1, data-movement/event-streaming-and-processing @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/message-broker @1, data-movement/event-streaming-and-processing @2
 
 Events are JSON envelopes on a bus, and rules match them with content-based patterns over any field rather than just a topic name, then deliver to targets such as Lambda, Step Functions, SQS, Kinesis or an API destination, optionally transforming the payload first. AWS services publish their own events to the default bus, partner buses carry SaaS events, a schema registry can discover shapes and generate bindings, and the scheduler fires rules on cron or rate expressions. Delivery is at-least-once with retries and an optional dead-letter queue; ordering is not guaranteed.
 
@@ -688,16 +674,6 @@ Reach for it when the event log genuinely is the system of record and you want a
 It implements the transactional outbox in Java: your service writes its business rows and a message row inside the same local database transaction, and a separate relay — change-data-capture on the transaction log, or polling — publishes those message rows to Kafka or ActiveMQ. That removes the dual-write problem where a service commits to its database and then fails before publishing the event, leaving the rest of the system permanently out of step.
 
 Eventuate Tram Sagas layers orchestrated sagas on top, with a saga definition that names each participant's command and its compensating command. Reach for it in Spring/JPA microservices that want correct event publishing without hand-rolling an outbox; if you already run Debezium for CDC or a durable workflow engine for orchestration, those cover the same ground.
-
-### Fivetran
-**Short:** Managed ELT service with prebuilt connectors that land SaaS and database sources into a warehouse on a schedule.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-movement/event-streaming-and-processing @1, data-movement/data-quality-and-lineage @3
-
-Connectors are fully managed: schema detection, incremental syncs, log-based change capture for the database sources, automatic handling of upstream schema changes, and dbt transformation runs on the loaded tables. The appeal is that nobody on your team maintains a connector, a replication slot or an offset store, which is most of the operational surface of a self-hosted capture pipeline.
-
-The cost model is the thing to check before adopting it: pricing is per monthly active row, so a nightly batch that rewrites fifty million rows costs the same whether or not any value changed. Reach for it when the destination is one warehouse and the sources are long-tail SaaS APIs; a self-hosted Debezium pipeline stays cheaper and far more controllable for high-volume database replication with several consumers.
 
 ### FlatFileItemReader
 **Short:** Spring Batch reader that streams CSV or fixed-width lines into domain objects with restartable read state.
@@ -747,7 +723,7 @@ Reach for it for long-running, human-in-the-loop or approval-shaped processes; i
 **Short:** Google Cloud's managed Apache Airflow: hosted scheduler, workers and web UI for DAG orchestration.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/workflow-and-durable-execution @1
 
 Composer runs Airflow on GKE inside your project: DAG files sync from a Cloud Storage bucket, the scheduler, web server and workers run as cluster workloads, logs and metrics land in Cloud Logging and Monitoring, and workers autoscale between bounds you set. Later generations hide most node management, and the environment's service account is what governs the pipeline's access to BigQuery, Dataflow, Pub/Sub and everything else in the project.
 
@@ -757,7 +733,7 @@ Reach for it when the pipeline mostly orchestrates Google Cloud services and you
 **Short:** Google Cloud's managed Spark and Hadoop service, offered as clusters you size or as serverless batches.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/batch-and-distributed-compute @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/batch-and-distributed-compute @1
 
 Dataproc starts a Spark cluster in minutes or runs a batch without a cluster, and it reads from Cloud Storage and BigQuery. It is the Google Cloud counterpart to AWS EMR. Pick serverless for periodic jobs and a cluster when you need custom images or long-running notebooks.
 
@@ -775,7 +751,7 @@ Reach for it when the destination is BigQuery, there is one consumer, and nobody
 **Short:** GCP's managed pub/sub messaging service: auto-scaled topics and subscriptions over HTTP or gRPC.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/message-broker @1, data-movement/event-streaming-and-processing @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/message-broker @1, data-movement/event-streaming-and-processing @2
 
 Publishers write to a topic and each subscription receives its own copy of the stream, so adding a consumer never disturbs the existing ones. The service holds a message until the subscriber acknowledges it within the ack deadline and redelivers otherwise, which makes delivery at-least-once and consumers' idempotency your responsibility; ordering holds only within an ordering key, and messages that keep failing are routed to a dead-letter topic after a configured number of attempts.
 
@@ -911,7 +887,7 @@ Reach for it when the event log is the source of truth and you want stream-level
 **Short:** Open-source metadata and lineage server, the reference implementation of the vendor-neutral OpenLineage standard.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/data-quality-and-lineage @1, ml-lifecycle/ml-platform-and-pipelines @3
+**Roles:** data-movement/data-quality-and-lineage @1, data-platform/catalog-and-governance @2, ml-lifecycle/ml-platform-and-pipelines @3
 
 It receives OpenLineage run events over HTTP -- each naming a job, a run, and the input and output datasets -- and stores them in PostgreSQL as a versioned model of jobs, datasets and runs, so the lineage graph reflects what actually executed rather than what a static declaration claimed. Because job and dataset versions are tracked over time, you can ask which run produced a table's current contents, what the job's code and schema looked like then, and what downstream consumers a column change would break.
 
@@ -967,7 +943,7 @@ Reach for it when you want change data capture out of MySQL with the smallest po
 **Short:** AWS-run Kafka with no broker sizing: capacity scales per-topic, with tiered storage and IAM auth.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2
 
 You create a cluster and topics and there are no brokers or partitions to size: capacity is allocated for you within per-partition and per-cluster throughput limits, storage grows without provisioning, and billing is by cluster-hour plus data written, read and stored. Authentication is IAM only, so SASL/SCRAM and mutual TLS are not options, and clients otherwise speak the ordinary Kafka protocol with unchanged libraries apart from the IAM callback handler.
 
@@ -1155,7 +1131,7 @@ It matters because published RabbitMQ throughput figures are close to meaningles
 **Short:** Standalone Rust CLI over RabbitMQ's HTTP API, for scripting topology and exporting or importing definitions.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/message-broker @1, devtools/version-control-and-workbench @2
+**Roles:** data-movement/message-broker @1, workbench/terminal-and-shell @2
 
 A single binary driving the management plugin's HTTP API: declaring exchanges, queues, bindings, users, vhosts and policies, and exporting or importing a whole definitions document. That makes broker topology something a pipeline can apply and diff rather than something a person assembles in the management UI.
 
@@ -1187,21 +1163,11 @@ Reach for it when Python work must span machines, or when the unit of work is a 
 **Short:** Airflow 3.0's rewritten React front end: the DAG, task and asset browsing UI replacing the legacy Flask pages.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, devtools/version-control-and-workbench @3
+**Roles:** data-movement/workflow-and-durable-execution @1, observability/alerting-and-incident-response @3
 
 Airflow 3 replaced the Flask-and-Jinja rendered pages with a single-page React application served over the same REST API that external clients use, which is what removed the old plugin model's ability to inject server-rendered views. The gains are grid, graph and asset views that update without full page reloads, DAG-version awareness so a historical run is displayed against the code that actually ran it, and consistency between what the interface shows and what the API returns, because there is now one source rather than two.
 
 For a team the change shows up in customization and upgrades: server-side view plugins written against the old application do not carry over, and anything that scraped or automated the old pages should target the REST API instead. For everyday use the difference is mostly layout, but it is worth knowing that rendering is now a client-side concern, so a stale view usually comes from browser caching rather than the server.
-
-### Reactor Kafka
-**Short:** Reactive Streams adapter over the Kafka client, giving backpressure-aware Flux producers and consumers.
-**Kind:** tech
-**Lang:** java
-**Roles:** data-movement/event-streaming-and-processing @1, runtime-systems/concurrency-and-async @2
-
-It wraps the Java clients in Project Reactor types: `KafkaReceiver.receive()` returns a `Flux` of records where each element carries a receiver offset you acknowledge explicitly, and `KafkaSender.send()` takes a `Flux` of producer records and emits results. Backpressure is the whole point -- demand from downstream operators throttles the underlying poll loop by pausing partitions, so a slow consumer stops pulling instead of accumulating records in memory. Transactions spanning consume and produce are exposed as sender operators.
-
-Reach for it when a service is reactive end to end and blocking a listener thread would waste the point of that stack. The costs are real: reactive operators make error handling and offset ordering subtle, a mistake with concurrent processing commits offsets for work that has not finished, and stack traces through operator chains are hard to read. Spring Kafka's listener containers are simpler wherever blocking is acceptable.
 
 ### Redis Pub/Sub
 **Short:** Redis fire-and-forget publish/subscribe channels; used to fan messages out across WebSocket server instances.
@@ -1441,7 +1407,7 @@ Reach for it when state must outlive a process — multi-day approvals, payment 
 **Short:** Single-binary Temporal command line that runs the dev server and drives namespaces, executions, schedules and worker deployments.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, devtools/version-control-and-workbench @3
+**Roles:** data-movement/workflow-and-durable-execution @1, workbench/terminal-and-shell @3
 
 One binary covers the whole operational surface: `temporal server start-dev` boots a full local Service with a Web UI and a SQLite or in-memory store, and the same command starts workflows, sends signals, runs queries and updates, describes and shows event histories, and cancels, terminates or resets executions. Administrative subcommands manage namespaces, retention, custom search attributes, schedules with backfill, and worker deployment versions with ramping.
 
@@ -1451,7 +1417,7 @@ Batch operations take a visibility List Filter rather than a list of ids, which 
 **Short:** Vendor-hosted Temporal Service: no persistence fleet or Elasticsearch to run, with managed multi-region HA namespaces, billed per Action.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/workflow-and-durable-execution @1
 
 It removes exactly the parts of Temporal that are unpleasant to operate: the Cassandra or PostgreSQL fleet, the Elasticsearch cluster behind advanced visibility, server upgrades and schema migrations, plus managed RBAC, SSO, audit logging, per-namespace export of closed histories, and high-availability namespaces with cross-region failover. What it does not take is your workers, because the Service never runs user code in any deployment shape.
 
@@ -1513,7 +1479,7 @@ The bundling step is the thing to plan for: workflow modules cannot import anyth
 **Short:** Temporal's execution browser: event histories as a timeline, pending activities with attempt counts, visibility search, and cancel or reset controls.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, devtools/version-control-and-workbench @3
+**Roles:** data-movement/workflow-and-durable-execution @1, observability/alerting-and-incident-response @3
 
 It is where a stuck execution is actually diagnosed: the event history renders as an ordered timeline, pending activities show their attempt number, last failure and next retry time, and the input and result payloads of every step are readable inline. Visibility search over predefined and custom search attributes drives the list view, and the same List Filter powers batch operations.
 
@@ -1567,7 +1533,7 @@ The reason it enters a design conversation is rarely a feature: it is the answer
 **Short:** Serverless state-machine orchestrators (Google Cloud Workflows and peers) that survive restarts between steps.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-movement/workflow-and-durable-execution @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** data-movement/workflow-and-durable-execution @1
 
 The pattern is a state machine written as a declarative document in YAML or JSON, where each step calls an HTTP endpoint or a cloud API, assigns the result to a variable, branches on it, or waits, and the service persists the position after every step so an execution survives infrastructure failure and can sleep without holding a process. Billing follows steps executed rather than time running, retry and error handling are declared per step, and the execution history doubles as the audit trail.
 

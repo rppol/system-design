@@ -864,7 +864,7 @@ The broken loop trains normally and every rank still sees a disjoint shard. The 
 | Tool | Purpose |
 |---|---|
 | PyTorch DDP | Standard data-parallel training (multi-process) |
-| PyTorch FSDP2 (`fully_shard`) | Per-parameter DTensor sharding; ZeRO-2/ZeRO-3 equivalent via `reshard_after_forward` |
+| FSDP2 (`fully_shard`) | Per-parameter DTensor sharding; ZeRO-2/ZeRO-3 equivalent via `reshard_after_forward` |
 | DeepSpeed | ZeRO optimizer, ZeRO-Infinity, pipeline parallelism |
 | Megatron-LM | Tensor + pipeline parallelism for LLMs (NVIDIA) |
 | torchrun | PyTorch distributed launcher (replaces torch.multiprocessing.spawn) |

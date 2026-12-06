@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: model-training -->
 
-The 165 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 164 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Model training** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -73,7 +73,7 @@ Reach for it to get a strong tabular baseline from one call, or to find out how 
 **Short:** Managed training jobs on ephemeral AWS clusters, with the SageMaker model-parallel and data-parallel libraries.
 **Kind:** tech
 **Lang:** *
-**Roles:** model-training/distributed-training @1, ml-lifecycle/ml-platform-and-pipelines @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** model-training/distributed-training @1, ml-lifecycle/ml-platform-and-pipelines @2
 
 A training job is a container image, an entry point, an instance type and count, and S3 paths for input and output. SageMaker provisions the cluster, streams data in through file, pipe or fast-file mode, runs the job and tears the instances down, so you pay only for the duration; checkpoints written to S3 mean a spot-interrupted job resumes rather than restarts. Distributed runs use its data-parallel and model-parallel libraries or plain `torchrun`.
 
@@ -759,16 +759,6 @@ Around that core sit the layers, losses and optimizers in `torch.nn` and `torch.
 **Kind:** api
 **Lang:** python
 **Roles:** model-training/distributed-training @1
-
-### PyTorch FSDP
-**Short:** PyTorch fully sharded data parallel: parameters, gradients and optimizer state split across ranks to fit big models.
-**Kind:** tech
-**Lang:** python
-**Roles:** model-training/distributed-training @1, gpu/multi-gpu-and-collectives @2
-
-Where distributed data parallel keeps a full copy of the model on every GPU, this shards the parameters, gradients and optimizer state across ranks, so aggregate memory rather than per-GPU memory sets the model size you can train. Each unit's weights are all-gathered immediately before its forward and backward and freed straight after, and gradients are reduce-scattered instead of all-reduced, which is why communication volume is higher than DDP's for the same step.
-
-Reach for it when the model plus its optimizer state will not fit one GPU; when it does fit, DDP is simply faster. The knobs deciding whether it performs are the wrapping policy, which sets how much is gathered at once, mixed precision, and activation checkpointing. Checkpoint format is the operational trap, since a sharded state dict is not interchangeable with a full one without an explicit conversion.
 
 ### PyTorch Lightning
 **Short:** Structured training-loop framework over PyTorch: removes boilerplate and plugs in multi-GPU strategies and logging.

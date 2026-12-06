@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: security -->
 
-The 253 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 248 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Security & identity** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -23,7 +23,7 @@ Use it wherever agents cross a trust boundary, so an incoming request carries a 
 **Short:** AWS Certificate Manager: issues, stores and auto-renews TLS certificates for AWS load balancers and CDN.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1
 
 A public certificate is free, and ACM handles the DNS or email validation, holds the private key, and renews automatically before expiry, so certificate expiry stops being the recurring outage it is when someone has to remember to renew. The natural fit is a certificate attached to an integrated service such as an ALB, NLB, CloudFront distribution or API Gateway, where rotation is invisible to you. Two rules bite in practice: a certificate used by CloudFront must be issued in `us-east-1` no matter where the rest of the stack lives, and DNS validation keeps renewing only while the validation CNAME stays in the zone, so deleting it silently breaks the next renewal. ACM Private CA is the separately billed offering for issuing internal certificates to your own workloads.
 
@@ -165,7 +165,7 @@ Use it when you want red-teaming that keeps finding new angles rather than repla
 **Short:** AWS managed content and topic filtering for LLMs, with versioned policies and a standalone ApplyGuardrail API.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/ai-safety-and-guardrails @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/ai-safety-and-guardrails @1
 
 A guardrail is a policy object combining content filters with per-category strength, denied topics written in natural language, word and PII filters, and contextual grounding checks; it evaluates the input prompt and the output completion as separate passes. You edit a DRAFT and publish immutable numbered versions, so pinning a version in production makes a policy change a deployable artifact rather than a live config edit. Because `ApplyGuardrail` runs a policy without invoking a model, the same policy can screen retrieved documents before they reach a prompt, or guard a model that is not hosted on Bedrock at all. Reach for it when you are already on AWS and want filtering you do not maintain -- it bills per request, and its topic definitions are coarser than a classifier trained on your own labelled data.
 
@@ -189,7 +189,7 @@ Reach for it for application authorization where policies should be data you can
 **Short:** AWS managed identity service: OIDC/OAuth2 user pools, hosted sign-in, MFA and federated identity providers.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/authentication-and-identity @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/authentication-and-identity @1
 
 It is two services that are easy to confuse. A user pool is the directory and OpenID Connect provider: sign-up and sign-in, password policies, multi-factor authentication, a hosted sign-in page, federation to social and SAML providers, and issued identity, access and refresh tokens. An identity pool does something different, exchanging a token from a user pool or an external provider for temporary IAM credentials so a mobile or browser client can call AWS services directly under a scoped role.
 
@@ -219,7 +219,7 @@ Use it so database access is governed by the same IAM policies and CloudTrail tr
 **Short:** AWS managed key service: creates and rotates keys and performs envelope encryption without exposing key material.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, security/privacy-and-compliance @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1, security/privacy-and-compliance @3
 
 Key material never leaves the service's HSMs. For small payloads you call `Encrypt` and `Decrypt` directly, but the pattern that matters is `GenerateDataKey`: KMS returns a fresh data key twice, once in plaintext and once encrypted under your KMS key. You encrypt the data locally with the plaintext copy, discard it from memory, and store the encrypted copy next to the ciphertext — which is why encrypting a terabyte does not mean a terabyte of traffic to KMS, and why the blast radius of a single leaked data key is one object.
 
@@ -245,7 +245,7 @@ Reach for it to answer where the sensitive data actually is across accounts, a q
 **Short:** AWS managed secret store with versioning and built-in automatic rotation for database credentials and API keys.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1
 
 A secret is a versioned value with staging labels (`AWSCURRENT`, `AWSPENDING`, `AWSPREVIOUS`), and rotation is a Lambda function following a four-step contract: create a new credential, set it on the target, test it, then move the label. That sequence is what allows a credential to be rotated without a window in which the old one is already dead and the new one is not yet live. AWS supplies ready-made rotation functions for its own database services, which is where this earns its price over cheaper stores. Access is IAM-controlled and values are KMS-encrypted, and because billing is per secret per month plus per API call, the client-side caching libraries matter: fetching the secret on every request is the expensive mistake. Without managed rotation, SSM Parameter Store holds `SecureString` values for far less.
 
@@ -253,21 +253,11 @@ A secret is a versioned value with staging labels (`AWSCURRENT`, `AWSPENDING`, `
 **Short:** Cheap AWS store for configuration parameters and KMS-encrypted secrets, versioned and readable via IAM.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, apis-frameworks/dependency-injection-and-config @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1, apis-frameworks/dependency-injection-and-config @2
 
 Parameters are named on a path hierarchy, typed `String`, `StringList` or `SecureString`, and versioned on every write. A `SecureString` is encrypted with a KMS key and returned in clear only when the caller passes `--with-decryption` and holds both the parameter and the key permissions. `GetParametersByPath` pulls a whole environment's configuration in one call, and labels let you pin a known-good version.
 
 Reach for it as the default home for configuration and for secrets that do not need managed rotation, since the standard tier is free and every AWS service already integrates with it. Know the ceilings first: standard parameters cap at 4 KB with modest throughput, the advanced tier bills per parameter per month, and there is no built-in rotation because a schedule only invokes your own code. Secrets Manager is the upgrade when rotation is the requirement.
-
-### AWS WAF
-**Short:** AWS web application firewall: managed and custom rules blocking common attack patterns at the edge.
-**Kind:** tech
-**Lang:** *
-**Roles:** security/supply-chain-and-runtime-security @1, traffic-edge/rate-limiting-and-resilience @2, platform-delivery/cloud-platform-and-cost @3
-
-Rules live in a web ACL attached to CloudFront, an Application Load Balancer, API Gateway, AppSync or Cognito, and each request is evaluated in priority order until one allows, blocks, counts or challenges it. Managed rule groups from AWS and vendors cover the common families, and your own rules match on headers, URI, body, IP set, geography or a rate-based counter. Every rule consumes capacity units from a fixed budget per ACL, which is the real constraint on how elaborate a policy can get.
-
-Reach for it as the edge layer absorbing scanner traffic, obvious injection attempts and abusive request rates before they reach your application. Deploy every new rule in count mode first and read the sampled requests, because a managed group promoted straight to block will refuse legitimate traffic. It filters patterns, not logic, so it does not fix the injectable query or the missing authorization check underneath.
 
 ### Azure AD
 **Short:** Microsoft's cloud identity provider (now Entra ID) issuing OIDC/OAuth tokens for SSO, MFA and conditional access.
@@ -283,7 +273,7 @@ It is the default identity provider anywhere Microsoft 365 already runs, because
 **Short:** Microsoft managed moderation API: severity-scored text/image categories, Prompt Shields and groundedness detection.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/ai-safety-and-guardrails @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/ai-safety-and-guardrails @1
 
 It returns per-category severity scores for text and images across hate, sexual, violence and self-harm rather than a single allow or block verdict, so you set the thresholds and can be stricter about one category than another. Two additional detectors matter for LLM applications: prompt shields flag both direct jailbreak attempts in user input and instructions smuggled inside retrieved documents, and groundedness detection checks whether a response is actually supported by the sources you provide.
 
@@ -293,7 +283,7 @@ Reach for it when you need a moderation layer without training or hosting a clas
 **Short:** Azure managed store for secrets, certificates and keys, with HSM-backed key management and rotation.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1
 
 One service holds three object types with different semantics: secrets are arbitrary strings you read back, certificates bundle a key with issuance and automatic renewal, and keys never leave the vault at all — you send data or a digest and the vault performs the sign, verify, wrap or unwrap operation, HSM-backed in the Premium tier or in Managed HSM.
 
@@ -345,7 +335,7 @@ Add it when the JDK genuinely lacks the algorithm or format you need, not reflex
 **Short:** Intercepting proxy and DAST scanner for probing a running web application for vulnerabilities.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/supply-chain-and-runtime-security @1, devtools/testing-and-mocking @3
+**Roles:** security/supply-chain-and-runtime-security @1, workbench/api-client-and-http-debugging @2, devtools/testing-and-mocking @3
 
 Everything routes through the intercepting proxy: point a browser at Burp, the traffic lands in HTTP history, and from there a request goes to Repeater for hand-editing, to Intruder for automated payload iteration over marked positions, or to the scanner, which both passively flags issues in observed traffic and actively probes with crafted payloads. The session-handling rules and macros are what keep it authenticated while doing so.
 
@@ -451,7 +441,7 @@ Reach for it when reproducing or teaching a classic attack and you want code tha
 **Short:** Google Cloud's identity and access management: service accounts, roles and policy bindings on every resource.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @1
 
 A policy is a set of bindings attaching a role, whether basic, predefined or custom, to members, and it is set on a node of the resource hierarchy: organisation, folder, project or an individual resource. Policies inherit downward and are additive, so a grant made at project level cannot be narrowed further down, which is what deny policies exist to correct. Conditions add attribute tests on request time, resource name or tags, and service accounts are first-class members so workloads are principals in the same model.
 
@@ -703,7 +693,7 @@ Reach for it to scrub prompts, logs and documents before they cross a boundary, 
 **Short:** Google Cloud managed secret store with versioning, IAM-scoped access and rotation.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1
 
 A secret is a named resource holding immutable versions: you add a version and move the `latest` alias rather than editing in place, so a bad rotation is a one-line rollback and every access is attributable in audit logs. Access control is plain IAM granted per secret, and workloads on GCP authenticate with their own service-account identity, which removes the bootstrap problem of needing a credential in order to fetch credentials.
 
@@ -873,7 +863,7 @@ The entire surface of AWS is one API guarded by this, so the discipline is grant
 **Short:** AWS single sign-on service: central workforce identity, permission sets and federated access across accounts.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @2, cloud/landing-zone-and-governance @3
 
 It is the workforce front door across many AWS accounts. Users come from its own directory or an external identity provider over SAML with SCIM provisioning, and a permission set, effectively a named policy bundle, is assigned to a group for a set of accounts. Identity Center then provisions the corresponding role into each account, so a person picks an account and role from a portal and receives short-lived credentials, with `aws sso login` doing the same for the CLI and SDKs.
 
@@ -947,7 +937,7 @@ Use it where the platform genuinely checks signatures, such as artifacts consume
 **Short:** Java SDKs for cloud key management services, used to keep the KEK in an HSM and do envelope encryption.
 **Kind:** tech
 **Lang:** java
-**Roles:** security/secrets-and-cryptography @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1, cloud/cloud-cli-and-sdk @3
 
 The shape is the same across AWS, Google Cloud and Azure: the SDK never hands you the key encryption key, so you ask the service to generate a data key, receive it both in plaintext and wrapped, encrypt locally with the plaintext copy, zero it, and persist the wrapped copy beside the ciphertext. Higher-level libraries such as the AWS Encryption SDK or Tink's KMS integration implement that envelope and its message format for you, including data-key caching so a hot path does not call the service per record.
 
@@ -1187,7 +1177,7 @@ Reach for it when a computation must run somewhere you do not trust with the pla
 **Short:** CLI that installs a local CA and issues trusted development TLS certificates so localhost can run real HTTPS/HTTP2.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, devtools/version-control-and-workbench @3
+**Roles:** security/secrets-and-cryptography @1, workbench/terminal-and-shell @3
 
 It generates a local certificate authority once, installs that CA into the system trust store and into the browser stores that keep their own, then issues leaf certificates for whatever names you ask for, including `localhost`, `127.0.0.1` and wildcard development domains. Because the CA is trusted locally, the browser shows an ordinary padlock with no exception to click, so features gated behind a secure context such as service workers and HTTP/2 work in development.
 
@@ -1218,16 +1208,6 @@ Reach for it when you need a third-party comparable safety result for a chat-fac
 Loading a model file is code execution in disguise, because Python pickle, which PyTorch checkpoints and many scikit-learn artifacts use, can name arbitrary callables to invoke during deserialization. ModelScan reads the file without executing it, walking the opcodes or graph for the format at hand, whether a pickle-based checkpoint, an HDF5 Keras model or a TensorFlow SavedModel, and reports the operations capable of running code with a severity per finding.
 
 Run it on anything downloaded from a model hub or received from a third party, in CI before the artifact is promoted, because a poisoned checkpoint executes with the privileges of your training or serving process. It is a static scanner, so it recognises known dangerous patterns and can be evaded by a novel one; the durable fix is preferring formats that cannot carry code, above all safetensors, and loading untrusted artifacts in a sandbox.
-
-### ModSecurity
-**Short:** Open-source web application firewall module for nginx/Apache, usually run with the OWASP Core Rule Set.
-**Kind:** tech
-**Lang:** *
-**Roles:** security/supply-chain-and-runtime-security @1, traffic-edge/proxy-and-load-balancer @2
-
-The engine parses an HTTP transaction into phases covering request headers, request body, response headers, response body and logging, and evaluates `SecRule` directives against variables at each phase, applying transformations before matching so an attack cannot hide behind URL encoding or case. In practice nobody writes the rules: the OWASP Core Rule Set is what gets deployed, scoring each match into an anomaly total and blocking only when the total crosses a threshold, with paranoia levels trading detection against false positives.
-
-Reach for it when you terminate TLS on your own nginx or Apache and want rule-based filtering without a cloud WAF. Start in detection-only mode and tune exclusions against real traffic, because the Core Rule Set at default paranoia will block legitimate requests carrying JSON, base64 or free text. The project is now maintained under OWASP after its original vendor stepped back, body inspection costs memory and latency, and none of it substitutes for parameterised queries and output encoding.
 
 ### Mozilla Observatory
 **Short:** Online scanner grading a site's HTTP security headers, TLS configuration and cookie flags.
@@ -1378,7 +1358,7 @@ Treat it as the checklist for any new OAuth deployment and as the baseline that 
 **Short:** Reverse proxy that adds OIDC or OAuth 2.0 login in front of applications that have no login support of their own.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/authentication-and-identity @1, traffic-edge/proxy-and-load-balancer @2
+**Roles:** security/authentication-and-identity @1, security/zero-trust-access @2, traffic-edge/proxy-and-load-balancer @2
 
 It redirects unauthenticated users to the identity provider, such as Keycloak, keeps the session in a cookie, and passes the user's identity to the upstream app in headers. It suits internal dashboards and admin tools. The upstream app must accept traffic only from the proxy, or anyone can set those headers.
 
@@ -1644,7 +1624,7 @@ Deploy it wherever image signing is meant to be an actual control, because a sig
 **Short:** Open-source cloud security posture scanner auditing AWS/Azure/GCP config against CIS and compliance benchmarks.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/supply-chain-and-runtime-security @1, security/privacy-and-compliance @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/cloud-security-and-siem @1, security/supply-chain-and-runtime-security @2, security/privacy-and-compliance @2
 
 Prowler runs a large library of individual checks against a cloud account using read-only credentials, with hundreds for AWS and growing coverage for Azure, Google Cloud and Kubernetes, and each finding names the resource, the severity and the remediation. Checks are grouped into compliance frameworks, so one scan reports against CIS benchmarks and against control sets such as PCI, HIPAA, SOC 2 or GDPR, with output to JSON, CSV, HTML or straight into Security Hub.
 
@@ -1727,16 +1707,6 @@ Decoding is where the security actually lives. Always pass the expected `algorit
 Permissions attach to roles and roles to identities, so access is granted by the job someone does rather than person by person, and revoking a role revokes everything it implied at once. In practice the model is a small lattice: roles can inherit, bindings can be scoped to a namespace, project or tenant, and the check reduces to whether any role bound to the caller carries the permission for this action on this resource, which is cheap enough to evaluate per request.
 
 It is the right default because it is legible, so an auditor can read who has what and joiner-mover-leaver becomes a role change. It runs out where the decision depends on the specific object, such as the owner of this document, the region of this record or the amount on this transaction, since adding a role per case produces role explosion. That is where ABAC or a policy engine such as OPA or Cedar takes over, usually alongside RBAC rather than replacing it.
-
-### Rebuff
-**Short:** Prompt-injection detector combining heuristics, an LLM check, a vector store of known attacks and canary tokens.
-**Kind:** tech
-**Lang:** python
-**Roles:** security/ai-safety-and-guardrails @1
-
-Rebuff layers cheap-to-expensive checks over an incoming prompt: heuristic patterns for known injection phrasings, a similarity lookup against a vector store of attacks seen before, a dedicated LLM call asked to judge whether the input is an injection attempt, and a canary token planted in the system prompt whose appearance in any output proves the prompt leaked.
-
-No layer is sufficient alone — a paraphrase defeats the heuristics and the judging model can itself be argued around — so treat it as a filter that raises an attacker's cost, not a boundary you can rely on. The real containment is elsewhere: least-privilege tool permissions, human approval on destructive actions, and scanning what the model is about to send back.
 
 ### Red Hat build of Keycloak
 **Short:** Red Hat's supported downstream distribution of Keycloak, the successor of Red Hat Single Sign-On.
@@ -1826,7 +1796,7 @@ Reach for them directly when building a sandbox rather than consuming one, such 
 **Short:** Google Cloud's managed secret store with versioning, IAM-scoped access and audit logging.
 **Kind:** tech
 **Lang:** *
-**Roles:** security/secrets-and-cryptography @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** security/secrets-and-cryptography @1
 
 Each secret is a container of immutable versions: you add a version and the latest alias moves, so a bad value is rolled back by pointing at the previous version rather than by editing in place, and pinning an explicit version number is what makes deployments reproducible. Access is IAM at the secret level, values are encrypted at rest with Google-managed or customer-managed keys, and every access appears in audit logs. Workloads authenticate as their own service account, so no bootstrap credential is needed.
 
@@ -1968,16 +1938,6 @@ That is what makes it fit GitOps: the whole desired state including secrets live
 It is the authorization-server half of OAuth2 for Spring, replacing the long-deprecated Spring Security OAuth project. Clients are `RegisteredClient` records carrying an id, secret, allowed grant types, redirect URIs and scopes, and the server implements authorization code with PKCE, client credentials, refresh tokens and the device flow, plus OIDC discovery, a JWKS endpoint backed by the key source you configure, and token introspection and revocation. Token contents are shaped by a customizer bean.
 
 Reach for it when you must issue your own tokens, whether for an internal identity provider, a product that is itself an OAuth provider, or an air-gapped environment, rather than validating someone else's. Be clear about what you take on: an authorization server is the login path for everything behind it, so key management, client registration, consent, high availability and upgrades all become operational problems that Keycloak, Auth0, Okta or Cognito exist to absorb.
-
-### Spring Security 6.x
-**Short:** Spring's security framework: filter chain, authentication providers, method security, SecurityContext propagation.
-**Kind:** tech
-**Lang:** java
-**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @2, apis-frameworks/aop-middleware-and-scheduling @3
-
-This is the Jakarta-namespace generation that arrived with Spring Boot 3, and it removed the configuration style most existing code used: the configurer adapter base class is gone in favour of declaring `SecurityFilterChain` and `AuthenticationManager` beans, and the lambda DSL replaced the chained builder calls. Matcher methods were renamed to `requestMatchers`, and the authorization internals moved to `AuthorizationManager`, which is what lets the same rules express both web and method security.
-
-You are on it if you are on Boot 3, and the upgrade from 5.x is mostly mechanical but wide, since every security configuration class changes and behavioural changes such as stricter request matching can silently alter which rules apply. Read the migration guide rather than fixing compile errors one at a time, and re-test matcher order afterwards, because the first matching rule wins and a permissive pattern moved up during refactoring quietly opens an endpoint.
 
 ### Spring Security 7.x
 **Short:** Spring's security framework: filter chain, authentication, method security, CSRF and security headers.
@@ -2310,16 +2270,6 @@ change, and the vendor holds data the business cannot operate without.
 **Kind:** tech
 **Lang:** *
 **Roles:** security/authentication-and-identity @1, llm-apps/agent-framework @3
-
-### WAF
-**Short:** Web application firewall: rule-based filtering of HTTP requests at the edge, plus per-endpoint rate limiting.
-**Kind:** concept
-**Lang:** *
-**Roles:** security/supply-chain-and-runtime-security @1, traffic-edge/rate-limiting-and-resilience @2
-
-A web application firewall inspects HTTP requests, and sometimes responses, against rules before they reach the application: signatures for injection, cross-site scripting and traversal patterns, protocol validation, address and geography lists, bot signals, and per-endpoint rate limits. Mature rule sets score matches into an anomaly total and act on the total rather than blocking on any single hit, which is what keeps false positives tolerable. It must terminate or otherwise see inside TLS to work at all.
-
-Deploy one to absorb background scanning, buy time on a newly disclosed vulnerability while a real fix ships, and enforce rate limits at the edge instead of in every service. Be honest about what it is: pattern matching over a request, so it does not know your authorization rules, cannot see a broken object-level access check, and is bypassable by an attacker who understands encoding. Always run new rules in count mode first, since a default rule set will block legitimate requests carrying JSON, markup or free text.
 
 ### WildGuard
 **Short:** Open safety moderation model and benchmark covering prompt harm, response harm and refusal, calibration-aware.

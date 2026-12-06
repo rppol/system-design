@@ -666,7 +666,7 @@ scope. This is the configuration that would have stopped every case in Birsan's 
 | Nx | Task orchestration | 23.3.0, inferred project graph, distributed cache |
 | Sigstore | Signing | Keyless signing and transparency log behind npm provenance |
 | Renovate | Update automation | Grouped PRs, scheduling, cooling-off windows |
-| Socket | Supply-chain analysis | Flags install scripts, network use and obfuscation in a PR |
+| Socket.dev | Supply-chain analysis | Flags install scripts, network use and obfuscation in a PR |
 | Syft | SBOM generation | Produces an SPDX or CycloneDX inventory from a tree |
 
 ---

@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: caching -->
 
-The 63 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 62 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Caching** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -47,7 +47,7 @@ Reach for it in an asyncio service that should move from a process-local cache i
 **Short:** AWS's managed Redis and Valkey cache service, with Valkey the default and cheapest engine and cluster mode optional.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @2
 
 It runs the engine for you — provisioning, patching, failover, backups and a stable endpoint — with the choice between a single primary-replica group and cluster mode across shards made at creation time and awkward to change later. Valkey became the default after the Redis licence change and is priced below the Redis option.
 
@@ -57,7 +57,7 @@ Reach for it when you want Redis semantics without operating the fleet. The trad
 **Short:** AWS's durable Redis-compatible store, committing writes to a multi-AZ transaction log before acknowledging them.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @1
 
 Ordinary Redis replication is asynchronous, so a primary can acknowledge a write and lose it in a failover. MemoryDB puts a distributed transaction log across availability zones in front of the acknowledgement, which makes it a system of record rather than a cache while keeping the same commands, data structures and clients.
 
@@ -101,7 +101,7 @@ Reach for it for a read-mostly key-value workload where DynamoDB's single-digit 
 **Short:** AWS managed Redis/Valkey and Memcached with automatic failover, multi-AZ and cluster mode.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @3
 
 You choose an engine and AWS runs it: node provisioning, patching, backups, parameter groups, CloudWatch metrics, and for Redis or Valkey a replication group with automatic failover to a replica behind an endpoint that follows the primary. Cluster mode shards across several node groups behind a configuration endpoint, and a serverless option removes node sizing entirely. Data stays inside your VPC, with encryption in transit and at rest and IAM or AUTH-based access control.
 
@@ -161,7 +161,7 @@ Two wins, and the second is the bigger one: latency falls because bytes travel a
 **Short:** Global edge network: CDN caching, TLS termination, WAF/DDoS mitigation, rate limiting, DNS and edge compute.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/http-and-cdn-cache @1, traffic-edge/proxy-and-load-balancer @2, traffic-edge/rate-limiting-and-resilience @2, traffic-edge/service-mesh-and-discovery @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/http-and-cdn-cache @1, traffic-edge/edge-network-dns-and-waf @2, traffic-edge/proxy-and-load-balancer @2, traffic-edge/rate-limiting-and-resilience @2, traffic-edge/service-mesh-and-discovery @3
 
 You point your domain's DNS at Cloudflare and it becomes a reverse proxy in front of the origin: TLS terminates at the nearest point of presence, cacheable responses are served from there, and volumetric attacks are absorbed before any packet reaches your servers. Cache behaviour follows your `Cache-Control` headers plus cache rules you configure, and Workers run JavaScript or WASM at the edge for rewriting, auth checks, rate limiting or small APIs with no origin round trip at all.
 
@@ -171,7 +171,7 @@ Two consequences worth internalizing. Proxying means Cloudflare terminates your 
 **Short:** AWS CDN that caches HTTP responses at edge PoPs and terminates TLS, WAF and edge compute there.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/http-and-cdn-cache @1, traffic-edge/proxy-and-load-balancer @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/http-and-cdn-cache @1, traffic-edge/proxy-and-load-balancer @2
 
 CloudFront is AWS's CDN. You define a distribution with one or more origins — an S3 bucket, a load balancer, any HTTP server — and a cache policy that says which headers, cookies and query strings form the cache key; requests then terminate at the nearest edge location, which serves from cache or fetches once from origin. TLS terminates at the edge with an ACM certificate, and AWS WAF and Shield attach there, so filtering happens before traffic reaches your region.
 
@@ -211,7 +211,7 @@ Reach for it on read-heavy GET endpoints whose responses are the same for many u
 **Short:** CDN and edge cloud: cacheing PoPs with instant purge, TLS termination, WAF/DDoS protection and edge compute.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/http-and-cdn-cache @1, traffic-edge/proxy-and-load-balancer @2, traffic-edge/rate-limiting-and-resilience @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/http-and-cdn-cache @1, traffic-edge/proxy-and-load-balancer @2, traffic-edge/rate-limiting-and-resilience @3, traffic-edge/edge-network-dns-and-waf @3
 
 Its edge is built on Varnish, which is why the configuration language is VCL and why you get unusually direct control over the cache: you write the request and response logic that runs at the PoP rather than filling in a form. Two features follow from that lineage and define the product -- purge that propagates globally in well under a second, and surrogate keys, which tag a response with identifiers so every object touching one article or product is invalidated by a single call.
 
@@ -321,7 +321,7 @@ Reach for it when memoizing per-instance computed state on objects that come and
 **Short:** OpenAI's automatic reuse of a repeated prompt prefix across requests, cutting input token cost and time to first token.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/semantic-and-llm-cache @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/semantic-and-llm-cache @1
 
 There is nothing to enable. Requests are matched on their leading tokens, and a prefix seen recently and longer than a minimum length is served from cached state rather than recomputed, with the response reporting how many input tokens hit. Because the match is on an exact prefix, everything static -- system prompt, tool definitions, few-shot examples, retrieved documents that do not change -- must come before anything that varies per request, or the prefix diverges on the first differing token and nothing hits.
 
@@ -331,7 +331,7 @@ The gain is a discount on cached input tokens and a shorter time to first token,
 **Short:** Console view of prompt-cache hit rate and savings, driven by the usage.cache_* fields on each response.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/semantic-and-llm-cache @1, observability/tracing-apm-and-llm-observability @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/semantic-and-llm-cache @1, observability/tracing-apm-and-llm-observability @2
 
 ### Reactive Redis
 **Short:** Spring Data Redis's non-blocking template over the Netty-based Lettuce driver, for WebFlux applications.
@@ -357,7 +357,7 @@ Durability is RDB snapshots, an append-only file, or both, and replication is as
 **Short:** Redis Ltd's fully managed Redis across AWS, GCP and Azure, including active-active CRDT geo-replication.
 **Kind:** tech
 **Lang:** *
-**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @2
 
 It is the vendor's own hosted offering, so new server capabilities and the full set of core types arrive here first, and the active-active option replicates a database between regions using conflict-free replicated data types rather than a single writer — concurrent writes in two regions converge instead of one of them being rejected.
 
@@ -441,16 +441,6 @@ It sits over the Lettuce or Jedis driver and gives you `RedisTemplate` with type
 
 Reach for it in any Spring application talking to Redis, which is close to automatic given the Boot starter. The decision that actually matters is serialization: the default is JDK serialization, which produces unreadable, Java-only, version-fragile bytes, so configure `StringRedisSerializer` for keys and a JSON serializer for values before anything reaches production. Prefer Lettuce as well, which is the default and is thread-safe over a single shared connection.
 
-### Spring Data Redis 3.x
-**Short:** Spring's Redis integration: RedisTemplate, reactive template, @RedisHash repositories and pub/sub listeners.
-**Kind:** tech
-**Lang:** java
-**Roles:** caching/distributed-cache @1, data-access/orm-and-data-mapping @2, data-movement/message-broker @3
-
-The same module named by major version, because the 3.x line is the one aligned with Spring Framework 6 and Jakarta EE and therefore what a current Spring Boot 3 application uses. The surface is `RedisTemplate` and its reactive counterpart, `@RedisHash` repositories over Redis hashes with secondary indexes the framework maintains for you, a `RedisMessageListenerContainer` for pub/sub, and stream operations with consumer groups.
-
-Version matters here mostly for the migration: package names moved to `jakarta`, long-deprecated methods went away, and the driver defaults settled on Lettuce. Reach for it as the standard Redis access layer in a Boot 3 service, and treat the repository abstraction with some care -- `@RedisHash` maintains index keys and expirations on your behalf, and objects deleted outside the repository leave those index entries orphaned.
-
 ### Spring Session
 **Short:** Moves HTTP session state into Redis or a database so any instance can serve a request without sticky sessions.
 **Kind:** tech
@@ -481,6 +471,26 @@ The starter brings in Spring Data Redis and Lettuce and auto-configures a `Lettu
 
 Reach for it as the default way to talk to Redis from Boot. Two things to configure rather than inherit: the connection pool, since `commons-pool2` must be on the classpath and pooling enabled before the pool properties do anything, and serialization, because the default JDK serializer for cache values produces opaque bytes nothing outside the JVM can read and that break when a class changes. Set a per-cache TTL too; the default is no expiry at all.
 
+### spring-boot-starter-session-data-redis
+**Short:** Backs HttpSession with Redis so any instance can serve any request; removes sticky sessions from horizontal scaling.
+**Kind:** tech
+**Lang:** java
+**Roles:** caching/distributed-cache @1, security/authentication-and-identity @2
+
+Each session becomes a Redis hash plus supporting keys, and enabling it is one annotation or a Boot property. Expiry is deliberately belt-and-braces: the hash carries a native TTL so it disappears on its own, and a separate sorted set of expiry times is polled by a background task so the session-destroyed event actually fires -- Redis key expiration is lazy and would not otherwise notify anything reliably. The indexed variant adds a secondary index so sessions can be found by principal.
+
+Reach for it as the default clustered session store: reads are sub-millisecond, expiry is native, and it removes sticky sessions from the load balancer. Get the serializer right, since the JDK default makes session data unreadable and brittle across deployments, and configure `notify-keyspace-events` if you depend on session events. Remember the sessions are only as durable as the Redis instance holding them.
+
+### spring-boot-starter-session-jdbc
+**Short:** Spring Session store keeping HTTP sessions in SPRING_SESSION tables, with scheduled expiry cleanup.
+**Kind:** tech
+**Lang:** java
+**Roles:** caching/distributed-cache @1, security/authentication-and-identity @2, data-stores/relational @3
+
+Two tables do the work: `SPRING_SESSION` holds one row per session with its id, creation and last-access times and expiry, and `SPRING_SESSION_ATTRIBUTES` holds one row per attribute with the value as a serialized blob. Boot can create both from the bundled DDL for your dialect. Nothing expires by itself, so a scheduled task deletes rows past their expiry time on a fixed interval.
+
+Reach for it when a relational database is already there and standing up another service for sessions is not justified -- it is the least-infrastructure clustered option, and it is transactional and backed up alongside everything else. The cost is that every request touches the database, and session writes are frequent because the last-access time changes on each one, so this competes with your real queries for connections. Past modest traffic, Redis is the right move.
+
 ### spring-session-core
 **Short:** Store-agnostic Session and SessionRepository abstractions plus the filter that replaces HttpSession.
 **Kind:** tech
@@ -501,16 +511,6 @@ Sessions are stored as documents in a collection with the attributes serialized 
 
 Reach for it when MongoDB is already the datastore and adding Redis purely for sessions is not worth the operational surface. Two consequences follow. The TTL monitor runs periodically rather than instantly, so an expired session can linger briefly and must be judged invalid by its expiry timestamp rather than by its presence. And every session read and write is a round trip against your primary datastore, load that Redis would have absorbed.
 
-### spring-session-data-redis
-**Short:** Backs HttpSession with Redis so any instance can serve any request; removes sticky sessions from horizontal scaling.
-**Kind:** tech
-**Lang:** java
-**Roles:** caching/distributed-cache @1, security/authentication-and-identity @2
-
-Each session becomes a Redis hash plus supporting keys, and enabling it is one annotation or a Boot property. Expiry is deliberately belt-and-braces: the hash carries a native TTL so it disappears on its own, and a separate sorted set of expiry times is polled by a background task so the session-destroyed event actually fires -- Redis key expiration is lazy and would not otherwise notify anything reliably. The indexed variant adds a secondary index so sessions can be found by principal.
-
-Reach for it as the default clustered session store: reads are sub-millisecond, expiry is native, and it removes sticky sessions from the load balancer. Get the serializer right, since the JDK default makes session data unreadable and brittle across deployments, and configure `notify-keyspace-events` if you depend on session events. Remember the sessions are only as durable as the Redis instance holding them.
-
 ### spring-session-hazelcast
 **Short:** Spring Session backend storing sessions in a distributed Hazelcast IMap.
 **Kind:** tech
@@ -520,16 +520,6 @@ Reach for it as the default clustered session store: reads are sub-millisecond, 
 The repository stores each session as an entry in a distributed `IMap`, so sessions are partitioned across the Hazelcast cluster with a backup copy on another member and survive the loss of a node. Expiry uses a map entry TTL together with a listener that turns eviction into the session-destroyed event, and an entry processor updates a single attribute in place on the member owning the partition rather than reading and rewriting the whole session across the network.
 
 Reach for it when Hazelcast is already the clustering layer, particularly embedded in the same JVMs, where a session read may be served from the local partition or a near-cache with no network hop at all. Against that, a session store is a modest job for an in-memory data grid: if Hazelcast is not already present Redis is far less to run, and embedding the grid couples your application's memory and cluster membership to it.
-
-### spring-session-jdbc
-**Short:** Spring Session store keeping HTTP sessions in SPRING_SESSION tables, with scheduled expiry cleanup.
-**Kind:** tech
-**Lang:** java
-**Roles:** caching/distributed-cache @1, security/authentication-and-identity @2, data-stores/relational @3
-
-Two tables do the work: `SPRING_SESSION` holds one row per session with its id, creation and last-access times and expiry, and `SPRING_SESSION_ATTRIBUTES` holds one row per attribute with the value as a serialized blob. Boot can create both from the bundled DDL for your dialect. Nothing expires by itself, so a scheduled task deletes rows past their expiry time on a fixed interval.
-
-Reach for it when a relational database is already there and standing up another service for sessions is not justified -- it is the least-infrastructure clustered option, and it is transactional and backed up alongside everything else. The cost is that every request touches the database, and session writes are frequent because the last-access time changes on each one, so this competes with your real queries for connections. Past modest traffic, Redis is the right move.
 
 ### SpringSessionBackedSessionRegistry
 **Short:** Cluster-wide session registry on Spring Session, replacing the per-JVM one so concurrent-session limits hold.

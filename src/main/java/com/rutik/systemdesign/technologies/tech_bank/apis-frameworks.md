@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: apis-frameworks -->
 
-The 518 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 503 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **APIs & app frameworks** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -158,12 +158,6 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1
-
-### @EnableBatchProcessing
-**Short:** Spring Batch annotation registering job repository and launcher beans; Boot 3 auto-configures these, so omit it.
-**Kind:** api
-**Lang:** java
-**Roles:** apis-frameworks/aop-middleware-and-scheduling @1, data-movement/task-queue-and-jobs @2, apis-frameworks/dependency-injection-and-config @3
 
 ### @EnableIntegration
 **Short:** Spring annotation bootstrapping the Spring Integration infrastructure: channels, endpoints and message-handling beans.
@@ -561,7 +555,7 @@ non-Turing-complete evaluation with predictable cost is a requirement.
 **Short:** JavaScript/TypeScript GraphQL client with a normalized in-memory cache, query hooks and subscription support.
 **Kind:** tech
 **Lang:** js
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, caching/in-process-cache @3
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, frontend/state-and-data-fetching @2, caching/in-process-cache @3
 
 The cache is what distinguishes it. Results are normalized into a flat store keyed by
 `__typename` plus `id`, so an entity fetched by one query is the same object everywhere it
@@ -781,7 +775,7 @@ format.
 **Short:** Java client library for AWS services, with non-blocking HTTP and built-in jittered retry and adaptive rate limiting.
 **Kind:** tech
 **Lang:** java
-**Roles:** apis-frameworks/web-framework-and-http-client @1, traffic-edge/rate-limiting-and-resilience @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** apis-frameworks/web-framework-and-http-client @1, traffic-edge/rate-limiting-and-resilience @2, cloud/cloud-cli-and-sdk @3
 
 The v2 rewrite made clients immutable and thread-safe, so one client per service is built at
 startup and shared, and it separated the HTTP layer behind an interface: a synchronous Apache
@@ -819,23 +813,6 @@ artifacts rather than the aggregate, or the jar and the cold start both balloon.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/rpc-graphql-and-streaming @1, data-access/orm-and-data-mapping @3
-
-### BloomRPC
-**Short:** Open-source desktop GUI gRPC client that loads `.proto` files and issues calls; the project is archived and unmaintained.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/testing-and-mocking @3
-
-It loads a `.proto` file or a directory of them and renders one editable JSON request per
-method with a response, status and metadata pane, so exploring an unfamiliar service needs no
-client code at all — which is why it was widely described as the Postman of gRPC. Unary and
-streaming calls both work and requests can be saved into collections.
-
-The repository is archived and no longer developed, so it lags newer protobuf and gRPC
-features and is increasingly awkward to install on current operating systems. Kreya is the
-maintained successor with the same workflow, Postman has since grown native gRPC support, and
-`grpcurl` remains the answer for anything that must be scripted or checked into version
-control.
 
 ### Bridge
 **Short:** GoF structural pattern that splits an abstraction from its implementation so both can vary independently (JDBC, SLF4J).
@@ -1251,12 +1228,6 @@ compiler to startup, or with lazy beans to first use, and reflective containers 
 startup time and a proxying layer that distorts stack traces. For a small program, wiring by
 hand in `main` is fully compiler-checked and faster.
 
-### Dioxus
-**Short:** Rust UI framework with a React-like component model that targets the web through WebAssembly, desktop and mobile.
-**Kind:** tech
-**Lang:** rust
-**Roles:** apis-frameworks/web-framework-and-http-client @1
-
 ### DispatcherServlet
 **Short:** Spring MVC's front controller: receives every request and delegates to handler mapping, adapter and view.
 **Kind:** api
@@ -1446,24 +1417,6 @@ the better shape.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1
-
-### evans
-**Short:** Interactive gRPC client with a REPL that discovers services via reflection and calls methods by hand.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/testing-and-mocking @3
-
-The distinguishing feature is the REPL. You `show service`, `desc` a message, `service` to
-select one and then `call` a method, and Evans prompts field by field for the request, so
-exploring an unfamiliar API is a conversation rather than a hand-built JSON blob. It discovers
-the schema by reflection or from `.proto` files, and a headless mode runs a single call for
-scripting.
-
-Reach for it when poking at a service interactively from a terminal, especially with deeply
-nested request messages where the prompting saves real effort. The costs are that the
-interactive session is not a reproducible artifact and that repeated-field and oneof prompting
-gets tedious for large messages. For anything you want to keep, save a `grpcurl` invocation
-instead.
 
 ### ExchangeFilterFunction
 **Short:** WebClient's reactive filter SPI for intercepting outbound requests to add auth, retry or logging.
@@ -1704,8 +1657,8 @@ clearer.
 **Lang:** python
 **Roles:** apis-frameworks/design-patterns-and-principles @1, caching/in-process-cache @2, runtime-systems/collections-and-algorithms @3
 
-### GenericJackson2JsonRedisSerializer
-**Short:** Spring Data Redis serializer storing values as JSON with type info; safer across deploys than JDK serialization.
+### GenericJacksonJsonRedisSerializer
+**Short:** Spring Data Redis 4 serializer that stores values as Jackson 3 JSON with type info, safer across deploys than JDK serialization.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1, caching/distributed-cache @2
@@ -1741,16 +1694,6 @@ Dagger, which Google maintains for exactly that reason.
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/design-patterns-and-principles @2
 
-### GraphiQL
-**Short:** In-browser GraphQL IDE for exploring a schema, autocompleting and running queries against any GraphQL endpoint.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/version-control-and-workbench @3
-
-It loads the schema by introspection and gives you autocompletion, a documentation pane, a variables and headers editor, and a run button, so exploring an unfamiliar GraphQL API needs no client code. Most GraphQL servers, including Spring for GraphQL, can serve it at a path in development.
-
-Reach for it while designing or learning a schema and for reproducing a query a client reported. Introspection is normally disabled in production for the same reason you would not expose a schema browser, so treat it as a development and staging tool.
-
 ### GraphQL Federation spec
 **Short:** Specification for composing many GraphQL subgraphs into one supergraph schema served by a federated gateway.
 **Kind:** spec
@@ -1770,23 +1713,6 @@ at build time rather than discovered in production. The costs are a query planne
 request path, entity resolution turning one client query into several sequential subgraph
 fetches, and a composition step that becomes a shared release gate. For a single team, one
 schema is far simpler.
-
-### GraphQL Playground
-**Short:** Browser IDE for GraphQL: schema docs, autocomplete and an interactive query console.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/version-control-and-workbench @3
-
-It was the fork of GraphiQL that most GraphQL servers embedded for a while, adding tabs, a
-persisted history, editable HTTP headers and a dark theme, all driven by an introspection
-query against the endpoint. It is no longer maintained: the project was retired and its
-improvements were folded back into GraphiQL 2, with Apollo Sandbox as the other successor.
-
-Treat it as a legacy dependency to remove rather than something to add. If you find it wired
-into a server, the replacement is GraphiQL or Apollo Sandbox, both of which do the same job
-with current dependencies. The reason to care beyond tidiness is that any embedded IDE
-requires introspection to be enabled on the endpoint it points at, which is not something you
-want left switched on in production.
 
 ### graphql-java
 **Short:** The reference GraphQL execution engine for the JVM; parses, validates and executes queries against a schema.
@@ -2058,32 +1984,6 @@ awkward inside packages, that the GIL still applies so CPU-bound handlers need p
 rather than threads, and that mixing the sync and asyncio APIs in one process does not work.
 Pin `grpcio` and `protobuf` versions together.
 
-### grpcui
-**Short:** Web UI for exploring and calling gRPC services via reflection; the gRPC analogue of a REST client.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/version-control-and-workbench @3
-
-It starts a local web server that fetches the service catalogue by reflection, or from a
-descriptor set you pass, and renders a form per method: fields become inputs typed by the
-protobuf schema, so you fill in a request without writing JSON and see the response, the
-status code and the metadata rendered structurally. Streaming methods are supported, with
-successive messages shown as they arrive.
-
-Reach for it when handing a service to someone who does not want to learn the schema — QA, a
-front-end developer, a support engineer — since the form is self-documenting in a way a
-command line is not. The costs are that it needs reflection enabled or a descriptor file on
-hand, and that it is an interactive tool with nothing to commit: for anything repeatable,
-`grpcurl` in a script is the better artifact.
-
-### grpcurl
-**Short:** Command-line gRPC client; calls services from a .proto file or server reflection, the curl of gRPC.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/testing-and-mocking @3
-
-It calls a gRPC service from the shell: `list` enumerates services, `describe` prints a method's message types, and `-d` sends a request body as JSON which grpcurl converts to protobuf and back. It gets the schema either from the server's reflection service or, when reflection is disabled, from `.proto` files or a compiled descriptor set passed with `-proto` or `-protoset` -- which is the first thing to check when it cannot find your method. Because gRPC is binary over HTTP/2, curl is not a usable substitute, so this is the tool for confirming a service is up, reproducing a bad request, or checking TLS and metadata handling from outside the application. Reach for it during development and incident debugging, and enable reflection in non-production environments to make it far more pleasant to use.
-
 ### Gson
 **Short:** Google's JSON binding library for Java: simpler and Android-friendly, with no default-typing RCE surface.
 **Kind:** tech
@@ -2323,14 +2223,6 @@ to be.
 **Lang:** java
 **Roles:** apis-frameworks/web-framework-and-http-client @1, data-access/drivers-and-connection-pooling @3
 
-### httpie
-**Short:** Human-friendly CLI HTTP client with JSON formatting and TLS/handshake inspection, used to poke endpoints by hand.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/web-framework-and-http-client @1, devtools/testing-and-mocking @3, runtime-systems/io-networking-and-syscalls @3
-
-The point of `httpie` is that the common case is short: `http POST api.example.com/users name=ada role=admin` builds a JSON body, sets the content type, and pretty-prints and colorizes the response, where the curl equivalent needs several flags and a hand-written body. `--verbose` prints the full request alongside the response so you can see exactly which headers went out, and sessions persist cookies and auth between invocations. Reach for it when exploring or debugging an API by hand; keep `curl` for scripts and containers, since it is present everywhere and its flags are what every runbook already assumes.
-
 ### HttpMessageConverter
 **Short:** Spring MVC strategy that serializes and deserializes request and response bodies by content type.
 **Kind:** api
@@ -2569,12 +2461,6 @@ per request is a classic performance bug, though it is thread-safe once configur
 polymorphic deserialization is where the security incidents live: never enable default typing
 on untrusted input, and prefer explicit `@JsonSubTypes` over a class name on the wire.
 
-### Jackson JavaTimeModule
-**Short:** Jackson module that serializes java.time types to ISO-8601 instead of numeric timestamps or reflection blobs.
-**Kind:** api
-**Lang:** java
-**Roles:** apis-frameworks/data-formats-and-api-contracts @1
-
 ### Jackson JsonFactory
 **Short:** Jackson factory producing matched JsonParser and JsonGenerator instances for one wire format; Abstract Factory.
 **Kind:** api
@@ -2630,7 +2516,7 @@ ordering.
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/design-patterns-and-principles @2
 
-### Jakarta Expression Language (EL) 5.0
+### Jakarta Expression Language (EL) 6.0
 **Short:** Jakarta EE's ${...} expression grammar with a pluggable ELResolver, evaluated in templates and framework config.
 **Kind:** spec
 **Lang:** java
@@ -2915,7 +2801,7 @@ it presumes the team agrees on the tactical patterns in the first place.
 **Short:** Command-line JSON processor with its own query language; the standard way to slice API or kubectl output.
 **Kind:** tech
 **Lang:** *
-**Roles:** apis-frameworks/data-formats-and-api-contracts @1, devtools/version-control-and-workbench @2
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, workbench/terminal-and-shell @2
 
 `jq` is a small functional language rather than a selector: a filter is applied to an input
 value and produces a stream of output values, and everything else — `map`, `select`,
@@ -3013,23 +2899,6 @@ object.
 **Lang:** java
 **Roles:** apis-frameworks/aop-middleware-and-scheduling @1, data-movement/event-streaming-and-processing @2
 
-### Kreya
-**Short:** Desktop GUI gRPC client that builds requests from a .proto file or server reflection.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/version-control-and-workbench @3
-
-It builds the request form from the schema — a `.proto` file, a compiled descriptor set, or
-server reflection — and adds the things a repeated workflow needs: environments with
-variables, saved request collections, scripted pre-request steps for fetching a token, and
-gRPC streaming support alongside REST and OpenAPI in the same workspace.
-
-Reach for it when someone works against a gRPC API all day and wants stored requests and
-environment switching rather than reconstructing a command line each time. The costs are that
-collections are a parallel artifact that can drift from the schema, that team collaboration
-features sit behind the paid tier, and that a desktop tool contributes nothing to CI. Pair it
-with `grpcurl` for anything that must be reproducible or automated.
-
 ### Kryo
 **Short:** Fast JVM binary serializer used for deep copies and cache payloads without requiring Serializable.
 **Kind:** tech
@@ -3061,12 +2930,6 @@ boundary, use protobuf or Avro.
 **Kind:** api
 **Lang:** *
 **Roles:** apis-frameworks/dependency-injection-and-config @1, security/secrets-and-cryptography @2, platform-delivery/kubernetes-and-orchestration @2
-
-### Leptos
-**Short:** Full-stack Rust web framework with fine-grained reactive signals, server-side rendering and WebAssembly hydration.
-**Kind:** tech
-**Lang:** rust
-**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Litestar
 **Short:** ASGI web framework with type-hint routing, layered DI and attrs or Pydantic models; a FastAPI alternative.
@@ -3272,24 +3135,6 @@ choices; inside Spring, SpEL is already present.
 DGS layers annotation-driven GraphQL onto Spring Boot: `@DgsComponent` classes expose `@DgsQuery` and `@DgsData` fetchers bound to schema fields, a codegen plugin turns the SDL into Java types so schema and code cannot drift apart, and data loader support keeps nested fields from becoming N+1 queries. It runs on graphql-java underneath and supports Apollo Federation for serving a subgraph of a larger supergraph.
 
 It is a reasonable choice in a Spring estate that values its codegen and federation ergonomics. Spring for GraphQL is the framework-native option covering much of the same ground, so a new project should compare the two rather than assume it needs a second GraphQL stack.
-
-### Node
-**Short:** The GUI Composite archetype (as in JavaFX Node): a container is itself a component, so layout and paint recurse.
-**Kind:** concept
-**Lang:** java
-**Roles:** apis-frameworks/design-patterns-and-principles @1
-
-The archetype's mechanism is that the container extends the same base type as the leaf and
-holds a child list, so layout, hit testing, event delivery and painting are written once
-against the base type and recurse down the tree. That is why setting an opacity or a transform
-on a branch applies to everything beneath it — the traversal does not distinguish branches
-from leaves, so the property composes automatically as it descends.
-
-Reach for it whenever a container must be usable everywhere a leaf is: UI toolkits, document
-models, expression trees. The costs are the ones Composite always carries — the base type
-carries child operations a leaf cannot honour, and property lookups that walk to the root or
-invalidations that walk to the leaves make an innocuous-looking setter an O(n) subtree
-operation on a deep graph.
 
 ### now, Instant.now
 **Short:** Static factory methods as a creation point: a named call that may cache, return a subtype, or hide the implementation.
@@ -3875,7 +3720,7 @@ The contrast with Swagger UI is what decides it: Swagger UI centres on an intera
 **Short:** Meta's compiler-driven GraphQL client for React: components declare fragments and a build step composes one query per route.
 **Kind:** tech
 **Lang:** js
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, caching/in-process-cache @3
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, frontend/state-and-data-fetching @2, caching/in-process-cache @3
 
 The compiler is the design. Each component declares exactly the fields it needs as a fragment,
 and a build step composes every fragment reachable from a route into a single query, emits
@@ -4201,7 +4046,7 @@ When it is off, the same tools still work if you pass a compiled descriptor set 
 **Short:** One-way HTTP streaming format pushing incremental server events (such as LLM tokens) with auto-reconnect.
 **Kind:** spec
 **Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, frontend/browser-platform-apis @2
 
 The response is a long-lived `text/event-stream` body in which each event is a block of
 `field: value` lines terminated by a blank line, so the parsing rule is trivial and the
@@ -4296,7 +4141,7 @@ instance while injection keeps the dependency visible and replaceable.
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/aop-middleware-and-scheduling @3
 
-### socket.io
+### Socket.IO
 **Short:** Node and browser realtime messaging library over WebSocket with automatic fallback, rooms and reconnection.
 **Kind:** tech
 **Lang:** js
@@ -4706,6 +4551,42 @@ job launching deliberately rather than relying on startup, especially if the sam
 runs as both a service and a job. A job launched from a web request also needs an asynchronous
 launcher, or the HTTP thread waits for the whole run.
 
+### spring-boot-starter-grpc-client
+**Short:** Spring Boot 4.1 starter that auto-configures gRPC client channels from spring.grpc.client.channel.* properties and injects stubs.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/dependency-injection-and-config @3
+
+The client-only slice. `GrpcChannelFactory` builds named `ManagedChannel` instances from
+`spring.grpc.client.channel.<name>.*` properties, and stubs are injected from those channels,
+so the address, TLS settings, deadlines, retries and keep-alive of every downstream service
+are declared in configuration rather than constructed in code. Client interceptor beans apply
+to the channels, which is where Micrometer tracing and metrics attach.
+
+Reach for it in a service that only consumes gRPC — a web frontend calling backend services.
+Channels are long-lived and expensive, so the factory's job is really to stop each caller
+creating its own; the failure mode when they do is connection churn and blown file-descriptor
+limits. Set a default deadline in configuration, because a gRPC call without one has no
+timeout at all.
+
+### spring-boot-starter-grpc-server
+**Short:** Spring Boot 4.1 starter that auto-configures a gRPC server bound to spring.grpc.server.* properties.
+**Kind:** tech
+**Lang:** java
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/dependency-injection-and-config @2
+
+The server-only slice of Spring gRPC, for a process that serves gRPC but never calls it. It
+starts an embedded server, registers every `@GrpcService` bean and any `ServerInterceptor`
+beans in order, and exposes the standard health and reflection services so probes and
+`grpcurl` work without extra code. Server settings — port, message size limits, keep-alive,
+TLS — come from `spring.grpc.server.*`.
+
+Taking only this artifact keeps a channel factory and its Netty client machinery out of a
+process that has no use for them, which matters for startup time and native images. The
+operational notes are the usual ones: run gRPC on its own port and remember it in probes and
+network policy, translate exceptions centrally so clients see real status codes, and decide
+explicitly whether reflection stays enabled outside development.
+
 ### spring-boot-starter-hateoas
 **Short:** Spring Boot starter pulling in Spring HATEOAS and HAL rendering for hypermedia-driven REST responses.
 **Kind:** tech
@@ -4942,60 +4823,6 @@ that otherwise looks like magic, notably how a property string becomes a `Durati
 resolved. Registering a custom `Converter` is the supported way to extend that, and it is
 usually the right fix when a configuration value will not bind.
 
-### spring-grpc-client-spring-boot-starter
-**Short:** Official Spring gRPC starter auto-configuring managed channels and injectable stubs via GrpcChannelFactory.
-**Kind:** tech
-**Lang:** java
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/dependency-injection-and-config @3
-
-The client-only slice. `GrpcChannelFactory` builds named `ManagedChannel` instances from
-`spring.grpc.client.channels.<name>.*` properties, and stubs are injected from those channels,
-so the address, TLS settings, deadlines, retries and keep-alive of every downstream service
-are declared in configuration rather than constructed in code. Client interceptor beans apply
-to the channels, which is where Micrometer tracing and metrics attach.
-
-Reach for it in a service that only consumes gRPC — a web frontend calling backend services.
-Channels are long-lived and expensive, so the factory's job is really to stop each caller
-creating its own; the failure mode when they do is connection churn and blown file-descriptor
-limits. Set a default deadline in configuration, because a gRPC call without one has no
-timeout at all.
-
-### spring-grpc-server-spring-boot-starter
-**Short:** Official Spring gRPC starter auto-configuring a gRPC server bound to spring.grpc.* properties on Boot 3.x.
-**Kind:** tech
-**Lang:** java
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/dependency-injection-and-config @2
-
-The server-only slice of Spring gRPC, for a process that serves gRPC but never calls it. It
-starts an embedded server, registers every `@GrpcService` bean and any `ServerInterceptor`
-beans in order, and exposes the standard health and reflection services so probes and
-`grpcurl` work without extra code. Server settings — port, message size limits, keep-alive,
-TLS — come from `spring.grpc.server.*`.
-
-Taking only this artifact keeps a channel factory and its Netty client machinery out of a
-process that has no use for them, which matters for startup time and native images. The
-operational notes are the usual ones: run gRPC on its own port and remember it in probes and
-network policy, translate exceptions centrally so clients see real status codes, and decide
-explicitly whether reflection stays enabled outside development.
-
-### spring-grpc-spring-boot-starter
-**Short:** Official Spring starter that auto-configures a gRPC server and channels for Spring Boot services.
-**Kind:** tech
-**Lang:** java
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, apis-frameworks/dependency-injection-and-config @3
-
-This is the Spring team's own gRPC integration, the successor to the community starters. It
-autoconfigures both halves from `spring.grpc.*` properties: `@GrpcService` beans are
-registered with an embedded server, and a `GrpcChannelFactory` builds named channels whose
-configuration lives beside the rest of the application's properties, with observability wired
-through Micrometer rather than bolted on.
-
-Reach for it for anything new on Boot 3.x and later, because it tracks Boot's release train
-and its Spring Boot integration — testing support, actuator health, native image hints — is
-maintained together with the framework. The migration cost from the `net.devh` starters is
-mostly mechanical but real: the property namespace, the annotation package and the interceptor
-registration model all differ, so plan it as a change rather than a dependency swap.
-
 ### spring-messaging
 **Short:** Spring's messaging abstraction: @MessageMapping, channels and SimpMessagingTemplate behind STOMP/WebSocket.
 **Kind:** tech
@@ -5101,7 +4928,7 @@ and generate interfaces from it instead.
 **Short:** Server-Sent Events: a one-way streaming HTTP transport where the server pushes text events to the browser.
 **Kind:** spec
 **Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, frontend/browser-platform-apis @2
 
 Mechanically it is one HTTP response that never ends: the server sets `Content-Type:
 text/event-stream`, disables buffering and compression, and writes blocks separated by blank
@@ -5206,7 +5033,7 @@ lies. Spectral alone is free and gives most of the governance value without the 
 **Short:** Visual OpenAPI editor for designing and linting an API contract before any implementation exists.
 **Kind:** tech
 **Lang:** *
-**Roles:** apis-frameworks/data-formats-and-api-contracts @1, devtools/version-control-and-workbench @3
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, workbench/api-client-and-http-debugging @3
 
 The editor's premise is that most people should not hand-edit OpenAPI YAML: forms describe
 operations, parameters and schemas, the underlying document is written for you, and a live
@@ -5480,7 +5307,7 @@ change.
 **Short:** Lightweight, extensible GraphQL client for JavaScript front-ends with a document-cache and exchange-based plugin model.
 **Kind:** tech
 **Lang:** js
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, caching/in-process-cache @3
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, frontend/state-and-data-fetching @2, caching/in-process-cache @3
 
 Everything is an exchange — a small middleware in a pipeline the operation flows through — so
 caching, deduplication, retries, authentication and persisted queries are each a composable
@@ -5586,7 +5413,7 @@ expose an endpoint, polling or a long-lived streaming connection is the fallback
 **Short:** Protocol upgrading an HTTP connection to a persistent full-duplex channel for bidirectional, low-latency messaging.
 **Kind:** spec
 **Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, runtime-systems/io-networking-and-syscalls @3
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, frontend/browser-platform-apis @2, runtime-systems/io-networking-and-syscalls @3
 
 The connection begins as an HTTP GET carrying `Upgrade: websocket` and a `Sec-WebSocket-Key`;
 the server answers 101 and from then on the TCP connection carries binary frames in both
@@ -5642,14 +5469,6 @@ supports directly. The costs are an added dependency and a proxy layer with a re
 overhead on hot paths, plus the fact that the proxy is so transparent that debugging what is
 actually wrapped takes deliberate effort.
 
-### wscat
-**Short:** Command-line WebSocket client for connecting to and poking a raw WebSocket endpoint by hand.
-**Kind:** tech
-**Lang:** *
-**Roles:** apis-frameworks/rpc-graphql-and-streaming @1, devtools/testing-and-mocking @3
-
-Installed from npm, it opens a WebSocket connection from the terminal with `wscat -c ws://host/path` and gives you a prompt: what you type is sent as a frame, whatever arrives is printed, and `-H` adds headers such as an `Authorization` token used during the handshake. That is enough to answer the questions that come first in any WebSocket problem -- does the upgrade succeed, is the token accepted, does the server push anything unprompted, and is the connection being closed with which code. It also has a listen mode that runs a trivial server, useful when you need something that definitely works to point a client at. Reach for it to poke a raw endpoint by hand; if your server speaks a subprotocol such as STOMP or socket.io, wscat shows only the raw frames, so anything past the handshake needs a protocol-aware client.
-
 ### x402 v2
 **Short:** Open HTTP 402 payment protocol (Coinbase, now Linux Foundation) letting agents pay per request over HTTP, MCP or A2A.
 **Kind:** spec
@@ -5673,7 +5492,7 @@ invoicing remain simpler.
 **Short:** Command-line YAML processor with jq-style expressions, used to read and patch Kubernetes and CI manifests.
 **Kind:** tech
 **Lang:** *
-**Roles:** apis-frameworks/data-formats-and-api-contracts @1, platform-delivery/infrastructure-as-code-and-config @2, devtools/version-control-and-workbench @3
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, platform-delivery/infrastructure-as-code-and-config @2, workbench/terminal-and-shell @3
 
 The first thing to establish is which `yq` you have: Mike Farah's Go implementation is a
 standalone binary with a jq-like language that operates on YAML natively, while the older

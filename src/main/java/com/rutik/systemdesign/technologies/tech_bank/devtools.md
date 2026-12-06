@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: devtools -->
 
-The 363 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 323 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Build & test tooling** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -123,16 +123,6 @@ Reach for it when the language is yours — a DSL, a query or filter syntax, an 
 **Lang:** java
 **Roles:** devtools/compiler-toolchain-and-codegen @1, apis-frameworks/dependency-injection-and-config @3
 
-### Apache Maven
-**Short:** Declarative JVM build tool: POM-driven dependency resolution, lifecycle phases and artifact publishing.
-**Kind:** tech
-**Lang:** java
-**Roles:** devtools/build-and-dependency-management @1
-
-Everything follows from convention over configuration: a `pom.xml` declares coordinates, dependencies and plugins, and the fixed lifecycle (`validate`, `compile`, `test`, `package`, `verify`, `install`, `deploy`) binds plugin goals to phases so `mvn verify` means the same thing in any project. Dependency resolution is transitive with nearest-wins conflict mediation, and `dependencyManagement` or an imported BOM pins versions across a multi-module reactor.
-
-The rigidity is the point — a new engineer can build an unfamiliar Maven project without reading the build file. It is also the limit: anything outside the lifecycle means writing or configuring a plugin, and Maven has no incremental task graph or build cache, so Gradle or Bazel wins on a large repository where build time is the constraint.
-
 ### Apache Velocity
 **Short:** Java template engine whose VTL templates merge a context of objects into text; long used for code and document generation.
 **Kind:** tech
@@ -178,12 +168,6 @@ than hand-written.
 Rules read as fluent predicates over the compiled classes on the test classpath - no classes in the domain package may depend on the infrastructure package, no package cycles, no controller may reference a repository type directly. Because a rule is an ordinary test, a violation fails the build exactly like a broken assertion, which is what turns an architecture diagram nobody enforces into something that cannot be merged past.
 
 It reasons about bytecode, so it sees types, packages and method calls but not string-based or reflective wiring; rules must be expressed structurally. For a codebase that already violates a rule in many places, freeze the current set of violations and fail only on new ones, so the rule can go in today rather than after a cleanup that never happens.
-
-### argparse
-**Short:** Python standard-library command-line argument parser with subcommands, types and generated help.
-**Kind:** api
-**Lang:** python
-**Roles:** devtools/version-control-and-workbench @1
 
 ### Artifact registries
 **Short:** Category of services that store, version and promote build artifacts and container images between environments.
@@ -241,7 +225,7 @@ This is what you reach for when the result arrives on another thread — a messa
 **Short:** Managed chaos-engineering service injecting EC2, ECS, RDS and EKS faults with CloudWatch stop conditions.
 **Kind:** tech
 **Lang:** *
-**Roles:** devtools/testing-and-mocking @1, traffic-edge/rate-limiting-and-resilience @3, platform-delivery/cloud-platform-and-cost @3
+**Roles:** devtools/testing-and-mocking @1, traffic-edge/rate-limiting-and-resilience @3
 
 An experiment template names the targets by tag, resource ID or filter, the actions to run against them, and stop conditions bound to CloudWatch alarms. Actions cover EC2 instance stop and terminate, ECS and EKS task or node kill, RDS failover and reboot, plus SSM-agent-driven CPU, memory and disk pressure inside an instance and network latency or packet loss between subnets. IAM controls who may run what, so the blast radius is a permissions question rather than a convention.
 
@@ -262,16 +246,6 @@ Run it in pre-commit or CI and tune it, because the defaults produce noise on te
 **Kind:** api
 **Lang:** java
 **Roles:** devtools/compiler-toolchain-and-codegen @1, apis-frameworks/design-patterns-and-principles @2
-
-### bash
-**Short:** The GNU shell: interactive command environment and the scripting language most automation and container entrypoints use.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, runtime-systems/memory-processes-and-os @3
-
-Bash is the GNU Bourne-Again shell: a command interpreter and a full scripting language with functions, arrays, associative arrays, arithmetic evaluation, process substitution and job control layered on top of the POSIX shell. Its real job is composition — pipelines, redirection and exit statuses let you assemble programs you did not write into something new, which is why it stays the glue for CI steps, container entrypoints and operational runbooks.
-
-The traps are word splitting and globbing on unquoted expansion, and a pipeline whose exit status is only the last command's; `set -euo pipefail` plus quoting every expansion removes most of them, and `shellcheck` finds the rest. Once a script grows past a few hundred lines or needs real data structures, move it to Python.
 
 ### Bazel
 **Short:** Hermetic, cached, multi-language build system whose dependency graph enables affected-target builds in monorepos.
@@ -298,34 +272,6 @@ The price is that everything must be declared. Undeclared dependencies a Makefil
 You write a grammar of tokens and production rules with semantic actions attached, and it generates a table-driven LALR(1) parser that reduces bottom-up as input arrives; the lexer normally comes from flex. It targets C, C++ or Java, and offers a GLR mode for grammars that are genuinely ambiguous at any fixed lookahead.
 
 Reading its diagnostics is the actual skill. A shift/reduce or reduce/reduce conflict means the grammar is ambiguous at one token of lookahead, and the fix is precedence declarations or restructuring the rules - never suppressing the warning, because the generator resolves it silently and the parser then accepts the wrong tree. Most modern production compilers hand-write recursive-descent parsers instead, for better error messages and recovery, but a generator is still the fastest route to a correct parser for a grammar specification you control.
-
-### Bitbucket
-**Short:** Atlassian's hosted Git platform: pull requests, branch permissions, Pipelines CI and first-class Jira issue linking.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, platform-delivery/ci-cd-and-release @2
-
-The review layer is a pull request with required approvals and merge checks, sitting behind
-branch permissions that decide who may push, merge or delete a branch. CI is Bitbucket
-Pipelines, configured from a `bitbucket-pipelines.yml` in the repository, and a container
-registry and deployment environments come with it.
-
-What distinguishes it is the rest of Atlassian: a branch or commit naming a Jira issue key
-links the two automatically and can transition the issue, and the same identity and
-permissions span Jira and Confluence. Choose it when the organisation already runs those and
-one vendor is the point. Against GitHub and GitLab the CI feature set, package registries and
-third-party marketplace are smaller, and it is Git-only — Mercurial support was removed
-years ago.
-
-### Bruno
-**Short:** Open-source API client that stores collections as plain files in your repo, a git-friendly Postman alternative.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/testing-and-mocking @1, apis-frameworks/data-formats-and-api-contracts @2, devtools/version-control-and-workbench @3
-
-A collection is a directory of `.bru` files, one per request, in a plain text format that diffs and merges like source, so requests live in the repository next to the code they exercise instead of in a vendor's cloud workspace. It is an offline desktop app with no account and no sync service; environments and secrets are files you choose whether to commit, and `bru` runs a collection headlessly in CI.
-
-Reach for it when API collections should be reviewed in pull requests and versioned with the branch that changed the endpoint. The tradeoff is ecosystem: Postman has far more integrations, importers and team features, and a large existing Postman workspace has to be converted rather than opened.
 
 ### Byte Buddy
 **Short:** Typed DSL for generating and subclassing Java classes at runtime or build time; the engine behind Mockito.
@@ -537,16 +483,6 @@ Clang is the C, C++ and Objective-C front end of the LLVM project: it parses to 
 
 The sanitizers are the day-to-day reason to build with it even when you ship a GCC build: AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer instrument the binary and turn memory corruption or a data race into an immediate stack trace, at roughly two to twenty times slowdown depending on the sanitizer.
 
-### click
-**Short:** Python library for building command-line interfaces from decorators, with nested subcommands and rich help.
-**Kind:** tech
-**Lang:** python
-**Roles:** devtools/version-control-and-workbench @1
-
-Commands are ordinary functions wearing decorators: `@click.command()`, then `@click.option`/`@click.argument` declare parameters that Click parses, type-converts and validates before your function is called, so the body receives real values rather than raw strings. `@click.group()` nests subcommands arbitrarily, help text comes from the docstring, and it handles the awkward parts — prompting, hidden password input, a `Context` object passed down the command tree, progress bars, paging and colour.
-
-Reach for it for any CLI that has grown past a couple of flags; the stdlib `argparse` needs far more code for the same nesting. Typer wraps Click and derives the same interface from type hints, which is less boilerplate again for a modern codebase.
-
 ### Clippy
 **Short:** Rust's official linter, with hundreds of lints for correctness, performance, style and suspicious code, run as cargo clippy.
 **Kind:** tech
@@ -569,7 +505,7 @@ Reach for it for any CLI that has grown past a couple of flags; the stdlib `argp
 **Short:** Cross-language package and environment manager that resolves binary dependencies, including non-Python system libraries.
 **Kind:** tech
 **Lang:** *
-**Roles:** devtools/build-and-dependency-management @1
+**Roles:** devtools/build-and-dependency-management @1, runtime-systems/language-runtimes-and-distributions @2
 
 Its distinguishing property is that a package may be any binary, not only a Python wheel, so a
 single environment specification can pin a compiler runtime, a BLAS implementation or a CUDA
@@ -581,16 +517,6 @@ subtly incompatible builds, and licence terms on the default channel have pushed
 community channels or to faster reimplementations of the solver. Reach for it when non-Python
 binaries are genuinely part of the dependency graph, and prefer a lockfile plus a container
 image when they are not.
-
-### Conventional Commits
-**Short:** Commit-message convention (feat:, fix:, BREAKING CHANGE) that drives automated semantic versioning and changelogs.
-**Kind:** spec
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, platform-delivery/ci-cd-and-release @3
-
-The format is a structured first line — a type, an optional scope, an optional `!`, then a description — followed by an optional body and footers. Types such as `feat`, `fix`, `docs`, `refactor`, `chore` and `perf` are the parseable part, and `!` or a `BREAKING CHANGE:` footer marks an incompatible change. Because the subject is machine-readable, a release tool derives the next semantic version from the commits since the last tag, generates a grouped changelog, and tags and publishes without anyone deciding a number.
-
-Adopt it by enforcing the format in a commit-msg hook, since it degrades the moment half the commits are freeform. It says nothing about whether the message is informative — a `fix: bug` still passes the linter.
 
 ### crater
 **Short:** Rust project tool that builds and tests every crate on crates.io with two compilers to find regressions before a release.
@@ -620,26 +546,6 @@ It survives mainly in academic compiler courses and long-lived codebases that ad
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
-### DataGrip
-**Short:** JetBrains database IDE for browsing schemas, writing SQL and reviewing generated migration diffs before merge.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, data-access/schema-and-migration @2
-
-It builds a live model of the connected database — tables, columns, keys, routines — and uses it the way an IDE uses a compiled project: completion knows which columns exist in scope, a rename refactors the references, and it flags a query against a column that is not there before you run it. One window connects to PostgreSQL, MySQL, Oracle, SQL Server, Snowflake, BigQuery and more through JDBC, with a diff tool that compares two schemas and generates the migration script between them.
-
-Reach for it when you work across several engines and want real static analysis of SQL. It is a paid JetBrains product bundled into IntelliJ Ultimate; DBeaver is the free cross-database alternative, with weaker completion and refactoring.
-
-### DBeaver
-**Short:** Cross-database GUI client for browsing schemas, running SQL and reviewing generated migration or changelog diffs.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, data-access/schema-and-migration @2, data-stores/relational @3
-
-A Java desktop client that speaks to anything with a JDBC driver, plus native support for the major NoSQL and cloud warehouses in the commercial edition. Beyond browsing and editing, it gives you an ER diagram generated from the live catalog, a data editor that writes back through generated DML, visual query plans, CSV and JSON import/export, and a schema compare that produces the DDL to reconcile two databases.
-
-It is the pragmatic default when a team touches several engines and nobody wants a licence per person: Community Edition is free and open source. The tradeoff against DataGrip is polish — completion and SQL refactoring are noticeably weaker, and the Eclipse-based UI is heavy on a large schema.
-
 ### Develocity build cache
 **Short:** Gradle Develocity's remote build cache, sharing task and goal outputs across machines and CI to skip repeat work.
 **Kind:** tech
@@ -649,16 +555,6 @@ It is the pragmatic default when a team touches several engines and nobody wants
 Gradle and Maven already hash a task's inputs to decide whether to rerun it; the remote cache moves that keyed result off the machine, so a task whose inputs someone else already built is downloaded rather than executed. The practical effect is that a CI agent with a cold workspace, or a developer switching branches, replays most of the build instead of compiling it, and the win concentrates in the expensive tasks — compilation, annotation processing, test execution with predictive test selection.
 
 Correctness rests entirely on honest input and output declarations, so a task that reads an undeclared file or embeds a timestamp will serve a stale result. It is a commercial part of Develocity; Gradle's built-in local cache and a self-hosted HTTP cache node cover the same idea for free.
-
-### diff2html
-**Short:** JavaScript library that renders a unified git diff as side-by-side or inline HTML.
-**Kind:** tech
-**Lang:** js
-**Roles:** devtools/version-control-and-workbench @1
-
-It parses a unified diff — the output of `git diff`, or a patch file — into a structured model and renders it as HTML with per-file summaries, line-level intra-word highlighting, and a choice of side-by-side or inline layout. It ships as a browser and Node library plus a `diff2html-cli` that turns a commit range into a standalone page, so nothing about it requires a hosting platform.
-
-Reach for it when a diff has to be readable outside a code-review tool: an emailed release note, a CI artifact showing what a codegen step changed, a report page. It only renders — computing the diff, resolving renames and applying syntax highlighting are your job or another library's.
 
 ### docs.rs
 **Short:** Service that builds and hosts rustdoc documentation for every crate version published to crates.io.
@@ -671,16 +567,6 @@ Reach for it when a diff has to be readable outside a code-review tool: an email
 **Kind:** api
 **Lang:** java
 **Roles:** devtools/static-analysis-and-linting @1, apis-frameworks/design-patterns-and-principles @3
-
-### Eclipse
-**Short:** Java IDE with refactoring, its own incremental compiler and generators for equals/hashCode/toString.
-**Kind:** tech
-**Lang:** java
-**Roles:** devtools/version-control-and-workbench @1, devtools/compiler-toolchain-and-codegen @3
-
-Eclipse's distinguishing piece is that it does not use `javac`: the JDT ships its own incremental compiler that keeps a resolved model of the workspace and recompiles only the affected compilation units on save, which is what allows running code that still has errors elsewhere in the project. That model also drives its refactorings, quick fixes and the generators for constructors, `equals`/`hashCode` and delegate methods.
-
-It is free, open source and extensible through OSGi plugins, and it remains the base for vendor tooling in enterprise and embedded work. For everyday Java the momentum is with IntelliJ IDEA and VS Code — inspections and framework support are stronger there, and the Eclipse Compiler for Java occasionally accepts or rejects code differently from `javac`, so build with the JDK compiler in CI.
 
 ### Error Prone
 **Short:** Google's javac plugin that turns a large catalogue of Java bug patterns into compile errors with suggested fixes.
@@ -814,86 +700,6 @@ LLM serving cannot be judged by request latency, so this tool measures the numbe
 
 It speaks the OpenAI-compatible chat and completions APIs as well as Triton's, so the same run compares vLLM, TensorRT-LLM and a hosted endpoint. Use it to pick a batch size and concurrency limit; generic HTTP load tools report a single latency number that hides the prefill/decode split entirely.
 
-### git
-**Short:** The distributed version control system - branching, history and the baseline for versioning code, config and prompts.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1
-
-Every clone holds the entire object database and history, so commit, branch, diff, blame and log are local operations and the network appears only at fetch, pull and push. That model is why branching is cheap enough to be the default unit of work, and why history can be rewritten freely before it is shared and only with care afterwards. Beyond code it is the honest baseline for versioning anything textual, including prompts, Terraform, Kubernetes manifests and config, which get review, blame and rollback for free; GitOps is built on exactly that observation. Large binaries are its weak spot, which is what LFS exists to patch.
-
-### git bisect
-**Short:** Binary search over commit history: mark one good and one bad commit and git walks you to the one that broke it.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1
-
-You give it a known-bad and a known-good revision and it checks out the midpoint, you report the result, and it halves the remaining range each time - so a thousand-commit window is about ten tests. `git bisect run <cmd>` automates the loop entirely: any command whose exit status distinguishes good from bad turns the whole search into one invocation.
-
-Reach for it whenever a regression has a cheap reproducible test and the introducing commit is not obvious from the diff, which is most performance regressions and most flaky-behaviour changes. It needs a history that builds at every step - a broken intermediate commit forces `git bisect skip` and widens the answer to a range. Unrelated to Python's `bisect` module, which shares only the name.
-
-### git filter-repo
-**Short:** Fast git history rewriter that purges leaked secrets or large blobs from every commit; replaces filter-branch.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, security/secrets-and-cryptography @2
-
-It streams the repository through `fast-export`, rewrites the object stream according to your path, blob and message filters, and imports the result into a fresh object database — which is why it runs in one pass, orders of magnitude faster than `filter-branch`, and why it refuses by default to operate on anything but a fresh clone. It also rewrites tags and refs consistently and can strip blobs by size or replace secret strings in file contents.
-
-Use it to purge a leaked credential or a checked-in multi-gigabyte binary from history. Understand the consequence: every commit hash after the rewrite point changes, so every clone must be re-cloned, open pull requests break, and a leaked secret must still be rotated — the old objects survive in forks and caches.
-
-### Git LFS
-**Short:** Git extension storing large binaries outside the repo and leaving pointer files under version control.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, ml-lifecycle/experiment-tracking-and-tuning @3, data-movement/data-quality-and-lineage @3
-
-A tracked pattern is intercepted by a clean filter on commit: the real bytes are uploaded to an LFS server and what lands in the git object database is a small pointer file naming the object's SHA-256 and size. On checkout the smudge filter fetches the real content back. History therefore stores pointers, so a clone downloads only the versions of the large files the checked-out commits actually need rather than every revision ever committed.
-
-It is the standard answer to a repository choked by binaries — model weights, media, test fixtures. The costs are real: an extra server with its own auth and storage quota, a clone that fails oddly when LFS is not installed, and rewriting existing history to move files into LFS after the fact.
-
-### git reflog
-**Short:** Git's local log of where HEAD and branch tips pointed; the recovery path after a bad reset or rebase.
-**Kind:** api
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1
-
-### GitHub
-**Short:** The dominant hosted Git platform: pull requests, protected branches, CODEOWNERS, Actions CI and OIDC tokens for keyless deploys.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, platform-delivery/ci-cd-and-release @2
-
-What it adds on top of git is policy the server enforces rather than the team agreeing to: a
-pull request as a first-class object with review threads and required approvals, branch
-protection and rulesets that forbid force pushes and direct commits to the default branch, a
-`CODEOWNERS` file mapping paths to the reviewers who must sign off, and required status checks
-that block a merge until CI is green. Around that sit Actions for CI, the package and
-container registries, Dependabot and code scanning, and a short-lived OIDC token so a workflow
-can authenticate to a cloud account with no long-lived secret stored anywhere.
-
-That combination is what makes trunk-based development and GitOps workable at all. The cost is
-lock-in in everything except the git history itself: issues, workflow syntax, permissions and
-the Actions ecosystem do not port to another platform.
-
-### GitLab
-**Short:** Hosted and fully self-manageable Git platform: merge requests, protected branches, GitLab CI/CD and a built-in registry.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, platform-delivery/ci-cd-and-release @2
-
-The review object is a merge request with approval rules and CODEOWNERS, guarded by protected
-branches that decide who may push or merge. CI is defined in `.gitlab-ci.yml` and executed by
-GitLab-hosted or self-registered runners, with stages, `needs` for a job DAG, `rules` for
-conditional jobs, child pipelines and reusable includes. Container and package registries,
-environments and review apps are parts of the same product rather than add-ons.
-
-Its distinguishing property is that all of that is self-hostable, CI and registries and
-security scanning included, which is why it turns up wherever source and builds must stay
-inside a network boundary. That is also the cost: a self-managed instance plus its runners is
-real infrastructure with its own upgrade cadence, and the largest features sit in the paid
-tiers.
-
 ### Google AutoService
 **Short:** Annotation processor that generates META-INF/services entries so a class is discoverable by ServiceLoader.
 **Kind:** tech
@@ -928,7 +734,7 @@ This is how you test an annotation processor properly, because the alternative i
 **Short:** Polyglot JVM with an AOT native-image compiler producing standalone binaries with millisecond startup and low RSS.
 **Kind:** tech
 **Lang:** java
-**Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/runtime-internals-and-types @2, platform-delivery/container-and-image @3
+**Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/language-runtimes-and-distributions @2, runtime-systems/runtime-internals-and-types @2, platform-delivery/container-and-image @3
 
 GraalVM is an OpenJDK distribution whose JIT is the Graal compiler, written in Java, plus two things a stock JDK lacks: the `native-image` ahead-of-time compiler and Truffle, a language-implementation framework whose interpreters for JavaScript, Python, Ruby and WebAssembly are partially evaluated by Graal into optimized machine code and can share objects with Java in one process.
 
@@ -963,12 +769,6 @@ It is why a Spring Boot or Micronaut application with common dependencies builds
 Attached with `-agentlib:native-image-agent=config-output-dir=...`, it observes a running JVM and records every reflective lookup, dynamic proxy, resource load, serialization and JNI call as it happens, writing the JSON configuration files `native-image` reads. Repeated runs can be merged into one directory, so a suite of scenarios accumulates rather than overwriting.
 
 The method is what limits it: it records what your execution actually did, so any path the run never took contributes no metadata and fails at run time in the native binary with a missing-class or missing-method error rather than at build time. Drive it with the full integration test suite, not a smoke test, and treat the output as a starting point to review and commit — not as proof of completeness.
-
-### gradio ChatInterface
-**Short:** Gradio helper that wraps a Python chat function in a ready-made web chat UI for demos.
-**Kind:** api
-**Lang:** python
-**Roles:** devtools/version-control-and-workbench @1, llm-apps/agent-framework @2
 
 ### Gradle
 **Short:** JVM build tool with a Kotlin or Groovy DSL, incremental tasks and a build cache; also builds Android and native code.
@@ -1122,16 +922,6 @@ A `.hurl` file is a sequence of plain-text requests, each optionally followed by
 
 That makes it a good fit for CI smoke tests and health checks that should live in the repository as reviewable text. It is deliberately not a programming language: anything needing loops or real logic outgrows the format and belongs in a test framework.
 
-### Husky
-**Short:** Node.js git hook manager that wires lint, format and test commands into commit and push hooks.
-**Kind:** tech
-**Lang:** js
-**Roles:** devtools/version-control-and-workbench @1, devtools/static-analysis-and-linting @2
-
-Husky writes git's `core.hooksPath` to a checked-in directory, so hooks are versioned with the repository and installed for everyone by an ordinary `npm install` rather than by each developer copying scripts into `.git/hooks`. A hook is just a shell script in that directory, usually invoking `lint-staged` so formatters and linters run against staged files only, or `commitlint` to reject a commit message that breaks the Conventional Commits format.
-
-It is the JavaScript ecosystem's answer to the problem; `pre-commit` is the language-agnostic one and manages tool installation as well. Either way the local hook is a convenience, not a gate — `--no-verify` bypasses it — so the same checks must run in CI.
-
 ### hypothesis
 **Short:** Python property-based testing library that generates and shrinks inputs to find edge cases your examples missed.
 **Kind:** tech
@@ -1172,16 +962,6 @@ By default Gradle treats an annotation processor as opaque and recompiles every 
 
 Isolating is what you want; it is also a real constraint, because a processor that reads unrelated types or writes a registry cannot honestly claim it. Getting this wrong is a correctness bug, not just a speed one, so verify with `-Dorg.gradle.debug.annotation.processing=true`, which reports which processors forced a full recompile.
 
-### Insomnia
-**Short:** Desktop API client for composing and replaying HTTP, GraphQL and gRPC requests against a running service.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/testing-and-mocking @1, devtools/version-control-and-workbench @2, apis-frameworks/web-framework-and-http-client @3
-
-A desktop client organised around workspaces, environments and request chaining: a response can be templated into a later request through a tag, so an auth token captured from a login flows into subsequent calls without manual copying, and OAuth 2, JWT and client-certificate auth are built in. Beyond REST it speaks GraphQL with schema-driven completion, gRPC from a `.proto` or reflection, WebSocket and SSE, and it can generate config for Kong from an OpenAPI spec.
-
-Reach for it as a lighter, less account-driven alternative to Postman for exploring an API. If keeping collections in git and reviewing them in pull requests matters more than the GUI, Bruno stores everything as plain files by design.
-
 ### InSpec
 **Short:** Executable compliance framework that asserts the actual state of a machine matches policy after configuration.
 **Kind:** tech
@@ -1197,42 +977,6 @@ The distinction that matters is that it asserts observed state rather than confi
 **Kind:** tech
 **Lang:** rust
 **Roles:** devtools/testing-and-mocking @1
-
-### IntelliJ IDEA
-**Short:** JetBrains IDE with code generation, refactoring, inspections and debuggers including a stream-stage trace debugger.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, devtools/static-analysis-and-linting @3, observability/profiling-and-performance @3
-
-The IDE builds a resolved index of the project, so navigation, find-usages, and refactorings like rename, extract method and change signature operate on the type graph rather than on text — which is why they are safe across a large codebase in a way that search-and-replace is not. Inspections flag likely bugs as you type, and generation covers the boilerplate that is easy to get subtly wrong, notably `equals`/`hashCode`/`toString` from selected fields.
-
-Its debugger is the part worth learning deliberately: conditional and field-watch breakpoints, expression evaluation in a paused frame, and the stream trace view, which shows the elements entering and leaving each stage of a Stream pipeline — the fastest way to find which `filter` or `flatMap` dropped what you expected. Community Edition covers Java and Kotlin; Ultimate adds the Spring, JPA, HTTP client and database tooling.
-
-### IntelliJ Stream Trace Debugger
-**Short:** IntelliJ debugger view that shows the elements entering and leaving each stage of a Java Stream pipeline.
-**Kind:** tech
-**Lang:** java
-**Roles:** devtools/version-control-and-workbench @1, observability/profiling-and-performance @3
-
-Pause on a line containing a stream pipeline, open the trace view, and the IDE re-evaluates the pipeline while recording what each stage received and emitted, then draws the elements as columns with lines linking an input to the output it produced. A `filter` that dropped everything, a `flatMap` that fanned out more than expected, a `distinct` collapsing on the wrong `equals` — each is visible as a stage where the column empties or changes shape.
-
-It exists because a stream is a single expression with no intermediate variables to inspect, so the usual debugger technique of stepping and watching does not apply. Note that it re-runs the pipeline to collect the trace, so a stream over a consumed source or with side-effecting stages will not behave identically.
-
-### IntelliJ structural replace
-**Short:** IntelliJ feature matching and rewriting code by AST pattern, e.g. finding == comparisons on reference types.
-**Kind:** tech
-**Lang:** java
-**Roles:** devtools/version-control-and-workbench @1, devtools/static-analysis-and-linting @2
-
-Structural search matches on the parsed syntax tree rather than on characters: a template such as `$a$ == $b$` with a filter constraining `$a$` to a reference type finds every reference comparison regardless of spacing, comments or line breaks, and structural replace rewrites each match to a supplied template. Variables can be constrained by type, name regex, occurrence count and whether they are read or written.
-
-That is the difference from a regex sweep, which cannot tell a match inside a string literal or a comment from real code and cannot reason about types at all. Reach for it for a mechanical migration across a large codebase — a deprecated API, an idiom the team has abandoned — and always review the preview list before applying, because a too-loose template matches more than you meant.
-
-### IPython autoawait
-**Short:** IPython/Jupyter feature allowing top-level await in a cell because the notebook already runs an event loop.
-**Kind:** api
-**Lang:** python
-**Roles:** devtools/version-control-and-workbench @1, runtime-systems/concurrency-and-async @2
 
 ### Jacoco
 **Short:** JVM code-coverage agent and report generator, used as a signal for untested regions rather than a target.
@@ -1418,16 +1162,6 @@ It hosts every artifact type behind one server: local repositories for your own 
 
 The other half is promotion: a binary is built once and moved between repositories as it passes stages, rather than rebuilt per environment, with build-info metadata linking each artifact back to the source revision and the dependencies that went into it. Reach for it when many teams and languages need one governed artifact store with access control and retention; a single-language team is usually fine with GitHub Packages or the language's native registry.
 
-### JGit
-**Short:** Pure-Java Git implementation; Spring Cloud Config Server uses it to clone and pull the config repository.
-**Kind:** tech
-**Lang:** java
-**Roles:** devtools/version-control-and-workbench @1
-
-A pure-Java reimplementation of git — object database, packfiles, refs, index, merge and rebase, and the HTTP and SSH transports — exposed both as a low-level object API and as a fluent porcelain layer where `Git.cloneRepository()` or `git.pull().call()` mirrors the command line. Because it runs in-process there is no forked binary, no shell quoting, and no git installation required on the host.
-
-That is why it underpins Eclipse's git support, Gerrit, and Spring Cloud Config Server, which clones and pulls a configuration repository at run time. It lags the C implementation on newer features and on raw performance for very large repositories, so a build tool that can simply shell out to `git` usually should.
-
 ### jlink
 **Short:** JDK tool that assembles a minimal custom Java runtime image from the JPMS modules an application actually needs.
 **Kind:** tech
@@ -1503,16 +1237,6 @@ Use it where invariants are stronger than examples: a round-trip through a seria
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
-### jshell
-**Short:** The JDK's REPL for evaluating Java snippets interactively without a build.
-**Kind:** tech
-**Lang:** java
-**Roles:** devtools/version-control-and-workbench @1
-
-Typing `jshell` opens a REPL that evaluates Java snippets — expressions, statements, declarations — with no class, no `main` and no build; it prints the value and inferred type of each expression, keeps history, and lets you redefine a method and carry on. `/env --class-path` puts a jar on the path so you can poke at a real library, and `/save` and `/open` move a session to and from a file.
-
-It is the fastest way to settle a small question with certainty instead of a guess: what a `Cipher` transformation string actually accepts, how a regex behaves on an edge case, whether `LocalDate` rounds the way you assumed. It is not a testbed for anything concurrent or long-running — that still belongs in a real project.
-
 ### JSR 269: javax.annotation.processing
 **Short:** Java's standard annotation processing API, letting a processor read declarations and generate sources at compile time.
 **Kind:** api
@@ -1529,16 +1253,6 @@ JUnit 5 is three parts rather than one library: the Platform, which discovers an
 
 The everyday additions are `@ParameterizedTest` with its argument sources, `@Nested` classes for grouping context, `@DisplayName`, conditional execution and `assertAll`. Note that assertions stay deliberately minimal — AssertJ is what most projects add for readable failures.
 
-### JUnit 5 lifecycle
-**Short:** JUnit's fixed test skeleton of BeforeAll/BeforeEach/test/AfterEach/AfterAll into which your fixture steps are injected.
-**Kind:** concept
-**Lang:** java
-**Roles:** devtools/testing-and-mocking @1, apis-frameworks/design-patterns-and-principles @2
-
-The skeleton is fixed and the framework owns it: `@BeforeAll` once per class on a static method, then for each test `@BeforeEach`, the test method, `@AfterEach`, and finally `@AfterAll`. Your setup and teardown steps are injected into that sequence rather than sequenced by you, which is the template method pattern in its most widely used form — and why an instance is created fresh per test method unless `@TestInstance(PER_CLASS)` says otherwise.
-
-The consequence to internalise is isolation: shared mutable state that survives between tests produces order-dependent failures that only appear when someone runs the class in a different order or in parallel. Extensions hook the same phases, so a `@BeforeEach` and an extension callback compose predictably rather than fighting each other.
-
 ### JUnit 6
 **Short:** The current Java test framework: @Test, @ParameterizedTest, lifecycle callbacks and the @ExtendWith extension model.
 **Kind:** tech
@@ -1548,6 +1262,16 @@ The consequence to internalise is isolation: shared mutable state that survives 
 JUnit 6 keeps the Jupiter programming model — `@Test`, `@ParameterizedTest`, `@Nested`, `@ExtendWith` — and spends its major version on the baseline instead: it requires a modern JDK rather than the Java 8 floor JUnit 5 carried for a decade, which lets the framework use records, sealed types and the newer language features internally and in its APIs. Long-deprecated APIs from the 5.x line are removed, and the Platform, Jupiter and Vintage artifacts are versioned together.
 
 Migration from a recent 5.x is mostly a version bump plus removing whatever the deprecation warnings named, and the BOM is the way to do it so the engine and API cannot drift apart. Check third-party extensions for a compatible release before upgrading; that is the usual blocker.
+
+### JUnit 6 lifecycle
+**Short:** JUnit's fixed test skeleton of BeforeAll/BeforeEach/test/AfterEach/AfterAll into which your fixture steps are injected.
+**Kind:** concept
+**Lang:** java
+**Roles:** devtools/testing-and-mocking @1, apis-frameworks/design-patterns-and-principles @2
+
+The skeleton is fixed and the framework owns it: `@BeforeAll` once per class on a static method, then for each test `@BeforeEach`, the test method, `@AfterEach`, and finally `@AfterAll`. Your setup and teardown steps are injected into that sequence rather than sequenced by you, which is the template method pattern in its most widely used form — and why an instance is created fresh per test method unless `@TestInstance(PER_CLASS)` says otherwise.
+
+The consequence to internalise is isolation: shared mutable state that survives between tests produces order-dependent failures that only appear when someone runs the class in a different order or in parallel. Extensions hook the same phases, so a `@BeforeEach` and an extension callback compose predictably rather than fighting each other.
 
 ### JUnit Jupiter
 **Short:** The JUnit 5 programming model: test lifecycle, assertions, parameterized and nested tests on a Java 17 baseline.
@@ -1761,6 +1485,16 @@ You declare a `@Mapper` interface with method signatures such as `TargetDto toDt
 **Lang:** rust, python
 **Roles:** devtools/build-and-dependency-management @1, devtools/compiler-toolchain-and-codegen @2
 
+### Maven
+**Short:** Declarative JVM build tool: POM-driven dependency resolution, lifecycle phases and artifact publishing.
+**Kind:** tech
+**Lang:** java
+**Roles:** devtools/build-and-dependency-management @1
+
+Everything follows from convention over configuration: a `pom.xml` declares coordinates, dependencies and plugins, and the fixed lifecycle (`validate`, `compile`, `test`, `package`, `verify`, `install`, `deploy`) binds plugin goals to phases so `mvn verify` means the same thing in any project. Dependency resolution is transitive with nearest-wins conflict mediation, and `dependencyManagement` or an imported BOM pins versions across a multi-module reactor.
+
+The rigidity is the point — a new engineer can build an unfamiliar Maven project without reading the build file. It is also the limit: anything outside the lifecycle means writing or configuring a plugin, and Maven has no incremental task graph or build cache, so Gradle or Bazel wins on a large repository where build time is the constraint.
+
 ### Maven annotationProcessorPaths
 **Short:** maven-compiler-plugin setting that declares annotation processors separately from the compile classpath.
 **Kind:** api
@@ -1848,16 +1582,6 @@ That symmetry is the point — one artifact drives both the mock and the conform
 **Kind:** tech
 **Lang:** rust
 **Roles:** devtools/testing-and-mocking @1, runtime-systems/runtime-internals-and-types @2
-
-### Miro
-**Short:** Online collaborative whiteboard; in this repo it is the canvas a distributed team runs an event storming session on.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1
-
-An effectively unbounded shared canvas with sticky notes, frames, connectors and live multi-user cursors. Event storming needs very little more than that: enough wall to hold a domain's worth of notes, a colour convention everyone can see being applied in real time, and an artifact that still exists after the session, which a physical wall does not give you without someone photographing it.
-
-Reach for it when the people modelling a domain are not in the same room. The costs are the ones any remote board has -- it loses the everyone-standing-at-the-wall quality co-located teams prefer, and a board becomes unreadable once the note count grows unless someone is disciplined about frames and naming.
 
 ### mockall
 **Short:** Mock-object library for Rust that generates mocks of traits and structs with expectations on calls.
@@ -1947,16 +1671,6 @@ A scenario declares a driver — usually Docker or Podman — and Molecule runs 
 
 Multiple scenarios cover different distributions or variable sets. Container instances are the tradeoff: systemd, kernel modules and networking behave differently there than on a VM, so anything depending on those needs a VM driver or a real staging host.
 
-### MURAL
-**Short:** Online collaborative whiteboard in the same category as Miro, distinguished by facilitation features for running a workshop.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1
-
-Same shape as Miro -- an infinite canvas of sticky notes, frames and connectors edited by many people at once -- with the product's emphasis on the person running the session rather than the artifact: a private mode so participants write their own notes before seeing anyone else's, timers to box an activity, and voting to converge on what matters.
-
-That emphasis is the reason to pick it over the alternative for a structured workshop such as event storming, where the order of divergence and convergence is the method rather than an accident. For a board that mostly gets drawn on and referred to later the two are interchangeable, and the real decision is usually which one the organisation already licenses.
-
 ### mvn dependency:tree
 **Short:** Maven goal printing the resolved dependency tree, used to find version conflicts and unwanted transitives.
 **Kind:** api
@@ -1972,16 +1686,6 @@ That emphasis is the reason to pick it over the alternative for a structured wor
 mypy reads your annotations and checks the program without running it: argument and return types at every call site, `Optional` handling, generics and variance, and structural conformance to `Protocol` classes. Most of what it catches is the None that was never handled and the refactor that missed a caller, which is exactly the class of bug that unit tests reach last.
 
 It is gradual by design — unannotated functions are skipped, so a large codebase can adopt it module by module — and that also means the default configuration proves very little. `--strict` is where it starts being load-bearing, since it disallows untyped definitions and implicit `Any`. Plugins cover frameworks whose types only exist at runtime, such as the pydantic plugin that teaches it what a model's generated `__init__` looks like.
-
-### MySQL Workbench
-**Short:** MySQL's GUI client for schema design, query editing and visual EXPLAIN plans against a live server.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, observability/profiling-and-performance @2, data-stores/relational @3
-
-Oracle's official desktop client, and its distinguishing features are the modelling and administration halves rather than the SQL editor. It reverse-engineers a live schema into an EER diagram, lets you edit the model, and forward-engineers the ALTER script to reconcile the two; the admin side exposes users and privileges, server variables, and a performance dashboard reading `performance_schema` and `sys`.
-
-For query work the visual explain is what you open it for: it renders the plan as a diagram with cost and row estimates per node, and a full table scan or a missing index is visible without parsing `EXPLAIN FORMAT=JSON` by eye. It is MySQL-only and can be slow on very large schemas; DBeaver or DataGrip are the multi-engine alternatives.
 
 ### napi-rs
 **Short:** Framework for building Node.js native addons in Rust on Node-API, with generated TypeScript definitions.
@@ -2097,16 +1801,6 @@ Since the 2023 licence change, Oracle GraalVM is distributed free for production
 
 Those matter specifically for long-running native services, where PGO and a generational collector close much of the throughput gap with HotSpot. Start on Community Edition to find out whether native image suits the application at all; move here when the binary's steady-state throughput and pause behaviour are what you are tuning, or take Mandrel or Liberica NIK if you need a particular vendor's support.
 
-### os-maven-plugin
-**Short:** Maven plugin exposing OS and architecture properties so protoc and other native classifiers resolve correctly.
-**Kind:** tech
-**Lang:** java
-**Roles:** devtools/build-and-dependency-management @1, devtools/compiler-toolchain-and-codegen @2
-
-Some dependencies are native binaries published per platform and distinguished by a Maven classifier — `protoc` itself, the gRPC codegen plugin, `netty-tcp-native`. This extension detects the operating system and CPU architecture at build time, normalises them into properties such as `os.detected.classifier` (`linux-x86_64`, `osx-aarch_64`, `windows-x86_64`), and makes them available for interpolation, so one POM resolves the right binary on every developer machine and CI agent.
-
-Declare it as a build extension rather than a plugin, since the properties must exist before dependency resolution runs. The normalisation is the value: raw `os.name` and `os.arch` differ across JDKs and platforms in ways that break naive profile activation, and Apple silicon is where a hand-rolled version usually falls over first.
-
 ### Pact
 **Short:** Consumer-driven contract testing: the consumer records expectations as a pact file the provider must verify in CI.
 **Kind:** tech
@@ -2185,16 +1879,6 @@ The mutation score is a far harder number than line coverage, which a test with 
 
 It drives browsers over their own debug protocols rather than the WebDriver wire protocol, which is what lets it auto-wait for an element to be actionable, intercept and stub network requests, capture traces and video, and run isolated browser contexts inside one process. The auto-waiting is the practical difference day to day, because it removes most of the arbitrary sleeps that make an end-to-end suite flaky. It is the default choice for a new browser test suite, and the same API underpins LLM browser agents, which run it headless and read the accessibility tree instead of pixels. Bindings for Python, Java and .NET track the JavaScript API closely, though the JavaScript ecosystem sees new features first.
 
-### plotly
-**Short:** Interactive charting library for notebooks and Dash dashboards; common for 2-D/3-D cluster and result visualization.
-**Kind:** tech
-**Lang:** python
-**Roles:** devtools/version-control-and-workbench @1, observability/alerting-and-incident-response @3
-
-A figure is a JSON specification rendered by plotly.js, so charts are interactive by default -- hover values, zoom, toggling series from the legend, rotating a 3-D scatter -- inside a notebook or exported as a self-contained HTML file. `plotly.express` produces a chart from a dataframe in one line, and Dash turns the same figures into a full web dashboard.
-
-Reach for it when interaction is what makes the plot useful, which is exactly the case for exploring clusters or projected embeddings where a static image hides the structure. For figures destined for a paper, a PDF or a README, matplotlib is lighter and prints better.
-
 ### PMD
 **Short:** Java-centric static analyzer with tunable rulesets for long methods, excessive coupling, god classes and dead code.
 **Kind:** tech
@@ -2215,29 +1899,11 @@ Poetry keeps dependencies in `pyproject.toml` and resolves the whole graph into 
 
 It was the tool that made lockfiles normal in Python and remains a solid default for libraries and applications alike. The two complaints are speed — resolution can take minutes on a wide graph — and its historically non-standard configuration table; uv covers the same ground far faster if you are choosing today.
 
-### POSIX sh
-**Short:** The POSIX-standard shell language; the interpreter available in minimal container images where bash is absent.
-**Kind:** spec
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1
-
-The POSIX shell command language is the intersection every conforming shell implements: parameter expansion, command substitution, pipelines, `test`, functions and positional parameters, without bash's arrays, `[[ ]]`, `local`, process substitution or `${var,,}`. On Debian and Ubuntu `/bin/sh` is dash and on Alpine it is BusyBox ash, so a script whose shebang says `#!/bin/sh` gets that reduced language regardless of whether bash exists on the machine.
-
-That is the practical trap: a script developed on macOS or in a Debian container where `/bin/sh` happens to behave, then failing in a distroless or Alpine image on a bashism. Either commit to POSIX and check with `shellcheck -s sh`, or declare `#!/usr/bin/env bash` and make sure the image contains it.
-
-### Postman
-**Short:** GUI client for exercising REST and gRPC APIs, with saved collections, environments and scripted assertions.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/testing-and-mocking @1, apis-frameworks/data-formats-and-api-contracts @3
-
-Requests are saved into collections with folders, variables and per-environment values, so the same call runs against local, staging and production by switching an environment instead of editing URLs. Pre-request and test scripts run JavaScript around each call -- capture a token from a login response into a variable, assert a status code and response shape afterwards -- and a whole collection can be executed headlessly by Newman, which is how those assertions become a CI smoke test. It imports and generates OpenAPI, and speaks gRPC (building a request from a `.proto` file or from server reflection), GraphQL and WebSocket, not only REST. Reach for it to explore and share an API and to keep a runnable example of every endpoint; treat it as a client and a light test harness, not as your API documentation or your load-testing tool.
-
 ### pre-commit
 **Short:** Git hook manager that runs language-agnostic lint, format and secret-scan checks before a commit lands.
 **Kind:** tech
 **Lang:** *
-**Roles:** devtools/static-analysis-and-linting @1, devtools/version-control-and-workbench @2, platform-delivery/ci-cd-and-release @3
+**Roles:** devtools/static-analysis-and-linting @1, workbench/version-control-and-code-hosting @2, platform-delivery/ci-cd-and-release @3
 
 A config file names hook repositories and pinned revisions, and the framework clones each one into its own isolated environment — so a Python formatter, a Go secret scanner and a shell linter coexist without anyone installing three toolchains globally. Hooks run against staged files only, which keeps the commit-time check fast, and a run-all-files mode is what you use when adopting it or when a hook set changes.
 
@@ -2247,7 +1913,7 @@ Run it in CI as well as locally. A developer can bypass the hook with a no-verif
 **Short:** Toolkit that flashes and debugs embedded targets through debug probes, with cargo flash, cargo embed and a DAP debug server.
 **Kind:** tech
 **Lang:** rust
-**Roles:** devtools/version-control-and-workbench @1
+**Roles:** devtools/compiler-toolchain-and-codegen @1
 
 ### proc-macro2
 **Short:** Wrapper around the compiler's proc_macro types that also works outside a macro, so syn and quote code can be unit-tested.
@@ -2324,16 +1990,6 @@ PTX is a virtual ISA, not machine code, so something has to lower it to the SASS
 A Pydantic model's `__init__`, its field defaults and its validators are constructed at class-creation time, so a static checker reading the class body sees only annotations and no constructor. The plugin teaches mypy what the metaclass will build: it synthesises the `__init__` signature from the fields, so a missing required argument or a wrong type is a type error, and it understands `Field` defaults, aliases, and the strictness settings that decide whether a value is coerced.
 
 Enable it in the mypy config for any codebase where Pydantic models are the data layer — FastAPI request and response models, settings classes — otherwise the checker silently accepts any keyword argument. Note that it reasons about the model's declaration; runtime validation of untrusted input is still Pydantic's job, not mypy's.
-
-### pylance
-**Short:** VS Code's Python language server and type checker (Pyright-based), often stricter than mypy on edge cases.
-**Kind:** tech
-**Lang:** python
-**Roles:** devtools/static-analysis-and-linting @1, runtime-systems/runtime-internals-and-types @2
-
-Pylance is the Python language server Microsoft ships with the VS Code Python extension, built on the Pyright type-checking engine and adding the editor features Pyright alone does not provide: completion informed by inferred types, inlay hints, semantic highlighting, auto-import, docstring rendering and call-signature help, with bundled type stubs for popular libraries that publish none.
-
-Because it is Pyright underneath, it flags the same errors, and `python.analysis.typeCheckingMode` selects off, basic or strict. The gap to close deliberately: the editor's setting is local, so a strict Pylance and a lenient CI check disagree with each other. Run Pyright or mypy in CI with a checked-in configuration and match the editor to it. Pylance itself is proprietary and VS Code only; Pyright is the open-source part.
 
 ### PyO3
 **Short:** Rust bindings for the Python interpreter, used to write native Python extension modules in Rust and to embed Python.
@@ -2427,16 +2083,6 @@ The suite has to be genuinely independent for this to work, and parallelising is
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
-### react-diff-viewer
-**Short:** React component rendering side-by-side or inline text diffs, used to show an agent's proposed edits.
-**Kind:** tech
-**Lang:** js
-**Roles:** devtools/version-control-and-workbench @1, llm-apps/agentic-environments @3
-
-A React component that takes old and new strings, computes a line diff, and renders it as side-by-side or inline columns with additions and deletions highlighted, word-level changes marked within a line, optional line-folding of unchanged regions and a custom renderer hook for syntax highlighting. Everything runs in the browser with no server round trip.
-
-It is the standard building block for a review-before-apply UI, which is why it turns up in agent tooling: an LLM proposes an edit and the user has to see exactly what would change before approving. Diffing very large files in the browser is the limit — computation and DOM size both grow with the input — so truncate or virtualise, and remember it displays a diff rather than producing a patch you can apply.
-
 ### Reactive Streams TCK
 **Short:** Conformance test kit proving a custom Publisher/Subscriber obeys the Reactive Streams backpressure specification.
 **Kind:** tech
@@ -2471,7 +2117,7 @@ The day-to-day use is diagnosing dynamic linking: `-d` lists the `NEEDED` shared
 **Short:** GUI decompiler and bytecode editor for inspecting and patching compiled JVM classes.
 **Kind:** tech
 **Lang:** java
-**Roles:** devtools/compiler-toolchain-and-codegen @1, devtools/version-control-and-workbench @3
+**Roles:** devtools/compiler-toolchain-and-codegen @1, workbench/ide-editor-and-notebook @3
 
 A GUI workbench for compiled JVM classes: it opens a jar, decompiles with a choice of engines, and — the part that distinguishes it from a plain decompiler — lets you edit and save the result, either by recompiling the decompiled source against the rest of the jar or by editing the bytecode instructions directly, with a verifier catching stack and frame errors before the class is written back.
 
@@ -2541,12 +2187,6 @@ Reach for it to collapse a stack of lint and format tools into one configured in
 **Lang:** java
 **Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/runtime-internals-and-types @2
 
-### rust-analyzer
-**Short:** Rust language server for editors: completion, inline type hints, go-to-definition and refactors.
-**Kind:** tech
-**Lang:** rust
-**Roles:** devtools/version-control-and-workbench @1, devtools/static-analysis-and-linting @2
-
 ### rustc
 **Short:** The Rust compiler: type and borrow checking, monomorphization and LLVM code generation, usually invoked by Cargo.
 **Kind:** tech
@@ -2569,7 +2209,7 @@ Reach for it to collapse a stack of lint and format tools into one configured in
 **Short:** Rust toolchain installer and version manager that installs channels, targets and components and reads rust-toolchain.toml.
 **Kind:** tech
 **Lang:** rust
-**Roles:** devtools/build-and-dependency-management @1, devtools/version-control-and-workbench @2
+**Roles:** devtools/build-and-dependency-management @1, runtime-systems/language-runtimes-and-distributions @2
 
 ### sccache
 **Short:** Compiler cache from Mozilla that wraps rustc and C or C++ compilers and stores outputs locally or in cloud storage.
@@ -2689,7 +2329,7 @@ SpotBugs is the maintained continuation of FindBugs: it analyses compiled byteco
 **Short:** Development-only Spring Boot module restarting the app on classpath changes and disabling caches for a fast inner loop.
 **Kind:** tech
 **Lang:** java
-**Roles:** devtools/version-control-and-workbench @1, devtools/build-and-dependency-management @3
+**Roles:** devtools/build-and-dependency-management @1
 
 Adding the dependency splits the application across two class loaders: unchanging jar dependencies stay in a base loader, your own classes go in a restart loader, and when the IDE writes new class files DevTools discards and rebuilds only the second one. A context restart therefore takes a fraction of a cold boot. It also flips the development-hostile defaults — template and static-resource caching off, `spring.thymeleaf.cache=false` and friends — and runs a LiveReload server so a browser refreshes itself.
 
@@ -2946,17 +2586,7 @@ That combination made it the standard for editor syntax highlighting, structural
 **Short:** Build and dev-server tool for Rust WebAssembly web apps that bundles the Wasm, JavaScript glue and assets from an index.html.
 **Kind:** tech
 **Lang:** rust
-**Roles:** devtools/build-and-dependency-management @1
-
-### trunk-based development
-**Short:** Branching model where everyone merges small changes to one trunk daily, keeping releases continuous and cheap.
-**Kind:** concept
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, platform-delivery/ci-cd-and-release @2
-
-Everyone commits to a single shared branch at least daily, and the branches that exist are short-lived — hours to a day or two — so merge conflicts stay small and integration happens continuously instead of at a painful merge at the end. Because trunk must always be releasable, unfinished work ships disabled behind a feature flag rather than waiting on a branch, which decouples deploying code from releasing behaviour.
-
-The prerequisites are what make or break it: a fast reliable test suite, small reviewable changes, and branch protection so trunk cannot go red. Without them, continuous integration into one branch just distributes the breakage. Release branches are cut from trunk for versioned products and only cherry-picked into, never developed on — that is the difference from GitFlow, whose long-lived branches this model exists to avoid.
+**Roles:** devtools/build-and-dependency-management @1, frontend/bundler-and-js-toolchain @2
 
 ### trybuild
 **Short:** Test harness that checks a Rust snippet fails to compile with the expected error, used to test macros and API misuse.
@@ -2968,7 +2598,7 @@ The prerequisites are what make or break it: a fast reliable test suite, small r
 **Short:** JavaScript monorepo build orchestrator: task graph, content-hash remote caching and affected-target builds.
 **Kind:** tech
 **Lang:** js
-**Roles:** devtools/build-and-dependency-management @1, platform-delivery/ci-cd-and-release @2
+**Roles:** devtools/build-and-dependency-management @1, frontend/bundler-and-js-toolchain @2, platform-delivery/ci-cd-and-release @2
 
 Turborepo runs tasks across a JavaScript or TypeScript monorepo in dependency order. Each task's inputs — source files, dependencies' outputs, environment variables — are hashed, and if that hash already has a stored result the task is skipped and its output replayed from cache, locally or from a cache shared with CI. Combined with filtering by what changed since a git ref, a pull request rebuilds and retests only the packages it can affect.
 
@@ -3006,7 +2636,7 @@ The modern practice is not to hold a token at all: PyPI's trusted publishing let
 **Short:** Rust-based Python installer, resolver and project manager; 10-100x faster than pip, with locked syncs.
 **Kind:** tech
 **Lang:** python
-**Roles:** devtools/build-and-dependency-management @1
+**Roles:** devtools/build-and-dependency-management @1, runtime-systems/language-runtimes-and-distributions @2
 
 A single Rust binary that covers what pip, pip-tools, virtualenv, pipx and a version manager used to do between them: `uv venv` and `uv add` manage the project, `uv lock` and `uv sync --frozen` install exactly the locked set, `uv run` executes a script with its dependencies, and it downloads CPython builds itself when the required version is absent. The speed comes from a fast resolver and a global cache that hardlinks packages into each environment rather than recopying them.
 
@@ -3069,16 +2699,6 @@ need is Python-level and the rest of the dependency graph is wheels. It says not
 system libraries or drivers, so a reproducible build still needs a lockfile and, for anything
 with native dependencies, an image.
 
-### Visual Studio Code
-**Short:** Microsoft's editor; also a first-class MCP client and coding-agent host through GitHub Copilot chat.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, llm-apps/agentic-environments @2, llm-apps/tool-use-and-mcp @3
-
-An Electron editor whose architecture is the reason for its reach: language intelligence is not built in but supplied by external servers speaking the Language Server Protocol, and debugging by the Debug Adapter Protocol, so a language gets first-class support by implementing a protocol rather than by anyone writing an editor plugin. Extensions run in a separate host process, and Remote Development runs that host inside a container, a WSL distribution or over SSH while the UI stays local.
-
-It is also where much of the current agentic tooling lands first: Copilot Chat hosts coding agents in the editor, and it acts as an MCP client so an agent can reach external tools. For deep Java or Kotlin refactoring, a full IDE's resolved project model still does more than a language server can.
-
 ### wasm-bindgen
 **Short:** Generates the glue between Rust WebAssembly and JavaScript, so each side can call the other with rich types.
 **Kind:** tech
@@ -3109,16 +2729,6 @@ It is also where much of the current agentic tooling lands first: Copilot Chat h
 **Lang:** java
 **Roles:** devtools/testing-and-mocking @1, apis-frameworks/web-framework-and-http-client @2
 
-### WebSocket King
-**Short:** Browser client for hand-testing WebSocket endpoints: connect, send frames and watch the traffic.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/testing-and-mocking @1, apis-frameworks/rpc-graphql-and-streaming @2
-
-A browser-based client for hand-testing a WebSocket endpoint: enter a `ws://` or `wss://` URL and any headers or subprotocol, connect, then send frames — saved as reusable messages — and watch the full bidirectional traffic log with timestamps and direction. Because the connection originates from the browser, the same origin, cookie and TLS rules your real client faces apply, so it also exposes handshake failures a command-line tool would not reproduce.
-
-Use it for exploration and for reproducing a reported problem interactively: confirming the upgrade handshake succeeds, checking what the server pushes after a subscribe frame, watching ping and pong behaviour. It is manual, so anything repeatable belongs in an automated test — a `WebSocketClient` in the service's own suite, or `websocat` in a script.
-
 ### WebTestClient
 **Short:** Spring's non-blocking test client for exercising WebFlux (or MVC) endpoints end to end with fluent response assertions.
 **Kind:** tech
@@ -3145,21 +2755,11 @@ It also does the awkward cases: stateful scenarios where the second call returns
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
-### xargs
-**Short:** Shell tool building command lines from stdin, with -P to run the resulting commands in parallel.
-**Kind:** tech
-**Lang:** *
-**Roles:** devtools/version-control-and-workbench @1, runtime-systems/memory-processes-and-os @3
-
-It reads whitespace- or newline-separated items from stdin and appends them as arguments to a command, batching as many as fit within the system's argument-length limit and re-invoking as needed — which is precisely what a naive `cmd $(find ...)` cannot do, since that fails outright with an argument list too long. `-P N` runs the batches concurrently, turning a serial loop into N-way parallelism with no job-control code.
-
-The correctness rule is one pairing: `find -print0` with `xargs -0`, using NUL as the separator, because the default splits on whitespace and mangles any filename containing a space or a quote. Also use `-r` so an empty input does not run the command with no arguments, and `-n` to control how many items go into each invocation.
-
 ### Xcode
 **Short:** Apple's toolchain and IDE, including the Metal compiler and MPSGraph for GPU compute on Apple silicon.
 **Kind:** tech
 **Lang:** *
-**Roles:** devtools/compiler-toolchain-and-codegen @1, devtools/version-control-and-workbench @2, gpu/gpu-portability-and-precision @2
+**Roles:** devtools/compiler-toolchain-and-codegen @1, workbench/ide-editor-and-notebook @2, gpu/gpu-portability-and-precision @2
 
 Apple's toolchain, and the parts that matter beyond the IDE are the compilers and profilers it bundles. `clang` and the Swift compiler build for every Apple target, `xcodebuild` drives the same builds headlessly in CI, and Instruments profiles CPU, allocations, leaks and energy on device. For GPU work it carries the Metal shader compiler, which compiles `.metal` sources to a metallib, the Metal debugger for capturing and stepping a frame or compute dispatch, and the MPS and MPSGraph libraries of optimized kernels that back accelerated machine-learning on Apple silicon.
 

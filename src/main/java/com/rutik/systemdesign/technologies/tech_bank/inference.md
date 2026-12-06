@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: inference -->
 
-The 118 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 103 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Inference & optimization** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -14,26 +14,6 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** tech
 **Lang:** *
 **Roles:** inference/model-server @1, platform-delivery/kubernetes-and-orchestration @2, model-training/fine-tuning-and-peft @3
-
-### Anthropic API
-**Short:** Hosted endpoint for Claude models with native tool use, streaming and cache_control prompt caching.
-**Kind:** model
-**Lang:** *
-**Roles:** inference/model-server @1, llm-apps/tool-use-and-mcp @2, caching/semantic-and-llm-cache @2, applied-ml/nlp-and-text @3
-
-The Messages endpoint takes a system prompt and an alternating list of user and assistant turns, and returns content as a list of typed blocks, so a tool call arrives as structured data rather than as text to be parsed. Tools are declared as JSON schemas, the model emits a tool-use block, and you reply with a matching tool-result block in the next user turn. Streaming is server-sent events at block granularity rather than one flat token stream.
-
-Prompt caching is explicit: you place a `cache_control` breakpoint at the end of the stable prefix, and everything before it is cached, so long system instructions and tool definitions are written once and read cheaply afterwards. Reach for it when you want frontier capability without hosting anything; the standing costs are per-token pricing at volume, data leaving your boundary, and a model roster that changes on the vendor's schedule.
-
-### Anthropic APIs
-**Short:** Hosted Claude model endpoints for chat, tool use and long-context prompting with no training code required.
-**Kind:** tech
-**Lang:** *
-**Roles:** inference/model-server @1, llm-apps/prompting-context-and-structured-output @3, llm-apps/tool-use-and-mcp @3
-
-Around the core chat endpoint sits the rest of the surface: a batch mode for work that tolerates latency, token counting so a prompt can be sized before it is sent, file and document handling, and long context windows that change the shape of a request, since whole documents and codebases go into the prompt rather than through a retrieval layer. The same models are also offered through cloud marketplaces, which matters when data residency or an existing cloud contract decides where inference may run.
-
-Reach for it when the work is text and reasoning and you want no training or serving infrastructure at all. Design around the two things you do not control: rate limits, which are per-organization and shape how much concurrency you can actually use, and model retirement, which means pinning a model identifier and keeping an evaluation set you can re-run whenever you have to move.
 
 ### AOTAutograd
 **Short:** The torch.compile stage that traces forward and backward together into one ATen graph, then partitions it back into two.
@@ -71,16 +51,6 @@ The toolkit runs the AWQ procedure over a Hugging Face checkpoint: a small calib
 
 Reach for it to cut weight memory roughly fourfold with little accuracy loss and no gradient computation, since quantizing a mid-sized model is minutes on a single GPU. Two practical notes: calibration data should resemble the traffic you will serve, and the project's own kernels have largely been overtaken, with vLLM and llm-compressor now the maintained path for producing and serving AWQ weights.
 
-### AutoGPTQ
-**Short:** GPTQ post-training quantization for Hugging Face transformer checkpoints, producing 4-bit GPU models.
-**Kind:** tech
-**Lang:** python
-**Roles:** inference/quantization-and-compression @1, inference/inference-engine @3
-
-It wrapped the GPTQ algorithm for Hugging Face models: layer by layer, columns of the weight matrix are quantized in turn while the error is compensated into the columns not yet processed, using an inverse-Hessian estimate built from a small calibration set. The package handled the packing format, the CUDA and Triton dequantize-and-matmul kernels, and the loading path that made a four-bit checkpoint behave like an ordinary model to the rest of the code.
-
-It is no longer the maintained implementation. GPTQModel took over as the transformers backend and llm-compressor covers the same ground with a wider set of recipes, so treat a dependency on it as a signal to migrate. Existing checkpoints still load, but kernels for newer GPU architectures and support for recent model families land in the successors rather than here.
-
 ### AWQ
 **Short:** Activation-aware Weight Quantization: 4-bit post-training quantization protecting the ~1% salient channels, no backprop.
 **Kind:** concept
@@ -91,21 +61,11 @@ The observation behind it is that weight importance is decided by the activation
 
 It needs only forward passes over a calibration set, with no backpropagation, and it tends to generalize better across domains than methods fitted more tightly to their calibration data. It is weight-only, so the win is memory footprint and decode bandwidth rather than prefill arithmetic. Compare it against GPTQ on your own evaluation set rather than on published tables, because which one wins varies by model.
 
-### Azure OpenAI
-**Short:** Microsoft-hosted OpenAI model endpoints with Azure identity, networking, quota and compliance controls.
-**Kind:** tech
-**Lang:** *
-**Roles:** inference/model-server @1, platform-delivery/cloud-platform-and-cost @2, llm-apps/llm-gateway-and-routing @3
-
-The unit of use is a deployment: you place a named deployment of a model version in a region, and requests carry the deployment name rather than the model name, which is what lets you pin a version and swap it without touching client code. Capacity is either provisioned throughput, reserved and predictable, or pay-as-you-go tokens per minute, and both are regional quota you request rather than an elastic pool you draw from.
-
-The reason to choose it over the vendor's own endpoint is the surrounding platform: directory-based identity and managed identities instead of API keys, private endpoints so traffic never crosses the public internet, customer-managed keys, and configurable content filtering. The costs are that model availability lags by region, that quota is a real operational obstacle, and that the API version is an explicit parameter you must track.
-
 ### Baseten
 **Short:** Managed inference platform that deploys models on autoscaled GPUs, packaged with its open-source Truss format.
 **Kind:** tech
 **Lang:** *
-**Roles:** inference/model-server @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** inference/model-server @1
 
 ### BentoML
 **Short:** Python-native model serving framework that packages models into containerized inference services.
@@ -117,7 +77,7 @@ You describe a service in Python -- a class with an inference method and an API 
 
 Reach for it when packaging and shipping the model is the hard part and the model is a normal Python one. For large-language-model throughput the serving is better done by a dedicated engine such as vLLM or TensorRT-LLM, with BentoML wrapping and deploying it rather than replacing it.
 
-### BitsAndBytes
+### bitsandbytes
 **Short:** Load-time 4-bit (NF4/FP4) and 8-bit quantization for PyTorch models; the layer QLoRA fine-tuning relies on.
 **Kind:** tech
 **Lang:** python
@@ -131,7 +91,7 @@ Reach for it when memory is the binding constraint and you want a one-line chang
 **Short:** Chrome web APIs, such as the Prompt, Summarizer and Translator APIs, that run a browser-managed on-device model after a one-time download.
 **Kind:** tech
 **Lang:** js
-**Roles:** inference/model-format-and-edge @1
+**Roles:** inference/model-format-and-edge @1, frontend/browser-platform-apis @2
 
 ### Core ML
 **Short:** Apple's on-device inference framework and .mlpackage model format, running models on the Neural Engine and GPU.
@@ -162,16 +122,6 @@ Expect the conversion step to be where the work is. An unsupported operator stop
 It is a purpose-built C++ engine rather than a graph runtime. Models are converted offline into its own format, and the executor uses its own fused kernels, layer fusion and weight quantization to INT8, INT16 or FP16, chosen per device at load time. It runs on CPU with the appropriate vector instructions and on GPU, supports batched decoding with dynamic shapes, and reuses pooled memory so repeated calls do not reallocate.
 
 Its natural workloads are encoder-decoder translation and speech models, and it is the engine underneath faster-whisper and several translation services, where CPU throughput and low memory matter more than serving many concurrent chat users. The tradeoff is coverage: an architecture has to be explicitly supported by a converter, so a newly released model family is not simply loaded and run.
-
-### DeepSparse
-**Short:** Neural Magic's CPU inference runtime exploiting weight sparsity and quantization for GPU-class throughput.
-**Kind:** tech
-**Lang:** python
-**Roles:** inference/inference-engine @1, inference/quantization-and-compression @2, inference/compiler-and-runtime-optimization @3
-
-Its idea was that a CPU's advantage is cache rather than bandwidth. Instead of sweeping the whole network layer by layer, it executed depth-wise over tiles of the network that stay resident in cache, and combined that with unstructured weight sparsity and INT8 so the skipped multiplies were genuinely skipped rather than multiplied by zero. Models arrived pruned and quantized through SparseML recipes and ran with no GPU involved at all.
-
-It mattered where an accelerator was unavailable or uneconomic, on edge boxes, existing CPU fleets and cost-sensitive batch inference. The project's centre of gravity has since moved, with Neural Magic's work now aimed at vLLM and llm-compressor, so treat this as the older path and check its maintenance status before adopting it for anything new.
 
 ### Dynamo Triton
 **Short:** NVIDIA's multi-framework inference server (formerly Triton): TF/PyTorch/ONNX/TensorRT backends, dynamic batching.
@@ -255,16 +205,6 @@ It is built for the shapes a serving engine actually has. The KV cache is paged,
 
 It also generates kernels for a specific page size, head configuration, mask and attention variant rather than shipping one generic path, compiling and caching on first use. That is why vLLM and SGLang adopt it as an attention backend: prefill, decode and prefix-shared attention each get a specialized kernel. Direct use is rare, since you normally get it by selecting a backend inside the engine.
 
-### Gemma 2 2B
-**Short:** Google's small open-weight model (2B and 9B) sized to run on a laptop or edge device under the Gemma terms of use.
-**Kind:** model
-**Lang:** *
-**Roles:** inference/model-format-and-edge @1, applied-ml/nlp-and-text @3
-
-The small members of this family were not simply trained from scratch at that size; they were trained with knowledge distillation from a larger teacher, which is why they land above what their parameter count would suggest. The architecture interleaves local sliding-window attention with global attention layers to keep the KV cache small, and uses grouped-query attention and logit soft-capping. Weights are published openly, and at four bits the model fits comfortably on a phone or a laptop.
-
-Reach for it when inference must be local, for classification, extraction, summarization or an on-device assistant, or when a small model is a cheap first stage in front of a larger one. It is released under Gemma terms of use rather than a standard open-source licence, so read them before shipping a product, and calibrate expectations: multi-step reasoning and long-tail factual recall are where a model this size gives way.
-
 ### GGUF
 **Short:** Single-file model container used by llama.cpp: weights, tokenizer and metadata, usually quantized for local inference.
 **Kind:** spec
@@ -314,16 +254,6 @@ It is weight-only quantization, so the win is memory footprint and memory bandwi
 The observation is that attention is concentrated: over a long generation a small set of positions receives most of the attention mass from all later queries, and the rest contribute almost nothing. The policy keeps a fixed budget of cache entries split between those heavy hitters, selected by accumulated attention score, and a window of the most recent tokens, evicting everything else greedily as decoding proceeds. Decode memory then stays bounded instead of growing with sequence length.
 
 It is an approximation, unlike a paged or losslessly compressed cache, so the risk is a token that mattered being evicted before it was needed, which shows up on retrieval-style tasks that reach far back into the context. Reach for it when decode memory is the binding constraint and the workload is generation-heavy; where exactness matters, prefix caching and paged attention cut cost without changing the result.
-
-### HuggingFace Inference API
-**Short:** HuggingFace's hosted endpoint service for running any Hub model behind an HTTP API without managing GPUs.
-**Kind:** tech
-**Lang:** *
-**Roles:** inference/model-server @1, llm-apps/llm-gateway-and-routing @2
-
-There are two shapes behind the name. The serverless surface routes a request for a Hub model to a provider, either the Hub's own capacity or a third-party inference partner, with no instance to create, which makes it the fastest way to call a model but leaves cold starts, capacity and provider differences outside your control. Dedicated inference endpoints are the other shape: you pick a model, a cloud region and an instance type and get an autoscaling deployment of your own, optionally scaling to zero.
-
-Reach for the serverless path for prototypes, demos and low-volume calls, and for the dedicated path when a model must be always available, private to your network, or built on a custom container and handler. At sustained volume both cost more per token than running the same model yourself, and the serverless one is convenience rather than a latency guarantee.
 
 ### HuggingFace TGI
 **Short:** Text Generation Inference: Hugging Face's containerized LLM serving runtime with continuous batching and streaming.
@@ -461,16 +391,6 @@ Reach for it to try models without assembling a toolchain, and as a stand-in end
 **Lang:** python
 **Roles:** inference/inference-engine @1, model-training/fine-tuning-and-peft @3
 
-### MediaPipe LLM
-**Short:** Google's MediaPipe LLM Inference API running small TFLite/LiteRT models fully on-device on Android, iOS and web.
-**Kind:** tech
-**Lang:** *
-**Roles:** inference/model-format-and-edge @1, inference/inference-engine @3
-
-The API packages an on-device generation loop behind a small platform surface: a bundle file carries the converted weights, tokenizer and metadata, and the runtime handles the prefill and decode loop, sampling parameters and streaming callbacks on Android, iOS and the web. Execution goes through the GPU delegate where the device has one and falls back to CPU otherwise, and LoRA adapters can be loaded over a base model so one set of base weights serves several behaviours.
-
-Reach for it when a mobile or web application needs generation with no server and the model is one of the small supported families, since conversion is per architecture rather than general. The device sets the ceiling in every direction: memory decides the model size, the context window is short by server standards, and sustained generation is throttled by heat well before it is throttled by compute.
-
 ### Medusa (speculative decoding)
 **Short:** Speculative decoding without a draft model: extra prediction heads propose several next tokens and tree attention verifies them in one pass.
 **Kind:** tech
@@ -552,7 +472,7 @@ The payoff is that adding a model, rolling one back or rebalancing which replica
 **Short:** Triton tool sweeping instance-group and batching configs, reporting the throughput/latency/memory Pareto frontier.
 **Kind:** tech
 **Lang:** *
-**Roles:** inference/model-server @1, observability/profiling-and-performance @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** inference/model-server @1, observability/profiling-and-performance @2
 
 It searches the configuration space empirically. For a model in a repository it generates candidate configurations, varying instance count per GPU, maximum batch size and dynamic-batching queue delay, runs each under a load generator at a series of concurrency levels, and records throughput, latency percentiles and GPU memory. The output is a report with the Pareto frontier and a recommended configuration file, and a quick mode narrows the sweep when the full one is too slow.
 
@@ -672,21 +592,11 @@ Execution providers let ONNX Runtime hand parts of a graph to another backend. T
 
 Reach for it when an application is already built on ONNX Runtime and the deployment is Intel hardware: you get OpenVINO's kernels and INT8 paths by adding a provider rather than rewriting against a second API. Watch the partitioning, because a graph fragmented into many small supported islands pays to cross between providers repeatedly and can end up slower than the plain CPU path.
 
-### OpenAI API
-**Short:** Hosted OpenAI model endpoint with decoding controls, automatic prompt caching, function calling and remote MCP support.
-**Kind:** tech
-**Lang:** *
-**Roles:** inference/model-server @1, caching/semantic-and-llm-cache @2, llm-apps/tool-use-and-mcp @3, ml-lifecycle/labeling-and-synthetic-data @3
-
-An HTTP endpoint for chat and completion, embeddings, images, audio, and moderation, with streaming, function/tool calling, JSON-schema structured outputs, and a batch mode at a discount for work that tolerates latency. Decoding is controlled through `temperature`, `top_p`, presence and frequency penalties, `logit_bias`, and a best-effort `seed`.
-
-Prompt caching applies automatically to a repeated prefix above a minimum length, which turns prompt layout into a cost decision: put the stable system instructions and tool definitions first and the varying user turn last, or you get no cache hits at all. Reach for it when you want frontier quality without hosting anything; the standing tradeoffs are per-token cost at volume, user data leaving your boundary, and models being retired on the vendor's schedule rather than yours.
-
 ### OpenAI Batch API
 **Short:** OpenAI's asynchronous bulk inference endpoint: submit a JSONL job, collect results in 24h at a 50% discount.
 **Kind:** tech
 **Lang:** *
-**Roles:** inference/model-server @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** inference/model-server @1, llm-apps/model-api-providers @2
 
 You upload a JSONL file whose every line carries a `custom_id` and the same request body you would send to the synchronous endpoint, create a batch over that file, poll its status, then download an output file whose lines carry the matching `custom_id` -- order is not guaranteed, so join on the id rather than on position. The bargain is a 24-hour completion window in exchange for half the per-token price and a separate, far larger rate-limit pool, so a big offline job stops competing with live traffic for quota. That fits embedding backfills, dataset labelling, offline evaluation and bulk summarisation, and fits nothing a user is waiting on. Failures are per line rather than per job, so plan to read the error file and resubmit a subset instead of treating a batch as all-or-nothing.
 
@@ -736,26 +646,6 @@ The server is a container that reads models from a mounted volume or an object s
 
 Reach for it when the cluster's inference is Intel CPU work such as encoder models, classifiers and embeddings, and you want OpenVINO's kernels behind a standard endpoint. It also supports server-side DAG pipelines for chaining preprocessing with a model. For GPU-bound generative workloads this is the wrong layer, and a dedicated LLM engine belongs there instead.
 
-### Phi-3 Mini
-**Short:** Microsoft's 3.8B-parameter MIT-licensed small language model, sized to run on a laptop or an edge device.
-**Kind:** model
-**Lang:** *
-**Roles:** inference/model-format-and-edge @1, applied-ml/nlp-and-text @3
-
-The model's premise is data rather than scale: heavily filtered web content plus synthetic textbook-style material, which is what puts a model this small near the quality of far larger ones on reasoning benchmarks while staying quantizable onto a phone. It ships in a short-context and a long-context variant built from the same base, and the architecture is a standard decoder, so every runtime supported it immediately on release.
-
-The MIT licence is a practical reason to choose it, since it places no conditions on commercial use. Reach for it for on-device assistants, extraction and classification, and as a cheap first stage in a cascade. The known weakness follows directly from the training mix: factual breadth is limited, so it is weaker on long-tail world knowledge than a model trained on more raw web text and should be paired with retrieval wherever facts matter.
-
-### Phi-3.5 Mini
-**Short:** Microsoft's 3.8B-parameter MIT-licensed small language model, sized for on-device and edge inference.
-**Kind:** model
-**Lang:** *
-**Roles:** inference/model-format-and-edge @1
-
-It is a refresh of the same architecture rather than a new one: continued training with more multilingual data, a long context window in the base model rather than as a separate variant, and further instruction tuning. Because the architecture and tokenizer are unchanged, existing runtimes, quantized builds and serving configurations carry over, so swapping it in is usually just a different checkpoint path.
-
-Treat it as the version to prefer over the original unless you have a reason to pin, and evaluate rather than assuming, since a point release can regress on one specific task while improving on average. The size still sets the ceiling: it is a good extractor, classifier, rewriter and router, and it is not the model for multi-step reasoning or specialized domain knowledge.
-
 ### Phi-4
 **Short:** Microsoft's 14B MIT-licensed small language model, strong on reasoning for its size and runnable on one GPU.
 **Kind:** model
@@ -771,16 +661,6 @@ The MIT licence and the size make it a practical self-hosted default when a smal
 **Kind:** tech
 **Lang:** cpp
 **Roles:** inference/model-format-and-edge @1, inference/compiler-and-runtime-optimization @2
-
-### Qwen2.5
-**Short:** Alibaba's open-weight model family; licence varies by size, and the 0.5B-3B members are common on-device choices.
-**Kind:** model
-**Lang:** *
-**Roles:** inference/model-format-and-edge @1, applied-ml/nlp-and-text @2
-
-The family spans roughly half a billion to seventy-odd billion parameters with the same architecture and tokenizer throughout, which is what makes it useful as a family rather than as individual models: a small member can be the draft model for a large one under speculative decoding, or the cheap first stage of a cascade, with no tokenizer mismatch to work around. Grouped-query attention and a long context window are standard across the sizes, and the Coder and Math variants are trained from the same bases.
-
-The small sizes are common on-device choices and popular fine-tuning bases, since a half-billion or one-and-a-half-billion parameter model trains on modest hardware. Check the licence per size rather than assuming the family is uniform, because the terms differ between members, and note that later Qwen generations have superseded this one for new work, so pin a version deliberately rather than by habit.
 
 ### Ray Serve
 **Short:** Ray's model-serving layer: composable inference pipelines, autoscaling and multi-model multiplexing.
@@ -816,7 +696,7 @@ That last property is why it became the default. A `.pt` or `.bin` file is a Pyt
 **Short:** SageMaker endpoint feature that places several models or LoRA adapters on one endpoint, each with its own accelerator, CPU and memory reservation and scaling.
 **Kind:** tech
 **Lang:** *
-**Roles:** inference/model-server @1, platform-delivery/cloud-platform-and-cost @2
+**Roles:** inference/model-server @1
 
 ### Seldon Core
 **Short:** Kubernetes-native model serving: inference graphs of models and transformers as CRDs, with drift/outlier sidecars.
@@ -866,16 +746,6 @@ It is the pruning counterpart of GPTQ and shares its machinery: layer by layer, 
 
 It reaches roughly half the weights removed on large models with modest quality loss, and larger models tolerate it better than small ones. The catch is that unstructured sparsity does not make a GPU faster by itself, since the zeros still occupy the tensor unless a runtime exploits them, so pair it with the 2:4 pattern for tensor-core support, or with a sparsity-aware CPU runtime, or treat it as a step before quantization rather than as a speedup in its own right.
 
-### SparseML
-**Short:** Neural Magic's pruning, sparsification and quantization toolkit with recipe-driven sparse-transfer training.
-**Kind:** tech
-**Lang:** python
-**Roles:** inference/quantization-and-compression @1, model-training/fine-tuning-and-peft @3
-
-Work is described by a recipe, a YAML file of modifiers and the epochs they apply over, covering gradual magnitude pruning to a target sparsity, quantization-aware training and distillation from a dense teacher, applied to an existing training loop by wrapping the optimizer so the model code does not change. Sparse transfer is the shortcut it is built around: start from an already-sparsified checkpoint of the same architecture and fine-tune on your data with the sparsity pattern held fixed, avoiding a repeat of the expensive pruning search.
-
-It was the front end for producing models for DeepSparse, and that pairing is the context to read it in, because unstructured sparsity paid off there specifically since the runtime exploited it. Neural Magic's work has since moved to vLLM and llm-compressor, so treat this as the older toolchain and check what your serving stack can actually accelerate before pruning for speed.
-
 ### tensorizer
 **Short:** CoreWeave library that serializes PyTorch modules and tensors to one file and streams them from HTTP, S3 or local disk into GPU memory.
 **Kind:** tech
@@ -911,16 +781,6 @@ Reach for it when you own NVIDIA hardware and need the last increment of tokens 
 Point it at a directory whose subdirectories are numbered versions and it loads the highest automatically, keeping the outgoing version alive until in-flight requests drain; a serving config can instead pin explicit versions or attach labels such as stable and canary so traffic can be split by label. Both gRPC and REST predict endpoints are exposed from the same model.
 
 Server-side batching is the setting that decides throughput: incoming requests are grouped up to a maximum batch size or timeout, trading a little latency for far better accelerator utilization. Reach for it when the models are already SavedModels and the deployment is TensorFlow end to end; a PyTorch or mixed-framework fleet is better served by a framework-agnostic server such as Triton, which also gives you one autoscaling and metrics story across models.
-
-### TinyLlama
-**Short:** 1.1B-parameter Apache-2.0 Llama-architecture model, small enough for edge devices and cheap experimentation.
-**Kind:** model
-**Lang:** *
-**Roles:** inference/model-format-and-edge @1, applied-ml/nlp-and-text @3
-
-It uses the Llama architecture and tokenizer unchanged at 1.1B parameters, trained on far more tokens than is compute-optimal for that size, on the reasoning that for a model meant to be deployed cheaply, inference cost matters more than training efficiency. Sharing the architecture means every Llama runtime, quantization tool and fine-tuning script works on it with no changes at all, which is a large part of why it spread.
-
-Its practical uses are as a speculative-decoding draft model for a larger Llama, as a base for cheap fine-tuning experiments, and as a stand-in when testing serving infrastructure without occupying a real GPU. Do not expect general assistant quality at this size; it is a component and a research artifact, and newer sub-2B models from the Llama, Qwen and Gemma families are stronger choices for actual on-device use.
 
 ### torch.ao.quantization
 **Short:** PyTorch's legacy PTQ/QAT API with eager and FX graph modes; new work is directed to torchao instead.
@@ -995,16 +855,6 @@ The gain comes mostly from fusion and from removing per-operation framework over
 It compiled a module into a statically typed IR that could be saved and loaded from C++ with no Python present, which for years made it the standard way to ship a PyTorch model. Both entry points now emit a deprecation warning pointing at `torch.compile` or `torch.export`. Existing artifacts still load and still serve, including under Triton Inference Server, so nothing is broken — but nothing new should be written against it.
 
 Two characteristic failures are why it was replaced. Scripting demanded that your Python fit a restricted typed subset, so real models needed rewriting to be accepted at all. Tracing recorded a single execution, silently baking in the trace-time shapes and taking only the branch that ran, so a traced model could be quietly wrong on inputs it was never traced with — wrong output, no error. `torch.export` was designed to remove exactly that class of surprise by refusing to capture rather than capturing something incomplete.
-
-### TorchServe
-**Short:** PyTorch's model server: package a .mar, expose HTTP/gRPC inference endpoints, version and scale handlers.
-**Kind:** tech
-**Lang:** python
-**Roles:** inference/model-server @1
-
-Weights plus a handler class implementing preprocess, inference and postprocess are packaged into a `.mar` archive and registered with the server, which exposes separate inference, management and metrics ports. That split is the useful part: you can register a new model version, change the number of workers, or scale a single model up and down through the management API without restarting the process, and it hosts many models in one server with server-side dynamic batching.
-
-The handler is where custom preprocessing and batching logic lives, which makes it flexible but also means the serving path is code you own and must test. Check the project's current maintenance status before adopting it for something new - for large language models the ecosystem has largely moved to vLLM, and for mixed-framework fleets to Triton.
 
 ### Transformer Engine
 **Short:** NVIDIA library for FP8/FP4 transformer training and inference on Hopper and Blackwell, with drop-in te.Linear layers.

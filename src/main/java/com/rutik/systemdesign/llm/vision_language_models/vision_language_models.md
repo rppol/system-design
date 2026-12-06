@@ -862,7 +862,7 @@ The tile formula is the part people miss: cost scales with image *area*, so doub
 |-------|---------|----------|
 | `gpt-6-astra` / `gpt-6-sol` / `gpt-6-luna` | OpenAI | Text and image input, text output |
 | `gemini-4-argon` / `gemini-3.8-flash` | Google | Text, image, video, audio and PDF input; 1M context |
-| Claude Opus 5.5 / Sonnet 5.5 | Anthropic | Text and image input on every current model; 1M context |
+| Anthropic Claude Opus / Anthropic Claude Sonnet | Anthropic | Text and image input on every current model; 1M context |
 
 ### Supporting Libraries
 

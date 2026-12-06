@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-access -->
 
-The 145 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 144 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Data access & DB ops** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -113,7 +113,7 @@ It plays coordinator in two-phase commit: your code opens one JTA transaction, e
 **Short:** Aurora feature replicating a cluster across AWS regions with sub-second lag and fast cross-region failover.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-access/replication-ha-and-backup @1, data-stores/relational @2, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-access/replication-ha-and-backup @1, data-stores/relational @2
 
 A primary Aurora cluster in one region is paired with read-only secondary clusters in others, and replication happens in the storage layer rather than the database engine: the primary's storage service ships log records to each secondary region over a dedicated path, so the writer spends no CPU on it and lag is typically under a second. Secondaries serve local reads and can be promoted.
 
@@ -133,7 +133,7 @@ Reach for it for local-first and collaborative editing, where a client must stay
 **Short:** AWS service applying one backup and retention policy across RDS, DynamoDB, EBS, EFS and other services.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-access/replication-ha-and-backup @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-access/replication-ha-and-backup @1
 
 It is a control plane rather than a new backup mechanism. Backup plans define schedule, lifecycle and retention, resources are selected by tag or ARN, and AWS Backup then drives each service's own snapshot API on your behalf, landing the results in a vault. Vaults carry their own access policy and can be locked in compliance mode so that not even an administrator can shorten retention, and copies can be pushed cross-region and cross-account.
 
@@ -143,7 +143,7 @@ Reach for it when backup policy has to be provable across many services and acco
 **Short:** AWS service continuously replicating whole servers block-level into AWS so they relaunch seconds after a disaster.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-access/replication-ha-and-backup @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-access/replication-ha-and-backup @1
 
 An agent on the source server continuously replicates block-level changes into a low-cost staging area in your AWS account, where lightweight instances and cheap volumes hold the copy; nothing full-sized runs until you launch. Recovery converts those staged volumes into real instances, and because replication is continuous the recovery point is seconds rather than the hours a nightly snapshot gives you.
 
@@ -153,7 +153,7 @@ Reach for it to lift physical, VMware or other-cloud servers into AWS after a di
 **Short:** RDS/Aurora managed backups giving point-in-time recovery with up to 35 days of retention.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-access/replication-ha-and-backup @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-access/replication-ha-and-backup @1
 
 RDS and Aurora combine a daily storage-level snapshot with continuous archiving of the transaction log, and a restore picks a snapshot and replays log up to the second you name — which is why point-in-time recovery always creates a new instance or cluster rather than rewinding the existing one. Retention runs from one to 35 days, and the backup window is a preference, not an outage, since snapshots are taken at the storage layer.
 
@@ -163,7 +163,7 @@ The trap is deletion: automated backups are tied to the instance's lifetime and 
 **Short:** Managed connection pooler in front of RDS/Aurora that multiplexes many short-lived client connections.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-access/drivers-and-connection-pooling @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-access/drivers-and-connection-pooling @1
 
 It terminates client connections and multiplexes them onto a much smaller set of real database connections, pinning a backend to a client only while a transaction or a session-scoped feature is in flight — the same transaction-pooling idea as PgBouncer, delivered as a managed multi-AZ service. It also holds credentials in Secrets Manager, supports IAM authentication, and can hold a request briefly during a failover instead of returning an error.
 
@@ -483,7 +483,7 @@ Schema changes are written as changesets — each identified by id, author, and 
 
 The abstract change types (`createTable`, `addColumn`) are what make one changelog portable across database engines, and what people either love or find verbose next to Flyway's plain versioned SQL. Reach for it when you need rollback support, multi-engine portability, or drift detection against a live schema; on any team, the underlying discipline matters more — migrations are forward-only, additive, and deployed before the code that needs them.
 
-### Liquibase Pro
+### Liquibase Secure
 **Short:** Commercial Liquibase tier adding changelog policy checks, structured drift reports and targeted rollback.
 **Kind:** tech
 **Lang:** *
@@ -773,7 +773,7 @@ That matters because a random v4 key scatters inserts across the whole index, di
 **Short:** pgAdmin's entity-relationship designer, reverse-engineering a visual schema diagram and generating DDL from it.
 **Kind:** api
 **Lang:** *
-**Roles:** data-access/schema-and-migration @1, devtools/version-control-and-workbench @3
+**Roles:** data-access/schema-and-migration @1, workbench/database-client @3
 
 ### pgBackRest
 **Short:** PostgreSQL backup and restore manager with parallel, compressed, encrypted backups and point-in-time recovery.
@@ -849,7 +849,7 @@ It builds an empty copy of the table with the new definition, puts triggers on t
 
 Reach for it when the change is one MySQL's native online DDL cannot do in place, or when you need throttling that native DDL does not offer. The triggers are the cost: they add overhead to every write for the duration, foreign keys pointing at the table need explicit handling, and a table that already has triggers of its own complicates matters. gh-ost avoids the triggers by tailing the binary log, which is the better default when you have binlog access.
 
-### QueryDSL
+### Querydsl
 **Short:** Type-safe fluent query builder over JPA and SQL, generated from your entities; an alternative to Specifications.
 **Kind:** tech
 **Lang:** java
@@ -920,7 +920,7 @@ The consequences are what to remember in a design: an odd cluster of three or fi
 **Short:** An RDS read replica in another AWS region, giving cross-region DR with seconds-to-minutes of replication lag.
 **Kind:** tech
 **Lang:** *
-**Roles:** data-access/replication-ha-and-backup @1, platform-delivery/cloud-platform-and-cost @3
+**Roles:** data-access/replication-ha-and-backup @1
 
 For the engine-native services this is ordinary asynchronous replication with the network stretched: the source ships its binary log or WAL to an RDS instance in another region, which replays it. Lag therefore depends on write volume and the link, usually seconds but capable of growing to minutes under load. The replica is readable, and promoting it makes it an independent writable instance that stops receiving changes.
 
@@ -1121,16 +1121,6 @@ The things that bite are inherited from JPA rather than caused by this layer: a 
 It offers two levels over the MongoDB Java driver. Repositories derive finder methods from names and accept `@Query` with raw JSON filters, while `MongoTemplate` is the imperative escape hatch covering the aggregation pipeline, bulk operations, find-and-modify and index management. A mapping layer converts documents to and from your classes, driven by `@Document`, `@Field`, `@Id` and `@Indexed`, with custom converters where the default guess is wrong.
 
 The judgement call is index creation: building indexes automatically from annotations is convenient in development and dangerous in production, where a build can block the collection, so declare them through migrations instead. And treat the aggregation pipeline as first class — a lot of code that fetches documents and folds them in Java should be one server-side grouping stage.
-
-### Spring Data MongoDB 4.x
-**Short:** Spring's MongoDB module: repository interfaces, MongoTemplate, aggregation pipeline support and index management.
-**Kind:** tech
-**Lang:** java
-**Roles:** data-access/orm-and-data-mapping @1, data-stores/document @2
-
-The same module at the version line aligned with Spring Framework 6 and Boot 3: Jakarta package names, a modern Java baseline, and the current MongoDB driver underneath, with support for the aggregation pipeline, multi-document transactions on a replica set, sharded documents, and Atlas features such as vector search exposed through the template.
-
-In practice you spend your time on three decisions. Repositories or `MongoTemplate` — derived methods for simple lookups, template for anything with an aggregation or an update operator. Whether the mapping should keep writing a type hint into every document, which it does by default and which pins your Java package names into stored data. And who owns indexes: leave automatic creation off, because an index build kicked off by an application start is not a deployment you want to explain.
 
 ### Spring Data R2DBC
 **Short:** Reactive repository abstraction over R2DBC drivers, giving non-blocking access to relational databases.

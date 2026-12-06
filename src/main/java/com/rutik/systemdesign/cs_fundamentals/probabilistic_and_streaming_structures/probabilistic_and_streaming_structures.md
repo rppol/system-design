@@ -787,7 +787,7 @@ itself catches it.
 - **`datasketches` (Python)** — the official Python bindings for Apache DataSketches.
 - **`probables`** — a pure-Python library implementing Bloom, counting Bloom, cuckoo, and
   Count-Min Sketch with a consistent API, useful when a compiled dependency isn't an option.
-- **`hyperloglog` (Python)** — a lightweight standalone HyperLogLog implementation.
+- `hyperloglog` (Python) — a lightweight standalone HyperLogLog implementation.
 - **ClickHouse `uniqCombined`** — ClickHouse's adaptive cardinality estimator, which starts
   exact for small cardinalities and automatically switches to a HyperLogLog-family sketch past
   a size threshold, so small queries stay exact and large ones stay cheap.

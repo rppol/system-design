@@ -47,7 +47,7 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 ### model
 **Label:** Model
 **Def:** A trained model, model family, or hosted model endpoint you call or download.
-**Examples:** OpenAI GPT-5.6, CLIP, DeepSeek-Coder, Gemini Embedding API, Llama Guard, Whisper
+**Examples:** OpenAI GPT-5.6, CLIP, DeepSeek-R1, Gemini Embedding API, Llama Guard, Whisper
 
 ### dataset
 **Label:** Benchmark / dataset
@@ -307,8 +307,8 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 
 #### agentic-environments
 **Label:** Agent environments & sandboxes
-**Def:** Where an agent acts: browsers, computers, sandboxes, repositories.
-**Seeds:** Playwright, browser-use, Skyvern, OpenHands, SWE-agent, Aider, E2B, Anthropic Computer Use
+**Def:** Where an agent acts: browsers, computer-use APIs and code sandboxes, plus the benchmarks that test agents there. Coding agent products are in workbench/ai-coding-agent.
+**Seeds:** Playwright, browser-use, Skyvern, Browserbase, E2B, Daytona, Anthropic Computer Use API, OSWorld
 
 #### model-api-providers
 **Label:** Model API providers
@@ -676,18 +676,13 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 
 #### ci-cd-and-release
 **Label:** CI/CD & release
-**Def:** Pipelines, GitOps reconciliation, progressive delivery, feature flags.
-**Seeds:** GitHub Actions, Jenkins, Argo CD, Flux, Spinnaker, Unleash, Renovate
+**Def:** Pipelines, GitOps reconciliation and progressive delivery. Feature flags are in platform-delivery/feature-flags-and-experimentation.
+**Seeds:** GitHub Actions, Jenkins, Argo CD, Flux, Spinnaker, Argo Rollouts, Renovate
 
 #### infrastructure-as-code-and-config
 **Label:** Infrastructure as code & config
 **Def:** Declaring infrastructure and machine state.
 **Seeds:** Terraform, Pulumi, CloudFormation, Ansible, Puppet, Packer, Crossplane
-
-#### cloud-platform-and-cost
-**Label:** Cloud platform, serverless & cost
-**Def:** Managed cloud surfaces including FaaS and GPU capacity, plus what they cost.
-**Seeds:** AWS Lambda, Cloud Run, Fargate, cloud SDKs, Infracost, Kubecost, OpenCost
 
 #### feature-flags-and-experimentation
 **Label:** Feature flags & experimentation
@@ -753,11 +748,6 @@ derived index), a contiguous block of `**Field:**` lines, then optional prose.
 **Def:** Every kind of executed test: unit/integration/property/contract frameworks, doubles and fixtures, load, stress and chaos.
 **Seeds:** JUnit, pytest, AssertJ, Mockito, Testcontainers, WireMock, k6, Locust, Chaos Mesh, PIT
 **Merged:** 'load testing' (12), 'chaos engineering' (9) and four sub-8 testing subs collapsed into one role - the tier chip is the useful filter here, not six near-empty ones.
-
-#### version-control-and-workbench
-**Label:** Version control & workbench
-**Def:** Source control workflow plus the editor/notebook/CLI environment the work happens in.
-**Seeds:** git, GitHub, Conventional Commits, IntelliJ IDEA, VS Code, Jupyter, jq, tmux
 
 ### workbench
 **Label:** Developer workbench
