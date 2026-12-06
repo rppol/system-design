@@ -2,7 +2,7 @@
 
 > Phase 2 — Containers & Kubernetes · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** Kubernetes **1.37** is the current minor (1.37.0 "Garhwal" on 2026-08-26; the latest patch was 1.37.2 on 2026-10-13 per kubernetes.io/releases, and patches ship roughly monthly, so check that page rather than this line); 1.36 "Haru" (2026-04-22) is the prior minor. StatefulSet **`maxUnavailable`** (`MaxUnavailableStatefulSet`, Beta) is on by default again in 1.37 after a 1.36 bug (kubernetes#137409), and the StatefulSet **`Recreate`** update strategy is alpha in 1.37 (`StatefulSetRecreateStrategy`, off by default). **Native sidecar containers** (an init container with `restartPolicy: Always`) are stable since **1.33**; Job **`podFailurePolicy`** is stable since **1.31**; **`backoffLimitPerIndex`** and **`successPolicy`** are stable since **1.33**. For L7 entry, **Gateway API v1.7.0** (2026-10-29) is the current Standard channel; the `Ingress` API is still served but feature-frozen, and the community ingress-nginx controller was retired in March 2026. The External Secrets Operator version is pinned in [secrets_management](../secrets_management/secrets_management.md), not here.
+> **Version anchor (2026-11-25).** Kubernetes **1.37** is the current minor (1.37.0 "Garhwal" on 2026-08-26; the latest patch was 1.37.2 on 2026-10-13 per kubernetes.io/releases, and patches ship roughly monthly, so check that page rather than this line); 1.36 "Haru" (2026-04-22) is the prior minor. StatefulSet **`maxUnavailable`** (`MaxUnavailableStatefulSet`, Beta) is on by default again in 1.37 after a 1.36 bug (kubernetes#137409), and the StatefulSet **`Recreate`** update strategy is alpha in 1.37 (`StatefulSetRecreateStrategy`, off by default). **Native sidecar containers** (an init container with `restartPolicy: Always`) are stable since **1.33**; Job **`podFailurePolicy`** is stable since **1.31**; **`backoffLimitPerIndex`** and **`successPolicy`** are stable since **1.33**. For L7 entry, **Gateway API v1.7.0** (2026-10-29) is the current Standard channel; the `Ingress` API is still served but feature-frozen, and the community ingress-nginx controller was retired in March 2026. The External Secrets Operator version is pinned in [secrets_management](../secrets_management/secrets_management.md), not here. **Lifecycle-hook anchor (2026-12-06):** the `sleep` hook handler (`PodLifecycleSleepAction`) and zero-second sleeps (`PodLifecycleSleepActionAllowZero`) are stable since **1.34**; `lifecycle.stopSignal` (`ContainerStopSignals`) is alpha since 1.33 and still listed as alpha, off by default, in the current feature-gate reference. Hook semantics are from the Container Lifecycle Hooks and Pod termination pages.
 
 If [kubernetes_architecture](../kubernetes_architecture/kubernetes_architecture.md) explains *how* the cluster works, this module covers *what you actually declare*: Pods and the containers inside them (app, init and sidecar), the controllers that manage them (Deployment, StatefulSet, DaemonSet, Job/CronJob), and the objects that connect, protect and configure them (Service, Gateway API routes, PodDisruptionBudget, ConfigMap, Secret). Choosing the right workload object and configuring probes and update strategy correctly is the difference between a self-healing system and one that drops traffic on every deploy.
 
@@ -385,6 +385,84 @@ spec:
 
 Order on start: `wait-for-db` runs to completion, then `log-shipper` starts and is marked started, then `orders` starts. On termination the order reverses: `orders` gets SIGTERM first and the kubelet keeps `log-shipper` alive until `orders` has exited, so the last log lines still ship. The Downward API is how a container learns its own Pod name, namespace, node, labels or resource limits without calling the API server, which also means it needs no RBAC.
 
+### Lifecycle hooks: `postStart` and `preStop`
+
+A container has two hooks. The kubelet calls them; the app does not.
+
+| Hook | Fires | Blocks | If it fails |
+|------|-------|--------|-------------|
+| `postStart` | Right after the container is created, at the same time as the `ENTRYPOINT`. The docs: the hook "may run before, during, or after the main process starts" | The container may not become `Running` until the hook returns, and the kubelet starts the Pod's containers in order, so the next container waits too | The kubelet kills the container, and the restart policy applies |
+| `preStop` | Before the stop signal, on API deletion or a management event: liveness or startup probe failure, preemption, resource contention | The stop signal (SIGTERM, or the image's `STOPSIGNAL`) is not sent until the hook returns | The kubelet kills the container. The call fails if the container has already exited |
+
+| Handler | Runs where | Note |
+|---------|-----------|------|
+| `exec` | Inside the container's cgroups and namespaces; its CPU and memory count against the container | The binary must exist in the image. A distroless image has no `sh` |
+| `httpGet` | Sent by the kubelet to the container | No shell needed. The endpoint must answer before the hook times out against the grace period |
+| `sleep` | Done by the kubelet | Stable since 1.34 (`PodLifecycleSleepAction`); `seconds: 0` is allowed since 1.34 (`PodLifecycleSleepActionAllowZero`). The default choice for a drain delay |
+| `tcpSocket` | Kubelet | Deprecated as a hook handler |
+
+Three rules from the hook docs catch people out. Delivery is **at least once**, so a hook can run twice for one event and must be idempotent. The hook's output does not reach `kubectl logs` or Pod events; on failure the kubelet records only a `FailedPostStartHook` or `FailedPreStopHook` event. And the **grace-period countdown starts before `preStop` runs**: the hook spends the same `terminationGracePeriodSeconds` budget (default 30 s) that the app needs for its own shutdown.
+
+```yaml
+spec:
+  terminationGracePeriodSeconds: 45     # preStop + app drain + flush, see the arithmetic below
+  containers:
+    - name: api
+      image: registry/api@sha256:...     # distroless: no shell in the image
+      lifecycle:
+        postStart:
+          httpGet: {path: /internal/warm-cache, port: 8080}   # best effort, races the ENTRYPOINT
+        preStop:
+          sleep: {seconds: 10}           # kubelet-side, needs no binary in the image
+```
+
+`postStart` races the main process, so the app may not be listening when the hook fires. Use it for best-effort side work, and put anything the app needs before it starts into an init container. Istio's legacy (non-native) sidecar injection used the ordering rule on purpose: with `holdApplicationUntilProxyStarts`, the proxy container gets a `postStart` hook that runs `pilot-agent wait`, so the app container is not started until the proxy is ready. A native sidecar with a startup probe gives the same order without the hook.
+
+**Termination, step by step.** The kubelet and the control plane act at the same time. The Pod termination docs: "At the same time as the kubelet is starting graceful shutdown of the Pod, the control plane evaluates whether to remove that shutting-down Pod from EndpointSlice objects." The endpoint stays in the slice with `ready: false` (and `serving` showing its real readiness), and every kube-proxy, Gateway and cloud load balancer then has to act on that change.
+
+```mermaid
+sequenceDiagram
+    participant API as API server
+    participant K as kubelet
+    participant C as Container
+    participant ES as EndpointSlice
+    participant KP as kube-proxy, LB
+
+    API->>K: t0 deletionTimestamp set, grace 45s starts
+    API->>ES: t0 endpoint ready=false
+    K->>C: t0 run preStop sleep 10
+    ES-->>KP: t0 to t0+N update rules
+    Note over C,KP: requests still arrive<br/>until every proxy updates
+    K->>C: t0+10 SIGTERM
+    Note over C: stop accepting,<br/>finish in-flight work
+    C-->>K: process exits
+    K->>C: t0+45 SIGKILL if still running
+```
+
+*The `preStop` sleep exists only to cover `N`, the time the slowest proxy or load balancer takes to stop sending new requests. SIGTERM arrives after the sleep, and the app's drain must fit in what is left of the grace period.*
+
+**Worked arithmetic: sizing the grace period.** Inputs are assumptions you measure for your own cluster:
+
+```
+N   endpoint removal reaches the slowest proxy or LB       8 s  (measured p99)
+P   preStop sleep, set above N with margin                10 s
+D   longest in-flight request the app must finish         25 s
+F   flush telemetry, close pools after the last request    3 s
+
+Required grace  = P + D + F = 10 + 25 + 3 = 38 s  -> set 45 s (7 s margin)
+
+With the default 30 s:  SIGTERM at t=10, SIGKILL at t=30
+  the app gets 30 - 10 = 20 s, so every request longer than 20 s is cut off
+
+If preStop outlasts the grace period (sleep 60, grace 45):
+  t=45  preStop still running -> kubelet adds a one-off 2 s extension
+  t=47  SIGKILL. The app had about 2 s of SIGTERM handling and drained nothing
+```
+
+The grace period also sets how long rollouts take. With `maxSurge: 1, maxUnavailable: 0` and 20 replicas, each old Pod is replaced only after its successor is ready; the 45 s of termination runs alongside the next step but holds the old Pod's resources, so a node without headroom for surge plus terminating Pods stalls the rollout.
+
+**Custom stop signal.** `lifecycle.stopSignal` (for example `SIGUSR1`) overrides the image's `STOPSIGNAL`. It is alpha and off by default in the 1.37 feature-gate reference (`ContainerStopSignals`, since 1.33), and it requires `spec.os.name` on the Pod. Windows Pods accept only SIGTERM and SIGKILL.
+
 ### An Indexed Job with failure and success policies
 
 ```yaml
@@ -554,6 +632,24 @@ spec:
 
 **Pitfall 5 — A PodDisruptionBudget that allows zero disruptions blocks node upgrades.** A single-replica admin service has `minAvailable: 1`. `ALLOWED DISRUPTIONS` is permanently 0, so `kubectl drain` retries the eviction forever and a managed node-group upgrade stalls on that node until its timeout. FIX: run 2 replicas with `maxUnavailable: 1`, or, for a genuinely single-instance service, accept the brief outage and use `maxUnavailable: 1`; never ship a budget whose allowed disruptions are 0 in steady state.
 
+**Pitfall 6: a shell-based `preStop` on a distroless image.** A team copies the drain hook from a Debian-based service to a service that moved to a distroless base. Deploys start to show the 5xx burst again. `kubectl describe pod` on a terminating Pod shows a `FailedPreStopHook` event, because the image has no `sh`. A failed `preStop` kills the container at once, so the 10-second drain delay is gone and the Pod stops while proxies still route to it. Nobody sees it in the logs, since hook output never reaches `kubectl logs`.
+
+```yaml
+# BROKEN: exec needs /bin/sh inside the image; distroless has none
+lifecycle:
+  preStop:
+    exec: {command: ["sh", "-c", "sleep 10"]}
+```
+
+```yaml
+# FIX: the kubelet does the sleep itself (stable since 1.34), so the image needs no binary
+lifecycle:
+  preStop:
+    sleep: {seconds: 10}
+```
+
+Alert on `FailedPreStopHook` and `FailedPostStartHook` events, since they are the only trace a broken hook leaves.
+
 ---
 
 ## 11. Technologies & Tools
@@ -628,6 +724,14 @@ A StatefulSet rolls one ordinal at a time by default, highest first. Setting `sp
 **Short:** A `preStop` hook holds the container alive briefly after Terminating so in-flight endpoint removal can propagate, since readiness only gates Pods joining, not leaving.
 A `preStop` hook bridges the gap between a Pod being marked Terminating and kube-proxy actually removing it from Service endpoints, which is not instantaneous. Without it, the moment a Pod receives SIGTERM it can stop accepting connections while some nodes haven't yet propagated its removal from the EndpointSlice, so a few in-flight requests get routed to a Pod that's already shutting down and are dropped. The module's fix runs `preStop: sleep 10` to hold the container alive and still finishing requests for 10 seconds after Terminating while endpoint removal propagates, inside a `terminationGracePeriodSeconds: 45` window sized longer than the app's slowest in-flight request. Readiness probes only gate new Pods joining traffic and do nothing for a Pod that's leaving, so always pair a `preStop` drain delay with an app that traps SIGTERM and finishes in-flight work rather than relying on either mechanism alone.
 
+**Q: Your `preStop` hook sleeps 60 seconds and `terminationGracePeriodSeconds` is 45. What happens to in-flight requests?**
+**Short:** The grace countdown starts before `preStop`, so at 45 s the kubelet adds a one-off 2 s, sends SIGTERM, and kills the container about 2 s later with nothing drained.
+`preStop` runs inside the grace period, not before it. At t=45 the hook is still sleeping, so the kubelet grants a single 2-second extension, the container gets its stop signal, and SIGKILL follows at about t=47. The app had roughly 2 seconds to drain, so every in-flight request longer than that is cut. Size the grace period as preStop delay plus the longest in-flight request plus shutdown work (10 + 25 + 3 = 38 s, rounded up to 45 s), and keep the preStop delay to the measured endpoint-propagation time with a small margin rather than a large round number.
+
+**Q: Does a `postStart` hook run before the container's `ENTRYPOINT`?**
+**Short:** No. It fires at the same time as the `ENTRYPOINT`, with no ordering guarantee, but the container is not marked Running and the next container does not start until it returns.
+The hook docs say it "may run before, during, or after the main process starts", so a hook that calls the app's own port can hit a server that is not listening yet. What `postStart` does block is status: the container may stay out of `Running` until the hook returns, and because the kubelet starts a Pod's containers in order, the next container in the list waits too. A hook that fails or hangs kills the container, and the restart policy takes over. Istio's legacy sidecar injection used that ordering to hold the app until the proxy was ready. Put anything the app needs before it starts into an init container, and use `postStart` only for best-effort, idempotent side work, since delivery is at least once.
+
 **Q: What are the Kubernetes Service types and how does each expose Pods?**
 **Short:** There are four `type` values — ClusterIP, NodePort, LoadBalancer, ExternalName — plus the headless variant, each exposing Pods differently from internal-only to internet-facing.
 There are four values of the `type` field — ClusterIP, NodePort, LoadBalancer, ExternalName — plus the headless variant, which is a ClusterIP Service with `clusterIP: None` rather than a type of its own. ClusterIP (the default) gives an internal-only virtual IP for service-to-service calls, and the rest build outward from there for different exposure needs. NodePort opens the same port on every node for simple external access, usually behind an external load balancer; LoadBalancer provisions one cloud load balancer with an external IP per Service; a headless Service skips the virtual IP entirely and returns individual Pod IPs via DNS, which is what StatefulSets use for stable per-Pod addressing; and ExternalName is just a DNS CNAME to an external hostname with no proxying at all. In production, ClusterIP handles internal traffic, a shared Gateway API `Gateway` with `HTTPRoute`s fronting ClusterIP Services (or the frozen Ingress API on older clusters, or occasionally a LoadBalancer directly) handles internet-facing traffic, and NodePort is mostly a dev/debug tool since it exposes a high port on every node. Pick headless only when clients genuinely need to address a specific Pod rather than any ready replica.
@@ -647,6 +751,10 @@ With a plain `backoffLimit` (default 6), failures from every Pod count against o
 **Q: A node drain hangs for hours on one Pod. What is the likely cause?**
 **Short:** A PodDisruptionBudget whose allowed disruptions are 0, such as `minAvailable: 1` on a single replica, so every eviction the drain requests is refused.
 `kubectl drain` and managed node upgrades evict Pods through the Eviction API, which refuses any eviction that would breach a PodDisruptionBudget. `ALLOWED DISRUPTIONS` is current healthy Pods minus the required healthy count, so `minAvailable: 1` on one replica, `minAvailable` equal to the replica count, or `maxUnavailable: 0` all give 0, and the drain retries forever. A Deployment already short a replica, for example one Pod stuck in `CrashLoopBackOff`, also drops allowed disruptions to 0 under `maxUnavailable: 1`. Check with `kubectl get pdb -A` and look for `ALLOWED DISRUPTIONS 0`. Fix the budget rather than force the drain: run at least 2 replicas with `maxUnavailable: 1`, which also follows the replica count when the workload scales.
+
+**Q: A `preStop` hook that worked on a Debian-based image does nothing after the move to distroless. Why, and how do you find out?**
+**Short:** An `exec` hook running `sh -c sleep 10` fails because distroless has no shell, the failure kills the container at once, and the only trace is a `FailedPreStopHook` event.
+An `exec` handler runs inside the container, so its binary must exist in the image. When it is missing the hook fails, and a failed `preStop` kills the container immediately, which removes the drain delay and brings back deploy-time 5xx. Hook output never reaches `kubectl logs`; `kubectl describe pod` or `kubectl get events --field-selector reason=FailedPreStopHook` shows it. Replace it with the `sleep` handler (`preStop: {sleep: {seconds: 10}}`, stable since 1.34), which the kubelet runs itself, or with an `httpGet` to an app endpoint, and alert on hook-failure events.
 
 **Q: How does a container find out its own Pod name, node or memory limit without calling the API server?**
 **Short:** Through the Downward API, which injects Pod fields and container resource limits as environment variables or files, with no API call and no RBAC.
@@ -674,6 +782,9 @@ The PDB guards the healthy count. With the default `IfHealthyBudget`, a Running 
 - Give every multi-replica workload a **PodDisruptionBudget** with `maxUnavailable: 1` (or a percentage), never one that allows zero disruptions (see [kubernetes_scheduling_and_autoscaling](../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md)).
 - Run helpers (proxies, log shippers, secret agents) as **native sidecars**, and one-time setup as **init containers**.
 - For sharded batch, use **Indexed Jobs** with `backoffLimitPerIndex` and a `podFailurePolicy` that ignores `DisruptionTarget`.
+- Use the `sleep` handler for `preStop` drain delays, set it just above measured endpoint-propagation time, and size `terminationGracePeriodSeconds` as preStop plus longest request plus flush.
+- Keep `postStart` hooks idempotent and best-effort; anything the app needs before it starts belongs in an init container.
+- Alert on `FailedPreStopHook` and `FailedPostStartHook` events; hook output never appears in container logs.
 - For databases, strongly consider managed services over self-run StatefulSets.
 
 ---
@@ -735,7 +846,7 @@ spec:
             failureThreshold: 3
           lifecycle:
             preStop:
-              exec: {command: ["sh","-c","sleep 10"]}    # let LB/endpoints drain before SIGTERM
+              sleep: {seconds: 10}                       # let LB/endpoints drain before SIGTERM
           # app also traps SIGTERM: stop accepting, finish in-flight, then exit (see linux module)
 ```
 

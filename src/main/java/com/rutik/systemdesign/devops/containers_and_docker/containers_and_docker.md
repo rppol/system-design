@@ -2,7 +2,7 @@
 
 > Phase 2 — Containers & Kubernetes · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** **Node.js 26 ("Lithium") became the active LTS line on 2026-10-28** (v26.13.0; latest v26.13.1, 2026-11-10), so every example here uses `node:26-slim` and `gcr.io/distroless/nodejs26-debian13`, which the distroless README lists next to the Node 22 and 24 images. Docker Hub sizes for the amd64 images on the same day: `node:26` about 445 MB compressed, `node:26-slim` about 86 MB compressed. **Docker Hardened Images** are free under Apache 2.0 in the Community tier; FIPS/STIG variants and SLA-backed CVE fixes are in the paid Select and Enterprise tiers. Dockerfile `HEALTHCHECK` defaults (interval 30s, timeout 30s, start-period 0s, start-interval 5s, retries 3) and the ENTRYPOINT/CMD table are from the Dockerfile reference; Compose `depends_on.condition: service_healthy` and `profiles` from the Compose file reference. `--start-interval` needs Docker Engine 25.0 or later. Port publishing, bridge, host, overlay and macvlan behaviour is from the Docker Engine networking docs; the Amazon ECS health-check rules are from the ECS developer guide.
+> **Version anchor (2026-11-25).** **Node.js 26 ("Lithium") became the active LTS line on 2026-10-28** (v26.13.0; latest v26.13.1, 2026-11-10), so every example here uses `node:26-slim` and `gcr.io/distroless/nodejs26-debian13`, which the distroless README lists next to the Node 22 and 24 images. Docker Hub sizes for the amd64 images on the same day: `node:26` about 445 MB compressed, `node:26-slim` about 86 MB compressed. **Docker Hardened Images** are free under Apache 2.0 in the Community tier; FIPS/STIG variants and SLA-backed CVE fixes are in the paid Select and Enterprise tiers. Dockerfile `HEALTHCHECK` defaults (interval 30s, timeout 30s, start-period 0s, start-interval 5s, retries 3) and the ENTRYPOINT/CMD table are from the Dockerfile reference; Compose `depends_on.condition: service_healthy` and `profiles` from the Compose file reference. `--start-interval` needs Docker Engine 25.0 or later. Port publishing, bridge, host, overlay and macvlan behaviour is from the Docker Engine networking docs; the Amazon ECS health-check rules are from the ECS developer guide. **Build and rootless anchor (2026-12-06):** BuildKit **v0.35.1** (2026-11-19), Docker Engine **v29.10.1** (2026-11-24) and RootlessKit **v3.4.0** (2026-12-02) are the latest releases. LLB op types are from `solver/pb/ops.proto`; rootless prerequisites, driver defaults and limits are from the Docker Engine rootless, tips and troubleshooting pages, and the `--net=host` change is from Engine v29.5.
 
 Containers package an application with its dependencies into a portable, immutable image that runs identically on a laptop, in CI, and in production. Docker popularized the workflow, but the value is in understanding what an image *is* (layered, content-addressed), how builds cache, and how to produce small, secure, reproducible images — the artifacts every Kubernetes pod ultimately runs.
 
@@ -264,6 +264,92 @@ RUN --mount=type=secret,id=npmtoken \
 docker buildx build --platform linux/amd64,linux/arm64 -t myimg:1.0 --push .
 ```
 
+### BuildKit internals: frontend, LLB and the solver
+
+BuildKit does not run a Dockerfile line by line. A build has three stages:
+
+1. **Frontend.** A frontend converts a build file into **LLB** (Low-Level Build), BuildKit's binary intermediate format. The BuildKit README puts it as "LLB is to Dockerfile what LLVM IR is to C." The Dockerfile frontend ships as an image: `# syntax=docker/dockerfile:1` makes BuildKit pull `docker/dockerfile:1` and run it through the `gateway.v0` frontend. New Dockerfile syntax therefore arrives without a daemon upgrade, and any image can be a frontend for a different build language.
+2. **LLB graph.** LLB is a DAG of operations, marshalled as protobuf messages defined in `solver/pb/ops.proto`. Each vertex is one op.
+3. **Solver.** A fully concurrent solver walks the graph back from the requested output. It runs every vertex whose inputs are ready at the same time, and it never runs a vertex that the output does not need.
+
+| LLB op | Produced by | Root of its cache key |
+|--------|-------------|----------------------|
+| `SourceOp` | `FROM` an image, the build context (`local://`), `ADD` of a git or HTTPS source | Image manifest digest, git commit SHA, or the checksum of the local files |
+| `ExecOp` | `RUN`, with mounts of type `BIND`, `CACHE`, `SECRET`, `SSH` or `TMPFS` | Digest of the op definition, combined with the keys of its inputs |
+| `FileOp` | `COPY`, `ADD` | Op digest plus a content checksum of the files it copies |
+| `MergeOp` | `COPY --link` | Keys of the merged inputs |
+| `DiffOp`, `BuildOp` | Lower-level graph building, nested builds | Keys of the inputs |
+
+The cache rule falls out of the table. A root vertex is keyed by a stable digest (a manifest digest or a commit SHA, per the solver docs). Every other vertex is keyed by its own definition plus its inputs' keys, so a change anywhere upstream changes every key downstream. `FileOp` adds a content-based key for `COPY`: the checksum of the copied files' content. If a source path moves but the bytes stay the same, the solver can still find a cache hit by content.
+
+```mermaid
+flowchart LR
+    classDef io     fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef req    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    df(["Dockerfile<br/>syntax=docker/dockerfile:1"]) --> fe(["frontend image<br/>docker/dockerfile:1"])
+    fe -->|"emits"| llb(["LLB DAG<br/>protobuf ops"])
+    llb --> solver(["solver<br/>parallel, prunes<br/>unused vertices"])
+    cache[("cache store<br/>keyed by digest")] <-->|"lookup / save"| solver
+    solver --> exp(["exporter<br/>image, registry,<br/>local, tar"])
+
+    class df io
+    class fe frozen
+    class llb base
+    class solver mathOp
+    class cache req
+    class exp train
+```
+
+*The frontend is only a translator. Parallel stages, skipped stages and cache hits are all properties of the LLB graph and the solver, which is why the same speedups apply to any frontend.*
+
+You can build LLB without a Dockerfile. The BuildKit repo maps each instruction to a Go call in the `llb` package (`FROM` is `llb.Image`, `RUN` is `.Run(llb.Shlex(...)).Root()`, `WORKDIR` is `.Dir`):
+
+```go
+package main
+
+import (
+	"context"
+	"os"
+
+	"github.com/moby/buildkit/client/llb"
+)
+
+func main() {
+	st := llb.Image("docker.io/library/debian:13-slim").
+		Run(llb.Shlex("apt-get update")).Root()
+	def, err := st.Marshal(context.TODO(), llb.LinuxAmd64)
+	if err != nil {
+		panic(err)
+	}
+	llb.WriteTo(def, os.Stdout)
+}
+// go run . | buildctl debug dump-llb | jq .   -> print the graph
+// go run . | buildctl build                    -> execute it
+```
+
+**Worked example: what the solver saves.** Timings below are assumptions for the arithmetic, not a benchmark. A Dockerfile has four stages, in this file order:
+
+```
+deps     npm ci for the server               90 s
+assets   frontend bundle, independent       120 s
+lint     static checks, nothing copies it    40 s
+runtime  COPY --from=deps and --from=assets  10 s   (the --target)
+
+Legacy builder: processes every stage up to the target, one after another
+  90 + 120 + 40 + 10                       = 260 s
+BuildKit: deps and assets run at once, lint is never built
+  max(90, 120) + 10                        = 130 s   (50% less)
+BuildKit, server code changed only (deps and assets keys unchanged)
+  0 + 0 + 10 + rebuild of the changed layer
+```
+
+The Docker docs state the stage rule directly: the legacy builder "will build a stage even if the selected target doesn't depend on that stage", while "BuildKit only builds the stages that the target stage depends on." A lint stage that nothing copies from never runs under BuildKit. If CI relies on it as a gate, build it with its own `--target lint` invocation.
+
 ### .dockerignore matters
 
 ```
@@ -295,6 +381,58 @@ docker buildx build \
 # mode=max also exports the intermediate builder-stage layers, which is where
 # the expensive npm ci layer lives; the default (min) exports only final-image layers.
 ```
+
+### Rootless Docker daemon
+
+Three different setups get called "rootless". They protect different things:
+
+| Setup | `dockerd` runs as | Container UID 0 is, on the host | What a daemon or container escape gets |
+|-------|-------------------|--------------------------------|----------------------------------------|
+| `USER 10001` in the image | root | not used (process runs as 10001) | Host root if the attacker reaches the daemon or escapes with a kernel bug |
+| `userns-remap` | root | a subordinate UID (for example from the `dockremap` range) | Container root is not host root, but the daemon is still root |
+| Rootless mode | an ordinary user | that user's own UID | Only that user's rights. Docker's docs: rootless uses no SETUID binaries or file capabilities except `newuidmap` and `newgidmap` |
+
+Setup on a host with systemd:
+
+```bash
+# Prerequisites: newuidmap/newgidmap (the uidmap package) and at least
+# 65,536 subordinate UIDs and GIDs for the user.
+grep "^$(whoami):" /etc/subuid /etc/subgid      # e.g. alice:231072:65536
+dockerd-rootless-setuptool.sh install            # from docker-ce-rootless-extras
+systemctl --user enable --now docker
+sudo loginctl enable-linger "$(whoami)"          # keep dockerd running after logout
+docker context use rootless                      # setuptool creates it (Engine 23.0+)
+docker info --format '{{.SecurityOptions}}'      # expect name=rootless and name=cgroupns
+# Socket: $XDG_RUNTIME_DIR/docker.sock (e.g. /run/user/1000/docker.sock)
+# Data:   ~/.local/share/docker (not supported on NFS)
+```
+
+**UID mapping, worked.** RootlessKit calls `newuidmap` with two ranges: inside UID 0 maps to the user's own UID, and inside UIDs from 1 upward map to the `/etc/subuid` range. For `alice` (UID 1000, subuid `231072:65536`):
+
+```
+inside UID     host UID     count
+0              1000         1
+1              231072       65536
+
+container UID 0      -> host 1000                        (alice herself)
+container UID 1000   -> 231072 + (1000 - 1)  = 232071
+container UID 65534  -> 231072 + (65534 - 1) = 296605    (nobody)
+container UID 65536  -> 231072 + (65536 - 1) = 296607    (last mapped ID)
+container UID 70000  -> no mapping                       (pull fails with lchown)
+```
+
+So 65,537 IDs exist inside the namespace (0 to 65536). An image layer that owns a file as UID 70000 cannot be unpacked, and `docker pull` fails with an `lchown` error. Docker's troubleshooting page says 65,536 entries are enough for most images. Files that a container writes as its root show up on the host as `alice`, and files it writes as UID 1000 show up as 232071, which is why a bind-mounted directory can look "owned by a stranger" from the host side.
+
+**What changes under rootless** (Docker Engine troubleshooting and tips pages):
+
+- **Storage driver.** `overlay2` needs kernel 5.11 or later. `fuse-overlayfs` works on 4.18 or later when installed. `btrfs` and `vfs` also work.
+- **Resource limits.** `--memory`, `--cpus` and `--pids-limit` need cgroup v2 and systemd. If `docker info` shows the cgroup driver as `none`, Docker ignores those flags. Only `memory` and `pids` controllers are delegated by default. Delegating `cpu`, `cpuset` and `io` needs a `user@.service.d` drop-in (systemd 244 or later for `cpuset`).
+- **Ports.** Ports below 1024 need `net.ipv4.ip_unprivileged_port_start` lowered, or `cap_net_bind_service` set on the `rootlesskit` binary.
+- **Network.** The TCP/IP stack runs in user mode, so throughput is lower than a rootful bridge. The network driver defaults to `slirp4netns` when it is installed and `gvisor-tap-vsock` when it is not, with the `builtin` port driver. `docker run -p` does not pass the client's source IP to the container by default. The `builtin` driver can do it from RootlessKit v3.0 with `"userland-proxy": false` in `~/.config/docker/daemon.json`. The `slirp4netns` port driver and `pasta` with the `implicit` port driver also keep it. Set the drivers with `DOCKERD_ROOTLESS_ROOTLESSKIT_NET` and `DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER` in a systemd user override.
+- **Host network.** Before Engine v29.5, `--net=host` gave the container RootlessKit's network namespace, so its ports were not reachable from the real host. From v29.5 a `--net=host` container listens on the real host and skips the user-mode TCP/IP stack, which is Docker's documented fix for slow rootless networking, at the cost of sharing the host network namespace.
+- **Not supported.** AppArmor, checkpoint, overlay networks and exposing SCTP ports. `--cap-add` grants capabilities only inside the user namespace, so operations that need a capability in the initial namespace still fail.
+
+**Rootless BuildKit in CI.** The `moby/buildkit:rootless` image runs `buildkitd` as UID 1000. Under Docker it needs `--security-opt seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`. Kubernetes has no equivalent of `systempaths=unconfined`, so the upstream Kubernetes examples add `--oci-worker-no-process-sandbox`. That flag skips the per-`RUN` PID namespace and `/proc` mount, so BuildKit cannot kill processes that outlive a `RUN`, and a `RUN` step can kill other processes in the BuildKit container. The overlayfs snapshotter needs kernel 5.11 or later, and Ubuntu 24.04 or later also needs `kernel.apparmor_restrict_unprivileged_userns=0`.
 
 ### HEALTHCHECK
 
@@ -408,6 +546,9 @@ Paths in every file resolve relative to the first (base) file. `docker compose c
 | Persistent data | Named volume (daemon-managed, survives container removal) | Bind mount (host path, editable from both sides) | Production data versus dev source code |
 | LAN presence | Bridge plus published ports (NAT) | macvlan or ipvlan (own address on the LAN) | Legacy apps that need a real LAN address, at the cost of switch and kernel constraints |
 | Published port scope | `-p 5432:5432` (every host address) | `-p 127.0.0.1:5432:5432` or no publish | Whether anything outside the host needs to connect |
+| Daemon privilege | Rootful `dockerd` (full features, kernel-mode networking) | Rootless `dockerd` (escape gets one user's rights) | Shared CI or dev hosts favour rootless; overlay networks, AppArmor and fast networking need rootful |
+| Container root isolation | `userns-remap` (daemon still root) | Rootless mode (daemon and containers unprivileged) | Whether a daemon compromise must also be contained |
+| CI image builder | Docker-in-Docker (privileged) | Rootless BuildKit (`moby/buildkit:rootless`) | Untrusted build steps favour rootless; it needs unconfined seccomp or `--oci-worker-no-process-sandbox` |
 
 ---
 
@@ -507,6 +648,30 @@ docker network create app
 docker run -d --name pg --network app -e POSTGRES_PASSWORD=app postgres:17
 ```
 
+**Pitfall 6: moving a reverse proxy to rootless Docker.** A team moves a shared build host to rootless mode and starts its nginx proxy the same way as before. The container does not start, and once they work around that, the access logs and the IP allowlist see one internal address for every client instead of the real client IPs.
+
+```bash
+# BROKEN under rootless: port 80 is privileged, and the builtin port driver
+# does not pass the client source IP through by default.
+docker run -d --name edge -p 80:80 -p 443:443 nginx:stable
+# Error from RootlessKit: cannot expose privileged port 80, you can add
+# 'net.ipv4.ip_unprivileged_port_start=80' to /etc/sysctl.conf (currently 1024)
+```
+
+```bash
+# FIX 1: allow unprivileged binds from port 80 up (host-wide setting, needs root once)
+echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/99-rootless.conf
+sudo sysctl --system
+# FIX 2: keep the client source IP. On RootlessKit v3.0+ with the builtin port driver:
+#   ~/.config/docker/daemon.json  ->  {"userland-proxy": false}
+# or switch the port driver in ~/.config/systemd/user/docker.service.d/override.conf:
+#   [Service]
+#   Environment="DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=slirp4netns"
+systemctl --user daemon-reload && systemctl --user restart docker
+```
+
+The lesson: rootless mode changes network semantics, not only privilege. Check ports below 1024, source-IP-based logic (allowlists, rate limits, audit logs) and throughput before you move a network-facing service.
+
 ---
 
 ## 11. Technologies & Tools
@@ -520,7 +685,9 @@ docker run -d --name pg --network app -e POSTGRES_PASSWORD=app postgres:17
 | `dive` | Inspect layers, find wasted space |
 | Trivy / Grype / Docker Scout | Image CVE scanning; Docker Scout builds an SBOM and matches it against a vulnerability database from the Docker CLI or Hub (see [devsecops](../devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md)) |
 | distroless / Chainguard images / Docker Hardened Images | Minimal, low-CVE base images; Chainguard and DHI ship an SBOM and signed provenance with each image |
-| Rootless BuildKit / Buildah | In-cluster, daemonless image builds (CI) |
+| Rootless BuildKit / Buildah | In-cluster, daemonless image builds (CI); `moby/buildkit:rootless` runs `buildkitd` as UID 1000 |
+| `buildctl` | BuildKit's own client: `buildctl build` runs an LLB graph, `buildctl debug dump-llb` prints one |
+| RootlessKit | The user-namespace "fake root" that rootless `dockerd` and rootless `buildkitd` run inside; owns the network and port drivers |
 | SlimToolkit (`slim`) | Auto-minify images |
 | cosign | Sign/verify images |
 
@@ -596,9 +763,17 @@ Shell-form `CMD`/`ENTRYPOINT` makes `/bin/sh` PID 1 instead of your app, so it n
 **Short:** DinD needs a privileged container with daemon-socket access that a compromised build step can use to escape to the host, while rootless BuildKit or Buildah build images entirely in userspace.
 Docker-in-Docker needs a privileged container with access to a Docker daemon socket, which is a serious CI security risk. A compromised build step — say, a malicious `npm ci` postinstall script — can use that socket or `--privileged` access to escape to the host, since privileged mode disables most container isolation. Rootless BuildKit (`buildkitd` running as an unprivileged user, driven by `docker buildx` or `buildctl`) and Buildah build OCI images from a Dockerfile entirely in userspace without a daemon or elevated privileges, so a compromised build stays contained (Podman offers the same daemonless model outside CI). Prefer a rootless builder over DinD for any pipeline that builds untrusted or dependency-heavy code.
 
+**Q: How does rootless Docker differ from `userns-remap` and from setting `USER` in the Dockerfile?**
+**Short:** `USER` and `userns-remap` still run `dockerd` as root; rootless mode runs the daemon and containers as an ordinary user, so an escape gets only that user's rights.
+`USER 10001` changes only the process inside the container; the daemon is root, and a kernel escape or access to the Docker socket still reaches host root. `userns-remap` maps container UID 0 to a subordinate host UID, so container root is not host root, but `dockerd` itself still runs as root. Rootless mode runs `dockerd` inside RootlessKit's user namespace as an ordinary user: inside UID 0 maps to that user's own UID and inside UIDs 1 to 65536 map to the user's `/etc/subuid` range, with no SETUID binaries except `newuidmap` and `newgidmap`. The cost is features: overlay networks, AppArmor and checkpoint are unsupported, networking runs in user mode, and cgroup limits need cgroup v2 with systemd. Combine them: run rootless on shared hosts and still set a non-root `USER` in every image.
+
 **Q: How does a BuildKit cache mount differ from the normal image layer cache?**
 **Short:** A cache mount persists a directory like `/root/.npm` across builds outside any image layer, so it survives layer-cache invalidation and lets package managers reuse downloaded packages.
 A cache mount persists a directory like `/root/.npm` across builds without ever becoming part of an image layer. The normal layer cache is invalidated the instant `COPY . .`'s input changes, forcing `RUN npm ci` to reinstall from scratch on every code edit; a cache mount survives that invalidation because it lives outside the layer entirely, so npm/pip/apt still reuse already-downloaded packages. This is why `RUN --mount=type=cache,target=/root/.npm npm ci` in the case study's fixed Dockerfile cut code-only rebuilds from a 6-minute cold build down to about 40 seconds. Add a cache mount for your package manager's cache directory whenever dependency installs rerun needlessly on code-only changes.
+
+**Q: What is LLB, and why does BuildKit build multi-stage Dockerfiles faster than the legacy builder?**
+**Short:** LLB is BuildKit's protobuf build graph; its solver runs independent stages in parallel, skips stages the target does not need, and caches each op by digest.
+A frontend (for Dockerfiles, the `docker/dockerfile:1` image named by the `# syntax` line) converts the build file into LLB, a DAG of `SourceOp`, `ExecOp`, `FileOp` and `MergeOp` vertices. The solver walks back from the requested target and runs every vertex whose inputs are ready concurrently, so a 90 s dependency stage and a 120 s asset stage finish in 120 s instead of 210 s. Stages the target never copies from are not built at all, while the legacy builder processed every stage up to `--target`. Each vertex's cache key is its op digest plus its inputs' keys, rooted at an image manifest digest or a git commit SHA, and `COPY` adds a checksum of the copied content. The trap: a lint or test stage nothing depends on silently stops running, so build gate stages with their own `--target`.
 
 **Q: How do you find out which layer is actually bloating a large image?**
 **Short:** `docker history` lists each layer's size and creating instruction, while `dive` interactively surfaces wasted space like a file added then deleted in a later layer that still costs space.
@@ -624,6 +799,14 @@ Compose manages one project on one Docker host: it creates the network, volumes 
 **Short:** Use macvlan or ipvlan when a container must appear as its own host on the physical LAN; traps are no host-to-container traffic, switch MAC limits, and cloud providers that block it.
 A bridge NATs containers behind the host's address and exposes them only through published ports. `macvlan` gives each container its own MAC and LAN address, which suits legacy software or network monitors that expect to sit directly on the physical network. Traps: it works only on Linux hosts (not Docker Desktop, not rootless mode), most cloud providers block it, and the switch must tolerate several MAC addresses on one port. Too many MACs can cause "VLAN spread" and IP exhaustion. A macvlan container cannot reach its own Docker host, a Linux kernel restriction; attach it to a bridge as well or add a host-side macvlan interface. `ipvlan` in L2 mode avoids the MAC problem because containers share the parent's MAC address, at the cost of every container looking like the host at layer 2. If a bridge on one host or an overlay across hosts works, prefer them. Docker creates no firewall rules for macvlan or ipvlan networks.
 
+**Q: After moving to rootless Docker, nginx fails on port 80 and then logs the same client IP for every request. Why?**
+**Short:** Ports below 1024 are privileged for the unprivileged daemon, and the default builtin port driver does not pass the client source IP into the container.
+RootlessKit refuses the bind with "cannot expose privileged port 80" until `net.ipv4.ip_unprivileged_port_start` is lowered to 80 (or `cap_net_bind_service` is set on `rootlesskit`). Port publishing then goes through RootlessKit's port driver, and with the defaults (`builtin`) `docker run -p` does not propagate source IPs, so access logs, IP allowlists and per-client rate limits all see one internal address. From RootlessKit v3.0 the `builtin` driver keeps the source IP when `"userland-proxy": false` is set in `~/.config/docker/daemon.json`; the `slirp4netns` port driver and `pasta` with the `implicit` port driver also keep it, at different throughput. Audit every source-IP-based control before moving a network-facing service to rootless.
+
+**Q: Under rootless Docker, `docker pull` of one image fails with an `lchown` error while others pull fine. Why?**
+**Short:** That image owns a file by a UID above the user's subordinate range, which has no mapping inside the user namespace, so the layer cannot be unpacked.
+Rootless mode maps inside UID 0 to the user's own UID and inside UIDs 1 to N to the `/etc/subuid` range, where N is the range size (65,536 by default). With `alice:231072:65536`, container UID 65536 maps to host 296607 and container UID 70000 has no mapping at all, so `lchown` fails while extracting any file owned by it. Docker's troubleshooting page says 65,536 entries are enough for most images; images built with high fixed UIDs are the exception. Fix it by widening the user's ranges in `/etc/subuid` and `/etc/subgid` and restarting the rootless daemon, or rebuild the image with UIDs inside the mapped range.
+
 **Q: You published a database with `-p 5432:5432` and denied the port in `ufw`, yet it is reachable from the internet. Why?**
 **Short:** Docker routes published-port traffic through the `nat` table before `ufw`'s INPUT chain sees it, so ufw rules are bypassed; bind to 127.0.0.1 or do not publish the port.
 `-p 5432:5432` binds every host address and Docker adds NAT and forwarding rules to the firewall. Those packets are rewritten and forwarded before they reach the `INPUT` and `OUTPUT` chains that `ufw` manages, so the Docker documentation notes the traffic effectively ignores the ufw configuration. Unpublished ports are blocked from outside the host by default, and containers on one user-defined bridge reach each other on every port without publishing. So the fix is to not publish a port that no outside client needs, or to bind it to loopback with `-p 127.0.0.1:5432:5432` (note: in Docker releases older than 28.0.0, hosts on the same L2 segment could still reach ports published to localhost). Do not disable Docker's iptables handling to "fix" this; that breaks container egress while leaving container ports reachable on the LAN.
@@ -648,6 +831,9 @@ A bridge NATs containers behind the host's address and exposes them only through
 - Set `start-period` on every `HEALTHCHECK` to the slowest realistic boot, and never rely on the image's check for ECS or Kubernetes.
 - Set `--memory` on containers that run outside an orchestrator, and pick a restart policy (`unless-stopped` for single-host services).
 - Run `docker compose config` after adding an override file, and keep production differences in a separate `-f` file.
+- Start every Dockerfile with `# syntax=docker/dockerfile:1` so the frontend, and its new features, come from the image rather than the daemon version.
+- Do not rely on an unreferenced stage running as a CI gate; BuildKit skips it. Build gate stages with their own `--target`.
+- Prefer rootless `dockerd` on shared hosts, and check privileged ports, client source IPs and the cgroup driver (`docker info`) before moving a network-facing service to it.
 
 ---
 

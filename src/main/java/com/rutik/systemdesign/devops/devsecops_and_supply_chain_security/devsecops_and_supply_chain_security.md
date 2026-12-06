@@ -2,7 +2,7 @@
 
 > Phase 7 — DevSecOps & Reliability · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** **cosign v3.1.5** (2026-11-24). **Rekor v2** reached GA on 2025-10-10 (tile-backed, sharded by year); signing clients do not switch to it automatically and **Rekor v1 still runs in parallel**. **SLSA v1.2** is the approved specification, with a Build track (L0 to L3, no L4) and a Source track. Fulcio certificates are valid for 10 minutes. The CRA reporting and SBOM obligations are in [regulated_supply_chain](regulated_supply_chain.md).
+> **Version anchor (2026-12-06).** **cosign v3.1.6** (2026-11-25); the v2 line still gets maintenance releases (v2.6.6, 2026-12-03). **Rekor v2** reached GA on 2025-10-10 (tile-backed, sharded by year); the public-good instance still defaults to **Rekor v1**, which runs in parallel, and cosign requires a signed timestamp from a timestamp authority for a Rekor v2 entry. **SLSA v1.2** is the approved specification, with a Build track (L0 to L3, no L4) and a Source track. Fulcio certificates are valid for 10 minutes. **in-toto specification v1.0** defines layouts and links; the in-toto Attestation Framework defines the `Statement/v1` envelope that SLSA provenance uses. The `slsa-framework/slsa-verifier` repository was archived on 2026-12-02 and its `verify-artifact`/`verify-image` CLI is read-only; its replacement, `slsa-framework/verifier` (v0.1.2, 2026-11-22), still installs a binary named `slsa-verifier` with `build`, `source` and `vsa` subcommands. BuildKit's `rewrite-timestamp` image-exporter option needs **BuildKit v0.13** or later, and Buildx 0.10+ passes `SOURCE_DATE_EPOCH` from the client environment to the build. The CRA reporting and SBOM obligations are in [regulated_supply_chain](regulated_supply_chain.md).
 
 ---
 
@@ -103,6 +103,24 @@ stateDiagram-v2
 
 The L2-to-L3 jump matters most: it is the point where even a malicious build job running inside your own pipeline can no longer forge its own provenance or reach the platform's signing material. L3 is the top of the Build track, so "SLSA L3" is the realistic target for a production pipeline rather than a waypoint on the way to something stricter.
 
+**Two in-toto models, often confused:**
+
+| Model | What it proves | Signed by | Verified with |
+|-------|----------------|-----------|---------------|
+| in-toto layout + links (spec v1.0) | Every step of a defined supply chain ran, by the right people, and passed artifacts between steps unmodified | Project owner signs the layout; each functionary signs the link for its step | `in-toto-verify` against the owner's public key |
+| in-toto attestation (`Statement/v1`) | One typed claim about one or more artifact digests, for example SLSA provenance or a vulnerability scan | Whoever makes the claim, usually the build platform | cosign, `slsa-verifier`, `gh attestation verify`, an admission policy |
+
+The layout model checks a whole chain against a policy the owner wrote in advance. The attestation model is a container for single claims, and a policy engine decides which claims to require. SLSA provenance is one predicate type inside the second model.
+
+**Provenance verifiers:**
+
+| Verifier | Input | Use it for |
+|----------|-------|-----------|
+| `cosign verify-attestation` | Image digest in a registry | Checking a signed attestation of a given `--type` and its signer identity |
+| `slsa-verifier build` | Attestation file (in-toto statement, DSSE envelope, or Sigstore bundle) plus the artifact or its digest | Checking the SLSA Build-track controls up to a required level, with the builder bound to its signer |
+| `gh attestation verify` | File or `oci://` image | GitHub artifact attestations |
+| Admission controller (policy-controller, Kyverno) | Every Pod's images | The non-bypassable deploy-time gate |
+
 ---
 
 ## 5. Architecture Diagrams
@@ -175,6 +193,39 @@ sequenceDiagram
 
 The CI job never holds a long-lived key: it trades a short-lived OIDC token for a 10-minute Fulcio certificate, signs with an ephemeral key, and publishes the event to Rekor; a verifier later fetches the cert and log entry to confirm the issuer, the identity, and transparency-log inclusion before trusting the artifact.
 
+**in-toto layout verification.**
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    owner(["Owner key"]) --> layout[["root.layout<br/>steps, keys,<br/>rules, expires"]]
+    dev(["Dev key"]) --> l1[["clone.link<br/>products: src/*"]]
+    ci(["CI key"]) --> l2[["build.link<br/>materials: src/*<br/>products: dist/*"]]
+
+    layout --> v1("1. layout sig<br/>+ not expired")
+    v1 --> v2("2. link sigs<br/>+ threshold")
+    l1 --> v2
+    l2 --> v2
+    v2 --> v3("3. artifact rules<br/>MATCH hashes")
+    v3 --> v4("4. run<br/>inspections")
+    v4 -->|"all pass"| ok(["PASS"])
+    v4 -->|"any fail"| bad(["FAIL"])
+
+    class owner,dev,ci io
+    class layout,l1,l2 frozen
+    class v1,v2,v3,v4 mathOp
+    class ok train
+    class bad lossN
+```
+
+The owner signs the policy once; each functionary signs evidence for its own step. Verification fails if any link is missing or signed by a key the layout does not list, or if a `MATCH` rule finds that the `build` step consumed a source file whose hash differs from what `clone` produced. A file changed between two steps shows up as a hash mismatch, and an extra source file slipped into the build fails the trailing `DISALLOW *` rule. The layout cannot see what happens inside one step: a compromised compiler that rewrites code in memory still produces a valid link, which is why the build step needs an isolated builder (SLSA L3) or an independent rebuild.
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -231,6 +282,196 @@ permissions:
 
 **Trusted publishing** removes the long-lived registry token from the publishing side. The package registry (npm, PyPI) trusts one named CI workflow through OIDC: the CI run presents its identity token, and the registry returns a short-lived publish credential bound to that repo and workflow, so no npm or PyPI token exists on a maintainer laptop or in CI secrets to steal. npm needs CLI 11.5.1+ and Node 22.14.0+, accepts GitHub Actions, GitLab CI/CD, and CircleCI cloud runners, and attaches Sigstore provenance automatically when publishing a public package from a public repo on GitHub Actions or GitLab. After enabling it, set the package's publishing access to "Require two-factor authentication and disallow tokens" so a stolen token cannot publish at all.
 
+### in-toto layouts and links
+
+A **layout** is the owner's signed policy for the whole chain. Its fields, from the in-toto v1.0 specification: `expires` (a client must not trust an expired layout), `keys` (the functionaries' public keys, by key ID), `steps` (the work functionaries do), `inspect` (commands the verifying client runs itself), and an optional `readme`. Each step names the `pubkeys` allowed to sign its evidence, a `threshold` (how many distinct functionaries must report the step, 1 for a single signer), an `expected_command`, and two lists of **artifact rules**: `expected_materials` (files the step reads) and `expected_products` (files it writes).
+
+```json
+{
+  "signed": {
+    "_type": "layout",
+    "expires": "2027-06-01T00:00:00Z",
+    "readme": "api service: clone, then build",
+    "keys": { "<dev-keyid>": {}, "<ci-keyid>": {} },
+    "steps": [
+      {
+        "_type": "step", "name": "clone", "threshold": 1,
+        "pubkeys": ["<dev-keyid>"],
+        "expected_command": ["git", "clone", "https://github.com/org/api.git"],
+        "expected_materials": [],
+        "expected_products": [["CREATE", "src/*"], ["DISALLOW", "*"]]
+      },
+      {
+        "_type": "step", "name": "build", "threshold": 1,
+        "pubkeys": ["<ci-keyid>"],
+        "expected_command": ["make", "dist"],
+        "expected_materials": [["MATCH", "src/*", "WITH", "PRODUCTS", "FROM", "clone"], ["DISALLOW", "*"]],
+        "expected_products": [["CREATE", "dist/api.tar.gz"], ["DISALLOW", "*"]]
+      }
+    ],
+    "inspect": [
+      {
+        "_type": "inspection", "name": "check-sums",
+        "run": ["sha256sum", "--check", "dist/SHA256SUMS"],
+        "expected_materials": [["MATCH", "dist/*", "WITH", "PRODUCTS", "FROM", "build"], ["DISALLOW", "*"]],
+        "expected_products": [["ALLOW", "*"]]
+      }
+    ]
+  },
+  "signatures": [{ "keyid": "<owner-keyid>", "sig": "..." }]
+}
+```
+
+The key objects are elided (`{}`); a real layout carries each key's type, scheme and public value. The seven artifact rule types:
+
+| Rule | Meaning |
+|------|---------|
+| `MATCH` | Pair this step's artifacts with another step's materials or products by path and hash. Matched artifacts are consumed |
+| `ALLOW` | Permit matching artifacts |
+| `DISALLOW` | Fail if any matching artifact is still unconsumed |
+| `CREATE` | A matching product must not appear among the materials |
+| `DELETE` | A matching material must not appear among the products |
+| `MODIFY` | A matching product must appear among the materials with a different hash |
+| `REQUIRE` | The named artifact must be present |
+
+Rules run in order against a queue of artifacts, and each rule consumes what it matched. An implicit `ALLOW *` ends every list, so end each list with an explicit `DISALLOW *` or any unexpected file passes.
+
+A **link** is the evidence one functionary signs for one step. `in-toto-run` wraps the command, hashes the materials before it runs and the products after, records `byproducts` (stdout, stderr and `return-value`) and the `command`, and signs the result as `<step>.<keyid prefix>.link`:
+
+```bash
+# CI functionary records the build step
+in-toto-run --step-name build --signing-key ci_key \
+  --materials src --products dist/api.tar.gz -- make dist
+
+# Client verifies the whole chain with the owner's public key
+in-toto-verify --layout root.layout --verification-keys owner.pub --link-dir links/
+# exit 0 = pass, 1 = verification failed, 2 = bad arguments
+```
+
+`in-toto-verify` checks, in order: the layout signature against the owner key, the expiry date, the functionary keys, a threshold of signed links for each step, every step's artifact rules, then it runs each inspection and applies the inspection's rules. A sublayout makes it recurse into a subdirectory named after the step. A mismatch on `expected_command` is only a warning, so the artifact rules, not the command, are the security boundary.
+
+### in-toto attestations and SLSA provenance
+
+The in-toto Attestation Framework reuses the in-toto name for a different, smaller object: a **Statement** that binds one typed **predicate** to a list of artifact digests, wrapped in a DSSE envelope or a Sigstore bundle for signing. SLSA provenance is the predicate type `https://slsa.dev/provenance/v1`:
+
+```json
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{ "name": "ghcr.io/org/api", "digest": { "sha256": "3f1c...e9" } }],
+  "predicateType": "https://slsa.dev/provenance/v1",
+  "predicate": {
+    "buildDefinition": {
+      "buildType": "https://ci.example.com/buildtypes/container/v1",
+      "externalParameters": { "repository": "https://github.com/org/api", "ref": "refs/tags/v1.2.3" },
+      "resolvedDependencies": [
+        { "uri": "git+https://github.com/org/api@refs/tags/v1.2.3", "digest": { "gitCommit": "9a1b...c4" } }
+      ]
+    },
+    "runDetails": {
+      "builder": { "id": "https://ci.example.com/builder" },
+      "metadata": { "invocationId": "run-48213" }
+    }
+  }
+}
+```
+
+`subject` is what the claim is about, and a verifier must check that its digest equals the artifact in hand. `externalParameters` are the inputs a user controlled (repo, ref), which a policy must pin. `builder.id` is only a claim until the verifier ties it to the identity that signed the statement. The same envelope carries other predicates: an SPDX or CycloneDX SBOM, a vulnerability scan, a VSA (Verification Summary Attestation).
+
+### Verifying provenance with slsa-verifier
+
+`slsa-verifier build` takes the attestation (plain statement, DSSE envelope, or Sigstore bundle) and, optionally, the artifacts it describes. It hashes each artifact and fails unless the attestation's subjects cover all of them, evaluates the SLSA Build-track controls, and binds `builder.id` to the signer through a built-in registry that knows the slsa-github-generator workflows and GitHub Actions workflows that sign their own provenance:
+
+```bash
+slsa-verifier build --require-signatures --level 3 \
+  --param expected_source:github.com/org/api \
+  --param trusted_builders:[https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@refs/tags/v2.1.0] \
+  --param expected_tag:v1.2.3 \
+  api.intoto.jsonl api-linux-amd64.tgz
+# prints PASS or FAIL with a per-control roster
+# exit 0 = pass, 1 = verification failed, 2 = could not run
+```
+
+For a container image, download its attestation (`gh attestation download oci://ghcr.io/org/api@sha256:3f1c...e9 -R org/api`, or `cosign download attestation`) and pass the digest with `--subject sha256:3f1c...e9` in place of a file. For a builder of your own, name the identity you expect with `--signer`, written as `sigstore::<issuer>::<identity>` or `sigstore(identityMatch=regex)::<issuer>::<regexp>`, or bind it with `--builder <id>=<signer spec>`.
+
+The defaults are permissive on purpose, so the tool can inspect attestations without key material: without `--require-signatures`, `--signer` or a registry binding, an unsigned statement is evaluated on its content alone. Run it with signatures required in the release job that publishes a binary, and in any consumer that installs one. For images in Kubernetes, the admission controller does the same check on every Pod.
+
+### Reproducible builds
+
+A build is reproducible when the same source, toolchain and instructions give a bit-for-bit identical artifact on any machine. Then a second, independent builder can rebuild from the commit and compare digests, and a mismatch is evidence of tampering or of hidden nondeterminism. The usual sources of drift, and the fix for each:
+
+| Source of drift | Example | Fix |
+|-----------------|---------|-----|
+| Timestamps | File mtimes in a tar layer, a build date compiled into the binary | Set `SOURCE_DATE_EPOCH` (seconds since 1970-01-01 UTC) to the last commit time and have tools use it |
+| File ordering | `readdir` order differs between filesystems, so archive entry order differs | Sort inputs and archive entries |
+| Build paths | Absolute paths embedded in debug info | Build in a fixed path or strip it (`go build -trimpath`) |
+| Locale and timezone | Sort order and date formatting differ | `LC_ALL=C`, `TZ=UTC` in the build environment |
+| Randomness | Hash seeds, random temp names in output | Fix the seed, keep temp names out of the output |
+| Toolchain and inputs | `FROM node:26` moves, `apt-get install curl` gets a newer package, floating version ranges | Pin base images by digest, pin package versions (a dated mirror such as snapshot.debian.org), commit lockfiles |
+
+BuildKit applies `SOURCE_DATE_EPOCH` to image metadata. With `rewrite-timestamp=true` on the image exporter it also rewrites the file timestamps inside the layers. That rewrite is off by default because it costs time:
+
+```bash
+export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
+
+docker buildx build \
+  --build-arg SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
+  --output type=image,name=ghcr.io/org/api:${GIT_SHA},push=true,rewrite-timestamp=true .
+
+# Independent rebuild on a second runner, pushed to a scratch tag, then compare
+crane digest ghcr.io/org/api:${GIT_SHA}
+crane digest ghcr.io/org/api:${GIT_SHA}-rebuild
+# equal digests = reproduced. Different digests: export both and run diffoscope to see why
+```
+
+`SOURCE_DATE_EPOCH=context` takes the time from a Git build context, but a local directory context leaves it unset, so CI that checks out the repo and builds `.` must set the number itself.
+
+### Worked arithmetic
+
+**The 10-minute certificate, checked a year later.** A Fulcio certificate is valid for 10 minutes, but verification normally happens long after it expired:
+
+```text
+Fulcio cert       NotBefore 2026-12-06 10:00:00Z   NotAfter 10:10:00Z  (10 min)
+Signature made    10:03:12Z  (Rekor v1 integrated time, or a TSA timestamp)
+Verify on         2027-12-06 (cert expired 365 days ago)
+
+Check: NotBefore <= 10:03:12 <= NotAfter  ->  10:00:00 <= 10:03:12 <= 10:10:00  ->  valid
+Wall-clock check: 2027-12-06 > 10:10:00Z  ->  would fail, so verifiers do not use it
+```
+
+The verifier asks "was the certificate valid when the signature was made?", and the trusted time comes from the transparency log entry or a signed timestamp, never from the signer's clock. A signature without either has no trusted time, so the expired certificate cannot be honoured. The short window also limits a stolen ephemeral key: a signature it makes after the 10 minutes carries a trusted time outside the window and fails, and a signature made inside the window passes only if it was logged in Rekor or timestamped by a TSA, and a Rekor entry is public.
+
+**CVE triage volume across a fleet.** Use the 40-service platform from the case study and the SBOM size from Step 3:
+
+```text
+Assumptions
+  services                       40
+  components per image (syft)    500      (inside the 200-800 range)
+  shared base image OS packages  120 of the 500, same base in all 40
+  HIGH/CRITICAL in base image    6 CVEs
+  HIGH/CRITICAL in app deps      25 distinct (package, version) pairs across the fleet
+
+Raw scanner findings
+  base:  6 CVEs x 40 images                          = 240 findings
+  apps:  25 pairs, each in about 3 services           =  75 findings
+  total                                               = 315 findings
+
+Distinct fixes
+  base:  1 rebuild of the base image fixes            all 240
+  apps:  25 dependency bumps                          the other 75
+  total                                               = 26 changes
+```
+
+Triage by distinct (package, version), not by finding: 315 tickets turn into 26 changes, and 240 of the 315 disappear with one base-image rebuild. This is why a shared, nightly-rebuilt base image cuts CVE work more than any scanner setting.
+
+**Cost of independent rebuild checks.** Rebuilding every artifact a second time doubles build minutes, so scope it:
+
+```text
+On every build:   40 services x 30 builds/day x 8 min = 9,600 runner-min/day
+On releases only: 40 services x  2 releases/day x 8 min =   640 runner-min/day
+```
+
+Under these assumptions, checking releases costs one fifteenth of checking every build and still covers every artifact that reaches production.
+
 ---
 
 ## 7. Real-World Examples
@@ -283,6 +524,39 @@ Keyless signing trades a private-key-theft risk for a dependency on Sigstore pub
 - **Treating SBOM generation as compliance theater.** An SBOM you never query during an incident is wasted effort; wire it into a tool that answers "which images contain log4j 2.14?".
 - **Fail-open verification.** A webhook that admits pods when the verifier errors is worse than no webhook because it creates false confidence.
 - **Overly broad CI tokens.** A `GITHUB_TOKEN` with `packages: write` on every job lets one compromised step poison every package.
+- **Provenance verified with no signer bound.** `slsa-verifier build` without `--require-signatures`, `--signer` or a registry binding evaluates an unsigned statement on its content alone. Anyone can write a JSON file that names your builder in `builder.id`. Require signatures and name the signer.
+- **"Reproducible" claimed, never checked.** Setting `SOURCE_DATE_EPOCH` without an independent rebuild and digest compare proves nothing. One unpinned `apt-get install` makes every rebuild differ, and nobody notices until the first forensic rebuild after an incident.
+- **in-toto rule lists without a closing `DISALLOW *`.** Each list ends in an implicit `ALLOW *`, so a build step that picks up an extra, unreviewed file still passes verification.
+
+**BROKEN → FIX: dependency confusion through a fallback index.** Alex Birsan's 2021 research showed the mechanism: when a resolver can see two registries, it takes the highest version of a name from either one. An internal package `acme-billing` at version 1.4.2 loses to a public `acme-billing` 99.0.0 that an attacker uploaded.
+
+```bash
+# BROKEN (pip): --extra-index-url ADDS an index, it does not rank them.
+# pip collects candidates from PyPI and the internal index and installs the highest version.
+pip install --index-url https://pypi.org/simple \
+            --extra-index-url https://pypi.internal.example.com/simple \
+            acme-billing
+# resolves acme-billing==99.0.0 from PyPI, and its setup code runs on the CI runner
+```
+
+```bash
+# FIX (pip): one index only. The internal index proxies PyPI for public packages,
+# configured to never fetch a company-owned name from upstream.
+pip install --index-url https://pypi.internal.example.com/simple \
+            --require-hashes -r requirements.txt
+```
+
+```ini
+# BROKEN (.npmrc): no scope mapping, so @acme/billing and acme-billing
+# both resolve against the default public registry
+registry=https://registry.npmjs.org/
+
+# FIX (.npmrc): internal packages live under a scope bound to the internal registry
+@acme:registry=https://npm.internal.example.com/
+registry=https://registry.npmjs.org/
+```
+
+The npm fix depends on naming: every internal package must be published under `@acme/`, and the company must own the `acme` scope on the public registry so nobody else can publish into it. An unscoped internal name is still exposed. In both ecosystems, a committed lockfile with integrity hashes (`--require-hashes`, `package-lock.json` with `npm ci`) stops a new version from landing silently even if the index setup is wrong, because the hash of 99.0.0 does not match the pinned 1.4.2.
 
 **BROKEN → FIX: admission verification that fails open and matches any signer.**
 
@@ -335,6 +609,11 @@ The fix pins the signer to one workflow on one branch, requires Rekor inclusion,
 | cosign | Sign + attest + verify | Keyless via Sigstore | Depends on Fulcio/Rekor uptime |
 | gitleaks | Secret scanning | ~150 rules + entropy, fast | Regex false positives |
 | Kyverno / policy-controller | Admission verification | Native K8s CRDs | Webhook latency on every pod |
+| in-toto (`in-toto-run`, `in-toto-verify`) | Layout and link metadata for a whole chain | Owner policy plus per-step signed evidence | Cannot see inside a step |
+| `slsa-verifier` (`slsa-framework/verifier`) | SLSA build, source and VSA verification | Binds `builder.id` to the signer, per-control PASS/FAIL | Permissive unless signatures are required |
+| `gh attestation` | GitHub artifact attestations: download, verify | Works on files and `oci://` images | Built for GitHub's attestation format |
+| BuildKit `rewrite-timestamp` + `SOURCE_DATE_EPOCH` | Reproducible image layers | Normalises file times in layers | Off by default, adds layer rewrite time |
+| diffoscope | Explains why two builds differ | Recursive diff into archives and binaries | Diagnosis only, not a gate |
 
 ---
 
@@ -347,6 +626,10 @@ SAST analyzes source code statically for vulnerable patterns; DAST probes a runn
 **Q: Why is keyless signing considered more secure than key-based signing?**
 **Short:** Keyless signing eliminates the long-lived private key by using a short-lived Fulcio certificate bound to an OIDC identity, removing the most commonly stolen secret in signing systems.
 Keyless signing eliminates the long-lived private key, which is the single most stolen secret in signing systems. cosign requests a 10-minute certificate from Fulcio bound to an OIDC identity, signs with an ephemeral key, and records the event in Rekor; there is no key sitting in a vault to exfiltrate. The tradeoff is a runtime dependency on Sigstore infrastructure, so for critical paths you mirror Rekor or run a private Sigstore deployment.
+
+**Q: How can a verifier accept a keyless signature a year later if the Fulcio certificate expired after 10 minutes?**
+**Short:** The verifier checks that the certificate was valid at signing time, using the Rekor entry time or a TSA timestamp as trusted time, not the current wall clock.
+The question the verifier asks is "was the certificate valid when the signature was made?", not "is it valid now?". The trusted signing time comes from the Rekor v1 integrated time or from an RFC 3161 timestamp issued by a timestamp authority, and cosign requires the timestamp for a Rekor v2 entry. If the certificate's window is 10:00:00 to 10:10:00 and the trusted time is 10:03:12, the signature verifies in any later year. A signature with neither a log entry nor a timestamp has no trusted time, so it fails once the certificate expires. Always keep the bundle (certificate, signature, log entry or timestamp) with the artifact so offline verification works.
 
 **Q: What is an SBOM and why does it matter operationally?**
 **Short:** An SBOM is a machine-readable component inventory that lets you query exactly which artifacts contain a vulnerable package in seconds instead of guessing during an incident.
@@ -380,6 +663,22 @@ First assess exploitability in your context — is the vulnerable code path reac
 **Short:** Provenance is signed metadata proving how an artifact was built, letting you reject anything that didn't come from your trusted builder, defending against threats scanning can't catch.
 Provenance is signed metadata describing how an artifact was built — the source commit, builder identity, and inputs — bound to the artifact's digest. It is stronger than scanning because scanning only finds known-bad things present today, while provenance lets you reject any artifact that did not come from your trusted builder, defending against unknown and future threats. Scanning answers "is this dirty?"; provenance answers "is this even mine?".
 
+**Q: What does slsa-verifier check, and what does it skip by default?**
+**Short:** It checks subject digests, SLSA Build-track controls and the builder-to-signer binding, but without required signatures or a named signer it evaluates an unsigned statement on content alone.
+`slsa-verifier build` hashes the artifacts you pass and fails unless the attestation's subjects cover all of them, checks the user-controlled inputs you pin with `--param` (`expected_source`, `expected_tag`, `trusted_builders`), evaluates the Build-track controls up to `--level`, and binds `builder.id` to the identity that signed the statement through its builder registry. The default is permissive so the tool can inspect attestations with no key material: an unsigned statement is judged on its content, and `builder.id` is just a string anyone can write. Pass `--require-signatures`, or `--signer sigstore::<issuer>::<identity>`, which implies it, in every release or install job. Exit code 1 means verification failed and 2 means it could not run, so treat both as a stop. The tool now lives in `slsa-framework/verifier`; the older repository with `verify-artifact` was archived in December 2026.
+
+**Q: What is the difference between an in-toto layout and an in-toto attestation?**
+**Short:** A layout is the owner's signed policy for a whole multi-step chain, checked against per-step signed links, while an attestation is one signed typed claim, such as SLSA provenance, about an artifact digest.
+An in-toto layout lists the steps of a supply chain, the keys allowed to perform each one, an expiry date, inspections, and artifact rules (`MATCH`, `ALLOW`, `DISALLOW`, `CREATE`, `DELETE`, `MODIFY`, `REQUIRE`) that tie each step's materials to an earlier step's products by hash. Each functionary signs a link recording the materials, products, command and byproducts of its step, and `in-toto-verify` checks all of it against the layout. An in-toto attestation is a `Statement` with a `subject` (artifact names and digests), a `predicateType`, and a `predicate`, signed in a DSSE envelope or Sigstore bundle. SLSA provenance is one predicate type. Most container pipelines use attestations plus an admission policy; the layout model fits when you must prove that a fixed sequence of steps by named people happened in order.
+
+**Q: What makes a build reproducible, and what does `SOURCE_DATE_EPOCH` fix?**
+**Short:** A reproducible build gives identical bytes from the same source on any machine, and `SOURCE_DATE_EPOCH` removes the most common difference, embedded build timestamps.
+The usual differences between two builds of the same commit are timestamps, file order in archives, absolute build paths, locale and timezone, random seeds, and inputs that moved (an unpinned base image or package). `SOURCE_DATE_EPOCH` is a Unix timestamp, usually the last commit time from `git log -1 --pretty=%ct`, that tools use in place of "now". For images, BuildKit applies it to image metadata, and the exporter option `rewrite-timestamp=true` (BuildKit v0.13+) also rewrites file times inside the layers. The proof is an independent rebuild whose digest equals the shipped one. When it does not match, `diffoscope` shows which file differs and why.
+
+**Q: Why can a valid in-toto layout or SLSA L3 provenance still miss a SolarWinds-style compromise?**
+**Short:** Both prove which builder ran on which inputs, but neither sees inside the build step, so a compiler or build tool that injects code mid-build still yields valid, signed evidence.
+SUNBURST was inserted into the source during compilation on the build server, so the inputs were the real commit and the output came from the real build system. A layout's artifact rules compare hashes between steps, and SLSA provenance records the builder and inputs, so both would describe that build accurately and sign it. What catches it is a second, independent build: rebuild the same commit on separate infrastructure with a pinned toolchain and compare digests. SLSA L3 isolation makes the attack harder by keeping one build from tampering with another, and reproducible builds make it detectable. Use both on artifacts with a large blast radius.
+
 **Q: How do you prevent a single compromised CI step from poisoning all artifacts?**
 **Short:** Scope every CI token to least privilege with OIDC federation, and isolate the signing step in its own job under SLSA L3 so a compromised build step can't forge provenance or reach other repos.
 Scope every token to least privilege: a job that builds repo A should hold a token that can push only to repo A's registry path with a short TTL, not org-wide write. Use OIDC federation instead of static secrets, separate the signing step into an isolated job with its own narrow identity, and require SLSA L3 so the provenance itself is generated outside the user-controlled job. This way a compromised build step cannot forge provenance or reach other repositories.
@@ -404,6 +703,10 @@ A pre-commit hook runs entirely on the developer's machine, so it can always be 
 **Short:** A dependency-confusion attack publishes a public package under an internal package's exact name, betting the resolver picks the highest version, stopped by pinning an explicit registry scope.
 A dependency-confusion attack publishes a public package under the exact name of an internal, privately-hosted one, betting the resolver picks the highest version number across registries regardless of source. Security researcher Alex Birsan proved this in 2021 by uploading public counterfeits of internal package names from over 35 companies — including PayPal, Apple, and Microsoft — and collected more than $130,000 in bug bounties because build systems silently pulled his higher-versioned public package instead of the real internal one. Pin an explicit registry scope per package manager (npm's `.npmrc` scope mapping, pip's `--index-url` without a fallback `--extra-index-url`) so internal names can never resolve to the public registry, and reserve those exact names as empty placeholder packages on the public registry as a second line of defense.
 
+**Q: Why does pip's `--extra-index-url` not protect an internal package name?**
+**Short:** `--extra-index-url` adds an index without ranking it, so pip collects candidates from every index and installs the highest version, which can be an attacker's public upload.
+pip treats all configured indexes as one pool of candidates. If the internal index has `acme-billing` 1.4.2 and someone publishes `acme-billing` 99.0.0 on PyPI, pip picks 99.0.0, and its install code runs on the build machine. The fix is a single `--index-url` that points at an internal proxy, which serves public packages from PyPI but never fetches a company-owned name from upstream. Add `--require-hashes` with a pinned requirements file so even a wrong index setup cannot install a version whose hash you did not pin. The npm equivalent is putting every internal package under an owned scope (`@acme/`) mapped to the internal registry in `.npmrc`.
+
 **Q: Why did Log4Shell become a board-level incident rather than just another CVE?**
 **Short:** Log4Shell scored a maximum CVSS 10.0 and sat transitively inside roughly 35,000 Java packages, making scanning your own code useless and only an SBOM query fast enough to find exposed services.
 Log4Shell (CVE-2021-44228) scored a maximum CVSS 10.0 and sat inside an estimated 35,000 Java packages, so it was transitively present across most of the Java ecosystem rather than confined to one application. Exploitation required only a single crafted string reaching a log statement, making it trivially remote-executable with no authentication, and it was often buried several dependency layers deep where teams didn't know it existed. It became the canonical case for supply chain tooling because scanning your own code was useless; only an SBOM or dependency-tree query could answer "which of our 400 services are exposed" fast enough to matter.
@@ -420,6 +723,10 @@ Log4Shell (CVE-2021-44228) scored a maximum CVSS 10.0 and sat inside an estimate
 - Run scanners in fail-fast mode on PRs and fail-closed verification at admission, but always ship a tested break-glass path.
 - Target SLSA L3 (non-falsifiable provenance) as the pragmatic bar; document VEX justifications for every suppressed CVE with an expiry date.
 - Rebuild base images on a schedule (nightly or weekly) so CVE counts do not silently accumulate.
+- Verify provenance with signatures required and the signer named (`slsa-verifier build --signer ...`, or an admission policy with `identities`); a `builder.id` string alone proves nothing.
+- Use one package index per ecosystem (an internal proxy), put internal npm packages under an owned scope, and install with hashes.
+- Set `SOURCE_DATE_EPOCH` and `rewrite-timestamp=true` for release images, and run an independent rebuild-and-compare on every release.
+- End every in-toto artifact rule list with `DISALLOW *`.
 
 ---
 
