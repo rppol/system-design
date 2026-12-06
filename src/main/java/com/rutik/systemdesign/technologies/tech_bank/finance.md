@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: finance -->
 
-The 118 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 145 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Payments & finance** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -27,6 +27,27 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** *
 **Roles:** finance/payments-and-acquiring @1
 
+### Alchemy
+**Short:** Blockchain node and API platform that gives hosted access to Ethereum and other chains.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/digital-asset-custody @1
+**Link:** https://www.alchemy.com/
+
+### Alloy
+**Short:** Identity and fraud decisioning platform that banks and fintechs use to onboard customers and screen applications.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/fraud-and-financial-compliance @1
+**Link:** https://www.alloy.com/
+
+### Alpaca
+**Short:** Brokerage API for commission-free stock and crypto trading and market data.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/trading-and-market-data @1
+**Link:** https://alpaca.markets/
+
 ### Anchorage Digital
 **Short:** Crypto platform for institutions that offers qualified custody, trading and staking of digital assets.
 **Kind:** tech
@@ -38,6 +59,13 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/ledger-billing-and-treasury @1
+
+### Apple Pay
+**Short:** Apple wallet that pays with tokenized cards in apps, on the web and in stores.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://developer.apple.com/apple-pay/
 
 ### Artio
 **Short:** Real Logic's open-source FIX and FIXP engine for Java, built on Aeron for low-latency session handling.
@@ -68,6 +96,13 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/ledger-billing-and-treasury @1
+
+### Bloomberg Terminal
+**Short:** Bloomberg workstation that gives market data, news, analytics and trading tools to finance professionals.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/trading-and-market-data @1
+**Link:** https://www.bloomberg.com/professional/products/bloomberg-terminal/
 
 ### Braintree
 **Short:** PayPal's payment gateway and processing service for cards, PayPal and digital wallets.
@@ -177,6 +212,20 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** *
 **Roles:** finance/trading-and-market-data @1
 
+### Elliptic
+**Short:** Blockchain analytics service that screens crypto transactions and wallets for compliance and risk.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/digital-asset-custody @1
+**Link:** https://www.elliptic.co/
+
+### EMV 3-D Secure
+**Short:** EMVCo protocol that authenticates a cardholder online by passing risk data between merchant, network and issuer.
+**Kind:** spec
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://www.emvco.com/emv-technologies/3-d-secure/
+
 ### EPN
 **Short:** Electronic Payments Network, The Clearing House's ACH Operator and the private-sector alternative to FedACH.
 **Kind:** tech
@@ -255,6 +304,13 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** *
 **Roles:** finance/payments-and-acquiring @1
 
+### FIX Protocol
+**Short:** Financial Information eXchange standard for real-time messages between trading counterparties, such as orders and executions.
+**Kind:** spec
+**Lang:** *
+**Roles:** finance/trading-and-market-data @1
+**Link:** https://www.fixtrading.org/standards/
+
 ### Formance Ledger
 **Short:** Open-source programmable ledger with a scripting language for money movements that post to many accounts at once.
 **Kind:** tech
@@ -273,6 +329,33 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** go
 **Roles:** finance/digital-asset-custody @1
 
+### Google Pay
+**Short:** Google wallet that pays with tokenized cards in apps, on the web and in stores.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://developers.google.com/pay
+
+### Hummingbird RegTech
+**Short:** Compliance software for case management and regulatory filing workflows.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/fraud-and-financial-compliance @1
+
+### Infura
+**Short:** Hosted Ethereum and IPFS node APIs that apps call instead of running their own nodes.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/digital-asset-custody @1
+**Link:** https://www.infura.io/
+
+### ISO 20022
+**Short:** Financial messaging standard with structured XML messages, used by Fedwire, SWIFT and instant payment rails.
+**Kind:** spec
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://www.iso20022.org/
+
 ### Joda-Money
 **Short:** Java library whose Money and BigMoney types pair an amount with a currency and require a rounding mode on every scale change.
 **Kind:** tech
@@ -284,6 +367,13 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/fraud-and-financial-compliance @1
+
+### kdb+
+**Short:** Columnar in-memory time-series database with the q language, used for tick data in trading.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/trading-and-market-data @1, data-stores/time-series @2
+**Link:** https://kx.com/products/kdb/
 
 ### Kount
 **Short:** Fraud and identity trust platform that scores card-not-present transactions and account events.
@@ -362,6 +452,13 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/fraud-and-financial-compliance @1
+
+### Metronome
+**Short:** Usage-based billing infrastructure that meters events, rates them and produces invoices.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/ledger-billing-and-treasury @1
+**Link:** https://metronome.com/
 
 ### Modern Treasury
 **Short:** Payment operations API that connects to banks to send ACH and wires, keep ledgers and reconcile payments.
@@ -463,17 +560,59 @@ Reach for it when a product bills or limits on consumption rather than seats, wh
 **Lang:** *
 **Roles:** finance/fraud-and-financial-compliance @1
 
+### Orb
+**Short:** Usage-based billing platform that meters events and turns them into invoices and pricing plans.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/ledger-billing-and-treasury @1
+**Link:** https://www.withorb.com/
+
 ### Orchimate
 **Short:** FIX Trading Community's browser for the FIX Latest dictionary of tags, messages and code sets.
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/trading-and-market-data @1
 
+### Paddle
+**Short:** Merchant of record for software sales that handles payments, tax and invoicing for sellers.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/ledger-billing-and-treasury @1
+**Link:** https://www.paddle.com/
+
+### PayPal
+**Short:** Wallet and checkout payments platform with APIs for card, wallet and payout flows.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://developer.paypal.com/
+
+### Persona
+**Short:** Configurable identity verification platform for document, selfie and database checks in KYC flows.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/fraud-and-financial-compliance @1
+**Link:** https://withpersona.com/
+
+### Pix
+**Short:** Instant payment system run by the Brazilian central bank, with 24-hour settlement between accounts.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://www.bcb.gov.br/en/financialstability/pix_en
+
 ### Plaid Auth
 **Short:** Plaid product that returns a user's bank account and routing numbers after bank login, in place of micro-deposit checks.
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/payments-and-acquiring @1
+
+### Polygon.io
+**Short:** Market data APIs for stocks, options, forex and crypto; the service rebranded as Massive.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/trading-and-market-data @1
+**Link:** https://massive.com/
 
 ### QuickFIX
 **Short:** Open-source C++ FIX engine with session management, message stores and data-dictionary validation.
@@ -499,6 +638,13 @@ Reach for it when a product bills or limits on consumption rather than seats, wh
 **Lang:** *
 **Roles:** finance/fraud-and-financial-compliance @1
 
+### Razorpay
+**Short:** Indian payment gateway and banking platform for collecting payments, payouts and subscriptions.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://razorpay.com/
+
 ### Recurly
 **Short:** Subscription billing platform with plans, invoicing and dunning for consumer and B2B subscriptions.
 **Kind:** tech
@@ -516,6 +662,27 @@ Reach for it when a product bills or limits on consumption rather than seats, wh
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/payments-and-acquiring @1
+
+### Sardine
+**Short:** Fraud and compliance platform that uses device and behavior signals for payments, onboarding and AML.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/fraud-and-financial-compliance @1
+**Link:** https://www.sardine.ai/
+
+### SEPA Instant Credit Transfer
+**Short:** European scheme for euro credit transfers that settle in under ten seconds, at any time of day.
+**Kind:** spec
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://www.europeanpaymentscouncil.eu/what-we-do/sepa-instant-credit-transfer
+
+### Sift
+**Short:** Machine-learning fraud prevention platform that scores payments, accounts and content abuse in real time.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/fraud-and-financial-compliance @1
+**Link:** https://sift.com/
 
 ### Signifyd
 **Short:** Commerce protection service that decides orders and covers approved ones against fraud chargebacks.
@@ -649,6 +816,20 @@ Reach for it when a product bills or limits on consumption rather than seats, wh
 **Lang:** *
 **Roles:** finance/fraud-and-financial-compliance @1
 
+### UPI
+**Short:** Unified Payments Interface, the instant account-to-account payment rail in India run by NPCI.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://www.npci.org.in/what-we-do/upi/product-overview
+
+### USDC
+**Short:** Dollar-backed stablecoin issued by Circle, redeemable one to one and used for on-chain payments.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/digital-asset-custody @1
+**Link:** https://www.circle.com/usdc
+
 ### Verifi Order Insight
 **Short:** Visa-owned Verifi service that shares order details with issuers, so a cardholder question can close before it becomes a dispute.
 **Kind:** tech
@@ -708,6 +889,13 @@ Reach for it when a product bills or limits on consumption rather than seats, wh
 **Kind:** tech
 **Lang:** *
 **Roles:** finance/payments-and-acquiring @1
+
+### Wise Platform
+**Short:** Wise infrastructure that lets banks and apps send cross-border payments through its transfer network.
+**Kind:** tech
+**Lang:** *
+**Roles:** finance/payments-and-acquiring @1
+**Link:** https://wise.com/platform/
 
 ### Worldpay
 **Short:** Merchant acquirer and payment processor for in-store and online card acceptance.

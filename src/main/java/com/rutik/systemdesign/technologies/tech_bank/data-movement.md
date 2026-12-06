@@ -2,12 +2,30 @@
 
 <!-- tech-bank tier: data-movement -->
 
-The 169 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 262 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Queues & streaming** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
 
 Record format and the full rules: [tech_bank.md](tech_bank.md).
+
+### @EnableJdbcJobRepository
+**Short:** Spring Batch 6 annotation that configures a JDBC-backed job repository.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+### @EnableMongoJobRepository
+**Short:** Spring Batch 6 annotation that configures a MongoDB-backed job repository.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+### Ably
+**Short:** Hosted pub/sub realtime platform with presence and resume.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
 
 ### ActiveMQ Artemis
 **Short:** Multi-protocol JMS broker (AMQP, MQTT, STOMP, OpenWire), usable as the external STOMP relay for WebSockets.
@@ -81,6 +99,19 @@ You pick a cloud, a region and a plan, and Aiven provisions dedicated virtual ma
 
 Reach for it when the appeal is running the same Kafka on more than one cloud from a single control plane, or when you want a managed cluster that is yours rather than a slice of someone else's. The single-tenant model is also the cost floor: the smallest useful plan is a real set of VMs, so it does not thin out for a low-traffic service the way a serverless offering does. Confluent Cloud and Amazon MSK are the comparison, and the tie-breaker is usually which clouds you are actually on.
 
+### Amazon EMR
+**Short:** AWS managed cluster service that runs Spark, Hive, Presto and other big data frameworks.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1
+**Link:** https://aws.amazon.com/emr/
+
+### Amazon EventBridge Scheduler
+**Short:** AWS managed scheduler that calls targets at set times with retries and at-least-once delivery.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/task-queue-and-jobs @1, cloud/serverless-and-paas @3
+
 ### Amazon Kinesis
 **Short:** AWS-managed streaming service whose Data Streams shards carry ordered records for a fixed retention window.
 **Kind:** tech
@@ -90,6 +121,19 @@ Reach for it when the appeal is running the same Kafka on more than one cloud fr
 A stream is divided into shards, each an ordered sequence with its own throughput ceiling, and the partition key decides which shard a record lands on -- the same design decision Kafka's partition key makes, with the same consequence that ordering exists per shard and never per stream. Consumers track their own position through the Kinesis Client Library or enhanced fan-out, and records are retained for a configurable window rather than indefinitely, so replay is bounded by retention rather than by disk.
 
 Reach for it when the workload is already inside AWS and you would rather size shards than operate brokers; provisioned mode makes you manage shard counts while on-demand scales for you at a higher unit cost. It is the usual sink for a Kafka-free Debezium Server deployment, and the tradeoff against Kafka is fewer moving parts against a shorter retention window and a weaker replay story.
+
+### Amazon Managed Service for Apache Flink
+**Short:** AWS fully managed Apache Flink runtime; formerly Kinesis Data Analytics.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, cloud/serverless-and-paas @2
+
+### Amazon MQ
+**Short:** AWS managed message broker service that runs Apache ActiveMQ or RabbitMQ.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+**Link:** https://aws.amazon.com/amazon-mq/
 
 ### Amazon MQ for RabbitMQ
 **Short:** AWS-managed RabbitMQ; removes cluster operations at the cost of trailing upstream versions and an allowlisted plugin set.
@@ -143,6 +187,12 @@ You write one pipeline against the Beam model -- `PCollection`s transformed by `
 
 Reach for it when the same logic must run as both a backfill and a live stream, or when you want the option to change execution engines later; on Google Cloud, Dataflow is the fully managed runner and the usual reason people adopt it. The cost is a layer of indirection: runner support for features is uneven, and debugging spans your code, the harness and the runner. If you are committed to one engine, its native API is more direct.
 
+### Apache Calcite
+**Short:** Java SQL parser and cost-based optimizer framework used by Flink, Hive, Drill and others.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
+
 ### Apache Camel
 **Short:** Java integration framework implementing Enterprise Integration Patterns as a route DSL, plus saga orchestration.
 **Kind:** tech
@@ -167,6 +217,13 @@ Reach for it when a service's actual job is moving and transforming messages bet
 
 Executors push shuffle blocks to Celeborn workers, which merge them by partition, so a reducer reads a few large files instead of many small ones. Because the data no longer lives on the executor, Spark can remove executors during dynamic allocation without losing shuffle output. Alibaba donated it to the ASF. Use it on large or elastic clusters where local shuffle disks are the limit.
 
+### Apache DataFusion
+**Short:** Extensible SQL query engine written in Rust on Apache Arrow, used as a base for databases and data tools.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-movement/batch-and-distributed-compute @1
+**Link:** https://datafusion.apache.org/
+
 ### Apache DataFusion Comet
 **Short:** Rust accelerator that runs Spark SQL operators natively on Apache DataFusion and falls back to the JVM for anything it cannot run.
 **Kind:** tech
@@ -184,6 +241,18 @@ Comet plugs in under the Spark planner, so your DataFrame and SQL code does not 
 Flink runs a dataflow graph continuously over unbounded input, keeping large keyed state in an embedded RocksDB backend and checkpointing it to durable storage, which is how it restores exactly-once semantics after a failure. Event-time processing with watermarks lets it window correctly even when records arrive late or out of order, and its CEP library matches temporal patterns across a stream.
 
 The two jobs it is reached for most are real-time feature computation and consuming CDC streams into downstream stores. Reach for it when state is large, correctness under out-of-order data matters, and latency must stay in the sub-second range; if all your data already lives in Kafka and the job is small, Kafka Streams is far less to operate.
+
+### Apache Flink Playgrounds
+**Short:** Official Docker-based Flink sandbox environments for hands-on exercises.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### Apache Fluss
+**Short:** Apache streaming storage engine built for Flink with table-like logs and real-time lookups.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2
 
 ### Apache Gluten
 **Short:** Apache project that offloads Spark SQL operators to native C++ engines, with Velox or ClickHouse as the backend.
@@ -261,6 +330,13 @@ A job is an async function; enqueuing writes it into a Redis sorted set scored b
 
 Reach for it in an asyncio service where background work is IO-bound and Celery's configuration surface would be the largest thing in the project. The limits follow directly: Redis is the only backend, a CPU-bound job blocks the loop and everything else on it unless you push it to a process pool, and durability is exactly Redis's durability. For prefork parallelism, multiple brokers and a large ecosystem, Celery remains the answer.
 
+### Arroyo
+**Short:** Stream processing engine written in Rust that runs SQL over event streams with stateful windows.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-movement/event-streaming-and-processing @1
+**Link:** https://www.arroyo.dev/
+
 ### Astronomer Astro
 **Short:** Commercial managed Apache Airflow platform with hosted schedulers, deploy tooling and observability for DAGs.
 **Kind:** tech
@@ -270,6 +346,26 @@ Reach for it in an asyncio service where background work is IO-bound and Celery'
 Astro packages Airflow as a hosted control plane plus deployments you push images to: the `astro` CLI builds a Docker image from your project, runs that same image locally, and deploys it onto a managed scheduler and worker pool, with worker queues letting heavy and light tasks land on differently sized workers. On top of stock Airflow it adds deployment-level access control, alerting, lineage and DAG-run analytics, and it tracks upstream releases closely because much of the maintainer effort comes from the same company.
 
 Reach for it when Airflow is central enough that upgrade cadence, observability and vendor support are worth paying for and you would rather not operate schedulers and a metadata database. The costs are per-deployment pricing and a workflow shaped around image builds rather than syncing DAG files. MWAA and Cloud Composer are the cloud-provider equivalents, and self-hosting on Kubernetes stays free if you have platform engineers.
+
+### Asynq
+**Short:** Go library for a distributed task queue on Redis with retries, scheduling and a web UI.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-movement/task-queue-and-jobs @1
+**Link:** https://github.com/hibiken/asynq
+
+### AutoMQ
+**Short:** Kafka-compatible streaming system on shared storage (S3 and EBS WAL), with Kafka semantics.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### AWS Batch
+**Short:** AWS managed service that queues batch jobs and runs them on EC2 or Fargate compute.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1
+**Link:** https://aws.amazon.com/batch/
 
 ### AWS DMS
 **Short:** AWS Database Migration Service: managed one-off migration and ongoing CDC replication between databases.
@@ -291,6 +387,12 @@ EMR provisions EC2 instances with Hadoop, Spark, Hive, Trino, HBase or Flink ins
 
 Reach for it for large scheduled Spark or Hive batch work where Spot pricing on task nodes is a real saving and you want direct control over cluster configuration. The costs are the ones open-source Hadoop always carried: version and dependency management, tuning, and debugging a resource manager. Databricks or EMR Serverless trade a higher unit price for far less of that, and are the better answer when engineering time is the scarce resource.
 
+### AWS EventBridge API destinations
+**Short:** EventBridge feature that sends events to HTTP endpoints with per-connection concurrency and retry limits.
+**Kind:** api
+**Lang:** *
+**Roles:** data-movement/message-broker @1, cloud/serverless-and-paas @3
+
 ### AWS Glue
 **Short:** Serverless AWS service that runs Spark ETL jobs and hosts the Glue Data Catalog, billed per worker-second with no cluster to manage.
 **Kind:** tech
@@ -298,6 +400,12 @@ Reach for it for large scheduled Spark or Hive batch work where Spot pricing on 
 **Roles:** data-movement/batch-and-distributed-compute @1, data-platform/elt-and-integration @2
 
 Glue runs your Spark code on workers it starts for each job and stops after it, so you pay for the job and not for an idle cluster. The price is less control: you pick a worker type and count, and you cannot tune the cluster the way you can on EMR or Kubernetes. Reach for it when the jobs are periodic ETL on AWS and nobody wants to own a Spark cluster.
+
+### AWS Lambda durable functions
+**Short:** AWS Lambda feature that checkpoints steps and waits so a function can resume by replay after a pause or failure.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/workflow-and-durable-execution @1, cloud/serverless-and-paas @2
 
 ### AWS SNS
 **Short:** Managed pub/sub notification service fanning a message out to SQS queues, Lambda, HTTP endpoints, email or SMS.
@@ -349,11 +457,39 @@ It is two things in one process: an event store that appends events to per-aggre
 
 Reach for it when you are running Axon Framework and would rather not assemble an event store on a relational database plus a broker for command and query routing, because it removes most of that wiring and the configuration that goes with it. The cost is a dedicated stateful component whose clustering and multi-context features are commercially licensed, and a choice coupled to one framework. A JDBC event store plus Kafka stays vendor-neutral if you do the routing yourself.
 
+### Azure Event Grid
+**Short:** Azure event routing service that pushes events from sources to handlers, and includes an MQTT broker.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+**Link:** https://azure.microsoft.com/products/event-grid/
+
+### Azure Event Hubs
+**Short:** Azure service that ingests high-volume event streams into partitioned logs and exposes a Kafka-compatible endpoint.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/event-streaming-and-processing @1
+**Link:** https://azure.microsoft.com/products/event-hubs/
+
 ### BackgroundTasks
 **Short:** FastAPI/Starlette helper that runs short work in-process after the response is sent; no broker, no durability.
 **Kind:** api
 **Lang:** python
 **Roles:** data-movement/task-queue-and-jobs @1, apis-frameworks/aop-middleware-and-scheduling @2
+
+### Bufstream
+**Short:** Kafka-compatible message broker that stores data in object storage and enforces Protobuf schemas on produce.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/event-streaming-and-processing @1, data-movement/message-broker @2
+**Link:** https://buf.build/product/bufstream
+
+### BullMQ
+**Short:** Node.js job queue on Redis with delayed jobs, retries, rate limits and job flows.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-movement/task-queue-and-jobs @1
+**Link:** https://bullmq.io/
 
 ### Cadence
 **Short:** Uber's durable workflow engine for long-running orchestration and sagas; Temporal is the fork of it.
@@ -395,6 +531,12 @@ Decorate a function as a task, call `.delay()`, and a worker process elsewhere p
 
 Delivery is at-least-once, and with `acks_late` a worker crash re-runs the task, so handlers must be idempotent. Pass identifiers rather than large payloads, and remember that a broker configured without durability can drop queued work on restart. Reach for it when jobs must outlive the request, survive a deploy, retry with backoff, or run on separate machines; for a short in-process side effect, an asyncio task or FastAPI's background tasks is far less machinery.
 
+### Centrifugo
+**Short:** Self-hosted realtime messaging server with WebSocket, SSE and WebTransport transports.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-movement/message-broker @1
+
 ### checkpointers
 **Short:** LangGraph persistence adapters (Sqlite, Redis, Postgres, Mongo) that snapshot agent state so a run can resume.
 **Kind:** api
@@ -406,6 +548,12 @@ Delivery is at-least-once, and with `acks_late` a worker crash re-runs the task,
 **Kind:** tech
 **Lang:** java
 **Roles:** data-movement/message-broker @1, finance/trading-and-market-data @2
+
+### ChunkOrientedStepBuilder
+**Short:** Spring Batch 6 builder for a chunk-oriented step, separate from the tasklet path.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
 
 ### ClickHouse Sink
 **Short:** Kafka Connect sink connector that streams topic records into ClickHouse tables for real-time analytics.
@@ -427,6 +575,18 @@ A hosting provider that runs RabbitMQ clusters on the major cloud platforms, siz
 
 It sits between self-hosting and a cloud vendor's own managed broker: closer to upstream than a vendor service tends to be, at the price of a third party in the dependency chain. Reach for it when you want RabbitMQ rather than a vendor's approximation of it, and check the per-plan node count against your queue type, because a quorum queue wants an odd number of nodes and a single-node plan cannot host a replicated one.
 
+### CommandLineJobOperator
+**Short:** Spring Batch 6 class that starts, stops and restarts jobs from the command line.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+### CompletedEventPublications
+**Short:** Spring Modulith interface to query and complete stored event publications.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
 ### Conductor OSS
 **Short:** JSON-DSL workflow engine for long-running orchestration and sagas; Netflix-created, now stewarded by Orkes.
 **Kind:** tech
@@ -445,6 +605,18 @@ It runs Kafka as a service with the surrounding ecosystem attached rather than a
 
 Reach for it when you want the platform, not just the log, and would rather not staff a streaming team -- schema governance and connector operations are the parts hardest to replicate in-house. The costs are price at high sustained throughput, egress charges, and coupling in the connectors and access-control model that make an exit real work. MSK is the cheaper option when you genuinely only need brokers.
 
+### Confluent Cloud for Apache Flink
+**Short:** Confluent managed Flink service integrated with Confluent Kafka.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, cloud/serverless-and-paas @2
+
+### ConsumerInterceptor
+**Short:** Kafka ConsumerInterceptor that reads headers such as a tenant id on the consumer side.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, apis-frameworks/aop-middleware-and-scheduling @2
+
 ### Cosmos
 **Short:** Astronomer Cosmos: renders a dbt project as native Airflow task groups so each model becomes a schedulable task.
 **Kind:** tech
@@ -454,6 +626,12 @@ Reach for it when you want the platform, not just the log, and would rather not 
 It parses a dbt project's `manifest.json` and turns each model, seed, snapshot and test into an Airflow task inside a task group, reusing the dependency graph dbt already knows. The consequence is per-model observability: retries, alerting, logs and the Airflow UI apply to an individual model rather than to one opaque `dbt run` step, and a single failed model can be cleared and rerun without re-executing everything upstream of it. Execution can happen in a local virtualenv, a Docker container or a Kubernetes pod per model.
 
 Reach for it when dbt is a large part of the pipeline and you want its structure visible in an orchestrator you already operate. The cost is parse-time work in the scheduler, which is noticeable on a large project unless you render from a committed manifest. A single operator running `dbt build` stays simpler when a whole-project pass or fail is granular enough for the team.
+
+### cron
+**Short:** Unix scheduler that runs commands at set times from a crontab.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/task-queue-and-jobs @1
 
 ### Cruise Control
 **Short:** LinkedIn's Kafka operator tool: goal-based partition rebalancing, broker add/remove and anomaly detection.
@@ -475,6 +653,13 @@ The pattern is a saga implemented with topics instead of an engine: the saga's s
 
 Reach for it when Kafka is already the backbone, the workflow is short and stable, and adding infrastructure is not on the table. What you take on is everything an engine would have given free: timeouts and retries must be modelled as timers you schedule and store yourself, compensation is code paths nobody diagrams, and there is no execution history a support engineer can read. Once the state chart grows branches, Temporal or a BPMN engine costs less than maintaining it.
 
+### Daft
+**Short:** Distributed dataframe engine in Python and Rust for multimodal data such as images, text and tables.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/batch-and-distributed-compute @1
+**Link:** https://www.daft.ai/
+
 ### Dagster
 **Short:** Asset-oriented data orchestrator: software-defined assets, scheduling, lineage and built-in data-quality checks.
 **Kind:** tech
@@ -495,6 +680,25 @@ It builds a task graph and hands it to a scheduler — threads, processes, or a 
 
 Everything is lazy until you call `.compute()`, which is what lets it fuse and schedule work — and also what surprises people whose "fast" line was doing nothing. Reach for it when the data does not fit in RAM or the work is embarrassingly parallel and you want to keep the pandas API; if the data fits on one machine, pandas or Polars is usually faster than paying the scheduling and shuffle overhead.
 
+### Dataproc
+**Short:** Google Cloud managed service that runs Spark, Hadoop and related clusters.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1
+**Link:** https://cloud.google.com/dataproc
+
+### datatrove
+**Short:** Hugging Face library for large-scale text data processing, such as dedup and filtering for FineWeb.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/batch-and-distributed-compute @1, ml-lifecycle/labeling-and-synthetic-data @2
+
+### db-scheduler
+**Short:** Java persistent, cluster-friendly task scheduler that stores tasks in one database table.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/task-queue-and-jobs @1
+
 ### DBOS
 **Short:** Durable execution library that checkpoints workflow and step state into your own Postgres instead of a separate orchestrator service.
 **Kind:** tech
@@ -505,6 +709,19 @@ You annotate a function as a workflow and its calls as steps, and the library re
 
 Reach for it when you want durable execution without adopting a stateful service, and your Postgres has headroom for the extra write volume. The tradeoffs against Temporal are ecosystem breadth, cross-language reach, and the fact that your database now carries orchestration load as well as application load.
 
+### dbt model contracts
+**Short:** dbt YAML contract that enforces column names, types and constraints when a model builds.
+**Kind:** api
+**Lang:** *
+**Roles:** data-movement/data-quality-and-lineage @1
+
+### dbt tests
+**Short:** dbt assertions on models and sources, such as unique and not_null, run during the build to catch bad data.
+**Kind:** api
+**Lang:** *
+**Roles:** data-movement/data-quality-and-lineage @1
+**Link:** https://docs.getdbt.com/docs/build/data-tests
+
 ### Debezium
 **Short:** Change-data-capture connector that tails a database's replication log and publishes row changes to Kafka.
 **Kind:** tech
@@ -514,6 +731,12 @@ Reach for it when you want durable execution without adopting a stateful service
 Debezium usually runs as a source connector inside Kafka Connect, reading PostgreSQL's write-ahead log through logical decoding, MySQL's binlog, or MongoDB's change stream, and emitting one message per row change carrying the before and after images plus the operation type. It snapshots existing table contents first and then switches to streaming, so a consumer built from scratch sees complete state rather than only changes since it started.
 
 This is the standard mechanism behind the transactional outbox — write the business row and an outbox row in one local transaction, let Debezium publish it — and behind keeping search indexes, caches and analytics warehouses in step without dual writes. The operational hazard is on the database side: a stopped connector means an unconsumed replication slot, and Postgres will retain WAL indefinitely for it until the primary's disk fills.
+
+### Debezium CLI
+**Short:** Command-line client for Debezium, first released in 3.7.0.Beta2.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
 
 ### Debezium Engine
 **Short:** Embeddable library that runs a Debezium connector inside your own JVM and hands each change event to a callback.
@@ -585,6 +808,12 @@ It wraps the embedded engine in a supervised process configured by a properties 
 
 The failure to design against is the offset store: it defaults to a local file, so a container without a persistent volume loses its position on every reschedule and the connector re-snapshots. Configure a Redis or Kafka offset store, or mount a real volume. It requires Java 21, and supervision, restart and back-pressure are the operator's responsibility rather than a cluster's.
 
+### Debezium Server Iceberg
+**Short:** Debezium Server consumer that writes CDC events straight into Iceberg with no Kafka.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, data-stores/warehouse-and-olap @2
+
 ### deequ
 **Short:** Spark library that declares data-quality constraints and computes metrics over large datasets.
 **Kind:** tech
@@ -623,6 +852,12 @@ DVC keeps the data out of git and a pointer in it. Adding a dataset hashes it in
 
 Reach for it when reproducibility is the problem — which dataset and which code produced which model — and the team already lives in git. It is not a data catalog or a query layer, and continuously appended tables fit a lakehouse format better.
 
+### DynamoDB Streams
+**Short:** DynamoDB 24-hour item-level change log that can trigger Lambda.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/event-streaming-and-processing @1
+
 ### EdgeExecutor
 **Short:** Airflow 3.0 executor that runs tasks on remote edge workers pulling work over HTTP, without direct metadata-DB access.
 **Kind:** api
@@ -638,6 +873,27 @@ Reach for it when reproducibility is the problem — which dataset and which cod
 The connector consumes topic records and issues bulk index requests, deriving each document id from the record key so a repeated record overwrites rather than duplicates -- that idempotence is what turns Kafka's at-least-once delivery into an effectively exactly-once index. A null-valued tombstone becomes a delete, batch size and flush timeout govern bulk sizing, and records that fail can be dropped, logged or routed to a dead-letter topic instead of stalling the task forever.
 
 Reach for it to maintain a search read model from an event stream: writes go to the system of record, changes flow through Kafka via change data capture, and the index is rebuildable by replaying the topic from the beginning. The costs are mapping and schema drift, which the connector cannot resolve for you, and bulk rejections when the cluster's write queue saturates, which surface as connector retries rather than as an obvious cluster alarm.
+
+### Elementary
+**Short:** Data observability tool that runs as dbt tests and models, and reports anomalies and lineage.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/data-quality-and-lineage @1
+**Link:** https://www.elementary-data.com/
+
+### EMQX
+**Short:** Distributed MQTT broker for IoT and messaging that scales to millions of connections.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+**Link:** https://www.emqx.com/
+
+### Estuary Flow
+**Short:** Platform for real-time CDC and streaming ETL that moves data from databases and apps into warehouses and streams.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/event-streaming-and-processing @1, data-platform/elt-and-integration @2
+**Link:** https://estuary.dev/
 
 ### event publication registry
 **Short:** Spring Modulith's persisted record of application events, letting an unacknowledged listener be retried after a crash.
@@ -674,6 +930,19 @@ Reach for it when the event log genuinely is the system of record and you want a
 It implements the transactional outbox in Java: your service writes its business rows and a message row inside the same local database transaction, and a separate relay — change-data-capture on the transaction log, or polling — publishes those message rows to Kafka or ActiveMQ. That removes the dual-write problem where a service commits to its database and then fails before publishing the event, leaving the rest of the system permanently out of step.
 
 Eventuate Tram Sagas layers orchestrated sagas on top, with a saga definition that names each participant's command and its compensating command. Reach for it in Spring/JPA microservices that want correct event publishing without hand-rolling an outbox; if you already run Debezium for CDC or a durable workflow engine for orchestration, those cover the same ground.
+
+### FailedEventPublications
+**Short:** Spring Modulith interface to read failed event publications for resubmit.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### Feldera
+**Short:** Incremental SQL engine that keeps query results up to date as input data changes, for streaming computation.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/event-streaming-and-processing @1
+**Link:** https://www.feldera.com/
 
 ### FlatFileItemReader
 **Short:** Spring Batch reader that streams CSV or fixed-width lines into domain objects with restartable read state.
@@ -719,6 +988,18 @@ Reach for it for long-running, human-in-the-loop or approval-shaped processes; i
 **Lang:** *
 **Roles:** data-movement/event-streaming-and-processing @1, data-stores/key-value-and-embedded @2
 
+### Gmail API push
+**Short:** Gmail API push notifications for mailbox changes through Pub/Sub.
+**Kind:** api
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+
+### Google Calendar push notifications
+**Short:** Google Calendar API push channel that notifies on changes, with expiry and tokens.
+**Kind:** api
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+
 ### Google Cloud Composer
 **Short:** Google Cloud's managed Apache Airflow: hosted scheduler, workers and web UI for DAG orchestration.
 **Kind:** tech
@@ -747,6 +1028,27 @@ It reads the source's own replication log, performs a backfill and then streams 
 
 Reach for it when the destination is BigQuery, there is one consumer, and nobody on the team wants to be paged about a replication slot. It is point-to-point, so it gives you no durable fan-out to several independent consumers and little control over the event shape; that is the boundary at which a self-hosted pipeline over a log starts to pay for itself.
 
+### Google Cloud Pub/Sub
+**Short:** Managed Google Cloud pub/sub service that delivers messages to many subscribers by push or pull, with at-least-once delivery.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+**Link:** https://cloud.google.com/pubsub
+
+### Google Cloud Tasks
+**Short:** Managed Google Cloud service that dispatches asynchronous HTTP and App Engine tasks with rate limits and retries.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/task-queue-and-jobs @1
+**Link:** https://cloud.google.com/tasks
+
+### Google Cloud Workflows
+**Short:** Serverless Google Cloud service that runs multi-step workflows defined in YAML or JSON across APIs and services.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/workflow-and-durable-execution @1
+**Link:** https://cloud.google.com/workflows
+
 ### Google Pub/Sub
 **Short:** GCP's managed pub/sub messaging service: auto-scaled topics and subscriptions over HTTP or gRPC.
 **Kind:** tech
@@ -765,6 +1067,38 @@ It is the low-operations choice on Google Cloud — no partitions or brokers to 
 
 You assert properties (this column is never null, this value is one of five, this row count is in range) as an expectation suite, run it against a batch, and get a structured pass/fail result plus rendered documentation of what the data is supposed to look like. Wiring a checkpoint into an Airflow task or a training pipeline is what turns a silent schema change upstream into a failed run, and bad data that reaches a model is far more expensive to find later. The cost is ceremony: contexts, datasources, suites and checkpoints are a lot of configuration for a handful of checks, so for two or three assertions a plain query or a Pandera schema often does the job with less to maintain.
 
+### Hangfire
+**Short:** .NET library that runs fire-and-forget, delayed and recurring background jobs from a persistent store.
+**Kind:** tech
+**Lang:** csharp
+**Roles:** data-movement/task-queue-and-jobs @1
+**Link:** https://www.hangfire.io/
+
+### Hatchet
+**Short:** Task queue and workflow engine with SDKs per language and durable, retryable tasks, self-hosted or cloud.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/workflow-and-durable-execution @1, data-movement/task-queue-and-jobs @2
+
+### HiveMQ
+**Short:** Enterprise MQTT broker with clustering and Kafka integration for connected devices.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+**Link:** https://www.hivemq.com/
+
+### Hookdeck
+**Short:** Managed webhook gateway that receives, queues, retries and delivers webhooks with signing and redrive.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1, traffic-edge/rate-limiting-and-resilience @3
+
+### Hudi Streamer
+**Short:** Apache Hudi ingestion tool, formerly DeltaStreamer, that reads CDC and other sources.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, data-stores/warehouse-and-olap @2
+
 ### Huey
 **Short:** Lightweight Python task queue backed by Redis, SQLite or files; periodic tasks, retries, sync and async workers.
 **Kind:** tech
@@ -774,6 +1108,25 @@ You assert properties (this column is never null, this value is one of five, thi
 A task is a decorated function; enqueuing pushes it onto a Redis list -- or SQLite, or an in-memory queue for tests -- and a consumer process executes it with a worker type you choose between threads, greenlets and processes. Periodic tasks use a crontab decorator evaluated by the consumer itself, so there is no separate beat process to keep alive, and results, delayed execution, retries, task revocation and locking all fall out of the same small storage interface.
 
 Reach for it when the requirement is genuinely modest -- a handful of background jobs in a Django or Flask app -- and Celery's configuration surface would be the largest thing in the repository; the SQLite backend even removes the broker. The limits are the flip side of that: a small ecosystem, no workflow composition, and monitoring you assemble yourself. Once jobs fan across machines with real routing, Celery or Dramatiq is the better fit.
+
+### Ibis
+**Short:** Python dataframe API that compiles one expression syntax to SQL for many engines such as DuckDB, BigQuery and Spark.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/batch-and-distributed-compute @1
+**Link:** https://ibis-project.org/
+
+### Iceberg Kafka Connect Sink
+**Short:** Apache Iceberg sink connector for Kafka Connect that writes topics into Iceberg tables.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, data-stores/warehouse-and-olap @2
+
+### IncompleteEventPublications
+**Short:** Spring Modulith interface to read event publications that are not yet complete.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
 
 ### Inngest
 **Short:** SaaS-first durable functions platform for TypeScript and Python: steps that survive restarts, retries and sleeps.
@@ -819,6 +1172,18 @@ Two pieces do most of the work: `Parallel` with `delayed` spreads a loop across 
 
 This is what `n_jobs` means inside scikit-learn, and the usual way a fitted estimator is written to a file. Reach for it for single-machine parallelism over independent work and for caching in a research loop. The costs are process startup and data transfer dominating small tasks, and a persisted model tied to the library versions that wrote it. Ray or Dask is the step up once the work has to span machines.
 
+### JobOperator
+**Short:** Spring Batch 6 interface to start, restart, stop and abandon job executions.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+### JobRunr
+**Short:** Java background job library with recurring jobs and a dashboard, backed by a database.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/task-queue-and-jobs @1
+
 ### Kafdrop
 **Short:** Open-source web UI for Kafka: browse brokers, topics, partitions and consumer groups, and read the messages on a partition.
 **Kind:** tech
@@ -847,6 +1212,12 @@ It is a set of Kafka Connect connectors rather than a bespoke process: a source 
 
 Reach for it for disaster recovery to a second region, for aggregating regional clusters into one, or for migrating a cluster with consumers still running. The thing that surprises people is that offsets are not portable: partition N's offset 8,000 on the source is a different message on the target, which is precisely why checkpoints exist and why a failover plan that just repoints consumers at the other cluster replays or skips data. Replication is asynchronous, so a non-zero recovery point objective is inherent, and the prefixed topic names have to be handled by whatever subscribes after failover.
 
+### Kafka ProducerInterceptor
+**Short:** Kafka ProducerInterceptor that adds headers such as a tenant id before send.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, apis-frameworks/aop-middleware-and-scheduling @2
+
 ### Kafka Streams
 **Short:** Java library for stateful stream processing directly on Kafka topics: joins, aggregations, exactly-once state stores.
 **Kind:** tech
@@ -856,6 +1227,19 @@ Reach for it for disaster recovery to a second region, for aggregating regional 
 It is a library, not a cluster: you embed it in an ordinary application and scale by starting more instances, which the consumer group protocol rebalances across partitions. State for joins and aggregations lives in a local RocksDB store backed by a compacted changelog topic, so when an instance dies its state is replayed onto whichever instance takes over its partitions. Exactly-once processing comes from Kafka transactions that commit the output records and the input offsets together.
 
 Reach for it when both the input and the output are Kafka and you would rather not operate a separate processing cluster. Its limits follow from the same design: co-partitioning is required for joins, rebalances and state restore are the things that hurt in production, and a job reading from something other than Kafka belongs in Flink instead.
+
+### KafkaShareConsumer
+**Short:** Kafka client for share groups (KIP-932) with per-record acknowledgement.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### Kestra
+**Short:** Orchestration platform where workflows are declared in YAML, with scheduled and event triggers and a web UI.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/workflow-and-durable-execution @1
+**Link:** https://kestra.io/
 
 ### ksqlDB
 **Short:** Streaming SQL engine over Kafka that turns continuous queries into Kafka Streams topologies with no application code.
@@ -882,6 +1266,13 @@ Reach for it when the event log is the source of truth and you want stream-level
 **Kind:** tech
 **Lang:** go
 **Roles:** data-movement/data-quality-and-lineage @1, data-stores/object-and-file-storage @2
+
+### Mage
+**Short:** Python data pipeline tool that builds pipelines from notebook-style blocks for batch and streaming loads.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/workflow-and-durable-execution @1
+**Link:** https://www.mage.ai/
 
 ### Marquez
 **Short:** Open-source metadata and lineage server, the reference implementation of the vendor-neutral OpenLineage standard.
@@ -933,11 +1324,31 @@ It runs as a standalone Java process rather than inside a connector framework, w
 
 Reach for it when you want change data capture out of MySQL with the smallest possible deployment and no cluster to operate. What you give up is the breadth around it: no schema registry, no single message transforms, no framework managing restarts, offsets and scaling for you, and exactly one source engine. Debezium on Kafka Connect is heavier but far more general once more than one database is in scope.
 
+### Modin
+**Short:** Python library that runs pandas code in parallel across cores or a cluster with one import change.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/batch-and-distributed-compute @1
+**Link:** https://github.com/modin-project/modin
+
 ### MongoDbMessageStore
 **Short:** Spring Integration message store on MongoDB, giving aggregators and queue channels durable persistence.
 **Kind:** api
 **Lang:** java
 **Roles:** data-movement/message-broker @1, data-stores/document @3
+
+### Monte Carlo
+**Short:** Data observability platform that detects freshness, volume and schema incidents in warehouse tables and traces lineage.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/data-quality-and-lineage @1
+**Link:** https://www.montecarlodata.com/
+
+### MQTT
+**Short:** Lightweight pub/sub protocol for constrained networks, with QoS 0, 1 and 2.
+**Kind:** spec
+**Lang:** *
+**Roles:** data-movement/message-broker @1
 
 ### MSK Serverless
 **Short:** AWS-run Kafka with no broker sizing: capacity scales per-topic, with tiered storage and IAM auth.
@@ -959,6 +1370,13 @@ An application is a set of flows: a source receives a message, and processors ro
 
 Reach for it in integration-heavy enterprises where connecting many packaged and legacy systems is the actual job, and where governance, API management and vendor support are requirements rather than luxuries. The costs are licensing, DataWeave as a language a team must genuinely learn, and the general shift away from a central bus toward per-service integration. For a new microservice estate, Camel, Spring Integration or plain HTTP clients are much lighter.
 
+### n8n
+**Short:** Workflow automation platform with a node editor, many app integrations and AI agent nodes, self-hosted or cloud.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/workflow-and-durable-execution @1
+**Link:** https://n8n.io/
+
 ### NATS JetStream
 **Short:** NATS's persistence layer adding durable streams, replay and at-least-once consumers to its very fast pub/sub core.
 **Kind:** tech
@@ -968,6 +1386,19 @@ Reach for it in integration-heavy enterprises where connecting many packaged and
 A stream captures messages published to a set of subjects and stores them in memory or on disk under a retention policy -- limits, interest, or work-queue -- and consumers are separate server-side objects with their own position, acknowledgement policy and redelivery timer, durable or ephemeral, pull or push. Because the consumer is state on the server rather than an offset in the client, a work-queue stream gives competing consumers while a limits stream gives every consumer its own replayable view. Streams replicate across servers via Raft.
 
 Reach for it when you already run NATS for low-latency request-reply and now need durability, or when you want one small binary rather than a broker cluster plus its coordination layer -- the same subsystem also provides a key-value and object store. It is far less to operate than Kafka. Kafka is still the answer for very high sustained throughput, a mature connector ecosystem and long-term log retention.
+
+### Netflix Conductor
+**Short:** Workflow engine from Netflix, with JSON-defined task graphs on a server.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/workflow-and-durable-execution @1
+
+### Oban
+**Short:** Elixir job processing library that stores jobs in PostgreSQL, with retries, scheduling and uniqueness.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/task-queue-and-jobs @1
+**Link:** https://getoban.pro/
 
 ### OpenLineage
 **Short:** Vendor-neutral open standard for emitting data lineage events from pipelines and schedulers.
@@ -1045,6 +1476,18 @@ You declare the expected frame as a schema or a typed model class, giving each c
 
 Reach for it at the seams, between ingestion and training and again between training and serving, so a column that silently changed type, gained nulls or shifted distribution is caught before it becomes a drift or leakage bug that only shows up in offline-online metric disagreement. It applies the same schema idea to pandas, Polars and PySpark frames, so one contract can guard batch and streaming paths.
 
+### pgmq
+**Short:** Postgres extension that provides a message queue with visibility timeouts.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-movement/task-queue-and-jobs @1
+
+### Phoenix Channels
+**Short:** Elixir Phoenix realtime layer with channel multiplexing and presence.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+
 ### Photon
 **Short:** Databricks' proprietary C++ vectorized engine that runs Spark SQL and DataFrame workloads under the unchanged Spark API.
 **Kind:** tech
@@ -1052,6 +1495,12 @@ Reach for it at the seams, between ingestion and training and again between trai
 **Roles:** data-movement/batch-and-distributed-compute @1, data-stores/warehouse-and-olap @2
 
 Photon replaces Spark's JVM operators with native vectorized ones and falls back to the JVM for operators it does not support. It runs only on Databricks. The open-source paths to the same idea are Apache Gluten with Velox and Apache DataFusion Comet.
+
+### Polars
+**Short:** Rust multithreaded DataFrame library.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-movement/batch-and-distributed-compute @1
 
 ### Prefect
 **Short:** Python-native workflow orchestrator; flows and tasks built dynamically at runtime, with retries and scheduling.
@@ -1062,6 +1511,12 @@ Photon replaces Spark's JVM operators with native vectorized ones and falls back
 You write plain Python and decorate functions as flows and tasks; the orchestrator records every run, retries failed tasks, caches results and handles scheduling and concurrency limits. Because the graph is discovered by executing the code rather than declared up front, branching on a value computed at runtime and fanning out over a list whose length is unknown until the flow runs are ordinary, not workarounds.
 
 Reach for it when your pipeline logic is Python and genuinely dynamic, and when you want local development to be the same code that runs in production. Airflow remains the counterweight where you need its scheduler maturity, its operator ecosystem or a team that already runs it.
+
+### PrestoDB
+**Short:** Meta-led distributed SQL query engine, the fork Trino split from in 2019.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
 
 ### provider packages
 **Short:** Airflow's separately versioned integration packages supplying the operators, hooks and sensors for each system.
@@ -1086,6 +1541,13 @@ The practical consequence is dependency management: providers pull real client l
 **Roles:** data-movement/batch-and-distributed-compute @1, ml-lifecycle/ml-platform-and-pipelines @3
 
 DataFrame code written in PySpark compiles to the same Catalyst plan as Scala code, so it runs at JVM speed. Python UDFs are the exception: rows go to Python worker processes, and that memory sits outside the JVM heap, which is why PySpark on Kubernetes defaults to a 0.40 memory overhead factor. Prefer built-in functions, then Arrow-based pandas UDFs, and plain Python UDFs last.
+
+### Quix Streams
+**Short:** Python library that processes Kafka streams with dataframe-like operations, windows and state.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/event-streaming-and-processing @1
+**Link:** https://quix.io/
 
 ### Ra
 **Short:** The Erlang Raft implementation underneath RabbitMQ's quorum queues, streams and Khepri metadata store.
@@ -1169,6 +1631,12 @@ Airflow 3 replaced the Flask-and-Jinja rendered pages with a single-page React a
 
 For a team the change shows up in customization and upgrades: server-side view plugins written against the old application do not carry over, and anything that scraped or automated the old pages should target the REST API instead. For everyday use the difference is mostly layout, but it is worth knowing that rendering is now a client-side concern, so a stale view usually comes from browser caching rather than the server.
 
+### Realtime Compute for Apache Flink
+**Short:** Alibaba Cloud managed Flink service, descended from the Blink fork.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, cloud/serverless-and-paas @2
+
 ### Redis Pub/Sub
 **Short:** Redis fire-and-forget publish/subscribe channels; used to fan messages out across WebSocket server instances.
 **Kind:** api
@@ -1205,6 +1673,18 @@ Every handler invocation is journaled to a replicated log before it does anythin
 
 Reach for it when you want durable execution from a single self-hostable binary rather than a service plus a separate database cluster, and the SDKs' inverted control fits container and function deployments alike. It is younger than the alternatives, so tooling, migration guides and hard-won operational knowledge are thinner. Temporal is the mature choice where a large ecosystem and a long production track record outweigh simplicity of deployment.
 
+### ResubmissionOptions
+**Short:** Spring Modulith options class for resubmitting incomplete event publications.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### RisingWave
+**Short:** Streaming database that maintains SQL materialized views incrementally.
+**Kind:** tech
+**Lang:** rust
+**Roles:** data-movement/event-streaming-and-processing @1
+
 ### RQ
 **Short:** Redis Queue: a minimal Python background-job library with prefork sync workers and simple retries.
 **Kind:** tech
@@ -1215,6 +1695,12 @@ Enqueuing pushes a job onto a Redis list; a worker pops it, forks a child proces
 
 Reach for it when you want background jobs in a Python web application with almost no concepts to learn and Redis is already running. The limits are the design: one backend, no complex routing or workflow composition, modest throughput, no Windows support. Celery is where you go for multiple brokers, canvas workflows and a large ecosystem, Dramatiq for safer defaults, and ARQ or taskiq when the application is asyncio.
 
+### Sidekiq
+**Short:** Ruby background job processor backed by Redis.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/task-queue-and-jobs @1
+
 ### Soda
 **Short:** Data quality platform: declarative checks in SodaCL run against warehouse tables and fail the pipeline on breach.
 **Kind:** tech
@@ -1224,6 +1710,12 @@ Reach for it when you want background jobs in a Python web application with almo
 Checks are written in SodaCL, a YAML dialect where each check names a dataset and an assertion -- row count within a range, missing or invalid values under a threshold, freshness inside a window, schema unchanged, or an arbitrary SQL metric compared against a bound. The work is pushed down to the warehouse as SQL rather than pulling data out, so validating a large table costs a query, and results come back as pass, warn or fail with failing rows sampled for triage.
 
 Reach for it when the data already lives in a warehouse and you want quality gates a data team can write and review without touching pipeline code, since the same check file runs in CI, in an orchestrator step or on a schedule. The costs are warehouse compute for every scan and a hosted control plane if you want the collaboration features. Great Expectations goes deeper in Python, and dbt tests are simpler when dbt already owns the models.
+
+### Soda Core
+**Short:** Data quality tool with YAML checks for freshness, volume and schema.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/data-quality-and-lineage @1
 
 ### Spark Connect
 **Short:** Spark's client and server split, where a thin client sends unresolved plans over gRPC and gets Arrow batches back.
@@ -1329,6 +1821,12 @@ Reach for it in any Spring Boot service that produces or consumes Kafka, because
 
 Reach for it in any Spring service speaking AMQP, since the container's handling of prefetch, manual acknowledgement and container-level errors is what a hand-rolled client usually gets wrong. The thing to configure deliberately is failure: the default is to requeue on exception, which puts a poison message straight back at the head of the queue and spins a consumer at full speed until somebody notices the CPU graph.
 
+### spring-batch-integration
+**Short:** Spring Batch module for remote chunking and remote partitioning over a broker.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1, data-movement/message-broker @3
+
 ### spring-cloud-starter-bus-amqp
 **Short:** Spring Cloud Bus over RabbitMQ, broadcasting config-refresh and management events to every instance of a service.
 **Kind:** tech
@@ -1338,6 +1836,12 @@ Reach for it in any Spring service speaking AMQP, since the container's handling
 Bus links every instance of every participating application to a shared AMQP topic exchange and turns a management endpoint call into a broadcast: posting to the bus refresh endpoint on one instance publishes a refresh event that all subscribers receive, causing each to re-bind its configuration properties and recreate refresh-scoped beans against the current configuration source. Events carry an originating service id and an optional destination pattern, so a refresh can be aimed at one application or one instance, and custom remote events ride the same channel.
 
 Reach for it when a Config Server backs many instances and restarting them to pick up a property change is unacceptable. The costs are a broker sitting in the configuration path and a refresh that is not atomic, so the fleet is briefly split between old and new values. A git webhook into the Config Server's monitor endpoint automates the trigger; Kubernetes ConfigMap reloading or a feature-flag service covers the same need without a bus.
+
+### spring-integration-cloudevents
+**Short:** Spring Integration module for CloudEvents messages.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
 
 ### spring-integration-core
 **Short:** Spring's enterprise-integration engine: message channels, endpoints, routers and aggregators in-process.
@@ -1358,6 +1862,48 @@ Reach for the core alone when the endpoints are your own code -- routing, splitt
 The starter supplies the JPA implementation of the event publication registry: a table holding the serialized event, the target listener's identifier, and the publication and completion timestamps. A row is inserted in the same transaction that publishes the event and marked complete only when that listener returns, so any row with no completion timestamp after a restart is a delivery that never finished. Republication can run at startup or on a schedule, and completed rows are purged under a configurable retention so the table does not grow unbounded.
 
 Reach for it when application events must survive a crash and the application already uses JPA -- it is the transactional outbox applied to in-process listeners, with no broker required. The costs are a table in your operational schema, serialized payloads that must stay deserializable across deploys, and at-least-once redelivery that makes listener idempotency mandatory. JDBC and MongoDB variants exist for stacks that are not JPA.
+
+### spring-modulith-starter-jobrunr
+**Short:** Spring Modulith starter that externalizes events through JobRunr.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1, data-movement/task-queue-and-jobs @2
+
+### spring-modulith-starter-namastack
+**Short:** Spring Modulith starter that externalizes events through Namastack outbox.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### spring.modulith.events.completion-mode
+**Short:** Spring Modulith property that sets how event publications are marked complete.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### spring.modulith.events.staleness
+**Short:** Spring Modulith property that sets when an event publication counts as stale.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### Starburst Enterprise
+**Short:** Commercial self-managed Trino distribution with added connectors and security.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+### Starburst Galaxy
+**Short:** Starburst fully managed cloud SaaS of Trino.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1, cloud/serverless-and-paas @2
+
+### Svix
+**Short:** Webhook sending service that signs, retries and tracks delivery of events to customer endpoints.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1, traffic-edge/rate-limiting-and-resilience @3
 
 ### Task Execution API
 **Short:** Airflow 3.0's Task Execution API, the boundary that lets workers run tasks without direct metadata-DB access.
@@ -1511,6 +2057,25 @@ The workflow is three calls: generate statistics for a batch, infer or load a sc
 
 Reach for it when a training pipeline must fail loudly on a bad batch rather than quietly training on it, since a silently changed upstream column is the classic cause of a model that degrades with no alert firing. Its notebook visualizations are also the fastest way to see what actually changed. Budget for schema maintenance, and expect to relax inferred domains that were too tight on the first sample.
 
+### Trigger.dev
+**Short:** TypeScript framework and platform that runs long background jobs and workflows with retries and no timeouts.
+**Kind:** tech
+**Lang:** js
+**Roles:** data-movement/workflow-and-durable-execution @1
+**Link:** https://trigger.dev/
+
+### Trino CLI
+**Short:** Terminal SQL client shipped with Trino.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/batch-and-distributed-compute @1
+
+### Valkey Pub/Sub
+**Short:** Valkey fire-and-forget publish and subscribe with no replay.
+**Kind:** api
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+
 ### Velox
 **Short:** Meta's open-source C++ vectorized execution library, used as a native backend by engines such as Apache Gluten.
 **Kind:** tech
@@ -1518,6 +2083,12 @@ Reach for it when a training pipeline must fail loudly on a bad batch rather tha
 **Roles:** data-movement/batch-and-distributed-compute @1, data-stores/warehouse-and-olap @2
 
 Velox gives a query engine vectorized operators, expressions and memory management as a library, so the engine keeps its own planner and API. Under Spark it runs through Apache Gluten, which translates the Spark plan into Velox operators.
+
+### Ververica Platform
+**Short:** Commercial Flink management platform from Flink's original creators.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
 
 ### VMware Tanzu RabbitMQ
 **Short:** The commercial RabbitMQ distribution, and the route to support past a community series' end-of-life.
@@ -1528,6 +2099,12 @@ Velox gives a query engine vectorized operators, expressions and memory manageme
 A commercially supported packaging of RabbitMQ with a longer support window than the open-source series, aimed at organisations that cannot upgrade on the community cadence.
 
 The reason it enters a design conversation is rarely a feature: it is the answer to "our compliance window outlasts this release's community support". Check the specific version's support dates before treating a commercial distribution as a way to defer upgrading indefinitely, because a distribution several majors behind still misses the architectural changes -- the removal of classic queue mirroring, the move from Mnesia to Khepri -- that a later migration then has to absorb all at once.
+
+### WarpStream
+**Short:** Kafka-compatible streaming service with stateless agents that write directly to S3.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/event-streaming-and-processing @1
 
 ### Workflows
 **Short:** Serverless state-machine orchestrators (Google Cloud Workflows and peers) that survive restarts between steps.
@@ -1548,3 +2125,17 @@ Reach for it to glue managed services together -- call an API, poll until someth
 One call over a dataframe produces an HTML or JSON report: inferred types, per-column distributions and quantiles, missing-value patterns, cardinality and duplicate detection, a correlation matrix across several coefficients, and alerts for constant, imbalanced, highly correlated or heavily skewed columns. A minimal mode drops the expensive pairwise computations for wide frames, and comparing two reports puts a training set beside a production sample, which is a quick drift check before anything more formal exists.
 
 Reach for it at the start of work on an unfamiliar dataset and as an artifact attached to a data handoff, since it answers most first-hour questions without a notebook full of exploratory cells. The cost is compute: it is multi-pass and quadratic in column count for correlations, so a large table should be sampled. For repeatable gates inside a pipeline an expectation suite or a Pandera schema is the right tool -- profiling is exploration, not enforcement.
+
+### Zapier
+**Short:** No-code service that connects SaaS applications and runs automated workflows between them.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/workflow-and-durable-execution @1
+**Link:** https://zapier.com/
+
+### ZeroMQ
+**Short:** Brokerless messaging library that gives sockets for request-reply, pub-sub and push-pull patterns.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
+**Link:** https://zeromq.org/

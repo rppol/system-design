@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: search-retrieval -->
 
-The 117 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 152 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Search & retrieval** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -121,6 +121,18 @@ Without `explain` it answers only valid or not valid, which is enough to reject 
 
 Reach for it when a query returns the wrong documents and the JSON looks right. The rewritten form shows the analyzer's output embedded in the query, so a term that was lowercased on one side of the pipeline and not the other becomes obvious in one call.
 
+### ACORN
+**Short:** Filtered HNSW search that is predicate-agnostic, used by Qdrant and Weaviate.
+**Kind:** concept
+**Lang:** *
+**Roles:** search-retrieval/ann-index-library @1
+
+### Algolia
+**Short:** Hosted search API service that gives typo-tolerant, fast full-text search over your indexed records.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1
+
 ### all-MiniLM-L6-v2
 **Short:** Sentence-Transformers' small 384-dimension embedding model: six layers, CPU-fast, the usual default for local retrieval.
 **Kind:** model
@@ -141,6 +153,13 @@ Built on MPNet, which combines masked and permuted language modelling, and fine-
 
 Reach for it when local embedding quality is the bottleneck and you can afford the compute; keep MiniLM when throughput or index memory is. Like MiniLM it truncates beyond a few hundred tokens, and newer open families such as BGE and E5 now beat it on most retrieval benchmarks, so measure before adopting it out of habit.
 
+### Amazon Bedrock Knowledge Bases
+**Short:** AWS managed RAG service on Bedrock that ingests documents, indexes them and retrieves context for a model.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://aws.amazon.com/bedrock/knowledge-bases/
+
 ### Amazon OpenSearch
 **Short:** AWS-managed OpenSearch: inverted-index search and log analytics, with a k-NN plugin for vector and hybrid retrieval.
 **Kind:** tech
@@ -150,6 +169,20 @@ Reach for it when local embedding quality is the bottleneck and you can afford t
 A domain is a managed cluster: you choose data-node instance types and counts, optional dedicated master nodes and storage tiers, and AWS handles patching, snapshots to S3 and blue/green deployments for configuration changes. Access control is layered unusually, with an IAM resource policy over the whole cluster and optional fine-grained control mapping roles down to individual indices, documents and fields. The `k-NN` plugin adds vector fields backed by HNSW graphs, so one domain answers BM25, vector and filtered hybrid queries.
 
 Reach for it when you are already on AWS and want search or log analytics without running nodes yourself. The costs are that capacity is provisioned and billed by the hour whether or not you query it, engine versions trail upstream OpenSearch, and shard sizing mistakes are still entirely yours to make. A serverless collection removes the sizing decision at a different price shape, and self-managed OpenSearch stays cheaper if you have the operational appetite.
+
+### Amazon OpenSearch Service
+**Short:** AWS managed OpenSearch clusters for full-text, log and vector search.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/vector-store @3
+**Link:** https://aws.amazon.com/opensearch-service/
+
+### Amazon Textract
+**Short:** AWS service that runs OCR and extracts text, forms and tables from scanned documents.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://aws.amazon.com/textract/
 
 ### ann-benchmarks
 **Short:** The standard harness plotting recall against QPS for approximate-nearest-neighbour libraries on shared datasets.
@@ -181,6 +214,12 @@ It wraps Lucene behind command-line indexers and searchers built around the stan
 
 Reach for it when you need a defensible lexical baseline, which is the number every dense retriever must beat before it is worth deploying, or when reproducing published results. It is a JVM research toolkit rather than a serving system; from Python, pyserini exposes the same indexes with less ceremony, and production lexical search belongs in Elasticsearch, OpenSearch or Solr.
 
+### AnythingLLM
+**Short:** Desktop and server app that chats with your documents using any LLM, with built-in RAG and agents.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/rag-and-document-processing @1, llm-apps/agentic-environments @3
+
 ### Apache Solr
 **Short:** Apache Lucene-based search server: inverted-index full-text search, faceting and distributed SolrCloud sharding.
 **Kind:** tech
@@ -191,6 +230,12 @@ Solr exposes Lucene over HTTP with a schema: fields are declared with types and 
 
 Reach for it in a JVM shop that wants deep faceted search over structured content, or where it already runs well, since feature-wise it remains a capable engine and its schema discipline suits catalogues. Weigh the ecosystem honestly, though, because mindshare, managed offerings, log-analytics tooling and vector-search investment have all moved to Elasticsearch and OpenSearch, so a new deployment usually starts there instead.
 
+### Apache Tika
+**Short:** Java toolkit that detects file types and extracts text and metadata from many formats.
+**Kind:** tech
+**Lang:** java
+**Roles:** search-retrieval/rag-and-document-processing @1
+
 ### autofaiss
 **Short:** Builder that reads a corpus and a memory budget and emits the FAISS index-factory string and search parameters for it.
 **Kind:** tech
@@ -200,6 +245,20 @@ Reach for it in a JVM shop that wants deep faceted search over structured conten
 FAISS makes the index type the entire design decision and gives no guidance at the API, so this wraps the sizing rules: given the vector count, the dimension and a RAM ceiling, it picks a factory string, trains it, adds the vectors in batches, and tunes the recall dial against a held-out sample. It is the sizing table and the parameter sweep turned into one call.
 
 Reach for it for a first index on a corpus you have not benchmarked, or to stop a team hand-choosing `nlist` from a blog post. It is a starting point rather than a result, because the recall that matters is the one measured on your own queries against an exact index, and its choices are conservative by design. Once the index is in production, tune it directly.
+
+### Azure AI Document Intelligence
+**Short:** Azure service that runs OCR and extracts fields, tables and layout from forms and documents.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://azure.microsoft.com/products/ai-services/ai-document-intelligence/
+
+### Azure AI Search
+**Short:** Azure managed search service with keyword, vector and hybrid queries, used as a retrieval store for RAG.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/vector-store @2
+**Link:** https://azure.microsoft.com/products/ai-services/ai-search/
 
 ### BAAI/bge
 **Short:** BAAI's open BGE text-embedding family: strong open-source English retrieval embeddings in several sizes.
@@ -270,6 +329,13 @@ Reach for it as the default open-weight reranker for a multilingual or non-Engli
 As publicly described it is organised around discrete skills rather than a chat box: search case law, summarise a document, review a contract against a policy, prepare a deposition outline. Each skill is a fixed pipeline that retrieves from licensed legal content, extracts the relevant passages and drafts an answer with citations back to the source. Grounding every claim in a licensed corpus rather than in the model's memory is the whole product argument, because in this domain a fabricated citation is a professional-conduct problem rather than merely a wrong answer.
 
 It is worth studying as a vertical RAG product whose moat is the licensed corpus and the expert evaluation rather than the model; it became part of Thomson Reuters. The transferable lesson for any regulated domain is that narrow task-shaped skills with verifiable citations beat an open-ended assistant, and a human still reviews the output before it is used.
+
+### Chonkie
+**Short:** Python library that splits text into chunks for RAG, with token, sentence and semantic strategies.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://github.com/chonkie-inc/chonkie
 
 ### chroma-haystack
 **Short:** Haystack integration package wiring ChromaDB in as the document and embedding store for a RAG pipeline.
@@ -360,6 +426,13 @@ Reach for it when a team needs a shared, governed place to iterate on retrieval 
 Its `Vamana` graph is constructed so that a search touches few enough nodes for the whole traversal to be served by a handful of SSD reads, with a compressed copy of the vectors held in RAM to guide the walk and full-precision vectors fetched from disk only for the candidates that survive. That inverts the usual graph-index assumption that the entire structure must be resident, which is what lets a billion vectors be searched from a machine sized for a hundred million.
 
 Reach for it when the index cannot fit in memory and you want a graph's recall curve rather than an inverted file's cell scan. The costs are a long build, an operational dependence on SSD latency rather than RAM bandwidth, and a much narrower feature surface than a general library — FAISS reaches the same family through its own Vamana index classes if you want it alongside everything else.
+
+### Docling
+**Short:** Python library that converts PDF, DOCX and slides into structured output for RAG pipelines.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://docling-project.github.io/docling/
 
 ### dspy.Retrieve
 **Short:** DSPy module fetching passages from a configured retriever (Chroma, Pinecone, Weaviate, ColBERT).
@@ -533,6 +606,12 @@ It is the third and newest FAISS distribution, delegating GPU work to NVIDIA's c
 
 Reach for it when you want graph-index recall on a GPU, or when you are already standing up a RAPIDS-flavoured stack. It is the least mature of the three packaging routes, with the shortest release history on PyPI, so treat a version bump as something to re-benchmark rather than to take on trust.
 
+### Filtered-DiskANN
+**Short:** Microsoft extension of Vamana graph search to per-node label filters.
+**Kind:** concept
+**Lang:** *
+**Roles:** search-retrieval/ann-index-library @1
+
 ### FlashRank
 **Short:** Tiny, fast cross-encoder reranking library for resource-constrained RAG deployments.
 **Kind:** tech
@@ -578,6 +657,12 @@ Reach for it when a retrieval application has enough moving parts that you want 
 This is the distribution name of the 2.x line, and the rename marks a real break rather than a version bump: the older package had node classes and predefined pipeline shapes, while this one is a general component graph where you declare inputs and outputs and connect them yourself, so the two are not drop-in compatible. The core package deliberately stays small, carrying the pipeline engine, an in-memory document store and the common components, while every vector store and model provider arrives as a separate integration package.
 
 Install it when starting new work, and treat any tutorial written against the older package as a different framework. The split packaging keeps dependencies light but means a failure is usually a missing integration rather than a bug. Pipelines serialise to YAML, which is what makes them deployable and reviewable, and is also the quickest way to notice that a pipeline has grown too large to reason about.
+
+### HippoRAG
+**Short:** Graph retrieval method that uses OpenIE triples and Personalized PageRank for multi-hop questions.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1
 
 ### Hnswlib
 **Short:** Header-only HNSW approximate-nearest-neighbour index library; best recall per query, entire index held in RAM.
@@ -634,6 +719,18 @@ It is cited as the canonical example of clause extraction at scale replacing man
 ### LangChain RecursiveCharacterTextSplitter
 **Short:** LangChain chunker splitting on paragraph, then sentence, then character boundaries until chunks fit the limit.
 **Kind:** api
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1
+
+### LazyGraphRAG
+**Short:** Microsoft GraphRAG variant that defers LLM summaries to query time to cut index cost.
+**Kind:** concept
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1
+
+### LightRAG
+**Short:** Graph RAG method with dual-level entity and theme retrieval and incremental updates.
+**Kind:** tech
 **Lang:** python
 **Roles:** search-retrieval/rag-and-document-processing @1
 
@@ -779,6 +876,20 @@ Lucene is a library, not a server. An analyzer chain turns text into terms, docu
 
 Almost everyone meets it through Elasticsearch, OpenSearch or Solr, which are servers wrapped around it -- so its segment, merge and refresh behaviour is what explains their latency and disk usage. Reach for it directly only when embedding search inside a JVM application with no cluster.
 
+### Manticore Search
+**Short:** Open-source search database descended from Sphinx, with full-text, vector and SQL query support.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1
+**Link:** https://manticoresearch.com/
+
+### Marker
+**Short:** Python tool that converts PDFs and other documents to Markdown with OCR, tables and layout detection.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://github.com/datalab-to/marker
+
 ### Meilisearch
 **Short:** Lightweight search engine focused on instant typo-tolerant full-text results, with optional hybrid vector search.
 **Kind:** tech
@@ -799,6 +910,33 @@ The pipeline is a configurable sequence rather than one call: chunking, entity a
 
 Treat indexing cost as the deciding factor: an LLM call over every chunk and further calls per community make this a budgeted batch job rather than an ingestion script, and re-indexing after the corpus changes is not free. Reach for it when the questions are genuinely corpus-wide and the content is reasonably stable. Lighter alternatives, such as an LLM-extracted graph in Neo4j queried with Cypher, or plain hierarchical summarisation, cover many of the same needs for far less.
 
+### MinerU
+**Short:** Python tool that converts PDFs to Markdown and JSON using layout models, for RAG ingestion.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://github.com/opendatalab/MinerU
+
+### Mistral OCR
+**Short:** Mistral document OCR model and API that extracts text, tables and images from PDFs into Markdown.
+**Kind:** model
+**Lang:** *
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://mistral.ai/news/mistral-ocr
+
+### Model2Vec
+**Short:** Python library that distills a sentence transformer into small static embedding models that run fast on CPU.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/ann-index-library @1
+**Link:** https://github.com/MinishLab/model2vec
+
+### mongot
+**Short:** MongoDB process that runs Atlas Search and Vector Search.
+**Kind:** tech
+**Lang:** java
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/document @2
+
 ### ms-marco-MiniLM
 **Short:** Small cross-encoder reranker trained on MS MARCO; rescores query-passage pairs after first-stage retrieval.
 **Kind:** model
@@ -808,6 +946,32 @@ Treat indexing cost as the deciding factor: an LLM call over every chunk and fur
 The name describes a training set more than an architecture. MS MARCO is a large collection of real Bing queries paired with judged passages, and a MiniLM-sized transformer distilled from a larger model and fine-tuned on those pairs becomes a compact relevance scorer. Several checkpoints exist at different depths, from two layers to twelve, trading accuracy for latency along a smooth curve, and they are published for `sentence-transformers` so loading one and scoring a batch of pairs is a couple of lines.
 
 Reach for one when reranking must cost close to nothing per query. The bias is worth naming: the training data is short, English and web-question shaped, so performance on long technical passages, non-English text or an enterprise vocabulary is noticeably worse than the benchmark numbers suggest. Test against your own queries, and if the gap matters, either fine-tune on in-domain pairs or move to a larger multilingual cross-encoder.
+
+### MultiVectorEncoder
+**Short:** Sentence Transformers class that loads late-interaction models such as ColBERT.
+**Kind:** api
+**Lang:** python
+**Roles:** search-retrieval/reranking @1
+
+### mxbai-rerank
+**Short:** Open-weight reranker models from Mixedbread that rescore retrieved passages for a query.
+**Kind:** model
+**Lang:** *
+**Roles:** search-retrieval/reranking @1
+**Link:** https://www.mixedbread.com/
+
+### Neo4j GraphRAG Python package
+**Short:** Neo4j Python package of retrievers that combine vector search and Cypher traversal.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/rag-and-document-processing @1, data-stores/graph-db @2
+
+### Nomic Embed
+**Short:** Open-weight text and multimodal embedding models from Nomic for retrieval and clustering.
+**Kind:** model
+**Lang:** *
+**Roles:** search-retrieval/ann-index-library @1
+**Link:** https://www.nomic.ai/
 
 ### nomic-embed-text
 **Short:** Fully open-weight text embedding model with an 8192-token context, a practical self-hosted default for RAG.
@@ -829,6 +993,13 @@ The endpoint takes a string or an array of strings plus the model and optionally
 
 The practical pattern for a bulk ingest is concurrent batched requests with retry on 429 and a persistent cache keyed by a hash of the text, so a re-run does not pay twice; the asynchronous batch interface is cheaper again when the corpus need not be embedded immediately. Keep query-time calls on a short timeout with a fallback path, because an embedding failure means no retrieval at all rather than a slightly degraded answer.
 
+### OpenAI text-embedding-3
+**Short:** OpenAI hosted text embedding models, in small and large sizes with adjustable vector dimensions.
+**Kind:** model
+**Lang:** *
+**Roles:** search-retrieval/ann-index-library @1
+**Link:** https://platform.openai.com/docs/guides/embeddings
+
 ### OpenSearch
 **Short:** Distributed search and analytics engine forked from Elasticsearch; BM25, log storage and a neural/hybrid search plugin.
 **Kind:** tech
@@ -838,6 +1009,12 @@ The practical pattern for a bulk ingest is concurrent batched requests with retr
 OpenSearch indexes documents into an inverted index and ranks with BM25, sharding both the corpus and the query load across nodes; the same cluster happily stores time-series logs, which is why it so often ends up being both the search engine and the log backend in one deployment. Its k-NN plugin adds vector fields and approximate nearest-neighbour search, so a single query can combine a lexical score with a vector score and filter on structured fields at the same time, instead of joining results from two systems.
 
 Reach for it when you need lexical relevance, filters and aggregations alongside vectors. A dedicated vector database is simpler if lexical search is not part of the requirement.
+
+### OpenSearch geo_point
+**Short:** OpenSearch field type for geo points with distance, bounding-box and shape queries.
+**Kind:** api
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1
 
 ### opensearch-haystack
 **Short:** Haystack integration using OpenSearch as the document store, supporting BM25, kNN and hybrid retrieval.
@@ -875,6 +1052,12 @@ Reach for it when the answer depends on layout, such as financial statements, in
 **Lang:** *
 **Roles:** search-retrieval/lexical-and-hybrid-search @1, finance/fraud-and-financial-compliance @3
 
+### PostgreSQL full-text search
+**Short:** PostgreSQL feature for text search with tsvector and GIN indexes.
+**Kind:** api
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/relational @2
+
 ### PPL
 **Short:** OpenSearch's Piped Processing Language: a source command then a chain of pipes, the fork's answer to ES|QL and not compatible with it.
 **Kind:** spec
@@ -911,6 +1094,13 @@ Reach for it when the question is how good is my retrieval, not how do I serve i
 **Lang:** java
 **Roles:** search-retrieval/rag-and-document-processing @1, llm-apps/prompting-context-and-structured-output @2
 
+### Quickwit
+**Short:** Search engine for logs and traces that stores indexes on object storage and queries them in place.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, observability/logging @2
+**Link:** https://quickwit.io/
+
 ### Qwen3-Embedding
 **Short:** Alibaba's open-weight embedding family (0.6B/4B/8B) with 32k context and Matryoshka dims; current MTEB leader.
 **Kind:** model
@@ -920,6 +1110,12 @@ Reach for it when the question is how good is my retrieval, not how do I serve i
 The family is built on the Qwen3 backbone and trained in stages, with large-scale weakly supervised contrastive training on synthetic pairs, supervised fine-tuning, and model merging, which is how the small 0.6B model stays competitive while the largest leads. Two properties matter operationally: instruction awareness, where prepending a task description to the query measurably changes the embedding and improves in-domain retrieval, and Matryoshka dimensions, so a vector can be truncated to fit an index budget without re-embedding anything.
 
 Reach for it when you want frontier-level retrieval quality self-hosted, multilingual and including code. The 8B model is a real GPU commitment for both ingestion and query-time encoding, so most deployments run the 0.6B or 4B and spend the saved compute on a reranker instead. Keep the instruction string identical between indexing and querying, and remember that a leaderboard position is not a substitute for measuring recall on your own queries.
+
+### Qwen3-Reranker
+**Short:** Alibaba open-source cross-encoder reranker models, 0.6B to 8B, under Apache 2.0.
+**Kind:** model
+**Lang:** *
+**Roles:** search-retrieval/reranking @1
 
 ### RAG stacks
 **Short:** The assembled retrieval-augmented generation stack used for grounded QA over a corpus that keeps changing.
@@ -960,6 +1156,20 @@ Reach for it to add lexical matching to a prototype or small hybrid retriever, w
 You declare an index over a key prefix and the fields inside it — text, numeric, tag, geo or vector — and Redis maintains it as those keys change. A query then combines a full-text or nearest-neighbour clause with ordinary filters and evaluates them together, and an aggregation pipeline can group and reduce the results server-side, all in the same instance that holds the cache.
 
 It is in core since Redis 8 rather than a module, which removed the old question of which distribution to install. Reach for it when the corpus already lives in Redis and the queries are filtered lookups rather than relevance-tuned retrieval; a dedicated search engine still owns analyzers, language handling, relevance tuning and disk-scale corpora.
+
+### Reducto
+**Short:** Hosted API that parses documents into structured chunks for RAG and extraction pipelines.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/rag-and-document-processing @1
+**Link:** https://reducto.ai/
+
+### rerankers
+**Short:** Python library with one API over many reranking models, including cross-encoders, ColBERT and hosted APIs.
+**Kind:** tech
+**Lang:** python
+**Roles:** search-retrieval/reranking @1
+**Link:** https://github.com/AnswerDotAI/rerankers
 
 ### RetrievalAugmentationAdvisor
 **Short:** Spring AI advisor that retrieves from a VectorStore and injects the context into the prompt for naive or advanced RAG.
@@ -1031,6 +1241,13 @@ It runs a masked-language-model head over the input and takes, for every vocabul
 
 Reach for it when you want the vocabulary-mismatch robustness of embeddings while keeping an inverted index, exact-term matching and interpretable per-term scores, which suits hybrid pipelines well. The costs are a neural pass to encode every document at index time and the query at search time, longer postings lists than plain BM25, and an engine that supports impact or term-weight indexing. Without a GPU, BM25 plus a dense retriever is the practical substitute.
 
+### Tantivy
+**Short:** Full-text search library written in Rust and modeled on Lucene, for embedding search in an application.
+**Kind:** tech
+**Lang:** rust
+**Roles:** search-retrieval/lexical-and-hybrid-search @1
+**Link:** https://github.com/quickwit-oss/tantivy
+
 ### text-embedding-3-large
 **Short:** OpenAI's higher-accuracy hosted embedding model, 3072 dimensions, also truncatable through the dimensions parameter.
 **Kind:** model
@@ -1079,6 +1296,13 @@ Reach for it for instant search over a catalogue or documentation site when you 
 
 It routes a file by type, using layout models and OCR for a scanned PDF and native parsers for `.docx`, HTML, email and slides, and returns a list of typed elements such as `Title`, `NarrativeText`, `Table` and `ListItem`, each carrying metadata like page number and source, instead of one undifferentiated blob of text. Those types are what make structure-aware chunking possible, so a section stays with its heading and a table survives as a unit rather than being sliced through the middle, which is one of the most common causes of nonsense context in RAG. Reach for it when the corpus is real-world documents in mixed formats. The high-resolution strategies are slow and model-backed, so partition once into a store rather than on every query.
 
+### Vertex AI Search
+**Short:** Google Cloud managed search and RAG service for enterprise content, with keyword and semantic retrieval.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1, data-stores/vector-store @2
+**Link:** https://cloud.google.com/enterprise-search
+
 ### Vespa
 **Short:** Yahoo's search and serving engine combining lexical retrieval, vector search and tensor ranking in one query plan.
 **Kind:** tech
@@ -1098,3 +1322,10 @@ Reach for it when retrieval, filtering and a learned ranking function must be on
 The pitch is specialisation. Alongside general models there are checkpoints trained for code, finance, law and multilingual text, and on a matching corpus a domain model beats a larger general one, because retrieval quality depends far more on whether the training distribution resembles your documents than on parameter count. The models support quantised output types and truncatable dimensions, so an index can be shrunk substantially and the top candidates rescored at full precision, and companion rerankers cover the second stage.
 
 Reach for it when your corpus sits squarely in one of those domains and retrieval accuracy is what the product is judged on. It is a hosted, metered dependency, so cost grows with corpus size and text leaves your network, which decides the question outright in some organisations. Open-weight families such as BGE or Qwen embeddings remain the answer where self-hosting is required, and the honest test in either case is recall on your own queries.
+
+### Zoekt
+**Short:** Trigram-based source code search engine that serves fast regex and substring queries over large repositories.
+**Kind:** tech
+**Lang:** *
+**Roles:** search-retrieval/lexical-and-hybrid-search @1
+**Link:** https://github.com/sourcegraph/zoekt
