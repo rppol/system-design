@@ -691,27 +691,70 @@ only defensible case. **Do NOT** use `==` outside the idiom `x == null`. **Do NO
 
 ## 10. Common Pitfalls
 
-### Pitfall 1: the extracted method (BROKEN → FIX)
+Each of the first three pitfalls caused a published production failure. The last three are
+smaller and come up in code review every week.
+
+### Pitfall 1: 64-bit IDs that `JSON.parse` silently rounds (Twitter, Discord)
+
+A JavaScript `number` is an IEEE 754 double, so integers are exact only up to
+`Number.MAX_SAFE_INTEGER`, 2^53 - 1 = 9,007,199,254,740,991. When Twitter moved to 64-bit
+Snowflake IDs in 2010, the IDs grew past 2^53, and every JavaScript client that read the
+numeric `id` field got a nearby but wrong ID. A reply, a delete or a link then pointed at a
+different tweet, and nothing threw. Twitter added a string `id_str` field next to every `id`
+and told JavaScript clients to use it. Discord uses the same Snowflake format and returns IDs
+as strings in its HTTP API for the same reason.
 
 ```js
-// BROKEN — the reference is passed without its owner, so rule 4 applies
-class Uploader {
-  constructor(bucket) { this.bucket = bucket; this.queue = []; }
-  enqueue(file) { this.queue.push(file); }
-}
-const up = new Uploader("assets");
-files.forEach(up.enqueue);
-// TypeError: Cannot read properties of undefined (reading 'queue')
+// BROKEN: the number is rounded during parsing, before any of your code runs
+const tweet = JSON.parse('{"id": 1050118621198921728}');
+tweet.id;                                   // 1050118621198921700, a different tweet
+tweet.id === 1050118621198921728;           // true: both literals round to the same double
 
-// FIX — keep the dot at the call site, or bind once in the constructor
-files.forEach(f => up.enqueue(f));                 // or forEach(up.enqueue, up), the thisArg
-// or, in the constructor: this.enqueue = this.enqueue.bind(this);
+// FIX 1: the server sends IDs as strings, and the client never does math on them
+const t = JSON.parse('{"id_str": "1050118621198921728"}');
+// FIX 2: when you cannot change the server, read the source text in the reviver
+const exact = JSON.parse('{"id": 1050118621198921728}', (k, v, ctx) =>
+  k === "id" ? BigInt(ctx.source) : v);    // 1050118621198921728n
 ```
 
-A `.bind()` in a render path is the version that hides: it returns a **new function on every
-call**, so the prop identity changes each render and `React.memo` never skips.
+The second comparison is the trap that hides this bug in tests: the wrong value equals the
+literal in your fixture. Treat any 64-bit identifier as a string from the API contract onward,
+and add a test with an ID above 2^53.
 
-### Pitfall 2: prototype pollution through a merge
+### Pitfall 2: patching a built-in prototype (SmooshGate, `contains`)
+
+A library that adds a method to `Array.prototype` works until the language adds a native
+method with the same name. In 2018 Firefox Nightly shipped the proposed
+`Array.prototype.flatten` and broke sites that used MooTools 1.x. MooTools added its own
+`flatten` only when arrays did not have one, then copied every enumerable `Array.prototype`
+property onto its `Elements.prototype` with `for...in`. A native method is non-enumerable, so
+the copy skipped it, and `Elements` lost `flatten`. TC39 renamed the method to `flat` at its
+May 2018 meeting, and `flat` and `flatMap` shipped in Chrome 69. The same library had already
+forced a rename in November 2014, when `Array.prototype.contains` became `includes`.
+
+```js
+// BROKEN: an app or library "polyfills" a method that does not exist yet
+if (!Array.prototype.last) {
+  Array.prototype.last = function () { return this[this.length - 1]; };   // enumerable
+}
+for (const k in [1, 2]) console.log(k);    // "0", "1", "last": every for...in now sees it
+
+// FIX: a plain function, or a spec-tracking polyfill that only fills standard methods
+const last = (arr) => arr.at(-1);
+```
+
+The cost of a prototype patch falls on the whole web, not on the app that added it: the
+language committee picks a worse name, and the app breaks on the day a browser ships the
+real method with different semantics. Write helpers as functions, and load polyfills only
+for standard methods from a library that follows the spec, such as `core-js`.
+
+### Pitfall 3: prototype pollution through a merge (lodash, CVE-2019-10744)
+
+In July 2019 Snyk disclosed that `defaultsDeep` in every lodash version before 4.17.12 let a
+payload of the shape `{"constructor": {"prototype": {...}}}` write to `Object.prototype`. The
+CVE is rated 9.1 (critical). lodash sits under a large part of the npm graph, so a server
+that deep-merged a JSON request body into defaults gave every object in the process the
+attacker's properties. The same class of bug lives in hand-written merges:
 
 ```js
 // BROKEN — a "__proto__" key in untrusted JSON writes to Object.prototype
@@ -738,7 +781,27 @@ function safeMerge(target, src) {
 The browser-side attack surface belongs to
 [Browser Security and the Client Threat Model](../browser_security_and_the_client_threat_model/browser_security_and_the_client_threat_model.md).
 
-### Pitfall 3: falsy guards eating legitimate zeros
+### Pitfall 4: the extracted method (BROKEN → FIX)
+
+```js
+// BROKEN: the reference is passed without its owner, so rule 4 applies
+class Uploader {
+  constructor(bucket) { this.bucket = bucket; this.queue = []; }
+  enqueue(file) { this.queue.push(file); }
+}
+const up = new Uploader("assets");
+files.forEach(up.enqueue);
+// TypeError: Cannot read properties of undefined (reading 'queue')
+
+// FIX: keep the dot at the call site, or bind once in the constructor
+files.forEach(f => up.enqueue(f));                 // or forEach(up.enqueue, up), the thisArg
+// or, in the constructor: this.enqueue = this.enqueue.bind(this);
+```
+
+A `.bind()` in a render path is the version that hides: it returns a **new function on every
+call**, so the prop identity changes each render and `React.memo` never skips.
+
+### Pitfall 5: falsy guards eating legitimate zeros
 
 ```js
 const retries = opts.retries || 3;      // BROKEN — opts.retries === 0 silently becomes 3
@@ -747,7 +810,7 @@ const retriesOk = opts.retries ?? 3;    // FIX — only null and undefined fall 
 if (opts.offset == null) scrollToTop(); // FIX — the one legitimate == idiom
 ```
 
-### Pitfall 4: forgetting `Reflect` inside a trap
+### Pitfall 6: forgetting `Reflect` inside a trap
 
 ```js
 const target = { first: "Ada", get name() { return this.first; } };
@@ -756,6 +819,10 @@ const good = new Proxy(target, { get(t, k, recv) { return Reflect.get(t, k, recv
 Object.create(bad ).first = "Grace";   // getter runs with this === target, returns "Ada"
 Object.create(good).first = "Grace";   // returns "Grace" — the getter saw the real receiver
 ```
+
+Vue 3's reactivity system passes the receiver through `Reflect.get(target, key, receiver)` in
+its proxy handlers for this reason: a getter on a reactive object must see the proxy as
+`this`, or the dependency on `this.first` is never tracked.
 
 ---
 
@@ -833,6 +900,16 @@ gives `ReferenceError: Cannot access 'x' before initialization`, where `var` wou
 `===` treats `NaN` as unequal to itself and `-0` as equal to `+0`; SameValueZero (`includes`,
 `Map`, `Set`) matches it except that `NaN` equals `NaN`; SameValue (`Object.is`) also separates
 `-0`. Hence `[NaN].indexOf(NaN)` is -1 while `[NaN].includes(NaN)` is true; use `Number.isNaN`.
+
+**Q: Why does `JSON.parse` return the wrong value for a 64-bit ID, and how do you prevent it?**
+**Short:** A JS number is a double that is exact only up to 2^53 - 1, so a larger integer is rounded during parsing; send such IDs as strings or read `context.source` in a reviver.
+
+`JSON.parse` converts every JSON number to a `number` before your code sees it, so
+`1050118621198921728` becomes `1050118621198921700` with no error. Twitter hit this when its
+Snowflake IDs passed 2^53 in 2010 and added a string `id_str` field; Discord returns its
+Snowflake IDs as strings for the same reason. A test with the same literal passes, because
+both sides round to the same double. Make 64-bit IDs strings in the API contract, or use a
+reviver that returns `BigInt(context.source)` for the ID fields.
 
 **Q: Why does `[] + {}` produce "[object Object]" while `{} + []` can produce 0?**
 **Short:** Both operands stringify inside an expression, but at the start of a statement the braces parse as an empty block, leaving unary plus applied to an empty array.

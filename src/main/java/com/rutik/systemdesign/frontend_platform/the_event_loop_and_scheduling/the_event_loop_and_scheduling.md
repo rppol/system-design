@@ -435,6 +435,38 @@ Use `yield()` to split work you are already doing; use `postTask()` to schedule 
 not started. React's scheduler solves the same problem inside its own render loop — see
 [Concurrent Rendering and Transitions](../../react/concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md).
 
+**`isInputPending()`: yielding only when input waits.** Chrome 87 shipped
+`navigator.scheduling.isInputPending()`, which returns `true` when an input event is queued
+for the page. The idea was to keep a long loop on the main thread and yield only when the
+user acts, which saves the cost of a yield every 250 items. Chrome's docs and MDN now advise
+against it, for two reasons. The method can return `false` while input is in fact waiting.
+And input is not the only reason to yield: a frame due for paint, a network response that
+the page waits for, and a `postMessage` from a worker all sit behind the same long task.
+
+```js
+// BROKEN: yields only for input, so rendering and other tasks still wait for the whole loop,
+// and a false negative blocks input too
+while (queue.length) {
+  process(queue.shift());
+  if (navigator.scheduling?.isInputPending()) await yieldToMain();
+}
+
+// FIX: yield on a time budget, whatever is waiting
+let deadline = performance.now() + 50;
+while (queue.length) {
+  process(queue.shift());
+  if (performance.now() >= deadline) {
+    await yieldToMain();                       // scheduler.yield() where it exists
+    deadline = performance.now() + 50;
+  }
+}
+```
+
+A time budget bounds how often you yield. One yield per 50 ms of work is at most 20 yields
+per second, and no single task grows into a long task. `isInputPending` also never shipped
+outside Chromium, so the time-budget loop is the only version that behaves the same in every
+browser. Treat `isInputPending()` as an API to recognize in old code, not to add to new code.
+
 ### 6.7 Web Workers — a second thread, not a second DOM
 
 ```js
@@ -780,6 +812,16 @@ anything the user is waiting on; `background` runs only when nothing better is q
 prefetching, index building, cache warming. Construct a `TaskController`, pass its `signal`,
 and call `setPriority("user-blocking")` when the user asks for the result, or `abort()` on
 navigation. The task's promise then rejects with an `AbortError`.
+
+**Q: Why not yield only when `navigator.scheduling.isInputPending()` returns true?**
+**Short:** It can return false while input waits, and input is not the only work blocked by a long task, so yield on a time budget instead, such as every 50ms.
+
+Chrome 87 shipped `isInputPending()` to let a loop run until the user acts. Chrome's docs and
+MDN now advise against it. A false negative leaves a click waiting for the whole loop. Even
+when it is accurate, a paint, a network callback and a worker message still wait, because
+the check looks only at input. A loop that calls `scheduler.yield()` when
+`performance.now()` passes a 50ms deadline handles every case, costs at most 20 yields per
+second, and works the same outside Chromium, where `isInputPending` never shipped.
 
 **Q: What exactly is a "rendering opportunity", and when does the browser skip one?**
 **Short:** The rendering opportunity is a checkpoint the loop reaches after every microtask drain, and the browser skips it whenever painting would produce nothing a user could see.
