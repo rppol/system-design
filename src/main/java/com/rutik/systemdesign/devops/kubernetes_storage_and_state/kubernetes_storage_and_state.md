@@ -2,7 +2,7 @@
 
 > Phase 2 — Containers & Kubernetes · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** Kubernetes **1.37** is the current minor (1.37.0 "Garhwal" on 2026-08-26; latest patch 1.37.2, released 2026-10-13 per kubernetes.io/releases; 1.38 is planned for 2026-12-16). In 1.37, `SELinuxMount` is stable (`SELinuxChangePolicy` has been stable since 1.36), the PVC `Unused` condition (`PersistentVolumeClaimUnusedSinceTime`) is beta and on by default, and `StorageCapacityScoring` and `VolumeLimitScaling` are beta. Older features this page relies on: non-graceful node shutdown (`node.kubernetes.io/out-of-service` taint) GA in 1.28, `fsGroupChangePolicy` GA in 1.23, StatefulSet `persistentVolumeClaimRetentionPolicy` GA in 1.32, and `VolumeAttributesClass` (`storage.k8s.io/v1`) GA in 1.34 with its gate locked on in 1.36. Tools named on this page: **external-snapshotter v8.7.1** (2026-11-23, the VolumeSnapshot CRDs and controller), **Velero v1.19.0** (2026-11-23), **Rook v1.21.3** (2026-11-24), **Longhorn v1.13.0** (2026-09-29) and **CloudNativePG v1.30.2** (2026-11-17).
+> **Version anchor (2026-11-25).** Kubernetes **1.37** is the current minor (1.37.0 "Garhwal" on 2026-08-26; latest patch 1.37.2, released 2026-10-13 per kubernetes.io/releases; 1.38 is planned for 2026-12-16). In 1.37, `SELinuxMount` is stable (`SELinuxChangePolicy` has been stable since 1.36), the PVC `Unused` condition (`PersistentVolumeClaimUnusedSinceTime`) is beta and on by default, and `StorageCapacityScoring` and `VolumeLimitScaling` are beta. Older features this page relies on: non-graceful node shutdown (`node.kubernetes.io/out-of-service` taint) GA in 1.28, `fsGroupChangePolicy` GA in 1.23, StatefulSet `persistentVolumeClaimRetentionPolicy` GA in 1.32, and `VolumeAttributesClass` (`storage.k8s.io/v1`) GA in 1.34 with its gate locked on in 1.36. Tools named on this page: **external-snapshotter v8.7.1** (2026-11-23, the VolumeSnapshot CRDs and controller), **Velero v1.19.0** (2026-11-23), **Rook v1.21.3** (2026-11-24), **Longhorn v1.13.0** (2026-09-29) and **CloudNativePG v1.30.2** (2026-11-17). **Added 2026-12-06:** raw block (`volumeMode: Block`) stable since 1.18, `subPathExpr` stable since 1.17, storage capacity tracking (`CSIStorageCapacity`) stable since 1.24, cloning rules from the CSI Volume Cloning page, and **AWS EBS CSI driver v1.69.0** (2026-12-01), which supports PVC clones.
 
 Containers are ephemeral; their writable layer vanishes on restart. Running stateful workloads (databases, queues, caches) on Kubernetes requires durable storage that survives Pod rescheduling. The abstractions — Volumes, PersistentVolumes (PV), PersistentVolumeClaims (PVC), StorageClasses, and the CSI driver model — decouple "I need 100 GiB of fast SSD" from the specifics of EBS, GCE PD, or Ceph.
 
@@ -277,6 +277,79 @@ Snapshots have more moving parts than the other storage objects, and the usual f
 - A snapshot copies the volume at a point in time and knows nothing about the application on it. For a database, flush or quiesce at the application level first if you need an application-consistent copy.
 - Volume **group** snapshots (several PVCs in one point in time) are a separate API, enabled with `--enable-volume-group-snapshots` on the sidecar.
 
+### Cloning a PVC
+
+A clone is a new PVC whose `dataSource` names an existing PVC. The CSI driver creates a new volume with the source's content, with no snapshot object in between.
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-db-staging, namespace: db}   # same namespace as the source
+spec:
+  storageClassName: gp3                            # may differ from the source's class
+  dataSource: {kind: PersistentVolumeClaim, name: data-db-0}
+  accessModes: [ReadWriteOnce]
+  volumeMode: Filesystem                           # must match the source
+  resources: {requests: {storage: 100Gi}}          # >= the source's capacity
+```
+
+The rules, from the CSI Volume Cloning page:
+
+- **CSI only, dynamic provisioning only**, and only when the driver implements cloning. Many do not. The AWS EBS CSI driver does, through EBS volume copies in the same Availability Zone.
+- **Same namespace.** A PVC in `prod` cannot be cloned into `staging`. Cross-namespace data movement needs a snapshot or a backup tool such as Velero.
+- **Size** must be the same as or larger than the source's capacity. **`volumeMode`** must match: a `Block` clone needs a `Block` source.
+- **StorageClass may differ** from the source, and the default class is allowed with `storageClassName` omitted. Whether the backend can copy across classes is up to the driver.
+- **The source must be bound and not in use.** The docs say "bound and available (not in use)", so a clone of a database's live volume needs the database stopped or a driver that allows it.
+
+| Need | Clone (`dataSource: PersistentVolumeClaim`) | Snapshot, then restore |
+|------|--------------------------------------------|------------------------|
+| Objects involved | Two PVCs | `VolumeSnapshotClass`, `VolumeSnapshot`, `VolumeSnapshotContent`, new PVC |
+| Snapshot CRDs and controller required | No | Yes |
+| Point in time kept for later | No; the copy is made once | Yes; restore many times from one snapshot |
+| Cross-namespace | No | No for the PVC restore; the snapshot object is namespaced too |
+| Typical use | One-off copy for a test or a migration | Backups, repeated restores, rollback points |
+
+### Raw block volumes
+
+`volumeMode: Block` gives the Pod a device node with no filesystem on it. `Filesystem` is the default; with it, Kubernetes creates a filesystem on an empty device before the first mount. Raw block has been stable since 1.18 for CSI, FC, iSCSI and local volumes.
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ceph-osd-0}
+spec:
+  storageClassName: local-nvme
+  volumeMode: Block
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Ti}}
+---
+# in the Pod spec: volumeDevices, not volumeMounts
+containers:
+  - name: osd
+    image: registry/osd@sha256:...
+    volumeDevices:
+      - {name: data, devicePath: /dev/xvda}   # a device node, not a directory
+volumes:
+  - {name: data, persistentVolumeClaim: {claimName: ceph-osd-0}}
+```
+
+Three things change with `Block`. The application must handle a raw device itself: databases with their own on-disk format, storage systems such as Ceph OSDs, and VM disks under KubeVirt use it to skip the filesystem layer. A PV and a PVC bind only when their `volumeMode` values match, and an unset value counts as `Filesystem`, so a `Block` claim stays `Pending` against `Filesystem` PVs. And `fsGroup` and SELinux relabeling do not apply, since there are no files to chown or label; the device node's permissions are what the container sees.
+
+### `subPath`: what it changes and three gotchas
+
+`volumeMounts[*].subPath` mounts one path inside a volume instead of the volume's root. The usual reason is to put one file into a directory without hiding the rest of it:
+
+```yaml
+# Mounting the ConfigMap at /etc/nginx would hide every other file in /etc/nginx.
+# subPath mounts only the one key, as one file.
+volumeMounts:
+  - {name: cfg, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+```
+
+1. **A ConfigMap or Secret mounted with `subPath` never updates.** The ConfigMap docs: "A container using a ConfigMap as a subPath volume mount will not receive ConfigMap updates." A normal ConfigMap volume does update, after up to the kubelet sync period (`syncFrequency`, default 1 m) plus the cache propagation delay. Environment variables never update without a restart. See Pitfall 5 for the fix.
+2. **`subPathExpr` takes Downward API variables**, so each Pod of a DaemonSet or Deployment writes to its own directory of a shared volume: `subPathExpr: $(POD_NAME)`. It uses round brackets, it is mutually exclusive with `subPath`, and it has been stable since 1.17.
+3. **`subPath` is a known escape route.** CVE-2017-1002101 let a container use a symlink inside a volume to make the kubelet mount a host path through `subPath`. CVE-2021-25741 got past that fix with a race: a tight loop swapped a symlink and a directory with `renameat(2)` and `RENAME_EXCHANGE`, so the kubelet validated a directory and then mounted the symlink's host target (fixed in 1.19.15, 1.20.11, 1.21.5 and 1.22.2). Patched kubelets resolve the path safely, but a cluster that lets untrusted users run Pods with writable volumes and `subPath` depends on that code. Keep nodes patched and do not grant `hostPath`.
+
 ### emptyDir vs persistent (the data-loss trap)
 
 ```yaml
@@ -417,6 +490,49 @@ On an SELinux node the container runtime used to relabel every file on a volume 
 | Storage capacity scoring | `StorageCapacityScoring` | the VolumeBinding plugin scores nodes from the driver's `CSIStorageCapacity` objects; the default shape prefers the node with the most free capacity, leaving room to expand. Needs `storageCapacity: true` on the `CSIDriver` for dynamic provisioning |
 | CSI attach-limit aware autoscaling | `VolumeLimitScaling` | Cluster Autoscaler simulates scale-up against templated `CSINode` objects, so it counts attach limits (for example the per-instance EBS volume limit) on nodes it has not created yet; a `CSIDriver` can set `PreventPodSchedulingIfMissing` to keep Pods off a node until its driver has registered |
 
+**How `CSIStorageCapacity` works.** For node-local or zone-local storage (LVM on local NVMe, a SAN per rack), the scheduler can place a Pod on a node whose storage is already full. Capacity tracking (stable since 1.24) fixes that:
+
+- The CSI driver's controller deployment (its `external-provisioner` sidecar, started with capacity tracking turned on) calls the CSI `GetCapacity` RPC for each StorageClass and topology segment, and publishes one `CSIStorageCapacity` object per pair in the driver's namespace.
+- Each object carries `storageClassName`, `nodeTopology` (a label selector for the nodes that reach that storage) and the two values the driver reported: `capacity` (available bytes) and `maximumVolumeSize` (the largest single volume it can create now, since CSI 1.4).
+- The scheduler uses them only when the Pod's volume does not exist yet, its StorageClass uses `WaitForFirstConsumer`, and the `CSIDriver` object sets `storageCapacity: true`. With `Immediate` binding the driver picks the location alone. CSI ephemeral volumes never use it.
+- The filter compares the requested size with `maximumVolumeSize`, falls back to `capacity` when that is unset, and treats a node as full when both are unset. `StorageCapacityScoring` (beta in 1.37) then ranks the nodes that pass.
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata: {name: lvm.csi.example.com}
+spec:
+  storageCapacity: true          # without this, the scheduler ignores the capacity objects
+---
+apiVersion: storage.k8s.io/v1
+kind: CSIStorageCapacity         # published by the driver, never written by hand
+metadata: {name: csisc-node-b, namespace: lvm-csi}
+storageClassName: local-lvm
+nodeTopology: {matchLabels: {topology.lvm.csi.example.com/node: node-b}}
+capacity: 130Gi
+maximumVolumeSize: 120Gi
+```
+
+**Worked arithmetic: capacity filter and its two races.** Values are assumed for the example. Node-local LVM, `maximumVolumeSize` per node: A = 300 Gi, B = 120 Gi, C = 80 Gi.
+
+```
+Pod 1 asks for one 100 Gi PVC
+  filter:  A 300 >= 100 pass   B 120 >= 100 pass   C 80 < 100 fail
+  score (StorageCapacityScoring, default shape prefers most free): A
+
+Race 1, stale data: Pods 2 and 3 each ask for 100 Gi; the published value for B is still 120 Gi
+  both pass the filter on B -> the first CreateVolume succeeds, B has 20 Gi left
+  the second CreateVolume fails -> the scheduler resets the node choice and tries again
+  cost: one failed provisioning call and a retry, not a stuck Pod
+
+Race 2, two volumes in one Pod: Pod 4 asks for 100 Gi + 50 Gi and lands on B
+  volume 1 (100 Gi) is created on B -> B has 20 Gi left
+  volume 2 (50 Gi) cannot fit on B, and volume 1 now pins the Pod to B
+  result: Pending until someone adds capacity on B or deletes volume 1
+```
+
+The docs name the second case as the one that "can fail permanently" and needs manual intervention. For node-local storage, prefer one PVC per Pod, or size each node's pool for the largest Pod's total claim.
+
 ---
 
 ## 7. Real-World Examples
@@ -509,6 +625,27 @@ The two green outcomes — `WaitForFirstConsumer` and `Retain` — are exactly t
 
 **Pitfall 4: scaling a StatefulSet down with `whenScaled: Delete` and expecting the data back.** Scaling from 3 to 2 under `whenScaled: Delete` garbage-collects `data-pg-2`, and with a `Delete` reclaim policy the EBS volume goes with it, so scaling back to 3 starts `pg-2` on an empty volume. FIX: keep `whenScaled: Retain` (the default) for stores whose replicas own unique data, and use `Delete` only where a new replica rebuilds from its peers.
 
+**Pitfall 5: an nginx config change that never reaches the Pods.** A team mounts `nginx.conf` from a ConfigMap with `subPath`, so the rest of `/etc/nginx` stays visible. They update the ConfigMap and wait for the reload sidecar to pick up the change. Nothing happens: `kubectl exec` shows the old file hours later, and half the fleet runs the old config after a partial rollout restarted some Pods but not others.
+
+```yaml
+# BROKEN: a subPath mount is a one-time copy of the key, never refreshed
+volumeMounts:
+  - {name: cfg, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+```
+
+```yaml
+# FIX 1: mount the ConfigMap as a directory nginx includes, so the kubelet refreshes it
+# (after up to the kubelet sync period plus cache delay); nginx.conf has
+#   include /etc/nginx/conf.d/*.conf;
+volumeMounts:
+  - {name: cfg, mountPath: /etc/nginx/conf.d}
+# FIX 2: keep subPath, but make the config immutable and roll the Pods on change:
+# put a hash of the ConfigMap in a Pod-template annotation (Helm, Kustomize
+# configMapGenerator) so every config change is a normal rolling update.
+```
+
+FIX 2 is often the better default: a rolling update gives every Pod the same config, with readiness gates and a rollback path, while an in-place refresh changes running Pods at slightly different times.
+
 ---
 
 ## 11. Technologies & Tools
@@ -546,6 +683,10 @@ Editing the StorageClass does nothing, because its `parameters` apply only at pr
 **Q: Why does a Pod with a large volume take minutes to start once `fsGroup` is set?**
 **Short:** The default `fsGroupChangePolicy: Always` recursively chowns every file on each mount; `OnRootMismatch` skips that walk when the volume root already has the right owner.
 With `securityContext.fsGroup` set, the kubelet makes the volume group-owned by that GID before the container starts. Under the default `Always` it walks the entire tree on every mount, so a volume with tens of millions of files adds minutes to each restart and can hit the kubelet's volume mount timeout. `fsGroupChangePolicy: OnRootMismatch` (GA in 1.23) checks only the root directory's ownership and permissions and skips the walk when they match, which they do after the first start. If the CSI driver supports `VOLUME_MOUNT_GROUP`, the driver mounts with the group itself and the policy has no effect. The SELinux relabel walk is a separate cost with its own fix, the `SELinuxMount` mount option.
+
+**Q: You update a ConfigMap, but the file mounted from it in a running Pod never changes. Why?**
+**Short:** The file was mounted with `subPath`, and a `subPath` mount never receives ConfigMap updates; only a whole-volume ConfigMap mount is refreshed by the kubelet.
+The ConfigMap docs state it directly: a container that uses a ConfigMap as a `subPath` volume mount will not receive updates. A ConfigMap mounted as a whole volume is refreshed, after up to the kubelet sync period (default 1 minute) plus the cache propagation delay, and ConfigMaps used as environment variables never change without a restart. Teams use `subPath` to drop one file into a directory without hiding the rest, then expect live reload. Mount the ConfigMap as its own directory that the app includes, or treat config as immutable and roll the Pods on change with a content hash in the Pod template.
 
 **Q: Explain PV, PVC, and StorageClass.**
 **Short:** A PV is real storage with its own lifecycle, a PVC is a Pod's request for storage, and a StorageClass defines a provisioner that dynamically creates a matching PV.
@@ -587,6 +728,10 @@ If you must: use a StatefulSet with `volumeClaimTemplates` (per-Pod PVCs), `Reta
 **Short:** A `VolumeSnapshot` triggers the driver to snapshot the volume, restored via a PVC's `dataSource`, while expansion grows an existing PVC's size upward but never shrinks it.
 With a CSI driver supporting them: a `VolumeSnapshot` object triggers the driver to snapshot the underlying volume; you restore by creating a PVC with `dataSource` referencing the snapshot. Expansion requires `allowVolumeExpansion: true` on the StorageClass — you edit the PVC's requested size upward and the driver grows the volume and filesystem (online for many drivers). Shrinking is not supported.
 
+**Q: How does cloning a PVC differ from restoring a snapshot, and what are the cloning rules?**
+**Short:** A clone copies a bound, unused PVC into a new PVC in the same namespace with no snapshot objects; a snapshot keeps a point in time you can restore many times.
+A clone is a PVC whose `dataSource` is another PVC: the CSI driver copies it once, with no `VolumeSnapshot` CRDs or snapshot controller involved. The rules: CSI drivers that implement cloning only, dynamic provisioning only, same namespace, requested size at least the source's capacity, and matching `volumeMode`; the StorageClass may differ. The source must be bound and not in use, which matters for a live database volume. A snapshot is a durable point in time that you can restore again and again, which is what backups and rollback need. Use a clone for a one-off copy, such as a staging dataset, and snapshots for anything you must restore later.
+
 **Q: What's the risk of `hostPath` volumes?**
 **Short:** `hostPath` mounts a node's filesystem into the Pod, tying it to that specific node with no portability and letting a compromised Pod touch the host filesystem.
 `hostPath` mounts a node's filesystem path into the Pod. It ties the Pod to that specific node's data (no portability), bypasses storage abstraction, and is a security risk (a compromised Pod can read/write the host filesystem). It's appropriate for node-level agents (DaemonSets needing `/var/log` or `/proc`) but not for application data.
@@ -623,6 +768,10 @@ A driver ships as two parts. The controller plugin runs the CSI Controller servi
 **Short:** At that node's plugin: the driver DaemonSet Pod, its node-driver-registrar registration with the kubelet, and the driver's entry in that node's CSINode object; the controller is not the problem.
 Mount is the node-side half of the work, performed by the kubelet calling the driver's Node service. If the volume attaches (a `VolumeAttachment` is `attached`) but the mount hangs only on one node, check that the node-plugin Pod is running there, that its `node-driver-registrar` registered the driver (the driver should appear in that node's `CSINode` object), that the plugin's hostPath mounts and `Bidirectional` mount propagation are intact, and the plugin's logs for the `NodeStageVolume` or `NodePublishVolume` error. A restarted kubelet or a crashed plugin Pod on that node is the usual cause, and `livenessprobe` should have restarted a wedged driver. If every node fails, or the PVC is `Pending`, look at the controller Pod and the `external-provisioner` or `external-attacher` logs instead. Splitting the symptom by "one node versus all nodes" tells you which plugin to open.
 
+**Q: How does `CSIStorageCapacity` keep Pods off nodes whose local storage is full, and when can a Pod still get stuck?**
+**Short:** The driver publishes per-topology capacity that the scheduler filters on for `WaitForFirstConsumer` volumes; a Pod with several new volumes can still stick if one is created and the next does not fit.
+The CSI driver's provisioner calls `GetCapacity` per StorageClass and topology segment and publishes `CSIStorageCapacity` objects with `capacity` and `maximumVolumeSize`. If the `CSIDriver` sets `storageCapacity: true` and the class uses `WaitForFirstConsumer`, the scheduler drops nodes whose `maximumVolumeSize` (or, failing that, `capacity`) is below the request. The data can be stale: two Pods can both pick a node with 120 Gi free for 100 Gi each, and the second `CreateVolume` fails, which only resets the node choice and retries. The permanent failure is a Pod with two new volumes where the first is created and leaves too little for the second, pinning the Pod to a node that cannot fit it. Prefer one PVC per Pod on node-local storage, and alert on Pods Pending with volume binding errors.
+
 **Q: You create a `VolumeSnapshot` and nothing happens: no `VolumeSnapshotContent` and `readyToUse` never turns true. What can be missing?**
 **Short:** The snapshot CRDs, the control-plane snapshot controller, a `VolumeSnapshotClass` for the driver, or the driver's `csi-snapshotter` sidecar; the distribution installs the first two, not the driver.
 `VolumeSnapshot`, `VolumeSnapshotContent` and `VolumeSnapshotClass` are CRDs outside the core API, and the CRDs, the snapshot controller and the validating webhook are installed by the Kubernetes distribution, not by the CSI driver, so a hand-built cluster can have a perfectly good driver and no snapshot support. Dynamic snapshots then need a `VolumeSnapshotClass` whose `driver` matches the PVC's CSI driver (or a default class), a driver that implements snapshots, and its `csi-snapshotter` sidecar to turn the `VolumeSnapshotContent` into a `CreateSnapshot` call. The snapshot controller creates and binds the content object, the sidecar calls the storage backend, and either missing half leaves the snapshot pending. Check `kubectl get crd | grep snapshot`, the controller Pod, then the class and sidecar logs.
@@ -630,6 +779,10 @@ Mount is the node-side half of the work, performed by the kubelet calling the dr
 **Q: What happens to the underlying storage snapshot when you delete a `VolumeSnapshot`, and what protects the source PVC?**
 **Short:** The `deletionPolicy` decides: `Delete` removes the storage snapshot with the `VolumeSnapshotContent`, `Retain` keeps both; a PVC in use as a snapshot source cannot be deleted until the snapshot is ready.
 Deleting a `VolumeSnapshot` triggers the `deletionPolicy` set on the `VolumeSnapshotClass` and copied to the `VolumeSnapshotContent`. With `Delete` the storage-side snapshot is removed along with the content object, so an accidental `kubectl delete volumesnapshot` or a deleted namespace destroys the backup. With `Retain` both stay, and an admin can later bind a new `VolumeSnapshot` to the retained content as a pre-provisioned snapshot using its `snapshotHandle`. Separately, a PVC being snapshotted is protected: if it is deleted while the snapshot is in progress, removal waits until the snapshot is `readyToUse` or aborted. Use `Retain` for snapshots you cannot recreate, and remember that a snapshot of the volume does not know about the application on it, so quiesce or flush the database first when you need an application-consistent copy.
+
+**Q: When would you use `volumeMode: Block`, and what changes in the Pod spec?**
+**Short:** Use it when the app manages a raw device itself, such as a Ceph OSD, a VM disk or a database with its own format; the Pod uses `volumeDevices` with a `devicePath`.
+`Block` hands the container a device node with no filesystem, while the default `Filesystem` mode formats an empty device and mounts it as a directory. The container lists it under `volumeDevices` with a `devicePath` instead of `volumeMounts` with a `mountPath`. A PV and PVC bind only when their modes match, with unset meaning `Filesystem`, so a `Block` claim stays Pending against filesystem PVs, and a clone must use the same mode as its source. `fsGroup` and SELinux relabeling do not apply, since there are no files. Pick it only when the software is written for raw devices; everything else wants `Filesystem`.
 
 **Q: `fsGroup: 2000` is set, but the files on a mounted volume keep their old owner and the non-root container cannot write. What is going on?**
 **Short:** The driver's `CSIDriver.fsGroupPolicy` may exclude the volume: the default `ReadWriteOnceWithFSType` changes ownership only for RWO volumes with an `fsType`, and `None` never does.
@@ -651,6 +804,9 @@ Deleting a `VolumeSnapshot` triggers the `deletionPolicy` set on the `VolumeSnap
 - Alert on the CSI controller and node plugin Pods like any other critical system component; a dead node plugin strands Pods on that node and a dead controller stalls every provision, resize and snapshot.
 - Review PVCs whose `Unused` condition has been `True` for longer than your longest job interval (1.37+); delete or snapshot-and-delete them, since a `Retain` volume with no Pod is pure cost.
 - Spread stateful replicas across AZs with anti-affinity; add PodDisruptionBudgets.
+- Do not mount a ConfigMap or Secret with `subPath` if the app expects live updates; mount a directory, or roll Pods on a config hash.
+- Turn on `storageCapacity: true` for node-local CSI drivers that publish capacity, keep `WaitForFirstConsumer`, and prefer one new PVC per Pod.
+- Use PVC clones for one-off copies inside a namespace and snapshots for anything you must restore later.
 - Strongly prefer **managed databases** unless you have a clear reason to self-host.
 - Use a mature **operator** if you do run stateful systems in-cluster.
 

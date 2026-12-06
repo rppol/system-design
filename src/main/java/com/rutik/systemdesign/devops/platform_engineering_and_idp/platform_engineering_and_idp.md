@@ -2,7 +2,7 @@
 
 > Phase 7 — DevSecOps & Reliability · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Current releases: **Backstage v1.57.1** (2026-11-18) and **Crossplane v2.5.0** (2026-11-24). The Crossplane examples use the v2 model (`apiextensions.crossplane.io/v2`, namespaced composite resources). DORA defines five software delivery metrics ([DORA metrics guide](https://dora.dev/guides/dora-metrics/)).
+> **Version anchor (2026-12-06).** Current releases: **Backstage v1.57.4** (2026-11-27), **Crossplane v2.5.0** (2026-11-24) and **function-patch-and-transform v0.11.3** (2026-11-24). The Crossplane examples use the v2 model (`apiextensions.crossplane.io/v2`, namespaced composite resources); v2 removed native patch-and-transform composition (`mode: Resources`) and composite-resource connection details, and v1 XRDs default to `scope: LegacyCluster`. DORA defines five software delivery metrics ([DORA metrics guide](https://dora.dev/guides/dora-metrics/)).
 
 ---
 
@@ -61,7 +61,7 @@ The architecture of an ML platform and the build-or-buy choice are covered in [M
 **Control-plane provisioning (Crossplane)** — Instead of imperative `terraform apply` in a pipeline, Crossplane runs *inside* Kubernetes and continuously reconciles cloud resources:
 - **Providers**: install CRDs for AWS/GCP/Azure resources (e.g., `Instance`, `Bucket`).
 - **Compositions**: platform-authored bundles mapping a high-level abstraction to many concrete resources.
-- **Composite Resource Definitions (XRDs)** define the developer-facing API and its `scope`; with the default `scope: Namespaced` a developer creates a **composite resource (XR)** such as `PostgreSQLInstance` in their own namespace, and Crossplane provisions the RDS instance, subnet group, parameter group, and secret. Namespacing the XR is what puts ordinary Kubernetes RBAC in charge of who may ask for what, and it is why there is no longer a separate cluster-scoped-XR-plus-namespaced-Claim pair to keep in sync.
+- **Composite Resource Definitions (XRDs)** define the developer-facing API and its `scope`; with the default `scope: Namespaced` a developer creates a **composite resource (XR)** such as `PostgreSQLInstance` in their own namespace, and Crossplane provisions the RDS instance, subnet group, parameter group, and secret. Namespacing the XR is what puts ordinary Kubernetes RBAC in charge of who may ask for what, and it is why there is no longer a separate cluster-scoped-XR-plus-namespaced-Claim pair to keep in sync. The other values are `Cluster` (a cluster-scoped XR that can compose resources in any namespace, for platform-level resources) and `LegacyCluster`. v1-style XRDs (`apiextensions.crossplane.io/v1`) still work in v2 because their `scope` defaults to `LegacyCluster`, which does support claims; that is the migration escape hatch on the first upgrade, while the new `Namespaced` and `Cluster` XRs support no claims at all.
 
 **Golden paths vs paved roads** — Same idea, slightly different emphasis: a *golden path* is the recommended end-to-end journey ("create a Java microservice"); a *paved road* is the supported, hardened toolchain that path runs on. Off-road is allowed but unsupported.
 
@@ -273,6 +273,89 @@ stateDiagram-v2
 
 Terraform has no `Drifted --> Reconciling` edge of its own: drift sits uncorrected until the next pipeline run manually re-applies it, whereas Crossplane's controller loop keeps closing that loop on its own.
 
+**The Composition is a function pipeline.** Crossplane v2 removed native patch-and-transform composition (`spec.mode: Resources`, deprecated since v1.17). Every Composition now runs `mode: Pipeline`: an ordered list of steps, each calling a composition function that receives the XR and the current composed resources and returns the desired ones. Functions are packages installed like providers:
+
+```yaml
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata: {name: function-patch-and-transform}
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/function-patch-and-transform:v0.11.3
+---
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: postgresql-aws
+  labels: {provider: aws, tier: prod}         # matched by the XR's compositionSelector
+spec:
+  compositeTypeRef: {apiVersion: platform.acme.io/v1alpha1, kind: PostgreSQLInstance}
+  mode: Pipeline
+  pipeline:
+    - step: render-rds
+      functionRef: {name: function-patch-and-transform}
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: rds
+            base:
+              apiVersion: rds.aws.m.upbound.io/v1beta1      # namespaced managed resource
+              kind: Instance
+              spec: {forProvider: {region: us-east-1, engine: postgres}}
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.storageGB
+                toFieldPath: spec.forProvider.allocatedStorage
+```
+
+Two v2 changes catch platform teams. Composite resources no longer have native connection details, so the connection `Secret` a developer expects must be composed explicitly by a function step (managed resources still support `writeConnectionSecretToRef`). And functions do not run on delete; Crossplane deletes the composed resources itself. Before an upgrade, `crossplane beta upgrade check` from the v1.20 CLI lists every removed feature still in use.
+
+**Catalog entity references.** Every relation in `catalog-info.yaml` (`owner`, `system`, `dependsOn`, `providesApis`) is an entity reference of the form `[<kind>:][<namespace>/]<name>`, so `resource:payments-db` means `resource:default/payments-db`. The core kinds are `Component`, `API`, `Resource`, `System`, `Domain`, `Group`, `User`, `Location` and `Template`. A reference to an entity that does not exist does not fail ingestion; the relation simply points at nothing, which is how `owner: team-paymnets` survives until an incident. Scorecards should check that every `owner` resolves to a real `Group`.
+
+**TechDocs build placement.** `techdocs.builder: local` makes the Backstage backend generate a site the first time someone opens it (the "basic" setup). `techdocs.builder: external` makes the backend only fetch pre-built sites, which CI produces with `techdocs-cli generate` and uploads with `techdocs-cli publish --publisher-type awsS3 --storage-name <bucket> --entity default/Component/payments-service` (the "recommended" setup). The external model keeps MkDocs and its plugins out of the portal's runtime and fails a broken docs build in the service's own pipeline.
+
+**Worked arithmetic: does the platform team pay for itself?** Every input below is an assumption to replace with your own survey and HR numbers; the formula is the point.
+
+```
+Recurring toil removed
+  engineers on product teams           N = 120
+  toil per engineer (pipelines, Helm,  h = 3 h/week     (from a developer survey)
+    Terraform, IAM tickets)
+  share the platform removes           f = 0.5
+  working weeks per year               w = 46
+  hours saved = N * h * f * w = 120 * 3 * 0.5 * 46 = 8,280 h/year
+  at 1,760 h per FTE-year              = 4.7 FTE
+
+One-off setup removed
+  new services per year                s = 40
+  manual setup                         7.5 engineer-days each (midpoint of 6 to 9)
+  golden path                          25 min = about 0.05 days each
+  saved = 40 * (7.5 - 0.05) = 298 engineer-days
+  at 220 days per FTE-year             = 1.4 FTE
+
+Total recovered  = 4.7 + 1.4          = 6.1 FTE
+Platform team    = 4 FTE (plus hosting and licences)
+Net              = about +2 FTE, before incident and security effects
+
+Sensitivity: halve the toil estimate (h = 1.5) and the recurring line drops to 2.35 FTE,
+so the total is 3.75 FTE and the platform team no longer pays for itself on toil alone.
+```
+
+The lesson is the sensitivity line. The case usually depends on the toil estimate, so measure it before and after, and count the effects that are harder to price (time to find an owner during incidents, findings that never ship because the path blocks them) separately rather than inflating `h`.
+
+**Worked arithmetic: why ticket-ops slows down suddenly.** Model an ops team that fulfils requests (a new database, a DNS record, an IAM role) as a single queue with random arrivals and service times (M/M/1). The time a request spends in the system is `W = 1 / (mu - lambda)`.
+
+```
+service rate mu = 32 requests/week
+lambda = 24/week   utilization 75%    W = 1 / (32 - 24) = 0.125 weeks  = 0.6 working days
+lambda = 30/week   utilization 94%    W = 1 / (32 - 30) = 0.5 weeks    = 2.5 working days
+lambda = 31/week   utilization 97%    W = 1 / (32 - 31) = 1 week       = 5 working days
+
+Little's law, requests waiting or in progress at lambda = 30:  L = lambda * W = 30 * 0.5 = 15
+```
+
+A 3% rise in demand (30 to 31 per week) doubles the wait, which is why a ticket queue feels fine until it suddenly does not. Hiring one more person moves `mu` and buys time; a self-service API removes the queue for the common requests, because each developer is served the moment they ask.
+
 A typical golden path end-to-end: developer fills the scaffolder form → repo created with CI/CD + Helm + observability wired → Argo CD syncs it to the cluster ([`gitops_argocd_flux`](../gitops_argocd_flux/gitops_argocd_flux.md)) → service appears in the catalog with docs, ownership, and dashboards. Elapsed time: minutes, versus days of manual setup.
 
 ---
@@ -306,6 +389,14 @@ A typical golden path end-to-end: developer fills the scaffolder form → repo c
 | Interface | HCL + CI | Kubernetes CRDs / namespaced XRs |
 | Learning curve | familiar to most | requires K8s fluency |
 | Best for | broad existing adoption | K8s-native self-service |
+
+| Crossplane XRD `scope` | `Namespaced` (v2 default) | `Cluster` | `LegacyCluster` (v1 default) |
+|---|---|---|---|
+| Where the XR lives | Team namespace | Cluster | Cluster |
+| Composes resources in | Its own namespace only | Any namespace, or cluster scope | Any namespace, or cluster scope |
+| Claims | No | No | Yes |
+| Access control | Ordinary namespaced RBAC | Cluster RBAC, platform team only | Namespaced claim RBAC in front of a cluster XR |
+| Use for | Developer self-service APIs | Platform-level resources (RBAC, cluster config) | Existing v1 APIs until consumers migrate |
 
 ---
 
@@ -392,6 +483,35 @@ spec:
 
 5. **Treating the platform as done**. Platforms rot without continuous investment; abandon the roadmap and adoption decays as the toolchain ages.
 
+6. **Rewriting every XRD on the Crossplane v2 upgrade.** A platform team upgrades to v2 and, to "modernize", re-creates its database XRD under `apiextensions.crossplane.io/v2`. The default scope is now `Namespaced`, which has no claims, so the `PostgreSQLInstanceClaim` manifests in 30 team repos stop working and Argo CD reports every one of them out of sync.
+
+```yaml
+# BROKEN: v2 XRD with the default Namespaced scope; claims are not supported here,
+# so every existing claim in the team repos breaks at once
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata: {name: xpostgresqlinstances.platform.acme.io}
+spec:
+  group: platform.acme.io
+  names: {kind: XPostgreSQLInstance, plural: xpostgresqlinstances}
+  claimNames: {kind: PostgreSQLInstanceClaim, plural: postgresqlinstanceclaims}
+```
+
+```yaml
+# FIX: leave the existing XRD on v1, where scope defaults to LegacyCluster and claims
+# keep working; publish the namespaced API as a NEW XRD and move teams over one at a time
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata: {name: xpostgresqlinstances.platform.acme.io}
+spec:
+  scope: LegacyCluster        # the v1 default, written out so nobody "fixes" it
+  group: platform.acme.io
+  names: {kind: XPostgreSQLInstance, plural: xpostgresqlinstances}
+  claimNames: {kind: PostgreSQLInstanceClaim, plural: postgresqlinstanceclaims}
+```
+
+Treat the platform API like any public API: the old version keeps working while consumers migrate, with a published deprecation date.
+
 ---
 
 ## 11. Technologies & Tools
@@ -404,8 +524,11 @@ spec:
 | Crossplane | Control-plane IaC | OSS, K8s-native | Continuous reconcile, namespaced XRs | Alternative to Terraform |
 | Argo CD | GitOps delivery | OSS | Declarative sync, drift detect | Golden-path deploy engine |
 | Backstage + Kubernetes plugin | Observability surface | OSS | Per-service pod/deploy view | Ties catalog to runtime |
+| Composition functions (function-patch-and-transform, function-go-templating) | Crossplane composition logic | OSS packages | Every v2 Composition is a pipeline of these | Installed as `pkg.crossplane.io/v1` `Function` objects |
+| `techdocs-cli` | Docs build and publish | OSS | `generate` and `publish` in CI for the external builder | Publishes to S3, GCS, Azure Blob or Swift |
+| `crossplane beta upgrade check` (v1.20 CLI) | Upgrade audit | OSS | Lists removed v1 features still in use | Run before moving a control plane to v2 |
 
-GCP/Azure context: the portal layer is cloud-agnostic (Backstage runs anywhere); Crossplane has first-class providers for AWS, GCP, and Azure, so the same Claim abstraction can target any cloud by swapping the Composition.
+GCP/Azure context: the portal layer is cloud-agnostic (Backstage runs anywhere); Crossplane has first-class providers for AWS, GCP, and Azure, so the same XR abstraction can target any cloud by swapping the Composition.
 
 ---
 
@@ -441,10 +564,18 @@ Crossplane runs as a control plane inside Kubernetes and continuously reconciles
 
 Deployment frequency (how often you ship), change lead time (commit to production) and failed deployment recovery time (how long it takes to recover from a deploy that needs immediate intervention) measure throughput. Change fail rate (share of deploys that need immediate intervention, such as a rollback or hotfix) and deployment rework rate (share of deploys that are unplanned and happen because of a production incident) measure instability. The point of tracking all five is that the strongest teams move fast and stay stable at the same time rather than trading one for the other. DORA has also stopped ranking teams into Elite/High/Medium/Low tiers in favour of describing team archetypes that combine delivery performance with human factors like burnout and friction. Quote the metrics as outcomes and compare a team against its own trend, not against a published threshold.
 
+**Q: Crossplane v2 dropped claims. How do existing claims keep working after an upgrade?**
+**Short:** A v1 XRD keeps working in v2 because its `scope` defaults to `LegacyCluster`, which supports claims; only the new `Namespaced` and `Cluster` scopes have none.
+Crossplane v2 is backward compatible with v1-style composite resources. An XRD written against `apiextensions.crossplane.io/v1` gets `scope: LegacyCluster`, a cluster-scoped XR that still supports `claimNames` and does not use `spec.crossplane`. An XRD written against the v2 API defaults to `Namespaced`, and neither `Namespaced` nor `Cluster` XRs support claims, so re-creating an XRD under v2 breaks every claim that uses it. Leave existing XRDs on v1 during the upgrade, publish namespaced APIs as new XRDs, and migrate teams one at a time with a deprecation date.
+
 **Q: Explain Team Topologies and how it relates to platform engineering.**
 **Short:** Team Topologies casts the platform team as offering the IDP as-a-service to stream-aligned teams specifically to reduce their cognitive load, not to gatekeep.
 
 Team Topologies defines four team types — stream-aligned (own a product slice end-to-end), platform (provide the IDP as a service), enabling (coach teams on new skills), and complicated-subsystem (own a deep specialty) — plus three interaction modes (collaboration, X-as-a-service, facilitating). The platform team's job is to offer the IDP "as a service" to reduce stream-aligned teams' cognitive load. This framing keeps the platform focused on reducing load rather than becoming a gatekeeper.
+
+**Q: How do you make the business case for a platform team in numbers?**
+**Short:** Multiply engineers by measured weekly toil, the share the platform removes and working weeks, add one-off setup saved, convert to FTE and compare with the team's cost.
+For 120 engineers with 3 hours of weekly toil, half of it removed, over 46 weeks, the platform recovers 8,280 hours, about 4.7 FTE; 40 new services a year at 7.5 days of manual setup each add about 1.4 FTE, against a 4-person team. The answer turns on the toil estimate: at 1.5 hours a week the recurring savings halve and the case no longer closes on toil alone. So measure toil with a survey or time tracking before you build, measure it again after, and report incident and security effects as separate lines instead of folding them into the hours figure.
 
 **Q: How do you measure whether your platform is succeeding?**
 **Short:** Platform success is measured mainly by golden-path adoption and improved DORA outcomes for on-platform teams, not vanity counts like templates created.
@@ -476,6 +607,10 @@ TechDocs renders Markdown documentation stored next to a service's code into a s
 
 Track golden-path adoption rate, the percent of new services created via the scaffolder instead of hand-rolled, as the core product-health signal. Also worth tracking: time-to-first-deploy for a new engineer, the original metric Spotify used to justify Backstage since onboarding fell from weeks to hours, catalog completeness measured as the percent of components with a real non-unknown owner, and a periodic developer satisfaction survey score. A rising adoption rate alongside flat DORA numbers is a warning sign, because it means the path is easy to start on but isn't actually accelerating delivery, so both should be tracked together. Publish these metrics on the same cadence as the platform's roadmap changelog so adoption stays visible to the people funding the platform team.
 
+**Q: Why does a ticket queue in front of an ops team get slow suddenly, not gradually, as demand grows?**
+**Short:** Wait time in a queue grows as 1 / (service rate minus arrival rate), so near full utilization a small rise in requests multiplies the delay.
+In an M/M/1 model the time in system is `W = 1 / (mu - lambda)`. A team that completes 32 requests a week has a 0.6-day wait at 24 requests, 2.5 days at 30 and 5 days at 31, so a 3% rise in demand doubles the wait, and Little's law puts 15 requests in flight at 30 a week. Adding headcount raises `mu` and buys some time, but demand grows with the number of services. Move the common requests to a self-service API or golden path so they skip the queue, and keep human review for the rare cases that need judgment.
+
 **Q: What's the difference between a guardrail and ticket-ops, and why do platform teams prefer guardrails?**
 **Short:** A guardrail bakes policy like image signing directly into the golden path with zero developer effort, while ticket-ops needs a human to file and approve a request.
 
@@ -485,6 +620,14 @@ A guardrail encodes policy into the golden path automatically, while ticket-ops 
 **Short:** Clearing the team-size signal isn't sufficient because Backstage still needs a dedicated platform team to run it, and underestimating that staffing sinks the rollout.
 
 Clearing the team-size signal is necessary but not sufficient, because Backstage also needs a dedicated platform team to run and extend it. Per the buy-vs-build tradeoffs, Backstage typically takes two to six months to reach time-to-value and demands ongoing engineering investment, versus weeks for a commercial IDP run by a smaller team, at the cost of higher lock-in and less customization. Many organizations clear the team-size threshold but underestimate the maintenance headcount, ending up with a half-built portal that decays faster than the wiki-and-scripts setup it replaced. Size the platform investment to the platform team's actual staffing, and default to a commercial IDP or the thinnest viable platform when you cannot properly staff a Backstage rollout.
+
+**Q: What changed in how a Crossplane Composition is written in v2?**
+**Short:** Native patch-and-transform (`mode: Resources`) is gone; every Composition is a `mode: Pipeline` list of function steps, and XR connection Secrets must be composed explicitly.
+Each pipeline step calls a composition function, installed as a `pkg.crossplane.io/v1` `Function` package, that receives the XR and the observed composed resources and returns the desired state. `function-patch-and-transform` keeps the old base-plus-patches style as one step, and other functions (Go templating, KCL, Python) can follow it. v2 also removed composite-resource connection details, so a connection `Secret` for developers has to be produced by a step, while managed resources keep `writeConnectionSecretToRef`. Functions do not run on delete. Run `crossplane beta upgrade check` from the v1.20 CLI before upgrading, since it lists every removed feature still in use.
+
+**Q: Should TechDocs be built on the Backstage server or in CI?**
+**Short:** In CI for production: set `techdocs.builder: external`, generate and publish with `techdocs-cli` to object storage, and let Backstage only fetch the pre-built site.
+With `builder: local`, the Backstage backend generates a site the first time a page is opened and publishes it to storage, which is the basic setup and puts MkDocs and its plugins inside the portal's runtime. With `builder: external`, the backend only reads sites that a pipeline built with `techdocs-cli generate` and uploaded with `techdocs-cli publish` to S3, GCS, Azure Blob or Swift, which is the recommended setup. A broken docs build then fails in the service's own pipeline, next to the change that broke it. Put the generate and publish steps into the golden-path CI template so every new service gets them by default.
 
 **Q: How does a platform team's relationship with stream-aligned teams differ from an enabling team's?**
 **Short:** A platform team offers durable, asynchronous self-service via the portal, while an enabling team coaches a stream-aligned team temporarily until a skill transfers.
@@ -505,6 +648,9 @@ A platform team offers the IDP as an ongoing, self-service relationship, while a
 8. **Run the platform as a product** with a roadmap, versioned APIs, deprecation policy, and a public changelog.
 9. **Pair golden paths with GitOps and continuous reconciliation** so deployment and provisioning are declarative and self-healing.
 10. **Keep investing** — a platform without ongoing investment rots and loses adoption as its toolchain ages.
+11. **Version the platform API.** Keep existing Crossplane XRDs on v1 (`LegacyCluster`) until every claim has moved, and add namespaced XRDs as new APIs rather than rewriting the old ones.
+12. **Measure toil before you build**, and recompute the platform's FTE case with the measured figure rather than an estimate.
+13. **Build TechDocs in CI** with the external builder, so docs failures surface in the service pipeline.
 
 ---
 
