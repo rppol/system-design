@@ -6981,7 +6981,7 @@ async function ensureMermaid(failNode) {
               actorBkg:              "#61afef",
               actorBorder:           "#2e86c1",
               actorTextColor:        "#1a1a1a",
-              actorLineColor:        "#4b5263",
+              actorLineColor:        "#8a93a6",
               signalColor:           "#61afef",
               signalTextColor:       "#e5c07b",
               noteBkgColor:          "#e5c07b",
