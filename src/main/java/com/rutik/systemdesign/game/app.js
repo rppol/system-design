@@ -4239,16 +4239,21 @@ function heatmapHTML(history) {
     if (xp > 0) { activeDays++; totalXp += xp; }
     const lvl = xp === 0 ? 0 : xp < 30 ? 1 : xp < 70 ? 2 : xp < 120 ? 3 : 4;
     const gaunt = gauntDays.has(iso) ? " hm-gaunt" : "";                       // [C] gold-dot overlay
-    cells += `<span class="hmcell hm-l${lvl}${gaunt}" style="animation-delay:${i * 3}ms" title="${iso}: ${xp} XP${gaunt ? " · gauntlet" : ""}" aria-hidden="true"></span>`;
+    cells += `<span class="hmcell hm-l${lvl}${gaunt}" title="${iso}: ${xp} XP${gaunt ? " · gauntlet" : ""}" aria-hidden="true"></span>`;
   }
   const empty = !(history || []).length
     ? `<p class="hm-empty">No activity yet. Your first blitz lights up this grid.</p>` : "";
   const summary = `Activity, last ${WEEKS} weeks: ${activeDays} active day${activeDays === 1 ? "" : "s"}, ${totalXp} XP`;
-  return `<h2 class="section-h">Activity</h2>
-    <div class="heatmap-scroll"><div class="heatmap" role="img" aria-label="${esc(summary)}">${cells}</div></div>
-    <div class="hmlegend">Less
-      <span class="hmcell hm-l0" aria-hidden="true"></span><span class="hmcell hm-l1" aria-hidden="true"></span><span class="hmcell hm-l2" aria-hidden="true"></span><span class="hmcell hm-l3" aria-hidden="true"></span><span class="hmcell hm-l4" aria-hidden="true"></span>
-      More<span class="hmlegend-gaunt"><span class="hmcell hm-l2 hm-gaunt" aria-hidden="true"></span> gauntlet</span></div>${empty}`;
+  return `<section class="pg-cab pg-act">
+      <div class="pg-cab-h"><h2>Activity</h2><span class="silk">${start.toLocaleDateString("en-CA")} to ${todayISO()}</span></div>
+      <div class="heatmap-scroll"><div class="heatmap" role="img" aria-label="${esc(summary)}">${cells}</div></div>
+      <div class="pg-act-k">
+        <div class="hmlegend">Less
+          <span class="hmcell hm-l0" aria-hidden="true"></span><span class="hmcell hm-l1" aria-hidden="true"></span><span class="hmcell hm-l2" aria-hidden="true"></span><span class="hmcell hm-l3" aria-hidden="true"></span><span class="hmcell hm-l4" aria-hidden="true"></span>
+          More<span class="hmlegend-gaunt"><span class="hmcell hm-l2 hm-gaunt" aria-hidden="true"></span> gauntlet</span></div>
+        <span class="silk">${activeDays} active day${activeDays === 1 ? "" : "s"} &middot; ${totalXp.toLocaleString()} XP</span>
+      </div>${empty}
+    </section>`;
 }
 
 /* ============================================================================
@@ -4691,6 +4696,11 @@ function slippingModules(limit = 5) {
     .slice(0, limit);
 }
 
+// Screen header shared by the four Progress views: title, then the view switch.
+function progressHead(view) {
+  return `<div class="pg-head"><div class="hero"><h1>Progress</h1></div>${subnavHTML(progressTabs(), view)}</div>`;
+}
+
 function renderProgress(view) {
   state.inQuiz = false;
   if (view === "insights") view = "overview";       // #/insights is an alias, kept live
@@ -4700,19 +4710,12 @@ function renderProgress(view) {
 
   if (view === "overview") {
     const xp = p.totalXP || 0, lvl = levelFromXP(xp), toNext = 250 - (xp % 250);
-    const levelCard = `<div class="lvl-card">
-        <div class="lvl-ring-lg">
-          <svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true">
-            <circle class="lvl-ring-bg" cx="29" cy="29" r="25" fill="none" stroke-width="5"/>
-            <circle class="lvl-ring-fg" id="lvlRingFg" cx="29" cy="29" r="25" fill="none" stroke-width="5" stroke-linecap="round"
-              transform="rotate(-90 29 29)"/>
-          </svg>
-        </div>
-        <div class="lvl-copy">
-          <div class="lvl-title">Lv ${lvl} &middot; ${esc(titleForLevel(lvl))}</div>
-          <div class="lvl-sub">${xp.toLocaleString()} XP &middot; ${toNext} to Lv ${lvl + 1}</div>
-        </div>
-      </div>`;
+    const levelCard = `<section class="pg-plate pg-lvl">
+        <div class="pg-lv-row"><h2>Lv ${lvl} &middot; ${esc(titleForLevel(lvl))}</h2>
+          <span class="pg-n">${xp.toLocaleString()} XP &middot; ${toNext} to Lv ${lvl + 1}</span></div>
+        <div class="pg-load" role="img" aria-label="${xp % 250} of 250 XP to the next level"><i style="width:${((xp % 250) / 250 * 100).toFixed(1)}%"></i></div>
+        <div class="silk">level progress ${xp % 250} / 250 XP</div>
+      </section>`;
 
     // Readiness, in plain words, from numbers already computed.
     const scored = Object.keys(secs).map((s) => {
@@ -4731,58 +4734,45 @@ function renderProgress(view) {
     ].filter(Boolean).join(" ") || "Nothing measured yet. Answer a blitz and this sentence fills in.";
 
     const slip = slippingModules();
-    const slipHTML = slip.length ? `<div class="slip-list">${slip.map((m) => `
-        <div class="slip-row">
-          <span class="sl-name">${esc(modDisplay(m.module))}</span>
-          <span class="sl-sec">${esc(label(m.section))}</span>
-          <span class="sl-was">${m.acc == null ? "" : `was ${Math.round(m.acc * 100)}% &middot; `}${m.days}d</span>
-        </div>`).join("")}</div>
-      <button class="cta" id="slipCta">Build a session from these<small>${slip.reduce((n, m) => n + m.ids.length, 0)} questions across ${slip.length} modules</small></button>`
-      : `<p class="hm-empty">Nothing slipping. Reviews you answer keep their intervals long.</p>`;
-
-    const sectionRows = sectionsInOrder().map((s) => {
-      const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-      const acc = st.seen ? Math.round((st.correct / st.seen) * 100) : 0;
-      const tier = sectionTier(st);
-      return `<div class="sectiontile">
-          <div class="top"><span class="name">${esc(label(s))}${tier ? `<span class="tier ${tier.toLowerCase()}">${tier}</span>` : ""}</span>
-          <span class="pct">${st.seen ? acc + "% &middot; " + st.seen + " seen" : "not started"}</span></div>
-          <div class="bar${st.seen ? "" : " untouched"}"><span style="width:${acc}%"></span></div>
-        </div>`;
-    }).join("");
+    const slipQs = slip.reduce((n, m) => n + m.ids.length, 0);
+    const slipHTML = `<section class="pg-slip">
+        <h2>Slipping</h2>
+        ${slip.length ? `<div class="slip-list">${slip.map((m) => `
+          <div class="slip-row">
+            <span class="sl-name">${esc(modDisplay(m.module))}</span>
+            <span class="sl-sec">${esc(label(m.section))}</span>
+            <span class="sl-was">${m.acc == null ? "" : `was ${Math.round(m.acc * 100)}% &middot; `}${m.days}d</span>
+          </div>`).join("")}</div>
+        <button class="cta" id="slipCta">Build a session from these<small>${slipQs} questions across ${slip.length} module${slip.length === 1 ? "" : "s"}</small></button>`
+        : `<p class="hm-empty">Nothing slipping. Reviews you answer keep their intervals long.</p>`}
+      </section>`;
 
     const lastExport = localStorage.getItem("sd_last_export");
     const backupStale = !lastExport || daysBetweenISO(lastExport, todayISO()) > 30;
-    const backupRow = `<div class="backup-row">
-        <div class="backup-copy">Your progress lives only in this browser. Last backup: ${lastExport ? fmtDate(lastExport) : "never"}.</div>
-        <div class="backup-actions">
+    const backupRow = `<section class="pg-plate pg-bk">
+        <span class="led" role="img" aria-label="${backupStale ? "backup older than 30 days" : "backup current"}"><i class="on ${backupStale ? "a" : "g"}"></i></span>
+        <div class="pg-bk-copy"><div>Your progress lives only in this browser.</div><div class="silk">Last backup: ${lastExport ? fmtDate(lastExport) : "never"}</div></div>
+        <div class="pg-bk-act">
           <button class="ghost" id="exportBtn">Export backup</button>
           <button class="ghost" id="importBtn">Import backup</button>
           <input type="file" id="importFile" accept="application/json,.json" hidden />
         </div>
-      </div>`;
+      </section>`;
 
-    body = `${levelCard}
-      ${backupStale ? backupRow : ""}
+    body = `<div class="pg-top">${levelCard}${backupRow}</div>
       <p class="readiness">${sentence}</p>
-      <h2 class="section-h">Slipping</h2>
       ${slipHTML}
+      ${rackFillHTML(p)}
       ${heatmapHTML(p.history)}
-      <h2 class="section-h">Sections</h2>
-      ${sectionRows}
-      ${insightsHTML()}
-      ${backupStale ? "" : backupRow}`;
+      ${insightsHTML()}`;
   } else {
     body = `${ledgerStripHTML()}${skylineSVG(p)}`;
   }
 
-  app.innerHTML = `
-    <div class="hero"><h1>Progress</h1></div>
-    ${subnavHTML(progressTabs(), view)}
-    ${body}`;
+  app.innerHTML = `<div class="rk-progress pg-${view}">${progressHead(view)}${body}</div>`;
   wireSubnav();
   announce("Progress: " + view);
-  refreshStats();                                   // repoint the level ring at the card we just drew
+  refreshStats();
   if (view === "overview") {
     el("#exportBtn").addEventListener("click", exportProgress);
     el("#importBtn").addEventListener("click", () => el("#importFile").click());
@@ -4791,6 +4781,51 @@ function renderProgress(view) {
     if (sc) sc.addEventListener("click", () => startRefresh(slippingModules().flatMap((m) => m.ids)));
     wireInsights();
   }
+}
+
+// One cabinet per started section, one slot per module, filled from the bottom:
+// mastered (mean interval 21d+), in review, read with no reviews, untouched.
+function rackFillHTML(p) {
+  const recs = {};
+  for (const rv of Object.values(p.reviews || {})) {
+    if (!rv.module) continue;
+    const r = recs[rv.module] || (recs[rv.module] = { n: 0, iv: 0 });
+    r.n++; r.iv += rv.interval || 0;
+  }
+  const idle = [];
+  const cabs = sectionsInOrder().map((s, i) => {
+    const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
+    const mods = modulesFromIndex(s);
+    const hue = `--h:${(SECTION_IDENTITY[s] || {}).accent || "var(--accent)"}`;
+    if (!st.seen) {
+      idle.push(`<span class="pg-idle-sec" style="${hue}"><i class="pg-hue"></i>${esc(label(s))}<span class="pg-n">${mods.length}U</span></span>`);
+      return "";
+    }
+    let m = 0, r = 0, d = 0;
+    for (const { module } of mods) {
+      const rec = recs[module];
+      if (rec && rec.iv / rec.n >= 21) m++; else if (rec) r++; else if (anyFileRead(module)) d++;
+    }
+    const u = mods.length - m - r - d, tier = sectionTier(st);
+    const lbl = `${label(s)}: ${m} mastered, ${r} in review, ${d} read with no reviews, ${u} untouched, of ${mods.length} modules`;
+    return `<div class="pg-cab-unit" style="${hue};--i:${i}">
+        <div class="pg-slots" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">
+          <div class="pg-fill${mods.length > 64 ? " dense" : ""}" style="--u:${Math.max(1, mods.length)}">
+            <i class="sm" style="flex-grow:${m}"></i><i class="sv" style="flex-grow:${r}"></i><i class="sd" style="flex-grow:${d}"></i><i style="flex-grow:${u}"></i>
+          </div>
+        </div>
+        <div class="pg-cl"><i class="pg-hue"></i><span>${esc(label(s))}</span></div>
+        <div class="silk">${m}/${mods.length} &middot; ${Math.round((st.correct / st.seen) * 100)}%</div>
+        <div class="silk">${st.seen} seen</div>
+        ${tier ? `<span class="tier ${tier.toLowerCase()}">${tier}</span>` : `<span class="silk">no tier</span>`}
+      </div>`;
+  }).join("");
+  return `<section class="pg-cab pg-room">
+      <div class="pg-cab-h"><h2>Sections</h2><span class="silk">one cabinet per section &middot; one slot per module &middot; filled from the bottom</span></div>
+      ${cabs ? `<div class="pg-row">${cabs}</div>
+      <div class="pg-leg silk"><span><i class="sm"></i>mastered, mean interval 21d+</span><span><i class="sv"></i>in review</span><span><i class="sd"></i>read, no reviews</span><span><i></i>untouched</span></div>` : ""}
+      ${idle.length ? `<div class="pg-idle"><span class="silk">Not started</span>${idle.join("")}</div>` : ""}
+    </section>`;
 }
 
 /* ---------- study mode (pure reading) ---------- */
@@ -9529,18 +9564,21 @@ function renderDebrief() {
         <span class="dr-sub">${d.lastAcc}% &rarr; ${d.thisAcc}%</span>
       </div>`).join("") : `<p class="hm-empty">Not enough volume in any section this week or last (5+ answers needed) to compare.</p>`;
 
-  app.innerHTML = `
-    <div class="hero"><h1>Progress</h1></div>
-    ${subnavHTML(progressTabs(), "debrief")}
-    <h2 class="section-h">Weekly debrief &middot; ${day(thisStart)} to ${day(isoAdd(thisStart, 6))}</h2>
-    <p class="prac-lede">${esc(headline)}</p>
-    ${stripHTML}
-    <h2 class="section-h">Section deltas: this week vs last</h2>
-    <div class="delta-list">${deltaHTML}</div>
-    <h2 class="section-h">Moment of the week</h2>
-    <p class="moment-week">${momentHTML}</p>
-    <h2 class="section-h">Quests</h2>
-    ${questChipsHTML(quests)}`;
+  app.innerHTML = `<div class="rk-progress pg-debrief">${progressHead("debrief")}
+    <section class="pg-cab">
+      <div class="pg-cab-h"><h2>Weekly debrief</h2><span class="silk">${day(thisStart)} to ${day(isoAdd(thisStart, 6))}</span></div>
+      <p class="prac-lede">${esc(headline)}</p>
+      ${stripHTML}
+    </section>
+    <div class="pg-split">
+      <section class="pg-cab"><div class="pg-cab-h"><h2>Section deltas</h2><span class="silk">this week vs last</span></div>
+        <div class="delta-list">${deltaHTML}</div></section>
+      <div class="pg-stack">
+        <section class="pg-cab"><div class="pg-cab-h"><h2>Moment of the week</h2></div>
+          <p class="moment-week">${momentHTML}</p></section>
+        <section class="pg-cab"><div class="pg-cab-h"><h2>Quests</h2></div>${questChipsHTML(quests)}</section>
+      </div>
+    </div></div>`;
   wireSubnav();
   wireQuestChips();
   announce("Progress: debrief");
@@ -10129,9 +10167,7 @@ function renderCodex() {
     }).join("");
     return `<details class="cx-shelf"${got ? " open" : ""}><summary><h2 class="section-h">${esc(label(sec))}</h2><span class="cx-count">${got}/${mods.length} captured</span></summary><div class="cx-grid">${cards}</div></details>`;
   }).join("");
-  app.innerHTML = `
-    <div class="hero"><h1>Progress</h1></div>
-    ${subnavHTML(progressTabs(), "codex")}
+  app.innerHTML = `<div class="rk-progress pg-codex">${progressHead("codex")}
     <p class="prac-lede"><b>${captured}</b>/${cs.size} modules captured &middot; <b>${foil}</b> foil. Captured means 5 questions held (answered and not yet due), or all of them in a smaller module.</p>
     <div class="cx-legend">
       <span class="cx-legkey captured"><span class="cx-legdot"></span>captured</span>
@@ -10139,7 +10175,7 @@ function renderCodex() {
       <span class="cx-legkey tarnished"><span class="cx-legdot"></span>fading</span>
       <span class="cx-legkey dim"><span class="cx-legdot"></span>unexplored</span>
     </div>
-    ${shelves}`;
+    ${shelves}</div>`;
   wireSubnav();
   announce("Progress: codex");
   document.querySelectorAll(".cx-card").forEach((b) =>
@@ -10240,14 +10276,17 @@ function checkAwards(ctx, stats) {
 }
 function ledgerStripHTML() {
   const awards = (state.progress && state.progress.awards) || {};
+  const lamp = (on) => `<span class="led" aria-hidden="true"><i${on ? ` class="on ${on}"` : ""}></i></span>`;
   const chips = AWARDS.map((a) => awards[a.id]
-    ? `<div class="ledger-chip earned" title="${esc(a.title)}"><span class="lg-t">${esc(a.title)}</span><span class="lg-d">${esc(awards[a.id])}</span></div>`
-    : `<div class="ledger-chip" title="${esc(a.hint)}"><span class="lg-t">${esc(a.title)}</span><span class="lg-h">${esc(a.hint)}</span></div>`).join("");
+    ? `<div class="ledger-chip earned" title="${esc(a.title)}">${lamp("g")}<span class="lg-t">${esc(a.title)}</span><span class="lg-d">${esc(awards[a.id])}</span></div>`
+    : `<div class="ledger-chip" title="${esc(a.hint)}">${lamp("")}<span class="lg-t">${esc(a.title)}</span><span class="lg-h">${esc(a.hint)}</span></div>`).join("");
   const passes = Object.keys(awards).filter((k) => k.startsWith("interview_") || k.startsWith("panel_")).map((k) => {
     const sec = k.replace(/^(interview|panel)_/, ""), kind = k.startsWith("panel_") ? "Panel" : "Interview";
-    return `<div class="ledger-chip earned pass"><span class="lg-t">${kind}: ${esc(label(sec))}</span><span class="lg-d">${esc(awards[k])}</span></div>`;
+    return `<div class="ledger-chip earned pass">${lamp("a")}<span class="lg-t">${kind}: ${esc(label(sec))}</span><span class="lg-d">${esc(awards[k])}</span></div>`;
   }).join("");
-  return `<h2 class="section-h">Ledger</h2><div class="ledger-strip">${chips}${passes}</div>`;
+  const earned = AWARDS.filter((a) => awards[a.id]).length;
+  return `<section class="pg-cab"><div class="pg-cab-h"><h2>Ledger</h2><span class="silk">${earned} of ${AWARDS.length} earned</span></div>
+    <div class="ledger-strip">${chips}${passes}</div></section>`;
 }
 
 /* ---------- [C] 5. THE INTERVIEWER — graph-driven boss battle ---------- */
