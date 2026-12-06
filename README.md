@@ -694,8 +694,10 @@ chunk 404. Nothing here is React-specific.
 | [Browser Architecture & the Rendering Pipeline](src/main/java/com/rutik/systemdesign/frontend_platform/browser_architecture_and_the_rendering_pipeline/browser_architecture_and_the_rendering_pipeline.md) | Multi-process, site isolation, parse to style to layout to paint to composite, forced synchronous layout |
 | [The DOM & Web APIs](src/main/java/com/rutik/systemdesign/frontend_platform/the_dom_and_web_apis/the_dom_and_web_apis.md) | Capture/bubble/delegation, passive listeners, the three observers, custom elements, shadow DOM |
 | [CSS Layout & the Cascade](src/main/java/com/rutik/systemdesign/frontend_platform/css_layout_and_the_cascade/css_layout_and_the_cascade.md) | Box model, flexbox vs grid, cascade layers, container queries, logical properties and RTL |
+| [Internationalization & Intl](src/main/java/com/rutik/systemdesign/frontend_platform/internationalization_and_intl/internationalization_and_intl.md) | Locale negotiation, the `Intl` formatters, ICU MessageFormat and MF2, per-locale bundles, bidi isolation, hreflang, Temporal |
 | [CSS Animation & Motion](src/main/java/com/rutik/systemdesign/frontend_platform/css_animation_and_motion/css_animation_and_motion.md) | Compositor-only properties, FLIP, View Transitions API, scroll-driven animation, `prefers-reduced-motion` |
 | [The Event Loop & Scheduling](src/main/java/com/rutik/systemdesign/frontend_platform/the_event_loop_and_scheduling/the_event_loop_and_scheduling.md) | Tasks vs microtasks, `requestAnimationFrame`, long tasks, `scheduler.yield`, Web Workers |
+| [Web Workers & Client Threading](src/main/java/com/rutik/systemdesign/frontend_platform/web_workers_and_client_threading/web_workers_and_client_threading.md) | Structured clone vs transfer, SharedArrayBuffer and Atomics under COOP/COEP, worker pools, OffscreenCanvas, Web Locks |
 
 #### Phase 2 — The Network from the Client
 | Module | Key Concepts |
@@ -714,14 +716,26 @@ chunk 404. Nothing here is React-specific.
 | [Modules, Bundling & the Build Pipeline](src/main/java/com/rutik/systemdesign/frontend_platform/modules_bundling_and_the_build_pipeline/modules_bundling_and_the_build_pipeline.md) | Tree-shaking and what defeats it, code splitting, Vite 8 on Rolldown, Turbopack, source maps |
 | [Package Management & Supply Chain](src/main/java/com/rutik/systemdesign/frontend_platform/package_management_and_supply_chain/package_management_and_supply_chain.md) | npm/pnpm/yarn resolution, lockfiles, workspaces, peer deps and duplicate React, provenance |
 | [Linting, Formatting & Code Quality](src/main/java/com/rutik/systemdesign/frontend_platform/linting_formatting_and_code_quality/linting_formatting_and_code_quality.md) | ESLint 10 flat config, typescript-eslint type-aware rules and their cost, Biome, oxlint |
+| [Front-End Testing & CI](src/main/java/com/rutik/systemdesign/frontend_platform/frontend_testing_and_ci/frontend_testing_and_ci.md) | jsdom vs a real browser, Vitest 5 browser mode, MSW 3, Playwright traces and sharding, flake quarantine |
 
 #### Phase 4 — Quality & Delivery
 | Module | Key Concepts |
 |--------|-------------|
 | [Web Performance & Core Web Vitals](src/main/java/com/rutik/systemdesign/frontend_platform/web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md) | LCP, INP and CLS at p75 via CrUX, lab vs field, resource hints, images and fonts, budgets |
+| [Images, Media & Fonts](src/main/java/com/rutik/systemdesign/frontend_platform/images_media_and_fonts/images_media_and_fonts.md) | `srcset`/`sizes` arithmetic, AVIF/WebP/JPEG XL byte math, `fetchpriority`, variable fonts, `unicode-range`, media CLS |
 | [Accessibility & WCAG](src/main/java/com/rutik/systemdesign/frontend_platform/accessibility_and_wcag/accessibility_and_wcag.md) | WCAG 2.2 AA, the accessibility tree, semantic HTML first, keyboard and focus, axe in CI |
 | [PWA, Service Workers & Offline](src/main/java/com/rutik/systemdesign/frontend_platform/pwa_service_workers_and_offline/pwa_service_workers_and_offline.md) | Storage APIs and quotas, SW lifecycle and scope traps, caching strategies, background sync |
+| [Client Storage & IndexedDB](src/main/java/com/rutik/systemdesign/frontend_platform/client_storage_and_indexeddb/client_storage_and_indexeddb.md) | localStorage vs IndexedDB vs Cache API vs OPFS, quota and eviction, `persist()`, schema migration across releases |
 | [Frontend Delivery & Observability](src/main/java/com/rutik/systemdesign/frontend_platform/frontend_delivery_and_observability/frontend_delivery_and_observability.md) | Immutable hashed assets, the post-deploy chunk 404, RUM, source-map upload, client OpenTelemetry |
+
+#### Frontend Platform Case Studies
+| Case Study | Focus |
+|-----------|-------|
+| [Hold a Core Web Vitals Win Across Four Teams](src/main/java/com/rutik/systemdesign/frontend_platform/case_studies/hold_a_core_web_vitals_win_across_four_teams.md) | CrUX vs lab adjudication, per-team budgets, Lighthouse CI ratchet, LoAF tag attribution, p75 vs p50 |
+| [Govern the Third-Party Scripts on a Commercial Site](src/main/java/com/rutik/systemdesign/frontend_platform/case_studies/govern_the_third_party_scripts_on_a_commercial_site.md) | Tag registry, per-tag INP and byte attribution, facades, Partytown, generated CSP `connect-src`, consent gate |
+| [Design a Client Observability and RUM Pipeline](src/main/java/com/rutik/systemdesign/frontend_platform/case_studies/design_a_client_observability_and_rum_pipeline.md) | Session and flow sampling, PII scrubbing, source maps keyed to releases, same-origin trace propagation, cardinality control |
+| [Migrate a 40-Package Monorepo to Vite 8](src/main/java/com/rutik/systemdesign/frontend_platform/case_studies/migrate_a_40_package_monorepo_to_vite_8.md) | Strangler dual builds, inventory parity and hash stability, Turborepo cache keys, rollback triggers |
+| [Remediate to WCAG 2.2 AA Under a Legal Deadline](src/main/java/com/rutik/systemdesign/frontend_platform/case_studies/remediate_to_wcag_2_2_aa_under_a_legal_deadline.md) | 41 findings into 13 root causes, the six criteria new in 2.2, axe ratchet, screen-reader protocol, VPAT 2.5Rev ACR |
 
 See the [Frontend Platform Master Index](src/main/java/com/rutik/systemdesign/frontend_platform/README.md) for the full learning path, the Senior/Principal tiers, and the cross-reference map.
 

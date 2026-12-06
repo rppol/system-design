@@ -71,31 +71,35 @@ actionable and 3.0 as direction only** — a module that presents 3.0 as current
 
 ---
 
-## Module List — 21 Modules (4 Phases)
+## Module List - 25 Modules (4 Phases)
 
 | # | Module Directory | Phase | Key Concepts |
 |---|-----------------|-------|-------------|
-| 1 | `javascript_language_semantics/` | 1 — The Browser | Prototypes, closures, `this` binding, coercion, iterators/generators, `Proxy`/`Reflect`/`Symbol`/`WeakRef`, ESM live bindings |
+| 1 | `javascript_language_semantics/` | 1 - The Browser | Prototypes, closures, `this` binding, coercion, iterators/generators, `Proxy`/`Reflect`/`Symbol`/`WeakRef`, ESM live bindings |
 | 2 | `browser_architecture_and_the_rendering_pipeline/` | 1 | Multi-process, site isolation, parse to style to layout to paint to composite, reflow vs repaint, forced synchronous layout |
 | 3 | `the_dom_and_web_apis/` | 1 | DOM as tree and API, capture/bubble/delegation, passive listeners, the three observers, custom elements, shadow DOM |
 | 4 | `css_layout_and_the_cascade/` | 1 | Box model, flexbox vs grid, specificity, cascade layers, container queries, logical properties and RTL, stacking contexts |
-| 5 | `css_animation_and_motion/` | 1 | Compositor-only properties, FLIP, Web Animations API, View Transitions API, scroll-driven animation, `prefers-reduced-motion` |
-| 6 | `the_event_loop_and_scheduling/` | 1 | Tasks vs microtasks, `requestAnimationFrame`, `requestIdleCallback`, long tasks, `scheduler.yield`, Web Workers |
-| 7 | `http_in_the_browser_and_fetch/` | 2 — Network from the Client | `fetch`, streams, `AbortController`, retry and timeout, the browser HTTP cache, ETag, HTTP/2 and /3 request strategy |
-| 8 | `cors_cookies_and_the_same_origin_model/` | 2 | Same-origin policy, preflight from the browser side, `credentials`, opaque responses, `SameSite`, partitioned cookies |
-| 9 | `browser_security_and_the_client_threat_model/` | 2 | XSS sinks, CSP and nonces, Trusted Types, SRI, prototype pollution, `postMessage`, build-time env leaks |
-| 10 | `auth_in_the_browser/` | 2 | Token storage tradeoffs, OAuth 2.1 with PKCE, silent refresh, passkeys and WebAuthn, logout and session invalidation |
-| 11 | `realtime_in_the_browser/` | 2 | `WebSocket` and `EventSource` clients, reconnect with backoff and jitter, heartbeats, ordering, WebTransport |
-| 12 | `client_memory_and_performance_debugging/` | 3 — Runtimes, Build & Toolchain | Heap snapshots, detached DOM and listener retention, GC-hostile shapes, hidden classes, the WASM boundary |
-| 13 | `the_node_and_edge_runtimes/` | 3 | libuv event-loop phases, streams and backpressure, ESM/CJS interop, worker threads, edge runtimes and their constraints |
-| 14 | `modules_bundling_and_the_build_pipeline/` | 3 | ESM semantics, tree-shaking and what defeats it, code splitting, Vite 8 on Rolldown, Turbopack, HMR, source maps |
-| 15 | `package_management_and_supply_chain/` | 3 | npm/pnpm/yarn resolution, lockfiles, workspaces and task graphs, peer deps and duplicate React, provenance |
-| 16 | `linting_formatting_and_code_quality/` | 3 | ESLint 10 flat config, typescript-eslint type-aware rules and their cost, Biome, oxlint, Prettier |
-| 17 | `frontend_testing_and_ci/` | 3 | jsdom vs a real browser, Vitest 5 browser mode, MSW 3, Playwright traces and sharding, flake quarantine, visual regression, CI budget gates |
-| 18 | `web_performance_and_core_web_vitals/` | 4 — Quality & Delivery | LCP/INP/CLS at p75, lab vs field, resource hints, images and fonts, the performance budget |
-| 19 | `accessibility_and_wcag/` | 4 | WCAG 2.2 AA, the accessibility tree, semantic HTML first, ARIA as last resort, keyboard and focus, axe in CI |
-| 20 | `pwa_service_workers_and_offline/` | 4 | Storage APIs and quotas, SW lifecycle and scope traps, caching strategies, background sync, install and update UX |
-| 21 | `frontend_delivery_and_observability/` | 4 | Static hosting and edge, immutable hashed assets, the post-deploy chunk 404, RUM, source-map upload, client OpenTelemetry |
+| 5 | `internationalization_and_intl/` | 1 | Locale negotiation, the `Intl` formatter family, ICU MessageFormat and MF2, per-locale bundle splitting, `lang`/`dir` and bidi isolation, hreflang, Temporal |
+| 6 | `css_animation_and_motion/` | 1 | Compositor-only properties, FLIP, Web Animations API, View Transitions API, scroll-driven animation, `prefers-reduced-motion` |
+| 7 | `the_event_loop_and_scheduling/` | 1 | Tasks vs microtasks, `requestAnimationFrame`, `requestIdleCallback`, long tasks, `scheduler.yield`, Web Workers |
+| 8 | `web_workers_and_client_threading/` | 1 | Worker lifecycle and cost, structured clone vs transfer, SharedArrayBuffer and Atomics under COOP/COEP, worker pools, OffscreenCanvas, SharedWorker and Web Locks |
+| 9 | `http_in_the_browser_and_fetch/` | 2 - Network from the Client | `fetch`, streams, `AbortController`, retry and timeout, the browser HTTP cache, ETag, HTTP/2 and /3 request strategy |
+| 10 | `cors_cookies_and_the_same_origin_model/` | 2 | Same-origin policy, preflight from the browser side, `credentials`, opaque responses, `SameSite`, partitioned cookies |
+| 11 | `browser_security_and_the_client_threat_model/` | 2 | XSS sinks, CSP and nonces, Trusted Types, SRI, prototype pollution, `postMessage`, build-time env leaks |
+| 12 | `auth_in_the_browser/` | 2 | Token storage tradeoffs, OAuth 2.1 with PKCE, silent refresh, passkeys and WebAuthn, logout and session invalidation |
+| 13 | `realtime_in_the_browser/` | 2 | `WebSocket` and `EventSource` clients, reconnect with backoff and jitter, heartbeats, ordering, WebTransport |
+| 14 | `client_memory_and_performance_debugging/` | 3 - Runtimes, Build & Toolchain | Heap snapshots, detached DOM and listener retention, GC-hostile shapes, hidden classes, the WASM boundary |
+| 15 | `the_node_and_edge_runtimes/` | 3 | libuv event-loop phases, streams and backpressure, ESM/CJS interop, worker threads, edge runtimes and their constraints |
+| 16 | `modules_bundling_and_the_build_pipeline/` | 3 | ESM semantics, tree-shaking and what defeats it, code splitting, Vite 8 on Rolldown, Turbopack, HMR, source maps |
+| 17 | `package_management_and_supply_chain/` | 3 | npm/pnpm/yarn resolution, lockfiles, workspaces and task graphs, peer deps and duplicate React, provenance |
+| 18 | `linting_formatting_and_code_quality/` | 3 | ESLint 10 flat config, typescript-eslint type-aware rules and their cost, Biome, oxlint, Prettier |
+| 19 | `frontend_testing_and_ci/` | 3 | jsdom vs a real browser, Vitest 5 browser mode, MSW 3, Playwright traces and sharding, flake quarantine, visual regression, CI budget gates |
+| 20 | `web_performance_and_core_web_vitals/` | 4 - Quality & Delivery | LCP/INP/CLS at p75, lab vs field, resource hints, images and fonts, the performance budget |
+| 21 | `images_media_and_fonts/` | 4 | `srcset`/`sizes` arithmetic, AVIF/WebP/JPEG XL byte math, `fetchpriority`, video and HLS, variable fonts, `unicode-range` subsetting, `size-adjust`, media CLS |
+| 22 | `accessibility_and_wcag/` | 4 | WCAG 2.2 AA, the accessibility tree, semantic HTML first, ARIA as last resort, keyboard and focus, axe in CI |
+| 23 | `pwa_service_workers_and_offline/` | 4 | Storage APIs and quotas, SW lifecycle and scope traps, caching strategies, background sync, install and update UX |
+| 24 | `client_storage_and_indexeddb/` | 4 | localStorage vs IndexedDB vs Cache API vs OPFS, transactions and indexes, quota and eviction, `persist()`, Storage Buckets, schema migration |
+| 25 | `frontend_delivery_and_observability/` | 4 | Static hosting and edge, immutable hashed assets, the post-deploy chunk 404, RUM, source-map upload, client OpenTelemetry |
 
 ## Sub-Files (0)
 
@@ -104,10 +108,24 @@ None. **If you add one, never name it `*_deep_dive.md` or `*_internals.md`** —
 hand-listed. `client_memory_and_performance_debugging` is named around this rule; the
 obvious names (`v8_internals.md`, `browser_internals.md`) are all forbidden.
 
-## Case Studies — 0 standalone
+## Case Studies (5)
 
-Two module `## 14. Case Study` sections carry the weight instead and are held above a
-normal §14:
+Indexed in `case_studies/case_studies.md` (Quick Start, Full Learning Path, Dependency Map,
+Interview Prep Shortcuts). Every one is flat (`case_studies/<name>.md`) and follows the
+11-section principal template.
+
+| File | Concern group |
+|------|---------------|
+| `hold_a_core_web_vitals_win_across_four_teams.md` | Performance and Third-Party Cost |
+| `govern_the_third_party_scripts_on_a_commercial_site.md` | Performance and Third-Party Cost |
+| `design_a_client_observability_and_rum_pipeline.md` | Delivery and Observability |
+| `migrate_a_40_package_monorepo_to_vite_8.md` | Build and Toolchain |
+| `remediate_to_wcag_2_2_aa_under_a_legal_deadline.md` | Accessibility |
+
+A new case study goes into one of these four concern groups in `case_studies.md`. Add a group
+only when none of the four fits.
+
+Two module `## 14. Case Study` sections are also held above a normal §14:
 
 - **`web_performance_and_core_web_vitals`** — a complete before-and-after performance
   incident with real numbers at every stage. This is the most transferable single artifact
@@ -119,7 +137,7 @@ normal §14:
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 21 modules) plus two curated tiers. They nest:
+`README.md` documents the **Full Path** (all 25 modules) plus two curated tiers. They nest:
 Senior lists every module and Principal is a subset of it. Senior is the craft, principal is the judgment.
 Membership is declared ONCE, in the `<!-- study-paths -->` block in this section's
 `README.md`. Order is never declared there — it comes from `STUDY_ORDER.frontend_platform`
@@ -128,7 +146,7 @@ gitignored `questions/paths.json`. The tier tables between `<!-- study-path-tabl
 markers are **generated** by `python3 game/extract.py --write-paths` — never hand-edit them,
 and note that `--write-paths` only fills marker pairs that already exist.
 
-Shipped tier sizes: **Senior** 21 modules (every module), **Principal** 13. The README
+Shipped tier sizes: **Senior** 25 modules (every module), **Principal** 14. The README
 block holds the membership; do not restate it here.
 
 ---
