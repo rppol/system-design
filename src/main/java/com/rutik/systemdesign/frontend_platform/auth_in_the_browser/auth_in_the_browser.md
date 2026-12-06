@@ -419,6 +419,9 @@ what moves adoption from 12% to 60%. Note the `signal`: the conditional request 
 pending and must be aborted when the user picks the fallback. **Ship passkeys *alongside* a
 fallback**, not instead of one — a borrowed machine or an unsupported platform still needs a
 way in, and recovery is the hardest unsolved part of a passkey deployment.
+The fallback must also meet WCAG 2.2 SC 3.3.8: the password and code fields accept paste and
+autofill, and no puzzle or transcription test stands in the way. See
+[Accessibility and WCAG](../accessibility_and_wcag/accessibility_and_wcag.md) §6.7.
 
 ### 6.10 Logging out everywhere, including the tabs you cannot see
 

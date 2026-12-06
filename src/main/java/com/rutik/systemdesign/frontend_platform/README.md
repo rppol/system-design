@@ -432,7 +432,7 @@ and Local Network Access prose, and the module links to `auth_in_the_browser`.
 | `the_dom_and_web_apis` | `pwa_service_workers_and_offline` | IndexedDB lives entirely in the PWA module | done |
 | `browser_architecture_and_the_rendering_pipeline` | `web_performance_and_core_web_vitals` | bfcache and font loading | done |
 | `cors_cookies_and_the_same_origin_model` | `auth_in_the_browser` | third-party cookies and FedCM; the reverse link exists | done |
-| `accessibility_and_wcag` | `auth_in_the_browser` | added 2026-09-04 for SC 3.3.8; the reverse link is still missing | open |
+| `accessibility_and_wcag` | `auth_in_the_browser` | added 2026-09-04 for SC 3.3.8; reverse link added 2026-12-06 in §6.9 | done |
 
 ---
 
