@@ -36,18 +36,18 @@ const SECTION_LABELS = {
 // DevOps blue, LLD purple). The accent is applied to BORDERS only (grid tiles,
 // map nodes) and to the reader's --sec-accent; glyphs render neutral.
 const SECTION_IDENTITY = {
-  java:            { accent: "#e06c75", glyph: "J" },     // 355  red
+  java:            { accent: "#e06c75", glyph: "J", icon: "logos:java" },     // 355  red
   cs_fundamentals: { accent: "#ef8666", glyph: "∴" },     //  15  coral
-  rust:            { accent: "#de5b2a", glyph: "⚙" },     //  OKLab >= 0.079 from every accent
+  rust:            { accent: "#de5b2a", glyph: "⚙", icon: "logos:rust" },     //  OKLab >= 0.079 from every accent
   ml:              { accent: "#e79a4f", glyph: "Σ" },     //  35  orange
-  python:          { accent: "#e8bd54", glyph: "λ" },     //  52  gold
+  python:          { accent: "#e8bd54", glyph: "λ", icon: "logos:python" },     //  52  gold
   book:            { accent: "#c9be63", glyph: "¶" },     //  70  parchment
   fintech:         { accent: "#a08c2a", glyph: "¤" },     // brass; OKLab >= 0.131 from every accent (nearest ml)
-  cuda:            { accent: "#9bcf5a", glyph: "▦" },     // 110  lime
-  go:              { accent: "#69cf59", glyph: "Go" },    // 112  green
+  cuda:            { accent: "#9bcf5a", glyph: "▦", icon: "logos:nvidia" },     // 110  lime
+  go:              { accent: "#69cf59", glyph: "Go", icon: "logos:go" },    // 112  green
   database:        { accent: "#5fc47e", glyph: "▤" },     // 135  green
-  spring:          { accent: "#45cfa2", glyph: "S" },     // 160  mint
-  fastapi:         { accent: "#3ec5c4", glyph: "F" },     // 182  teal
+  spring:          { accent: "#45cfa2", glyph: "S", icon: "logos:spring-icon" },     // 160  mint
+  fastapi:         { accent: "#3ec5c4", glyph: "F", icon: "logos:fastapi-icon" },     // 182  teal
   backend:         { accent: "#47b2dc", glyph: "≋" },     // 202  cyan
   mlops:           { accent: "#40c0d8", glyph: "⟳" },     // OKLCH 213
   devops:          { accent: "#5aa4f2", glyph: "∞" },     // 222  sky
@@ -57,8 +57,8 @@ const SECTION_IDENTITY = {
   technologies:    { accent: "#ee76c2", glyph: "⌗" },     // 320  magenta
   soft_skills:     { accent: "#eb7099", glyph: "“" },     // 340  rose
   frontend_platform:{accent: "#d8ed6e", glyph: "▤" },     //  70  lime
-  typescript:      { accent: "#7a6eed", glyph: "TS" },    // 246  indigo
-  react:           { accent: "#ed6ee7", glyph: "⚛" },     // 303  magenta
+  typescript:      { accent: "#7a6eed", glyph: "TS", icon: "logos:typescript-icon" },    // 246  indigo
+  react:           { accent: "#ed6ee7", glyph: "⚛", icon: "logos:react" },     // 303  magenta
 };
 const sectionIdentity = (path) => SECTION_IDENTITY[(path || "").split("/")[0]] || null;
 
@@ -659,6 +659,14 @@ function applyMode(mode, save = true) {
     b.setAttribute("aria-checked", b.dataset.mode === mode ? "true" : "false"));
 }
 
+const RACK_STYLES = ["restrained", "themed", "hardware"];
+// The pre-paint script in index.html sets data-rack on load; this switches it live.
+function setRackStyle(v) {
+  if (!RACK_STYLES.includes(v)) v = "themed";
+  document.documentElement.dataset.rack = v;
+  safeSet("sd_rack_style", v);
+}
+
 /* [NAV] APPEARANCE — an anchored popover, three rows, no modal.
    The rail item said "Appearance" and opened a modal titled "Options" that held
    deck mode (not appearance — it belongs on the Today start card, where it
@@ -845,6 +853,14 @@ const ICON = (name, cls = "") => {
   return `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 };
 
+// Bundled UI icons ("lucide:house", "logos:java"), loaded at boot from
+// vendor/icons-ui.json, which build_icons.mjs fills with the ids quoted in this file.
+let UI_ICONS = {};
+const icon = (id, cls = "") => {
+  const i = UI_ICONS[id];
+  return i ? `<svg class="icon ${cls}" viewBox="0 0 ${i.w} ${i.h}" aria-hidden="true" focusable="false">${i.body}</svg>` : "";
+};
+
 // Screen-reader announcements (aria-live region in index.html).
 const announce = (msg) => { const n = el("#live"); if (n) n.textContent = msg; };
 
@@ -950,21 +966,6 @@ document.addEventListener("pointermove", (e) => {
 });
 // iOS Safari applies :active only when a touch listener exists.
 document.addEventListener("touchstart", () => {}, { passive: true });
-
-// Aurora-mesh pointer parallax (fine pointers only; keyframes consume --par-*).
-if (window.matchMedia("(pointer: fine)").matches) {
-  let _parEv = null, _parRaf = 0;
-  document.addEventListener("pointermove", (e) => {
-    _parEv = e;
-    if (_parRaf || REDUCED()) return;
-    _parRaf = requestAnimationFrame(() => {
-      _parRaf = 0;
-      const s = document.documentElement.style;
-      s.setProperty("--par-x", ((_parEv.clientX / innerWidth - 0.5) * 14).toFixed(1) + "px");
-      s.setProperty("--par-y", ((_parEv.clientY / innerHeight - 0.5) * 10).toFixed(1) + "px");
-    });
-  });
-}
 
 // Floating "+N XP" particle at the answered option.
 function floatXP(amount, anchor) {
@@ -1255,6 +1256,19 @@ function moduleStats(progress) {
     out[mod] = { count: s.count, held: s.held, overdue: s.overdue, avgEase: s.easeSum / s.count, retention: s.retSum / s.count };
   }
   return out;
+}
+
+// Modules with at least one review due today or earlier (same cut as dueReviews).
+const dueModules = () => new Set(dueReviews().map(([, r]) => r.module));
+
+// Rack-unit status lamps. stats = moduleStats(progress), due = dueModules(), both once per render.
+function unitHealth(id, stats, due) {
+  const s = stats[id];
+  return { read: anyFileRead(id), health: s && s.retention < 0.5 ? "weak" : due.has(id) ? "due" : "" };
+}
+function ledHTML(h) {
+  const label = `${h.read ? "read" : "not read"}, ${h.health || "nothing due"}`;
+  return `<span class="led" role="img" aria-label="${label}"><i${h.read ? ' class="on g"' : ""}></i><i${h.health ? ` class="on ${h.health === "weak" ? "r" : "a"}"` : ""}></i></span>`;
 }
 
 // Display name for a module key ("hld/caching" -> "caching") — matches extract.py.
@@ -3988,7 +4002,7 @@ function backupNudgeHTML() {
 // (recovery artifact — never re-imported).
 const BACKUP_KEYS = [
   "sd_progress", "sd_gauntlet", "sd_coach", "sd_study_path",
-  "sd_theme", "sd_theme_mode", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt",
+  "sd_theme", "sd_theme_mode", "sd_rack_style", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt",
   "sd_reader_w", "sd_modules_w", "sd_toc_w", "sd_reader_fs", "sd_reader_full",
   "sd_reader_toc", "sd_reader_modules", "sd_reader_scroll", "sd_last_read",
   "sd_reader_font", "sd_reader_measure", "sd_reader_dropcap", "sd_reader_recall",
@@ -10332,15 +10346,13 @@ if (new URLSearchParams(location.search).get("qa") === "1") {
 }
 
 async function boot() {
-  // [W5] perf: on Save-Data / data-saver connections, mark the root .low-power so
-  // CSS drops the aurora drift animation (mesh visuals stay). Mirrors the other
-  // navigator.connection.saveData guards below.
-  if (navigator.connection && navigator.connection.saveData) document.documentElement.classList.add("low-power");
+  const uiIcons = fetchJSON("vendor/icons-ui.json", {}, "default");
   state.index = await fetchJSON("questions/index.json", null);
   // [TIERS] Curated Senior/Principal membership, DERIVED by extract.py from the
   // `<!-- study-paths -->` block in each <section>/README.md. Generated like the banks.
   // Absent (offline, or a bank that predates it) -> the tier tabs simply do not render.
   STUDY_PATHS = await fetchJSON("questions/paths.json", {}) || {};
+  UI_ICONS = (await uiIcons) || {};
   // [TECH] Same relative-path fetch, deliberately NOT awaited: tech.json is over 1 MB
   // gzipped and nothing on the first screen needs it. renderTech() awaits this exact
   // promise, so the screen is warm on arrival and boot never waits for it.

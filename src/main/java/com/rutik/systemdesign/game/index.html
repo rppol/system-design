@@ -21,6 +21,9 @@
     // never flashes 208px wide before snapping to 60px on load.
     document.documentElement.dataset.rail =
       localStorage.getItem("sd_rail_collapsed") === "1" ? "collapsed" : "expanded";
+    // Rack style (restrained | themed | hardware); setRackStyle() in app.js changes it.
+    var _r = localStorage.getItem("sd_rack_style");
+    document.documentElement.dataset.rack = /^(restrained|hardware)$/.test(_r) ? _r : "themed";
   </script>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="style.css" />
@@ -31,10 +34,6 @@
   <meta name="theme-color" content="#0d1022" />
 </head>
 <body>
-  <div class="backdrop" aria-hidden="true">
-    <div class="mesh m1"></div><div class="mesh m2"></div><div class="mesh m3"></div>
-  </div>
-
   <header class="topbar">
     <div class="brand" id="brandHome" role="button" tabindex="0" title="Home" aria-label="LORA, go to the home screen">LORA<span class="byline">by Rutik</span></div>
     <div class="stats">

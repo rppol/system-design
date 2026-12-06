@@ -16,6 +16,7 @@ const SHELL = [
   "./", "index.html", "app.js", "style.css",
   "manifest.webmanifest", "questions/index.json",
   "apple-touch-icon.png", "icon-512.png", "icon-512-maskable.png",
+  "vendor/icons-ui.json",
 ];
 
 self.addEventListener("install", (e) => {

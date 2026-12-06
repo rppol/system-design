@@ -1,10 +1,10 @@
 /* ============================================================================
    System Design Daily — design system
-   Token-driven, themeable (data-theme on <html>), glass materials over a
-   living aurora-mesh + blueprint-grid backdrop. Vanilla CSS, no build step.
+   Token-driven, themeable (data-theme, data-mode and data-rack on <html>):
+   the shell is a server rack. Vanilla CSS, no build step.
    Sections:
      1. Tokens & themes          6. Quiz & flashcards      11. Reader
-     2. Base & backdrop          7. Results                12. Markdown & code
+     2. Base                     7. Results                12. Markdown & code
      3. Top bar                  8. Progress & charts      13. Diagram lightbox
      4. Buttons                  9. Study & topic picker   14. Theme picker
      5. Home                    10. Footer & states        15. Motion & a11y
@@ -44,8 +44,6 @@
   --mesh-1: #3a5fe0;
   --mesh-2: #7448e0;
   --mesh-3: #4f44dd;
-  --mesh-o: 0.25;
-  --grid-line: rgba(255, 255, 255, 0.032);
 
   --spot: rgba(255, 255, 255, 0.14);   /* pointer-spotlight tint on glass */
   --glass: rgba(255, 255, 255, 0.055);
@@ -152,7 +150,6 @@
   --mesh-1: #a366e8;
   --mesh-2: #e05fb4;
   --mesh-3: #7b5ce0;
-  --mesh-o: 0.28;
 }
 
 :root[data-theme="ember"] {
@@ -166,7 +163,6 @@
   --mesh-1: #f4634f;
   --mesh-2: #f59e42;
   --mesh-3: #ec5d7e;
-  --mesh-o: 0.30;
 }
 
 :root[data-theme="forest"] {
@@ -180,7 +176,6 @@
   --mesh-1: #10b981;
   --mesh-2: #4ade80;
   --mesh-3: #14b8a6;
-  --mesh-o: 0.28;
 }
 
 :root[data-theme="ocean"] {
@@ -194,7 +189,6 @@
   --mesh-1: #3b82f6;
   --mesh-2: #38bdf8;
   --mesh-3: #22d3ee;
-  --mesh-o: 0.24;
 }
 
 :root[data-theme="rose"] {
@@ -208,7 +202,6 @@
   --mesh-1: #f472b6;
   --mesh-2: #e879f9;
   --mesh-3: #fb7185;
-  --mesh-o: 0.32;
 }
 
 :root[data-theme="fire"] {
@@ -222,7 +215,6 @@
   --mesh-1: #ef4444;
   --mesh-2: #f97316;
   --mesh-3: #facc15;
-  --mesh-o: 0.34;
 }
 
 :root[data-theme="obsidian"] {
@@ -238,7 +230,6 @@
   --mesh-1: #4b5566;
   --mesh-2: #8b93a3;
   --mesh-3: #2c333f;
-  --mesh-o: 0.20;
 }
 
 /* Light MODE — applied on top of ANY colour theme via data-mode="light". It
@@ -267,8 +258,6 @@
   --bad: #c2222f;
   --warn: #a04a06;
   --flame: #c2410c;
-  --mesh-o: 0.2;
-  --grid-line: rgba(15, 23, 42, 0.05);
   --spot: color-mix(in srgb, var(--accent) 10%, transparent);
   --glass: color-mix(in srgb, var(--bg-2) 62%, transparent);
   --glass-2: color-mix(in srgb, var(--bg-2) 88%, transparent);
@@ -284,10 +273,62 @@
      One Dark prose in every theme (hard limit, game/CLAUDE.md). */
 }
 /* The reader inherits the theme's own --muted, --faint and --fs-2xs from :root, so
-   these UI values (4.5:1 on glass over the aurora, 11px floor) stop at its edge. */
+   these UI values (4.5:1 on the shell surfaces, 11px floor) stop at its edge. */
 :where(body > :not(#reader, .mermaid-overlay)) { --muted: var(--ui-muted); --faint: var(--ui-faint); --fs-2xs: 0.6875rem; }
 
-/* ---------- 2. Base & backdrop ------------------------------------------ */
+/* Rack tokens: --door is the rail (cabinet door), --face a unit faceplate. They and
+   the glass, radius and shadow remaps sit behind the same firewall, so the reader
+   computes the :root values. Ground stays --bg; LEDs are --good/--warn/--bad; cable
+   is --accent (dark) or --accent-text (light); fiber is --faint. */
+:where(body > :not(#reader, .mermaid-overlay)) {
+  --door: color-mix(in srgb, var(--mesh-1) 24%, var(--floor));
+  --face: color-mix(in srgb, var(--text) 7%, var(--bg));
+  --glass: var(--face);
+  --glass-2: color-mix(in srgb, var(--text) 11%, var(--bg));
+  --glass-brd: color-mix(in srgb, var(--text) 13%, transparent);
+  --glass-brd-hi: color-mix(in srgb, var(--text) 26%, transparent);
+  --glass-hilite: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --topbar-bg: var(--bg);
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --radius: 8px; --radius-lg: 10px; --radius-sm: 6px;
+}
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) {
+  --door: color-mix(in srgb, var(--mesh-1) 18%, #dde1ea);
+  --face: color-mix(in srgb, var(--mesh-1) 3%, #ffffff);
+  --glass-2: color-mix(in srgb, var(--mesh-1) 7%, #f7f8fc);
+  --glass-brd: color-mix(in srgb, var(--text) 16%, transparent);
+  --glass-brd-hi: color-mix(in srgb, var(--text) 32%, transparent);
+  --glass-hilite: inset 0 1px 0 #ffffff;
+  --shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+/* Each rack style overrides after light mode, then re-states its own light values. */
+:where([data-rack="restrained"] body > :not(#reader, .mermaid-overlay)) {
+  --door: color-mix(in srgb, var(--bg) 55%, var(--floor));
+  --face: color-mix(in srgb, var(--text) 5%, var(--bg));
+  --glass-hilite: 0 0 transparent;
+  --radius: 10px; --radius-lg: 12px; --radius-sm: 8px;
+}
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) {
+  --door: color-mix(in srgb, var(--mesh-1) 30%, #272b34);
+  --face: color-mix(in srgb, var(--text) 11%, var(--bg));
+  --glass-brd: rgba(0, 0, 0, 0.72);
+  --glass-hilite: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  --radius: 5px; --radius-lg: 6px; --radius-sm: 4px;
+}
+:where([data-rack="restrained"][data-mode="light"] body > :not(#reader, .mermaid-overlay)) {
+  --door: color-mix(in srgb, var(--bg) 45%, #ffffff);
+  --face: #ffffff;
+}
+:where([data-rack="hardware"][data-mode="light"] body > :not(#reader, .mermaid-overlay)) {
+  --door: color-mix(in srgb, var(--mesh-1) 12%, #cdd2db);
+  --face: color-mix(in srgb, var(--mesh-1) 4%, #f3f5f8);
+  --glass-brd: rgba(13, 23, 44, 0.3);
+  --glass-hilite: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgba(13, 23, 44, 0.12);
+}
+
+/* ---------- 2. Base ------------------------------------------------------ */
 
 * { box-sizing: border-box; }
 html { background: var(--bg); scrollbar-width: thin; scrollbar-color: var(--glass-brd-hi) transparent; }
@@ -325,41 +366,6 @@ svg.icon { width: 15px; height: 15px; vertical-align: -2px; flex: 0 0 auto; }
 .freeze-chip svg.icon, .combo svg.icon { width: 12px; height: 12px; vertical-align: -1px; }
 .rusty-note svg.icon { width: 14px; height: 14px; color: var(--faint); }
 
-/* The living backdrop: aurora mesh + blueprint grid. Everything floats above it;
-   without it, glass surfaces have nothing to refract. */
-.backdrop { position: fixed; inset: 0; z-index: -2; overflow: hidden; background: var(--bg); }
-.backdrop::after {
-  content: ""; position: absolute; inset: 0;
-  background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 32px 32px;
-  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 90%);
-  mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 90%);
-}
-.mesh {
-  position: absolute; width: 58vmax; height: 58vmax; border-radius: 50%;
-  filter: blur(110px); opacity: var(--mesh-o); will-change: transform;
-  transition: opacity 0.6s ease, background 0.6s ease;
-  transform: translate(var(--par-x, 0px), var(--par-y, 0px));
-}
-/* --par-x/--par-y: pointer parallax offsets (set on <html> by JS, fine pointers only) */
-.mesh.m1 { background: var(--mesh-1); top: -22vmax; left: -14vmax; animation: drift-a 76s ease-in-out infinite alternate; }
-.mesh.m2 { background: var(--mesh-2); top: -8vmax; right: -20vmax; animation: drift-b 64s ease-in-out infinite alternate; }
-.mesh.m3 { background: var(--mesh-3); bottom: -26vmax; left: 22vw; animation: drift-c 88s ease-in-out infinite alternate; }
-@keyframes drift-a {
-  from { transform: translate(var(--par-x, 0px), var(--par-y, 0px)); }
-  to { transform: translate(calc(9vw + var(--par-x, 0px)), calc(7vh + var(--par-y, 0px))) scale(1.12); }
-}
-@keyframes drift-b {
-  from { transform: translate(calc(var(--par-x, 0px) * -1.6), calc(var(--par-y, 0px) * -1.6)); }
-  to { transform: translate(calc(-8vw - var(--par-x, 0px) * 1.6), calc(10vh - var(--par-y, 0px) * 1.6)) scale(0.94); }
-}
-@keyframes drift-c {
-  from { transform: translate(calc(var(--par-x, 0px) * 0.8), calc(var(--par-y, 0px) * 0.8)); }
-  to { transform: translate(calc(6vw + var(--par-x, 0px) * 0.8), calc(-8vh + var(--par-y, 0px) * 0.8)) scale(1.08); }
-}
-
 main { flex: 1; width: 100%; max-width: 48.75rem; margin: 0 auto; padding: 30px 22px 48px; }
 
 /* ---------- 3. Top bar ---------------------------------------------------- */
@@ -370,8 +376,6 @@ main { flex: 1; width: 100%; max-width: 48.75rem; margin: 0 auto; padding: 30px 
   padding-top: calc(12px + env(safe-area-inset-top));
   position: sticky; top: 0; z-index: 5;
   background: var(--topbar-bg);
-  -webkit-backdrop-filter: blur(22px) saturate(1.7);
-  backdrop-filter: blur(22px) saturate(1.7);
   border-bottom: 1px solid var(--glass-brd);
 }
 .brand { font-weight: 800; letter-spacing: -0.02em; font-size: 1.1875rem; white-space: nowrap; cursor: pointer; }
@@ -1851,7 +1855,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
 
 /* ---------- 13. Diagram lightbox (Mermaid + ASCII, pan & zoom) ------------- */
 
-/* z-index ladder: backdrop -2, topbar 5, reader 40, confetti 50, tooltip 60,
+/* z-index ladder: topbar 5, reader 40, confetti 50, tooltip 60,
    xp-float 70, toast/help 80, pause-sheet 85, lightbox/boss-intro 90, palette 92,
    coach-mark/moment 95 */
 .mermaid-overlay {
@@ -1894,7 +1898,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
 .theme-pop {
   position: fixed; top: 58px; right: 18px; z-index: 60;
   min-width: 210px; padding: 8px;
-  background: color-mix(in srgb, var(--bg-2) 92%, transparent);   /* near-opaque so labels stay crisp over the mesh backdrop */
+  background: color-mix(in srgb, var(--bg-2) 92%, transparent);
   -webkit-backdrop-filter: blur(26px) saturate(1.6);
   backdrop-filter: blur(26px) saturate(1.6);
   border: 1px solid var(--glass-brd-hi); border-radius: var(--radius);
@@ -2018,9 +2022,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
   .mm-grip { width: 32px; height: 32px; }
   /* [perf] Scroll-path glass diet: these cards live INSIDE the scrolling
      content, so each one re-samples and re-blurs its backdrop every frame
-     while it moves — the main scroll-jank source on phone GPUs. The aurora
-     behind them is already blurred, so dropping the filter is visually
-     near-lossless; the translucent tints stay. Fixed chrome (topbar, tabbar)
+     while it moves — the main scroll-jank source on phone GPUs. Fixed chrome (topbar, tabbar)
      and transient overlays keep their glass. */
   .topic-card, .tile, .badge, .opt, .reveal, .review-card,
   .sectiontile, .modrow, .pathnode {
@@ -2080,9 +2082,6 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
-  /* Must out-specify .mesh.m1/.m2/.m3 (0-2-0), which is where the drift is
-     declared — a bare `.mesh` here is 0-1-0 and silently loses. */
-  .mesh.m1, .mesh.m2, .mesh.m3 { animation: none; }
   html { scroll-behavior: auto; }
   /* The blanket rule zeroes durations, not delays, so a staggered `backwards` fill
      still hid content. Scoped like the blocks below: the reader keeps its timing. */
@@ -2109,20 +2108,6 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
   }
 }
 
-/* [W5] perf: drop the aurora drift where it costs the most — narrow viewports
-   (mobile GPUs) and Save-Data / data-saver connections (.low-power set in boot()).
-   The mesh visuals (colour, blur, opacity) stay; only the infinite drift stops.
-   Selectors must carry the .m1/.m2/.m3 class too: the drift is declared on
-   `.mesh.m1` (0-2-0), so a bare `.mesh` rule (0-1-0) loses on specificity and
-   the pause never applied — every phone kept animating three 110px-blurred
-   58vmax circles forever. */
-/* Rule 9: the drifting aurora is a PERFORMANCE concern, so branch on the signals
-   that actually describe the device's ability and the user's preference — not on
-   a width, which was only ever a proxy for "probably a phone". */
-@media (prefers-reduced-motion: reduce), (update: slow) {
-  .mesh.m1, .mesh.m2, .mesh.m3 { animation: none; }
-}
-.low-power .mesh.m1, .low-power .mesh.m2, .low-power .mesh.m3 { animation: none; }
 
 /* ---------- 16. Graphics & delight (round 2) ------------------------------- */
 
@@ -2523,7 +2508,7 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
   color: var(--muted); font-size: var(--fs-sm);
 }
 
-/* moments: full-screen milestone celebration (glass over the mesh) */
+/* moments: full-screen milestone celebration */
 .moment {
   position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--bg) 62%, transparent);
@@ -2651,7 +2636,6 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
 .combo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 96px; }
 
 /* boss staging: full-screen interstitial + ambient warn/gold dim while it plays */
-body.boss-mode .mesh { filter: saturate(1.6) hue-rotate(-14deg) brightness(0.92); }
 .boss-intro {
   position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(ellipse at center,
@@ -2947,7 +2931,6 @@ body.boss-mode .mesh { filter: saturate(1.6) hue-rotate(-14deg) brightness(0.92)
 .lg-h { font-size: 0.6875rem; color: var(--muted); }
 
 /* ---- [C] interviewer ---- */
-body.interview-mode .backdrop { opacity: 0.4; }
 body.interview-mode #app::before {
   content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
   background: radial-gradient(120% 80% at 50% 0%, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
@@ -3122,8 +3105,7 @@ body.interview-mode #app::before {
   display: none;   /* the < 47rem media query flips this to flex */
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
   height: var(--tabbar-h); align-items: stretch;
-  background: var(--topbar-bg);
-  -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  background: var(--door);
   border-top: 1px solid var(--glass-brd);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -3340,8 +3322,7 @@ html.is-apk .tx-chip, html.is-apk .tx-minirole, html.is-apk .tx-role { min-heigh
     display: flex; flex-direction: column; gap: 2px;
     padding: calc(14px + env(safe-area-inset-top)) 9px 14px;
     padding-left: calc(9px + env(safe-area-inset-left));   /* notch, landscape */
-    background: var(--topbar-bg);
-    -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+    background: var(--door);
     border-right: 1px solid var(--glass-brd);
   }
   body.nav-hidden .rail { display: none; }
@@ -3695,3 +3676,206 @@ body.nav-hidden #tabbar { display: none !important; }
 }
 .ap-switch[aria-checked="true"] .ap-knob { transform: translateX(18px); background: var(--accent-ink); }
 @media (prefers-reduced-motion: reduce) { .ap-knob { transition: none; } }
+
+/* [RACK:shared] */
+/* ============================================================================
+   Rack world: shell, buttons and the shared components every lane uses.
+   Every selector is wrapped in the firewall :where(body > :not(#reader, ...)),
+   so it keeps its component's own specificity and never reaches the reader.
+   Rack styles prefix the same :where with [data-rack=...] or [data-mode=...].
+   Lanes put their own rules in the [RACK:<lane>] blocks below, not here.
+   ========================================================================== */
+
+/* Glass is gone: every shell surface is opaque, so a blur only costs frames. */
+:where(body > :not(#reader, .mermaid-overlay)),
+:where(body > :not(#reader, .mermaid-overlay)) * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* Press: down fast, release on the spring; a new press interrupts mid-flight. */
+:where(body > :not(#reader, .mermaid-overlay)) button {
+  transition: color var(--dur-fast) ease, background var(--dur-fast) ease, border-color var(--dur-fast) ease,
+              box-shadow var(--dur-fast) ease, transform var(--dur-spring) var(--spring);
+}
+:where(body > :not(#reader, .mermaid-overlay)) button:active:not(:disabled) {
+  transform: scale(0.97); transition-duration: var(--dur-press); transition-timing-function: var(--ease-out);
+}
+
+/* --- cabinet door (rail) and its hardware ------------------------------- */
+.rail-item { border: 1px solid transparent; }
+.rail-item .railicon { color: var(--faint); }
+.rail-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.rail-item.active { background: var(--face); border-color: var(--glass-brd); box-shadow: var(--glass-hilite); }
+.rail-item.active .railicon, .tab.active .tabicon { color: var(--accent-text); }
+:where(:root:not([data-rack="restrained"]):not([data-mode="light"])) :is(.rail-item.active .railicon, .tab.active .tabicon) {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 65%, transparent));
+}
+/* Hinges on the left edge, a handle on the right; pseudo-elements so no markup changes. */
+:where(:root:not([data-rack="restrained"])) .rail::before,
+:where(:root:not([data-rack="restrained"])) .rail::after {
+  content: ""; position: absolute; pointer-events: none;
+  --metal: linear-gradient(90deg,
+    color-mix(in srgb, var(--text) 22%, var(--door)),
+    color-mix(in srgb, var(--text) 62%, var(--door)) 45%,
+    color-mix(in srgb, var(--text) 22%, var(--door)));
+}
+:where(:root:not([data-rack="restrained"])) .rail::before {
+  left: 1px; top: 0; bottom: 0; width: 6px;
+  background: var(--metal) left 0 top 16% / 6px 44px no-repeat, var(--metal) left 0 bottom 16% / 6px 44px no-repeat;
+}
+:where(:root:not([data-rack="restrained"])) .rail::after {
+  right: 3px; top: 50%; width: 5px; height: 88px; margin-top: -44px; border-radius: 3px;
+  background: var(--metal); box-shadow: 0 2px 3px rgba(0, 0, 0, 0.3);
+}
+:where([data-rack="hardware"]) .rail {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, color-mix(in srgb, var(--door) 90%, #ffffff), var(--door));
+  border-right-color: rgba(0, 0, 0, 0.6);
+}
+:where([data-rack="hardware"]) .rail-item.active {
+  background: rgba(0, 0, 0, 0.28); border-color: transparent;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+:where([data-rack="hardware"][data-mode="light"]) .rail-item.active {
+  background: rgba(13, 23, 44, 0.08); box-shadow: inset 0 1px 2px rgba(13, 23, 44, 0.22), 0 1px 0 #ffffff;
+}
+:where([data-rack="restrained"]) .rail-item.active { border-color: transparent; }
+
+/* --- header chrome ------------------------------------------------------- */
+.daychip { border-radius: var(--radius-sm); background: var(--face); box-shadow: var(--glass-hilite); }
+#moreBtn { border-radius: var(--radius-sm); }
+
+/* --- buttons ------------------------------------------------------------- */
+:where(body > :not(#reader, .mermaid-overlay)) .ghost,
+:where(body > :not(#reader, .mermaid-overlay)) .btn2 {
+  background: var(--face); color: var(--text); font-weight: 600;
+  border: 1px solid var(--glass-brd); box-shadow: var(--glass-hilite), var(--shadow-sm);
+}
+:where(body > :not(#reader, .mermaid-overlay)) .ghost:hover,
+:where(body > :not(#reader, .mermaid-overlay)) .btn2:hover { background: var(--glass-2); border-color: var(--glass-brd-hi); }
+:where(body > :not(#reader, .mermaid-overlay)) .cta,
+:where(body > :not(#reader, .mermaid-overlay)) .next,
+:where(body > :not(#reader, .mermaid-overlay)) .row .primary {
+  background: var(--accent); color: var(--accent-ink); border-radius: var(--radius-sm);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-sm);
+}
+:where(body > :not(#reader, .mermaid-overlay)) .cta:hover,
+:where(body > :not(#reader, .mermaid-overlay)) .next:hover,
+:where(body > :not(#reader, .mermaid-overlay)) .row .primary:hover {
+  background: color-mix(in srgb, var(--accent) 86%, #ffffff);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-sm);
+}
+/* Light mode: the pale accents fail on white, so the fill takes the darkened text accent. */
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) .cta,
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) .next,
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) .row .primary { background: var(--accent-text); color: #ffffff; }
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) .cta:hover,
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) .next:hover,
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) .row .primary:hover { background: color-mix(in srgb, var(--accent-text) 88%, #000000); }
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) .ghost,
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) .btn2 {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--face) 86%, #ffffff), var(--face));
+}
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) .cta,
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) .next,
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) .row .primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+:where([data-rack="restrained"] body > :not(#reader, .mermaid-overlay)) :is(.ghost, .btn2, .cta, .next, .row .primary) { box-shadow: none; }
+
+/* --- faceplates: tiles and review cards ---------------------------------- */
+:where(body > :not(#reader, .mermaid-overlay)) .tile,
+:where(body > :not(#reader, .mermaid-overlay)) .review-card {
+  background: var(--face); border: 1px solid var(--glass-brd); border-radius: var(--radius);
+  box-shadow: var(--glass-hilite), var(--shadow-sm);
+}
+:where(body > :not(#reader, .mermaid-overlay)) .tile:hover { background: var(--glass-2); border-color: var(--glass-brd-hi); }
+:where(body > :not(#reader, .mermaid-overlay)) :is(.tile, .review-card, .topic-card)::after { content: none; }
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) :is(.tile, .review-card) {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--face) 92%, #ffffff), var(--face));
+}
+
+/* --- screen header ------------------------------------------------------- */
+:where(body > :not(#reader, .mermaid-overlay)) .hero { text-align: left; margin: 2px 0 18px; }
+:where(body > :not(#reader, .mermaid-overlay)) .hero h1 {
+  font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: var(--tr-title);
+  font-weight: 700; margin: 0 0 4px;
+}
+:where(body > :not(#reader, .mermaid-overlay)) .hero-row { justify-content: flex-start; }
+:where(body > :not(#reader, .mermaid-overlay)) .crumb { font-size: 0.8125rem; margin-bottom: 6px; }
+:where(body > :not(#reader, .mermaid-overlay)) .crumb-seg { font-weight: 500; }
+:where(body > :not(#reader, .mermaid-overlay)) .topicbar { gap: 12px; }
+
+/* --- segmented controls: path filter and sub-navigation ------------------ */
+:where(body > :not(#reader, .mermaid-overlay)) .pathswitch,
+:where(body > :not(#reader, .mermaid-overlay)) .subnav {
+  gap: 0; padding: 0; overflow: hidden; border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-brd); background: color-mix(in srgb, var(--bg) 55%, #000000);
+}
+:where([data-mode="light"] body > :not(#reader, .mermaid-overlay)) :is(.pathswitch, .subnav) { background: var(--face); }
+:where(body > :not(#reader, .mermaid-overlay)) .pathswitch-label {
+  align-self: stretch; display: flex; align-items: center; margin: 0; padding: 0 10px;
+  font-family: var(--mono); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.08em;
+  margin-top: -1px; border-top: 1px solid var(--glass-brd);
+}
+:where(body > :not(#reader, .mermaid-overlay)) .pathopt,
+:where(body > :not(#reader, .mermaid-overlay)) .subtab {
+  flex: 1 0 auto; margin-top: -1px; padding: 6px 13px; border: 0; border-radius: 0;
+  border-top: 1px solid var(--glass-brd); border-left: 1px solid var(--glass-brd);
+  background: none; color: var(--muted); font-family: var(--font-ui); font-size: var(--fs-md); font-weight: 500;
+}
+:where(body > :not(#reader, .mermaid-overlay)) :is(.pathswitch, .subnav) > :first-child { border-left: 0; }
+:where(body > :not(#reader, .mermaid-overlay)) .pathopt:hover,
+:where(body > :not(#reader, .mermaid-overlay)) .subtab:hover { color: var(--text); }
+:where(body > :not(#reader, .mermaid-overlay)) .pathopt.on,
+:where(body > :not(#reader, .mermaid-overlay)) .subtab.on {
+  background: var(--face); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-text);
+}
+:where([data-rack="restrained"] body > :not(#reader, .mermaid-overlay)) :is(.pathopt.on, .subtab.on) { box-shadow: none; }
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) :is(.pathswitch, .subnav) {
+  padding: 2px; gap: 2px; border-color: transparent; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) :is(.pathopt, .subtab, .pathswitch-label) { margin-top: 0; border: 0; border-radius: 3px; }
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) :is(.pathopt.on, .subtab.on) {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--face) 80%, #ffffff), var(--face));
+  box-shadow: var(--glass-hilite), 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+:where([data-rack="hardware"] body > :not(#reader, .mermaid-overlay)) :is(.pathopt.on, .subtab.on)::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; vertical-align: 1px;
+  border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent);
+}
+
+/* --- status LEDs (ledHTML in app.js) ------------------------------------- */
+:where(body > :not(#reader, .mermaid-overlay)) .led { display: inline-flex; align-items: center; gap: 5px; }
+:where(body > :not(#reader, .mermaid-overlay)) .led i {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 16%, var(--face)); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.4);
+}
+:where(body > :not(#reader, .mermaid-overlay)) .led .g { --lamp: var(--good); }
+:where(body > :not(#reader, .mermaid-overlay)) .led .a { --lamp: var(--warn); }
+:where(body > :not(#reader, .mermaid-overlay)) .led .r { --lamp: var(--bad); }
+:where(body > :not(#reader, .mermaid-overlay)) .led .on { background: var(--lamp); }
+:where(:root:not([data-rack="restrained"]):not([data-mode="light"]) body > :not(#reader, .mermaid-overlay)) .led .on {
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--lamp) 70%, transparent);
+}
+/* [/RACK:shared] */
+
+/* [RACK:today] */
+/* [/RACK:today] */
+
+/* [RACK:practice] */
+/* [/RACK:practice] */
+
+/* [RACK:study] */
+/* [/RACK:study] */
+
+/* [RACK:quiz] */
+/* [/RACK:quiz] */
+
+/* [RACK:tech] */
+/* [/RACK:tech] */
+
+/* [RACK:progress] */
+/* [/RACK:progress] */
+
+/* [RACK:overlays] */
+/* [/RACK:overlays] */

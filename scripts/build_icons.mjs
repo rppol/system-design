@@ -18,6 +18,11 @@
 // pre-rendered .mmz, which already has the icon baked in.
 //
 // Add a pack: append to PACKS. Each must be an installed @iconify-json/<name>.
+//
+// Second output, vendor/icons-ui.json: the app UI's own icons, read by icon(id)
+// in app.js. It holds only the ids app.js names as quoted literals
+// ("lucide:house", "logos:java", "simple-icons:redis"), so write ids in full,
+// never assembled from parts. An id no pack has fails the build.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,14 +40,19 @@ const PACKS = [
 
 fs.mkdirSync(VENDOR, { recursive: true });
 
-for (const { name, pkg } of PACKS) {
+const loadPack = (pkg) => {
   const src = path.join(REPO, "node_modules", pkg, "icons.json");
-  if (!fs.existsSync(src)) {
-    console.error(`[icons] MISSING ${pkg} — is it in devDependencies and installed?`);
-    process.exitCode = 1;
-    continue;
-  }
-  const pack = JSON.parse(fs.readFileSync(src, "utf8"));
+  if (fs.existsSync(src)) return JSON.parse(fs.readFileSync(src, "utf8"));
+  console.error(`[icons] MISSING ${pkg} — is it in devDependencies and installed?`);
+  process.exitCode = 1;
+  return null;
+};
+const loaded = { lucide: loadPack("@iconify-json/lucide") };
+
+for (const { name, pkg } of PACKS) {
+  const pack = loadPack(pkg);
+  if (!pack) continue;
+  loaded[name] = pack;
   // The pack JSON is already the exact shape registerIconPacks() wants
   // ({ prefix, icons, width, height, ... }). Re-stringify minified to drop any
   // stray whitespace; keep it byte-stable across runs (sorted keys not needed —
@@ -52,4 +62,21 @@ for (const { name, pkg } of PACKS) {
   const kb = (fs.statSync(out).size / 1024).toFixed(0);
   console.log(`[icons] ${name}: ${Object.keys(pack.icons).length} icons -> ${path.relative(REPO, out)} (${kb} KB)`);
 }
+// UI subset: { "<prefix>:<name>": { w, h, body } }, aliases resolved to their parent.
+const APP = path.join(REPO, "src/main/java/com/rutik/systemdesign/game/app.js");
+const ids = new Set([...fs.readFileSync(APP, "utf8").matchAll(/["'`]((?:lucide|logos|simple-icons):[a-z0-9-]+)["'`]/g)].map((m) => m[1]));
+const ui = {};
+for (const id of [...ids].sort()) {
+  const [prefix, name] = id.split(":");
+  const pack = loaded[prefix];
+  const icon = pack && (pack.icons[name] || pack.icons[pack.aliases?.[name]?.parent]);
+  if (!icon) {
+    console.error(`[icons] app.js names ${id}, which no bundled pack has`);
+    process.exitCode = 1;
+    continue;
+  }
+  ui[id] = { w: icon.width || pack.width || 16, h: icon.height || pack.height || 16, body: icon.body };
+}
+fs.writeFileSync(path.join(VENDOR, "icons-ui.json"), JSON.stringify(ui));
+console.log(`[icons] ui: ${Object.keys(ui).length} icons -> ${path.relative(REPO, path.join(VENDOR, "icons-ui.json"))}`);
 console.log("[icons] done");

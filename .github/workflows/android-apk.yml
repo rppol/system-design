@@ -120,6 +120,7 @@ jobs:
           for f in assets/www/game/index.html assets/www/game/app.js \
                    assets/www/game/style.css assets/www/game/sw.js \
                    assets/www/game/vendor/mermaid.min.js \
+                   assets/www/game/vendor/icons-ui.json \
                    assets/www/game/questions/index.json \
                    assets/www/game/questions/paths.json \
                    assets/www/game/questions/tech.json; do
