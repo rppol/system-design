@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: applied-ml -->
 
-The 228 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 346 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Applied ML** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -18,6 +18,12 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 Mastra's voice layer is provider-shaped: an agent holds a voice object, and this package is the implementation backed by OpenAI's hosted speech endpoints -- transcription for incoming audio, synthesis for outgoing text -- so switching vendors is a constructor change rather than a rewrite of the agent.
 
 Reach for it when a TypeScript Mastra agent needs to hear and talk and OpenAI is already the model provider. The limits are the hosted ones: each turn costs a network round trip on top of the model call, audio is billed separately from text, and the voice catalogue is fixed. A speech-to-speech realtime model removes the two extra hops when latency is the product.
+
+### Abridge
+**Short:** Healthcare AI product that records patient visits and writes clinical notes into Epic.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1, applied-ml/nlp-and-text @2
 
 ### ADTK
 **Short:** Anomaly Detection Toolkit: composable rule- and model-based detectors for time-series outliers.
@@ -49,6 +55,12 @@ Everything runs through a dataset object carrying features, labels, protected at
 
 Take it when you need the widest menu of published mitigations, or when a specific paper's method has to be reproduced. The cost is ergonomics: the dataset wrapper does not compose naturally with a scikit-learn pipeline, and the breadth means choosing among a dozen methods that optimize incompatible definitions. Fairlearn is the smaller, more idiomatic choice when group metrics plus one reduction is enough.
 
+### Aion-1.0-Instruct
+**Short:** Small 2.3B instruction-tuned language model under the MIT licence.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1
+
 ### Albumentations
 **Short:** Fast image augmentation library that keeps masks, boxes and keypoints in sync with geometric transforms.
 **Kind:** tech
@@ -73,6 +85,20 @@ Reach for it when the stakeholder question is what would have to change, or whic
 **Lang:** python
 **Roles:** applied-ml/nlp-and-text @1
 
+### Amazon Comprehend
+**Short:** AWS managed NLP service for entities, sentiment, key phrases, language detection and PII detection.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1
+**Link:** https://aws.amazon.com/comprehend/
+
+### Amazon Personalize
+**Short:** AWS managed recommendation service that trains and serves personalised ranking from user event data.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/recommenders-and-graph-ml @1
+**Link:** https://aws.amazon.com/personalize/
+
 ### Amazon RCF
 **Short:** AWS Random Cut Forest anomaly detection, offered inside CloudWatch and Kinesis Data Analytics for streaming signals.
 **Kind:** tech
@@ -82,6 +108,26 @@ Reach for it when the stakeholder question is what would have to change, or whic
 Random Cut Forest builds an ensemble of trees over random subsamples, each recursively cutting the bounding box at a dimension chosen with probability proportional to its range. A point's score comes from how much tree structure has to change to accommodate it -- isolated points sit shallow and displace many others -- and the structure supports incremental insert and delete, which is what makes it work on an unbounded stream.
 
 Reach for it inside AWS when you want unsupervised anomaly scores on a metric stream with no labels and no training job of your own. It returns a score, not a verdict, so the threshold is still yours to choose, and it is weak on strongly seasonal signals unless you shingle the input into lagged windows first. Off AWS, Isolation Forest is the same idea in batch form.
+
+### Amazon Rekognition
+**Short:** AWS managed service that analyses images and video for objects, faces, text and unsafe content.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://aws.amazon.com/rekognition/
+
+### Amazon Transcribe
+**Short:** AWS managed speech-to-text service for batch and streaming audio.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://aws.amazon.com/transcribe/
+
+### anomalib
+**Short:** Intel library for visual anomaly detection with PatchCore, PaDiM, EfficientAD and WinCLIP, with OpenVINO export.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1, applied-ml/vision-speech-and-multimodal @2
 
 ### Anthropic Claude Haiku
 **Short:** Anthropic's small, fast Claude model tier; the cheap worker model for narrow high-volume subtasks.
@@ -93,11 +139,37 @@ Haiku shares the API surface, tool-use protocol and system-prompt behaviour of t
 
 Route to it the steps that are narrow and well specified: classification, extraction into a schema, routing, summarizing one chunk, judging a single criterion. It gives up depth on multi-step reasoning and long agent trajectories, where a larger model is often cheaper overall because it needs fewer attempts. The usual shape is a cascade -- Haiku first, escalate when a validator or a confidence check says so.
 
+### Anthropic Claude Sonnet 5.5
+**Short:** Anthropic Claude Sonnet 5.5 model with a 1M-token context window.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, llm-apps/prompting-context-and-structured-output @3
+**Link:** https://docs.claude.com/en/docs/about-claude/models/overview
+
 ### anthropic.tokenizer
 **Short:** Anthropic SDK token counting used to size a prompt against the context window before sending it.
 **Kind:** api
 **Lang:** python
 **Roles:** applied-ml/nlp-and-text @1, llm-apps/prompting-context-and-structured-output @2
+
+### AssemblyAI
+**Short:** Speech-to-text API with streaming and audio intelligence such as summaries and speaker labels.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://www.assemblyai.com/
+
+### AutoGluon-TimeSeries
+**Short:** AutoGluon module for time-series forecasting that ensembles pretrained foundation models with statistical models.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1
+
+### bacondecomp
+**Short:** Package that decomposes a two-way fixed-effects DiD estimate into Goodman-Bacon weights.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
 
 ### Berkeley Neural Parser
 **Short:** Self-attentive constituency parser (~95 F1) that plugs into spaCy to produce syntactic parse trees.
@@ -157,6 +229,13 @@ It implements gradient- and perturbation-based attribution behind one uniform `a
 
 Reach for it to debug a specific wrong prediction, to sanity-check that a model is not keying on a leaked or spurious feature, or to produce a saliency overlay for a review. Be precise about what it is not: this is correlational input attribution, not mechanistic interpretability — it says which inputs mattered, never what a circuit inside the network computes.
 
+### Cartesia
+**Short:** Low-latency text-to-speech API for voice agents.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://cartesia.ai/
+
 ### Cartesia Sonic
 **Short:** Cartesia's low-latency streaming text-to-speech model, targeted at sub-100ms first-audio for voice agents.
 **Kind:** model
@@ -177,6 +256,24 @@ Uplift is the difference between what a user does when treated and when not, whi
 
 Reach for it when budget is limited and you need to rank who is persuadable rather than prove the campaign worked on average. Evaluation is the hard part: with no per-person ground truth, Qini and AUUC curves depend on a randomized holdout, and without one every confounder in the assignment flows straight into the estimated uplift.
 
+### changepoint
+**Short:** R package for change-point detection with PELT and binary segmentation.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/timeseries-and-anomaly @1
+
+### chronos-forecasting
+**Short:** Python package for Chronos pretrained time-series models that make zero-shot probabilistic forecasts.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1
+
+### circuit-tracer
+**Short:** Library that builds and prunes attribution graphs from transcoders to trace model circuits.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
+
 ### CircuitsVis
 **Short:** Embeddable interactive visualizations of attention patterns and neuron activations for interpretability notebooks.
 **Kind:** tech
@@ -186,6 +283,13 @@ Reach for it when budget is limited and you need to rank who is persuadable rath
 It renders interpretability views -- attention patterns per head and layer, neuron activations coloured over the token stream -- as React components that embed in a notebook cell or a static web page, built from Python data you already hold. Because they are components rather than rendered images, the views stay interactive: hover a token to trace its attention, page through heads, scrub a long sequence.
 
 Reach for it when writing up mechanistic-interpretability work you want a reader to explore rather than squint at. It draws activations and does not compute them, so it pairs with TransformerLens or NNsight for the hooks that produce the tensors. The standing caveat on every attention picture applies: a bright cell shows where weight went, not what the model computed with it.
+
+### Claude Opus 5.5
+**Short:** Anthropic Claude Opus 5.5 model with text and image input and a 1M-token context.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, llm-apps/prompting-context-and-structured-output @3
+**Link:** https://docs.claude.com/en/docs/about-claude/models/overview
 
 ### CLIP
 **Short:** Contrastively trained image-text model placing pictures and captions in one embedding space for search.
@@ -206,6 +310,18 @@ It remains the default when you need one vector space spanning both modalities: 
 This is the specific OpenAI checkpoint downstream work standardized on: a Vision Transformer Large over 14-pixel patches at 224-pixel input, with a 336-pixel variant that quadruples the patch count for finer detail. It became the vision tower of the first generation of open VLMs and the text conditioner of the earliest Stable Diffusion releases, so a great deal of published tooling assumes exactly this embedding space.
 
 Pick it when compatibility with that ecosystem matters -- reusing an existing index, a LoRA, or a published result measured against it. For a fresh system there is little reason to: SigLIP and the open CLIP reproductions retrieve better at comparable cost, and the low fixed input resolution is the binding constraint on anything involving small text or fine detail.
+
+### COLMAP
+**Short:** Structure-from-motion and multi-view stereo pipeline that estimates camera poses for NeRF and 3D Gaussian splatting.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### ComfyUI
+**Short:** Node-based local app for image and video generation with diffusion models.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### CoNLL-U
 **Short:** Tab-separated file format for Universal Dependencies treebanks; read in Python via the conllu package.
@@ -246,6 +362,12 @@ Reach for it when a number needs a defensible error bar and you would rather not
 Features are declared in a template file rather than in code: a line like `U01:%x[-1,0]` expands into one feature per observed value of the token one position back, and the trainer materializes that full feature set from the corpus before maximizing the log-likelihood with L-BFGS. Data is column format -- one token per line, gold label last, blank line between sequences -- driven by the `crf_learn` and `crf_test` binaries.
 
 It is fast, tiny and CPU-only, which still suits chunking a narrow domain with hand-built features and little training data. For anything broader the template language is a straitjacket and the project is long dormant: sklearn-crfsuite gives the same model with Python feature functions, and a fine-tuned encoder beats both once you have labels and a GPU.
+
+### D-FINE
+**Short:** Real-time DETR object detector with distribution refinement, Apache 2.0.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### DAGitty
 **Short:** DAGitty: browser tool for drawing causal graphs and deriving valid adjustment sets for confounding.
@@ -297,6 +419,12 @@ It is the PyTorch port of the same project, keeping the feature-column declarati
 
 Take it when the shop is PyTorch and you want a published architecture as a baseline quickly. Its model zoo lags the TensorFlow version and both are lightly maintained, so read the source before trusting an exotic layer. It is single-process and single-GPU by design: once embedding tables no longer fit in one device's memory, TorchRec's sharding is the step up.
 
+### Deepgram Flux
+**Short:** Deepgram speech-to-text model for voice agents, with built-in end-of-turn detection.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### Deepgram Nova-3
 **Short:** Deepgram's streaming speech-to-text model, tuned for low-latency real-time transcription in voice agents.
 **Kind:** model
@@ -306,6 +434,12 @@ Take it when the shop is PyTorch and you want a published architecture as a base
 You hold a WebSocket open and push audio frames; the service returns interim hypotheses that get revised and then finalized, with utterance and endpointing events marking where a speaker stopped, which is the signal a voice agent uses to decide it is its turn. Options cover diarization, keyword or keyterm boosting for domain vocabulary, profanity and number formatting, and per-word timestamps and confidences.
 
 Reach for it when transcription has to keep pace with a live call and partial text needs to appear as the person speaks. Batch accuracy is where a large offline model such as Whisper still wins, since it sees whole utterances rather than a growing prefix. Nova-3 replaces Nova-2. The streaming protocol and its options are the part to learn.
+
+### DeepSeek V3.2
+**Short:** DeepSeek open-weight hybrid reasoning model with thinking and non-thinking modes.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, llm-apps/agent-framework @3
 
 ### DeepSeek-R1
 **Short:** Open-weights reasoning LLM trained with RL to emit long chains of thought before its final answer.
@@ -397,6 +531,18 @@ It is trained with no labels and no text: a student network is asked to match a 
 
 The features are strong enough that a linear probe on frozen output is competitive on classification, depth and segmentation, which makes it the default frozen backbone when you have images and few labels. Unlike CLIP it has no text tower, so there is no zero-shot classification from label names and no text-to-image retrieval; use CLIP or SigLIP when the query is language.
 
+### DINOv3
+**Short:** Meta self-supervised vision backbones with distilled ConvNeXt students, used for dense image features.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### DINOv3 ViT-L
+**Short:** Meta DINOv3 ViT-L vision backbone for image features.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### DistilBERT
 **Short:** Distilled 6-layer BERT: 40% smaller, ~60% faster, most of BERT's accuracy; a cheap classification/NER workhorse.
 **Kind:** model
@@ -447,6 +593,12 @@ Instead of drawing a box of split statistics per node, it draws the data: each i
 
 That makes it the right tool for explaining a shallow tree to a non-specialist, or for spotting that a split is separating almost nothing. It does not scale: beyond a handful of levels the picture is unreadable, which is a property of trees rather than the library. For a deep ensemble, feature importance and SHAP are the tools that still say something.
 
+### EasyEdit
+**Short:** Framework for model editing that implements ROME, MEMIT and other methods with evaluation.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1, model-training/fine-tuning-and-peft @3
+
 ### EconML
 **Short:** Microsoft library for heterogeneous treatment-effect estimation: Double ML, DR-learner and causal forests.
 **Kind:** tech
@@ -477,6 +629,18 @@ You send text and a voice id over an HTTP API and get audio back, with a streami
 
 Reach for it when the perceived quality of the voice is part of the product and you would rather buy that than train it. The constraints are the usual hosted-API ones plus one specific to voice: per-character billing, a network round trip inside your latency budget, and a consent and rights problem if you clone a real person. Where audio cannot leave your infrastructure, a self-hosted TTS model is the alternative.
 
+### EmbeddingGemma
+**Short:** Google open-weight text embedding model that runs on device.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, search-retrieval/ann-index-library @2
+
+### EmbeddingGemma 2
+**Short:** Google 740M multimodal embedding model for local RAG.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1, search-retrieval/ann-index-library @2
+
 ### Ember API
 **Short:** Hosted API exposing sparse-autoencoder features and activation steering for open-weight models.
 **Kind:** tech
@@ -486,6 +650,12 @@ Reach for it when the perceived quality of the voice is part of the product and 
 It is the hosted interface to Goodfire's interpretability stack: rather than prompting a model, you inspect and manipulate its internals over HTTP. A request returns which sparse-autoencoder features activated on a given input, and a request can also pin a feature on or off, so behaviour is steered by editing an activation direction at inference rather than by fine-tuning or by adding instructions to the prompt.
 
 The appeal is control that survives a jailbreak of the prompt, and a diagnostic that says what the model was representing when it went wrong. The constraints are real: it only works on models the provider has trained dictionaries for, activations leave your infrastructure, and a steering direction that is too strong degrades fluency. Self-hosting SAELens over open weights is the alternative when neither is acceptable.
+
+### EnCodec
+**Short:** Meta neural audio codec for 24 kHz mono and 48 kHz stereo audio at low bitrates.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### ESPnet
 **Short:** End-to-end speech research toolkit covering CTC/RNN-T/attention ASR, self-supervised speech models and TTS recipes.
@@ -506,6 +676,12 @@ Reach for it to reproduce a published speech result or to train a domain ASR mod
 Point it at a fitted scikit-learn-compatible model and a dataset and it builds a running web application: SHAP-based global importance, per-feature dependence, an individual-prediction page with contributions, what-if sliders, a confusion matrix and threshold explorer, and decision-tree views for ensembles. The whole thing is a couple of lines, and it can be exported as a static HTML file to attach to a review.
 
 Reach for it when a model needs to be shown to people who will not run a notebook -- a risk reviewer, a domain expert sanity-checking the features. Treat it as a tool for tabular models of moderate width: it computes SHAP values up front, so wide data or a large sample makes startup slow, and it is not a monitored production surface.
+
+### F5-TTS
+**Short:** Flow-matching DiT model for zero-shot text-to-speech.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### facebookresearch/blt
 **Short:** Meta's Byte Latent Transformer reference code: entropy model, local encoder/decoder, tokenizer-free patches.
@@ -537,6 +713,19 @@ It is driven from the command line rather than as a library: preprocess a corpus
 
 Reach for it to reproduce or extend one of those recipes. New work generally starts in Hugging Face transformers instead, which has the wider model coverage and the more familiar Python API.
 
+### FAST tokenizer
+**Short:** FAST+ action tokenizer for robot policies, using DCT and BPE.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### faster-whisper
+**Short:** Whisper speech recognition on CTranslate2, which runs faster and uses less memory than the reference code.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://github.com/SYSTRAN/faster-whisper
+
 ### fasttext
 **Short:** Library for sub-word word embeddings and an ultra-fast linear n-gram text classifier that trains on CPU in seconds.
 **Kind:** tech
@@ -546,6 +735,18 @@ Reach for it to reproduce or extend one of those recipes. New work generally sta
 fastText does two related things. It learns word embeddings from character n-grams, so a word never seen in training still gets a vector by summing the n-grams it is made of, which is why it holds up on misspellings and morphologically rich languages. It also ships a supervised classifier that is a linear model over a bag of word and n-gram embeddings, with hierarchical softmax for large label sets, and it trains on millions of documents in seconds on CPU.
 
 Reach for it as the baseline before a transformer: language identification, query intent, topic tagging and spam filtering are often solved well enough by it at a fraction of the serving cost. The upstream repository is archived, so pin the version you build against.
+
+### fev-bench
+**Short:** Benchmark for pretrained time-series forecasting models with a public leaderboard.
+**Kind:** dataset
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1, ml-lifecycle/evaluation-and-benchmarks @2
+
+### FFmpeg
+**Short:** Command-line toolkit that probes, converts and transcodes audio and video and builds HLS and DASH outputs.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### FiftyOne
 **Short:** Open-source tool for visualizing, curating and error-analysing image/video datasets and model predictions.
@@ -627,6 +828,12 @@ The mechanism that matters during ingest is that these models take images and te
 
 Reach for them when documents carry meaning in pictures -- financial charts, architecture diagrams, screenshots, scanned tables -- and losing them would gut the index. The costs are per-image tokens that scale with resolution, a slow ingest stage, and non-determinism, so cache descriptions keyed on the image hash and treat them as a build artifact. A self-hosted open VLM is the fallback when documents cannot leave your boundary.
 
+### Gemini 3.8 Live
+**Short:** Google Gemini model for native speech-to-speech live conversation.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1, llm-apps/prompting-context-and-structured-output @3
+
 ### Gemini Diffusion
 **Short:** Google's experimental diffusion text model, refining tokens in parallel passes rather than left to right.
 **Kind:** model
@@ -647,6 +854,48 @@ This is the transport: a persistent bidirectional connection over which the clie
 
 Reach for it when building a real-time voice or video agent on Gemini and you want turn-taking handled for you rather than assembled from a separate detector, recognizer and synthesizer. The engineering costs are the ones streaming always brings: sessions have time limits and must be resumed, a dropped socket loses in-flight audio, and browser and telephony audio formats need converting on the way in.
 
+### Gemini Omni Flash
+**Short:** Google Gemini model for video generation and editing.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### gemini-3.8-flash
+**Short:** Google Gemini model with text, image, video, audio and PDF input and a 1M-token context.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, applied-ml/vision-speech-and-multimodal @2
+
+### gemini-4-argon
+**Short:** Google Gemini model with text, image, video, audio and PDF input and a 1M-token context.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, applied-ml/vision-speech-and-multimodal @2
+
+### Gemma 3 270M
+**Short:** Google 270M open-weight small language model for on-device tasks.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/model-format-and-edge @2
+
+### Gemma 3n E2B
+**Short:** Google Gemma 3n model with about 2B effective parameters, for edge devices.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/model-format-and-edge @2
+
+### Gemma 4 E2B
+**Short:** Google Gemma 4 model with about 2.3B effective parameters under Apache 2.0.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/model-format-and-edge @2
+
+### Gemma Scope 2
+**Short:** Open sparse autoencoders and transcoders for every Gemma 3 size, for interpretability work.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
+
 ### gensim
 **Short:** Python library for classic word embeddings (word2vec, fastText, GloVe) and topic models (LDA, LSI, NMF).
 **Kind:** tech
@@ -656,6 +905,12 @@ Reach for it when building a real-time voice or video agent on Gemini and you wa
 Models train from a streamed corpus - you hand it an iterable of tokenized documents rather than a matrix in memory - so a corpus far larger than RAM trains fine, and the C-backed word2vec and fastText implementations use multiple threads. `KeyedVectors` loads pretrained vectors, including GloVe and word2vec text formats, and answers nearest-neighbour and analogy queries without the training machinery attached.
 
 Topic modeling is the other half: LDA, LSI and NMF with `CoherenceModel`, which lets you pick the number of topics by a measured score instead of by eye. Be clear about what these embeddings are - static and context-free, one vector per word type - so for sentence-level semantics a transformer encoder wins outright. It still earns its place for topic models, for fast baselines, and for training domain-specific embeddings on a corpus where general-purpose vectors have never seen your vocabulary.
+
+### GIFT-Eval
+**Short:** Benchmark for general time-series forecasting built to limit leakage from pretraining data.
+**Kind:** dataset
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1, ml-lifecycle/evaluation-and-benchmarks @2
 
 ### GLiNER
 **Short:** Compact zero-shot named-entity model that extracts arbitrary user-named entity types far cheaper than prompting an LLM.
@@ -697,6 +952,19 @@ The company productizes sparse-autoencoder interpretability: dictionaries are tr
 
 The pitch is control and observability that a prompt cannot give: a safety property enforced in activation space is not talked out of the model the way an instruction is. In practice you are limited to the models they have dictionaries for, and steering hard enough to matter often costs coherence. Prompt-level guardrails and fine-tuning remain the mainstream tools; this is the frontier option.
 
+### Google Cloud Vision API
+**Short:** Google Cloud API that labels images and runs OCR, face and landmark detection.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://cloud.google.com/vision
+
+### Google gemini-3.8-flash-tts
+**Short:** Google Gemini text-to-speech model with expressive voices and regional dialects.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### GoogleNews-vectors-negative300.bin
 **Short:** Canonical pretrained word2vec embeddings: 3M words at 300 dimensions, roughly 3.5GB.
 **Kind:** model
@@ -707,6 +975,12 @@ This is the original word2vec release: skip-gram with negative sampling trained 
 
 It is still the fastest way to get a semantic similarity baseline or to reproduce a classic result. Understand what you are loading: a frozen 2013 vocabulary with no subword fallback, so anything absent -- a new product name, a typo -- has no vector at all, and the file wants several gigabytes of RAM. For current work, fastText handles unseen words and a sentence encoder handles meaning in context.
 
+### GPT Image 2.5
+**Short:** OpenAI text-to-image and image editing model with quality and fast tiers.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### GPT-2 byte-level BPE
 **Short:** The byte-level BPE scheme that made subword vocabularies byte-safe; the tokenized baseline for comparison.
 **Kind:** concept
@@ -716,6 +990,72 @@ It is still the fastest way to get a semantic similarity baseline or to reproduc
 The base vocabulary is the 256 byte values rather than Unicode characters, so every possible input encodes and there is no unknown token -- the merge table is learned over bytes and reversibly mapped to printable characters so whitespace and control bytes stay visible. A regular expression splits text into words, numbers, punctuation and contractions before merging, which stops merges from spanning word boundaries, and the leading space is folded into the token, so a word at the start of a line and the same word mid-sentence are different tokens.
 
 That design is why it became the baseline every tokenizer-free scheme is measured against. Its costs are the ones byte-level BPE always carries: languages outside the training mix are fragmented into many more tokens per word and therefore cost more, digits split unpredictably which hurts arithmetic, and the vocabulary bakes in the distribution of the corpus it was fitted on.
+
+### gpt-6-astra
+**Short:** OpenAI GPT-6 model with text and image input and text output.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, applied-ml/vision-speech-and-multimodal @2
+
+### gpt-6-luna
+**Short:** OpenAI GPT-6 model with text and image input and text output.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, applied-ml/vision-speech-and-multimodal @2
+
+### gpt-6-sol
+**Short:** OpenAI GPT-6 model with text and image input and text output.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, applied-ml/vision-speech-and-multimodal @2
+
+### GPT-Live 1
+**Short:** OpenAI native speech-to-speech model for live voice conversation.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### gpt-live-transcribe
+**Short:** OpenAI hosted speech recognition model for file and realtime transcription.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### gpt-oss
+**Short:** OpenAI open-weight mixture-of-experts model, shipped natively in MXFP4.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/quantization-and-compression @3
+
+### gpt-oss-120b
+**Short:** OpenAI 120B open-weight reasoning model under Apache 2.0.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/inference-engine @2
+
+### gpt-oss-20b
+**Short:** OpenAI open-weight 20B reasoning model under Apache 2.0, with low, medium and high reasoning effort.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/inference-engine @2
+
+### gpt-realtime-2.1
+**Short:** OpenAI realtime speech-to-speech model for voice agents.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### gpt-transcribe
+**Short:** OpenAI hosted speech-to-text model for file and realtime transcription.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### GR00T-Dreams
+**Short:** NVIDIA code for the DreamGen pipeline that makes synthetic robot training data.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1, ml-lifecycle/labeling-and-synthetic-data @2
 
 ### GraphBolt
 **Short:** Graph data-loading framework for TB-scale GNN training, replacing older neighbour-sampling loaders.
@@ -747,6 +1087,12 @@ It fuses language into a DETR-style detector at three points: a text encoder rea
 
 Reach for it when the label set is not known in advance, or as the first stage of a pipeline that turns a text prompt into masks by handing the boxes to a segmentation model. The costs: it is slow next to a closed-vocabulary detector, accuracy varies sharply with how a category is phrased, and long prompts with many phrases dilute performance -- so prompt wording becomes a thing you must tune and version.
 
+### gsplat
+**Short:** CUDA rasterizer library for Gaussian splatting, used by nerfstudio.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### HiFi-GAN
 **Short:** GAN-based neural vocoder converting mel-spectrograms to waveform audio, the standard TTS synthesis backend.
 **Kind:** model
@@ -767,6 +1113,12 @@ Its scope is what distinguishes it: bias metrics and mitigations are provided no
 
 Reach for it when the system being audited is a ranker or a segmentation, and the standard toolkits have nothing to say about it. For plain tabular classification, fairlearn and aif360 are more established, better documented and more likely to match what a reviewer expects to see. As with every such library, the metric choice is a policy decision it cannot make for you.
 
+### HSTU
+**Short:** Meta generative recommender model with training and inference kernels.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/recommenders-and-graph-ml @1
+
 ### Hunspell
 **Short:** Spell checker and morphological analyzer used for query correction and stemming in search pipelines.
 **Kind:** tech
@@ -776,6 +1128,12 @@ Reach for it when the system being audited is a ranker or a segmentation, and th
 A dictionary is two files: a word list where each stem carries flags, and an affix file declaring the prefix and suffix rules those flags refer to plus compounding rules. That indirection is why a morphologically rich language fits in a small dictionary -- inflected forms are generated by rule rather than enumerated -- and it is why the library can also analyse and stem a word, not just accept or reject it. Suggestions come from edit distance combined with phonetic and keyboard-adjacency tables.
 
 In a search stack it powers did-you-mean correction and a stemming token filter, and it is embedded in most desktop spell checkers, so dictionaries exist for a very long tail of languages. It is a lexicon, not a model: it has no idea which correction fits the sentence, so ranking suggestions by context needs a language model on top, and domain vocabulary must be added explicitly or it will be flagged as misspelled.
+
+### I-JEPA
+**Short:** Meta self-supervised joint-embedding predictive architecture for images.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### igraph
 **Short:** Graph analysis library with a C core and Python bindings; community detection and centrality on large graphs.
@@ -787,6 +1145,12 @@ The algorithms are implemented in C with thin Python and R bindings, and graphs 
 
 Reach for it when NetworkX has become the bottleneck and the analysis is still classical graph theory rather than learned embeddings. The tradeoffs are ergonomic: vertices are integer indices, not arbitrary objects, and deleting a vertex renumbers the rest -- a genuine source of bugs when you hold indices across mutations. For graph neural networks, PyTorch Geometric or DGL are the right layer instead.
 
+### ImageMagick
+**Short:** General image processing toolkit and CLI.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### implicit
 **Short:** Python library for implicit-feedback collaborative filtering: fast Cython/GPU ALS and BPR matrix factorization.
 **Kind:** tech
@@ -796,6 +1160,12 @@ Reach for it when NetworkX has become the bottleneck and the analysis is still c
 It solves the implicit-feedback case, where you have clicks, plays, and purchases rather than ratings: unobserved entries are treated as weak negatives with a confidence weight instead of missing values, which is the Hu-Koren-Volinsky formulation of ALS. Alongside ALS it offers BPR, logistic matrix factorization, and item-item nearest-neighbour models, all in Cython with optional GPU support, so factorizing a large sparse user-item matrix takes minutes rather than being a project.
 
 The input is a sparse matrix and nothing else — no side features, no content signal, no answer for a brand-new user or item. Reach for it as the classical baseline candidate generator in a recommender, and as the honest bar that a neural two-tower model has to clear; the cold-start and feature-rich cases are exactly where you move on from it.
+
+### instant-ngp
+**Short:** NVIDIA hash-grid NeRF trainer and viewer.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### InstructBLIP
 **Short:** Salesforce instruction-tuned vision-language model (BLIP-2 Q-Former plus a Vicuna LLM) for visual instruction following.
@@ -817,6 +1187,12 @@ This is the size most teams actually run: enough capability for document questio
 
 Reach for it when pages cannot leave your infrastructure and a hosted frontier model is therefore not an option. Expect a real quality gap on hard reasoning and on very dense tables, and expect to bound the tile count, since image tokens dominate the context and directly set your throughput. Batch pages and cache extractions -- re-running a VLM over the same document is the most common source of avoidable GPU spend.
 
+### InternVL3.5
+**Short:** Open-weight vision language model for OCR and GUI tasks.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### interpret
 **Short:** InterpretML: the EBM glass-box GAM model plus one explain API and dashboard covering black-box explainers too.
 **Kind:** tech
@@ -826,6 +1202,13 @@ Reach for it when pages cannot leave your infrastructure and a hosted frontier m
 Its centrepiece is the Explainable Boosting Machine: a generalized additive model with a bounded number of pairwise interactions, fitted by boosting on one feature at a time with a tiny learning rate over many rounds. The result is a learned shape function per feature that you can plot exactly -- not an approximation of the model, but the model itself -- while accuracy on tabular data lands close to gradient-boosted trees.
 
 Reach for it when the model must be defensible line by line, in lending, insurance or clinical settings, and post-hoc attributions would only be an argument about the explainer. The costs are real: training is slower than LightGBM, it does not handle high-cardinality text or images, and interactions beyond pairs are outside the model class by design. The same package also wraps LIME, SHAP and partial dependence for black-box comparison.
+
+### InterpretML
+**Short:** Microsoft library with glassbox models such as the Explainable Boosting Machine and explainers for blackbox models.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
+**Link:** https://interpret.ml/
 
 ### Jasper
 **Short:** Commercial AI writing platform for marketing teams: brand-voice-constrained copy generation at scale from templates.
@@ -867,6 +1250,13 @@ SpaceByte's observation is that you do not need a learned router to decide where
 
 That makes it the simplest credible tokenizer-free design, and the reference implementation is small enough to read end to end, which is its main value. The heuristic is also its limit: languages written without spaces do not segment this way, and a compute-matched comparison against subword models is the only honest way to judge it. This is research code, not a serving stack.
 
+### Kokoro
+**Short:** Small open-weight text-to-speech model with 82M parameters that runs on modest hardware.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://huggingface.co/hexgrad/Kokoro-82M
+
 ### Krisp
 **Short:** AI noise and echo cancellation SDK for real-time voice; strips background noise before speech recognition.
 **Kind:** tech
@@ -876,6 +1266,12 @@ That makes it the simplest credible tokenizer-free design, and the reference imp
 It runs a small neural network on the audio stream to separate speech from everything else -- keyboard noise, traffic, background conversation -- plus echo cancellation, and it does this locally on the CPU with a few milliseconds of latency, so nothing is sent to a server. It integrates as an SDK inside an application or as a virtual audio device beneath one.
 
 In a speech pipeline the reason to add it is upstream of accuracy: a denoised stream stops a voice activity detector triggering on noise and cuts recognition errors in a noisy room, which matters more than any tuning of the recognizer itself. The costs are a commercial licence and CPU per concurrent stream, and aggressive suppression can clip quiet speech. RNNoise and the WebRTC suppressor are the free, weaker alternatives.
+
+### KumoRFM
+**Short:** Commercial relational foundation model queried with PQL for zero-shot predictions on new databases.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/recommenders-and-graph-ml @1
 
 ### Laplace
 **Short:** PyTorch library adding post-hoc Bayesian uncertainty to a trained net via a Laplace posterior approximation.
@@ -907,6 +1303,12 @@ It standardizes the three things robot learning otherwise reinvents per lab: a d
 
 Reach for it to get from a physical arm to a trained policy without building the data plumbing. The honest caveats are that imitation policies generalize poorly beyond the demonstrated setup, that data collection by teleoperation is slow human work, and that everything is far less forgiving than a simulator -- a policy that looks fine in replay can still be unsafe on hardware, so keep a planner or a hard limit in the loop.
 
+### LFM3-1.7B
+**Short:** Liquid AI 1.7B small language model for on-device use.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/model-format-and-edge @2
+
 ### librosa
 **Short:** Python audio analysis library for loading waveforms and computing spectrograms, MFCCs and other features.
 **Kind:** tech
@@ -916,6 +1318,12 @@ Reach for it to get from a physical arm to a trained policy without building the
 It is the analysis half of an audio workflow in NumPy: load a file to a float array, resample, then compute short-time Fourier transforms, mel spectrograms, MFCCs, chroma and constant-Q representations, plus higher-level estimators for onset, beat and tempo, and matching display helpers for plotting them. The defaults are opinionated -- loading converts to mono and resamples to a fixed rate unless you say otherwise, which silently changes your features if you do not notice.
 
 Reach for it for exploration, feature engineering and anything that is not inside a training loop. It is CPU-only, single-threaded and not differentiable, so using it as the front end of a deep model means precomputing features or paying for them in the data loader; torchaudio provides the same transforms as GPU modules that stay in the graph.
+
+### libvips
+**Short:** Low-memory image processing library that streams pixels, used for fast thumbnails and resizing.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### LightFM
 **Short:** Hybrid recommender combining matrix factorization with user/item feature embeddings for cold start; now dormant.
@@ -956,6 +1364,12 @@ The problems are structural rather than incidental. The perturbations produce po
 It is a masked diffusion language model: training masks a random fraction of the tokens and asks the model to predict all of them at once, and generation starts from a fully masked sequence and iteratively unmasks over a chosen number of steps, remasking the positions it is least confident about. Attention is bidirectional, so there is no causal mask and no KV cache to reuse -- every step re-reads the whole sequence.
 
 Its significance is as an open, reproducible demonstration that a diffusion objective can reach instruction-following quality at meaningful scale, and it is the base most open replication work builds on. As a deployment target it is not competitive yet: without a KV cache the serving economics are unlike anything the existing inference stacks are optimized for, and quality still trails autoregressive models of the same size.
+
+### Llama 4 Scout
+**Short:** Meta open mixture-of-experts vision language model, self-hostable.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1, applied-ml/nlp-and-text @2
 
 ### LLaVA
 **Short:** Open visual instruction-tuned VLM (CLIP encoder plus an LLM); the standard baseline for open multimodal chat.
@@ -1063,6 +1477,13 @@ It is a general large model adapted to medicine by domain fine-tuning plus promp
 
 It is not open and reaches customers only through controlled access, so its practical role is as evidence about what domain adaptation buys. For a real clinical documentation or question-answering system, the binding constraints are elsewhere: retrieval over an authoritative source, citation of that source, audit logging, and a clinician in the loop -- none of which a stronger base model removes.
 
+### MediaPipe
+**Short:** Google framework of on-device ML pipelines and ready solutions for vision, audio and text.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://ai.google.dev/edge/mediapipe/solutions/guide
+
 ### Mercury
 **Short:** Commercial hosted diffusion language model, aimed at very low-latency code completion.
 **Kind:** model
@@ -1083,6 +1504,12 @@ It is a stack rather than a library. NVTabular does the feature engineering -- c
 
 Reach for it when embedding tables run to tens of gigabytes and the whole pipeline is on NVIDIA hardware. The cost is coupling: it is a set of interlocking components with their own formats and container images, and adopting one piece usually pulls in the next. TorchRec covers the sharded-embedding half alone if you would rather keep your own data pipeline.
 
+### Mimi
+**Short:** Kyutai streaming speech codec at 12.5 Hz and 1.1 kbps.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### MiniCPM-V 2.6
 **Short:** Compact open vision-language model from ModelBest/Tsinghua, sized to run image and video QA on-device.
 **Kind:** model
@@ -1092,6 +1519,18 @@ Reach for it when embedding tables run to tens of gigabytes and the whole pipeli
 Around eight billion parameters, it gets multi-image and video question answering into that budget by compressing each image aggressively: a resampler turns the vision tower's patch features into a small fixed number of tokens per image, so several frames fit in context where a naive encoder would spend thousands of tokens on one. High-resolution pages are handled by slicing before encoding rather than by raising the per-image token count.
 
 Reach for it when a vision model has to run on a laptop, a workstation GPU or a phone-class device -- quantized builds run under common local runtimes. The compression is the tradeoff: fine detail is discarded before the language model sees it, so very dense tables and small print are where it loses to a hosted model or to a tiling VLM run at full resolution.
+
+### Ministral 3
+**Short:** Mistral small language model family (3B, 8B, 14B) under Apache 2.0.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/model-format-and-edge @2
+
+### MMAction2
+**Short:** OpenMMLab toolbox and model zoo for video recognition and detection.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### MMDetection
 **Short:** OpenMMLab's PyTorch object-detection toolbox with a 50+ detector zoo under one training and eval config system.
@@ -1181,6 +1620,12 @@ It scores every possible head-dependent arc in the sentence independently and th
 
 That global-versus-greedy contrast with transition-based parsing is the reason it is still worth knowing; the tradeoff is that scoring all arcs is polynomial rather than linear, and first-order models cannot see interactions between arcs. Modern biaffine parsers are the same graph-based idea with neural arc scores, so this is a historical baseline rather than something to deploy.
 
+### Nano Banana 2.1
+**Short:** Google Gemini image generation and editing model.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### Neo4j GDS
 **Short:** Neo4j Graph Data Science library: in-memory projections with PageRank, community detection and node embeddings.
 **Kind:** tech
@@ -1190,6 +1635,12 @@ That global-versus-greedy contrast with transition-based parsing is the reason i
 Algorithms do not run against the transactional store. You first project a named graph -- a subset of labels, relationship types and properties -- into a compressed in-memory structure optimized for traversal, and then run PageRank, community detection, similarity, path finding or embeddings against that, choosing whether results are streamed back, written to the database, or mutated into the in-memory graph for the next algorithm in a chain.
 
 That projection is both the reason it is fast and the thing to plan for: it is a snapshot that goes stale as the database changes, and it must fit in memory, so estimate before projecting a large graph. Reach for it when the data already lives in Neo4j and the analysis is classical graph analytics; for graph neural networks at scale, a dedicated library plus an exported edge list is the more flexible path.
+
+### nerfstudio
+**Short:** Modular NeRF and Gaussian splatting training framework.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### netcal
 **Short:** Calibration library implementing temperature, Platt and isotonic scaling plus ECE-style calibration metrics.
@@ -1220,6 +1671,12 @@ Reach for it when you have many related series with shared seasonality and enoug
 It is the browsable front end for sparse-autoencoder work: for a given model, layer and dictionary, every feature gets a page showing the dataset examples that activate it most strongly, its effect on output logits, and an automatically generated natural-language explanation with a score for how well that explanation predicts the activations. Everything is addressable by URL and exposed through an API, so a write-up can link to the exact feature it discusses.
 
 Reach for it before training your own dictionary -- for the models it covers, the features already exist and the question is usually whether one matching your concept is there. Treat the auto-generated labels as hypotheses: an explanation derived from top activations routinely misses what the feature does in the rest of its range, and the highest-activating examples are the easiest ones to over-interpret.
+
+### nixtla
+**Short:** Python client for the Nixtla TimeGPT hosted forecasting API.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1
 
 ### NLTK
 **Short:** Classic Python NLP toolkit: tokenizers, WordNet, corpora, n-gram and parsing teaching implementations.
@@ -1266,6 +1723,12 @@ The result routinely wins segmentation challenges against hand-designed architec
 You write a model as a Python function whose latent variables are `numpyro.sample` statements, then run inference over it — NUTS/HMC for full posterior sampling, stochastic variational inference when the model is too large for MCMC. Because everything compiles through JAX with JIT and vectorized chains, sampling that is painfully slow in pure-Python probabilistic frameworks becomes practical on a GPU or TPU.
 
 Reach for it when uncertainty is the answer rather than a nice-to-have: small or hierarchical data, Bayesian causal models, calibrated predictive intervals. It costs modelling effort and compute a point-estimate model does not, and JAX's functional constraints — no in-place mutation, static shapes — shape how the model has to be written.
+
+### NVIDIA Cosmos
+**Short:** NVIDIA world foundation models that predict, transfer and reason about video, for synthetic data and robot policy tests.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### NVIDIA NeMo
 **Short:** NVIDIA generative-AI toolkit: production ASR/TTS/speaker models plus LLM training and distillation pipelines.
@@ -1315,6 +1778,12 @@ Self-hosting changes the cost model rather than removing it: you stop paying per
 
 Reach for them when volume is high enough that per-image pricing dominates, when documents cannot leave your boundary, or when you need to fine-tune on your own layouts. The gap to frontier models is narrowest on straightforward description and widest on dense text, charts and multi-step reasoning, so measure on your actual pages before committing -- and keep a hosted model as the escalation path for the hard tail.
 
+### Open3D
+**Short:** Library for 3D point clouds and meshes with registration, ICP and visualization.
+**Kind:** tech
+**Lang:** cpp,python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### open_clip
 **Short:** Open reproduction of CLIP with many pretrained image-text encoders (CLIP, SigLIP) for joint embeddings.
 **Kind:** tech
@@ -1330,6 +1799,12 @@ Use it for zero-shot classification (embed the label names as prompts and take t
 **Kind:** model
 **Lang:** *
 **Roles:** applied-ml/nlp-and-text @1, llm-apps/prompting-context-and-structured-output @3
+
+### OpenAI gpt-realtime-2.1-mini
+**Short:** OpenAI distilled realtime speech model for end-to-end audio.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### OpenAI Realtime API
 **Short:** Bidirectional streaming speech-to-speech endpoint over WebSocket/WebRTC, avoiding a separate STT and TTS hop.
@@ -1357,6 +1832,12 @@ Reach for them on maths, competitive coding, multi-step planning and any task wh
 **Lang:** python, cpp
 **Roles:** applied-ml/vision-speech-and-multimodal @1, applied-ml/timeseries-and-anomaly @3
 
+### OpenEvidence
+**Short:** Healthcare AI service for clinical question answering.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1
+
 ### OpenNMT-py
 **Short:** PyTorch neural machine translation toolkit used as a reproducible research baseline for seq2seq.
 **Kind:** tech
@@ -1366,6 +1847,12 @@ Reach for them on maths, competitive coding, multi-step planning and any task wh
 It is a config-driven sequence-to-sequence trainer: a YAML file names the corpora, the vocabulary built from them, the model and the training schedule, and command-line entry points build the vocabulary, train, and then translate with beam search. Transformer and recurrent encoders, copy attention, coverage and shared embeddings are all options rather than forks, which is what made it a common baseline for research on translation and other seq2seq tasks.
 
 Reach for it to reproduce or extend a published translation recipe, or when you want a training stack that ends in a fast inference export rather than a research checkpoint. For new work the centre of gravity has moved to Hugging Face transformers for training and to fine-tuning a multilingual pretrained model, which starts far ahead of a model trained from scratch on your parallel corpus.
+
+### openpi
+**Short:** Open source code and checkpoints for the pi-0 family of robot policies.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### OpenVLA
 **Short:** The reference open 7B vision-language-action robotics model; the usual base for VLA fine-tuning research.
@@ -1387,6 +1874,12 @@ It records and transcribes live, showing the transcript as the meeting happens w
 
 Reach for it when a live transcript during the meeting is the point -- for accessibility, for participants joining late, or for a note-taker who is also in the conversation. The same cautions apply as to any hosted transcription service: recordings of internal conversations sit with a third party, all-party consent laws vary by jurisdiction, and accuracy falls off sharply with accents, crosstalk and a single shared room microphone.
 
+### Ouro
+**Short:** Looped language model family (1.4B and 2.6B) with base and Thinking variants.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1
+
 ### Penzai
 **Short:** DeepMind's JAX library for building and surgically editing neural network internals with named-axis tensors.
 **Kind:** tech
@@ -1396,6 +1889,18 @@ Reach for it when a live transcript during the meeting is the point -- for acces
 Models are built as plain, printable data structures rather than opaque objects: every layer is a dataclass in a tree you can inspect in a notebook, and tensors carry named axes so you index by meaning instead of by position. The consequence is surgery -- a selector picks out every instance of some sub-layer in a loaded model and replaces or wraps it, so inserting a probe, patching an attention head or swapping an activation is a transformation of the model tree, not a fork of its source.
 
 Reach for it for interpretability and model-editing work in JAX where you need to modify internals you did not write. It is a niche library in a smaller ecosystem, so pretrained model coverage and community examples are thinner than the PyTorch equivalents; on PyTorch, TransformerLens or NNsight fill the same role.
+
+### Pi API
+**Short:** Physical Intelligence hosted service to upload robot data and fine-tune its models.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### Pillow
+**Short:** Python imaging library for reading, editing and saving images.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### pmdarima
 **Short:** Wraps statsmodels in an sklearn API and adds auto_arima to search ARIMA/SARIMA orders automatically.
@@ -1436,6 +1941,12 @@ Reach for it as a fast, hard-to-embarrass baseline on daily or weekly business s
 Diarization is answered in stages rather than by one model: a segmentation network labels who speaks in short overlapping windows, which resolves simultaneous speech locally; a speaker-embedding model represents each local speaker; and clustering links those across the recording into consistent identities, producing a timeline of speaker turns. The pretrained pipelines are downloaded from the Hub behind a licence acceptance and a token.
 
 Reach for it when a transcript needs to attribute lines to speakers -- meetings, calls, interviews -- since recognizers alone do not. The accuracy is very sensitive to conditions: crosstalk, similar voices and a distant shared microphone all raise the error rate, and the number of speakers either has to be supplied or estimated, which is itself a common source of mistakes. Run it on GPU; long recordings are slow otherwise.
+
+### pyfixest
+**Short:** Python port of R fixest for fast fixed-effects regression and DiD estimators.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
 
 ### pyLDAvis
 **Short:** Interactive intertopic-distance and term-relevance visualizer, the standard way to inspect and label LDA topics.
@@ -1497,6 +2008,18 @@ Grad-CAM weights the feature maps of a chosen layer by the average gradient of t
 
 Reach for it to check whether a vision model is looking at the object or at a background correlate -- the watermark, the ruler in the frame, the hospital's scanner artifact. Two cautions: the map is only as meaningful as the layer you pick, since deep layers are semantic but blurry and shallow ones are sharp but meaningless, and a plausible-looking heatmap is not evidence of correct reasoning.
 
+### PyTorch3D
+**Short:** Meta library for 3D deep learning: differentiable rendering and 3D losses.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### PyTorchVideo
+**Short:** Meta video understanding library with model zoo for SlowFast and X3D.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### pyvene
 **Short:** Stanford NLP library for declarative activation interventions - patching and steering - with reproducible configs.
 **Kind:** tech
@@ -1517,6 +2040,12 @@ Its vision path compresses a large image encoder's output into a small fixed num
 
 Reach for it when the collection is Chinese-language or bilingual and self-hosting is required. It has been superseded within its own family by later releases that handle native dynamic resolution and video, and those are the better starting point for new work -- the fixed low resolution here is the same limit that constrains other models of its era on dense documents.
 
+### Qwen2.5-VL-7B
+**Short:** Alibaba 7B open-weight vision language model.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### Qwen3
 **Short:** Alibaba's open-weight LLM family, including sparse MoE reasoning checkpoints split into Instruct and Thinking.
 **Kind:** model
@@ -1526,6 +2055,18 @@ Reach for it when the collection is Chinese-language or bilingual and self-hosti
 The family spans small dense models up to large sparse mixtures of experts, all permissively licensed, and its notable design choice was making reasoning a mode rather than a separate model -- the same checkpoint could answer directly or think first. Later revisions split that back into distinct Instruct and Thinking checkpoints, on the finding that specializing each beats a single model toggling between them. Multilingual coverage is unusually broad, and context extends well beyond the native window with position-scaling.
 
 Reach for it when you want open weights across a size ladder from an on-device model to a frontier-adjacent one, with one prompt format and tool-calling convention throughout, so routing between sizes is cheap. The MoE members need memory for all parameters even though few are active per token, which is what usually decides between them and a dense model of the same measured quality.
+
+### Qwen3-Coder
+**Short:** Alibaba open-weight code model family.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, llm-apps/agentic-environments @2
+
+### Qwen3-VL
+**Short:** Alibaba open-weight vision language model with OCR and GUI skills.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### RankLib
 **Short:** Java learning-to-rank library with reference implementations of LambdaMART, ListNet, RankNet and Coordinate Ascent.
@@ -1547,6 +2088,13 @@ RecBole implements over a hundred recommenders — matrix factorization, BPR, NC
 
 Reach for it to choose a model family, or to check that a proposed architecture actually beats a well-tuned baseline before anyone builds a production version. It is a research harness rather than a serving stack — nothing in it trains at your data scale or serves online traffic.
 
+### Recommendations from Agent Search
+**Short:** Google Cloud managed service that builds product and content recommendations from user events and a catalogue.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/recommenders-and-graph-ml @1
+**Link:** https://cloud.google.com/recommendations
+
 ### RepE
 **Short:** Representation engineering: reading and steering model behaviour by manipulating activation directions.
 **Kind:** concept
@@ -1567,6 +2115,12 @@ For embeddings it implements the association test that measures whether one set 
 
 Reach for it when auditing a static embedding or an embedding-derived feature, and treat that caveat as the main lesson rather than a footnote: a passing association test after debiasing does not mean the representation is fair. The methods were built for static word vectors and do not transfer cleanly to contextual embeddings, where the same word has no single vector to test.
 
+### RF-DETR
+**Short:** Real-time DETR detector with a DINOv2 backbone, with detection and segmentation.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### River
 **Short:** Online machine-learning library that learns one sample at a time: streaming stats and Half-Space Trees.
 **Kind:** tech
@@ -1576,6 +2130,24 @@ Reach for it when auditing a static embedding or an embedding-derived feature, a
 Every estimator learns from one observation at a time -- a dictionary in, an update out -- so there is no design matrix, no epoch and no retraining job; the model is always current and its memory footprint does not grow with the stream. Pipelines, feature extractors and running statistics all follow the same one-sample contract, and drift detectors plus adaptive trees let a model notice a distribution change and rebuild the affected part of itself.
 
 Reach for it when data arrives as an unbounded stream, the distribution moves, and a nightly batch retrain is too slow -- fraud, monitoring, personalization on fresh behaviour. Evaluation must change with it: you score each sample before learning from it rather than holding out a test set. The costs are per-sample Python overhead, so throughput is far below a vectorized batch library, and on stationary data a tuned batch model usually wins on accuracy.
+
+### Roboflow Supervision
+**Short:** Roboflow library for post-processing and visualizing detection and segmentation outputs.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### RQ-VAE
+**Short:** Residual-quantized VAE that makes semantic IDs for generative recommenders.
+**Kind:** concept
+**Lang:** python
+**Roles:** applied-ml/recommenders-and-graph-ml @1
+
+### RT-DETR
+**Short:** Baidu real-time DETR object detector.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### ruptures
 **Short:** Offline changepoint detection for signals: pick a cost function, then a search method (Pelt, BinSeg, Dynp, Window).
@@ -1596,6 +2168,18 @@ Reach for it to segment a signal after the fact: finding when a sensor's regime 
 It is the practical toolkit around sparse autoencoders: an activation store that streams a corpus through a hooked model and shuffles the resulting activations so training does not see them in document order, implementations of the main architectures including gated and top-k variants, and the evaluation that actually matters -- how many latents fire, how much variance is reconstructed, and how much of the model's loss survives when the reconstruction is spliced back in place of the real activation.
 
 Reach for it first to load an existing dictionary, since a large set of pretrained autoencoders for open models can be pulled by name and browsed in a feature dashboard, and only train your own when nothing covers your model and layer. That training is the expensive part, and a trained autoencoder is a starting point rather than a result: interpreting what the latents mean is still manual work.
+
+### SAM 2
+**Short:** Meta promptable video segmentation and tracking model.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### SAM 3
+**Short:** Meta SAM 3 promptable concept segmentation and tracking model.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### scikit-learn TfidfVectorizer
 **Short:** scikit-learn transformer turning a text corpus into sparse TF-IDF vectors; the cheap content-feature baseline.
@@ -1653,6 +2237,12 @@ It sits on top of SHAP and solves the presentation problem: given the fitted mod
 
 Reach for it when explanations are for business users or auditors rather than for the modelling team. It is bounded by what SHAP can do -- tabular models, with all the caveats about correlated features -- and it adds another dependency layer to keep in step with your model library. If your audience is technical, the underlying plots are enough.
 
+### sharp
+**Short:** Node.js image library that resizes and encodes AVIF, WebP and JPEG.
+**Kind:** tech
+**Lang:** js
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### SigLIP
 **Short:** Google's sigmoid-loss image-text encoder; a CLIP alternative giving stronger joint image and text embeddings.
 **Kind:** model
@@ -1663,6 +2253,12 @@ It replaces CLIP's softmax cross-entropy over a batch with an independent sigmoi
 
 Reach for it over CLIP for any new joint image-text embedding work: at matched compute it retrieves and classifies better, and the checkpoints cover more sizes and resolutions. The embedding space is not CLIP's, so it is not a drop-in for an index or a downstream component already fitted to CLIP vectors -- switching means re-embedding the corpus.
 
+### SigLIP 2 So400m
+**Short:** Google SigLIP 2 image-text embedding model (So400m size).
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### SigLIP SO400M
 **Short:** Google's 400M-parameter sigmoid-loss image-text encoder; a stronger CLIP replacement for VLM vision towers.
 **Kind:** model
@@ -1672,6 +2268,12 @@ Reach for it over CLIP for any new joint image-text embedding work: at matched c
 The interesting part is the shape: rather than taking a standard Large or Huge configuration, its width-to-depth ratio was chosen by a scaling-law search for the best quality at a fixed compute budget, yielding roughly four hundred million parameters that punch above that size. Combined with the sigmoid training objective, it became the default vision tower in a large number of open vision-language models.
 
 Reach for it when you need one strong image encoder -- as a frozen tower for a VLM, or for retrieval where its embedding quality per unit of compute is the argument. It is still a fixed-resolution patch encoder, so very high-resolution documents need tiling around it, and adopting it means committing to its embedding space: anything already indexed with a different encoder has to be rebuilt.
+
+### signal-processing
+**Short:** MongoDB Python package with the E-Divisive change-point detection method.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1
 
 ### Silero VAD
 **Short:** Tiny open-source voice activity detector that marks speech versus silence before transcription or turn-taking.
@@ -1742,6 +2344,18 @@ Reach for it when labelled data is scarce and the entities follow visible surfac
 Its organizing idea is reduction: a forecasting problem is converted into a supervised one by sliding a window over the series, so any scikit-learn regressor becomes a forecaster, and the same composition applies to classification and transformation. Around that sit pipelines, target transformers, and cross-validation splitters that expand or slide a window forward in time rather than shuffling, plus adapters that put statsmodels, Prophet and other libraries behind the same interface so a comparison is honest.
 
 Reach for it when you want one API across forecasting, time-series classification and clustering, and when comparing many model families matters more than raw speed. The costs are the abstraction: several layers of composition to trace when something misbehaves, and an interface that has changed noticeably across versions. For high-volume statistical forecasting alone, the Nixtla libraries are simpler and much faster.
+
+### SmolLM3-3B
+**Short:** Hugging Face 3B open small language model under Apache 2.0.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1, inference/model-format-and-edge @2
+
+### SmolVLM
+**Short:** Hugging Face small vision language model.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### solo-learn
 **Short:** PyTorch Lightning library implementing 20+ self-supervised visual representation methods for research comparison.
@@ -1893,6 +2507,13 @@ It packages the modern syntactic parsers as trained models you can load by name:
 
 Reach for it when you need research-grade parsing accuracy and the numbers must be comparable with published results on standard treebanks, or when you want to train a parser on your own treebank without reimplementing the decoding. It is a parsing library rather than a pipeline, so tokenization and downstream components are yours to supply; spaCy or Stanza are the choice when you want the whole annotation stack.
 
+### Supervision
+**Short:** Roboflow library of reusable computer vision tools: detections, tracking, zones and annotators.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://supervision.roboflow.com/
+
 ### Surprise
 **Short:** Small Python recommender library for explicit-rating collaborative filtering (SVD, KNN); prototyping only.
 **Kind:** tech
@@ -1902,6 +2523,12 @@ Reach for it when you need research-grade parsing accuracy and the numbers must 
 Surprise mirrors the scikit-learn shape — `Dataset`, an algorithm object such as `SVD` or `KNNBasic`, then `cross_validate` reporting RMSE and MAE — over the explicit-rating problem: a user gave an item a score, predict the missing scores. That framing is the limit as much as the appeal. It has no real story for implicit feedback (clicks, plays), side features, or top-N ranking metrics, and it is single-machine and in-memory.
 
 Use it to learn or demonstrate matrix factorization and neighbourhood methods on a MovieLens-sized dataset. Once the signal is implicit or the catalogue is large, move to a library built for that — `implicit` or LightFM for classical approaches, a two-tower model for anything learned end to end.
+
+### synthdid
+**Short:** Package for synthetic difference-in-differences estimates.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
 
 ### TensorFlow Recommenders
 **Short:** Google's TensorFlow library for recommenders, with built-in two-tower retrieval and ranking tasks.
@@ -1933,6 +2560,19 @@ tiktoken is the byte-level BPE tokenizer OpenAI's models use, implemented in Rus
 
 It exists so you can answer "will this fit and what will it cost" before you send anything: trimming a chat history to a budget, chunking documents on token rather than character boundaries, and estimating spend per request all need a local count. It only speaks OpenAI's encodings; other vendors tokenize differently, so a count from here is an approximation for them, not an answer.
 
+### TimeGPT
+**Short:** Nixtla hosted time-series foundation model for zero-shot forecasting and anomaly detection through an API.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/timeseries-and-anomaly @1
+**Link:** https://www.nixtla.io/
+
+### timesfm
+**Short:** Google pretrained time-series foundation model package for checkpoint loading and inference.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1
+
 ### timm
 **Short:** PyTorch image-model library: hundreds of pretrained ViT/Swin/CNN backbones with a uniform fine-tuning interface.
 **Kind:** tech
@@ -1963,6 +2603,12 @@ A tokenizer here is an explicit pipeline - normalizer, pre-tokenizer, model (BPE
 
 The `Encoding` it returns carries offset mappings back into the original string, and that is what makes span-level tasks work at all: named-entity recognition and extractive question answering label subword tokens but must return character spans of the source. For context budgeting, count with the tokenizer of the model you are actually calling - vocabularies differ enough between model families that an estimate borrowed from another tokenizer will be wrong by more than your safety margin.
 
+### tomg-group-umd/huginn-0125
+**Short:** Huginn 3.5B recurrent-depth research model checkpoint.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/nlp-and-text @1
+
 ### tomotopy
 **Short:** Fast C++ Gibbs-sampling topic models (LDA, HDP, DTM, CTM) with Python bindings; far quicker than pure Python.
 **Kind:** tech
@@ -1983,6 +2629,12 @@ It embeds documents and words into one space, reduces the dimensionality, and cl
 
 Reach for it when you do not know how many topics a corpus holds and would rather not sweep the parameter. It shares its lineage and its weaknesses with the embedding-and-clustering family: results shift with the dimensionality-reduction seed, and documents in sparse regions are discarded as noise. BERTopic's term-weighting produces cleaner topic labels and the project is more active, which usually decides it.
 
+### torch_geometric.llm
+**Short:** PyG module with GNN and LLM building blocks such as G-Retriever and TXT2KG.
+**Kind:** api
+**Lang:** python
+**Roles:** applied-ml/recommenders-and-graph-ml @1
+
 ### torchaudio
 **Short:** PyTorch audio library: I/O, resampling, STFT/mel/MFCC transforms, SpecAugment and RNN-T loss for speech models.
 **Kind:** tech
@@ -1992,6 +2644,12 @@ Reach for it when you do not know how many topics a corpus holds and would rathe
 torchaudio supplies the audio half of a PyTorch pipeline: loading and saving files, resampling, and the transforms models actually consume — STFT, mel spectrograms, MFCCs — implemented as `nn.Module`s so they run on the GPU inside the training loop and stay differentiable instead of being precomputed by a CPU library. It also carries pieces specific to speech, notably SpecAugment-style time and frequency masking for augmentation and an RNN-T loss for streaming transducers.
 
 Reach for it whenever raw waveforms have to become features. Keep resampling and normalization byte-identical between training and inference — a sample-rate or scaling mismatch is the classic reason a speech model that scored well in evaluation collapses in production.
+
+### torchcodec
+**Short:** PyTorch library that decodes video and audio into tensors on CPU or CUDA.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### TorchCRF
 **Short:** PyTorch conditional random field layer for sequence tagging, with constrained Viterbi decoding.
@@ -2063,6 +2721,12 @@ Reach for it when you want a standard backbone or a reference detection model wi
 **Lang:** python
 **Roles:** applied-ml/vision-speech-and-multimodal @1
 
+### toto-models
+**Short:** Python package for Datadog Toto 2.0 time-series model inference.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/timeseries-and-anomaly @1
+
 ### TransformerLens
 **Short:** Mechanistic-interpretability library wrapping open-weight transformers with named hook points for caching and patching.
 **Kind:** tech
@@ -2088,6 +2752,12 @@ Reach for it for fine-tuning, evaluation, and anything where you need to reach i
 **Kind:** api
 **Lang:** python
 **Roles:** applied-ml/nlp-and-text @1, runtime-systems/text-encoding-and-regex @2
+
+### Transformers.js
+**Short:** Hugging Face library that runs transformer models in the browser with WebGPU.
+**Kind:** tech
+**Lang:** js
+**Roles:** applied-ml/nlp-and-text @1, inference/inference-engine @2
 
 ### tsfresh
 **Short:** Automated time-series feature extraction computing ~800 statistical features with significance-based selection.
@@ -2119,6 +2789,12 @@ The whole workflow is a handful of calls: `YOLO("yolov8n.pt")` then `.train(data
 
 Check the license before it reaches production: the package is AGPL-3.0, so shipping it inside a closed-source product requires a commercial license from Ultralytics. That is a licensing decision, not a technical one, and it is easier to make before the model is embedded in a release.
 
+### Ultralytics YOLO26
+**Short:** Ultralytics YOLO26 real-time detection model family.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### Uncertainty Toolbox
 **Short:** Library of uncertainty-quantification metrics, calibration methods and diagnostic plots for predictive intervals.
 **Kind:** tech
@@ -2139,6 +2815,18 @@ It is one annotation scheme applied across languages: a fixed inventory of unive
 
 Reach for it to train or evaluate a parser, or as the target scheme when linguistic annotation must be comparable across languages. The caveats are practical: treebanks differ enormously in size, genre and annotation quality, so a parser's score on one language says little about another, and the scheme itself changes between releases, meaning results are only comparable within a version.
 
+### V-JEPA 2
+**Short:** Meta open 1.2B latent world model that predicts video representations, used for robot planning.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### V-JEPA 2-AC
+**Short:** Meta V-JEPA 2 variant that predicts latent states from actions, for robot planning.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### Vapi
 **Short:** Hosted platform for real-time voice agents: telephony, streaming STT, LLM turn-taking and TTS behind one API.
 **Kind:** tech
@@ -2148,6 +2836,24 @@ Reach for it to train or evaluate a parser, or as the target scheme when linguis
 It assembles the voice-agent loop as a managed service: a phone number or SIP trunk, streaming speech recognition, endpoint detection deciding when the caller has finished, the language model turn, and speech synthesis -- with each stage's provider swappable and the whole assistant configured as a JSON document rather than code. Tool calls during a conversation hit your webhook, so the agent can look something up mid-sentence.
 
 Reach for it to get a working phone agent in days instead of building the pipeline yourself. The costs stack literally: you pay telephony, recognition, model and synthesis per minute plus the platform's own fee, and end-to-end latency is the sum of every hop, which is where a native speech-to-speech model wins. Self-hosted frameworks give the same orchestration if you would rather own the infrastructure and the audio.
+
+### VAR
+**Short:** Next-scale autoregressive image generation model that predicts a whole resolution level per step.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### Veo 3.1
+**Short:** Google Gemini text-to-video model with audio.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### VGGT
+**Short:** Feed-forward model for camera poses, depth and point maps.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### WaveGlow
 **Short:** Flow-based neural vocoder converting mel spectrograms to waveform audio in one pass for TTS pipelines.
@@ -2168,6 +2874,12 @@ Its interest now is mostly conceptual, as a clean demonstration that likelihood-
 It is the embedding version of the implicit association test. You define two sets of target words and two sets of attribute words, measure how much closer each target word sits to one attribute set than the other by mean cosine similarity, and report the standardized difference between the two target sets as an effect size, with a permutation test over the word assignments giving significance.
 
 Reach for it as a quick, quantitative check on a static embedding before it becomes a feature in a decision system. Three limits matter. The result is extremely sensitive to the specific word lists, so it is easy to produce whatever answer you want; it measures the representation, not any downstream harm; and it assumes one vector per word, so contextual embeddings need an adapted variant rather than this test as published.
+
+### Web-SSL
+**Short:** Meta Web-DINO and Web-MAE vision checkpoints trained with web-scale self-supervised learning.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### WebRTC VAD
 **Short:** Lightweight voice-activity detector from the WebRTC stack; trims silence and gates speech segments.
@@ -2198,6 +2910,19 @@ Reach for it when the audience is a domain expert who should be poking at the mo
 It is an encoder-decoder trained on a very large weakly supervised multilingual corpus, and its input is a fixed thirty-second window turned into a log-mel spectrogram, shorter audio being padded to fill it. The decoder is prompted with special tokens that select the language, choose between transcription and translation into English, and switch timestamps on, which is why one model performs language identification, transcription and translation without separate heads.
 
 Reach for it for accurate offline transcription across many languages with no training of your own. Know the failure modes: the fixed window makes true streaming awkward, long audio is stitched from sequential windows so a timestamp error propagates forward, and it will hallucinate fluent sentences over silence or music. In production, an optimized runtime plus voice activity detection and forced alignment is what makes it usable rather than the reference implementation.
+
+### whisper.cpp
+**Short:** C++ port of Whisper for local speech-to-text.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** applied-ml/vision-speech-and-multimodal @1, inference/inference-engine @2
+
+### WhisperX
+**Short:** Whisper pipeline that adds word-level timestamps and speaker diarization.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+**Link:** https://github.com/m-bain/whisperX
 
 ### Zendesk AI
 **Short:** Zendesk's built-in support AI: automated ticket triage, routing, summarization and resolution suggestions.

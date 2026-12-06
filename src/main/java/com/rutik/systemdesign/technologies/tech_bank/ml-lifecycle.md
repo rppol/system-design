@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: ml-lifecycle -->
 
-The 175 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 215 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **MLOps & evaluation** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -54,6 +54,12 @@ a tutorial targets.
 You package training code as a container image or a Python distribution, submit a custom job describing the machine types and accelerators you want, and the service provisions the workers, runs the job, streams logs, writes checkpoints and artifacts to Cloud Storage, then tears the cluster down. For multi-worker runs it injects the cluster specification into each replica's environment, so a standard PyTorch or TensorFlow distributed launch works without you managing VMs or networking. Hyperparameter tuning jobs run the same container repeatedly under a search strategy.
 
 Reach for it on Google Cloud when you need a burst of GPUs or TPUs for hours rather than a standing cluster, and when checkpoints must survive a preempted node. The tradeoffs are per-second accelerator pricing and non-trivial job startup time, which makes it a poor fit for a tight edit-run loop.
+
+### Agent Platform Model Registry
+**Short:** Google Cloud managed registry for versioning and deploying trained models; formerly Vertex AI Model Registry.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
 
 ### Agent Platform Pipelines
 **Short:** Google Cloud's managed Kubeflow Pipelines runner, formerly Vertex AI Pipelines; serverless DAG execution with no cluster to operate.
@@ -146,6 +152,12 @@ rather than absolute quality. A shipping product still needs human preference da
 It separates the three abilities that a single pass-rate normally blurs together: deciding a call is needed at all, retrieving the right tool from a catalogue too large to fit in the prompt, and planning a sequence of calls. Each is scored against annotated dialogues with a defined set of tools, so a failure is attributable rather than just a lower number.
 
 Reach for it when you need to know which stage of your tool pipeline is failing - a low score on retrieval and a low score on argument filling call for completely different fixes. It is a graded benchmark, not a live environment, so it says nothing about latency, partial failure or recovery.
+
+### ARC Prize testing policy
+**Short:** ARC Prize rules for verifying model scores on a hidden semi-private set.
+**Kind:** concept
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### ARC-AGI-2
 **Short:** Abstract reasoning benchmark of novel grid puzzles used to gauge frontier model generalization, not agent skill.
@@ -372,6 +384,19 @@ empirical baseline -- use it, and report the encoder checkpoint and layer, since
 either changes the number. It measures semantic similarity to a reference and cannot judge
 factuality; for a claim-level check use an entailment model or an LLM judge.
 
+### BFCL
+**Short:** Berkeley Function Calling Leaderboard, a benchmark of how well models call tools and functions.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+**Link:** https://gorilla.cs.berkeley.edu/leaderboard.html
+
+### BoTorch
+**Short:** Bayesian optimization library on PyTorch with Gaussian processes, used with Optuna.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1
+
 ### Braintrust
 **Short:** Commercial LLM eval and observability platform: dataset versioning, scorers, traces, experiment diffs.
 **Kind:** tech
@@ -500,6 +525,12 @@ store, which competes with whatever scheduler you already run. Reach for it when
 wants one self-hostable system for tracking, queueing and pipelines and has no existing
 orchestrator to defend. If the orchestrator is already chosen, a tracker that refuses to own
 execution fights it less.
+
+### Colab
+**Short:** Google hosted Jupyter notebook service with free GPU and TPU runtimes.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
 
 ### Comet ML
 **Short:** Experiment tracking platform logging runs, metrics, code snapshots and diffs, with a model registry.
@@ -632,6 +663,20 @@ flag-match idea generalizes -- wherever your domain has an artifact only a compl
 could produce, score on that rather than on a judge. The tasks are public, so contamination
 grows over time.
 
+### Data Prep Kit
+**Short:** Modules for preparing LLM training and RAG data: ingest, filter, dedupe and tokenize at scale.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+**Link:** https://github.com/data-prep-kit/data-prep-kit
+
+### Databricks Mosaic AI
+**Short:** Databricks suite for training, serving and evaluating models and building agents on the lakehouse.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
+**Link:** https://www.databricks.com/product/artificial-intelligence
+
 ### datasets
 **Short:** Hugging Face library that downloads, memory-maps and preprocesses benchmark corpora like GLUE, SQuAD and CoNLL-2003.
 **Kind:** tech
@@ -707,11 +752,24 @@ at scale. The limits are synthetic data's own: the generator's output distributi
 than real data, judge filtering inherits judge bias, and unfiltered self-generated text
 degrades diversity fast.
 
+### DomainBed
+**Short:** Testbed for domain generalization with seven datasets and common baselines.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
 ### dspy.Evaluate
 **Short:** DSPy's evaluation driver: runs a metric over a dev set with threading, producing the optimizer's score.
 **Kind:** api
 **Lang:** python
 **Roles:** ml-lifecycle/evaluation-and-benchmarks @1, llm-apps/prompting-context-and-structured-output @2
+
+### dstack
+**Short:** Open source orchestrator that provisions GPUs across clouds and runs training, inference and dev tasks.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
+**Link:** https://dstack.ai/
 
 ### DVCLive
 **Short:** Lightweight metric/param logger that writes run results into DVC pipelines for Git-tracked experiment comparison.
@@ -749,6 +807,13 @@ harness version, the task version and the few-shot count alongside it -- prompt 
 differences move results by several points and account for most of the disagreement between
 published tables. It measures a base model on public tasks, which are contaminable and say
 nothing about your product.
+
+### Encord
+**Short:** Multimodal data annotation and curation platform for training data.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+**Link:** https://encord.com/
 
 ### Epoch AI
 **Short:** Research group publishing independent, harness-disclosed re-runs of model and agent benchmarks.
@@ -916,6 +981,24 @@ cost profile -- a commercial platform, an ingestion path for every prediction, a
 the explanations. Where nobody will ever ask why one record scored the way it did, a scheduled
 drift job plus performance dashboards covers the operational need for far less.
 
+### FinanceBench
+**Short:** Benchmark of question answering over public company financial filings.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
+### FineWeb
+**Short:** Hugging Face web text corpus of 15T tokens for LLM pre-training.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1, model-training/fine-tuning-and-peft @3
+
+### FineWeb-Edu
+**Short:** FineWeb subset of 1.3T tokens kept by an LLM educational-quality filter.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1, model-training/fine-tuning-and-peft @3
+
 ### Flower Datasets
 **Short:** Library that partitions standard datasets into reproducible non-IID client splits for federated learning experiments.
 **Kind:** tech
@@ -1028,6 +1111,12 @@ accuracy anywhere else. Its limits are the cost and subjectivity of expert gradi
 fact that a one-shot deliverable omits the iteration, context and accountability a real job
 carries -- a strong result does not imply the work can be automated end to end.
 
+### Gemini Enterprise Agent Platform
+**Short:** Google managed platform to build, deploy and run agents and models.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1, llm-apps/agent-framework @2
+
 ### Google Agent Platform AutoML
 **Short:** Google Agent Platform's managed AutoML for tabular and image models: upload data, get a trained and deployable model.
 **Kind:** tech
@@ -1046,6 +1135,13 @@ quickly whether the signal exists at all. Past that the tradeoffs bite: node-hou
 search you do not control, no visibility into the resulting model, and limited portability.
 Once the problem matters, a gradient-boosted tree you own is cheaper to train, serve and
 debug.
+
+### GPQA Diamond
+**Short:** Graduate-level multiple-choice science benchmark whose questions experts write and non-experts fail with web search.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+**Link:** https://github.com/idavidrein/gpqa
 
 ### GQA
 **Short:** Visual question-answering benchmark for compositional spatial reasoning over scene graphs.
@@ -1084,6 +1180,12 @@ service loads with no H2O cluster behind it, which matters in Java shops where a
 is an operational problem. The costs are a cluster to run training, memory-hungry ingestion,
 and a winning ensemble that scores slowly and explains badly -- the best single model on the
 leaderboard is often the better production choice.
+
+### HealthBench
+**Short:** OpenAI benchmark of rubric-graded health conversations.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### HELM (Stanford)
 **Short:** Stanford's Holistic Evaluation of Language Models: one harness running many models over many scenarios on a fixed metric set.
@@ -1167,6 +1269,13 @@ pinning is mandatory, and the convenience layer hides dtype and memory decisions
 
 at scale. For serving, an inference engine such as vLLM replaces `transformers` outright.
 
+### Hugging Face Hub
+**Short:** Hosting for models, datasets and Spaces as versioned Git repositories.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1
+**Link:** https://huggingface.co/docs/hub/
+
 ### HuggingFace Hub
 **Short:** Hosted registry for downloading, versioning and sharing models, LoRA adapters and datasets.
 **Kind:** tech
@@ -1201,6 +1310,13 @@ canonical solutions have been public since 2021 and sit in every pretraining cor
 are also shallow, which is what HumanEval+ exists to fix by adding many more. Use it as a
 smoke test, never as evidence -- for a current measurement, use a repository-level benchmark
 with real tests.
+
+### Humanity's Last Exam
+**Short:** Benchmark of expert-written hard questions across many fields, built to stay hard for frontier models.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+**Link:** https://lastexam.ai/
 
 ### Hyperopt
 **Short:** Bayesian hyperparameter search library using TPE; older but widely used alternative to grid search.
@@ -1247,6 +1363,12 @@ many points depending on whether casing and punctuation were stripped. Two prope
 in mind: WER is unbounded above because insertions can exceed the reference length, and it
 weights every word equally, so a system that mangles every proper noun can beat one that drops
 filler. For error analysis, read the alignment rather than the scalar.
+
+### Jupyter
+**Short:** Interactive notebook environment for code, text and plots, used in ML take-home tasks.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/ml-platform-and-pipelines @1
 
 ### krippendorff
 **Short:** Small Python package computing Krippendorff's alpha inter-annotator agreement on ordinal or ragged data.
@@ -1302,6 +1424,13 @@ The labeling interface is declared in a small XML-style config, so a bounding-bo
 
 The features that matter beyond the UI are the ones around disagreement: multi-rater assignment, inter-annotator agreement, and an adjudication queue for the items raters split on. Reach for it when label quality is the bottleneck on model quality, which is more often than teams assume - a taxonomy that two careful raters interpret differently will not be rescued by more data.
 
+### Labelbox
+**Short:** Data labeling and model evaluation platform for images, text, video and other data.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+**Link:** https://labelbox.com/
+
 ### labeling pipelines
 **Short:** The repeatable process turning raw production data into labelled training/eval sets: sampling, annotation, adjudication.
 **Kind:** concept
@@ -1339,6 +1468,19 @@ report the tail of the client distribution: a method that lifts mean accuracy wh
 worst clients worse has failed at the thing federation is for. It is an older suite tied to
 small models and short vision or text tasks; for flexible partitioning over arbitrary
 datasets, Flower Datasets is the modern option.
+
+### LegalBench
+**Short:** Benchmark of legal reasoning tasks for LLMs.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
+### LiveCodeBench
+**Short:** Coding benchmark built from fresh contest problems, so scores resist training-data contamination.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+**Link:** https://livecodebench.github.io/
 
 ### LLM Perf Leaderboard
 **Short:** Public leaderboard benchmarking model throughput, latency and memory per hardware target and serving backend.
@@ -1393,6 +1535,19 @@ Use it to compare models, not to estimate real-world quality. A published score 
 only with the harness commit, the task revision and the shot count attached; the same model
 and task can move several points between versions after a template fix. For a product
 decision, run your own dataset -- the public suites are in every pretraining corpus by now.
+
+### LMArena
+**Short:** Crowd-sourced leaderboard where users vote between two anonymous models; also called Arena.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+**Link:** https://arena.ai/
+
+### Long Range Arena
+**Short:** Benchmark suite for long-sequence models, with Path-X, ListOps and byte-level text tasks.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### LongBench
 **Short:** Standardized bilingual benchmark of long-context tasks measuring how models degrade as input length grows.
@@ -1697,6 +1852,18 @@ where a topology-only benchmark cannot separate it from a baseline. The same cav
 to any tabular benchmark: small fixed spaces, one training protocol, small datasets, and
 conclusions that do not automatically survive at production scale.
 
+### NeMo Curator
+**Short:** NVIDIA library for curating pre-training data with quality classifiers and synthetic rephrasing.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+
+### Nemotron-CC
+**Short:** NVIDIA 6.3T-token Common Crawl corpus made with classifier ensembles and synthetic rephrasing.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+
 ### NVIDIA Isaac Sim
 **Short:** Photorealistic robotics simulator on Omniverse, used to generate synthetic training data and do sim-to-real.
 **Kind:** tech
@@ -1715,6 +1882,13 @@ cases, unusual lighting, a production line that does not exist yet -- and for tr
 policies that would break real hardware while learning. The cost is the reality gap: a purely
 simulated model degrades on real sensors, so plan on randomization plus real data for
 fine-tuning, an RTX-class GPU, and real scene-authoring effort.
+
+### NVIDIA NeMo Curator
+**Short:** GPU data curation pipelines that filter, deduplicate and classify text and multimodal LLM training corpora.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+**Link:** https://github.com/NVIDIA/NeMo-Curator
 
 ### Once-for-All
 **Short:** Train one supernet, then extract per-device sub-networks without retraining; a NAS approach for edge deployment.
@@ -1745,6 +1919,12 @@ An eval is a dataset of samples in JSONL plus a registry entry naming a template
 
 Reach for it as a reference for how to structure your own eval harness, and for the community registry when you want an off-the-shelf task. Most teams outgrow it, because the evals that actually catch regressions are specific to their product's failure modes and need their own graders and reporting.
 
+### OpenAI hosted Evals
+**Short:** OpenAI hosted service that runs evals with graders over datasets and stores the results.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
 ### Optuna
 **Short:** Hyperparameter optimization framework: TPE/Bayesian search, Hyperband pruning, distributed studies over any loop.
 **Kind:** tech
@@ -1772,6 +1952,12 @@ database-backed setup whenever a search spans machines or more than a few hours.
 box with a handful of cheap parameters, an in-memory study or plain grid search is less to
 
 think about.
+
+### Optuna GPSampler
+**Short:** Optuna sampler that does Gaussian-process Bayesian optimization.
+**Kind:** api
+**Lang:** python
+**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1
 
 ### OSWorld
 **Short:** Benchmark of real desktop GUI tasks in live Ubuntu VMs, used to evaluate computer-use agents end to end.
@@ -1829,6 +2015,18 @@ continuity is essentially its remaining value. Otherwise the limits are severe: 
 genre of 1989 newswire, licensed rather than open, and a language-modelling preprocessing that
 discards case, numbers and punctuation so its perplexity barely resembles modern language
 modelling. Universal Dependencies treebanks and modern web corpora are what current work uses.
+
+### PersonaHub
+**Short:** Tencent set of one billion web-derived personas for synthetic data.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+
+### Physics-IQ
+**Short:** Benchmark of physical understanding for video models.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### PlanOut
 **Short:** Meta's open-sourced language for defining randomized online experiments as executable assignment scripts.
@@ -1963,6 +2161,12 @@ domain needs a different quality bar than a general-purpose filter applies. The 
 the raw pool is enormous and unusable as-is: expect substantial compute for filtering and
 deduplication before a single training step, and expect worse quality than a curated release
 if you take a naive threshold.
+
+### RelBench
+**Short:** Benchmark and data loaders for deep learning on relational databases.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### Reward Bench
 **Short:** Benchmark scoring how well a reward model ranks chosen over rejected responses across chat, safety and reasoning.
@@ -2187,6 +2391,13 @@ Token-level accuracy flatters a NER model because most tokens are `O`; seqeval s
 
 Reach for it as the reported metric for any span-labelling task -- NER, chunking, slot filling -- including through the HuggingFace `evaluate` wrapper around it. A model that looks excellent on token accuracy and mediocre here is getting boundaries wrong, which is the error users actually notice.
 
+### SimpleQA
+**Short:** OpenAI benchmark of short factual questions with one correct answer that measures hallucination.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+**Link:** https://openai.com/index/introducing-simpleqa/
+
 ### sklearn SelfTrainingClassifier
 **Short:** scikit-learn wrapper adding pseudo-labels from a base estimator's confident predictions each round.
 **Kind:** api
@@ -2294,6 +2505,13 @@ are the usual hosted ones -- imagery goes to their infrastructure unless you run
 on-premise deployment -- and the app model is more machinery than a small project wants. For
 straightforward image and video labelling that must stay in-house, CVAT is lighter.
 
+### Superwise
+**Short:** ML observability service that monitors drift and model quality of deployed models.
+**Kind:** tech
+**Lang:** *
+**Roles:** ml-lifecycle/drift-and-production-monitoring @1
+**Link:** https://superwise.ai/
+
 ### SWE-bench
 **Short:** Benchmark of 2,294 real GitHub issues from 12 Python repos, scored by whether the agent's patch passes the repo tests.
 **Kind:** dataset
@@ -2331,6 +2549,18 @@ Frontier systems scored dramatically lower here than on that split in the same p
 that gap is roughly what removing the answer key from pretraining costs. The private set means
 you cannot fully self-host the evaluation, and long multi-file tasks make runs expensive, so
 budget scaffold cost as well as model cost and report the harness.
+
+### SWE-smith
+**Short:** Toolkit that builds software-engineering tasks by injecting bugs, with per-repo Docker environments.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1, llm-apps/agentic-environments @2
+
+### TabArena
+**Short:** Living benchmark of tuned and ensembled tabular models.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### Tecton
 **Short:** Managed feature platform that computes streaming and batch features and serves point-in-time-correct joins.
@@ -2472,6 +2702,13 @@ evolutionary search evaluates thousands of pipelines with cross-validation, so b
 and set the population and generation limits deliberately. It can also overfit the
 cross-validation score with elaborate pipelines, so validate the exported winner on data the
 search never saw.
+
+### Trackio
+**Short:** Lightweight local-first experiment tracker from Hugging Face with a Weights and Biases style API.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1
+**Link:** https://github.com/gradio-app/trackio
 
 ### trec_eval
 **Short:** The standard TREC CLI scoring a ranked run against qrels for MAP, nDCG, P@k and recall.
@@ -2656,6 +2893,12 @@ logging inside a tight inner loop is real overhead, and step counts get confusin
 call sites log independently, so log against a fixed step key. Resuming a preempted run
 requires an explicit run id.
 
+### Weak supervision
+**Short:** Technique that builds noisy training sets from heuristics and LLM output.
+**Kind:** concept
+**Lang:** *
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+
 ### WebArena
 **Short:** Benchmark of 812 web-navigation tasks in realistic self-hosted sites, scored on backend state rather than text.
 **Kind:** dataset
@@ -2712,6 +2955,12 @@ architectures. It is small by current standards and single-domain encyclopedic p
 word-level perplexity is not comparable across tokenizers -- a subword model's number must be
 normalized per word before it can sit beside the classic results.
 
+### WILDS
+**Short:** In-the-wild distribution shift benchmark of 10 datasets with a Python package.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
 ### WizardLM Evol-Instruct
 **Short:** Method that iteratively rewrites seed prompts into harder, more complex instructions for SFT data.
 **Kind:** concept
@@ -2731,6 +2980,12 @@ examples, since human-written instructions cluster at easy. Watch two things: co
 not quality, and later generations drift toward convoluted prompts nobody would write; and the
 corpus inherits the teacher's style so strongly the student learns its formatting habits. Hold
 out a human-written test set, because evaluating an evolved model on evolved data flatters it.
+
+### WorldScore
+**Short:** Benchmark of world generation models scored on controllability, quality and dynamics.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### yellowbrick
 **Short:** scikit-learn-compatible visualizers for model selection: elbow and silhouette plots, ROC, confusion matrices.

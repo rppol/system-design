@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: llm-apps -->
 
-The 239 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 306 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **LLM apps & agents** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -18,6 +18,12 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 You post the challenge to its API -- an image, or for reCAPTCHA/hCaptcha/Turnstile the site key plus the page URL -- then poll until a solver returns a token, and inject that token into the page's hidden response field before submitting the form. Solving is a mix of human workers and automated solvers, which is why latency is seconds rather than milliseconds and price is per solve.
 
 Reach for it only when a legitimate workflow is blocked by a challenge and no API exists. The costs are real: seconds added to every run, per-solve billing that scales with traffic, and the fact that you are deliberately defeating a control the site owner installed, which is usually a terms-of-service violation. An official API, an authenticated session you keep alive, or a data-sharing agreement are the durable answers.
+
+### @a2ui/catalog-mcp
+**Short:** npm package that provides the A2UI McpApp component for MCP tool calls.
+**Kind:** tech
+**Lang:** js
+**Roles:** llm-apps/tool-use-and-mcp @1
 
 ### @ai-sdk/anthropic
 **Short:** Vercel AI SDK provider package that adapts Anthropic models to the SDK's uniform generate/stream interface.
@@ -59,9 +65,39 @@ Memory is scoped to a thread and a resource such as a user, and combines three m
 
 Reach for it when an assistant must feel continuous across sessions rather than replaying a transcript. The cost is that recalled messages and the working-memory block are prepended to every prompt, so an untuned recall count quietly doubles input tokens -- and a wrong fact written into working memory persists and biases every later turn until something overwrites it.
 
+### @mcp-ui/client
+**Short:** React components that render MCP Apps views in a chat client.
+**Kind:** tech
+**Lang:** js
+**Roles:** llm-apps/tool-use-and-mcp @1
+
+### @McpPrompt
+**Short:** Spring AI annotation that exposes a method as a reusable MCP prompt template.
+**Kind:** api
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
+
+### @McpResource
+**Short:** Spring AI annotation that exposes data as an MCP resource addressed by URI.
+**Kind:** api
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
+
+### @McpTool
+**Short:** Spring AI annotation that exposes a bean method as an MCP tool the model can call.
+**Kind:** api
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
+
 ### @modelcontextprotocol/client
 **Short:** MCP TypeScript SDK client module: the tier-1 Node.js entry point for connecting to MCP servers.
 **Kind:** api
+**Lang:** js
+**Roles:** llm-apps/tool-use-and-mcp @1
+
+### @modelcontextprotocol/ext-apps
+**Short:** TypeScript SDK for MCP Apps: App class for the in-chat UI and AppBridge for hosts.
+**Kind:** tech
 **Lang:** js
 **Roles:** llm-apps/tool-use-and-mcp @1
 
@@ -153,6 +189,12 @@ Reach for it when the application is TypeScript and you want the loop handled wh
 **Lang:** python
 **Roles:** llm-apps/tool-use-and-mcp @1
 
+### A2A
+**Short:** Agent2Agent protocol: open standard for agents from different vendors to discover each other and exchange tasks.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, llm-apps/tool-use-and-mcp @2
+
 ### a2aproject/a2a-js
 **Short:** Official JavaScript/TypeScript SDK for the Agent2Agent protocol so agents can discover and call each other.
 **Kind:** tech
@@ -172,6 +214,12 @@ Reach for it when independent agents owned by different teams or vendors must ca
 It ships both halves: a server built on ASGI that serves your agent's card and routes incoming task requests into an executor you implement, with a pluggable task store for state, and a client that discovers a remote card and sends or streams tasks against it. The task lifecycle is explicit, so an agent that needs more information can pause and ask rather than failing.
 
 Reach for it when a Python agent must be callable by, or must call, agents built on other frameworks. The honest limitation is adoption: interoperability is only worth the abstraction if the other side speaks it, so for a system you own end to end, exposing the agent as an ordinary HTTP service or an MCP server is less machinery for the same result.
+
+### A2UI
+**Short:** Agent-to-UI protocol where agents send declarative UI descriptions that clients render.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @2
 
 ### ACP
 **Short:** Agentic Commerce Protocol from OpenAI and Stripe: product feed, REST/MCP checkout and a shared payment token.
@@ -229,6 +277,24 @@ It starts a local server and browser UI where you pick an agent, chat with it, a
 
 Reach for it whenever a multi-agent or tool-heavy run misbehaves and the transcript does not explain why -- seeing which sub-agent was invoked and what state it wrote usually identifies the problem in one pass. It is local-only and single-user; production observability needs traces exported to a real backend.
 
+### AG-UI
+**Short:** Agent-User Interaction protocol: event stream between an agent backend and a UI over SSE.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, apis-frameworks/rpc-graphql-and-streaming @2
+
+### Agent Skills
+**Short:** Open format for packaged agent skills that load on demand through progressive disclosure.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/prompting-context-and-structured-output @2
+
+### agent-sandbox
+**Short:** Kubernetes sandbox orchestrator with Sandbox, SandboxTemplate, SandboxClaim and warm-pool resources for isolated agent runs.
+**Kind:** tech
+**Lang:** go,python
+**Roles:** llm-apps/agentic-environments @1, platform-delivery/kubernetes-and-orchestration @2
+
 ### agent_as_tool
 **Short:** Pattern exposing a whole sub-agent as a callable tool, so one agent can delegate without a handoff.
 **Kind:** api
@@ -251,6 +317,18 @@ Reach for it when prompt iteration is a team activity and you want changes score
 **Lang:** python
 **Roles:** llm-apps/llm-gateway-and-routing @1, llm-apps/agent-framework @3
 
+### AGENTS.md
+**Short:** Plain Markdown file in a repository that gives coding agents project instructions, like a README for agents.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/prompting-context-and-structured-output @2
+
+### agentskills.io SDK
+**Short:** SDK published with the Agent Skills specification so clients can load skills.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/tool-use-and-mcp @1, llm-apps/agentic-environments @2
+
 ### Agentverse
 **Short:** Fetch.ai's hosted marketplace and registry where autonomous agents are published, discovered and hired.
 **Kind:** tech
@@ -261,6 +339,13 @@ Agents built on Fetch.ai's uAgents framework register themselves with a descript
 
 Reach for it if you are specifically building on Fetch.ai's stack and want discovery without running your own directory. The bet is ecosystem-shaped: value depends entirely on other useful agents being registered and on that network staying alive, whereas an MCP server or a plain HTTP endpoint reaches every client without joining anything.
 
+### Agno
+**Short:** Python framework and runtime for building agents and multi-agent teams with memory, knowledge and tools.
+**Kind:** tech
+**Lang:** python
+**Roles:** llm-apps/agent-framework @1
+**Link:** https://www.agno.com/
+
 ### Amazon Bedrock
 **Short:** AWS managed service exposing many foundation-model providers behind one API, with guardrails, batching and VPC access.
 **Kind:** tech
@@ -270,6 +355,12 @@ Reach for it if you are specifically building on Fetch.ai's stack and want disco
 One request shape covers Anthropic, Meta, Mistral, Cohere and Amazon's own models, and the call stays inside your AWS account -- IAM for authentication, VPC endpoints for private networking, CloudWatch and CloudTrail for logs and audit. Around inference it adds Guardrails for content filtering and PII redaction, batch inference at reduced cost, and provisioned throughput when you need reserved capacity.
 
 Reach for it when the governance story is the requirement: an enterprise that already runs on AWS gets model access without a new vendor, a new contract or a new egress path. The price is lag and gaps -- models and features land later than on the vendor's own API, availability varies by region, and some capabilities never appear. Call the provider directly if you need the newest surface.
+
+### Amazon Bedrock AgentCore
+**Short:** AWS managed platform to run agents: runtime, gateway, identity, memory, code interpreter and browser.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
 
 ### Amazon Bedrock Intelligent Prompt Routing
 **Short:** Managed Bedrock feature that predicts per-request response quality and routes between two models in one family.
@@ -311,6 +402,12 @@ Around the core chat endpoint sits the rest of the surface: a batch mode for wor
 
 Reach for it when the work is text and reasoning and you want no training or serving infrastructure at all. Design around the two things you do not control: rate limits, which are per-organization and shape how much concurrency you can actually use, and model retirement, which means pinning a model identifier and keeping an evaluation set you can re-run whenever you have to move.
 
+### Anthropic browser use tool
+**Short:** Anthropic client-side tool set for browser use, with accessibility-tree refs and screenshots.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @2
+
 ### Anthropic Claude Opus
 **Short:** Anthropic's highest-reasoning hosted Claude tier, typically used as the orchestrator in multi-agent systems.
 **Kind:** model
@@ -331,6 +428,12 @@ Sonnet is the middle tier, close enough to Opus on coding and agentic work to be
 
 Reach for it as the workhorse: the model behind the agent loop, the extraction pipeline, the chat product. Two directions to escape it are worth knowing -- the hardest long-horizon reasoning still favours Opus, and high-volume classification or routing is cheaper on Haiku or a fine-tuned small model. Effort level moves cost more than tier choice does on many workloads, so sweep it before upgrading.
 
+### Anthropic compaction
+**Short:** Anthropic API feature that summarises long context on the server on demand or at a token threshold.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/prompting-context-and-structured-output @1
+
 ### Anthropic Computer Use API
 **Short:** Anthropic tool letting a model see a screen and drive mouse and keyboard to operate a real desktop.
 **Kind:** tech
@@ -350,6 +453,12 @@ Reach for it when the target is a whole desktop rather than a browser, and treat
 The Workbench is the part engineers use daily: a system prompt, a message list, a model and sampling parameters, run and inspect, with tool definitions available so a function-calling prompt can be exercised without writing a client. Alongside it sit helpers that draft or rewrite a prompt from a description of the task, and an evaluation surface where a prompt is run against a set of test inputs so two versions can be compared side by side rather than judged from one lucky sample. The account-level half of the console is where API keys are issued, workspaces separate one project's keys and spend limits from another's, and usage and cost are broken down.
 
 Reach for it as the design surface for a prompt before that prompt becomes code, and for the evaluation pass that stops prompt changes being decided by vibes. What it is not is a runtime: the console exports a prompt as SDK code and your repository then owns the copy, so nothing keeps the version you tested and the version you shipped in step. A prompt registry the application pulls at runtime is a different product category, and versioning discipline in your own repository is the alternative.
+
+### Anthropic task budgets
+**Short:** Anthropic API setting that gives an agent loop an advisory token budget.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/prompting-context-and-structured-output @1, llm-apps/llm-gateway-and-routing @3
 
 ### Anthropic tool use
 **Short:** Claude's function-calling interface: JSON tool schemas the model selects and fills, plus constrained outputs.
@@ -571,6 +680,12 @@ It is the product surface rather than the API: a model wrapped in a system promp
 
 Reach for it when the user is the one driving and you want the fastest path to a working assistant over your data. The cost is that nothing about the loop is reproducible: the surrounding prompt, the context assembly and the model routing change under you, so behaviour drifts without a release on your side. Build against the API when you need control or evaluation.
 
+### Chrome DevTools Protocol
+**Short:** Protocol to drive and inspect Chromium: DOM, screenshots, navigation and runtime events.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, apis-frameworks/rpc-graphql-and-streaming @2
+
 ### Claude
 **Short:** Anthropic's hosted frontier model family, including adaptive and extended thinking modes billed as output tokens.
 **Kind:** model
@@ -581,6 +696,30 @@ The family is tiered -- a top reasoning tier, a balanced mid tier and a small fa
 
 Pick the tier per route rather than per application: the top tier for planning and hard reasoning, the mid tier as the default workhorse, the small tier for classification and bulk transformation. The expensive mistake is sending everything to the largest model, and the second most expensive is not caching a system prompt that is identical on every request.
 
+### Claude adaptive thinking
+**Short:** Claude API feature where the model picks its own thinking depth, set by the effort parameter.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/prompting-context-and-structured-output @1
+
+### Claude Agent SDK
+**Short:** Anthropic agent harness as a library, for long-running coding and research agents.
+**Kind:** tech
+**Lang:** python
+**Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
+
+### Claude API /v1/skills endpoints
+**Short:** Claude API endpoints that upload and manage custom skills for the code execution tool.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @2
+
+### Claude API code execution tool
+**Short:** Claude API tool that runs code in a sandboxed container with no network by default.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @2
+
 ### Claude Code Agent tool
 **Short:** Claude Code's built-in tool for spawning isolated subagents with their own context to run a delegated task.
 **Kind:** tech
@@ -590,6 +729,18 @@ Pick the tier per route rather than per application: the top tier for planning a
 It spawns a subagent with a fresh context window, its own tool set and often a cheaper model; the parent sends a prompt, the subagent runs its own loop to completion, and only its final report comes back. That is the point -- a search that reads fifty files costs the parent a paragraph instead of fifty file bodies -- and several can run concurrently when the work fans out.
 
 Reach for it for wide, independent investigation and for long jobs whose intermediate output the parent does not need. The costs are real and often underestimated: the subagent cannot ask a clarifying question and does not share the parent's context, so an underspecified prompt produces confident nonsense, and each one re-establishes context from scratch. Anything you could finish in a few tool calls is cheaper done directly.
+
+### Claude Code plugins
+**Short:** Claude Code packaging format that bundles skills, commands and hooks for distribution.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @2
+
+### Claude Cowork scheduled tasks
+**Short:** Claude Cowork feature that runs scheduled remote sessions with per-task approval modes.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, data-movement/task-queue-and-jobs @3
 
 ### Claude Desktop config
 **Short:** claude_desktop_config.json, the file that declares which MCP servers Claude Desktop launches and with what args.
@@ -603,6 +754,12 @@ Reach for it for wide, independent investigation and for long jobs whose interme
 **Lang:** *
 **Roles:** llm-apps/prompting-context-and-structured-output @1
 
+### Claude Managed Agents
+**Short:** Anthropic hosted agent runtime that runs the agent loop and a sandbox on the server and keeps session history.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
+
 ### claude_desktop_config.json
 **Short:** Claude Desktop's config file declaring which MCP servers to launch, with their commands, arguments and environment.
 **Kind:** api
@@ -615,6 +772,27 @@ Reach for it for wide, independent investigation and for long jobs whose interme
 **Lang:** *
 **Roles:** llm-apps/llm-gateway-and-routing @1, traffic-edge/api-gateway @2, caching/semantic-and-llm-cache @3
 
+### Cognee
+**Short:** Open source memory layer that turns data into a knowledge graph that agents query for context.
+**Kind:** tech
+**Lang:** python
+**Roles:** llm-apps/prompting-context-and-structured-output @1
+**Link:** https://www.cognee.ai/
+
+### Cohere API
+**Short:** Hosted API for Cohere Command, Embed and Rerank models.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
+**Link:** https://docs.cohere.com/
+
+### Composio
+**Short:** Hosted catalogue of tool integrations with managed auth, so agents call external apps without custom connectors.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/tool-use-and-mcp @1
+**Link:** https://composio.dev/
+
 ### Computer use docker reference
 **Short:** Anthropic's quickstart container image providing a sandboxed desktop (VNC, browser, shell) for the computer-use tool.
 **Kind:** tech
@@ -624,6 +802,12 @@ Reach for it for wide, independent investigation and for long jobs whose interme
 The image bundles everything the loop needs on one machine: a minimal Linux desktop with a window manager, a browser, a tool that synthesises mouse and keyboard events, a VNC server with a web viewer so you can watch and take over, and a small app running the model loop. It exists so you can see the screenshot-act-screenshot cycle working before building your own harness.
 
 Use it to learn the action-execution layer and to reproduce behaviour when debugging. Do not ship it: it is a single container with no hardening beyond the container boundary, no session isolation, no persistence and no scaling story, and a computer-use agent is precisely the workload where a container is the wrong boundary. Production wants a disposable virtual machine per session with controlled egress.
+
+### CopilotKit
+**Short:** React framework with hooks and an AG-UI runtime to build agent-driven app UIs.
+**Kind:** tech
+**Lang:** js
+**Roles:** llm-apps/agent-framework @1, llm-apps/tool-use-and-mcp @2
 
 ### Copy.ai
 **Short:** SaaS product generating marketing and sales copy at scale from LLM workflows and brand-tuned templates.
@@ -654,6 +838,12 @@ Reach for it when you want a multi-agent prototype running quickly and the workf
 It is a library of ready-made tool classes -- web search, page scraping, file and document readers for PDF, CSV and JSON, database and vector-store queries, a code interpreter, browser automation -- plus a base class and a decorator for writing your own, and adapters that import tools from other ecosystems so an existing catalogue is reusable.
 
 Reach for it to avoid writing the tenth scraping tool, and treat the catalogue as a starting point rather than a dependency you adopt wholesale. Each tool brings its own transitive dependencies and usually its own API key, so install narrow extras, and read the implementation of anything you hand credentials to -- a tool is arbitrary code running with your agent's permissions.
+
+### crewai.LLM
+**Short:** CrewAI LLM class that wraps a model provider, using LiteLLM with provider-prefixed model names.
+**Kind:** api
+**Lang:** python
+**Roles:** llm-apps/agent-framework @1, llm-apps/llm-gateway-and-routing @2
 
 ### CRITIC
 **Short:** Self-correction technique where the model verifies and revises its output using external tools, not self-critique.
@@ -691,6 +881,19 @@ The SDK creates a sandbox in around a second, then you execute commands, run cod
 
 Reach for it when an agent writes code that must actually run and you do not want to operate the compute. The costs are a hosted dependency billed by runtime and an isolation guarantee that is only as good as the network and filesystem policy you configure. If the code is yours and known, a plain container or a subprocess is cheaper; if it is genuinely hostile, check the isolation boundary carefully.
 
+### DeepSeek API
+**Short:** Hosted API for DeepSeek chat and reasoning models, with an OpenAI-compatible format.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
+**Link:** https://api-docs.deepseek.com/
+
+### DevTools MCP
+**Short:** Chrome DevTools MCP server that gives agents DOM snapshots, screenshots and navigation.
+**Kind:** tech
+**Lang:** js
+**Roles:** llm-apps/tool-use-and-mcp @1, llm-apps/agentic-environments @2
+
 ### Docker sandboxes
 **Short:** Containers used as disposable isolated environments for executing untrusted model-generated code.
 **Kind:** concept
@@ -709,11 +912,29 @@ Reach for it when the code is semi-trusted: your own generated snippets, a depen
 
 You declare a signature such as `question -> answer` and compose modules like `ChainOfThought` or `ReAct`; the prompt text is generated rather than written, and an optimizer then searches over few-shot demonstrations and instruction wordings, scoring candidates with your own metric on your own examples. The problem it attacks is that hand-tuned prompt strings are brittle and get re-tuned every time the model changes, whereas a compiled program is simply recompiled against the new model. It fits pipelines where labelled examples and a real metric exist, such as a RAG chain whose retrieval and answer steps can both be scored. With no metric and no examples there is nothing to optimize, and a plain prompt is the honest choice.
 
+### DSPy GEPA
+**Short:** DSPy optimizer that evolves prompts with reflection and Pareto search.
+**Kind:** api
+**Lang:** python
+**Roles:** llm-apps/prompting-context-and-structured-output @1
+
+### dspy.BestOfN
+**Short:** DSPy module that samples N outputs and keeps the best by a reward function.
+**Kind:** api
+**Lang:** python
+**Roles:** llm-apps/prompting-context-and-structured-output @1, llm-apps/agent-framework @3
+
 ### dspy.LM
 **Short:** DSPy's unified language-model client abstracting OpenAI, Anthropic, Cohere, Ollama and HuggingFace backends.
 **Kind:** api
 **Lang:** python
 **Roles:** llm-apps/prompting-context-and-structured-output @1, llm-apps/llm-gateway-and-routing @2
+
+### dspy.Refine
+**Short:** DSPy module that retries with model-written feedback until a reward threshold is met.
+**Kind:** api
+**Lang:** python
+**Roles:** llm-apps/prompting-context-and-structured-output @1, llm-apps/agent-framework @3
 
 ### dspy.teleprompt
 **Short:** DSPy's optimizer module: BootstrapFewShot, MIPRO and friends that compile prompts against a metric.
@@ -761,6 +982,18 @@ Decorate a function and the framework derives the tool's JSON schema from its ty
 
 Reach for it for any Python MCP server; the low-level SDK interface is worth dropping to only for unusual protocol work. One wrinkle to watch: an earlier version of this project was absorbed into the official Python SDK while development continued separately, so examples on the internet target different packages with slightly different imports. Check which one you installed.
 
+### FastMCP.from_fastapi
+**Short:** FastMCP method that generates MCP tools from a live FastAPI app.
+**Kind:** api
+**Lang:** python
+**Roles:** llm-apps/tool-use-and-mcp @1
+
+### FastMCP.from_openapi
+**Short:** FastMCP method that generates MCP tools from an OpenAPI spec.
+**Kind:** api
+**Lang:** python
+**Roles:** llm-apps/tool-use-and-mcp @1
+
 ### Gemini 3.x
 **Short:** Google's frontier multimodal reasoning model family, with reasoning depth set by the thinking_level enum.
 **Kind:** model
@@ -787,6 +1020,19 @@ Reach for it when multimodal input or long-document work is central. The tradeof
 **Lang:** *
 **Roles:** llm-apps/prompting-context-and-structured-output @1
 
+### Gemini Schedules
+**Short:** Gemini feature that prepares recurring prompts ahead of delivery time.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, data-movement/task-queue-and-jobs @3
+
+### GitHub MCP Server
+**Short:** Official MCP server that exposes GitHub repositories, issues and pull requests as tools for agents.
+**Kind:** tech
+**Lang:** go
+**Roles:** llm-apps/tool-use-and-mcp @1
+**Link:** https://github.com/github/github-mcp-server
+
 ### GitHub modelcontextprotocol/servers
 **Short:** The official repository of reference MCP servers - filesystem, git, fetch and more - to copy or run as-is.
 **Kind:** tech
@@ -796,6 +1042,19 @@ Reach for it when multimodal input or long-document work is central. The tradeof
 The repository holds reference server implementations in TypeScript and Python, each a self-contained directory with its configuration snippet, plus a large community index in the README pointing at third-party servers. Because the implementations are deliberately small, reading one end to end is the fastest way to understand the protocol's shape: register handlers, declare capabilities, pick a transport.
 
 Reach for it to copy a server as a starting point or to check whether one already exists. Treat what you find as reference quality: guardrails are minimal -- the filesystem server's directory allowlist is about the extent of it -- maintenance is uneven, and several early servers were retired as vendors published their own. Verify what a server does before it runs beside your agent.
+
+### github.com/anthropics/skills
+**Short:** Anthropic reference repository of Agent Skills and a skill validator.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @3
+
+### Google ADK
+**Short:** Google Agent Development Kit, an open source framework to build, test and deploy single and multi-agent systems.
+**Kind:** tech
+**Lang:** python,java,go
+**Roles:** llm-apps/agent-framework @1
+**Link:** https://google.github.io/adk-docs/
 
 ### Gorilla LLM
 **Short:** LLaMA fine-tuned to emit correct API calls against large, changing catalogues by retrieving the documentation first.
@@ -837,11 +1096,24 @@ It is a deliberately unstable channel: new components -- agents, tool calling, e
 
 Reach for it when you need a capability that has not landed in core yet and you can absorb churn. The cost is that ordinary version bumps can rename or remove a component, so pin the exact version, isolate the import behind your own wrapper, and expect a migration when something graduates. Anything long-lived should sit on core.
 
+### Hermes Agent
+**Short:** MIT-licensed self-improving personal agent with a chat gateway for Telegram, Discord and Slack.
+**Kind:** tech
+**Lang:** python
+**Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
+
 ### HfApiModel
 **Short:** smolagents model adapter that drives an agent using models hosted on the Hugging Face Hub inference API.
 **Kind:** api
 **Lang:** python
 **Roles:** llm-apps/agent-framework @1, llm-apps/llm-gateway-and-routing @3
+
+### Hugging Face Inference Providers
+**Short:** One API through the Hugging Face Hub that routes requests to many inference providers.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
+**Link:** https://huggingface.co/docs/inference-providers/
 
 ### HuggingFace Inference API
 **Short:** HuggingFace's hosted endpoint service for running any Hub model behind an HTTP API without managing GPUs.
@@ -939,6 +1211,12 @@ It is the legacy runtime, and knowing that is the point of the record: the execu
 **Lang:** python
 **Roles:** llm-apps/agent-framework @1, llm-apps/tool-use-and-mcp @2
 
+### LangChain deepagents
+**Short:** LangChain library to build agent harnesses with planning, subagents and a filesystem.
+**Kind:** tech
+**Lang:** python
+**Roles:** llm-apps/agent-framework @1
+
 ### LangChain MCP adapter
 **Short:** Bridge that converts MCP server tools into LangChain/LangGraph tool objects.
 **Kind:** tech
@@ -1000,6 +1278,13 @@ Depend on it directly when you are writing an integration, or when you want the 
 This is the provider package holding LangChain's OpenAI bindings — `ChatOpenAI`, `OpenAIEmbeddings`, and the tool-calling and structured-output plumbing that maps LangChain tool definitions onto the API's function-calling schema. Provider integrations were split out of the core package, so you install only the providers you use and their SDK version bumps do not drag the framework along with them.
 
 You will meet it as the LLM behind an agent or chain in most LangChain and LangGraph examples. `ChatOpenAI` also points at any OpenAI-compatible endpoint through `base_url`, which is how local servers and gateways get used without changing application code.
+
+### LangChain.js
+**Short:** JavaScript and TypeScript version of LangChain, with chains, tools and model integrations for LLM apps.
+**Kind:** tech
+**Lang:** js
+**Roles:** llm-apps/agent-framework @1
+**Link:** https://js.langchain.com/
 
 ### LangGraph
 **Short:** Graph runtime for stateful, checkpointed LLM agents with branching, loops and human-in-the-loop.
@@ -1192,6 +1477,13 @@ Reach for it when a long retrieved context is the dominant cost and the ratio is
 It replaces the perplexity heuristic with a trained classifier: a small bidirectional encoder labels each token keep or drop, trained on data distilled from a strong model asked to compress text without losing information. Being bidirectional it sees the whole passage rather than only the left context, and being a single classifier pass it is far faster and less tied to any particular target model.
 
 Reach for it when compression must run inline on the request path, where a causal scoring pass would be too slow. Its blind spot follows from the training objective: it compresses for general informativeness and does not know which facts your question needs, so on retrieval-heavy question answering a query-aware variant does better. Validate against your own task, not a compression benchmark.
+
+### llms.txt
+**Short:** Proposed file format that gives LLMs a curated Markdown map of a site, so they read the right pages in limited context.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/prompting-context-and-structured-output @1
+**Link:** https://llmstxt.org/
 
 ### lm-format-enforcer
 **Short:** Constrained-decoding library forcing generation to match a JSON schema or regex; a vLLM/HF backend.
@@ -1437,6 +1729,37 @@ It is ambient documentation: a microphone captures the clinician-patient convers
 
 The value proposition is minutes saved per encounter, which only materialises if the draft needs light editing rather than rewriting -- so review is not optional, and an unedited hallucinated finding in a medical record is a serious harm rather than an inconvenience. Deployment gates are procurement-shaped: protected health information handling, consent, and per-system integration rather than technical difficulty.
 
+### Microsoft Foundry Agent Service
+**Short:** Microsoft Foundry hosted service that runs agents, so a team does not build its own agent runtime.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
+
+### Microsoft.Agents.AI
+**Short:** NuGet core package of Microsoft Agent Framework for .NET, with the AIAgent and ChatClientAgent abstractions.
+**Kind:** tech
+**Lang:** csharp
+**Roles:** llm-apps/agent-framework @1
+
+### Microsoft.Agents.AI.Workflows
+**Short:** NuGet package of Microsoft Agent Framework with workflow orchestration for .NET.
+**Kind:** tech
+**Lang:** csharp
+**Roles:** llm-apps/agent-framework @1, data-movement/workflow-and-durable-execution @2
+
+### MIPROv2
+**Short:** DSPy prompt optimizer that tunes instructions and examples with Bayesian search.
+**Kind:** api
+**Lang:** python
+**Roles:** llm-apps/prompting-context-and-structured-output @1
+
+### Mistral AI API
+**Short:** Hosted API for Mistral models: chat, embeddings, OCR and fine-tuning.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
+**Link:** https://docs.mistral.ai/
+
 ### MLflow AI Gateway
 **Short:** MLflow's provider-agnostic LLM endpoint: one API over many providers with keys resolved server-side.
 **Kind:** tech
@@ -1471,6 +1794,13 @@ inside a Python file and becomes an attributable, reviewable, revertible version
 evaluation attached. Reach for it as soon as more than one person edits prompts, and gate
 promotion on a scored evaluation rather than on a reviewer's judgement, since a prompt change
 has no type system to catch it.
+
+### Modal Sandboxes
+**Short:** Isolated containers on Modal that run untrusted or model-written code with programmatic control.
+**Kind:** tech
+**Lang:** python
+**Roles:** llm-apps/agentic-environments @1
+**Link:** https://modal.com/docs/guide/sandbox
 
 ### modelcontextprotocol/csharp-sdk
 **Short:** Official tier-1 C# SDK for building MCP servers and clients in .NET.
@@ -1586,6 +1916,18 @@ Server authors publish a `server.json` describing the package, its transports an
 
 Consume it to discover servers or to let a client or a downstream registry mirror the catalogue. It is still in preview, so expect the metadata schema and the publishing flow to move, and verify a server yourself before trusting it regardless of listing.
 
+### Open WebUI
+**Short:** Self-hosted web UI for chatting with local and hosted LLMs, with RAG and agent features.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agentic-environments @1, search-retrieval/rag-and-document-processing @3
+
+### OpenAI Agents API
+**Short:** OpenAI hosted agent API with managed sessions, a Codex harness and durable state kept on the server.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
+
 ### OpenAI Agents SDK handoff
 **Short:** OpenAI Agents SDK primitive that transfers a conversation to another agent; sequential, not parallel.
 **Kind:** api
@@ -1656,6 +1998,12 @@ Reach for it for the first ten minutes of any prompt, where seeing the raw reque
 **Lang:** *
 **Roles:** llm-apps/tool-use-and-mcp @1, llm-apps/agent-framework @2, llm-apps/agentic-environments @3, llm-apps/prompting-context-and-structured-output @3
 
+### OpenAI Responses multi-agent
+**Short:** OpenAI Responses API feature that runs multi-agent turns on the server.
+**Kind:** api
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1
+
 ### OpenAI Structured Outputs
 **Short:** OpenAI API mode constraining decoding to a JSON Schema, so a response always parses into your declared type.
 **Kind:** api
@@ -1682,6 +2030,12 @@ The real decision behind this pairing is where inference runs. A hosted frontier
 
 Hosted wins for prototyping, spiky traffic and the hard tail of prompts where quality decides the product. Self-hosted wins once volume is high and steady, latency must be predictable, or compliance forbids egress. Most serious systems end up with both -- a small model for the mechanical majority and a frontier API for what it cannot handle -- which is why an interface that abstracts the two is worth having early.
 
+### OpenClaw
+**Short:** MIT-licensed personal agent with one gateway and many chat channels.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
+
 ### OpenRouter
 **Short:** Aggregator giving one OpenAI-compatible endpoint over 400+ models and 70+ providers, with fallback lists.
 **Kind:** tech
@@ -1691,6 +2045,12 @@ Hosted wins for prototyping, spiky traffic and the hard tail of prompts where qu
 You keep one key and one OpenAI-compatible base URL, and name the model in the request; OpenRouter routes to a provider, can fall back to another when one is rate-limited or down, and reports token usage and spend in one place. That makes comparing candidate models, or adding failover, a configuration change instead of another vendor integration.
 
 Reach for it during evaluation, for a routing layer that picks a cheap model for easy requests, or when you want one bill. The costs are an extra hop of latency, another party in the request path, and provider-specific features arriving late or not at all -- production traffic on one settled model is usually better pointed straight at the provider.
+
+### org.springaicommunity:mcp-server-security
+**Short:** Community Spring AI library that secures MCP endpoints with OAuth2 or API keys.
+**Kind:** tech
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1, security/authentication-and-identity @2
 
 ### Outlines
 **Short:** Structured-generation library that compiles a regex or JSON schema into an FSM constraining the decoder.
@@ -1970,6 +2330,18 @@ It maps LLM work onto Spring idioms: a fluent client over a model bean, provider
 
 Reach for it when the application is already Spring Boot and you want model calls to look like the rest of the codebase -- injected beans, externalised configuration, existing observability. Outside that stack it makes little sense, and being a fast-moving project through its first major release, older tutorials reference renamed classes and reorganised starter coordinates.
 
+### spring-ai-starter-mcp-client
+**Short:** Spring AI starter that connects to an external MCP server.
+**Kind:** tech
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
+
+### spring-ai-starter-mcp-server-webmvc
+**Short:** Spring AI starter that runs an MCP server over streamable HTTP with Spring MVC.
+**Kind:** tech
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
+
 ### spring-ai-starter-model-anthropic
 **Short:** Spring Boot starter auto-configuring a Spring AI ChatModel backed by Anthropic Claude, with tool calling.
 **Kind:** tech
@@ -1999,6 +2371,12 @@ Reach for it for local development without burning API credits, and for deployme
 It configures chat, embedding, image and transcription clients from properties, and because it speaks the OpenAI wire format, overriding the base URL repoints the same beans at any compatible server -- a local runtime, an inference vendor, an internal gateway. That is the usual route by which a Spring application reaches a non-OpenAI model without a different starter.
 
 Reach for it as the default provider starter, and as the escape hatch for compatible endpoints. The trap in that escape hatch is partial compatibility: a server may implement chat but not tool calling or structured output, and the failure surfaces as an empty or malformed response rather than a clear error, so test the specific features you use against the specific endpoint.
+
+### spring.ai.tools.limits
+**Short:** Spring AI property that caps tool calls per tool and per turn.
+**Kind:** api
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
 
 ### Stablecoins
 **Short:** Price-pegged crypto tokens used as the settlement asset in agent micropayment rails such as x402.
@@ -2061,6 +2439,12 @@ Reach for it when the deployment target is AWS -- that is where the model access
 The observation behind it is that transformers dump a large share of attention onto the first few tokens regardless of their content -- attention sinks -- so a naive sliding window that evicts them makes perplexity explode. Pinning a handful of initial tokens in the cache alongside a rolling window of recent ones fixes that, letting a model generate over a stream of millions of tokens at constant memory.
 
 Reach for it for genuinely unbounded streams: an always-on assistant, a log or transcript monitor. The critical thing not to confuse is duration with recall -- it does not extend the model's effective context, and anything evicted from the window is gone, so it cannot answer questions about the middle of the stream. If you need that, you need retrieval, not a bigger window.
+
+### StructuredOutputValidationAdvisor
+**Short:** Spring AI advisor that feeds validation errors of structured output back to the model.
+**Kind:** api
+**Lang:** java
+**Roles:** llm-apps/prompting-context-and-structured-output @1
 
 ### swarm
 **Short:** OpenAI's reference implementation of agent handoffs and routines; read-only teaching code, never published to PyPI.
@@ -2134,6 +2518,12 @@ Read it before writing a loop, because the shape is easy to get subtly wrong and
 **Lang:** java
 **Roles:** llm-apps/tool-use-and-mcp @1
 
+### ToolCallingAdvisor
+**Short:** Spring AI advisor that runs the single tool-execution loop.
+**Kind:** api
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
+
 ### ToolCollection.from_mcp
 **Short:** smolagents helper that imports an MCP server's tools as a ready-to-use tool collection for an agent.
 **Kind:** api
@@ -2150,6 +2540,12 @@ It is the model half of the ToolBench release: a LLaMA base tuned on the benchma
 
 Reach for it as an open baseline when you are measuring tool use without sending traffic to a hosted model. Frontier models with native tool-calling now exceed it on most tool benchmarks, so its value is reproducibility and self-hosting rather than raw capability.
 
+### ToolSearchToolCallingAdvisor
+**Short:** Spring AI advisor that shows tools in steps (progressive tool disclosure).
+**Kind:** api
+**Lang:** java
+**Roles:** llm-apps/tool-use-and-mcp @1
+
 ### TransformersModel
 **Short:** smolagents adapter that backs an agent with a locally loaded Hugging Face transformers model instead of an API.
 **Kind:** api
@@ -2165,6 +2561,13 @@ Reach for it as an open baseline when you are measuring tool use without sending
 It is a merchant-side specification so a shopping agent can read a catalogue, assemble a cart and complete a purchase through a defined interface rather than by scraping a storefront, with the checkout represented as a signed object each party can verify. Its practical significance comes from backing by a large commerce platform, since merchant adoption is what makes any such protocol real.
 
 Reach for it if you operate a storefront and want agent traffic to convert rather than bounce. The cost is that it is one of several competing agentic-commerce protocols, which puts merchants in the position of either implementing multiple integrations or waiting -- so treat it as a bet on adoption, not a settled standard, and design the integration behind an interface you can repoint.
+
+### Vercel AI Gateway
+**Short:** One endpoint over many model providers, with budgets, fallbacks and usage tracking.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/llm-gateway-and-routing @1
+**Link:** https://vercel.com/ai-gateway
 
 ### Vercel AI SDK
 **Short:** TypeScript toolkit for LLM apps: one API over many providers plus React/Next.js streaming and tool-call hooks.
@@ -2191,6 +2594,19 @@ Reach for it when the agent already lives on Google Cloud and sessions, memory a
 **Kind:** tech
 **Lang:** *
 **Roles:** llm-apps/llm-gateway-and-routing @1
+
+### WebMCP
+**Short:** W3C draft that lets web pages register tools for in-browser agents.
+**Kind:** spec
+**Lang:** *
+**Roles:** llm-apps/tool-use-and-mcp @1, llm-apps/agentic-environments @2
+
+### xAI API
+**Short:** Hosted API for xAI Grok models with chat, tool calling and image input.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
+**Link:** https://docs.x.ai/
 
 ### XGrammar
 **Short:** Fast CFG-constrained decoding engine; the default structured-output backend in vLLM, SGLang and TensorRT-LLM.
