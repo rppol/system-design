@@ -62,21 +62,28 @@ for (const { name, pkg } of PACKS) {
   const kb = (fs.statSync(out).size / 1024).toFixed(0);
   console.log(`[icons] ${name}: ${Object.keys(pack.icons).length} icons -> ${path.relative(REPO, out)} (${kb} KB)`);
 }
-// UI subset: { "<prefix>:<name>": { w, h, body } }, aliases resolved to their parent.
-const APP = path.join(REPO, "src/main/java/com/rutik/systemdesign/game/app.js");
-const ids = new Set([...fs.readFileSync(APP, "utf8").matchAll(/["'`]((?:lucide|logos|simple-icons):[a-z0-9-]+)["'`]/g)].map((m) => m[1]));
-const ui = {};
-for (const id of [...ids].sort()) {
-  const [prefix, name] = id.split(":");
-  const pack = loaded[prefix];
-  const icon = pack && (pack.icons[name] || pack.icons[pack.aliases?.[name]?.parent]);
-  if (!icon) {
-    console.error(`[icons] app.js names ${id}, which no bundled pack has`);
-    process.exitCode = 1;
-    continue;
+// UI subsets: { "<prefix>:<name>": { w, h, body } }, aliases resolved to their parent.
+// Ids named only inside the TECH_LOGOS block go to icons-tech.json, which the Tech screen loads on open.
+const APP = fs.readFileSync(path.join(REPO, "src/main/java/com/rutik/systemdesign/game/app.js"), "utf8");
+const idsIn = (s) => new Set([...s.matchAll(/["'`]((?:lucide|logos|simple-icons):[a-z0-9-]+)["'`]/g)].map((m) => m[1]));
+const techBlock = (APP.match(/^const TECH_LOGOS = \{[\s\S]*?^\};/m) || [""])[0];
+const uiIds = idsIn(APP.replace(techBlock, ""));
+const writeSubset = (file, ids) => {
+  const out = {};
+  for (const id of [...ids].sort()) {
+    const [prefix, name] = id.split(":");
+    const pack = loaded[prefix];
+    const icon = pack && (pack.icons[name] || pack.icons[pack.aliases?.[name]?.parent]);
+    if (!icon) {
+      console.error(`[icons] app.js names ${id}, which no bundled pack has`);
+      process.exitCode = 1;
+      continue;
+    }
+    out[id] = { w: icon.width || pack.width || 16, h: icon.height || pack.height || 16, body: icon.body };
   }
-  ui[id] = { w: icon.width || pack.width || 16, h: icon.height || pack.height || 16, body: icon.body };
-}
-fs.writeFileSync(path.join(VENDOR, "icons-ui.json"), JSON.stringify(ui));
-console.log(`[icons] ui: ${Object.keys(ui).length} icons -> ${path.relative(REPO, path.join(VENDOR, "icons-ui.json"))}`);
+  fs.writeFileSync(path.join(VENDOR, file), JSON.stringify(out));
+  console.log(`[icons] ${file}: ${Object.keys(out).length} icons`);
+};
+writeSubset("icons-ui.json", uiIds);
+writeSubset("icons-tech.json", [...idsIn(techBlock)].filter((id) => !uiIds.has(id)));
 console.log("[icons] done");

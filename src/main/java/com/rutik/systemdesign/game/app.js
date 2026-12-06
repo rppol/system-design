@@ -4856,6 +4856,9 @@ const techName = (m) => m.t || fileLabel(m.f) || prettyMod(m.m);
 // on the page itself and lands in the card's title attribute.
 const deepTitle = (m) => techName(m).split(/\s+[—–]\s+/)[0];
 // Product logos, keyed by lowercase tool name. A tool with no entry shows its initial.
+// build_icons.mjs finds this block by its name and ships its ids in vendor/icons-tech.json.
+let _techLogos = null;
+const loadTechLogos = () => (_techLogos ||= fetchJSON("vendor/icons-tech.json", {}, "default").then((d) => Object.assign(UI_ICONS, d)));
 const TECH_LOGOS = {
   "aiohttp": "simple-icons:aiohttp", "airflow": "simple-icons:apacheairflow", "amazon s3": "logos:aws-s3",
   "ansible": "simple-icons:ansible", "anthropic": "simple-icons:anthropic",
@@ -4927,8 +4930,7 @@ async function renderTech() {
   state.inQuiz = false;
   refreshStats();
   app.innerHTML = skeletonHTML("topics");
-  const idx = TECH_INDEX || await loadTechIndex();
-  const bank = TECH_BANK || await loadTechBank();
+  const [idx, bank] = await Promise.all([TECH_INDEX || loadTechIndex(), TECH_BANK || loadTechBank(), loadTechLogos()]);
   // startsWith, NOT equality: the facets live in a query string (#/tech?t=data-stores).
   // With `!==` any faceted URL painted the skeleton and then returned, freezing it.
   if (!location.hash.startsWith("#/tech")) return;      // navigated away during the fetch
