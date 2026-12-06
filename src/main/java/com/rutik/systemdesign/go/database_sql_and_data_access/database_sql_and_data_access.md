@@ -978,7 +978,7 @@ lets the client refuse authentication methods it did not ask for, for example
 |------|--------------------------------|
 | `database/sql` | The pool, the query API, `Null*` types, `ConvertAssign` `[1.27]` |
 | `database/sql/driver` | The driver contract; `RowsColumnScanner` `[1.27]` lets a driver own a column's scan |
-| `github.com/jackc/pgx/v5` (v5.11.0) | The Postgres driver; `stdlib` sub-package for `database/sql` (implements `RowsColumnScanner` `[1.27]`), `pgxpool` for native; libpq-exact DSN parsing |
+| `pgx` (v5.11.0) | The Postgres driver, module `github.com/jackc/pgx/v5`; `stdlib` sub-package for `database/sql` (implements `RowsColumnScanner` `[1.27]`), `pgxpool` for native; libpq-exact DSN parsing |
 | `github.com/go-sql-driver/mysql` | The MySQL driver; needs `parseTime=true` and `loc` in the DSN |
 | `modernc.org/sqlite` | Pure-Go SQLite — no cgo, so `CGO_ENABLED=0` static builds keep working |
 | `github.com/jmoiron/sqlx` | `StructScan`, `Get`, `Select`, `In`, `Rebind` over an unmodified `*sql.DB` |

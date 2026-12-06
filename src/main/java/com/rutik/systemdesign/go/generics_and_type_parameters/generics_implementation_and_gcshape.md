@@ -674,7 +674,7 @@ the compiler output did not happen.
 | `go tool pprof` | Shows generic frames under the stencil symbol; the flame graph `[1.26]` is how you split one stencil back into its callers |
 | `runtime/pprof` | The only reliable way to distinguish instantiations of a hot generic function in a profile |
 | `benchstat` | The p-value discipline that keeps a 3% "win" from being reported as one; see [benchmarking Go correctly](../case_studies/cross_cutting/benchmarking_go_correctly.md) |
-| `go test -bench` with `b.Loop()` `[1.24]` | Keeps the benchmark loop from being optimized away without `//go:noinline` distorting the shape you are measuring |
+| `go test -bench` `[1.24]` | `b.Loop()` keeps the benchmark loop from being optimized away without `//go:noinline` distorting the shape you are measuring |
 | PGO (`-pgo`) `[1.21]` | Devirtualizes some indirect call sites; verify per site rather than assuming |
 | `go build -x` / `go clean -cache` | Isolating the compile-time cost of a generic helper package |
 | `golangci-lint` | Catches the API-shape smells (unused type parameters, single-implementation constraints) that precede a cost regression |

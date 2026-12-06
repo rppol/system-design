@@ -957,7 +957,7 @@ The projector exists so that the contrastive loss can discard information, such 
 | FAISS | ANN search for evaluating embedding quality | Used in retrieval benchmarks |
 | I-JEPA | I-JEPA reference code and checkpoints | CC BY-NC 4.0 |
 | V-JEPA 2 | V-JEPA 2 and V-JEPA 2-AC code and checkpoints | MIT license on the repository |
-| `facebookresearch/dinov3` | DINOv3 backbones (ViT and ConvNeXt), distilled sizes | DINOv3 License, read terms before commercial use |
+| DINOv3 | `facebookresearch/dinov3` repo: backbones (ViT and ConvNeXt), distilled sizes | DINOv3 License, read terms before commercial use |
 
 ---
 

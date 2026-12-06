@@ -485,4 +485,4 @@ A: If `PaymentGateway.charge()` promises money moves or an exception is thrown, 
 | SLF4J `NOPLogger` | No-op logging | Libraries that log only when the host provides a backend |
 | `OpenTelemetry.noop` | No-op tracer and meter providers | Instrumented libraries used by apps without an SDK |
 | Spring `NoOpCacheManager` | Caching disabled without code changes | Tests or environments with no cache |
-| `sealed` interfaces + `switch` (JDK 17 / 21) | Named special cases with compiler-checked handling | When some callers must distinguish the absent case |
+| `sealed` interfaces + pattern matching for `switch` (JDK 17 / 21) | Named special cases with compiler-checked handling | When some callers must distinguish the absent case |

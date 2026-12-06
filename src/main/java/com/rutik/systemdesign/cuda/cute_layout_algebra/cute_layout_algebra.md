@@ -940,7 +940,7 @@ once when you change a tiler.
 
 | Tool | Role |
 |------|------|
-| CUTLASS 4.8.1 (C++) | CuTe headers under `include/cute/`: `Layout`, `Tensor`, layout algebra, MMA and copy atoms for sm_80 to sm_100 |
+| CUTLASS (C++) | CUTLASS 4.8.1 CuTe headers under `include/cute/`: `Layout`, `Tensor`, layout algebra, MMA and copy atoms for sm_80 to sm_100 |
 | `nvidia-cutlass-dsl` (pip) | CuTe DSL: `cutlass.cute`, `cutlass.cute.nvgpu` (warp, `cpasync`, `tcgen05`), `cutlass.pipeline`, `cutlass.utils` |
 | `cute::print` / `cute::print_layout` / `cute::print_latex` | Print a layout as text, as a 2-D table, or as LaTeX for a TV-layout picture |
 | `cute.printf` | Device-side print of resolved DSL values |

@@ -990,7 +990,7 @@ async def send_confirmation_email(ctx: object) -> None:
 | `prometheus_client` | Metrics | Official Python client, pull model, histograms | In-memory only, no remote write built-in |
 | `prometheus-fastapi-instrumentator` | Metrics | Auto-instruments FastAPI ASGI | Limited customisation without subclassing |
 | `opentelemetry-sdk` | Tracing | Vendor-neutral, W3C TraceContext, rich ecosystem | Config verbosity |
-| FastAPI native telemetry [0.142+] | Tracing, metrics, logs | On by default; spans for dependencies, serialization, `BackgroundTasks`; WebSocket spans | Exporter setup is opt-in since 0.143.0; global providers only, so mounted sub-apps cannot be configured apart |
+| FastAPI [0.142+] | Native tracing, metrics, logs | On by default; spans for dependencies, serialization, `BackgroundTasks`; WebSocket spans | Exporter setup is opt-in since 0.143.0; global providers only, so mounted sub-apps cannot be configured apart |
 | `opentelemetry-instrumentation-fastapi` | Tracing | Zero-code HTTP spans on any FastAPI version | Requires patching at import time; when present, FastAPI turns its native telemetry off |
 | Jaeger | Trace backend | Open source, UI, adaptive sampling | Self-hosted ops burden |
 | Grafana Tempo | Trace backend | Integrates with Grafana, cheap storage (object store) | Less mature UI than Jaeger |

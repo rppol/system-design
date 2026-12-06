@@ -1162,7 +1162,7 @@ to start.
 | `net/http/pprof` | profile endpoints registered on `DefaultServeMux` | production profiling — on a private listener only |
 | `testing/synctest` `[1.25]` | deterministic fake clock for concurrency tests | timeout and retry tests, paired with `NewTestServer` |
 | chi | `http.Handler`-native router and middleware | sub-routers and groups without leaving the stdlib |
-| gin / echo | full frameworks with binding and validation | large CRUD surfaces where binding dominates |
+| Gin / Echo | full frameworks with binding and validation | large CRUD surfaces where binding dominates |
 | fiber | fasthttp-based framework | allocation-bound workloads, accepting the ecosystem break |
 | `golang.org/x/net/http2/h2c` | h2c handler wrapper | pre-`[1.24]` codebases; `Server.Protocols` replaces it |
 | `http.CrossOriginProtection` `[1.25]` | token-less CSRF middleware from `Sec-Fetch-Site` and `Origin` | any cookie-authenticated browser-facing API |

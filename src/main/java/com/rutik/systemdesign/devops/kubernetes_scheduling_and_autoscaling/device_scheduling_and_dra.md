@@ -477,7 +477,7 @@ kubectl get resourceclaims -A -o json | jq -r '
 
 | Tool | Category | Role | Note |
 |---|---|---|---|
-| Dynamic Resource Allocation | Driver | Publishes GPUs, MIG slices, IMEX channels; dynamic MIG, MPS, ComputeDomain | The reference implementation; required for GB200 multi-node NVLink |
+| NVIDIA DRA Driver | Driver | Publishes GPUs, MIG slices, IMEX channels; dynamic MIG, MPS, ComputeDomain | The reference implementation; required for GB200 multi-node NVLink |
 | Intel resource drivers for Kubernetes | Driver | GPU, Gaudi and QAT through one API | Proof the vendor-neutral contract works |
 | NVIDIA GPU Operator | Node lifecycle | Installs driver, toolkit, DCGM, and the DRA driver | Owns node bring-up; see [gpu_node_lifecycle](../case_studies/cross_cutting/gpu_node_lifecycle.md) |
 | Kueue | Quota and gang admission | Queues DRA-backed jobs, enforces per-team quota | TAS does **not** account for DRA devices — §10 |

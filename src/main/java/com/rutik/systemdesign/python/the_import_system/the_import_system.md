@@ -790,7 +790,7 @@ worker threads.
 | `-X lazy_imports=<mode>` `[3.15]` | Forces `normal`/`all`/`none` lazy-import behavior process-wide | Also `PYTHON_LAZY_IMPORTS` env var; §6.6 |
 | `tuna` | Flame-chart visualizer for `-X importtime` output | `python -X importtime script.py 2> t.log && tuna t.log` |
 | Python | Verbose import trace to stderr — every finder consulted, every file touched | Noisier and lower-level than `-X importtime`; useful for debugging *which finder* served a module |
-| `name.start` files `[3.15]` | `pkg.mod:callable` entry points that `site` calls at startup | PEP 829; replaces `import` lines in `.pth` files; §6.10 |
+| PEP 829 `[3.15]` | `name.start` files: `pkg.mod:callable` entry points that `site` calls at startup | PEP 829; replaces `import` lines in `.pth` files; §6.10 |
 
 ---
 

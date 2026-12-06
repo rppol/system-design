@@ -595,7 +595,7 @@ A: The pattern's signature move — recursing into children — turns into one q
 
 | Technology | What it gives you | When to reach for it |
 |-----------|-------------------|---------------------|
-| `java.awt.Container` / `Component` and JavaFX `Parent` / `Node` | The GUI archetype: a container is itself a component, so layout and painting recurse uniformly | Naming the classic example; also any custom UI tree |
+| `java.awt.Container` / `javafx.scene.Parent` | The GUI archetype (`Component` and `Node` are the leaves): a container is itself a component, so layout and painting recurse uniformly | Naming the classic example; also any custom UI tree |
 | Spring `CompositeCacheManager`, `CompositeHealthContributor`, `CompositePropertySource` | Framework composites that let several backends answer as one, with a defined resolution order | Layered caches, aggregated health endpoints, multi-source configuration |
 | Micrometer `CompositeMeterRegistry` | One registry that fans every metric out to several real registries | Exporting metrics to two backends during a migration |
 | Jackson `JsonNode` (`ObjectNode`, `ArrayNode`, and the `ValueNode` leaves) | A ready-made composite over JSON with uniform traversal | Structural operations on arbitrary JSON |

@@ -660,7 +660,7 @@ scope. This is the configuration that would have stopped every case in Birsan's 
 |------|------|-----------|
 | npm | Package manager | 12.2.0, flat `node_modules`, `overrides`, default-deny `allowScripts`, provenance |
 | pnpm | Package manager | 12.14.0 on `latest`, 11.x on `latest-11`; content-addressed store, strict |
-| Yarn Berry | Package manager | 4.18.1, Plug'n'Play, `resolutions`, zero-install |
+| Yarn | Package manager | Yarn Berry 4.18.1, Plug'n'Play, `resolutions`, zero-install |
 | Corepack | Version pinning | Pins the manager itself via `packageManager` |
 | Turborepo | Task orchestration | 2.11.9, task graph and content-addressed cache |
 | Nx | Task orchestration | 23.3.0, inferred project graph, distributed cache |
