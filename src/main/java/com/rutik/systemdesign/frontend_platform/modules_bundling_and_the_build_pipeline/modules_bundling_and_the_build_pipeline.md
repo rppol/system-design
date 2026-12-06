@@ -580,6 +580,125 @@ renders English, an **icon library imported as a barrel** (three icons, 298 KB, 
 the transpiler lower `async`/`await` to generators and inject regenerator plumbing everywhere,
 and a modern target commonly cuts 15-25% of the output.
 
+### 6.9 Sharing code at runtime, and caching the build itself
+
+The Vite 8 announcement (2026-03-12) lists module-level persistent caching and Module
+Federation support among the capabilities that one unified bundler unlocks, and marks only
+Full Bundle Mode as experimental. Neither is a Vite 8 config option. Teach them from the
+tools that ship them, and treat Vite's support as future work until a release says otherwise.
+
+**Module Federation: chunks from another build, loaded at runtime.** A normal build resolves
+every import at build time. Module Federation lets one deployed app (the host) import a
+module that another, separately deployed app (the remote) exposes, and agree at runtime on
+one copy of shared libraries:
+
+```js
+// checkout team, webpack.config.js (Rspack has the same plugin built in)
+const { ModuleFederationPlugin } = require("webpack").container;
+
+module.exports = {
+  plugins: [
+    new ModuleFederationPlugin({
+      name: "checkout",
+      filename: "remoteEntry.js",                    // the manifest the host fetches
+      exposes: { "./Cart": "./src/Cart" },
+      shared: { react: { singleton: true, requiredVersion: "^19.0.0" } },
+    }),
+  ],
+};
+```
+
+```js
+// shell team: the host declares the remote and imports it like a lazy chunk
+new ModuleFederationPlugin({
+  name: "shell",
+  remotes: { checkout: "checkout@https://checkout.example.com/remoteEntry.js" },
+  shared: { react: { singleton: true, requiredVersion: "^19.0.0" } },
+});
+// in app code
+const Cart = lazy(() => import("checkout/Cart"));
+```
+
+| Gain | Cost |
+|------|------|
+| each team deploys its part without rebuilding the shell | the contract between builds is a runtime URL, so a breaking change in `checkout` breaks the shell in production, not in CI |
+| one copy of `react` across independently built bundles | a `singleton` version mismatch only logs a warning and runs the remote against the wrong version, unless `strictVersion: true` makes it throw |
+| no shared monorepo build needed | an extra request for `remoteEntry.js` before the remote's chunks, which is a waterfall on the critical path |
+
+Module Federation 2.0 lives in the `@module-federation/*` packages, which add a JSON
+manifest and type hints. Vite apps use the `@module-federation/vite` plugin. Reach for
+federation only when separate deploy cadence across teams is the real requirement. A
+monorepo with one build (see
+[Package Management and Supply Chain](../package_management_and_supply_chain/package_management_and_supply_chain.md))
+gives the same code sharing with the errors at build time.
+
+**Import maps: the browser resolves bare specifiers.** Without a bundler, `import "lit"`
+fails in the browser because `lit` is not a URL. An import map tells the browser where each
+specifier lives:
+
+```html
+<script type="importmap">
+{
+  "imports": {
+    "lit": "https://cdn.example.com/lit@3.3.3/index.js",
+    "lit/": "https://cdn.example.com/lit@3.3.3/",
+    "app/": "/static/app-4f1c/"
+  },
+  "scopes": {
+    "/static/legacy/": { "lit": "https://cdn.example.com/lit@2.8.0/index.js" }
+  },
+  "integrity": {
+    "https://cdn.example.com/lit@3.3.3/index.js": "sha384-..."
+  }
+}
+</script>
+<script type="module">import { LitElement } from "lit";</script>
+```
+
+| Rule | Detail |
+|------|--------|
+| support | Baseline widely available (Chrome 89, Firefox 108, Safari 16.4) |
+| order | a map must be processed before any module that uses its specifiers |
+| more than one map | the browser merges them into one global map, and an earlier mapping wins on conflict; Chrome 133 and Safari 18.4 allow later maps, older browsers accept one map before the first module |
+| prefix keys | a key ending in `/` maps a whole directory, and its value must also end in `/` |
+| `scopes` | a different version for importers under a path, which is how two versions coexist |
+| `integrity` | SRI hashes for modules that `import` loads, so a CDN cannot swap the file |
+| workers | the map applies to the document only, not to module workers |
+
+Import maps make unbundled ESM practical for a small app, a docs site or a plugin host: each
+module is cached by URL, and changing one file invalidates one file. For a large app they do
+not replace the bundler. Hundreds of small modules mean hundreds of requests and a deep
+import waterfall, which `modulepreload` reduces but does not remove. Bundlers also use import
+maps as an output: a build can emit stable names (`app/router.js`) mapped to hashed files, so
+changing one chunk does not change the hash of every chunk that imports it.
+
+**Persistent build caching: do not redo yesterday's work.** A cold build parses, transforms
+and links every module. A persistent cache writes those results to disk keyed by file
+content, configuration and tool version, so the next build redoes only what changed:
+
+| Tool | Setting | Status |
+|------|---------|--------|
+| webpack 5 | `cache: { type: "filesystem", buildDependencies: { config: [__filename] } }` | shipped |
+| Rspack 2 | `cache: { type: "persistent" }` | shipped; 3.1 s cold against 1.4 s cached on the Rspack team's 10k-module benchmark |
+| Turbopack in Next.js | file system cache for `next dev`, in `.next/dev/cache/turbopack` | stable and on by default since Next.js 16.1 (December 2025) |
+| Vite 8 | dependency pre-bundle cache in `node_modules/.vite` only | module-level persistent cache named as a future capability |
+
+```js
+// BROKEN: the cache key ignores the config file, so a changed alias or loader option keeps
+// serving modules compiled with the old setting until someone deletes the cache folder
+module.exports = { cache: { type: "filesystem" } };
+
+// FIX: make the config (and anything it imports) part of the cache key
+module.exports = {
+  cache: { type: "filesystem", buildDependencies: { config: [__filename] } },
+};
+```
+
+In CI, a persistent cache helps only if the cache directory survives between runs: restore it
+keyed on the lockfile hash and the config hash, and expect a cold build when either changes.
+A stale cache produces a wrong bundle with no error, so give every cache a version you can
+bump and a documented way to clear it.
+
 ---
 
 ## 7. Real-World Examples
@@ -852,6 +971,36 @@ Declare per-chunk gzipped limits in `size-limit` and make it a required check. P
 did it in one click, and `source-map-explorer` for artifacts you did not build. Without a gate,
 size only gets attention during an incident, when the offending dependency is six months
 entrenched.
+
+**Q: What does Module Federation solve, and what does it cost?**
+**Short:** It lets separately deployed builds import each other's modules at runtime and share one copy of libraries, at the cost of a runtime contract that fails in production instead of CI.
+
+The remote exposes modules through a `remoteEntry.js` manifest, and the host lists the
+remote's URL in `remotes` and imports `checkout/Cart` like a lazy chunk. `shared` with
+`singleton: true` keeps one `react` across both builds. A version mismatch only warns unless
+`strictVersion: true` is set, so the remote can run against the wrong React. Every remote adds
+a manifest request before its chunks. Use it when teams truly need separate deploy cadence;
+otherwise one monorepo build catches the same breakage at build time.
+
+**Q: What does an import map do, and why does it not replace a bundler for a large app?**
+**Short:** It maps bare specifiers such as `lit` to URLs so the browser can load ESM without a build, but a large app then makes hundreds of requests in a deep import waterfall.
+
+`<script type="importmap">` with `imports`, `scopes` and `integrity` keys must be processed
+before the first module that uses it, and it is Baseline widely available (Chrome 89, Firefox
+108, Safari 16.4). Each module is cached by URL, so a change invalidates only that file. The
+cost is request count and depth: the browser discovers each import only after it parses the
+importer. Use import maps for small apps and plugin hosts, or as a bundler output that maps
+stable names to hashed chunks.
+
+**Q: Why can a persistent build cache produce a wrong bundle, and how do you prevent it?**
+**Short:** The cache key can miss an input such as the config file, so changed settings keep serving old compiled modules; add the config to the key and version the cache.
+
+webpack's `cache: { type: "filesystem" }` keys entries on file content, but it treats the
+config as an input only when you list it in `buildDependencies.config`. Without that, a new
+alias or loader option is ignored until someone deletes the cache folder. In CI, restore the
+cache keyed on the lockfile and config hashes. Rspack's persistent cache cut its 10k-module
+benchmark from 3.1 s cold to 1.4 s, and Turbopack caches `next dev` work on disk by default
+since Next.js 16.1.
 
 **Q: What does a `/*#__PURE__*/` annotation do that `sideEffects` does not?**
 **Short:** Pure annotations mark one call site as safe to delete when its result is unused, whereas the package flag makes a claim about entire files.
