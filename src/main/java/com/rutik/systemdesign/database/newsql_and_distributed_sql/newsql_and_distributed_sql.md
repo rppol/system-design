@@ -60,7 +60,7 @@ and the failure mode:
 
 | Timestamp source | Used by | How order is guaranteed | What it costs |
 |---|---|---|---|
-| Bounded-uncertainty clock (TrueTime) | Spanner | Commit-wait until the uncertainty interval has passed | ~1-7 ms of wait per read-write commit, and GPS plus atomic clocks in every datacenter |
+| Bounded-uncertainty clock (TrueTime) | Spanner | Commit-wait until the uncertainty interval has passed | About 2ε of wait per read-write commit (ε is 1-7 ms), and GPS plus atomic clocks in every datacenter |
 | Hybrid logical clock plus an uncertainty interval | CockroachDB, YugabyteDB | A read that sees a value inside the uncertainty window restarts at a higher timestamp | Read restarts under contention. CockroachDB's `--max-offset` defaults to 500 ms, and a node with more drift stops itself |
 | Central timestamp oracle (TSO) | TiDB (Placement Driver), Google Percolator | One service hands out monotonic timestamps in batches | One round trip to the TSO per transaction start and commit, and the TSO leader is a hot component that must fail over fast |
 
@@ -185,7 +185,7 @@ sequenceDiagram
     L-->>C: success
 ```
 
-Spanner never contacts another datacenter to validate this timestamp — it commit-waits out the clock uncertainty (epsilon, about 1–7ms of GPS and atomic-clock drift) instead of a cross-region round trip, which is how it reaches external consistency without two-phase commit.
+Spanner never contacts another datacenter to validate this timestamp. It commit-waits out the clock uncertainty (epsilon, about 1-7 ms of GPS and atomic-clock drift) instead of a cross-region round trip, which is how it reaches external consistency without a central timestamp oracle.
 
 ```
 TrueTime interval: [earliest, latest]
@@ -209,12 +209,12 @@ can wait out.
 | `TT.now()` | Returns an interval `[earliest, latest]`, never a single instant |
 | `earliest` | Lower bound. Real time is guaranteed to be at or after this |
 | `latest` | Upper bound. Real time is guaranteed to be at or before this |
-| epsilon (ε) | `latest - earliest`, the width of the interval. 1–7ms from GPS plus atomic clocks |
+| epsilon (ε) | Half the width of the interval, so `latest - earliest = 2ε`. 1-7 ms from GPS plus atomic clocks |
 | T | The commit timestamp the leader picks, set to `TT.now().latest` |
-| Commit-wait | Blocking until `TT.now().earliest > T`, which takes exactly ε |
+| Commit-wait | Blocking until `TT.now().earliest > T`, which takes about 2ε |
 
 **Walk one example.** Two transactions on two leaders that never talk to each other,
-with ε = 6ms. Times are milliseconds on an imaginary perfect clock:
+with ε = 3 ms, so each interval is 6 ms wide. Times are milliseconds on an imaginary perfect clock:
 
 ```
   T1 on leader A
@@ -237,8 +237,8 @@ greater — but a T2 on a leader whose clock skews low could pick 101.0 and then
 snapshot that does not contain T1. The wait is what makes the bound unconditional.
 
 Note what ε buys and costs: it is why Spanner's single-region write latency (~5ms in the
-Tradeoffs table) exceeds CockroachDB's (~2–5ms) — Spanner pays up to 7ms of deliberate
-stalling per commit — and equally why crossing regions costs Spanner no *extra*
+Tradeoffs table) exceeds CockroachDB's (~2-5 ms): Spanner pays about 2ε of deliberate
+stalling per commit (ε averages about 4 ms), and equally why crossing regions costs Spanner no *extra*
 coordination, since ε does not grow with distance.
 
 **TiDB Architecture**
@@ -323,7 +323,7 @@ cannot form a quorum of 2, and CP forces it to block rather than serve.
 
 Every Spanner server has GPS receivers and atomic clocks. TrueTime provides `TT.now()` which returns an interval `[earliest, latest]` representing the true current time within bounded uncertainty (epsilon ≈ 1–7ms). Instead of using a centralized timestamp oracle (single point of failure), Spanner uses physical time directly.
 
-**Commit-wait**: After choosing a commit timestamp T, the leader waits until `TT.now().earliest > T` before returning success. This guarantees no future transaction can receive a timestamp ≤ T. The wait duration equals epsilon (the clock uncertainty), not full round-trip time. This is why Spanner achieves external consistency without 2PC coordination across regions.
+**Commit-wait**: After choosing a commit timestamp T, the leader waits until `TT.now().earliest > T` before returning success. This guarantees no future transaction can receive a timestamp ≤ T. The expected wait is at least 2ε (twice the clock uncertainty), not a full round-trip time, and Spanner overlaps it with Paxos replication. Commit-wait gives external consistency; multi-group writes still run 2PC.
 
 ### CockroachDB Raft Ranges
 
@@ -433,7 +433,7 @@ SELECT /*+ READ_FROM_STORAGE(tiflash[orders]) */ ...
 
 **Cockroach Labs**: Multi-region e-commerce with `REGIONAL BY ROW` table locality — each row is pinned to the region closest to the user. Reads from US users hit US nodes, EU users hit EU nodes, while global ACID is maintained.
 
-**PingCAP (TiDB)**: Used by JD.com (largest Chinese e-commerce) for 500B+ rows, 100K+ TPS. TiFlash enables real-time analytics on the same data without ETL to a separate warehouse.
+**PingCAP (TiDB)**: Used by JD.com. TiFlash enables real-time analytics on the same data without ETL to a separate warehouse.
 
 **Shopify (Vitess/PlanetScale)**: Not true distributed SQL, but horizontal MySQL sharding — each shard is strongly consistent but cross-shard transactions require application logic. Illustrates the alternative approach.
 
@@ -546,7 +546,7 @@ cluster has.
 **Q: How does Google Spanner achieve external consistency, and where does two-phase commit fit in?**
 **Short:** Spanner runs 2PC across Paxos groups for multi-group writes; TrueTime commit-wait then delays the commit until its timestamp has passed on every clock.
 
-A read-write transaction that touches one Paxos group commits through that group's leader; one that touches several runs two-phase commit, with one group leader acting as coordinator and the others as participants, each participant's prepare record replicated through its own Paxos group. External consistency comes from TrueTime commit-wait layered on top: after choosing a commit timestamp T using `TT.now().latest`, the leader waits until `TT.now().earliest > T` (the commit-wait period, about 1 to 7 ms). This wait ensures no future transaction can receive a timestamp ≤ T, guaranteeing that any transaction starting after this commit will observe it. The key insight is that the wait is bounded by clock uncertainty (epsilon), not by network round trips to remote sites, so commit-wait adds no coordination messages beyond what 2PC and Paxos already send.
+A read-write transaction that touches one Paxos group commits through that group's leader; one that touches several runs two-phase commit, with one group leader acting as coordinator and the others as participants, each participant's prepare record replicated through its own Paxos group. External consistency comes from TrueTime commit-wait layered on top: after choosing a commit timestamp T using `TT.now().latest`, the leader waits until `TT.now().earliest > T` (the commit-wait period, about 2ε, where ε is 1 to 7 ms). This wait ensures no future transaction can receive a timestamp ≤ T, guaranteeing that any transaction starting after this commit will observe it. The key insight is that the wait is bounded by clock uncertainty (epsilon), not by network round trips to remote sites, so commit-wait adds no coordination messages beyond what 2PC and Paxos already send.
 
 **Q: What is the TrueTime API and why is it necessary for Spanner?**
 **Short:** TrueTime returns a bounded time interval instead of a single timestamp, letting Spanner assign globally ordered commit timestamps without a central oracle.

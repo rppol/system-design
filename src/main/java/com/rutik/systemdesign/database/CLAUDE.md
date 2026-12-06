@@ -51,7 +51,7 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | Module | Level | Q&As | Key Concepts |
 |--------|-------|------|--------------|
 | `vector_databases/` | Advanced | 18 | HNSW, IVF, PQ, pgvector, hybrid search, multi-tenancy, RAG integration; sub-file: `disk_ann_and_filtered_search` |
-| `newsql_and_distributed_sql/` | Expert | 15 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
+| `newsql_and_distributed_sql/` | Expert | 16 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
 | `in_memory_databases/` | Intermediate | 16 | Redis vs Memcached, Volt Active Data, Ignite, eviction, durability modes |
 | `embedded_and_edge_databases/` | Advanced | 20 | SQLite (WAL, single-writer, `busy_timeout`), DuckDB in-process OLAP, RocksDB/LMDB as libraries, litestream/LiteFS replication, local-first sync and CRDT reconciliation, edge read replicas |
 | `lakehouse_and_table_formats/` | Expert | 16 | Metadata-pointer CAS commit, snapshot isolation, time travel and retention cost, column-ID schema evolution, hidden partitioning, CoW vs MoR, deletion vectors, small-file economics, Iceberg vs Delta vs Hudi, the catalog tier |

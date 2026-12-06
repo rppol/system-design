@@ -289,7 +289,7 @@ Ignite is a distributed in-memory cache and compute grid. Data is partitioned ac
 - **SQL queries**: distributed SQL over in-memory tables with ANSI SQL support
 - **Compute grid**: run code co-located with data (MapReduce-style)
 
-Ignite persists data to native persistence (RocksDB-backed) or relies on an external DB (RDBMS, Cassandra) as the system of record.
+Ignite persists data with its own native persistence (a page-based store with a write-ahead log and checkpoints, not RocksDB) or relies on an external DB (RDBMS, Cassandra) as the system of record. Ignite 3 also offers an experimental RocksDB storage engine next to its default B+tree engine, `aipersist`.
 
 ### Warming Strategies
 

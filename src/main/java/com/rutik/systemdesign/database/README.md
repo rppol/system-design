@@ -81,7 +81,7 @@ Phase 7: Architecture & Selection
 | Module | Level | Q&As | Key Concepts |
 |--------|-------|------|--------------|
 | [Vector Databases](vector_databases/vector_databases.md) | Advanced | 18 | HNSW, IVF, PQ, pgvector, hybrid search, multi-tenancy, RAG integration; deep-dive sub-file: [DiskANN and filtered search](vector_databases/disk_ann_and_filtered_search.md) |
-| [NewSQL & Distributed SQL](newsql_and_distributed_sql/newsql_and_distributed_sql.md) | Expert | 15 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
+| [NewSQL & Distributed SQL](newsql_and_distributed_sql/newsql_and_distributed_sql.md) | Expert | 16 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
 | [In-Memory Databases](in_memory_databases/in_memory_databases.md) | Intermediate | 16 | Redis vs Memcached, Volt Active Data, Ignite, eviction, durability modes |
 | [Embedded & Edge Databases](embedded_and_edge_databases/embedded_and_edge_databases.md) | Advanced | 20 | SQLite, DuckDB, RocksDB, LMDB, litestream, local-first sync, CRDT replication |
 | [Lakehouse & Table Formats](lakehouse_and_table_formats/lakehouse_and_table_formats.md) | Expert | 16 | Iceberg v3, Delta Lake, Hudi, catalogs, snapshot isolation, compaction, time travel |
@@ -414,37 +414,6 @@ A 6-week plan over the Senior Path. Each week pairs modules with one case study 
 Recorded 2026-09-04 from a verified gap review. Everything here is measured, not estimated.
 Nothing in this block is a defect that has been left in place — the defects were fixed; these
 are shortfalls against the section's own quality bars, plus decisions that need an owner.
-
-### Case studies below the bar
-
-The section's own bar is 900-1100 lines and 4+ cross-cutting references.
-
-| Case study | Lines | Cross-references | Gap |
-|---|---|---|---|
-| `design_10tb_table_migration` | 818 | 20 (1 module) | ~80 lines short of the 900 floor |
-| `design_ecommerce_catalog` | 1098 | **0** | no cross-references at all |
-| `design_realtime_analytics_platform` | 902 | **0** | no cross-references at all |
-| `design_social_media_feed_storage` | 909 | **0** | no cross-references at all |
-| `design_vector_search_platform` | 1100 | 1 | 3 short |
-| `design_global_multiregion_oltp` | 1100 | 3 unique modules | 1 short |
-
-Note this section has **no `cross_cutting/` directory** — the shared primitives are the
-deep-dive modules themselves, so the bar is met by linking sibling modules
-(`../<module>/<module>.md`). The Cross-Cutting table in
-[case_studies/case_studies.md](case_studies/case_studies.md) maps which primitive belongs where;
-the six files above should link the modules that table already names for them.
-
-### Thin sections relative to the section's ~1,070-line bar
-
-| Module | Lines | Thin sections | Why it matters |
-|---|---|---|---|
-| `storage_engines_internals` | 699 | §7 (10 lines), §8 (12), §9 (12) | on **both** tiers — the most-read thin file in the section. **Narrowed 2026-11-25:** WAL, ARIES restart, checkpoints and group commit now have their own module, [Logging, Recovery & Checkpointing](logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md), and executor mechanics have [Query Execution & Join Algorithms](query_execution_and_join_algorithms/query_execution_and_join_algorithms.md); both link here and this page links back. §7-§9 themselves are still thin (re-measured 2026-11-25: 12, 13 and 14 lines) |
-| `mysql_innodb_internals` | 669 | §7 (8), §8 (10), §9 (10) | the only relational-engine peer to `postgresql_internals`, and on **neither** tier. Its redo/undo and doublewrite story is now cross-linked from [Logging, Recovery & Checkpointing](logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md); the thin sections are unchanged |
-| `newsql_and_distributed_sql` | 688 | §3 (14), §4 (15) | both thinner than the module's own §14 (116 lines); principal-only |
-| `in_memory_databases` | 617 | §4 (12) | Full-path only |
-
-Separately, `embedded_and_edge_databases` is 975 lines carrying **one** Mermaid fence — the most
-diagram-starved file per line in the section.
 
 ### Open owner decisions
 
