@@ -4,6 +4,8 @@
 
 > **Version anchor (2026-12-06).** Current releases: **Backstage v1.57.4** (2026-11-27), **Crossplane v2.5.0** (2026-11-24) and **function-patch-and-transform v0.11.3** (2026-11-24). The Crossplane examples use the v2 model (`apiextensions.crossplane.io/v2`, namespaced composite resources); v2 removed native patch-and-transform composition (`mode: Resources`) and composite-resource connection details, and v1 XRDs default to `scope: LegacyCluster`. DORA defines five software delivery metrics ([DORA metrics guide](https://dora.dev/guides/dora-metrics/)).
 
+To measure whether the platform makes developers faster (DORA, SPACE, DevEx, DX Core 4), see [Developer Experience Metrics](../developer_experience_metrics/developer_experience_metrics.md).
+
 ---
 
 ## 1. Concept Overview

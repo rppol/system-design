@@ -1179,7 +1179,7 @@ See the [MLOps Master Index](src/main/java/com/rutik/systemdesign/mlops/README.m
 
 ### DevOps, Cloud & Platform Engineering — Senior Engineer & Interview Prep Guide
 
-A comprehensive, senior-engineer-level guide to **DevOps, SRE, Cloud, and Platform Engineering** — from Linux/OS internals and container runtimes through the full Kubernetes stack, CI/CD and GitOps, Infrastructure as Code, cloud platforms (AWS-primary, GCP/Azure compared), the observability stack, SRE practice, DevSecOps supply-chain security, and specialized platforms (ML/GPU infrastructure, event-streaming operations, performance/load testing). 45 modules across 8 phases + 16 principal case studies + 12 deep-dive sub-files. Deliberately scoped to cross-reference (not duplicate) the `backend/` and `database/` sections.
+A comprehensive, senior-engineer-level guide to **DevOps, SRE, Cloud, and Platform Engineering**, from Linux/OS internals and container runtimes through the full Kubernetes stack, CI/CD and GitOps, Infrastructure as Code, cloud platforms (AWS-primary, GCP/Azure compared), the observability stack, SRE practice, DevSecOps supply-chain security, and specialized platforms (ML/GPU infrastructure, event-streaming operations, performance/load testing). 47 modules across 8 phases + 16 principal case studies + 12 deep-dive sub-files. Deliberately scoped to cross-reference (not duplicate) the `backend/` and `database/` sections.
 
 #### Phase 1 — Foundations
 | Module | Key Concepts |
@@ -1239,6 +1239,7 @@ A comprehensive, senior-engineer-level guide to **DevOps, SRE, Cloud, and Platfo
 | [Observability: Metrics & Prometheus](src/main/java/com/rutik/systemdesign/devops/observability_metrics_prometheus/observability_metrics_prometheus.md) | Prometheus architecture, PromQL, exporters, recording/alerting rules, Thanos/Mimir, cardinality |
 | [Observability: Logging](src/main/java/com/rutik/systemdesign/devops/observability_logging/observability_logging.md) | Aggregation, EFK/ELK, Loki, structured logging, retention/sampling, parsing pipelines |
 | [Observability: Tracing & OTel](src/main/java/com/rutik/systemdesign/devops/observability_tracing_and_otel/observability_tracing_and_otel.md) | OpenTelemetry collector pipelines, Jaeger/Tempo, sampling, span propagation |
+| [Continuous Profiling](src/main/java/com/rutik/systemdesign/devops/continuous_profiling/continuous_profiling.md) | Pyroscope v2, Parca, eBPF agents, pprof scrape, span profiles, OTel Profiles (alpha), symbolization, overhead and storage math |
 | [Visualization & Alerting](src/main/java/com/rutik/systemdesign/devops/visualization_and_alerting/visualization_and_alerting.md) | Grafana dashboards, Alertmanager routing, PagerDuty/OpsGenie, SLO burn-rate alerts |
 | [SRE Principles & SLOs](src/main/java/com/rutik/systemdesign/devops/sre_principles_and_slos/sre_principles_and_slos.md) | SLI/SLO/SLA, error budgets, toil, capacity planning, Google SRE practices |
 | [Incident Management & On-Call](src/main/java/com/rutik/systemdesign/devops/incident_management_and_oncall/incident_management_and_oncall.md) | Incident command, severity levels, on-call rotations, blameless postmortems, MTTR/MTTD |
@@ -1250,6 +1251,7 @@ A comprehensive, senior-engineer-level guide to **DevOps, SRE, Cloud, and Platfo
 | [Policy as Code & Compliance](src/main/java/com/rutik/systemdesign/devops/policy_as_code_and_compliance/policy_as_code_and_compliance.md) | OPA/Rego, Gatekeeper, Kyverno, CIS benchmarks, SOC2/PCI/HIPAA controls, admission control |
 | [Disaster Recovery & Resilience](src/main/java/com/rutik/systemdesign/devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md) | RTO/RPO, multi-region DR (active-active/passive), failover, restore drills |
 | [Platform Engineering & IDP](src/main/java/com/rutik/systemdesign/devops/platform_engineering_and_idp/platform_engineering_and_idp.md) | Internal developer platforms, Backstage, golden paths, self-service, Crossplane |
+| [Developer Experience Metrics](src/main/java/com/rutik/systemdesign/devops/developer_experience_metrics/developer_experience_metrics.md) | DORA five as event model and SQL, SPACE, DevEx, DX Core 4, DORA 2025 profiles, small-sample statistics, AI-tool measurement |
 
 #### Phase 8 — Specialized Platforms & Performance
 | Module | Key Concepts |

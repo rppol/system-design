@@ -58,20 +58,20 @@ CD 3.x has not removed ApplicationSet fasttemplate** (`goTemplate: true` remains
 
 ---
 
-## Module List — 45 Modules (8 Phases)
+## Module List: 47 Modules (8 Phases)
 
 AWS is the default cloud in worked examples; GCP/Azure appear in comparison tables. This section deliberately **cross-references** `backend/`, `database/`, and `hld/` instead of duplicating them — see the non-overlap boundary in `README.md` §2.
 
 | Phase | Modules |
 |-------|---------|
-| 1 — Foundations | linux_and_os_fundamentals, shell_scripting_and_automation, networking_for_devops, version_control_and_git_workflows |
-| 2 — Containers & Kubernetes | containers_and_docker, container_runtimes_and_oci, kubernetes_architecture, kubernetes_workloads_and_objects, kubernetes_networking, kubernetes_storage_and_state, kubernetes_scheduling_and_autoscaling, capacity_and_quota_management, kubernetes_security, runtime_security_and_ebpf_observability, helm_and_package_management, kubernetes_operators_and_crds, multi_cluster_and_fleet_management |
-| 3 — CI/CD & GitOps | ci_cd_fundamentals, ci_cd_platforms, deployment_strategies, gitops_argocd_flux, artifact_and_registry_management |
-| 4 — IaC & Config | infrastructure_as_code_terraform, terraform_advanced_and_alternatives, configuration_management, secrets_management, certificate_and_pki_lifecycle |
-| 5 — Cloud (AWS-primary) | cloud_fundamentals_and_aws, gcp_and_azure_essentials, serverless_and_faas, cloud_networking_and_cdn, cloud_cost_optimization_finops |
-| 6 — Observability & SRE | observability_metrics_prometheus, observability_logging, observability_tracing_and_otel, visualization_and_alerting, sre_principles_and_slos, incident_management_and_oncall |
-| 7 — DevSecOps & Reliability | devsecops_and_supply_chain_security, policy_as_code_and_compliance, disaster_recovery_and_resilience, platform_engineering_and_idp |
-| 8 — Specialized Platforms & Performance | ml_platform_and_gpu_infrastructure, event_streaming_operations, performance_and_load_testing |
+| 1 - Foundations | linux_and_os_fundamentals, shell_scripting_and_automation, networking_for_devops, version_control_and_git_workflows |
+| 2 - Containers & Kubernetes | containers_and_docker, container_runtimes_and_oci, kubernetes_architecture, kubernetes_workloads_and_objects, kubernetes_networking, kubernetes_storage_and_state, kubernetes_scheduling_and_autoscaling, capacity_and_quota_management, kubernetes_security, runtime_security_and_ebpf_observability, helm_and_package_management, kubernetes_operators_and_crds, multi_cluster_and_fleet_management |
+| 3 - CI/CD & GitOps | ci_cd_fundamentals, ci_cd_platforms, deployment_strategies, gitops_argocd_flux, artifact_and_registry_management |
+| 4 - IaC & Config | infrastructure_as_code_terraform, terraform_advanced_and_alternatives, configuration_management, secrets_management, certificate_and_pki_lifecycle |
+| 5 - Cloud (AWS-primary) | cloud_fundamentals_and_aws, gcp_and_azure_essentials, serverless_and_faas, cloud_networking_and_cdn, cloud_cost_optimization_finops |
+| 6 - Observability & SRE | observability_metrics_prometheus, observability_logging, observability_tracing_and_otel, continuous_profiling, visualization_and_alerting, sre_principles_and_slos, incident_management_and_oncall |
+| 7 - DevSecOps & Reliability | devsecops_and_supply_chain_security, policy_as_code_and_compliance, disaster_recovery_and_resilience, platform_engineering_and_idp, developer_experience_metrics |
+| 8 - Specialized Platforms & Performance | ml_platform_and_gpu_infrastructure, event_streaming_operations, performance_and_load_testing |
 
 **Deep-dive sub-files — 12.** None has a `STUDY_ORDER` entry — a sub-file groups under its
 parent via `splitModulePath()` — and each is wired into its tiers through the parent
@@ -105,8 +105,8 @@ Backfill status (2026-07-16): the floor backlog is fully cleared — every modul
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 45 modules = "8-Phase Learning Path") plus
-two curated tiers: **Senior** (31 modules) and **Principal** (3 modules —
+`README.md` documents the **Full Path** (all 47 modules = "8-Phase Learning Path") plus
+two curated tiers: **Senior** (33 modules) and **Principal** (3 modules:
 `cloud_cost_optimization_finops`, `platform_engineering_and_idp`,
 `ml_platform_and_gpu_infrastructure`, each with its deep-dive sub-file, plus the
 `design_gpu_training_and_inference_cluster` case study). The Principal cut is small on
