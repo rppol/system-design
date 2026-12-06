@@ -517,6 +517,67 @@ health is `monitorEventLoopDelay()` from `node:perf_hooks`: a p99 above 100 ms m
 is blocking. Leak-hunting technique is owned by
 [Client Memory and Performance Debugging](../client_memory_and_performance_debugging/client_memory_and_performance_debugging.md).
 
+### 6.11 The permission model and single-executable applications
+
+**The permission model limits what a process can reach.** By default a Node process can read
+and write every file the user can, spawn any program, and open any socket. The permission
+model, stable since v22.13.0 and v23.5.0, turns all of that off with one flag and grants it
+back piece by piece:
+
+```bash
+# A build script that should read src/ and write dist/, and nothing else
+node --permission \
+  --allow-fs-read=./src/ --allow-fs-read=./node_modules/ \
+  --allow-fs-write=./dist/ \
+  scripts/build.mjs
+```
+
+| Flag | Grants |
+|------|--------|
+| `--permission` | turns the model on; file system, network, child processes, workers, native addons, WASI, FFI and the inspector are all denied |
+| `--allow-fs-read=PATH`, `--allow-fs-write=PATH` | file access, per path, `*` for all |
+| `--allow-child-process` | `child_process.spawn` and friends |
+| `--allow-worker` | `node:worker_threads` |
+| `--allow-addons`, `--allow-wasi` | native `.node` addons, WASI |
+| `--allow-net` | network access (listed in the Node 26 docs) |
+| `--permission-audit` | reports violations to diagnostics channels instead of throwing, for a first rollout |
+
+A denied call throws `ERR_ACCESS_DENIED` with the permission and the resource. Code can ask
+before it acts, and can give up rights it no longer needs:
+
+```js
+if (!process.permission.has("fs.write", "/var/log/app")) console.warn("logging to stdout only");
+process.permission.drop("child_process");   // irreversible; affects later checks only
+```
+
+The Node docs call this a "seat belt", not a sandbox. It does not protect against malicious
+code, because Node trusts the code it runs. It follows symbolic links outside the granted
+paths. A file descriptor that was open before the check bypasses it. A `Worker` created with
+its own `execArgv` does not inherit the flags. Use it to stop a trusted script from touching
+what it should not by mistake, such as a postinstall step or a code generator. Run code you
+do not trust in a container or a VM.
+
+**A single-executable application (SEA) ships one binary.** Node can embed one script in a
+copy of its own executable, so a CLI runs on a machine with no Node installed:
+
+```json
+{ "main": "dist/cli.js", "mainFormat": "module", "output": "dist/mycli",
+  "disableExperimentalSEAWarning": true }
+```
+
+```bash
+node --build-sea sea-config.json     # Node 25.5 and later, including 26
+codesign --sign - dist/mycli         # macOS needs a signature to run
+```
+
+On Node 24 LTS the older flow applies: `node --experimental-sea-config` writes a blob, and
+`postject` injects it into a copied `node` binary. The feature is at stability 1.1, active
+development. The embedded script loads only built-in modules through `require` and `import`,
+so bundle the CLI into one file first, with Rolldown or esbuild. The binary carries the whole
+runtime and is tied to one Node version and one platform. Build it once per target OS and
+architecture, and set `useCodeCache` and `useSnapshot` to false when you build for another
+platform.
+
 ---
 
 ## 7. Real-World Examples
@@ -612,6 +673,78 @@ The generalisation matters more than bcrypt. Every `*Sync` function in `node:fs`
 of a large body, `zlib.gzipSync`, a regex that backtracks catastrophically and a `while` loop
 over 10 million rows are the same bug: a function that returns a value instead of a promise and
 does real work blocked every concurrent request to do it.
+
+### Pitfall 3: a keep-alive timeout shorter than the load balancer's (BROKEN → FIX)
+
+```js
+// BROKEN - Node's default server.keepAliveTimeout is 5 s. An AWS Application Load Balancer
+// keeps idle backend connections for 60 s by default and reuses them.
+const server = http.createServer(app);
+server.listen(3000);
+// Second 5.0: Node closes an idle socket. Second 5.0 + a few ms: the ALB, which still thinks
+// the socket is open, sends the next request down it and gets a reset -> the client sees 502.
+// It happens only when a request arrives just as the 5 s idle window ends, so it looks random.
+
+// FIX - the backend must outlive the proxy's idle timeout, so the proxy always closes first
+server.keepAliveTimeout = 65_000;   // > the ALB's 60 s idle timeout
+server.headersTimeout = 66_000;     // keep it above keepAliveTimeout
+```
+
+The 502s never appear in the Node logs, because Node finished its last response correctly
+and closed an idle socket on schedule. They appear only in the load balancer's metrics, as
+backend connection errors. The rule applies to every proxy that pools connections, such as
+NGINX, Envoy and cloud load balancers: set the Node keep-alive timeout above the proxy's idle
+timeout.
+
+### Pitfall 4: one unhandled rejection takes down the process (BROKEN → FIX)
+
+```js
+// BROKEN - a fire-and-forget promise with no catch. Since Node 15 the default
+// --unhandled-rejections=throw makes this crash the process with exit code 1.
+app.post("/orders", async (req, res) => {
+  const order = await saveOrder(req.body);
+  sendReceiptEmail(order);            // returns a promise; the SMTP server is down
+  res.status(201).json(order);
+});
+// Every in-flight request on this instance fails with it, not just the one order.
+
+// FIX - every promise is awaited or has a catch; side work goes to a queue
+app.post("/orders", async (req, res) => {
+  const order = await saveOrder(req.body);
+  sendReceiptEmail(order).catch((err) => log.error({ err, orderId: order.id }, "receipt failed"));
+  res.status(201).json(order);
+});
+process.on("unhandledRejection", (err) => { log.fatal({ err }); process.exitCode = 1; });
+```
+
+The process-level handler is for logging, not for recovery: after an unexpected rejection the
+process state is unknown, so log, stop taking traffic and let the orchestrator restart it.
+The lint rule `@typescript-eslint/no-floating-promises` catches the missing `await` at review
+time.
+
+### Pitfall 5: `fetch` responses whose body is never read (BROKEN → FIX)
+
+```js
+// BROKEN - only the status is checked. The body stays unread, so its connection is not
+// returned to undici's pool until garbage collection runs, which Node does rarely.
+for (const url of webhookUrls) {
+  const res = await fetch(url, { method: "POST", body });
+  if (!res.ok) failures.push(url);
+}
+// Under load: connections pile up, reuse drops, and new requests stall waiting for a socket.
+
+// FIX - consume or cancel every body, success or failure
+for (const url of webhookUrls) {
+  const res = await fetch(url, { method: "POST", body });
+  if (!res.ok) failures.push(url);
+  await res.body?.cancel();           // or await res.text() when you need it
+}
+```
+
+The Fetch standard lets a client leave a body unread and rely on garbage collection to free
+the connection. The undici README warns that Node's collector is not aggressive enough for
+that: always consume or cancel the response body, or the process can run short of
+connections and stall. Code shared between browser and server needs the cancel too.
 
 ---
 
@@ -777,6 +910,34 @@ redirect, an auth-cookie check, geolocation, A/B bucketing — the edge removes 
 start and a round trip to the origin region. In Next.js 16 the proxy entry point is `proxy.ts`,
 which always runs on Node and offers no runtime knob, while each route segment sets its own
 `export const runtime`.
+
+**Q: Why does a Node service behind a load balancer return occasional 502s that never appear in its own logs?**
+**Short:** Node closes idle keep-alive sockets after 5 s by default, while a load balancer such as an AWS ALB keeps them 60 s and reuses one Node already closed; set keepAliveTimeout above the proxy's.
+
+Node finished its last response correctly and closed the idle socket on schedule, so it logs
+nothing. The proxy sends the next request on that socket, gets a reset and returns 502 to the
+client. Set `server.keepAliveTimeout` to 65 seconds for a 60-second proxy idle timeout and
+`server.headersTimeout` a little above it, so the proxy always closes the connection first.
+The same rule applies to NGINX, Envoy and every proxy that pools upstream connections.
+
+**Q: What does the Node permission model protect against, and what does it not?**
+**Short:** It stops trusted code from reaching files, processes, workers, addons or the network it was not granted, but the Node docs state it does not protect against malicious code.
+
+`node --permission` denies everything, and flags such as `--allow-fs-read=./src/` and
+`--allow-child-process` grant it back. A denied call throws `ERR_ACCESS_DENIED`, and
+`process.permission.has()` checks first. It is stable since v22.13.0 and v23.5.0. The docs
+list the gaps: symbolic links are followed outside granted paths, existing file descriptors
+bypass it, and a `Worker` with its own `execArgv` drops the flags. Use it as a seat belt for
+build scripts and tools, and use a container or VM for untrusted code.
+
+**Q: How do you ship a Node CLI as a single executable?**
+**Short:** Bundle the code into one file, then embed it in a copy of the Node binary with `node --build-sea` on Node 25.5 or later, or the blob plus `postject` flow on Node 24.
+
+The embedded script can load only built-in modules, so bundle dependencies first. A
+`sea-config.json` names `main`, `output` and `mainFormat` (`"commonjs"` or `"module"`). On
+macOS, sign the result with `codesign --sign -`. The feature is at stability 1.1, active
+development. Each binary contains the full runtime for one platform and one Node version, so
+build per OS and architecture and turn off `useCodeCache` and `useSnapshot` for cross-builds.
 
 **Q: How do you debug a memory or CPU problem on a live Node server?**
 **Short:** Attaching a debugger binds an unauthenticated port that grants full code execution, so bind the inspector to loopback and tunnel to it rather than exposing it.
