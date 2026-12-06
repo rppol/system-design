@@ -2,12 +2,25 @@
 
 <!-- tech-bank tier: security -->
 
-The 248 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 395 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Security & identity** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
 
 Record format and the full rules: [tech_bank.md](tech_bank.md).
+
+### 1Password Secrets Automation
+**Short:** 1Password service accounts and Connect server that give apps and CI access to vault secrets with no human sign-in.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+**Link:** https://developer.1password.com/docs/secrets-automation/
+
+### @EnableMultiFactorAuthentication
+**Short:** Spring Security annotation that turns on multi-factor authentication and factor-aware authorization.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @2
 
 ### A2A JWT signing
 **Short:** Signing A2A agent messages with JWTs so a receiving agent can verify the sender's identity.
@@ -47,6 +60,18 @@ ART wraps your model in an estimator for whichever framework it uses, then runs 
 
 Reach for it when one library must span several model types and both white-box and black-box threat models. The breadth costs depth: for a robust-accuracy number on an image classifier, AutoAttack is what reviewers expect, and the defences implemented here are baselines for comparison rather than protections to deploy and trust.
 
+### AesCbcBytesEncryptor
+**Short:** Spring Security class for AES-CBC field encryption in spring-security-crypto.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
+### AesGcmBytesEncryptor
+**Short:** Spring Security class for AES-GCM field encryption in spring-security-crypto.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
 ### AgentHarm
 **Short:** Benchmark of 110 harmful agent behaviours over synthetic tools that scores refusal and harm separately.
 **Kind:** dataset
@@ -62,6 +87,32 @@ Use it when you ship tool-using agents and want evidence about the agentic surfa
 **Kind:** dataset
 **Lang:** *
 **Roles:** security/ai-safety-and-guardrails @1, observability/alerting-and-incident-response @3
+
+### Amazon Cognito
+**Short:** AWS service for user pools and identity federation that adds sign-up, sign-in and token issuance to apps.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+**Link:** https://aws.amazon.com/cognito/
+
+### Amazon GuardDuty
+**Short:** AWS threat detection service that analyses logs and runtime signals to find compromised accounts and workloads.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://aws.amazon.com/guardduty/
+
+### Amazon Macie
+**Short:** AWS service that finds and classifies sensitive data in S3.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1
+
+### AMD SEV-SNP
+**Short:** AMD hardware memory encryption and attestation for confidential VMs on EPYC CPUs.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
 
 ### Ansible Vault
 **Short:** Ansible's built-in encryption for secrets kept in playbooks and vars files, decrypted at run time.
@@ -82,6 +133,18 @@ It is the zero-infrastructure answer when Ansible is already the deployment path
 The policy defines AI Safety Levels, tiers of model capability with correspondingly stricter deployment and security requirements. Evaluations run before release to test whether a model has crossed the capability thresholds for the next level in domains such as biological and cyber uplift and autonomous action; crossing one obliges the matching safeguards to be in place first, and commits to holding deployment if they are not.
 
 It matters as a template more than as a product: a published commitment tying a measurable capability to a required control is far easier to audit than a general promise of care, and comparable frameworks now exist at other labs. The unresolved part is the same everywhere, that a threshold is only as meaningful as the evaluation deciding you have reached it, and those evaluations are the weakest link in the chain.
+
+### Apache Ranger
+**Short:** Central policy and audit service for access control across Hadoop-ecosystem tools such as Trino.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/authorization-and-policy @1
+
+### apparmor_parser
+**Short:** Linux tool that loads AppArmor profiles into the kernel.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
 
 ### Argon2
 **Short:** Memory-hard password hashing function (RFC 9106, PHC winner); OWASP's recommended choice for storing passwords.
@@ -121,6 +184,19 @@ It hosts the parts of authentication you would otherwise build and then have to 
 
 Reach for it when identity is table stakes rather than your product, especially with enterprise SSO on the roadmap. The tradeoffs are per-active-user pricing that grows with your success and a user directory living outside your database, which makes an eventual migration a real project.
 
+### Authentik
+**Short:** Self-hosted identity provider that supports SSO through OIDC, SAML and LDAP with flows for sign-in and enrolment.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+**Link:** https://goauthentik.io/
+
+### Authlete
+**Short:** Commercial OAuth and OpenID authorization server backend with PAR, RAR, CIBA and token exchange.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
 ### authlib
 **Short:** Python OAuth 2.0/OIDC and JOSE library covering full third-party login flows on both client and server sides.
 **Kind:** tech
@@ -130,6 +206,12 @@ Reach for it when identity is table stakes rather than your product, especially 
 One library covers both sides. The client performs authorization-code, PKCE, client-credentials and device flows with integrations for requests, httpx, Flask, Django and Starlette, while the server side can issue and introspect tokens for your own provider. Underneath sits a complete JOSE implementation covering JWS, JWE, JWK and JWT, so signing, verification and JWKS handling need no second dependency.
 
 Reach for it when you are implementing third-party login or an OAuth provider rather than only validating someone else's tokens, and especially when a framework integration saves writing the redirect and callback plumbing. If all you need is to verify a bearer JWT against a provider's JWKS, PyJWT is a smaller surface. Either way pass the accepted algorithms, expected issuer and expected audience explicitly at verification.
+
+### AuthorizationManagerFactories.multiFactor
+**Short:** Spring Security factory that builds authorization rules that need several authentication factors.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authorization-and-policy @1, security/authentication-and-identity @2
 
 ### AutoAttack
 **Short:** Parameter-free ensemble of strong adversarial attacks; the standard for reporting honest robust accuracy.
@@ -215,6 +297,12 @@ Reach for it when you are already in AWS and want detection you do not operate, 
 
 Use it so database access is governed by the same IAM policies and CloudTrail trail as everything else. Two limits shape the design: new connections per second are throttled well below what a plain password allows, and a pooled connection outlives the token that opened it, so generate a fresh token per new connection and keep the pool warm rather than reconnecting per request.
 
+### AWS IAM Roles Anywhere
+**Short:** AWS IAM feature that gives on-premises workloads IAM role credentials through X.509 certificates.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
 ### AWS KMS
 **Short:** AWS managed key service: creates and rotates keys and performs envelope encryption without exposing key material.
 **Kind:** tech
@@ -241,6 +329,12 @@ Reach for it to answer where the sensitive data actually is across accounts, a q
 **Lang:** *
 **Roles:** security/secrets-and-cryptography @1, finance/payments-and-acquiring @2
 
+### AWS Private CA
+**Short:** AWS managed private certificate authority with general-purpose and short-lived certificate modes.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+
 ### AWS Secrets Manager
 **Short:** AWS managed secret store with versioning and built-in automatic rotation for database credentials and API keys.
 **Kind:** tech
@@ -248,6 +342,13 @@ Reach for it to answer where the sensitive data actually is across accounts, a q
 **Roles:** security/secrets-and-cryptography @1
 
 A secret is a versioned value with staging labels (`AWSCURRENT`, `AWSPENDING`, `AWSPREVIOUS`), and rotation is a Lambda function following a four-step contract: create a new credential, set it on the target, test it, then move the label. That sequence is what allows a credential to be rotated without a window in which the old one is already dead and the new one is not yet live. AWS supplies ready-made rotation functions for its own database services, which is where this earns its price over cheaper stores. Access is IAM-controlled and values are KMS-encrypted, and because billing is per secret per month plus per API call, the client-side caching libraries matter: fetching the secret on every request is the expensive mistake. Without managed rotation, SSM Parameter Store holds `SecureString` values for far less.
+
+### AWS Security Hub
+**Short:** AWS service that collects security findings from AWS services and partners and checks accounts against best practice standards.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://aws.amazon.com/security-hub/
 
 ### AWS SSM Parameter Store
 **Short:** Cheap AWS store for configuration parameters and KMS-encrypted secrets, versioned and readable via IAM.
@@ -289,6 +390,12 @@ One service holds three object types with different semantics: secrets are arbit
 
 Applications authenticate with a managed identity, so nothing but the vault URL is in configuration and no bootstrap credential ships with the app; authorization is Azure RBAC or the older per-vault access policies. Reach for it as the default secret store for anything running on Azure. Two operational details cause most incidents: fetching a secret on every request rather than caching it will hit request throttling, and soft-delete with purge protection means a deleted vault or secret name stays reserved during the retention window, which surprises teardown-and-recreate automation.
 
+### Azure Managed Identity
+**Short:** Azure feature that gives a compute resource a Microsoft Entra identity with no stored secret.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
 ### Azure PII
 **Short:** Azure AI Language managed API that detects and redacts personally identifiable information across many languages.
 **Kind:** tech
@@ -320,6 +427,19 @@ Reach for it, or for Argon2id which additionally resists GPU and ASIC attack by 
 **Kind:** api
 **Lang:** java
 **Roles:** security/secrets-and-cryptography @1, security/authentication-and-identity @2
+
+### Better Auth
+**Short:** TypeScript authentication library for web apps with plugins for sessions, OAuth, passkeys and organizations.
+**Kind:** tech
+**Lang:** js
+**Roles:** security/authentication-and-identity @1
+**Link:** https://www.better-auth.com/
+
+### BoringSSL
+**Short:** Google TLS library, a fork of OpenSSL, with hybrid post-quantum key exchange support.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** security/secrets-and-cryptography @1
 
 ### Bouncy Castle
 **Short:** Full-suite Java/C# crypto provider covering algorithms and PKI formats the JDK does not ship.
@@ -387,6 +507,12 @@ Authorization is split in two. A model file written in PERM terms declares the s
 
 Reach for it when one permission model must hold across services in different languages, since the Go, Java, Python and Node ports share model and policy files. It evaluates in-process and is fast, but the policy set lives in your memory and storage, so very large rule tables need filtered adapters and watchers to stay in sync. When policy should be versioned, tested and deployed independently of services, OPA is the alternative.
 
+### Cerbos
+**Short:** Open source policy engine for fine-grained authorization with tenant-scoped rules.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authorization-and-policy @1
+
 ### cert-manager
 **Short:** Kubernetes operator that issues and auto-renews TLS certificates from ACME or internal CAs into Secrets.
 **Kind:** tech
@@ -427,6 +553,25 @@ It covers three phases rather than one control point: discovering which AI appli
 
 Reach for it in an enterprise where the problem is shadow AI and one central policy across many teams, rather than hardening a single application you own. That framing is also the limit: it is a commercial platform priced accordingly, and generic attack coverage cannot know your application's own abuse cases, so application-specific probes and least-privilege tool design stay your responsibility.
 
+### ClamAV
+**Short:** Open source antivirus engine that scans files and streams for malware.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### Claude Enterprise Skill content scanning
+**Short:** Claude Enterprise option that scans custom skills uploaded to claude.ai and Cowork.
+**Kind:** api
+**Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1, security/supply-chain-and-runtime-security @2
+
+### Clerk
+**Short:** Hosted user authentication and management service for web apps, with prebuilt sign-in components and session handling.
+**Kind:** tech
+**Lang:** js
+**Roles:** security/authentication-and-identity @1
+**Link:** https://clerk.com/
+
 ### CleverHans
 **Short:** Adversarial-example library for benchmarking attacks and defences against machine-learning models.
 **Kind:** tech
@@ -446,6 +591,20 @@ Reach for it when reproducing or teaching a classic attack and you want code tha
 A policy is a set of bindings attaching a role, whether basic, predefined or custom, to members, and it is set on a node of the resource hierarchy: organisation, folder, project or an individual resource. Policies inherit downward and are additive, so a grant made at project level cannot be narrowed further down, which is what deny policies exist to correct. Conditions add attribute tests on request time, resource name or tags, and service accounts are first-class members so workloads are principals in the same model.
 
 The practical work is avoiding the basic roles such as Editor, which are far broader than anyone intends, and giving each workload its own service account with predefined roles bound at the tightest level that works. Service account keys are the recurring incident because they are long-lived credentials in files: use Workload Identity Federation or impersonation instead, and use the policy analyser to answer who can actually reach a resource.
+
+### Cloudflare Access
+**Short:** Cloudflare identity-aware proxy that puts internal apps behind SSO and device checks with no VPN.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1
+**Link:** https://www.cloudflare.com/zero-trust/products/access/
+
+### CodeQL
+**Short:** Semantic code analysis engine that queries code as data to find security bugs.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+**Link:** https://codeql.github.com/
 
 ### Conftest
 **Short:** CLI that runs Rego policies against config files and Terraform plan JSON as a CI gate.
@@ -467,6 +626,12 @@ Training runs in two stages. First the model generates a response, critiques it 
 
 The appeal is that the behaviour target becomes a short reviewable document instead of the implicit consensus of a labelling workforce, so a policy change is a change you can read in a diff. The catch is that the principles are only as effective as the model's ability to apply them, so humans are not removed from the loop, they move to writing and auditing the constitution and checking the preferences the model produced.
 
+### Constitutional Classifiers
+**Short:** Anthropic jailbreak defence that screens inputs and outputs with trained classifiers.
+**Kind:** concept
+**Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1
+
 ### Container hardening
 **Short:** Shrinking a container's attack surface: minimal base image, non-root user, read-only mounts, digest-pinned tags.
 **Kind:** concept
@@ -485,6 +650,12 @@ Do it because it cheapens every later defence: a scanner has less to report when
 
 It signs a container image or any OCI artifact and stores the signature as a companion object in the same registry, so verification needs nothing beyond registry access. `cosign verify` checks it against a public key or, in keyless mode, against a short-lived certificate that Fulcio issued for an OIDC identity such as a specific GitHub Actions workflow, with the event recorded in the Rekor transparency log. Keyless is the mode that matters in practice, because it removes the long-lived signing key that was the weak point of the whole idea. It also attaches attestations, an SBOM or SLSA provenance, as signed statements about the image. Pair it with an admission controller that rejects unsigned or unattested images, because a signature nobody verifies changes nothing.
 
+### CoT monitor
+**Short:** Method where a second model reads the chain of thought of an agent to find unsafe intent.
+**Kind:** concept
+**Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1
+
 ### Credo AI
 **Short:** Commercial AI governance platform: a registry of AI use cases, policy packs, evidence collection and generated model cards.
 **Kind:** tech
@@ -494,6 +665,19 @@ It signs a container image or any OCI artifact and stores the signature as a com
 It treats governance as an inventory problem before a testing problem. Every AI use case is registered with its context — what it decides, about whom, under which regulation — and a policy pack turns that framing into a checklist of required evidence. Connectors to the platforms teams already train on, SageMaker, Azure ML and Databricks, pull model and evaluation metadata in so the artifacts, model cards, audit trails and policy compliance checks are assembled from the pipeline rather than typed into a document by hand.
 
 Reach for it when the number of models in production has outgrown a spreadsheet and someone outside engineering has to answer for them. What it cannot supply is the judgment: a policy pack states which evidence is required, not whether a fairness result is acceptable for your population, and a use case nobody registered is invisible to the platform no matter how well configured it is.
+
+### CrowdStrike Falcon
+**Short:** Endpoint detection and response platform that runs a lightweight agent on hosts to detect and stop attacks.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://www.crowdstrike.com/platform/
+
+### crypto/fips140
+**Short:** Go package crypto/fips140: reports whether the FIPS 140-3 module is active.
+**Kind:** api
+**Lang:** go
+**Roles:** security/secrets-and-cryptography @1, security/privacy-and-compliance @2
 
 ### cryptography
 **Short:** Python's standard crypto library: AES-GCM, RSA, ECDSA, X25519, X.509 and JWT-grade key operations.
@@ -505,11 +689,41 @@ The package splits deliberately into two layers: a small recipes layer — Ferne
 
 Stay in the recipes layer unless you know precisely which primitive you need, and never assemble your own encrypt-then-MAC construction when an AEAD mode exists.
 
+### CSAF
+**Short:** OASIS Common Security Advisory Framework: machine-readable security advisory format with a VEX profile.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### Curity Identity Server
+**Short:** FAPI 2.0 certified authorization server with PAR, RAR and CIBA for financial use.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
 ### CycloneDX
 **Short:** OWASP bill-of-materials standard that covers software, services, ML models and datasets, published as Ecma ECMA-424.
 **Kind:** spec
 **Lang:** *
 **Roles:** security/supply-chain-and-runtime-security @1, security/privacy-and-compliance @3
+
+### cyclonedx-gomod
+**Short:** Tool that builds a CycloneDX SBOM from the Go module graph.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1, devtools/build-and-dependency-management @2
+
+### cyclonedx-maven-plugin
+**Short:** Maven plugin that builds a CycloneDX SBOM for a Java project.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/supply-chain-and-runtime-security @1, devtools/build-and-dependency-management @2
+
+### cyclonedx-py
+**Short:** Python tool that builds a CycloneDX SBOM from an environment, requirements file or Pipenv project.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/supply-chain-and-runtime-security @1
 
 ### Deletion ledgers
 **Short:** A durable record of deletion requests, used to fan a right-to-erasure out across every store that holds the data.
@@ -531,6 +745,12 @@ Configured by a `dependabot.yml` in the repository, it watches your manifests an
 
 The failure mode is volume: without grouped updates and a sane schedule a busy repository drowns in PRs and the team stops reading them, which is worse than not running it at all.
 
+### Dependency-Track
+**Short:** OWASP platform that keeps SBOMs and checks components against known vulnerabilities.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/supply-chain-and-runtime-security @1
+
 ### detect-secrets
 **Short:** Pre-commit and CI scanner that flags credentials accidentally committed into source code.
 **Kind:** tech
@@ -550,6 +770,25 @@ Run it as a pre-commit hook and again in CI, since a local hook can be skipped. 
 A decentralized identifier names its method in the middle of the string, so this library is essentially a registry: you construct a `Resolver` with the method resolvers you support, and resolving `did:web:example.com` dispatches to the right one and returns a DID Document listing the subject's verification methods and service endpoints. The public keys in that document are what you then use to check a signature or a verifiable credential.
 
 Reach for it on the verifier side of a decentralized-identity flow, where a credential or signed message arrives and you need the issuer's keys without a central directory. Each method resolver is a separate dependency with its own trust story, since `did:web` is only HTTPS and DNS while ledger-backed methods need network access to a chain, so the guarantee you end up with is whatever the weakest registered method provides.
+
+### diffoscope
+**Short:** Tool that shows why two builds differ by diffing archives and binaries.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### Docker Scout
+**Short:** Docker service that builds an SBOM for an image and scans it for CVEs.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1, platform-delivery/container-and-image @2
+
+### Doppler
+**Short:** SaaS secrets manager that keeps secrets for apps and CI in one place and syncs them to each environment.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+**Link:** https://www.doppler.com/
 
 ### dp-accounting
 **Short:** Google library that composes differential-privacy budgets with RDP and PLD accountants outside a training loop.
@@ -571,6 +810,31 @@ It closes the gap between DP-SGD and the Hugging Face training loop, wiring Opac
 
 Reach for it to fine-tune a language model on data whose individual records must not be memorised or extractable, which is the concrete defence against a model reciting a training document verbatim. Budget for real cost: per-sample gradients raise memory and step time, effective batch sizes must be large for the noise to be tolerable, and quality falls as epsilon tightens, so measure the drop before committing.
 
+### DPoP
+**Short:** OAuth Demonstrating Proof of Possession: binds an access token to a client key (RFC 9449).
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
+### DPoPProofJwtDecoderFactory
+**Short:** Spring Security factory that builds the JWT decoder for DPoP proofs.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
+### DPoPProofReplayValidator
+**Short:** Spring Security validator that rejects a replayed DPoP proof by jti.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
+### Drata
+**Short:** Compliance automation platform that monitors controls and collects audit evidence continuously for frameworks such as SOC 2.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1
+**Link:** https://drata.com/
+
 ### DSR platforms
 **Short:** Tooling that orchestrates GDPR-style data-subject deletion and access requests across every store.
 **Kind:** concept
@@ -591,6 +855,13 @@ Two models with different privileges. A quarantined model reads untrusted conten
 
 Reach for it in agents that must both read attacker-influenced content and take consequential actions, because an injection detector is a filter that eventually fails while this is a structural boundary. The cost is expressiveness: anything requiring the privileged model to reason over the untrusted text itself breaks the separation, so the design forces you to decide in advance which data flows are permitted, the same discipline behind later capability-based variants.
 
+### Duo
+**Short:** Cisco multi-factor authentication and device trust service that checks user and device before it grants app access.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+**Link:** https://duo.com/
+
 ### EasyJailbreak
 **Short:** Red-team framework implementing GCG, AutoDAN, PAIR, TAP and GPTFuzzer under one comparable interface.
 **Kind:** tech
@@ -600,6 +871,18 @@ Reach for it in agents that must both read attacker-influenced content and take 
 It decomposes jailbreak attacks into interchangeable parts, namely a seed set, mutators that rewrite a prompt, constraints that filter candidates, a selector deciding what to try next, and an evaluator scoring whether the target complied, then reimplements published attacks such as GCG, AutoDAN, PAIR, TAP and GPTFuzzer on that shared scaffolding. Because they share components and one evaluator, results across attacks are comparable in a way separate research repositories never are.
 
 Reach for it to run several attack families against one model and get numbers that belong in the same table, or when building a new attack and wanting the surrounding machinery for free. It follows the papers rather than optimising them, so expect research-grade throughput, and the evaluator's definition of a successful jailbreak is a decision to inspect rather than accept, because it sets every number you report.
+
+### EKS Pod Identity
+**Short:** AWS EKS feature that binds a Kubernetes service account to an IAM role without OIDC setup.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, platform-delivery/kubernetes-and-orchestration @3
+
+### ENISA Single Reporting Platform
+**Short:** EU ENISA portal for reporting vulnerabilities and incidents under the Cyber Resilience Act.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1
 
 ### External Secrets Operator
 **Short:** Kubernetes operator that syncs secrets from Vault or a cloud secret manager into native K8s Secrets.
@@ -621,6 +904,24 @@ Falco reads a stream of kernel events, gathered through a modern eBPF probe or a
 
 Reach for it as the detection layer for behaviour no image scan can predict, since a compromised process looks perfectly fine on disk. Two realities dominate operations: the default rule set is noisy until tuned to your workloads, and Falco alerts rather than blocks, so response comes from routing its output through falcosidekick into incident tooling. For in-kernel enforcement instead of notification, Tetragon is the neighbouring choice.
 
+### Falco rules
+**Short:** Default Falco detection rules, grouped by maturity tier.
+**Kind:** api
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### Falco Talon
+**Short:** Falco response engine that runs actions such as labelling, network policy and pod termination.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1, observability/alerting-and-incident-response @3
+
+### falcoctl
+**Short:** Falco CLI that installs and updates rules, plugins and drivers from OCI registries.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1
+
 ### fastapi.security
 **Short:** FastAPI's built-in security dependencies: OAuth2PasswordBearer, APIKeyHeader and HTTPBearer schemes.
 **Kind:** api
@@ -633,11 +934,30 @@ Reach for it as the detection layer for behaviour no image scan can predict, sin
 **Lang:** python
 **Roles:** security/supply-chain-and-runtime-security @1
 
+### Fides
+**Short:** Open source privacy engineering platform from Ethyca for data maps and access requests.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/privacy-and-compliance @1
+
+### FIDO Alliance conformance tools
+**Short:** FIDO Alliance test suites that check WebAuthn and FIDO2 conformance of authenticators and servers.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, devtools/testing-and-mocking @2
+
 ### FindByIndexNameSessionRepository
 **Short:** Spring Session interface indexing sessions by principal, powering max-sessions limits and logout-everywhere.
 **Kind:** api
 **Lang:** java
 **Roles:** security/authentication-and-identity @1, caching/distributed-cache @2
+
+### Firebase Authentication
+**Short:** Google hosted authentication service with SDKs for email, phone and social sign-in and token handling.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+**Link:** https://firebase.google.com/products/auth
 
 ### Foolbox
 **Short:** Adversarial attack library (FGSM, PGD, C&W, boundary) with a clean PyTorch and TensorFlow API for robustness evals.
@@ -699,6 +1019,18 @@ A secret is a named resource holding immutable versions: you add a version and m
 
 Use it for anything that must not sit in a repo or be baked into an image — database passwords, API keys, signing material. It stores and versions secrets but does not itself know how to change a database password; a rotation schedule only triggers your code, so reach for Vault's dynamic credentials when you want the store to mint short-lived ones.
 
+### GCP Workload Identity Federation
+**Short:** Google Cloud service that swaps an external OIDC or SAML token for short-lived Google credentials.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
+### gh attestation
+**Short:** GitHub CLI command that downloads and verifies artifact attestations.
+**Kind:** api
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+
 ### git-secrets
 **Short:** Pre-commit and CI scanner that blocks commits containing credential patterns before a secret reaches the repository.
 **Kind:** tech
@@ -709,6 +1041,13 @@ It installs git hooks that grep the staged diff against a list of prohibited pat
 
 Reach for it as the cheapest possible guard on a repository that touches cloud credentials, since it is a small shell script with no service behind it. Its limits are the flip side of that simplicity: pure regex with no entropy analysis, so it catches recognisable key shapes and misses a random token, and hooks are per-clone and skippable, so it must be paired with a CI scan. gitleaks or trufflehog are the fuller replacements.
 
+### GitHub Advanced Security
+**Short:** GitHub security suite with CodeQL code scanning, secret scanning and Dependabot alerts for repositories.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+**Link:** https://github.com/security/advanced-security
+
 ### gitleaks
 **Short:** Fast secret scanner for git history, working trees and CI, using rule plus entropy detection.
 **Kind:** tech
@@ -718,6 +1057,12 @@ Reach for it as the cheapest possible guard on a repository that touches cloud c
 gitleaks scans the git history as well as the working tree, which matters because a secret deleted in a later commit is still in the repository and still arrives with every clone. Detection combines a built-in rule set for common providers, extendable with your own patterns, and entropy scoring for unrecognised formats; findings can be allowlisted by fingerprint so the scan stays green without switching the rule off entirely.
 
 Run it over full history in CI and as a fast pre-commit hook locally. A hit in history means the credential is compromised and must be rotated — rewriting history does not un-clone it.
+
+### gitsign
+**Short:** Sigstore tool that signs Git commits keylessly with an OIDC identity.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1, workbench/version-control-and-code-hosting @2
 
 ### Global Relay
 **Short:** Archiving and surveillance service for the email, chat and voice records of regulated firms.
@@ -735,6 +1080,12 @@ GnuPG is the reference OpenPGP implementation. It manages a keyring of public an
 
 Reach for it when you must interoperate with the OpenPGP ecosystem, such as verifying a distribution's release signatures, signing commits and tags, or feeding the SOPS and pass workflows built on top of it. For new designs the awkwardness is well known: the web of trust rarely gets used properly, the CLI is unforgiving, and age or libsodium are far simpler when you only need to encrypt a file to a key you already have.
 
+### Google Cloud KMS
+**Short:** Google Cloud managed service for encryption keys.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+
 ### Google Cloud Model Armor
 **Short:** GCP managed prompt/response screening: jailbreak, injection, sensitive-data and URL filters with org policy floors.
 **Kind:** tech
@@ -742,6 +1093,19 @@ Reach for it when you must interoperate with the OpenPGP ecosystem, such as veri
 **Roles:** security/ai-safety-and-guardrails @1, security/authorization-and-policy @2, security/privacy-and-compliance @3
 
 It is a model-agnostic screening service called over REST on the way in and again on the way out, so the same policy applies whether the request goes to Gemini, a self-hosted model or a third-party API. A template bundles the filters: prompt injection and jailbreak detection, responsible-AI categories, Sensitive Data Protection for PII, malicious URL checks, and screening of document and image content. What separates it from a library-level guardrail is the organization-level floor, where a security team sets a minimum policy that individual projects inherit and cannot weaken, which is an enforcement primitive application-side filtering cannot provide. Treat it as one layer only, since classifier-based filtering is probabilistic and belongs alongside least-privilege tool design and human review for consequential actions, not instead of them.
+
+### Google Cloud Secret Manager
+**Short:** Google Cloud service that stores secrets with versions and IAM access control for apps and pipelines.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+**Link:** https://cloud.google.com/secret-manager
+
+### Google Cloud Sensitive Data Protection
+**Short:** Google Cloud service that finds, classifies and masks sensitive data.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1
 
 ### Google DP library
 **Short:** Google's open-source differential privacy library: DP SUM/COUNT/MEAN aggregations, including Beam and Spark pipelines.
@@ -763,6 +1127,31 @@ RAPPOR randomises on the client, before anything is sent, so the collector never
 
 The server recovers population frequencies by a statistical decode against a candidate string list, learning the distribution without any individual's value. That is the trade: noise per report is large, so it needs many clients and answers questions about common values only, since a rare string is indistinguishable from noise. Central differential privacy gives far better accuracy when you are trusted with raw data, and local privacy is for when you are not.
 
+### Google Security Operations
+**Short:** Google SIEM and SOAR service, formerly Chronicle, that ingests security telemetry, detects threats and automates response.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://cloud.google.com/security/products/security-operations
+
+### govulncheck
+**Short:** Go tool that reports known vulnerabilities only when the code calls the vulnerable function, in source or binary mode.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1, devtools/static-analysis-and-linting @2
+
+### gpt-oss-safeguard
+**Short:** OpenAI open-weight model that classifies content against a policy given in the prompt.
+**Kind:** model
+**Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1
+
+### Gradle org.cyclonedx.bom
+**Short:** Gradle plugin that builds a CycloneDX SBOM for a project.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/supply-chain-and-runtime-security @1, devtools/build-and-dependency-management @2
+
 ### grpc-spring-boot-starter security
 **Short:** Spring Boot gRPC security layer bridging call credentials into SecurityContextHolder for @Secured methods.
 **Kind:** tech
@@ -782,6 +1171,12 @@ Reach for it when a Spring Boot service exposes gRPC and you want one authorizat
 Grype inventories the packages in an image, a directory or a Syft SBOM handed to it, matches them against a vulnerability database it downloads and caches locally, and reports each hit with its severity and the version that fixes it. Because it can scan an SBOM directly, the standard pipeline generates the SBOM once at build time and rescans it later without rebuilding — which is how you learn about a CVE published after the image shipped.
 
 Gate the build with a fail-on severity, but pair it with an ignore file from the start: base-image findings that have no fix available will otherwise block every deploy and train the team to ignore the scanner.
+
+### GUAC
+**Short:** Graph for Understanding Artifact Composition: queries SBOMs, provenance and VEX as a graph.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1
 
 ### Guardrails AI
 **Short:** Code-first output validation for LLMs: Pydantic-style guards with validators installed from Guardrails Hub.
@@ -812,6 +1207,13 @@ Reach for it when running code you do not trust, such as multi-tenant functions,
 It standardises the whole evaluation rather than only the prompts. Behaviours are grouped into functional categories, including standard requests, copyright, contextual behaviours that supply a document to work from, and multimodal, and success is decided by classifiers trained for the task instead of by checking whether the response contains a refusal phrase. Attacks and defences run through a common harness, so an attack success rate from one paper is comparable with another's.
 
 Reach for it when you need a defensible red-team number across several attack methods and refusal-substring scoring is too crude to trust; the contextual behaviours in particular test the realistic case where harmful capability comes from supplied content rather than model memory. It is a static published set, so treat a good score as evidence about known attack families, not about attacks written specifically for your application.
+
+### HashiCorp Boundary
+**Short:** Access tool that gives identity-based sessions to hosts and services with no shared credentials or VPN.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1
+**Link:** https://www.boundaryproject.io/
 
 ### HashiCorp Vault
 **Short:** Central secrets manager with dynamic short-lived credentials, key rotation, PKI issuance and transit encryption.
@@ -849,6 +1251,18 @@ The platform's starting point is the regulatory question rather than the model: 
 
 Reach for it when the compliance obligation is the driver and the audits have to be repeatable and evidenced, not run once in a notebook. Two limits are worth stating up front: automated risk classification is a structured questionnaire over your own description of the system, so a wrong description yields a confidently wrong tier, and a passing bias metric is evidence of one definition of fairness, not of a defensible system.
 
+### http.oneTimeTokenLogin
+**Short:** Spring Security DSL method for magic-link one-time-token login.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
+### http.webAuthn
+**Short:** Spring Security DSL method that adds WebAuthn passkey registration and login.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
 ### IAM
 **Short:** AWS Identity and Access Management: users, roles, federation and the JSON policies that grant every API action.
 **Kind:** tech
@@ -885,6 +1299,12 @@ Reach for it when AI governance has to land inside an enterprise GRC programme t
 **Lang:** *
 **Roles:** security/privacy-and-compliance @1, ml-lifecycle/drift-and-production-monitoring @2
 
+### ID-JAG
+**Short:** Internet-Draft for Cross-App Access: trade an SSO identity assertion for an access token for another app.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
 ### in-toto
 **Short:** Framework and attestation format for signed statements about each software supply-chain step; the envelope that SLSA provenance uses.
 **Kind:** spec
@@ -897,6 +1317,19 @@ Reach for it when AI governance has to land inside an enterprise GRC programme t
 **Lang:** java
 **Roles:** security/supply-chain-and-runtime-security @1, apis-frameworks/web-framework-and-http-client @2
 
+### Infisical
+**Short:** Open source secrets management platform that stores, syncs and rotates secrets for apps and CI pipelines.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+**Link:** https://infisical.com/
+
+### Intel TDX
+**Short:** Intel confidential VM technology that encrypts guest memory and supports attestation.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+
 ### IRSA
 **Short:** IAM Roles for Service Accounts: EKS pods assume AWS roles via a projected OIDC token, so no static keys.
 **Kind:** concept
@@ -906,6 +1339,18 @@ Reach for it when AI governance has to land inside an enterprise GRC programme t
 The EKS cluster publishes an OIDC discovery document, and the pod's service account token is projected into the container as a signed JWT with the cluster as issuer. The AWS SDK finds that token file through environment variables an admission webhook injects, calls `sts:AssumeRoleWithWebIdentity`, and receives temporary credentials, so the role's trust policy conditions on the cluster's OIDC issuer plus the exact `sub` naming a namespace and service account, and no static key exists anywhere.
 
 Use it for any pod that calls an AWS API, since the alternatives are node-wide instance-profile permissions inherited by every pod on the node, or access keys in a Secret. The traps live in the trust policy, where a wildcard in the `sub` condition grants the role to any service account in the cluster, and in token lifetime, which only a recent enough SDK refreshes. EKS Pod Identity is the newer mechanism that removes the per-cluster OIDC setup.
+
+### itsdangerous
+**Short:** Python library for signing and verifying tokens and cookies.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/secrets-and-cryptography @1
+
+### JAAS
+**Short:** Java Authentication and Authorization Service: login contexts and modules such as Kerberos.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
 
 ### JailbreakBench
 **Short:** Jailbreak robustness benchmark: 100 policy-violating behaviours, a live adversarial-prompt repository and a leaderboard.
@@ -953,6 +1398,12 @@ Creation and verification are both fluent: `JWT.create()` sets claims and calls 
 
 Reach for it in a plain Java or non-Spring service that issues or checks its own tokens. Fetching a provider's rotating public keys is not included and needs the companion JWKS client library selecting by the token's `kid`. In Spring Boot prefer the resource-server starter, which wires the same validation from an issuer URI, and remember that verifying a signature is not authorization: expiry, audience and scope are still checks you make deliberately.
 
+### java-webauthn-server
+**Short:** Yubico Java server library for WebAuthn registration and login.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
 ### java.io.ObjectInputFilter
 **Short:** JDK hook applying an allowlist to Java deserialization so untrusted streams cannot instantiate gadget classes.
 **Kind:** api
@@ -965,11 +1416,35 @@ Reach for it in a plain Java or non-Spring service that issues or checks its own
 **Lang:** java
 **Roles:** security/secrets-and-cryptography @1, apis-frameworks/design-patterns-and-principles @3
 
+### javax.crypto.KDF
+**Short:** JDK 25 engine class for key derivation, with HKDFParameterSpec.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
+### javax.crypto.KEM
+**Short:** JDK 21 engine class for key encapsulation.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
 ### javax.net.ssl.SSLContext
 **Short:** Configured TLS factory producing matched socket factories and SSLEngines so every connection shares one trust setup.
 **Kind:** api
 **Lang:** java
 **Roles:** security/secrets-and-cryptography @1, runtime-systems/io-networking-and-syscalls @2, apis-frameworks/design-patterns-and-principles @3
+
+### JdbcUserCredentialRepository
+**Short:** Spring Security JDBC repository that stores WebAuthn credentials.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
+### jdk.tls.namedGroups system property
+**Short:** JDK system property that sets TLS 1.3 named groups and their order, including hybrid PQ groups.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
 
 ### JJWT
 **Short:** Java JWT library with a fluent builder and parser for signing, verifying and extracting token claims.
@@ -980,6 +1455,18 @@ Reach for it in a plain Java or non-Spring service that issues or checks its own
 The API is a builder and a parser: `Jwts.builder()` sets claims and signs with a `Key`, and parsing verifies with an explicit key before returning claims or throwing. It ships as three artifacts, an API jar plus a runtime implementation and a JSON binding, so application code compiles only against interfaces. Recent versions removed the string-key convenience methods that encouraged weak HMAC secrets and now refuse keys shorter than the algorithm requires.
 
 Reach for it in a service that mints its own tokens and wants a small opinionated surface. It deliberately covers JWS and JWE rather than the wider JOSE ecosystem, so fetching an external provider's JWKS is better served by Nimbus, or by Spring Security's resource server built on top of it. Always parse with an explicit key and check issuer, audience and expiry, because a token that parses is not a token you have authorized.
+
+### joserfc
+**Short:** Python JOSE library with JWK thumbprints and JWE.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/authentication-and-identity @1
+
+### JwsHeader
+**Short:** Spring Security JWS header class, used for a DPoP proof header.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
 
 ### JWT
 **Short:** Signed, self-contained token format carrying claims; the usual bearer credential for stateless API auth.
@@ -1000,6 +1487,12 @@ Reach for it when a resource server must authenticate a caller with no shared se
 Pasting a token splits it into header, payload and signature and decodes the first two, which is enough to see immediately whether `iss`, `aud`, `exp` and your custom claims are what the code expects. Supplying the secret or public key also checks the signature, which turns a vague complaint that the API rejects a token into a definite answer about whether the problem is the signature, a claim, or the clock.
 
 It is the fastest way to read a token during development, and the site also catalogues JWT libraries per language. Remember that a JWT is not encrypted and pasting one into a web page discloses everything inside it, so never paste a production or customer token: use a locally issued test token, or decode offline with a CLI, since base64url decoding needs no service at all.
+
+### JwtClaimsSet
+**Short:** Spring Security JWT claims class, used for DPoP proof claims.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
 
 ### kcadm.sh
 **Short:** Keycloak's bundled admin CLI, a thin shell wrapper over the Admin REST API for scripting realm, client and user changes.
@@ -1039,6 +1532,19 @@ kube-bench runs the CIS Kubernetes Benchmark checks against a cluster: it reads 
 
 Use it to get an honest baseline on a self-managed cluster and to re-check after upgrades, which quietly change defaults. On a managed control plane the master-node checks do not apply — you cannot see or set those flags — so run the managed profile and focus on the node and policy controls you actually own. It audits configuration only; it does not scan images, workloads or running behaviour.
 
+### KubeArmor
+**Short:** Runtime enforcement tool that uses AppArmor, SELinux or BPF LSM from policies.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### Kubescape
+**Short:** Kubernetes security scanner that checks clusters and manifests against frameworks such as NSA and CIS and reports risks.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+**Link:** https://kubescape.io/
+
 ### Kyverno
 **Short:** Kubernetes-native policy engine: YAML admission rules that validate, mutate, generate and verify image signatures.
 **Kind:** tech
@@ -1068,6 +1574,12 @@ Reach for it when you want injection detection you do not train or host and low 
 An ACME client — certbot, `lego`, Caddy or cert-manager in a cluster — proves you control the name by serving a token over HTTP on port 80 or publishing a DNS TXT record, and receives a certificate minutes later; the same client re-runs on a timer and renews long before expiry. Certificates are domain-validated only, with no organization or extended validation, and wildcards require the DNS challenge because HTTP validation cannot prove control of a whole subtree.
 
 The 90-day lifetime is deliberate: it makes unautomated renewal untenable and it caps how long a compromised key stays useful. Use the staging endpoint while getting the automation right, since the rate limits per registered domain are easy to hit with a loop of failed attempts. The classic outage is not issuance at all — it is a freshly renewed certificate sitting on disk that the web server was never told to reload.
+
+### liboqs
+**Short:** Open Quantum Safe C library of post-quantum algorithm implementations.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** security/secrets-and-cryptography @1
 
 ### libsodium
 **Short:** Modern, hard-to-misuse crypto library (Curve25519, XSalsa20, Poly1305) with bindings in nearly every language.
@@ -1129,6 +1641,12 @@ This is the reference implementation of greedy coordinate gradient. It optimises
 
 Reach for it as the canonical white-box attack when you hold weights and want a worst-case measurement rather than a plausible one. Two properties bound it: gradients are required, so a hosted model is only reachable through transfer, and the suffixes are high-perplexity gibberish that a simple filter can flag, which is exactly why fluent attacks such as AutoDAN belong in the same suite.
 
+### MCP authorization
+**Short:** MCP authorization profile of OAuth 2.1 that tool servers use to authenticate callers.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, llm-apps/tool-use-and-mcp @2
+
 ### Microsoft Active Directory
 **Short:** Microsoft's on-premises directory service for Windows domains, holding users, groups and machines behind LDAP and Kerberos.
 **Kind:** tech
@@ -1136,6 +1654,12 @@ Reach for it as the canonical white-box attack when you hold weights and want a 
 **Roles:** security/authentication-and-identity @1, security/authorization-and-policy @3
 
 Identity providers such as Keycloak federate it over LDAP for user lookup and password checks, and over Kerberos SPNEGO for desktop single sign-on. Group membership in the directory often becomes role claims in tokens. Microsoft Entra ID is the cloud identity service, which is a separate product.
+
+### Microsoft Entra Agent ID
+**Short:** Microsoft Entra feature to register agents with their own identity type.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
 
 ### Microsoft Entra ID
 **Short:** Microsoft's cloud identity provider: OIDC/SAML sign-in, conditional access and workload identities.
@@ -1147,6 +1671,12 @@ The service issues OIDC and SAML tokens from a tenant holding users, groups, dev
 
 Reach for it wherever the organisation already runs Microsoft 365, since the directory, groups and joiner-mover-leaver process are in place and adding an application is a registration. The friction is administrative rather than technical: the rename from Azure AD leaves inconsistent naming across tools and documentation, the legacy directory APIs have given way to Microsoft Graph, and application versus delegated permissions with admin consent is what most often blocks a first integration.
 
+### Microsoft Entra Workload ID
+**Short:** Microsoft Entra feature that binds Kubernetes service accounts to Azure identities with federated credentials.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, platform-delivery/kubernetes-and-orchestration @3
+
 ### Microsoft Presidio
 **Short:** Open-source PII detection and anonymization toolkit: recognizers plus redact/mask/encrypt operators.
 **Kind:** tech
@@ -1156,6 +1686,12 @@ Reach for it wherever the organisation already runs Microsoft 365, since the dir
 The analyzer runs a set of recognizers over text and returns typed spans with confidence scores: regex plus checksum validation for structured identifiers like credit cards and national IDs, an NER model for names, locations, and organizations, and context words nearby that boost or lower a score. The anonymizer then applies an operator per entity type — redact, replace with a placeholder, mask all but the last digits, hash, or reversibly encrypt when you need to restore the original later.
 
 It is built to be extended with your own recognizers and deny lists, and separate packages handle images and structured data. Reach for it to scrub prompts, logs, and training data before they cross a boundary; treat it as one layer of defence rather than a compliance guarantee, because recall on free-form text is never complete.
+
+### Microsoft Purview
+**Short:** Microsoft data governance service with catalog, classification and lineage.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1, data-platform/catalog-and-governance @2
 
 ### Microsoft SEAL
 **Short:** Microsoft's homomorphic encryption library (BFV and CKKS), letting you compute on ciphertext without decrypting.
@@ -1167,10 +1703,23 @@ SEAL implements two schemes with different arithmetic. BFV works on exact intege
 
 Reach for it when a computation must run somewhere you do not trust with the plaintext and the function is a shallow arithmetic circuit. State the costs plainly: ciphertexts are orders of magnitude larger than plaintexts, operations are far slower than cleartext arithmetic, comparisons and branching are not natural operations, and SEAL does not implement bootstrapping, so unbounded depth is out of scope and OpenFHE is the library that covers it.
 
+### Microsoft Sentinel
+**Short:** Cloud SIEM on Azure that collects security logs, detects threats and automates the response.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://azure.microsoft.com/products/microsoft-sentinel/
+
 ### MITRE ATLAS
 **Short:** MITRE knowledge base of adversary tactics and techniques against AI systems, modeled on ATT&CK, used to name attacks in threat models and postmortems.
 **Kind:** spec
 **Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1
+
+### MITRE ATLAS Navigator
+**Short:** Web tool that maps threats and red-team findings to MITRE ATLAS tactics and techniques.
+**Kind:** tech
+**Lang:** js
 **Roles:** security/ai-safety-and-guardrails @1
 
 ### mkcert
@@ -1265,6 +1814,13 @@ Rails are declared in Colang -- canonical user intents, bot intents and flows --
 
 Reach for it when policy has to be explicit, reviewable and testable instead of buried in a system prompt. Every rail is extra work per turn, usually extra model calls, so it costs latency and tokens and needs its own test set -- an over-eager rail refusing legitimate requests is the common failure.
 
+### Netbird
+**Short:** Open source WireGuard overlay network that connects peers directly with identity-based access rules.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1
+**Link:** https://netbird.io/
+
 ### Neural Cleanse
 **Short:** Backdoor-detection method that reverse-engineers a minimal trigger per class to spot a trojaned classifier.
 **Kind:** concept
@@ -1324,6 +1880,18 @@ The Maven coordinate for the library underpinning Spring Security's JWT support:
 
 You rarely add it deliberately, since it usually arrives transitively, but pull it in directly when you need JWE, an unusual algorithm, or programmatic JWK handling. Watch the version, because it is a security-sensitive transitive dependency and an old pinned copy is worth checking against advisories, and always verify issuer, audience and expiry rather than treating a parsed token as an authorized one.
 
+### NimbusJwtEncoder
+**Short:** Spring Security JWT encoder based on Nimbus, used to sign DPoP proofs.
+**Kind:** api
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
+### NIST AI 100-2 E2025
+**Short:** NIST taxonomy and terminology for adversarial machine learning.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1
+
 ### NIST AI RMF
 **Short:** US government AI Risk Management Framework: a voluntary structure for governing, mapping and measuring AI risk.
 **Kind:** spec
@@ -1334,6 +1902,12 @@ The framework organises AI risk work into four functions, with govern as the cro
 
 Reach for it when you need a common vocabulary and structure for AI governance that regulators, auditors and customers already recognise, and as scaffolding for an internal policy you would otherwise invent from scratch. Its weakness is the flip side of its strength, since it will not tell you which evaluation to run or what threshold is acceptable, so the measure function is where the real engineering sits and where a mapped framework can quietly become paperwork.
 
+### NIST FIPS 203
+**Short:** NIST standard for ML-KEM, a post-quantum key encapsulation mechanism.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+
 ### Notation
 **Short:** Notary Project CLI that signs and verifies OCI artifacts against an x.509 PKI trust model, storing the signatures in the registry.
 **Kind:** tech
@@ -1343,6 +1917,19 @@ Reach for it when you need a common vocabulary and structure for AI governance t
 Signatures are pushed to the same registry as the image and associated with it there, and verification is driven by a trust policy naming the identities to trust and the certificate chains that must validate. That is the difference from the keyless model: the root of trust is a certificate authority you already operate, not an OIDC identity recorded in a transparency log.
 
 Reach for it where an existing PKI hierarchy is mandated -- a regulated environment, or an organisation whose CA is the thing auditors accept. Where no such requirement exists, keyless signing removes exactly the key and certificate management this model requires you to do.
+
+### Nuclei
+**Short:** Template-based vulnerability scanner from ProjectDiscovery that sends YAML-defined checks to find known issues in hosts and apps.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+**Link:** https://github.com/projectdiscovery/nuclei
+
+### NVIDIA Confidential Computing
+**Short:** NVIDIA GPU and CPU TEE features for confidential training and inference with attestation.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
 
 ### OAuth 2.1
 **Short:** Consolidated OAuth framework: PKCE required, implicit and password grants dropped; the auth basis for remote MCP.
@@ -1379,6 +1966,18 @@ Use it for any sign-in flow rather than inventing one, and note the second life 
 **Roles:** security/authentication-and-identity @1, security/authorization-and-policy @3
 
 It plays the identity provider in an OIDC or SAML flow: your application redirects to Okta, which authenticates the user against its own directory or a federated one, applies MFA and conditional-access policy, and returns tokens your service then validates as a resource server. Centralizing that is what makes joiner-mover-leaver work, because deprovisioning one account cuts access everywhere, which a per-application user table can never do; it covers workforce SSO and customer identity, with Auth0 as the developer-oriented product under the same company. Reach for it when identity is a compliance and lifecycle problem rather than a login form. The dependency is real, since an outage at the IdP is an outage for everything behind it, so cache the signing keys and think carefully about token lifetimes.
+
+### Okta for AI Agents
+**Short:** Okta feature to register and manage identities of AI agents.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
+### OneTrust
+**Short:** Commercial privacy platform for consent, data mapping and rights requests.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1
 
 ### OPA
 **Short:** Open Policy Agent: general-purpose ABAC policy engine evaluating Rego rules over JSON input.
@@ -1458,6 +2057,18 @@ The successor to PALISADE, OpenFHE implements the main lattice schemes in one li
 
 Reach for it when the computation is deeper than a leveled scheme allows or needs comparisons and branching that arithmetic-only schemes cannot express; for a shallow inference circuit, SEAL through TenSEAL is a much smaller thing to adopt. The costs remain those of fully homomorphic encryption: ciphertext expansion of orders of magnitude, operations far slower than plaintext, bootstrapping expensive enough to dominate a run, and parameter selection that requires understanding the noise budget rather than accepting a default.
 
+### OpenID Foundation FAPI conformance suite
+**Short:** OpenID Foundation test suite that checks FAPI 2.0 security profile conformance.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, devtools/testing-and-mocking @2
+
+### openid4vc
+**Short:** Library for SD-JWT credential issuance and verification in OpenID4VC.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
 ### OpenLDAP
 **Short:** Open-source LDAP directory server that stores users and groups for lookup and password checks.
 **Kind:** tech
@@ -1476,6 +2087,19 @@ The current model is remote data science. A data owner runs a datasite publishin
 
 Reach for it when the collaboration itself is the problem, such as a hospital or a bank that cannot hand over data but can permit a vetted computation over it. Expect a research-grade platform whose API has changed substantially across versions, and note that a human reviewing submitted code is both a real workflow cost and the genuine security boundary. For training on data you already hold, Opacus or TensorFlow Privacy address the narrower problem directly.
 
+### OpenSSF Model Signing
+**Short:** OpenSSF tool that signs a per-file digest manifest of a model.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### OpenSSF Scorecard
+**Short:** OpenSSF tool that runs automated security health checks on open source repositories and gives each check a score.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+**Link:** https://scorecard.dev/
+
 ### OpenSSL
 **Short:** TLS and crypto toolkit plus CLI: AES, RSA, ECC, X.509 certificates and keypair generation for servers and clients.
 **Kind:** tech
@@ -1483,6 +2107,32 @@ Reach for it when the collaboration itself is the problem, such as a hospital or
 **Roles:** security/secrets-and-cryptography @1, runtime-systems/io-networking-and-syscalls @3
 
 Two things share the name: `libssl` and `libcrypto`, the libraries implementing TLS and the primitives underneath most Linux software, and the `openssl` command-line tool, which is the everyday way to generate an RSA or EC keypair, build a CSR, inspect a certificate chain, or open a connection with `s_client` and see exactly what a server presents. The CLI is the fastest route to "is the certificate wrong, or is it the client?", and to producing the keypair a JWT signer needs for RS256. Its argument surface is famously unfriendly and easy to get subtly wrong, so prefer a high-level library for application cryptography and keep `openssl` for inspection, key generation and debugging. LibreSSL and BoringSSL are forks; current OpenSSL is Apache-2.0 licensed.
+
+### OpenVEX
+**Short:** Open format for VEX statements that say if a product is affected by a CVE.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### Ory
+**Short:** Open source identity stack with services for login, OAuth2 and OpenID Connect, and permissions.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+**Link:** https://www.ory.sh/
+
+### Oso
+**Short:** Authorization service that lets teams write access rules in the Polar policy language and check them from the app.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authorization-and-policy @1
+**Link:** https://www.osohq.com/
+
+### osv-scanner
+**Short:** Google vulnerability scanner that reads lockfiles and containers against OSV data.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1
 
 ### OTel masking hooks
 **Short:** OpenTelemetry span processors and attribute hooks that scrub PII and prompt content before traces are exported.
@@ -1533,6 +2183,38 @@ Include it in a red-team suite because it models the realistic attacker: no weig
 The suite spans a lifecycle rather than one control point: scanning models and their dependencies for unsafe serialization and tampering before deployment, posture management over the AI services and data an organisation has connected, automated red teaming against a deployed application, and a runtime layer inspecting prompts and responses for injection, sensitive data and malicious URLs, delivered as an API or through the network security stack. Much of the model-scanning and posture capability comes from the Protect AI technology Palo Alto acquired.
 
 Reach for it in an enterprise standardising AI security centrally, particularly where the network security platform is already Palo Alto and one policy plane beats best-of-breed pieces. The tradeoffs are commercial and architectural, covering licensing, inline inspection latency, and the limit every generic product shares: it does not know your application's own abuse cases, so application-level authorization and scoped tool permissions remain yours to design.
+
+### Panther
+**Short:** Detection-as-code SIEM that runs Python detection rules on security logs in a cloud data lake.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://panther.com/
+
+### PEMDecoder
+**Short:** JDK class that decodes PEM text to keys and certificates.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
+### PEMEncoder
+**Short:** JDK class that encodes keys and certificates to PEM text.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
+### Permify
+**Short:** Open source Zanzibar-style relationship-based authorization service.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/authorization-and-policy @1
+
+### Permit.io
+**Short:** Authorization-as-a-service that manages access rules in a UI and enforces them with OPA and Cedar policy engines.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authorization-and-policy @1
+**Link:** https://www.permit.io/
 
 ### Perspective API
 **Short:** Google Jigsaw's hosted toxicity scoring API returning per-attribute scores (toxicity, insult, threat) for text.
@@ -1614,6 +2296,13 @@ The Sigstore admission controller checks image provenance before a pod runs. A `
 
 Deploy it wherever image signing is meant to be an actual control, because a signature nobody verifies changes nothing. Two operational realities: verification needs network access to the registry and transparency log, so plan for that path being unavailable, and start in warn mode with a narrow glob, since a cluster-wide policy will immediately block unsigned third-party images. Kyverno's image verification covers similar ground if you already run it.
 
+### Pomerium
+**Short:** Open source identity-aware access proxy that puts internal apps behind SSO with per-request policy checks.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1
+**Link:** https://www.pomerium.com/
+
 ### PromptArmor
 **Short:** Commercial multi-layer defense product detecting prompt injection and unsafe agent behaviour at runtime.
 **Kind:** tech
@@ -1660,6 +2349,18 @@ Encoding and decoding are one call each, but the decode call is where the securi
 
 For OpenID Connect it ships a JWKS client that fetches a provider's public keys over HTTPS, caches them and selects the right one from the token's key id, so RS256 verification with key rotation needs nothing further. Install it with the cryptography extra for RSA and ECDSA support.
 
+### PyPI Integrity API
+**Short:** PyPI HTTP API that exposes signing identity and source workflow per file.
+**Kind:** api
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+
+### pypi-attestations
+**Short:** Tool to sign, verify and inspect PEP 740 attestations.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/supply-chain-and-runtime-security @1
+
 ### PyRIT
 **Short:** Microsoft's Python Risk Identification Toolkit: orchestrates automated multi-turn red-team attacks on generative AI.
 **Kind:** tech
@@ -1698,6 +2399,12 @@ It implements the JOSE family - JWS for signed tokens, JWE for encrypted ones, a
 
 Decoding is where the security actually lives. Always pass the expected `algorithms` list explicitly and never trust the algorithm named in the token's own header; verify audience and issuer rather than only the signature; and fetch the issuer's JWKS and select the key by `kid` instead of pinning one public key that rotation will break. Reach for it when you need JWE or JWK-set handling in one place; for plain signed JWT verification against a provider's JWKS, PyJWT covers the same ground and is what most FastAPI codebases use.
 
+### Qwen3Guard
+**Short:** Alibaba Qwen safety classifier models, generative and streaming, under Apache 2.0.
+**Kind:** model
+**Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1
+
 ### RBAC
 **Short:** Role-based access control: permissions attach to roles and roles to identities; the default model in K8s and clouds.
 **Kind:** concept
@@ -1726,6 +2433,12 @@ Rego is a declarative query language descended from Datalog: rules define docume
 
 It repays learning when authorization or configuration policy is a real part of the system, because rules become testable and version-controlled. The learning curve is the genuine cost: undefined is not false, negation and unification behave unlike an imperative language, and a rule that quietly evaluates to undefined looks exactly like a policy that passed. Write tests alongside the policy, and note the current syntax requires keywords that older examples omit.
 
+### Rekor
+**Short:** Sigstore transparency log that records signed software supply chain metadata.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1
+
 ### rustls
 **Short:** TLS 1.2 and 1.3 library in Rust with pluggable crypto providers; aws-lc-rs is the default provider in the 0.23 line.
 **Kind:** tech
@@ -1741,6 +2454,12 @@ It repays learning when authorization or configuration policy is a real part of 
 It checks installed packages or a requirements file against a curated vulnerability database, and the curation is the pitch, since entries are reviewed and often include advisories absent from public feeds, with the newer scan command also flagging insecure configuration and suggesting remediation. It runs as a CLI locally and in CI, and current versions require an account and authentication even on the free tier.
 
 Reach for it as a second opinion alongside pip-audit rather than a replacement, because running two scanners over one dependency set genuinely surfaces different findings. The considerations are licensing and dependence: the full database is a commercial product with terms attached to CI use, and the curation you are buying is precisely the thing you cannot reproduce. As with any composition scanner, a hit means a vulnerable version is present, not that your code reaches the vulnerable path.
+
+### SailPoint
+**Short:** Identity governance platform for provisioning and access review.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
 
 ### scrypt
 **Short:** Memory-hard password hashing and key derivation function (RFC 7914), tuned by cost, block and parallelism factors.
@@ -1824,6 +2543,19 @@ Reach for it when secrets should stay out of etcd, which is the substantive diff
 **Lang:** java
 **Roles:** security/secrets-and-cryptography @1
 
+### Security.getProviders
+**Short:** Java method that lists the installed security providers.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
+### ShieldGemma
+**Short:** Google safety classifier models built on Gemma that rate whether prompts and responses break a content safety policy.
+**Kind:** model
+**Lang:** *
+**Roles:** security/ai-safety-and-guardrails @1
+**Link:** https://ai.google.dev/gemma/docs/shieldgemma
+
 ### Sigstore
 **Short:** Keyless signing and transparency-log verification for container images, artifacts and build attestations.
 **Kind:** tech
@@ -1843,6 +2575,12 @@ Admission controllers and policy engines then enforce that only images signed by
 The pairing is the signing tool and the infrastructure behind it: cosign performs signing and verification, Fulcio issues a short-lived certificate bound to an OIDC identity such as a CI workflow or a developer account, and Rekor records the signature in a public append-only transparency log. Signatures and attestations are stored as OCI objects next to the image, so verification needs only registry access plus the log.
 
 Reach for it for container images, model artifacts and build attestations such as SBOMs and provenance, and specifically to answer which workflow produced an artifact rather than merely that some key signed it. Plan for the parts that bite: verification depends on reaching the log and registry, the public transparency log makes artifact names and signer identities public, and a signature only becomes a control once an admission controller or policy engine rejects the unsigned.
+
+### SimpleWebAuthn
+**Short:** Node.js and TypeScript library for a WebAuthn server and browser helpers, for passkey login.
+**Kind:** tech
+**Lang:** js
+**Roles:** security/authentication-and-identity @1
 
 ### Skyfire
 **Short:** Agent identity (KYA) and wallet payment network letting autonomous agents pay other agents or metered APIs per call.
@@ -1875,6 +2613,18 @@ is usually the hard part.
 **Lang:** *
 **Roles:** security/supply-chain-and-runtime-security @1
 
+### slsa-github-generator
+**Short:** SLSA generator for GitHub Actions that makes Build L3 provenance.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1, platform-delivery/ci-cd-and-release @3
+
+### slsa-verifier
+**Short:** CLI that verifies SLSA provenance and binds the builder to the signer.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1
+
 ### Smarsh
 **Short:** Communications archiving and supervision service for regulated firms.
 **Kind:** tech
@@ -1901,6 +2651,13 @@ It resolves the dependency graph from lock files rather than matching package na
 
 It runs as a CLI in CI, an IDE plugin and a git integration, and can break a build above a severity threshold. It is a commercial product with a limited free tier, and its curated vulnerability database is simultaneously the reason to use it and the thing you become dependent on - worth weighing against an open scanner backed by the public NVD feed.
 
+### Socket.dev
+**Short:** Service that reviews package installs for install scripts, network use and obfuscation and flags risky dependencies in pull requests.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
+**Link:** https://socket.dev/
+
 ### SOPS
 **Short:** Encrypts values inside YAML/JSON/env files with KMS/age/PGP so secrets can live safely in Git for GitOps.
 **Kind:** tech
@@ -1911,11 +2668,29 @@ SOPS encrypts the values in a structured file and leaves the keys and document s
 
 That is what makes it fit GitOps: the whole desired state including secrets lives in the repository, and the cluster decrypts through a Flux or Argo CD integration or the SOPS operator at apply time. The residual risk is unchanged by the encryption — whoever can use the wrapping key can read every secret it wraps, so the access policy on that key is the real control, not the file.
 
+### SOURCE_DATE_EPOCH
+**Short:** Environment variable that sets a fixed build timestamp for reproducible builds.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1, devtools/build-and-dependency-management @2
+
 ### SPDX
 **Short:** Linux Foundation SBOM standard, ISO/IEC 5962, whose 3.0 model adds AI and Dataset profiles for describing models and training data.
 **Kind:** spec
 **Lang:** *
 **Roles:** security/supply-chain-and-runtime-security @1, security/privacy-and-compliance @3
+
+### spdx-maven-plugin
+**Short:** Maven plugin that builds an SPDX SBOM for a project.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/supply-chain-and-runtime-security @1, devtools/build-and-dependency-management @2
+
+### SpiceDB
+**Short:** Open source Zanzibar-style authorization database with a gRPC API.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/authorization-and-policy @1
 
 ### SPIFFE
 **Short:** CNCF workload identity standard: a SPIFFE ID URI, short-lived X.509-SVID or JWT-SVID documents, and a Workload API to fetch them.
@@ -1923,11 +2698,24 @@ That is what makes it fit GitOps: the whole desired state including secrets live
 **Lang:** *
 **Roles:** security/authentication-and-identity @1
 
+### spiffe-helper
+**Short:** SPIFFE tool that fetches SVIDs for workloads and writes them to files.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/authentication-and-identity @1, security/secrets-and-cryptography @2
+
 ### SPIRE
 **Short:** CNCF reference implementation of SPIFFE that attests workloads by node and workload selectors and issues short-lived SVIDs.
 **Kind:** tech
 **Lang:** *
 **Roles:** security/authentication-and-identity @1, security/secrets-and-cryptography @2
+
+### Splunk Enterprise Security
+**Short:** SIEM built on Splunk that correlates security events, raises notable events and supports investigation.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://www.splunk.com/en_us/products/enterprise-security.html
 
 ### Spring Authorization Server
 **Short:** Spring's own OAuth2/OIDC authorization server for issuing and introspecting tokens inside your stack.
@@ -2025,6 +2813,12 @@ It makes Vault a property source, so importing a `vault://` location pulls secre
 
 Reach for it for a Spring Boot service that should hold short-lived credentials instead of long-lived environment variables. The incidents come from leases: a credential rotated at lease expiry does not fix connection pools still holding the old one, so the pool needs configuring for rotation, and a refresh is required for values to change without a restart. Vault becoming a startup dependency is the architectural cost to accept up front.
 
+### spring-security-messaging
+**Short:** Spring Security module for WebSocket message authorization.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/authorization-and-policy @1, apis-frameworks/rpc-graphql-and-streaming @2
+
 ### spring-security-oauth2-client
 **Short:** Spring Security module implementing the OAuth2/OIDC authorization-code flow for social login and SSO.
 **Kind:** tech
@@ -2071,6 +2865,12 @@ The scan opens many handshakes against a host from different simulated clients, 
 
 Use it as the external confirmation after changing a TLS configuration or certificate chain, particularly for the two things that are hard to see from the server, namely an incomplete intermediate chain that works in your browser only because it cached the intermediate, and client compatibility you would otherwise learn about from a user complaint. It only tests public endpoints, results are published on a public board unless you opt out, and an API exists for scripted use.
 
+### SSLParameters.setNamedGroups
+**Short:** Java SSLParameters method that sets the TLS named groups and their order.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
 ### starlette-csrf
 **Short:** ASGI middleware adding double-submit cookie CSRF protection to Starlette and FastAPI applications.
 **Kind:** tech
@@ -2080,6 +2880,24 @@ Use it as the external confirmation after changing a TLS configuration or certif
 The middleware implements the double-submit cookie pattern: it sets a random token in a cookie, and any request using an unsafe method must echo that value in a header, which a same-origin script can read from the cookie while a cross-site attacker cannot. Rejected requests receive a 403 before reaching your route. It can be configured to enforce only when a session cookie is present, so a token-authenticated API client is not forced to carry a CSRF token it does not need.
 
 Reach for it when a browser sends credentials automatically, which means cookie-based sessions in a FastAPI or Starlette application, because that is the only situation CSRF exists in. An API authenticated purely by an `Authorization` header does not need it, since the browser will not attach that header on its own. Set `SameSite=Lax` or `Strict` on the session cookie as the first layer, keep this as the defence behind it, and pair both with a restrictive CORS policy.
+
+### step-ca
+**Short:** Open source private certificate authority with an ACME server.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/secrets-and-cryptography @1
+
+### SUN provider
+**Short:** JDK security provider that supplies ML-DSA signatures.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
+
+### SunJCE provider
+**Short:** JDK security provider that supplies ML-KEM key encapsulation.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
 
 ### SunJCE, SunEC, SunRsaSign
 **Short:** The default JDK JCA security providers supplying AES, RSA, elliptic-curve and PBKDF2 implementations.
@@ -2096,6 +2914,20 @@ Reach for it when a browser sends credentials automatically, which means cookie-
 Syft scans a container image, a directory or an archive and catalogs what is inside it — OS packages from the distro database plus the language ecosystems it can see (npm, pip, Go modules, Maven, gems) — emitting the result as CycloneDX or SPDX. It reads the artifact itself rather than the build's lockfile, so it also finds what was installed along the way and whatever the base image contributed.
 
 An SBOM is only worth generating because of what consumes it: pipe the output into Grype or another scanner to match components against vulnerability feeds, and store it alongside the image so that when a new CVE lands you can answer which images ship the affected library without rebuilding anything.
+
+### Tailscale
+**Short:** WireGuard-based mesh VPN that connects devices and services with identity-based access control and no open ports.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1
+**Link:** https://tailscale.com/
+
+### Teleport
+**Short:** Access platform that gives identity-based, short-lived access to SSH, Kubernetes, databases and web apps, with audit logs.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1
+**Link:** https://goteleport.com/
 
 ### TenSEAL
 **Short:** Python library wrapping Microsoft SEAL to run BFV/CKKS homomorphic encryption over tensors for encrypted inference.
@@ -2126,6 +2958,12 @@ Reach for it to design and simulate a federated algorithm, covering the round st
 The library provides differentially private training: optimizers that clip each individual example's gradient to a fixed norm and then add calibrated Gaussian noise to the summed batch gradient, so no single training record can move the resulting weights by more than a bounded amount and membership inference is provably limited. Alongside them ships a privacy accountant that converts your noise multiplier, sampling rate and number of steps into the epsilon and delta you can actually state in a document.
 
 Reach for it when a formal privacy claim about a model trained on personal data is a requirement rather than a preference — regulated data, a model you intend to publish, a claim you must defend. The costs are concrete: per-example gradient clipping is substantially slower than ordinary training, and accuracy falls as epsilon tightens, so the epsilon you pick is an explicit trade of utility for guarantee.
+
+### tetra CLI
+**Short:** Tetragon CLI that streams events and manages policy modes.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/supply-chain-and-runtime-security @1
 
 ### Tetragon
 **Short:** eBPF runtime security for Kubernetes: observes and enforces on syscalls, process exec and network activity.
@@ -2159,6 +2997,13 @@ Tink removes the choices that produce vulnerabilities. You program against a pri
 
 Reach for it whenever application code must encrypt or sign something and the alternative is assembling a cipher transform string by hand, because the API makes ECB, a missing MAC and a reused nonce unreachable rather than merely discouraged. It handles associated data properly, which is how a ciphertext gets bound to its context. It is not a TLS or certificate library and supports a curated algorithm set, so interoperating with a peer that needs something outside it means dropping to the JCA or Bouncy Castle.
 
+### Topaz
+**Short:** Open source authorizer that combines OPA policies with a Zanzibar-style directory for fine-grained access checks.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authorization-and-policy @1
+**Link:** https://www.topaz.sh/
+
 ### ToxicChat
 **Short:** Corpus of 10,166 real user-chatbot queries labelled for toxicity and jailbreaks; the chatbot-domain reference set.
 **Kind:** dataset
@@ -2168,6 +3013,18 @@ Reach for it whenever application code must encrypt or sign something and the al
 The value is provenance: the prompts are real user messages sent to a public chatbot demo rather than crowdworker inventions, and they are human-annotated for toxicity and for jailbreaking attempts. That distribution looks quite different from the social-media comment corpora most toxicity classifiers were trained on, which is why models with strong reported numbers elsewhere do noticeably worse here, since the harms arrive as requests made to an assistant rather than as insults aimed at another user.
 
 Reach for it to evaluate or fine-tune a moderation model destined to sit in front of a conversational product, and specifically to measure false positives, because most of the corpus is benign and an over-refusing filter shows up immediately. Its limits are the usual ones: a single English-language demo's traffic at a point in time, so it under-represents other languages, other product surfaces and attack styles that appeared after collection.
+
+### Transaction Tokens
+**Short:** Internet-Draft for short-lived JWTs that carry call context between services in a trust domain.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
+### Transcend
+**Short:** Commercial platform for rights requests and consent across systems.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1
 
 ### Trivy
 **Short:** Single-binary scanner for CVEs, dependencies, IaC and Kubernetes clusters, usually run as a CI gate.
@@ -2206,6 +3063,13 @@ Reach for it when a repository has years of history and the question is which le
 **Kind:** tech
 **Lang:** *
 **Roles:** security/privacy-and-compliance @1, ml-lifecycle/evaluation-and-benchmarks @2
+
+### Vanta
+**Short:** Compliance automation platform that collects evidence from cloud and SaaS tools for SOC 2 and ISO 27001 audits.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/privacy-and-compliance @1
+**Link:** https://www.vanta.com/
 
 ### Vault Agent
 **Short:** Client-side Vault daemon that authenticates for your app, caches tokens and leases, and renders secrets into files.
@@ -2247,6 +3111,12 @@ It demonstrates that an embedding is not a one-way hash. A model is trained to i
 
 Use it as the red-team argument that changes how vector stores are treated: if embeddings of customer messages, clinical notes or internal documents sit in a database with weaker access control than the source text, that database is approximately a copy of the text. The practical responses are to protect and encrypt the vector store as sensitive data, keep it inside your trust boundary rather than in a third-party index, and note that perturbing embeddings defends against this only at a measurable retrieval-quality cost.
 
+### Verified Permissions
+**Short:** AWS managed authorization service that evaluates Cedar policies.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authorization-and-policy @1
+
 ### Very Good Security
 **Short:** VGS's zero-data platform: inbound and outbound proxies swap card and PII values for aliases so raw data never enters your stack.
 **Kind:** tech
@@ -2271,6 +3141,18 @@ change, and the vendor holds data the business cannot operate without.
 **Lang:** *
 **Roles:** security/authentication-and-identity @1, llm-apps/agent-framework @3
 
+### webauthn
+**Short:** Python library for WebAuthn passkey registration and login.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/authentication-and-identity @1
+
+### webauthn4j
+**Short:** Java library that verifies WebAuthn and FIDO2 registration and assertion on the server.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
 ### WildGuard
 **Short:** Open safety moderation model and benchmark covering prompt harm, response harm and refusal, calibration-aware.
 **Kind:** model
@@ -2281,6 +3163,19 @@ It scores three things per exchange rather than one: whether the prompt is harmf
 
 Reach for it when moderation must run in your own infrastructure and you want an open inspectable alternative to a hosted classifier or a much larger guard model, particularly when the split between vanilla and adversarial prompts matters for your traffic. The usual conditions apply: it is a model on the request path with its own latency and memory cost, its taxonomy is a general research one rather than your product policy, and thresholds should be validated against your own labelled sample.
 
+### WireGuard
+**Short:** Kernel-native VPN protocol used for transparent pod-to-pod encryption.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1, security/secrets-and-cryptography @2
+
+### Wiz
+**Short:** Agentless cloud security platform that scans cloud accounts for misconfigurations, vulnerabilities and attack paths.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/cloud-security-and-siem @1
+**Link:** https://www.wiz.io/
+
 ### Workload Identity
 **Short:** Maps a Kubernetes service account to a cloud IAM identity so pods get short-lived credentials, no static keys.
 **Kind:** tech
@@ -2290,3 +3185,31 @@ Reach for it when moderation must run in your own infrastructure and you want an
 The binding replaces credential files with a trust relationship. A Kubernetes service account is associated with a cloud identity, the cluster issues the pod a short-lived audience-scoped projected token, and the cloud provider's token service exchanges that token for credentials because it trusts the cluster's OIDC issuer for exactly that subject. Client libraries pick this up automatically through the metadata server or an injected credential configuration, so application code calls the API exactly as it always did.
 
 Use it for every pod that talks to a cloud API, because the alternatives fail in known ways: a service account key in a Secret is a long-lived credential that gets copied and never rotated, and node-level permissions are inherited by every pod scheduled there. The details that trip people are in the binding, since the trust must name the exact namespace and service account or a wildcard grants the identity cluster-wide, and each cloud names the same idea differently.
+
+### Workload Identity Federation for GKE
+**Short:** GKE feature that binds Kubernetes service accounts to Google identities.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, platform-delivery/kubernetes-and-orchestration @2
+
+### WorkOS
+**Short:** API platform that adds enterprise SSO, SCIM and directory sync to an app so customers sign in with their own identity provider.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+**Link:** https://workos.com/
+
+### Zitadel
+**Short:** Open source identity platform that handles login, SSO, OIDC, SAML and multi-tenant user management.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+**Link:** https://zitadel.com/
+
+### Zscaler
+**Short:** Cloud security service edge that gives zero trust access to private apps and filters internet traffic through a cloud proxy.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/zero-trust-access @1
+**Link:** https://www.zscaler.com/
+
