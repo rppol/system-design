@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: caching -->
 
-The 62 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 63 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Caching** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -272,6 +272,14 @@ Reach for it when Guava is already on the classpath and the cache is small and u
 Members discover each other and partition entries across the cluster, with each partition backed up on another member, so losing a node loses no data and the map keeps serving. A client can hold a near-cache for read-heavy keys, and entry processors let you run code on the member that owns the key instead of pulling the value across the network. It can be embedded directly in your JVM process or run as a separate cluster.
 
 Reach for it when the application is already JVM, you want a JCache-compatible API, or embedding the grid in the process removes a network hop. If the cache is shared by services in several languages, Redis is the more common answer.
+
+### Infinispan
+**Short:** Distributed in-memory data grid that Keycloak embeds to hold sessions, realm and user caches, and invalidation messages.
+**Kind:** tech
+**Lang:** java
+**Roles:** caching/distributed-cache @1, data-stores/key-value-and-embedded @2
+
+Inside Keycloak, Infinispan keeps the local realm and user caches in step across nodes by sending invalidation messages, and holds session data in distributed caches. Since Keycloak 26.0 persistent sessions are the default, so the database is the source of truth for sessions and Infinispan is a cache in front of it. It also runs as a standalone server for other Java applications.
 
 ### LMCache
 **Short:** KV-cache offloading and sharing layer for vLLM, letting prefix reuse survive beyond one instance's GPU memory.

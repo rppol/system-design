@@ -801,6 +801,9 @@ TECH_HOMONYMS = {
     # Flux CD vs FLUX the text-to-image model. That record literally opens
     # "Name collision:", which is the tell that a homonym entry was missing.
     "flux": {"llm": "FLUX (text-to-image)"},
+    # YaRN, the RoPE context-extension method, vs Apache YARN, the Hadoop resource manager.
+    # tech_key strips "apache ", so both land on "yarn".
+    "yarn": {"llm": "YaRN (context extension)"},
 }
 # The DISPLAY name is normally voted on from the surface forms the modules actually wrote.
 # Two cases need that vote overridden, and both fail the same way without it: the row keeps

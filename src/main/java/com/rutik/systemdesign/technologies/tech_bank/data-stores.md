@@ -782,7 +782,7 @@ Its distinguishing implementation is undo-based MVCC: a reader reconstructs the 
 
 Reach for it where it already is — the migration cost of a large PL/SQL estate is what keeps it in place, rather than a feature nobody else has. The reasons to leave are per-core licensing with audits, and the fact that PostgreSQL now covers most of the technical ground. Treat any migration as a rewrite of the procedural layer, not a data copy.
 
-### Parquet
+### Apache Parquet
 **Short:** Columnar on-disk file format with per-column compression and predicate pushdown; the lakehouse default.
 **Kind:** spec
 **Lang:** *

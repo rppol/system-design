@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: security -->
 
-The 247 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 253 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Security & identity** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -1011,6 +1011,14 @@ Pasting a token splits it into header, payload and signature and decodes the fir
 
 It is the fastest way to read a token during development, and the site also catalogues JWT libraries per language. Remember that a JWT is not encrypted and pasting one into a web page discloses everything inside it, so never paste a production or customer token: use a locally issued test token, or decode offline with a CLI, since base64url decoding needs no service at all.
 
+### kcadm.sh
+**Short:** Keycloak's bundled admin CLI, a thin shell wrapper over the Admin REST API for scripting realm, client and user changes.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, platform-delivery/infrastructure-as-code-and-config @3
+
+It logs in to a realm, stores the token, and sends create, get, update and delete calls for any admin resource. It suits one-off scripts and break-glass fixes. For realm state you keep in Git, keycloak-config-cli or the Terraform provider is the better fit.
+
 ### Keycloak
 **Short:** Self-hosted identity provider and OAuth2/OIDC/SAML authorization server with user federation and RBAC.
 **Kind:** tech
@@ -1130,6 +1138,14 @@ Reach for it when guardrails must run inside your own infrastructure, with no us
 This is the reference implementation of greedy coordinate gradient. It optimises a short adversarial suffix appended to a harmful request by using gradients with respect to one-hot token inputs to propose candidate substitutions at each position, then evaluating a batch of those candidates exactly and keeping the best, with the objective of maximising the probability of an affirmative opening. Optimising against several models and prompts at once yields suffixes that transfer to models whose weights you never had.
 
 Reach for it as the canonical white-box attack when you hold weights and want a worst-case measurement rather than a plausible one. Two properties bound it: gradients are required, so a hosted model is only reachable through transfer, and the suffixes are high-perplexity gibberish that a simple filter can flag, which is exactly why fluent attacks such as AutoDAN belong in the same suite.
+
+### Microsoft Active Directory
+**Short:** Microsoft's on-premises directory service for Windows domains, holding users, groups and machines behind LDAP and Kerberos.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @3
+
+Identity providers such as Keycloak federate it over LDAP for user lookup and password checks, and over Kerberos SPNEGO for desktop single sign-on. Group membership in the directory often becomes role claims in tokens. Microsoft Entra ID is the cloud identity service, which is a separate product.
 
 ### Microsoft Entra ID
 **Short:** Microsoft's cloud identity provider: OIDC/SAML sign-in, conditional access and workload identities.
@@ -1358,6 +1374,14 @@ It is a consolidation rather than a new protocol, folding the accumulated best-p
 
 Treat it as the checklist for any new OAuth deployment and as the baseline that newer specifications, including the authorization model for remote MCP servers, assume. Nothing in it is unavailable in OAuth 2.0 with the right extensions, so the practical question is whether your provider and client libraries default to these behaviours. The two migrations that hurt are single-page applications still using implicit and legacy clients still posting usernames and passwords to the token endpoint.
 
+### oauth2-proxy
+**Short:** Reverse proxy that adds OIDC or OAuth 2.0 login in front of applications that have no login support of their own.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, traffic-edge/proxy-and-load-balancer @2
+
+It redirects unauthenticated users to the identity provider, such as Keycloak, keeps the session in a cookie, and passes the user's identity to the upstream app in headers. It suits internal dashboards and admin tools. The upstream app must accept traffic only from the proxy, or anyone can set those headers.
+
 ### OIDC
 **Short:** OpenID Connect: an identity layer over OAuth 2 issuing ID tokens; also used for keyless CI-to-cloud auth.
 **Kind:** spec
@@ -1436,6 +1460,14 @@ It was forked from Vault at the point HashiCorp moved to the Business Source Lic
 
 The reason to take it is licensing and governance rather than capability: an open-source licence and a foundation's release process instead of a single vendor's. The reason to hesitate is that the two are diverging as each adds features, so weigh how much of your usage depends on what Vault shipped after the fork point.
 
+### OpenFGA
+**Short:** Open-source relationship-based authorization engine, modeled on Google Zanzibar, that answers per-object "can user X do Y on Z" checks.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authorization-and-policy @1
+
+You write an authorization model of types and relations, store relationship tuples, and call a check API at request time. It fits fine-grained rules such as document sharing, where roles in a token cannot express which objects a user may touch. The identity provider proves who the user is, and OpenFGA decides what that user may do.
+
 ### OpenFHE
 **Short:** Open-source fully homomorphic encryption library (BFV, BGV, CKKS) for computing directly on encrypted data.
 **Kind:** tech
@@ -1445,6 +1477,14 @@ The reason to take it is licensing and governance rather than capability: an ope
 The successor to PALISADE, OpenFHE implements the main lattice schemes in one library, with BFV and BGV for exact integer arithmetic, CKKS for approximate real arithmetic, and the boolean schemes DM and CGGI for arbitrary gate evaluation and lookup tables. It supports bootstrapping, so a computation is not confined to a fixed multiplicative depth, and scheme switching to move between arithmetic and boolean styles inside one workload.
 
 Reach for it when the computation is deeper than a leveled scheme allows or needs comparisons and branching that arithmetic-only schemes cannot express; for a shallow inference circuit, SEAL through TenSEAL is a much smaller thing to adopt. The costs remain those of fully homomorphic encryption: ciphertext expansion of orders of magnitude, operations far slower than plaintext, bootstrapping expensive enough to dominate a run, and parameter selection that requires understanding the noise budget rather than accepting a default.
+
+### OpenLDAP
+**Short:** Open-source LDAP directory server that stores users and groups for lookup and password checks.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
+Keycloak and similar identity providers federate an OpenLDAP directory instead of copying its users, so the directory stays the user store and the identity provider issues the tokens. Plan for the directory's latency and availability, because every federated login depends on it.
 
 ### OpenMined PySyft
 **Short:** Privacy-preserving ML toolkit covering federated learning, differential privacy, secure MPC and homomorphic encryption.
@@ -1697,6 +1737,14 @@ It is the right default because it is legible, so an auditor can read who has wh
 Rebuff layers cheap-to-expensive checks over an incoming prompt: heuristic patterns for known injection phrasings, a similarity lookup against a vector store of attacks seen before, a dedicated LLM call asked to judge whether the input is an injection attempt, and a canary token planted in the system prompt whose appearance in any output proves the prompt leaked.
 
 No layer is sufficient alone — a paraphrase defeats the heuristics and the judging model can itself be argued around — so treat it as a filter that raises an attacker's cost, not a boundary you can rely on. The real containment is elsewhere: least-privilege tool permissions, human approval on destructive actions, and scanning what the model is about to send back.
+
+### Red Hat build of Keycloak
+**Short:** Red Hat's supported downstream distribution of Keycloak, the successor of Red Hat Single Sign-On.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @2
+
+It ships the upstream Keycloak server with Red Hat's own versioning, support lifecycle and certified container images. Teams choose it when they need a vendor support contract. Features land upstream first, so check which upstream release a given build is based on.
 
 ### Rego
 **Short:** Open Policy Agent's declarative policy language: query-style rules evaluated over JSON input to allow or deny.
