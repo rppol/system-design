@@ -4214,6 +4214,8 @@ body.interview-mode { background: radial-gradient(90% 55% at 50% 0%, color-mix(i
 .rk-tech .tx-desc { margin: 10px 14px 4px 54px; }
 .rk-tech .tx-desc p { margin: 0 0 7px; color: var(--text); font-size: var(--fs-xs); line-height: 1.6; max-width: 72ch; }
 .rk-tech .tx-desc code { color: var(--accent-text); font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
+.rk-tech .tx-ext, .rk-tech .tx-learn { margin: 8px 14px 4px 54px; }
+.rk-tech .tx-learn { color: var(--muted); font-size: var(--fs-xs); }
 .rk-tech .tx-uses { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 4px 8px 8px 44px; list-style: none; }
 .rk-tech .tx-go {
   width: 100%; display: flex; align-items: baseline; gap: 9px; padding: 7px 10px; text-align: left; cursor: pointer;
@@ -4286,6 +4288,7 @@ body.interview-mode { background: radial-gradient(90% 55% at 50% 0%, color-mix(i
   .rk-tech .tx-blocks { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
   .rk-tech .tx-item > summary { gap: 10px; padding: 10px; }
   .rk-tech .tx-desc { margin-left: 14px; }
+  .rk-tech .tx-ext, .rk-tech .tx-learn { margin-left: 14px; }
   .rk-tech .tx-uses { padding-left: 6px; }
   .rk-tech .tx-go { flex-wrap: wrap; row-gap: 2px; }
   .rk-tech .tx-gomod { flex-shrink: 1; min-width: 0; overflow-wrap: anywhere; }

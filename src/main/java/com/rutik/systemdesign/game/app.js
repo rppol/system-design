@@ -4995,7 +4995,7 @@ async function renderTech() {
   // build. Falls back to computing it here when the artifact predates the change.
   const techRows = idx.tech[0] && idx.tech[0].h ? idx.tech : idx.tech.map((t) => {
     const sum = (bankTools && bankTools[t.n] && bankTools[t.n].s) || "";
-    return { n: t.n, u: t.u, s: [...new Set(t.u.map((u) => secOf(u[0])))],
+    return { n: t.n, u: t.u, x: t.x, s: [...new Set(t.u.map((u) => secOf(u[0])))],
       h: (t.n + " " + sum + " " + t.u.map((u) => techName(mods[u[0]]) + " " + (u[1] || "")).join(" ")).toLowerCase() };
   });
   const _secOrder = Object.keys(STUDY_ORDER);
@@ -5428,14 +5428,17 @@ async function renderTech() {
               <span class="tx-line1">
                 <span class="tx-name">${esc(r.n)}</span>${langTag}
                 <span class="tx-dots">${[...new Set(uses.map((u) => secOf(u[0])))].map(secChip).join("")}</span>
-                <span class="tx-count">${uses.length}${all}</span>
+                ${r.u.length ? `<span class="tx-count">${uses.length}${all}</span>` : ""}
               </span>
               ${b ? `<span class="tx-sum">${esc(b.s)}</span><span class="tx-roles">${badges}</span>` : ""}
             </span>
           </summary>
           ${b && b.d ? `<div class="tx-desc">${b.d.split("\n\n").map((para) =>
             `<p>${esc(para).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`).join("")}</div>` : ""}
-          <ul class="tx-uses">${uses.map(useRow).join("")}</ul>
+          ${b && b.w ? `<p class="tx-ext"><a class="ghost" href="${esc(b.w)}" target="_blank" rel="noopener">Official docs</a></p>` : ""}
+          ${r.u.length ? `<ul class="tx-uses">${uses.map(useRow).join("")}</ul>`
+            : r.x && r.x.length ? `<p class="tx-learn">No module teaches it yet. Modules on the same area:</p>
+          <ul class="tx-uses">${r.x.map((m) => useRow([m])).join("")}</ul>` : ""}
         </details>`;
       }).join("") + (scoped.length > slice.length
         ? `<button class="ghost tx-more" data-more="tech">Show ${Math.min(TECH_PAGE, scoped.length - slice.length)} more</button>` : "") + tailHTML(tail)
