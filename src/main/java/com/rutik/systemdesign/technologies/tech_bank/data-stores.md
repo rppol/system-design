@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-stores -->
 
-The 249 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 264 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Databases** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -238,6 +238,12 @@ Reach for it for the offline half of a system — training sets, feature backfil
 **Lang:** python
 **Roles:** data-stores/warehouse-and-olap @1
 
+### Apache TinkerPop
+**Short:** Vendor-neutral graph computing framework that defines the Gremlin traversal language, its bytecode and the Gremlin Server protocol.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-stores/graph-db @1
+
 ### Apache XTable
 **Short:** Apache tool that translates table metadata between Iceberg, Delta Lake and Hudi without copying data.
 **Kind:** tech
@@ -355,6 +361,12 @@ Reach for it when the application is already T-SQL and you want backups, patchin
 **Lang:** cpp
 **Roles:** data-stores/key-value-and-embedded @1
 
+### BetrFS
+**Short:** Research Linux file system built on B-epsilon trees that makes small random writes and metadata updates fast.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-stores/key-value-and-embedded @1, runtime-systems/io-networking-and-syscalls @3
+
 ### BigQuery
 **Short:** Google Cloud serverless columnar data warehouse for analytics, offline feature/metric computation and cost analysis.
 **Kind:** tech
@@ -387,6 +399,12 @@ Reach for it as the Azure landing zone for backups, media, data-lake files and s
 **Lang:** *
 **Roles:** data-stores/relational @1
 
+### btrfs
+**Short:** Copy-on-write Linux file system with checksums, snapshots and subvolumes, plus a btrfs CLI that reports errors and runs scrubs.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-stores/object-and-file-storage @1, runtime-systems/io-networking-and-syscalls @2
+
 ### Cassandra
 **Short:** Leaderless wide-column NoSQL store with LSM storage and tunable consistency; built for massive write throughput.
 **Kind:** tech
@@ -396,6 +414,12 @@ Reach for it as the Azure landing zone for backups, media, data-lake files and s
 Cassandra has no leader. Every node is identical, rows are placed by hashing the partition key onto a token ring, and each partition's replicas live on the next nodes around that ring, so adding nodes adds both capacity and write throughput roughly linearly. Writes append to a commit log and a memtable and later flush to immutable SSTables, which is why writes are cheap and why reads may have to merge several SSTables and pay a compaction tax in the background.
 
 Consistency is chosen per statement rather than per database: a consistency level of ONE is fast and may read stale data, QUORUM on both reads and writes gives you read-your-writes at higher latency. Reach for it for write-heavy, time-series and per-entity feed workloads whose access patterns you know in advance, because you design tables per query. Avoid it where you need ad-hoc queries, joins, or multi-partition transactions — lightweight transactions use Paxos and cost several round trips.
+
+### Ceph
+**Short:** Distributed storage system that serves object, block and file storage from one cluster with replication or erasure coding.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** data-stores/object-and-file-storage @1
 
 ### Chroma
 **Short:** Embedded, zero-setup vector database for local development and prototyping of RAG applications.
@@ -509,6 +533,12 @@ Reach for it for offline-first applications that sync, since PouchDB in the brow
 It is a cluster-level controller deployed alongside the CSI drivers rather than inside them. It watches `VolumeSnapshot` and `VolumeSnapshotContent` objects, drives the driver's create-snapshot call, and binds the resulting provider-side snapshot back to the Kubernetes object. A `VolumeSnapshotClass` selects the driver and its parameters, and a new `PersistentVolumeClaim` can name a snapshot as its data source to restore into a fresh volume.
 
 Reach for it as the primitive under any Kubernetes backup tool — Velero and the vendor operators call these APIs rather than inventing their own. Two limits to design around: a snapshot is crash-consistent, not application-consistent, so a database needs a hook to quiesce or flush before it is taken, and snapshots live inside the storage provider, so on their own they are not an off-cluster backup.
+
+### Cypher
+**Short:** Declarative query language for property graphs, from Neo4j and openCypher, that matches patterns of nodes and relationships.
+**Kind:** spec
+**Lang:** *
+**Roles:** data-stores/graph-db @1
 
 ### DataStax Astra DB
 **Short:** DataStax's managed Cassandra-as-a-service with serverless scaling, a REST/GraphQL data API and vector search.
@@ -810,6 +840,12 @@ Cardinality is the failure mode to plan for: because tags are indexed, putting a
 **Lang:** rust
 **Roles:** data-stores/time-series @1
 
+### InfluxDB 3 Enterprise
+**Short:** Commercial edition of InfluxDB 3 that adds high availability, read replicas and security features to InfluxDB 3 Core.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-stores/time-series @1
+
 ### Ingres
 **Short:** Relational database that exposes a change-data-capture API, which the Debezium Ingres connector reads.
 **Kind:** tech
@@ -957,6 +993,12 @@ Reach for it on bare metal or edge clusters where there is no cloud block-storag
 **Kind:** api
 **Lang:** *
 **Roles:** data-stores/relational @1
+
+### mdadm
+**Short:** Linux tool that creates, monitors and repairs software RAID arrays.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-stores/object-and-file-storage @1
 
 ### Memgraph
 **Short:** In-memory property-graph database speaking Cypher, aimed at low-latency and streaming graph workloads.
@@ -1190,6 +1232,12 @@ OpenTSDB stores every metric as rows in HBase with a carefully packed row key �
 
 It was influential and is largely superseded. A design that scans and aggregates in the query process is slow next to a columnar store, tag dimensionality is limited by the key layout, and running HBase purely for metrics is a great deal of cluster. New systems reach for Prometheus with a long-term store, VictoriaMetrics, InfluxDB or ClickHouse instead.
 
+### OpenZFS
+**Short:** Open source ZFS for Linux and FreeBSD: a copy-on-write file system and volume manager with checksums, snapshots and RAID-Z.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-stores/object-and-file-storage @1
+
 ### OPFS
 **Short:** Browser file system API, private to the origin, used to persist SQLite Wasm.
 **Kind:** api
@@ -1289,6 +1337,12 @@ Reach for it as a tourniquet: a critical query has picked a catastrophic plan an
 **Kind:** api
 **Lang:** *
 **Roles:** data-stores/relational @1, data-stores/key-value-and-embedded @3
+
+### PGQL
+**Short:** Oracle property graph query language with SQL-like syntax, a predecessor of SQL/PGQ.
+**Kind:** spec
+**Lang:** *
+**Roles:** data-stores/graph-db @1
 
 ### pgTune
 **Short:** Calculator that suggests postgresql.conf memory, WAL and parallelism settings from hardware and workload.
@@ -1424,6 +1478,12 @@ It is written in Rust, single-binary, and runs embedded in memory for tests or c
 **Lang:** *
 **Roles:** data-stores/document @1
 **Link:** https://ravendb.net/
+
+### RDF
+**Short:** W3C data model that states facts as subject, predicate and object triples, queried with SPARQL.
+**Kind:** spec
+**Lang:** *
+**Roles:** data-stores/graph-db @1
 
 ### RDS
 **Short:** Amazon's managed relational database service: provisioned Postgres, MySQL and more with backups and failover.
@@ -1614,6 +1674,12 @@ Reach for it when analytics should be a service with no infrastructure and elast
 **Lang:** *
 **Roles:** data-stores/warehouse-and-olap @1
 
+### SPARQL
+**Short:** W3C query language for RDF graphs, with query, update and federated query.
+**Kind:** spec
+**Lang:** *
+**Roles:** data-stores/graph-db @1
+
 ### spring-ai-starter-vectorstore-pgvector
 **Short:** Spring AI starter backing a VectorStore with Postgres pgvector for similarity search from Java.
 **Kind:** tech
@@ -1659,6 +1725,12 @@ It is the right answer for an embedded or on-device store, an application file f
 ### SQLite PRAGMA wal_checkpoint
 **Short:** SQLite pragma that runs a WAL checkpoint and reports frames checkpointed.
 **Kind:** api
+**Lang:** *
+**Roles:** data-stores/key-value-and-embedded @1
+
+### SQLite R*Tree
+**Short:** SQLite virtual table module that indexes bounding boxes for fast range and spatial queries.
+**Kind:** tech
 **Lang:** *
 **Roles:** data-stores/key-value-and-embedded @1
 
@@ -1767,6 +1839,12 @@ It is a CNCF project and the storage layer beneath TiDB, but usable on its own t
 A hypertable looks like an ordinary table but is transparently partitioned into chunks by time (and optionally by a space dimension such as device id), so inserts concentrate in the newest chunk where the indexes are still small, and a query with a time predicate prunes whole chunks instead of scanning history. Older chunks can be converted to a compressed columnar form, which is where the large storage reductions come from, and continuous aggregates maintain hourly or daily rollups incrementally rather than recomputing them.
 
 The reason to pick it over a purpose-built time-series database is that it is still PostgreSQL: your metrics can be joined to customer and product tables, you keep SQL, transactions, and every driver, extension and backup tool you already run. The reason not to is that a dedicated system like Prometheus is a better fit when the data is pure operational metrics with its own query language and retention model.
+
+### TokuDB
+**Short:** Discontinued MySQL storage engine built on fractal-tree indexes for write-heavy workloads.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-stores/key-value-and-embedded @1
 
 ### Trino
 **Short:** Distributed MPP SQL query engine that federates one query across lakehouse tables, warehouses and databases through connectors.
@@ -1919,3 +1997,15 @@ Its cache is the tuning surface that matters: it claims roughly half of availabl
 It is two layers: DocDB, a sharded transactional store built on RocksDB with Raft consensus per tablet, and a query layer above it. The SQL layer reuses the actual PostgreSQL query engine source, which is why extension and feature compatibility runs deep; a separate Cassandra-flavoured API is offered over the same storage.
 
 Reach for it, as with CockroachDB, when you need geo-distributed ACID with automatic failover and a PostgreSQL-shaped application. For a single-region OLTP workload, plain PostgreSQL with a replica is cheaper, simpler and lower-latency -- distributed consensus is not free per transaction.
+
+### zpool scrub
+**Short:** ZFS command that reads every block of a pool, checks checksums and repairs bad blocks from redundancy.
+**Kind:** api
+**Lang:** *
+**Roles:** data-stores/object-and-file-storage @1
+
+### zpool status
+**Short:** ZFS command that shows pool health, device state, checksum errors and scrub progress.
+**Kind:** api
+**Lang:** *
+**Roles:** data-stores/object-and-file-storage @1

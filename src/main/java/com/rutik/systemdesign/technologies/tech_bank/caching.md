@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: caching -->
 
-The 101 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 102 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Caching** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -616,6 +616,12 @@ Reach for it when you are consolidating many Redis instances onto one operated p
 It rests on the observation that the tokens a model attends to are stable: one that mattered at an earlier decoding step tends to keep mattering, and one that was ignored tends to stay ignored. A running record of attention received therefore identifies a persistent set of important tokens, and the KV entries of everything outside it can be dropped, holding the cache at a fixed budget however long generation runs instead of growing with every token.
 
 The point is memory: the KV cache, not the weights, is what caps batch size and context length in long-form decoding, and a bounded cache raises both. The cost is that eviction is irreversible -- a discarded token can never be attended to again, so a later question about it silently gets a worse answer -- which suits long generation over a stable context better than retrieval-heavy prompts. Treat it as a reference implementation of the idea; production engines ship their own variants.
+
+### Semantic cache
+**Short:** LLM cache keyed on embedding similarity of prompts instead of exact match, so near-duplicate requests reuse a stored answer.
+**Kind:** concept
+**Lang:** *
+**Roles:** caching/semantic-and-llm-cache @1
 
 ### Shaka Packager
 **Short:** Google tool that packages media into HLS and DASH.

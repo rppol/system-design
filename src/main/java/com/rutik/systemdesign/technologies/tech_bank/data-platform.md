@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-platform -->
 
-The 37 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 40 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Data platforms & analytics** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -46,6 +46,12 @@ Reach for it when the problem is breadth -- many low-volume SaaS and database so
 **Roles:** data-platform/catalog-and-governance @1
 **Link:** https://atlan.com/
 
+### AWS Glue Data Catalog
+**Short:** AWS managed metastore that holds table schemas and partitions for Athena, EMR, Glue and Redshift Spectrum.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/catalog-and-governance @1, data-stores/warehouse-and-olap @3
+
 ### AWS Lake Formation
 **Short:** AWS service for fine-grained permissions on data lakes.
 **Kind:** tech
@@ -83,6 +89,12 @@ Reach for it when the problem is breadth -- many low-volume SaaS and database so
 It is Spark plus a managed control plane: clusters and SQL warehouses run in your cloud account, notebooks and jobs are the interface, and Delta Lake -- Parquet files plus a transaction log -- supplies ACID commits, time travel and schema enforcement over object storage. Unity Catalog centralizes table, volume and model governance with lineage, Photon is a vectorized native engine under SQL and DataFrame queries, and MLflow, declarative pipelines and model serving cover the ML lifecycle in the same workspace.
 
 Reach for it when a team wants batch, streaming, SQL analytics and machine learning over one governed set of tables rather than three separate stacks with three copies of the data. The costs are compute spend that grows quietly, platform units billed on top of cloud instance cost, and enough platform-specific surface that leaving is a project. EMR or self-managed Spark on Kubernetes is cheaper when you have the operations capacity to run it.
+
+### DataHub
+**Short:** Open source metadata platform for data discovery, lineage and governance across warehouses, pipelines and dashboards.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-platform/catalog-and-governance @1, data-movement/data-quality-and-lineage @2
 
 ### dbt
 **Short:** Templated-SQL transformation tool that builds versioned warehouse models with tests, docs and lineage.
@@ -166,6 +178,12 @@ The cost model is the thing to check before adopting it: pricing is per monthly 
 **Lang:** *
 **Roles:** data-platform/bi-and-dashboards @1
 **Link:** https://cloud.google.com/looker
+
+### Looker Studio
+**Short:** Google's free dashboard and report builder that connects to Sheets, BigQuery and other data sources.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-platform/bi-and-dashboards @1
 
 ### Meltano
 **Short:** Open-source ELT tool built on Singer taps and targets.

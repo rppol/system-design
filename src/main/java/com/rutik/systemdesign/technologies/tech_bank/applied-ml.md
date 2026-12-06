@@ -2,12 +2,18 @@
 
 <!-- tech-bank tier: applied-ml -->
 
-The 346 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 367 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Applied ML** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
 
 Record format and the full rules: [tech_bank.md](tech_bank.md).
+
+### 3D Gaussian Splatting
+**Short:** Official 3DGS code that fits a scene as 3D Gaussians from photos and renders new views in real time, with a reference PLY layout.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### @mastra/voice-openai
 **Short:** Mastra plugin wiring OpenAI speech-to-text and text-to-speech into a TypeScript agent for voice interaction.
@@ -311,6 +317,12 @@ This is the specific OpenAI checkpoint downstream work standardized on: a Vision
 
 Pick it when compatibility with that ecosystem matters -- reusing an existing index, a LoRA, or a published result measured against it. For a fresh system there is little reason to: SigLIP and the open CLIP reproductions retrieve better at comparable cost, and the low fixed input resolution is the binding constraint on anything involving small text or fine detail.
 
+### coda lens
+**Short:** Interpretability technique that decodes intermediate states of a looped or recurrent-depth model through its final layers.
+**Kind:** concept
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
+
 ### COLMAP
 **Short:** Structure-from-motion and multi-view stereo pipeline that estimates camera poses for NeRF and 3D Gaussian splatting.
 **Kind:** tech
@@ -343,6 +355,18 @@ It attributes by ablation rather than by attention. The context is split into so
 
 This catches the case an inline citation cannot: a passage that reads like the source but was not used, or an answer produced from parametric memory with the retrieved chunk contributing nothing. The cost is the ablations -- dozens of extra forward passes per response -- so it belongs in evaluation, periodic auditing of a traffic sample, or debugging one hallucination, never on the hot path.
 
+### Cosmos-Predict2.5
+**Short:** NVIDIA flow-based video world model in 2B and 14B sizes that predicts future frames from text, image or video input.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### Cosmos-Transfer2.5
+**Short:** NVIDIA video model that translates simulated or real video under control inputs, used for Sim2Real data generation.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1, ml-lifecycle/labeling-and-synthetic-data @2
+
 ### crepes
 **Short:** Lightweight conformal-prediction library giving calibrated classifiers, regressors and Venn-Abers intervals.
 **Kind:** tech
@@ -362,6 +386,12 @@ Reach for it when a number needs a defensible error bar and you would rather not
 Features are declared in a template file rather than in code: a line like `U01:%x[-1,0]` expands into one feature per observed value of the token one position back, and the trainer materializes that full feature set from the corpus before maximizing the log-likelihood with L-BFGS. Data is column format -- one token per line, gold label last, blank line between sequences -- driven by the `crf_learn` and `crf_test` binaries.
 
 It is fast, tiny and CPU-only, which still suits chunking a narrow domain with hand-built features and little training data. For anything broader the template language is a straitjacket and the project is long dormant: sklearn-crfsuite gives the same model with Python feature functions, and a fine-tuned encoder beats both once you have labels and a GPU.
+
+### csdid
+**Short:** Stata package for Callaway and Sant'Anna difference-in-differences with staggered treatment timing and event-study output.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
 
 ### D-FINE
 **Short:** Real-time DETR object detector with distribution refinement, Apache 2.0.
@@ -398,6 +428,12 @@ The distinctive property is that the Python and R packages implement the same in
 The forecasting library puts classical models (ARIMA, exponential smoothing, Theta), tree-based ones and deep models (N-BEATS, TFT, TCN) behind a single `fit`/`predict` interface over a `TimeSeries` object, with backtesting, covariates and probabilistic forecasts built in, so swapping a baseline for a neural model is a one-line change instead of a rewrite.
 
 The architecture-search method is unrelated work: it relaxes the discrete choice of operation inside a cell into a continuous mixture with learnable weights, optimizes weights and architecture in a bilevel loop, then discretizes the result — turning searches that cost thousands of GPU-days into roughly one. It is equally known for instability, tending to collapse toward parameter-free operations such as skip connections.
+
+### decord
+**Short:** Python video loader that decodes and samples frames for deep-learning training.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### DeepCTR
 **Short:** Library of prebuilt CTR/CVR model layers (MMoE, PLE, ESMM, shared-bottom, DeepFM) for recommendation ranking.
@@ -461,6 +497,24 @@ Two architectural choices carry the family. Multi-head latent attention projects
 
 Reach for it when you want frontier-class open weights and can serve MoE. That is the catch: total parameters, not active ones, set the memory you must provision, so inference needs a multi-GPU node even though each token is cheap. A dense model of the active size is far easier to host if throughput rather than quality is binding.
 
+### Depth Anything V2
+**Short:** Monocular depth estimation model that predicts relative depth from one image, with small to large checkpoints.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### Depth Pro
+**Short:** Apple monocular depth model that predicts metric depth with sharp boundaries from one image, with no camera intrinsics needed.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### Depth Pro 2
+**Short:** Second version of Apple's Depth Pro monocular metric depth model.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### Detectron2
 **Short:** Meta's PyTorch object-detection and segmentation library: Faster R-CNN, Mask R-CNN and Panoptic FPN baselines.
 **Kind:** tech
@@ -501,6 +555,12 @@ It generates a set of counterfactuals rather than one, optimizing three things a
 
 Reach for it when the explanation must be actionable: the applicant wants to know what to change, not which feature weighed most. Two limits matter. A counterfactual is a statement about the model's decision boundary, not a promise about the world, so it is not causal advice. And with correlated features an unconstrained search will suggest changes that are impossible in combination.
 
+### did
+**Short:** R package for Callaway and Sant'Anna difference-in-differences that estimates group-time treatment effects under staggered adoption.
+**Kind:** tech
+**Lang:** *
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
+
 ### diffusers
 **Short:** Hugging Face library for diffusion models: DDPM/DDIM schedulers, Stable Diffusion and ControlNet pipelines.
 **Kind:** tech
@@ -510,6 +570,12 @@ Reach for it when the explanation must be actionable: the applicant wants to kno
 The library separates three things that papers tangle together: models (a UNet or transformer denoiser, a VAE, a text encoder), schedulers (the noise schedule and the update rule -- DDPM, DDIM, DPM-Solver, Euler), and pipelines that wire them into a task such as text-to-image, image-to-image or inpainting. Because the scheduler is a swappable object, changing sampler and step count is a one-line edit against the same weights.
 
 Reach for it whenever a diffusion checkpoint has to run, be fine-tuned, or be extended with LoRA, ControlNet or adapters. It is a research and development library rather than a serving stack: memory optimizations like attention slicing and CPU offload are opt-in, and for high-throughput generation a compiled or specialized runtime will beat the eager pipeline substantially.
+
+### DINO detector
+**Short:** DETR-style object detector with denoising anchor boxes, the reference code from IDEA Research.
+**Kind:** model
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### DINO-Det
 **Short:** Transformer-based object detector from the DETR line, used as a strong detection backbone in vision pipelines.
@@ -1077,6 +1143,12 @@ A forest here is not an ensemble of predictions but an adaptive weighting scheme
 
 Reach for causal forests when you need heterogeneous treatment effects with inference attached -- an estimate plus an interval per subgroup, and a variable-importance ranking of what drives the heterogeneity. It is an R package, so it sits awkwardly in a Python stack, where EconML implements much the same family; and like every such method it assumes unconfoundedness that the data cannot verify.
 
+### Grounded-Segment-Anything
+**Short:** IDEA Research project that combines Grounding DINO boxes with SAM masks to segment objects named in a text prompt.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### Grounding DINO
 **Short:** Open-vocabulary object detector from IDEA-Research that localizes objects described by an arbitrary text prompt.
 **Kind:** model
@@ -1355,6 +1427,12 @@ It explains one prediction by fitting a simple model nearby: perturb the instanc
 
 The problems are structural rather than incidental. The perturbations produce points off the data manifold, the neighbourhood width is a free parameter that changes the answer, and the sampling is random, so two runs on the same instance can rank features differently -- which is fatal when the explanation is shown to a customer or a regulator. The project has been unmaintained for years; SHAP is the better-grounded and better-supported choice.
 
+### linear probes
+**Short:** Interpretability technique that trains a linear classifier on a model's hidden states to test what information they encode.
+**Kind:** concept
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
+
 ### LLaDA
 **Short:** Open 8B masked diffusion language model and reference implementation, the basis for open replication work.
 **Kind:** model
@@ -1364,6 +1442,12 @@ The problems are structural rather than incidental. The perturbations produce po
 It is a masked diffusion language model: training masks a random fraction of the tokens and asks the model to predict all of them at once, and generation starts from a fully masked sequence and iteratively unmasks over a chosen number of steps, remasking the positions it is least confident about. Attention is bidirectional, so there is no causal mask and no KV cache to reuse -- every step re-reads the whole sequence.
 
 Its significance is as an open, reproducible demonstration that a diffusion objective can reach instruction-following quality at meaningful scale, and it is the base most open replication work builds on. As a deployment target it is not competitive yet: without a KV cache the serving economics are unlike anything the existing inference stacks are optimized for, and quality still trails autoregressive models of the same size.
+
+### Llama 4 Maverick
+**Short:** Meta open-weight mixture-of-experts Llama 4 model with image and text input, larger than Llama 4 Scout.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### Llama 4 Scout
 **Short:** Meta open mixture-of-experts vision language model, self-hostable.
@@ -1416,6 +1500,12 @@ Reach for it when you want a small self-hostable VLM with usable OCR-adjacent be
 **Kind:** api
 **Lang:** python
 **Roles:** applied-ml/interpretability-fairness-and-causal @1, model-training/classical-ml-and-boosting @2
+
+### Logit lens
+**Short:** Interpretability technique that decodes each layer's hidden state through the model's unembedding to see its token prediction.
+**Kind:** concept
+**Lang:** python
+**Roles:** applied-ml/interpretability-fairness-and-causal @1
 
 ### lucidrains/MEGABYTE-pytorch
 **Short:** Community PyTorch implementation of MEGABYTE's local/global patch transformer for tokenizer-free byte-level modeling.
@@ -1541,6 +1631,12 @@ Reach for it when a vision model has to run on a laptop, a workstation GPU or a 
 Detection is decomposed into registered components -- backbone, neck, dense head, region head, assigner, sampler, loss -- and a model is a config file that names them, with configs inheriting from base configs so a variant is a short diff. That structure is what lets one training and evaluation harness cover both one-stage and two-stage detectors, and it is why the toolbox is where published detection numbers are reproduced.
 
 Reach for it to compare detectors fairly or to fine-tune a published model on your own COCO-format data. The costs are the framework's: configuration is spread across inherited files and a registry indirection that is hard to trace, and it pins to specific versions of its own runtime libraries, which is the usual reason a fresh install fails. For one production detector, a self-contained implementation is easier to own.
+
+### MMDetection3D
+**Short:** OpenMMLab toolbox and model zoo for LiDAR and multi-modal 3D object detection.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### mmsegmentation
 **Short:** OpenMMLab semantic-segmentation toolbox with 40+ reference models and a config-driven train/eval pipeline.
@@ -1848,6 +1944,12 @@ It is a config-driven sequence-to-sequence trainer: a YAML file names the corpor
 
 Reach for it to reproduce or extend a published translation recipe, or when you want a training stack that ends in a fast inference export rather than a research checkpoint. For new work the centre of gravity has moved to Hugging Face transformers for training and to fine-tuning a multilingual pretrained model, which starts far ahead of a model trained from scratch on your parallel corpus.
 
+### OpenPCDet
+**Short:** PyTorch toolbox for LiDAR 3D object detection with PointPillars, sparse-convolution and BEV models.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
+
 ### openpi
 **Short:** Open source code and checkpoints for the pi-0 family of robot policies.
 **Kind:** tech
@@ -1941,6 +2043,12 @@ Reach for it as a fast, hard-to-embarrass baseline on daily or weekly business s
 Diarization is answered in stages rather than by one model: a segmentation network labels who speaks in short overlapping windows, which resolves simultaneous speech locally; a speaker-embedding model represents each local speaker; and clustering links those across the recording into consistent identities, producing a timeline of speaker turns. The pretrained pipelines are downloaded from the Hub behind a licence acceptance and a token.
 
 Reach for it when a transcript needs to attribute lines to speakers -- meetings, calls, interviews -- since recognizers alone do not. The accuracy is very sensitive to conditions: crosstalk, similar voices and a distant shared microphone all raise the error rate, and the number of speakers either has to be supplied or estimated, which is itself a common source of mistakes. Run it on GPU; long recordings are slow otherwise.
+
+### PyAV
+**Short:** Python bindings to FFmpeg libraries for decoding and encoding audio and video frames.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1
 
 ### pyfixest
 **Short:** Python port of R fixest for fast fixed-effects regression and DiD estimators.
@@ -2068,6 +2176,12 @@ Reach for it when you want open weights across a size ladder from an on-device m
 **Lang:** *
 **Roles:** applied-ml/vision-speech-and-multimodal @1
 
+### Qwen3.5
+**Short:** Alibaba open-weight multimodal model family with small sizes from 0.8B to 9B and a 262K context.
+**Kind:** model
+**Lang:** *
+**Roles:** applied-ml/vision-speech-and-multimodal @1, inference/model-format-and-edge @2
+
 ### RankLib
 **Short:** Java learning-to-rank library with reference implementations of LambdaMART, ListNet, RankNet and Coordinate Ascent.
 **Kind:** tech
@@ -2180,6 +2294,12 @@ Reach for it first to load an existing dictionary, since a large set of pretrain
 **Kind:** model
 **Lang:** python
 **Roles:** applied-ml/vision-speech-and-multimodal @1
+
+### Scenic
+**Short:** Google Research JAX library for vision models that hosts the official OWL-ViT and OWLv2 code.
+**Kind:** tech
+**Lang:** python
+**Roles:** applied-ml/vision-speech-and-multimodal @1, model-training/deep-learning-framework @2
 
 ### scikit-learn TfidfVectorizer
 **Short:** scikit-learn transformer turning a text corpus into sparse TF-IDF vectors; the cheap content-feature baseline.
@@ -2539,6 +2659,12 @@ Use it to learn or demonstrate matrix factorization and neighbourhood methods on
 TFRS supplies the pieces of the two-stage recommender that are tedious to write correctly. `tfrs.tasks.Retrieval` implements the in-batch sampled-softmax loss and the top-k evaluation over a candidate corpus for a two-tower model, `tfrs.tasks.Ranking` covers the scoring stage, and `tfrs.layers.factorized_top_k` turns the trained item tower into a brute-force or ScaNN index you can serve from. Everything is Keras layers, so a model is still `Model.fit`.
 
 Reach for it when the stack is already TensorFlow and you want the retrieval-then-ranking pattern without reimplementing sampled softmax and candidate sampling. On PyTorch the equivalent is writing those pieces yourself or using TorchRec.
+
+### tfrs.layers.dcn.Cross
+**Short:** TensorFlow Recommenders layer for the DCN-V2 cross network, with projection_dim for a low-rank version.
+**Kind:** api
+**Lang:** python
+**Roles:** applied-ml/recommenders-and-graph-ml @1
 
 ### Themis-ML
 **Short:** Early scikit-learn-compatible fairness library: reweighing and prejudice-remover discrimination-aware estimators.

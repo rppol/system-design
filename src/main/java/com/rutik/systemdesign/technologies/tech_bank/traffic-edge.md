@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: traffic-edge -->
 
-The 165 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 169 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Traffic & resilience** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -44,6 +44,12 @@ Release v1.2.0 (2026-10-07) renamed the project from Envoy AI Gateway to Agent R
 **Kind:** tech
 **Lang:** rust
 **Roles:** traffic-edge/api-gateway @1, traffic-edge/proxy-and-load-balancer @2
+
+### Akamai Kona
+**Short:** Akamai edge security product family with a web application firewall and DDoS protection in front of the origin.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
 
 ### Amazon VPC Lattice
 **Short:** AWS managed application networking that connects and authorizes services across VPCs and accounts without sidecars.
@@ -142,6 +148,12 @@ Reach for it for TCP and UDP services, for protocols an L7 balancer does not und
 **Lang:** *
 **Roles:** traffic-edge/edge-network-dns-and-waf @1
 **Link:** https://aws.amazon.com/shield/
+
+### AWS Shield Advanced
+**Short:** Paid AWS DDoS protection tier with response-team support, cost protection and attack visibility for edge and load balancer resources.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
 
 ### AWS WAF
 **Short:** AWS web application firewall: managed and custom rules blocking common attack patterns at the edge.
@@ -301,6 +313,12 @@ Reach for it for volumetric abuse, credential stuffing and scraping. The countin
 **Lang:** *
 **Roles:** traffic-edge/edge-network-dns-and-waf @1
 **Link:** https://www.cloudflare.com/application-services/products/turnstile/
+
+### Cloudflare WAF
+**Short:** Cloudflare web application firewall that filters HTTP requests at the edge and blocks attacks before they reach the origin.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/edge-network-dns-and-waf @1
 
 ### Cloudflare Waiting Room
 **Short:** Cloudflare edge queue that admits visitors at a set rate during traffic spikes.
@@ -1063,6 +1081,12 @@ Composition order matters and is easy to get backwards: a retry outside the brea
 It hands out a fixed number of permits per refresh period; a thread either takes one, waits up to a configured timeout, or fails immediately with `RequestNotPermitted`, and the decorator composes with retry, bulkhead, time limiter and circuit breaker in a defined order. Because it is a library, the limit protects a dependency from your service without a network hop.
 
 The trap is that state lives in one JVM: with N replicas the effective limit is N times what you configured, and it moves as you autoscale. Reach for it for self-imposed limits on outbound calls to a fragile downstream; a real per-client quota belongs in a gateway or a Redis-backed shared counter.
+
+### Resilience4j Retry
+**Short:** Resilience4j module that retries failed calls with a configurable count, backoff and retry predicate.
+**Kind:** api
+**Lang:** java
+**Roles:** traffic-edge/rate-limiting-and-resilience @1
 
 ### Resilience4j TimeLimiter
 **Short:** Resilience4j TimeLimiter that sets a time limit on a call.

@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: devtools -->
 
-The 478 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 557 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Build & test tooling** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -115,6 +115,18 @@ Use it for unit tests of code that calls an aiohttp client directly. Because the
 **Lang:** python
 **Roles:** devtools/testing-and-mocking @1, inference/model-server @2, observability/profiling-and-performance @3
 
+### air
+**Short:** Live-reload tool for Go that rebuilds and restarts the app when source files change.
+**Kind:** tech
+**Lang:** go
+**Roles:** devtools/build-and-dependency-management @1, workbench/terminal-and-shell @3
+
+### amaro
+**Short:** SWC-based type stripper inside Node.js that erases TypeScript types without checking them, so Node runs .ts files.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/language-runtimes-and-distributions @3
+
 ### ansible-lint
 **Short:** Linter for Ansible playbooks and roles catching non-idempotent tasks and config-management anti-patterns.
 **Kind:** tech
@@ -124,6 +136,12 @@ Use it for unit tests of code that calls an aiohttp client directly. Because the
 It parses playbooks, roles and collections and applies a rule set that goes well beyond YAML syntax: a `command` or `shell` task with no `changed_when` or `creates` guard, a bare variable in a `when`, missing `become` scoping, deprecated module names, unnamed tasks. Rules carry tags so a team can enable or skip whole categories, and many have an autofix that rewrites the file.
 
 Run it in pre-commit and CI on any repository holding Ansible content. It is static, so it cannot tell you a role converges correctly on a real host — Molecule with a container driver is what proves idempotence, and the linter only catches the mistakes that make idempotence unlikely.
+
+### Antithesis
+**Short:** Deterministic simulation testing service that runs software under injected faults and replays any failing interleaving exactly.
+**Kind:** tech
+**Lang:** *
+**Roles:** devtools/testing-and-mocking @1
 
 ### ANTLR
 **Short:** Parser generator that turns a grammar into an LL(*) lexer and recursive-descent parser in many target languages.
@@ -171,6 +189,12 @@ configuration file, an email body, a report. For emitting Java or Kotlin, JavaPo
 KotlinPoet model the language instead, so imports, generics and escaping are handled rather
 than hand-written.
 
+### API Extractor
+**Short:** Microsoft tool that rolls up a library's .d.ts files and writes an API report, so CI fails when the public surface changes.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1, devtools/static-analysis-and-linting @2
+
 ### Appium
 **Short:** Open source framework that automates iOS, Android and desktop apps through the WebDriver protocol.
 **Kind:** tech
@@ -212,6 +236,12 @@ Rules read as fluent predicates over the compiled classes on the test classpath 
 
 It reasons about bytecode, so it sees types, packages and method calls but not string-based or reflective wiring; rules must be expressed structurally. For a codebase that already violates a rule in many places, freeze the current set of violations and fail only on new ones, so the rule can go in today rather than after a cleanup that never happens.
 
+### arethetypeswrong
+**Short:** Checker that resolves a package's type declarations under each module resolution mode and reports what consumers would get wrong.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
 ### Artifact registries
 **Short:** Category of services that store, version and promote build artifacts and container images between environments.
 **Kind:** concept
@@ -228,6 +258,12 @@ That choke point is also where retention, access control, signature verification
 **Lang:** js
 **Roles:** devtools/testing-and-mocking @1
 **Link:** https://www.artillery.io/
+
+### ASan
+**Short:** AddressSanitizer: compiler instrumentation in Clang and GCC that finds out-of-bounds access, use-after-free and leaks in C and C++ at runtime.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** devtools/testing-and-mocking @1, runtime-systems/memory-processes-and-os @2
 
 ### asgi-lifespan
 **Short:** Runs ASGI lifespan startup and shutdown around an httpx AsyncClient in tests.
@@ -260,6 +296,12 @@ It is the substrate under CGLIB, Byte Buddy, Mockito, Jacoco and most APM agents
 AssertJ gives you one entry point, `assertThat(actual)`, that returns an assertion object typed to whatever you passed, so completion offers only the assertions that make sense — collection assertions for a list, temporal ones for an `Instant` — and they chain into a single readable line. The practical payoff is the failure message: instead of "expected true but was false" you get the actual value, the expected value and the diff, which is often enough to diagnose without rerunning under a debugger.
 
 Beyond simple values it covers exceptions with `assertThatThrownBy`, soft assertions that collect several failures in one run instead of stopping at the first, and recursive field-by-field comparison for whole object graphs. It is the default assertion library in Spring Boot's test starter.
+
+### ast-grep
+**Short:** Code search and rewrite tool that matches tree-sitter syntax patterns from a CLI or YAML rules.
+**Kind:** tech
+**Lang:** rust
+**Roles:** devtools/static-analysis-and-linting @1, devtools/compiler-toolchain-and-codegen @2
 
 ### AsyncAPI Generator
 **Short:** Tool that generates docs and code from AsyncAPI documents.
@@ -336,6 +378,12 @@ The price is that everything must be declared. Undeclared dependencies a Makefil
 **Kind:** tech
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### Biome
+**Short:** Rust toolchain that formats and lints JavaScript, TypeScript, JSON and CSS in one binary, in place of ESLint plus Prettier.
+**Kind:** tech
+**Lang:** rust
+**Roles:** devtools/static-analysis-and-linting @1, devtools/compiler-toolchain-and-codegen @3
 
 ### bison
 **Short:** GNU parser generator that turns a grammar file into an LALR bottom-up parser, usually paired with flex for lexing.
@@ -607,6 +655,12 @@ The sanitizers are the day-to-day reason to build with it even when you ship a G
 **Lang:** rust
 **Roles:** devtools/static-analysis-and-linting @1
 
+### CMake
+**Short:** Cross-platform build system generator for C, C++, CUDA and HIP that writes Makefiles or Ninja files from CMakeLists.txt.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** devtools/build-and-dependency-management @1
+
 ### CMake CUDA_ARCHITECTURES
 **Short:** CMake target property selecting GPU architectures to compile for; -real/-virtual map to sm_XX/compute_XX.
 **Kind:** api
@@ -681,6 +735,12 @@ image when they are not.
 **Lang:** go
 **Roles:** devtools/static-analysis-and-linting @1, runtime-systems/concurrency-and-async @3
 
+### Corepack
+**Short:** Node.js tool that pins the package manager to the version in the packageManager field and runs that version.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+
 ### counterfeiter
 **Short:** Go tool that generates fakes of interfaces with call recording.
 **Kind:** tech
@@ -715,17 +775,35 @@ It survives mainly in academic compiler courses and long-lived codebases that ad
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
+### Cypress
+**Short:** End-to-end and component test runner for web apps that runs in the browser with a time-travel debugging UI.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
 ### Cython
 **Short:** Compiler that turns annotated Python into C extension modules, with options to release the GIL.
 **Kind:** tech
 **Lang:** python
 **Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/runtime-internals-and-types @3
 
+### DefinitelyTyped
+**Short:** Community repository that publishes the @types packages, which give type declarations to libraries written in JavaScript.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+
 ### delocate
 **Short:** Tool that bundles shared libraries into macOS Python wheels and fixes their install names.
 **Kind:** tech
 **Lang:** python
 **Roles:** devtools/build-and-dependency-management @1
+
+### dependency-cruiser
+**Short:** Tool that checks JavaScript and TypeScript imports against dependency rules and finds cycles.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
 
 ### depguard
 **Short:** Go linter that fails the build when a package imports something the layering forbids.
@@ -749,6 +827,18 @@ Correctness rests entirely on honest input and output declarations, so a task th
 **Lang:** *
 **Roles:** devtools/testing-and-mocking @1
 
+### dm-flakey
+**Short:** Linux device-mapper target that fails or drops I/O on a schedule, used to test crash consistency of file systems and databases.
+**Kind:** tech
+**Lang:** *
+**Roles:** devtools/testing-and-mocking @1, runtime-systems/io-networking-and-syscalls @2
+
+### dm-log-writes
+**Short:** Linux device-mapper target that logs every write in order, so a test can replay the device to any point and check recovery.
+**Kind:** tech
+**Lang:** *
+**Roles:** devtools/testing-and-mocking @1, runtime-systems/io-networking-and-syscalls @2
+
 ### docs.rs
 **Short:** Service that builds and hosts rustdoc documentation for every crate version published to crates.io.
 **Kind:** tech
@@ -760,6 +850,24 @@ Correctness rests entirely on honest input and output declarations, so a task th
 **Kind:** api
 **Lang:** java
 **Roles:** devtools/static-analysis-and-linting @1, apis-frameworks/design-patterns-and-principles @3
+
+### dts-buddy
+**Short:** Tool that bundles .d.ts files generated from JSDoc into one declaration module, used by Svelte.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+
+### dts-bundle-generator
+**Short:** Tool that rolls up a package's declarations into one .d.ts file without an API report.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+
+### Elle
+**Short:** Jepsen history checker that finds transactional isolation anomalies, such as G-single and lost updates, in recorded database histories.
+**Kind:** tech
+**Lang:** *
+**Roles:** devtools/testing-and-mocking @1, data-access/transactions-and-consistency @2
 
 ### Emscripten
 **Short:** LLVM-based toolchain that compiles C and C++ to WebAssembly with JavaScript glue.
@@ -789,6 +897,36 @@ Adopt it on an existing codebase by demoting the noisy checks to warnings first,
 **Lang:** go
 **Roles:** devtools/static-analysis-and-linting @1
 
+### ESLint
+**Short:** Pluggable JavaScript and TypeScript linter that finds bug patterns and style problems, configured through a flat config file.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
+### eslint-config-prettier
+**Short:** ESLint config that turns off the style rules that conflict with Prettier.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
+### eslint-plugin-boundaries
+**Short:** ESLint plugin that enforces declared element types and the allowed import edges between layers of a codebase.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
+### eslint-plugin-react-hooks
+**Short:** ESLint plugin that enforces the Rules of Hooks and checks the dependency arrays of effects, memos and callbacks.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1, frontend/ui-framework @3
+
+### expect-type
+**Short:** Library for type-level assertions on TypeScript types that also works outside a test runner.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
 ### factory_boy
 **Short:** Python test-object factory library that builds model/ORM instances for fixtures instead of hand-written setup.
 **Kind:** tech
@@ -796,6 +934,12 @@ Adopt it on an existing codebase by demoting the noisy checks to warnings first,
 **Roles:** devtools/testing-and-mocking @1
 
 A factory is a class describing how to build one model instance: fields get defaults or sequences, `SubFactory` builds the related object a foreign key needs, and `post_generation` hooks fill many-to-many links -- so a test asks for `UserFactory(is_admin=True)` and receives a valid object with every other field filled plausibly. That is the point: a test should state only the attribute it is about, whereas hand-written fixtures restate every required column and therefore all break together the next time the model changes. It has ORM-specific bases for Django, SQLAlchemy, MongoEngine and plain objects, and pairs with Faker for realistic values. Reach for it once test setup turns repetitive; keep factories minimal and let each test override what it cares about, and remember `build()` never touches the database while `create()` does.
+
+### fake-indexeddb
+**Short:** In-memory IndexedDB implementation that lets code using IndexedDB run in Node tests.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
 
 ### faker
 **Short:** Generates realistic fake names, addresses and other field data for test fixtures and factories.
@@ -877,6 +1021,12 @@ It pairs with bison, which calls `yylex()` for each token. For a new project a h
 **Lang:** java
 **Roles:** devtools/testing-and-mocking @1, data-movement/event-streaming-and-processing @2
 
+### FoundationDB simulation
+**Short:** FoundationDB's deterministic simulation framework that runs the whole cluster in one thread under injected faults and replays failures.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** devtools/testing-and-mocking @1, data-access/transactions-and-consistency @3
+
 ### freezegun
 **Short:** Pytest-friendly library that freezes or travels datetime.now() so time-sensitive code is deterministic.
 **Kind:** tech
@@ -935,11 +1085,29 @@ It speaks the OpenAI-compatible chat and completions APIs as well as Triton's, s
 **Lang:** go
 **Roles:** devtools/compiler-toolchain-and-codegen @1, devtools/build-and-dependency-management @2
 
+### go build -gcflags=-l
+**Short:** Go build flag that turns inlining off, used to measure how much inlining contributes to a benchmark.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/compiler-toolchain-and-codegen @1, observability/profiling-and-performance @3
+
 ### go build -gcflags=-m
 **Short:** Go build flag that prints escape analysis and inlining decisions, so you can see which values go to the heap.
 **Kind:** api
 **Lang:** go
 **Roles:** devtools/compiler-toolchain-and-codegen @1, observability/profiling-and-performance @2
+
+### go build -gcflags=-m=2
+**Short:** Go build flag that prints detailed escape analysis, including the assignment chain that moved a value to the heap.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/memory-processes-and-os @3
+
+### go build -gcflags=all=-m
+**Short:** Go build flag that prints escape analysis decisions for every package in the build, dependencies included.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/memory-processes-and-os @3
 
 ### go build -pgo=off
 **Short:** Go build flag that ignores the default.pgo profile, so you can measure what PGO gave.
@@ -983,11 +1151,29 @@ It speaks the OpenAI-compatible chat and completions APIs as well as Triton's, s
 **Lang:** go
 **Roles:** devtools/build-and-dependency-management @1
 
+### go mod graph
+**Short:** Go command that prints the module requirement graph as edges, used to trace why a dependency is present.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/build-and-dependency-management @1
+
 ### go test
 **Short:** Go test runner with flags for race, cover, bench, fuzz and shuffle.
 **Kind:** tech
 **Lang:** go
 **Roles:** devtools/testing-and-mocking @1
+
+### go test -bench
+**Short:** Go test flag that runs benchmark functions and, with -benchmem, reports time, bytes and allocations per operation.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/testing-and-mocking @1, observability/profiling-and-performance @2
+
+### go test -cpu
+**Short:** Go test flag that runs tests and benchmarks at a list of GOMAXPROCS values to catch parallelism bugs.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/testing-and-mocking @1, runtime-systems/concurrency-and-async @2
 
 ### go test -race
 **Short:** Go test flag that turns on the race detector and fails the run when it sees an unsynchronised memory access.
@@ -995,9 +1181,27 @@ It speaks the OpenAI-compatible chat and completions APIs as well as Triton's, s
 **Lang:** go
 **Roles:** devtools/testing-and-mocking @1, runtime-systems/concurrency-and-async @2
 
+### go tool
+**Short:** Go command that builds and runs a module's tools declared by tool directives in go.mod.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/build-and-dependency-management @1
+
 ### go tool cgo
 **Short:** Go command that runs cgo and writes its generated glue files.
 **Kind:** tech
+**Lang:** go
+**Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### go tool compile
+**Short:** Go compiler entry point that, with -S, prints the generated assembly to confirm what the optimizer did.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### go tool compile -S
+**Short:** Go compiler flag that prints the assembly for a package, the ground truth for inlining and generic dictionary passing.
+**Kind:** api
 **Lang:** go
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
@@ -1019,6 +1223,12 @@ It speaks the OpenAI-compatible chat and completions APIs as well as Triton's, s
 **Lang:** go
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
+### go version
+**Short:** Go command that, with -m on a binary, prints its Go version, module list, VCS revision and build settings.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/build-and-dependency-management @1, security/supply-chain-and-runtime-security @2
+
 ### go vet
 **Short:** Go toolchain command that reports suspect code: lost cancels, copied locks and printf format mismatches. It runs by default under go test.
 **Kind:** tech
@@ -1037,17 +1247,35 @@ It speaks the OpenAI-compatible chat and completions APIs as well as Triton's, s
 **Lang:** go
 **Roles:** devtools/static-analysis-and-linting @1, runtime-systems/concurrency-and-async @2
 
+### go vet structtag
+**Short:** Go vet analyzer that reports malformed struct tags and duplicate JSON or XML field names.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/static-analysis-and-linting @1
+
 ### go work
 **Short:** Go command group for multi-module workspaces: init, use, sync, edit.
 **Kind:** tech
 **Lang:** go
 **Roles:** devtools/build-and-dependency-management @1
 
+### go-arch-lint
+**Short:** Linter that checks Go import edges against declared architecture layers in a YAML file.
+**Kind:** tech
+**Lang:** go
+**Roles:** devtools/static-analysis-and-linting @1
+
 ### go.uber.org/goleak
 **Short:** Go test helper from Uber that fails a test when it leaves a goroutine running.
 **Kind:** tech
 **Lang:** go
 **Roles:** devtools/testing-and-mocking @1, runtime-systems/concurrency-and-async @2
+
+### godepgraph
+**Short:** Tool that draws the package import graph of a Go program as a Graphviz diagram.
+**Kind:** tech
+**Lang:** go
+**Roles:** devtools/static-analysis-and-linting @1
 
 ### gofmt
 **Short:** Go source formatter that prints code in the one canonical layout.
@@ -1096,6 +1324,12 @@ It speaks the OpenAI-compatible chat and completions APIs as well as Triton's, s
 **Kind:** api
 **Lang:** go
 **Roles:** devtools/static-analysis-and-linting @1, runtime-systems/concurrency-and-async @3
+
+### gomock
+**Short:** Mock generation and assertion library for Go interfaces, maintained by Uber as go.uber.org/mock.
+**Kind:** tech
+**Lang:** go
+**Roles:** devtools/testing-and-mocking @1
 
 ### Google AutoService
 **Short:** Annotation processor that generates META-INF/services entries so a class is discoverable by ServiceLoader.
@@ -1336,6 +1570,12 @@ Scenarios chain attacks with escalating magnitude and check a health signal betw
 **Lang:** *
 **Roles:** devtools/testing-and-mocking @1
 
+### happy-dom
+**Short:** DOM implementation in JavaScript for tests, smaller and faster than jsdom, used as a Vitest environment.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
 ### hatch
 **Short:** Modern Python project manager: PEP 517 builds, environment management, scripts and publishing from pyproject.toml.
 **Kind:** tech
@@ -1397,6 +1637,12 @@ That makes it the shortest path to property-testing an API against its own contr
 An interface or abstract class annotated `@Value.Immutable` triggers an annotation processor at compile time, which generates a final class with private fields, a builder, `equals`/`hashCode`/`toString`, and defensive copies of collections. Mandatory attributes are checked in `build()`, which throws listing every field still unset, so forgetting to set an amount fails at construction rather than as a null three layers away.
 
 Reach for it for value types where construction correctness matters and there are enough optional fields that telescoping constructors have stopped scaling. Records cover the simple cases in modern Java with no dependency; Immutables earns its keep when you want the generated builder, defaults, derived attributes and staged builders that force required fields to be supplied in order.
+
+### import-boss
+**Short:** Kubernetes tool that enforces allowed and forbidden Go import paths per directory from rules files.
+**Kind:** tech
+**Lang:** go
+**Roles:** devtools/static-analysis-and-linting @1
 
 ### incremental APT
 **Short:** Declaring an annotation processor incremental so Gradle can rerun it only for changed sources, not the whole build.
@@ -1596,6 +1842,12 @@ A Jepsen test drives a real cluster with concurrent client operations while a ne
 
 It matters to engineers who will never write a test with it, because its published reports are the reason many databases' real guarantees are documented at all. Read the report for a datastore before believing its marketing on consistency.
 
+### Jest
+**Short:** JavaScript test framework with mocking and snapshots built in, the default in React Native projects.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
 ### jextract
 **Short:** JDK tool generating Java FFM bindings straight from C header files, replacing hand-written JNI glue.
 **Kind:** tech
@@ -1707,6 +1959,18 @@ Use it where invariants are stronger than examples: a round-trip through a seria
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
+### jscodeshift
+**Short:** Codemod runner built on Babel and recast that rewrites JavaScript and keeps the original formatting.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### jsdom
+**Short:** JavaScript implementation of the DOM and HTML standards that lets front-end code run and be tested in Node.js.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
 ### JSR 269: javax.annotation.processing
 **Short:** Java's standard annotation processing API, letting a processor read declarations and generate sources at compile time.
 **Kind:** api
@@ -1724,7 +1988,7 @@ JUnit 5 is three parts rather than one library: the Platform, which discovers an
 The everyday additions are `@ParameterizedTest` with its argument sources, `@Nested` classes for grouping context, `@DisplayName`, conditional execution and `assertAll`. Note that assertions stay deliberately minimal — AssertJ is what most projects add for readable failures.
 
 ### JUnit 6
-**Short:** The current Java test framework: @Test, @ParameterizedTest, lifecycle callbacks and the @ExtendWith extension model.
+**Short:** Java test framework with @Test, @ParameterizedTest, lifecycle callbacks and the @ExtendWith extension model.
 **Kind:** tech
 **Lang:** java
 **Roles:** devtools/testing-and-mocking @1
@@ -1733,15 +1997,7 @@ JUnit 6 keeps the Jupiter programming model — `@Test`, `@ParameterizedTest`, `
 
 Migration from a recent 5.x is mostly a version bump plus removing whatever the deprecation warnings named, and the BOM is the way to do it so the engine and API cannot drift apart. Check third-party extensions for a compatible release before upgrading; that is the usual blocker.
 
-### JUnit 6 lifecycle
-**Short:** JUnit's fixed test skeleton of BeforeAll/BeforeEach/test/AfterEach/AfterAll into which your fixture steps are injected.
-**Kind:** concept
-**Lang:** java
-**Roles:** devtools/testing-and-mocking @1, apis-frameworks/design-patterns-and-principles @2
-
-The skeleton is fixed and the framework owns it: `@BeforeAll` once per class on a static method, then for each test `@BeforeEach`, the test method, `@AfterEach`, and finally `@AfterAll`. Your setup and teardown steps are injected into that sequence rather than sequenced by you, which is the template method pattern in its most widely used form — and why an instance is created fresh per test method unless `@TestInstance(PER_CLASS)` says otherwise.
-
-The consequence to internalise is isolation: shared mutable state that survives between tests produces order-dependent failures that only appear when someone runs the class in a different order or in parallel. Extensions hook the same phases, so a `@BeforeEach` and an extension callback compose predictably rather than fighting each other.
+The lifecycle is fixed and the framework owns it: `@BeforeAll` once per class on a static method, then for each test `@BeforeEach`, the test method, `@AfterEach`, and finally `@AfterAll`. Your setup and teardown steps go into that sequence, which is the template method pattern in its most common form. JUnit also makes a fresh instance per test method unless `@TestInstance(PER_CLASS)` says otherwise, so shared mutable state between tests shows up as order-dependent failures.
 
 ### JUnit Jupiter
 **Short:** The JUnit 5 programming model: test lifecycle, assertions, parameterized and nested tests on a Java 17 baseline.
@@ -1820,6 +2076,18 @@ Its Gherkin steps are HTTP verbs and JSON assertions rather than sentences you h
 
 Reach for it on the JVM when API tests should be readable and maintainable by people who are not writing the service, or when contract-style checks live beside the build. The tradeoff is a bespoke DSL: complex logic ends up awkward, and you are relying on the framework's own expression language rather than plain Java.
 
+### knip
+**Short:** Tool that finds unused files, exports and dependencies in JavaScript and TypeScript projects so dead code can go.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
+### Knossos
+**Short:** Jepsen linearizability checker that searches a recorded operation history for a valid sequential order.
+**Kind:** tech
+**Lang:** *
+**Roles:** devtools/testing-and-mocking @1, data-access/transactions-and-consistency @2
+
 ### Kotlin compiler
 **Short:** Compiler for Kotlin that targets the JVM, JavaScript, native code and WebAssembly.
 **Kind:** tech
@@ -1881,6 +2149,12 @@ Choose between the downstream distributions on support and platform coverage rat
 **Kind:** tech
 **Lang:** java
 **Roles:** devtools/testing-and-mocking @1
+
+### lint-staged
+**Short:** Git hook helper that runs linters and formatters on staged files only, so pre-commit checks stay fast.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
 
 ### litmus7
 **Short:** Tool that runs litmus tests on real hardware to check memory model behavior.
@@ -1968,6 +2242,12 @@ Weigh that dependence on unsupported compiler internals against the boilerplate 
 **Kind:** tech
 **Lang:** rust
 **Roles:** devtools/testing-and-mocking @1, runtime-systems/concurrency-and-async @2
+
+### Madge
+**Short:** Tool that draws the module graph of a JavaScript project and finds circular dependencies.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
 
 ### madsim
 **Short:** Deterministic simulator for distributed Rust systems that replaces Tokio time, networking and randomness with seeded versions.
@@ -2123,6 +2403,12 @@ That symmetry is the point — one artifact drives both the mock and the conform
 **Lang:** rust
 **Roles:** devtools/testing-and-mocking @1
 
+### mockery
+**Short:** Code generator that writes testify mock implementations of Go interfaces.
+**Kind:** tech
+**Lang:** go
+**Roles:** devtools/testing-and-mocking @1
+
 ### mockgen
 **Short:** Go tool that generates mock implementations of interfaces for tests.
 **Kind:** tech
@@ -2222,6 +2508,12 @@ Multiple scenarios cover different distributions or variable sets. Container ins
 **Kind:** tech
 **Lang:** go
 **Roles:** devtools/testing-and-mocking @1, devtools/compiler-toolchain-and-codegen @2
+
+### MSW
+**Short:** Mock Service Worker: intercepts HTTP requests at the network layer in Node and the browser, so tests and demos mock APIs without stubbing fetch.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
 
 ### musl-gcc
 **Short:** GCC wrapper that links against musl libc for static binaries.
@@ -2355,6 +2647,12 @@ Keep it behind a profile and give it a dedicated CI job: a native build takes mi
 
 It answers the question behind most link failures directly: does this library actually export the symbol the linker says is undefined, and is the name mangled as the caller expects — the usual culprit being a C++ declaration that needed `extern "C"`. For sections, relocations and dynamic dependencies, use `readelf` or `objdump`.
 
+### npm
+**Short:** Default Node.js package manager and registry client that installs dependencies into node_modules and publishes packages.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+
 ### NullAway
 **Short:** Java compiler plugin from Uber that checks null safety at build time.
 **Kind:** tech
@@ -2449,6 +2747,12 @@ Those matter specifically for long-running native services, where PGO and a gene
 **Lang:** java
 **Roles:** devtools/build-and-dependency-management @1
 
+### oxlint
+**Short:** Rust JavaScript and TypeScript linter from the Oxc project, with type-aware rules through tsgolint.
+**Kind:** tech
+**Lang:** rust
+**Roles:** devtools/static-analysis-and-linting @1
+
 ### Packwerk
 **Short:** Shopify static checker for package boundaries in Ruby on Rails apps.
 **Kind:** tech
@@ -2483,6 +2787,12 @@ The direction is what distinguishes it: the contract records only what consumers
 **Kind:** spec
 **Lang:** python
 **Roles:** devtools/build-and-dependency-management @1
+
+### Percy
+**Short:** Hosted visual testing service that takes page snapshots in CI and shows pixel diffs for review on each pull request.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
 
 ### perf_analyzer
 **Short:** Triton's load generator: sweeps concurrency and batch size, reporting throughput, latency percentiles and queue time.
@@ -2599,6 +2909,12 @@ PMD parses source into an AST and runs rules over it — long methods, long para
 
 That is how design smells get numbers attached: an SRP or ISP argument stops being a matter of taste once a class trips a coupling threshold. Run it with a tuned ruleset, though — the defaults are noisy on real code, and a build failing on hundreds of low-value warnings gets ignored, which is worse than not running it at all.
 
+### pnpm
+**Short:** Package manager that keeps one content-addressed store and links packages into strict node_modules, which stops phantom dependencies.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+
 ### poetry
 **Short:** All-in-one Python project tool: dependency resolution with a lockfile, virtualenv management, build and publish.
 **Kind:** tech
@@ -2624,6 +2940,12 @@ It was the tool that made lockfiles normal in Python and remains a solid default
 A config file names hook repositories and pinned revisions, and the framework clones each one into its own isolated environment — so a Python formatter, a Go secret scanner and a shell linter coexist without anyone installing three toolchains globally. Hooks run against staged files only, which keeps the commit-time check fast, and a run-all-files mode is what you use when adopting it or when a hook set changes.
 
 Run it in CI as well as locally. A developer can bypass the hook with a no-verify flag, so the local run is a convenience and the CI run is the actual gate.
+
+### Prettier
+**Short:** Opinionated code formatter that reprints JavaScript, TypeScript, CSS and more from the AST, so teams stop arguing about style.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
 
 ### probe-rs
 **Short:** Toolkit that flashes and debugs embedded targets through debug probes, with cargo flash, cargo embed and a DAP debug server.
@@ -2697,6 +3019,12 @@ PTX is a virtual ISA, not machine code, so something has to lower it to the SASS
 
 `-Xptxas -v` is the flag worth remembering: it prints per-kernel register count, shared-memory and constant-memory use, and spill load and store bytes. Registers per thread determine occupancy, and any spill traffic means the working set exceeded the register file and is now hitting local memory. Cap it with `--maxrregcount` or `__launch_bounds__` and re-measure, since fewer registers buys occupancy at the cost of spills.
 
+### publint
+**Short:** Linter for a packed npm package that finds missing files, wrong exports and bad entry-point fields before you publish.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1, devtools/build-and-dependency-management @2
+
 ### py_compile
 **Short:** Python stdlib module that compiles source to .pyc bytecode ahead of time and populates the __pycache__ directory.
 **Kind:** api
@@ -2718,6 +3046,12 @@ Enable it in the mypy config for any codebase where Pydantic models are the data
 **Kind:** tech
 **Lang:** rust, python
 **Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### PyPI
+**Short:** Python Package Index: the public package registry that pip installs from, with trusted publishing and project quarantine.
+**Kind:** tech
+**Lang:** python
+**Roles:** devtools/build-and-dependency-management @1, security/supply-chain-and-runtime-security @2
 
 ### PyPI JSON API
 **Short:** PyPI HTTP API that returns package metadata as JSON.
@@ -2817,6 +3151,12 @@ The suite has to be genuinely independent for this to work, and parallelising is
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
+### React Testing Library
+**Short:** Testing Library adapter for React that renders a component and queries the DOM by role and text, the way a user finds it.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1, frontend/ui-framework @3
+
 ### Reactive Streams TCK
 **Short:** Conformance test kit proving a custom Publisher/Subscriber obeys the Reactive Streams backpressure specification.
 **Kind:** tech
@@ -2856,6 +3196,12 @@ The day-to-day use is diagnosing dynamic linking: `-d` lists the `NEEDED` shared
 A GUI workbench for compiled JVM classes: it opens a jar, decompiles with a choice of engines, and — the part that distinguishes it from a plain decompiler — lets you edit and save the result, either by recompiling the decompiled source against the rest of the jar or by editing the bytecode instructions directly, with a verifier catching stack and frame errors before the class is written back.
 
 Reach for it to patch a binary you cannot rebuild: a hardcoded endpoint in a vendor jar, a check in a legacy artifact whose source is lost, or an obfuscated class you are studying. Treat any patched jar as unsupported and unreproducible, and note that editing signed jars invalidates the signature.
+
+### recast
+**Short:** JavaScript AST printer that reprints only the changed nodes and keeps the rest of the formatting, used by jscodeshift.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1
 
 ### Redocly CLI
 **Short:** CLI that lints, bundles and builds docs for OpenAPI, AsyncAPI and Arazzo documents.
@@ -2927,6 +3273,12 @@ As a Maven or Gradle plugin it fails the build on an unaccepted break, which is 
 **Short:** Proof assistant, formerly named Coq, that checks proofs by machine.
 **Kind:** tech
 **Lang:** *
+**Roles:** devtools/static-analysis-and-linting @1
+
+### rowserrcheck
+**Short:** Go linter that reports database/sql code which iterates rows without checking rows.Err.
+**Kind:** tech
+**Lang:** go
 **Roles:** devtools/static-analysis-and-linting @1
 
 ### ruff
@@ -3107,6 +3459,12 @@ Point every build at the group URL rather than at Maven Central or npm directly.
 
 SpotBugs is the maintained continuation of FindBugs: it analyses compiled bytecode rather than source, matching several hundred bug patterns grouped into categories -- correctness, bad practice, multithreaded correctness, performance, security -- each reported with a confidence and a priority. Working on bytecode is what lets it catch what a reader skims past: an `equals` with no `hashCode`, boxed types compared with `==`, a resource not closed on every path, a field read outside synchronization that is written inside it, a null dereference on one branch. It is also the limitation -- it sees what the compiler emitted, so generated or heavily rewritten code produces noise, and the `find-sec-bugs` plugin is what adds injection and crypto-misuse detectors. Wire it into the build with an exclusion filter and a failure threshold, and treat it as a complement to a source-level linter and never as a substitute for tests.
 
+### Spring AOT
+**Short:** Spring build step that generates bean definitions ahead of time, so startup skips scanning and supports GraalVM native images.
+**Kind:** tech
+**Lang:** java
+**Roles:** devtools/compiler-toolchain-and-codegen @1, apis-frameworks/dependency-injection-and-config @2
+
 ### Spring Boot @MockitoBean
 **Short:** Spring Boot annotation replacing a bean with a Mockito mock in a slice test, without static-state surgery.
 **Kind:** api
@@ -3235,6 +3593,18 @@ The module's most consequential feature is not an API but the `TestContext` fram
 
 Around it sit MockMvc and `WebTestClient` for the web layer, `@Sql` for per-test data setup, `@Transactional` on a test method to roll back automatically at the end, `@MockitoBean` to replace a bean in the context, and `@DynamicPropertySource`, which is how a Testcontainers-assigned port reaches the context's properties.
 
+### SpringApplication.from
+**Short:** Spring Boot method that starts the app from a test main class, used to run it locally against Testcontainers services.
+**Kind:** api
+**Lang:** java
+**Roles:** devtools/testing-and-mocking @1
+
+### sqlclosecheck
+**Short:** Go linter that reports sql.Rows and sql.Stmt values that are never closed.
+**Kind:** tech
+**Lang:** go
+**Roles:** devtools/static-analysis-and-linting @1
+
 ### starlette.testclient.TestClient
 **Short:** Synchronous in-process test client that drives an ASGI app end to end without starting a server.
 **Kind:** api
@@ -3322,6 +3692,12 @@ The pairing to know is Failsafe, its sibling bound to `integration-test` and `ve
 **Lang:** rust
 **Roles:** devtools/compiler-toolchain-and-codegen @1
 
+### syncpack
+**Short:** Tool that finds and fixes mismatched dependency versions across the package.json files of a monorepo.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+
 ### sysbench
 **Short:** Lua-scripted database and system benchmark driver.
 **Kind:** tech
@@ -3387,6 +3763,18 @@ Against a real broker you actually exercise consumer group rebalancing, offset c
 **Kind:** api
 **Lang:** go
 **Roles:** devtools/testing-and-mocking @1
+
+### Testing Library
+**Short:** Family of DOM test helpers that query by accessible role and text, so tests do not depend on markup details.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
+### testing/synctest
+**Short:** Go standard-library package that runs a test in a bubble with a fake clock, so tests of channel and timer code are deterministic.
+**Kind:** api
+**Lang:** go
+**Roles:** devtools/testing-and-mocking @1, runtime-systems/concurrency-and-async @2
 
 ### TestModel
 **Short:** A stub LLM returning canned responses, so agent unit tests run deterministically without calling a provider.
@@ -3454,6 +3842,48 @@ That combination made it the standard for editor syntax highlighting, structural
 **Lang:** rust
 **Roles:** devtools/testing-and-mocking @1
 
+### ts-morph
+**Short:** Wrapper over the TypeScript Compiler API with a simpler object model, used to write code analysis and codemods.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### ts-reset
+**Short:** Library that makes built-in TypeScript types stricter, for example JSON.parse and fetch bodies return unknown instead of any.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
+### ts-toolbelt
+**Short:** Type-level standard library for TypeScript with arithmetic, list and object type operations.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/runtime-internals-and-types @3
+
+### tsc6
+**Short:** TypeScript 6.0 compiler published as @typescript/typescript6, kept for the JavaScript Compiler API that codemods and tools import.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### tsd
+**Short:** Test tool for TypeScript type declarations that runs type assertions at compile time to catch breaking changes in public types.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
+### TSTyche
+**Short:** Type test runner that checks TypeScript type assertions against each compiler version in a support window.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
+
+### tsx
+**Short:** esbuild-based runner that executes TypeScript files in Node.js, with watch mode and tsconfig paths.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1
+
 ### Turborepo
 **Short:** JavaScript monorepo build orchestrator: task graph, content-hash remote caching and affected-target builds.
 **Kind:** tech
@@ -3486,11 +3916,35 @@ The modern practice is not to hold a token at all: PyPI's trusted publishing let
 **Lang:** rust
 **Roles:** devtools/static-analysis-and-linting @1
 
+### type-coverage
+**Short:** Tool that reports the percentage of TypeScript expressions that are not any, with a threshold flag for CI.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
+### type-fest
+**Short:** Library of TypeScript utility types such as SetRequired, Simplify and CamelCasedProperties, so projects do not write them again.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/compiler-toolchain-and-codegen @1, runtime-systems/runtime-internals-and-types @3
+
+### typescript-eslint
+**Short:** Parser and ESLint plugin that lets lint rules read TypeScript type information, such as floating promises or unsafe any.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/static-analysis-and-linting @1
+
 ### TypeVisitor
 **Short:** javax.lang.model visitor over Java types during annotation processing, with versioned abstract base classes.
 **Kind:** api
 **Lang:** java
 **Roles:** devtools/compiler-toolchain-and-codegen @1, apis-frameworks/design-patterns-and-principles @2
+
+### UBSan
+**Short:** UndefinedBehaviorSanitizer: Clang and GCC instrumentation that reports undefined behavior in C and C++ at runtime.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** devtools/testing-and-mocking @1
 
 ### UniFFI
 **Short:** Mozilla's binding generator that exposes one Rust library to Kotlin, Swift and Python from proc-macro attributes or a UDL file.
@@ -3503,6 +3957,12 @@ The modern practice is not to hold a token at all: PyPI's trusted publishing let
 **Kind:** tech
 **Lang:** *
 **Roles:** devtools/compiler-toolchain-and-codegen @1
+
+### user-event
+**Short:** Testing Library companion that simulates full user interactions such as typing, clicks and keyboard focus moves.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1
 
 ### uv
 **Short:** Rust-based Python installer, resolver and project manager; 10-100x faster than pip, with locked syncs.
@@ -3577,6 +4037,12 @@ support for interpreters other than the one running it. Reach for it when the is
 need is Python-level and the rest of the dependency graph is wheels. It says nothing about
 system libraries or drivers, so a reproducible build still needs a lockfile and, for anything
 with native dependencies, an image.
+
+### Vitest
+**Short:** Test runner that reuses the Vite transform pipeline, with a Jest-compatible API, sharding and watch mode.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/testing-and-mocking @1, frontend/bundler-and-js-toolchain @3
 
 ### wabt
 **Short:** WebAssembly Binary Toolkit for converting and inspecting wasm.
@@ -3702,6 +4168,13 @@ It is macOS-only and large, and command-line-only work needs just the Command Li
 yacc takes a grammar written as BNF-like productions with fragments of C attached to each rule, and emits the source of a bottom-up LALR(1) parser — the tables, the state machine, and the driver loop — traditionally paired with lex, which generates the tokenizer it pulls from. Instead of hand-writing a parser you declare the language's structure and its operator precedence and let the tool derive the automaton.
 
 Its vocabulary outlived it: shift-reduce and reduce-reduce conflicts, precedence declarations to resolve the dangling else, and the whole LALR mental model come from here, and they still describe what modern generators do. New work normally uses a descendant such as bison or a parser-combinator library, but reading a conflict report is the same skill.
+
+### Yarn
+**Short:** JavaScript package manager from the Yarn project, with workspaces, Plug'n'Play installs and zero-install caches.
+**Kind:** tech
+**Lang:** js
+**Roles:** devtools/build-and-dependency-management @1
+**Link:** https://yarnpkg.com/
 
 ### YCSB
 **Short:** Yahoo benchmark that loads data stores with Zipfian, uniform and read-recent key workloads.

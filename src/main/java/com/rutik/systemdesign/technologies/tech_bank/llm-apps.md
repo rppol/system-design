@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: llm-apps -->
 
-The 306 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 312 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **LLM apps & agents** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -760,6 +760,12 @@ Reach for it for wide, independent investigation and for long jobs whose interme
 **Lang:** *
 **Roles:** llm-apps/agent-framework @1, llm-apps/agentic-environments @2
 
+### Claude Platform on AWS
+**Short:** Anthropic's Claude Platform offered through AWS, where Agent Skills is available as on the first-party API.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
+
 ### claude_desktop_config.json
 **Short:** Claude Desktop's config file declaring which MCP servers to launch, with their commands, arguments and environment.
 **Kind:** api
@@ -887,6 +893,18 @@ Reach for it when an agent writes code that must actually run and you do not wan
 **Lang:** *
 **Roles:** llm-apps/model-api-providers @1
 **Link:** https://api-docs.deepseek.com/
+
+### DeepSeek V4 Flash
+**Short:** Smaller and cheaper tier of the DeepSeek V4 open-weight model family, used for coding and general tasks.
+**Kind:** model
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
+
+### DeepSeek V4 Pro
+**Short:** Larger tier of the DeepSeek V4 open-weight model family, strong at code generation.
+**Kind:** model
+**Lang:** *
+**Roles:** llm-apps/model-api-providers @1
 
 ### DevTools MCP
 **Short:** Chrome DevTools MCP server that gives agents DOM snapshots, screenshots and navigation.
@@ -1611,6 +1629,12 @@ The specification defines the message set -- initialize and capabilities, tool l
 
 Read it when writing a server or client from scratch, or when debugging behaviour an SDK abstracts. The practical caveat is that it moves: capabilities have been added across revisions, so supports MCP is not a single level of support, and the honest question about any implementation is which dated version it targets and which optional features it actually implements.
 
+### MCP TypeScript SDK
+**Short:** Official TypeScript SDK for building Model Context Protocol servers and clients, including the MCP authorization flow.
+**Kind:** tech
+**Lang:** js
+**Roles:** llm-apps/tool-use-and-mcp @1
+
 ### mcp-cli
 **Short:** Command-line MCP client for listing and invoking a server's tools, resources and prompts while developing or debugging.
 **Kind:** tech
@@ -2108,6 +2132,12 @@ It drives Chrome over the DevTools protocol from Node, exposing navigation, sele
 
 Reach for it when you want scripted, deterministic browser work and the pages are known. For new projects Playwright, from the same lineage, covers more browsers and more languages and is usually the better default. As an agent substrate it is the bottom layer: an LLM-driven wrapper still has to decide what representation of the page to show the model, which is the actual design problem.
 
+### Puppeteer MCP
+**Short:** MCP server that exposes Puppeteer browser automation as tools, so an agent can open pages, click and take screenshots.
+**Kind:** tech
+**Lang:** js
+**Roles:** llm-apps/agentic-environments @1, llm-apps/tool-use-and-mcp @2
+
 ### PyAutoGUI
 **Short:** Cross-platform Python library driving real mouse and keyboard events for desktop automation and computer-use agents.
 **Kind:** tech
@@ -2259,6 +2289,12 @@ Reach for it when you want breadth of coverage cheaply. The consequence is a two
 **Kind:** api
 **Lang:** python
 **Roles:** llm-apps/tool-use-and-mcp @1, search-retrieval/lexical-and-hybrid-search @3
+
+### skills-ref
+**Short:** CLI that validates Agent Skills folders, checking frontmatter and naming against the spec.
+**Kind:** tech
+**Lang:** *
+**Roles:** llm-apps/tool-use-and-mcp @1
 
 ### Skyvern
 **Short:** LLM+vision browser automation agent that fills forms and drives workflows on sites without hand-written selectors.

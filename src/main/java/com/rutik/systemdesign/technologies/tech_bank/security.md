@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: security -->
 
-The 395 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 418 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Security & identity** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -71,6 +71,19 @@ Reach for it when one library must span several model types and both white-box a
 **Kind:** api
 **Lang:** java
 **Roles:** security/secrets-and-cryptography @1
+
+### age
+**Short:** File encryption tool and format with small explicit keys and no config, used by SOPS to encrypt secrets in Git.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/secrets-and-cryptography @1
+**Link:** https://age-encryption.org/
+
+### AgentDojo
+**Short:** Benchmark that measures how well tool-using agents complete tasks while resisting prompt injection hidden in tool results.
+**Kind:** dataset
+**Lang:** python
+**Roles:** security/ai-safety-and-guardrails @1, ml-lifecycle/evaluation-and-benchmarks @2
 
 ### AgentHarm
 **Short:** Benchmark of 110 harmful agent behaviours over synthetic tools that scores refusal and harm separately.
@@ -173,6 +186,12 @@ Argon2id is the memory-hard password hash OWASP recommends, because raising the 
 ARX is an anonymization workbench: you load a table, mark each column as identifying, quasi-identifying, sensitive or insensitive, supply generalization hierarchies such as a birth date to a year or a postcode to its first digits, and it searches transformations satisfying the privacy model you chose while losing as little utility as possible. It reports both sides of that trade, giving re-identification risk under prosecutor, journalist and marketer attacker models next to information-loss metrics.
 
 Reach for it before releasing or sharing a microdata table, where the deliverable is the dataset itself and the release has to be defensible. It works on static tabular data, not streams or free text, and the guarantees are syntactic: k-anonymity bounds linkage but is not differential privacy and composes badly across repeated releases of the same population.
+
+### Auth.js
+**Short:** Authentication library for JavaScript web frameworks that handles OAuth providers, sessions and route handlers.
+**Kind:** tech
+**Lang:** js
+**Roles:** security/authentication-and-identity @1
 
 ### Auth0
 **Short:** Managed identity provider and OAuth2/OIDC authorization server with social login, SAML and custom claim actions.
@@ -461,6 +480,12 @@ Everything routes through the intercepting proxy: point a browser at Burp, the t
 
 It is the standard tool for manual web application testing, with an extension ecosystem covering the specialised cases. The split matters commercially, since the Community edition has no active scanner and throttles Intruder, so serious use means the Professional licence. Test only what you are authorised to test: active scanning sends real attack traffic and writes real data.
 
+### capsh
+**Short:** libcap shell wrapper that prints and changes Linux capability sets, used to check what a process may do.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1, runtime-systems/memory-processes-and-os @2
+
 ### cargo-audit
 **Short:** Checks Cargo.lock against the RustSec advisory database for crates with known vulnerabilities.
 **Kind:** tech
@@ -522,6 +547,12 @@ Reach for it when one permission model must hold across services in different la
 You install issuers describing where certificates come from, whether an ACME provider such as Let's Encrypt using an HTTP or DNS challenge, an internal certificate authority, or Vault, and then request certificates as ordinary Kubernetes resources. The controller performs the challenge, writes the key and certificate into a Secret that your Ingress or workload mounts, and renews well before expiry without anyone remembering to. An annotation on an Ingress makes the whole cycle automatic per hostname.
 
 Reach for it in any cluster that terminates TLS, including internal traffic where a private CA issues short-lived certificates. The trap when setting it up is looping on failed issuance against the production ACME endpoint and hitting its rate limits, which locks you out for a week; develop against the staging endpoint and switch over once issuance succeeds. DNS challenges are the route for wildcard certificates and for hosts not reachable from the internet.
+
+### cert-manager csi-driver
+**Short:** cert-manager CSI driver that mounts a per-Pod certificate whose private key is made on the node and never stored as a Secret.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/secrets-and-cryptography @1, platform-delivery/kubernetes-and-orchestration @2
 
 ### Checkov
 **Short:** Static security scanner for Terraform, CloudFormation and Kubernetes manifests with Python-authored policy rules.
@@ -695,6 +726,12 @@ Stay in the recipes layer unless you know precisely which primitive you need, an
 **Lang:** *
 **Roles:** security/supply-chain-and-runtime-security @1
 
+### CSP Evaluator
+**Short:** Google tool that grades a Content Security Policy and lists the directives an attacker can bypass.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1, frontend/browser-platform-apis @3
+
 ### Curity Identity Server
 **Short:** FAPI 2.0 certified authorization server with PAR, RAR and CIBA for financial use.
 **Kind:** tech
@@ -782,6 +819,12 @@ Reach for it on the verifier side of a decentralized-identity flow, where a cred
 **Kind:** tech
 **Lang:** *
 **Roles:** security/supply-chain-and-runtime-security @1, platform-delivery/container-and-image @2
+
+### DOMPurify
+**Short:** Browser HTML sanitizer that removes unsafe markup with an allowlist, so untrusted HTML cannot run script and cause XSS.
+**Kind:** tech
+**Lang:** js
+**Roles:** security/supply-chain-and-runtime-security @1, frontend/browser-platform-apis @2
 
 ### Doppler
 **Short:** SaaS secrets manager that keeps secrets for apps and CI in one place and syncs them to each environment.
@@ -1025,6 +1068,12 @@ Use it for anything that must not sit in a repo or be baked into an image — da
 **Lang:** *
 **Roles:** security/authentication-and-identity @1
 
+### getpcaps
+**Short:** libcap tool that prints the capability sets of running processes by PID.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1, runtime-systems/memory-processes-and-os @2
+
 ### gh attestation
 **Short:** GitHub CLI command that downloads and verifies artifact attestations.
 **Kind:** api
@@ -1079,6 +1128,12 @@ Run it over full history in CI and as a fast pre-commit hook locally. A hit in h
 GnuPG is the reference OpenPGP implementation. It manages a keyring of public and private keys, encrypts a file to one or more recipients by generating a random session key and wrapping it per recipient, and produces signatures either attached or detached in a separate file. `gpg --verify` checks a signature against a key in your ring, which is the mechanism behind signed release artifacts and package repository metadata, and `gpg-agent` holds the unlocked private key between operations.
 
 Reach for it when you must interoperate with the OpenPGP ecosystem, such as verifying a distribution's release signatures, signing commits and tags, or feeding the SOPS and pass workflows built on top of it. For new designs the awkwardness is well known: the web of trust rarely gets used properly, the CLI is unforgiving, and age or libsodium are far simpler when you only need to encrypt a file to a key you already have.
+
+### go-spiffe
+**Short:** Go library for the SPIFFE Workload API that fetches SVIDs and sets up mTLS with authorization checks.
+**Kind:** tech
+**Lang:** go
+**Roles:** security/authentication-and-identity @1
 
 ### Google Cloud KMS
 **Short:** Google Cloud managed service for encryption keys.
@@ -1139,6 +1194,12 @@ The server recovers population frequencies by a statistical decode against a can
 **Kind:** tech
 **Lang:** go
 **Roles:** security/supply-chain-and-runtime-security @1, devtools/static-analysis-and-linting @2
+
+### GPG
+**Short:** GNU Privacy Guard: OpenPGP tool for encryption and signatures, used to sign and verify Git commits and tags.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
 
 ### gpt-oss-safeguard
 **Short:** OpenAI open-weight model that classifies content against a policy given in the prompt.
@@ -1398,6 +1459,12 @@ Creation and verification are both fluent: `JWT.create()` sets claims and calls 
 
 Reach for it in a plain Java or non-Spring service that issues or checks its own tokens. Fetching a provider's rotating public keys is not included and needs the companion JWKS client library selecting by the token's `kid`. In Spring Boot prefer the resource-server starter, which wires the same validation from an issuer URI, and remember that verifying a signature is not authorization: expiry, audience and scope are still checks you make deliberately.
 
+### java-spiffe
+**Short:** Java library for the SPIFFE Workload API that fetches SVIDs and provides mTLS key and trust managers.
+**Kind:** tech
+**Lang:** java
+**Roles:** security/authentication-and-identity @1
+
 ### java-webauthn-server
 **Short:** Yubico Java server library for WebAuthn registration and login.
 **Kind:** tech
@@ -1456,11 +1523,23 @@ The API is a builder and a parser: `Jwts.builder()` sets claims and signs with a
 
 Reach for it in a service that mints its own tokens and wants a small opinionated surface. It deliberately covers JWS and JWE rather than the wider JOSE ecosystem, so fetching an external provider's JWKS is better served by Nimbus, or by Spring Security's resource server built on top of it. Always parse with an explicit key and check issuer, audience and expiry, because a token that parses is not a token you have authorized.
 
+### jose
+**Short:** JavaScript library for JWT, JWS, JWE and JWK that verifies tokens against a remote JWKS on any runtime.
+**Kind:** tech
+**Lang:** js
+**Roles:** security/authentication-and-identity @1, security/secrets-and-cryptography @2
+
 ### joserfc
 **Short:** Python JOSE library with JWK thumbprints and JWE.
 **Kind:** tech
 **Lang:** python
 **Roles:** security/authentication-and-identity @1
+
+### JSSE
+**Short:** Java Secure Socket Extension: the JDK's TLS implementation behind javax.net.ssl, with configurable named groups such as X25519MLKEM768.
+**Kind:** api
+**Lang:** java
+**Roles:** security/secrets-and-cryptography @1
 
 ### JwsHeader
 **Short:** Spring Security JWS header class, used for a DPoP proof header.
@@ -1580,6 +1659,12 @@ The 90-day lifetime is deliberate: it makes unautomated renewal untenable and it
 **Kind:** tech
 **Lang:** cpp
 **Roles:** security/secrets-and-cryptography @1
+
+### libseccomp
+**Short:** C library that builds seccomp-BPF syscall filters from rules, used by container runtimes to restrict system calls.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** security/supply-chain-and-runtime-security @1, runtime-systems/io-networking-and-syscalls @2
 
 ### libsodium
 **Short:** Modern, hard-to-misuse crypto library (Curve25519, XSalsa20, Poly1305) with bindings in nearly every language.
@@ -1949,6 +2034,12 @@ Treat it as the checklist for any new OAuth deployment and as the baseline that 
 
 It redirects unauthenticated users to the identity provider, such as Keycloak, keeps the session in a cookie, and passes the user's identity to the upstream app in headers. It suits internal dashboards and admin tools. The upstream app must accept traffic only from the proxy, or anyone can set those headers.
 
+### oauth4webapi
+**Short:** Low-level OAuth 2 and OpenID Connect client library for JavaScript that follows the specs closely.
+**Kind:** tech
+**Lang:** js
+**Roles:** security/authentication-and-identity @1
+
 ### OIDC
 **Short:** OpenID Connect: an identity layer over OAuth 2 issuing ID tokens; also used for keyless CI-to-cloud auth.
 **Kind:** spec
@@ -2056,6 +2147,24 @@ You write an authorization model of types and relations, store relationship tupl
 The successor to PALISADE, OpenFHE implements the main lattice schemes in one library, with BFV and BGV for exact integer arithmetic, CKKS for approximate real arithmetic, and the boolean schemes DM and CGGI for arbitrary gate evaluation and lookup tables. It supports bootstrapping, so a computation is not confined to a fixed multiplicative depth, and scheme switching to move between arithmetic and boolean styles inside one workload.
 
 Reach for it when the computation is deeper than a leveled scheme allows or needs comparisons and branching that arithmetic-only schemes cannot express; for a shallow inference circuit, SEAL through TenSEAL is a much smaller thing to adopt. The costs remain those of fully homomorphic encryption: ciphertext expansion of orders of magnitude, operations far slower than plaintext, bootstrapping expensive enough to dominate a run, and parameter selection that requires understanding the noise budget rather than accepting a default.
+
+### OpenID AuthZEN Authorization API
+**Short:** OpenID standard for the call from a policy enforcement point to a policy decision point, with evaluation and batch endpoints.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authorization-and-policy @1
+
+### OpenID CIBA Core
+**Short:** OpenID Client-Initiated Backchannel Authentication: the user approves a request on a separate device and the client polls, gets a ping or a push.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
+### OpenID Connect
+**Short:** Identity layer on OAuth 2.0 that adds the openid scope and a signed ID token, so a client learns who the user is.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
 
 ### OpenID Foundation FAPI conformance suite
 **Short:** OpenID Foundation test suite that checks FAPI 2.0 security profile conformance.
@@ -2303,6 +2412,12 @@ Deploy it wherever image signing is meant to be an actual control, because a sig
 **Roles:** security/zero-trust-access @1
 **Link:** https://www.pomerium.com/
 
+### pq.cloudflareresearch.com
+**Short:** Cloudflare test page that reports whether a browser or curl negotiated a post-quantum TLS key exchange.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/secrets-and-cryptography @1
+
 ### PromptArmor
 **Short:** Commercial multi-layer defense product detecting prompt injection and unsafe agent behaviour at runtime.
 **Kind:** tech
@@ -2318,6 +2433,12 @@ Deploy it wherever image signing is meant to be an actual control, because a sig
 Prowler runs a large library of individual checks against a cloud account using read-only credentials, with hundreds for AWS and growing coverage for Azure, Google Cloud and Kubernetes, and each finding names the resource, the severity and the remediation. Checks are grouped into compliance frameworks, so one scan reports against CIS benchmarks and against control sets such as PCI, HIPAA, SOC 2 or GDPR, with output to JSON, CSV, HTML or straight into Security Hub.
 
 Reach for it for an honest posture baseline and for evidence at audit time, especially across many accounts, since it is open source and needs no agent. Understand what it measures, namely configuration as it exists now rather than exploitability or runtime behaviour, so a long findings list needs triage and per-check suppression with a documented reason. A managed posture product buys continuous monitoring and drift alerting that a scheduled scan does not.
+
+### pscap
+**Short:** libcap-ng tool that lists running processes that hold Linux capabilities.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1, runtime-systems/memory-processes-and-os @2
 
 ### pwdlib[argon2,bcrypt]
 **Short:** Maintained Python password-hashing front end; PasswordHash.recommended() is argon2id and rehashes legacy hashes.
@@ -2370,6 +2491,12 @@ For OpenID Connect it ships a JWKS client that fetches a provider's public keys 
 PyRIT is a framework of composable pieces rather than a fixed benchmark: targets wrap the system under test, converters transform a seed prompt by encoding it, translating it, rewriting it as a story or hiding it in a document, scorers judge whether a response is harmful or the attack succeeded, and orchestrators drive the loop, including multi-turn strategies where one model attacks another and adapts. Memory records every attempt, so a run is reproducible and reportable.
 
 Reach for it when red teaming is a repeated engineering activity rather than a one-off exercise, automating the boring breadth so human red teamers spend their time on novel attacks. It is a toolkit and not a verdict: you supply the harm definitions, the seed prompts specific to your product and the scoring criteria, and a run tells you what got through your configuration rather than whether the system is safe.
+
+### pyspiffe
+**Short:** Python library for the SPIFFE Workload API that fetches X.509 and JWT SVIDs.
+**Kind:** tech
+**Lang:** python
+**Roles:** security/authentication-and-identity @1
 
 ### Python hashlib
 **Short:** Python stdlib hashing module: SHA-2/SHA-3, BLAKE2, and PBKDF2-HMAC key derivation.
@@ -2461,6 +2588,12 @@ Reach for it as a second opinion alongside pip-audit rather than a replacement, 
 **Lang:** *
 **Roles:** security/authentication-and-identity @1
 
+### SCIM
+**Short:** System for Cross-domain Identity Management: REST protocol in RFC 7643 and 7644 that provisions users and groups between an IdP and apps.
+**Kind:** spec
+**Lang:** *
+**Roles:** security/authentication-and-identity @1
+
 ### scrypt
 **Short:** Memory-hard password hashing and key derivation function (RFC 7914), tuned by cost, block and parallelism factors.
 **Kind:** spec
@@ -2500,6 +2633,12 @@ Reach for it when the deliverable is a microdata file released to researchers or
 You encrypt a Secret with `kubeseal` against the controller's public key, producing a SealedSecret custom resource that is safe to commit to a public repository; only the controller running in that cluster holds the private key and decrypts it into a real Secret. Encryption is scoped to a namespace and name by default, so a sealed value cannot simply be copied into another namespace and unsealed there.
 
 That makes it the low-friction answer for GitOps, where the whole desired state including secrets has to live in the repository. Know the two limits before adopting it: the controller's private key is now a critical backup - lose it and every sealed value in git is unrecoverable - and rotation is manual, since the file in git does not change when the underlying credential should. For dynamic credentials, central audit or cross-cluster reuse, a real secret manager fronted by the External Secrets operator is the alternative.
+
+### seccomp
+**Short:** Linux kernel feature that filters a process's system calls with BPF rules to reduce the attack surface of sandboxes and containers.
+**Kind:** tech
+**Lang:** *
+**Roles:** security/supply-chain-and-runtime-security @1
 
 ### seccomp+namespaces
 **Short:** Linux kernel sandboxing primitives: syscall filtering plus namespace isolation, the base layer under containers.
@@ -3212,4 +3351,3 @@ Use it for every pod that talks to a cloud API, because the alternatives fail in
 **Lang:** *
 **Roles:** security/zero-trust-access @1
 **Link:** https://www.zscaler.com/
-

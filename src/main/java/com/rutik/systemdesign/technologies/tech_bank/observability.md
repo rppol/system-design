@@ -2,12 +2,18 @@
 
 <!-- tech-bank tier: observability -->
 
-The 469 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 503 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Observability** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
 
 Record format and the full rules: [tech_bank.md](tech_bank.md).
+
+### 0x
+**Short:** Node.js profiler that records a CPU profile and makes an interactive flame graph with one command.
+**Kind:** tech
+**Lang:** js
+**Roles:** observability/profiling-and-performance @1
 
 ### @Endpoint
 **Short:** Spring Boot Actuator annotation for defining a custom management endpoint exposed over HTTP or JMX.
@@ -70,6 +76,12 @@ Reach for it as soon as you have alerting rules at all, because ungrouped alerts
 **Lang:** *
 **Roles:** observability/metrics-and-monitoring @1
 **Link:** https://aws.amazon.com/cloudwatch/
+
+### Amazon RDS Performance Insights
+**Short:** AWS feature that samples active database sessions and charts DB load by wait event, SQL statement, user and host.
+**Kind:** tech
+**Lang:** *
+**Roles:** observability/profiling-and-performance @1, data-stores/relational @3
 
 ### AMD Device Metrics Exporter
 **Short:** AMD's Prometheus exporter for Instinct and Radeon GPU metrics such as activity, health and profiler counters; the AMD GPU Operator can deploy it.
@@ -236,6 +248,12 @@ Its weakness is durability. The processor returns success to the receiver as soo
 It is a toolkit and a library at once: a collection of ready-made tracing programs plus Python and C++ bindings that compile a restricted C program with Clang, load it into the kernel as eBPF, attach it to a kprobe, uprobe, tracepoint or USDT probe, and read results back through maps. Because aggregation happens kernel-side, only summaries cross into user space, which is what keeps overhead acceptable on a production host.
 
 Most of the value is the shipped tools, since `execsnoop`, `opensnoop`, `biolatency`, `tcpconnect` and `runqlat` each answer a specific question in one command with no change to the application. The cost is a runtime dependency on kernel headers and an LLVM toolchain, which is why bpftrace, a one-line language over the same machinery, is the usual choice for ad-hoc work and libbpf with CO-RE for tools you ship.
+
+### bcc trace
+**Short:** BCC tool that attaches to kernel or user functions with eBPF and prints arguments and return values for each matching call.
+**Kind:** tech
+**Lang:** python
+**Roles:** observability/profiling-and-performance @1, runtime-systems/io-networking-and-syscalls @2
 
 ### benchdiff
 **Short:** Go tool that runs benchmarks in a way that reduces machine noise so benchstat results hold.
@@ -430,6 +448,12 @@ Reach for it first for any front-end performance or integration question: what t
 **Roles:** observability/logging @1
 **Link:** https://clickhouse.com/use-cases/observability
 
+### Clinic.js
+**Short:** Node.js diagnostics suite that finds performance problems with flame graphs and event-loop delay views.
+**Kind:** tech
+**Lang:** js
+**Roles:** observability/profiling-and-performance @1
+
 ### Cloud log services
 **Short:** The managed log sinks of each cloud: CloudWatch Logs, GCP Cloud Logging and Azure Monitor Logs.
 **Kind:** tech
@@ -590,6 +614,12 @@ The same host agent that ships metrics and traces collects logs, pipelines parse
 
 The tie to traces is the point, since a line carrying a trace id links to the trace that produced it and to the host metrics of that moment. The cost model rewards discipline: ingestion is billed separately from indexed events, so exclusion filters, sampling and short retention on debug logs keep it affordable. A self-hosted Elastic or Loki stack is cheaper per gigabyte and far more work.
 
+### Datadog RUM
+**Short:** Datadog real user monitoring for web and mobile apps, with session replay and links from user sessions to backend traces.
+**Kind:** tech
+**Lang:** *
+**Roles:** observability/error-tracking-and-rum @1, frontend/web-performance-and-accessibility @2
+
 ### datasource-proxy
 **Short:** Java DataSource wrapper that logs each SQL statement with bound parameters, timings and query counts.
 **Kind:** tech
@@ -668,6 +698,12 @@ Reach for it when a plan runs to more than a handful of nodes and you want the e
 **Lang:** rust
 **Roles:** observability/profiling-and-performance @1, devtools/testing-and-mocking @2
 
+### DX
+**Short:** Engineering intelligence platform that combines developer surveys and system data to measure productivity and DORA metrics.
+**Kind:** tech
+**Lang:** *
+**Roles:** observability/alerting-and-incident-response @1, workbench/issue-tracking-and-docs @2
+
 ### Dynatrace
 **Short:** SaaS observability platform that auto-instruments hosts and services and collects metrics, traces and logs for monitoring and root cause analysis.
 **Kind:** tech
@@ -745,6 +781,12 @@ That index is also the bill. Storing logs in Elasticsearch costs several times w
 **Kind:** tech
 **Lang:** go
 **Roles:** observability/alerting-and-incident-response @1, security/supply-chain-and-runtime-security @2
+
+### Faros
+**Short:** Engineering intelligence platform that joins data from source control, CI, incidents and planning tools to report delivery metrics.
+**Kind:** tech
+**Lang:** *
+**Roles:** observability/alerting-and-incident-response @1, workbench/issue-tracking-and-docs @2
 
 ### faulthandler
 **Short:** CPython stdlib module that dumps the Python traceback of every thread on a fatal error such as a segfault or a stack overflow.
@@ -925,6 +967,12 @@ Reach for it whenever the same processors appear at the head of two pipelines. I
 **Lang:** *
 **Roles:** observability/metrics-and-monitoring @1
 
+### goroutineleak profile
+**Short:** Go pprof profile that uses the garbage collector to report goroutines blocked forever, so channel leaks show up in production.
+**Kind:** api
+**Lang:** go
+**Roles:** observability/profiling-and-performance @1, runtime-systems/concurrency-and-async @2
+
 ### gotraceui
 **Short:** Third-party Go execution trace viewer that is faster than the built-in one on large traces.
 **Kind:** tech
@@ -964,6 +1012,12 @@ It is Grafana's convergence point, superseding Promtail and the earlier agent mo
 It is the same open-source stack run as a service: metrics in Mimir, logs in Loki, traces in Tempo, profiles in Pyroscope, queried from one Grafana with the same PromQL, LogQL and TraceQL you would write self-hosted. Ingest is OTLP or Prometheus remote-write, so the instrumentation stays portable in both directions.
 
 The reason to take it is that operating four stateful stores at scale is real work and probably not your product. The number to model before committing is ingest volume, because pricing follows series, log bytes and span bytes -- the same dimensions a self-hosted deployment pays for in storage and toil instead.
+
+### Grafana Faro
+**Short:** Grafana browser SDK built on OpenTelemetry that collects real user monitoring data, errors and front-end traces.
+**Kind:** tech
+**Lang:** js
+**Roles:** observability/error-tracking-and-rum @1, frontend/web-performance-and-accessibility @2
 
 ### Grafana Foundation SDK
 **Short:** Grafana typed builder libraries that emit dashboard JSON from code.
@@ -1297,6 +1351,12 @@ Native Memory Tracking must be armed at launch with `-XX:NativeMemoryTracking=su
 
 Reach for it when a container's resident memory sits far above `-Xmx` and the heap is plainly not the problem, which is the classic Kubernetes kill with a healthy-looking heap; the answer is usually thread stacks, metaspace or code cache. Tracking costs a few percent of throughput and some footprint of its own, and it only sees allocations the JVM accounts for, so a library calling `malloc` directly stays invisible.
 
+### jcmd GC.heap_info
+**Short:** jcmd command that prints the heap regions and occupancy of a running JVM without a full heap dump.
+**Kind:** api
+**Lang:** java
+**Roles:** observability/profiling-and-performance @1, runtime-systems/memory-processes-and-os @2
+
 ### jcmd JFR.view
 **Short:** jcmd command that prints text views of a JFR recording, such as hot methods.
 **Kind:** api
@@ -1336,6 +1396,12 @@ It is the quick look, not the analysis: sampling is coarse and there is no alloc
 **Kind:** api
 **Lang:** java
 **Roles:** observability/profiling-and-performance @1, runtime-systems/concurrency-and-async @2
+
+### Jellyfish
+**Short:** Engineering management platform that reports delivery metrics and investment allocation from Git and issue tracker data.
+**Kind:** tech
+**Lang:** *
+**Roles:** observability/alerting-and-incident-response @1, workbench/issue-tracking-and-docs @2
 
 ### JFR
 **Short:** Java Flight Recorder: low-overhead, production-safe JVM event recording built into the JDK since 11.
@@ -1455,6 +1521,12 @@ The technique is more useful than the command: take three dumps a few seconds ap
 
 Reach for it for the first thirty seconds of a memory or garbage-collection question: whether old generation grows and is never reclaimed, whether full collections are frequent, whether metaspace is climbing. It gives counters over time and nothing more, with no object, allocation site or stack, so once the shape of the problem is clear you move to a heap dump, Flight Recorder or a profiler for the cause.
 
+### JVM DTrace probes
+**Short:** HotSpot USDT probes for GC, class loading, method calls and monitors, which DTrace, bpftrace or perf can attach to.
+**Kind:** api
+**Lang:** java
+**Roles:** observability/profiling-and-performance @1
+
 ### k8sattributes
 **Short:** OpenTelemetry Collector processor that enriches telemetry with pod, namespace, deployment and node attributes from the Kubernetes API.
 **Kind:** api
@@ -1571,6 +1643,12 @@ Decorate the function with `@profile` and run the script under `kernprof`; the r
 
 Instrumented functions run roughly three to five times slower, so the workflow is to find the hot function with a whole-program profiler first and point `line_profiler` at only that one. It reports wall time per line and cannot see inside a C extension, so a line that calls into NumPy shows the total, not the breakdown; memory behaviour needs a separate tool entirely.
 
+### LinearB
+**Short:** Engineering intelligence platform that measures cycle time and other delivery metrics from Git and project data.
+**Kind:** tech
+**Lang:** *
+**Roles:** observability/alerting-and-incident-response @1, workbench/issue-tracking-and-docs @2
+
 ### Linux perf
 **Short:** Linux kernel profiler and tracing tool that samples CPU, counts hardware events and traces kernel and user code.
 **Kind:** tech
@@ -1593,6 +1671,12 @@ Instrumented functions run roughly three to five times slower, so the workflow i
 Its job is consistency, not load distribution. Routing keys are `traceID` (the default for traces), `service` (the default for logs and metrics), `resource`, `metric`, `streamID` and `attributes`; resolvers are `static`, `dns` (re-resolved on a timer, five seconds by default), `k8s` (watches EndpointSlice objects and needs RBAC) and `aws_cloud_map`. Stability is beta for traces and logs, development for metrics.
 
 It is mandatory in front of a multi-replica tail-sampling gateway and its absence is silent. Spans distribute across replicas, each replica evaluates trace-wide policies on a fragment, a latency policy under-measures the duration and a `status_code` policy misses an errored span sitting elsewhere — and the traces you keep are internally consistent, simply the wrong ones. Prefer the `k8s` resolver to `dns`, which keeps routing to an evicted pod until its next poll, and note that a gateway rollout reshuffles the hash ring, which is a further argument for a short `decision_wait`.
+
+### log/slog
+**Short:** Go standard-library package for structured, leveled logging with pluggable handlers for JSON or text output.
+**Kind:** api
+**Lang:** go
+**Roles:** observability/logging @1
 
 ### Log4j 1.x
 **Short:** The original Log4j logging implementation, end-of-life since 2015; migrate to Log4j 2 or Logback rather than using it.
@@ -1670,6 +1754,12 @@ The backend stores spans in a columnar store queried with SQL, so analysis is an
 **Lang:** java
 **Roles:** observability/logging @1, apis-frameworks/dependency-injection-and-config @2
 
+### LogQL
+**Short:** Grafana Loki query language that filters log streams by label and computes metrics from log lines.
+**Kind:** spec
+**Lang:** *
+**Roles:** observability/logging @1
+
 ### LogRocket
 **Short:** Frontend monitoring service that records session replays, errors and performance so teams see what users did before a bug.
 **Kind:** tech
@@ -1712,6 +1802,24 @@ Reach for it in a script, a small service, or anywhere the standard library's co
 **Kind:** api
 **Lang:** java
 **Roles:** observability/tracing-apm-and-llm-observability @1, apis-frameworks/dependency-injection-and-config @2
+
+### management.opentelemetry.logging.limits
+**Short:** Spring Boot property group that sets OpenTelemetry log record limits, such as attribute count and length.
+**Kind:** api
+**Lang:** java
+**Roles:** observability/logging @1
+
+### management.opentelemetry.tracing.limits
+**Short:** Spring Boot property group that sets OpenTelemetry span limits, such as attribute, event and link counts.
+**Kind:** api
+**Lang:** java
+**Roles:** observability/tracing-apm-and-llm-observability @1
+
+### management.opentelemetry.tracing.sampler
+**Short:** Spring Boot property that picks the OpenTelemetry trace sampler for the application.
+**Kind:** api
+**Lang:** java
+**Roles:** observability/tracing-apm-and-llm-observability @1
 
 ### management.tracing.sampling.probability
 **Short:** Spring Boot property setting the head-based trace sampling rate from 0.0 to 1.0.
@@ -2308,6 +2416,18 @@ Instrumenting the app object, or running it under the auto-instrumentation launc
 
 Reach for it as the first piece of tracing on a FastAPI service, and pair it with the client and database instrumentations, since a server span alone says a request was slow without saying which downstream call caused it. Excluding health and metrics endpoints is worth doing or probes dominate trace volume, and background tasks fall outside the request span unless you propagate context into them yourself.
 
+### opentelemetry-log4j-appender
+**Short:** OpenTelemetry Java instrumentation artifact that forwards Log4j2 events to the OpenTelemetry Logs SDK.
+**Kind:** tech
+**Lang:** java
+**Roles:** observability/logging @1
+
+### opentelemetry-logback-appender
+**Short:** OpenTelemetry Java instrumentation artifact that forwards Logback events to the OpenTelemetry Logs SDK for OTLP export.
+**Kind:** tech
+**Lang:** java
+**Roles:** observability/logging @1
+
 ### opentelemetry-otlp
 **Short:** OTLP exporter for the Rust OpenTelemetry SDK, over gRPC through tonic or over HTTP.
 **Kind:** tech
@@ -2321,6 +2441,12 @@ Reach for it as the first piece of tracing on a FastAPI service, and pair it wit
 **Roles:** observability/tracing-apm-and-llm-observability @1, observability/metrics-and-monitoring @3
 
 `opentelemetry-api` is what libraries import; this package is the implementation an application installs and configures, giving you a `TracerProvider` with samplers, span processors (batched in production) and OTLP exporters aimed at a collector or a backend. Because the wire format is OTLP and context propagates as a W3C `traceparent` header, a trace crosses service and language boundaries and the backend stays swappable without touching instrumentation. In practice you rarely construct spans by hand, since the auto-instrumentation packages cover FastAPI, requests, SQLAlchemy and the rest, and manual spans are for your own business logic. Choose the sampler deliberately: recording every request is fine at low volume and ruinous at high.
+
+### OpenTelemetry.noop
+**Short:** OpenTelemetry Java method that returns no-op tracer and meter providers, so instrumented libraries run safely without an SDK.
+**Kind:** api
+**Lang:** java
+**Roles:** observability/tracing-apm-and-llm-observability @1, apis-frameworks/design-patterns-and-principles @2
 
 ### opentelemetry_sdk
 **Short:** The OpenTelemetry SDK for Rust: tracer, meter and logger providers, sampling, batch processors and resources.
@@ -2359,6 +2485,12 @@ Reach for it as the first piece of tracing on a FastAPI service, and pair it wit
 **Lang:** *
 **Roles:** observability/tracing-apm-and-llm-observability @1
 
+### otelc
+**Short:** OpenTelemetry Go compile-time instrumentation tool that injects spans and metrics through go build -toolexec without code changes.
+**Kind:** tech
+**Lang:** go
+**Roles:** observability/tracing-apm-and-llm-observability @1
+
 ### otelgrpc
 **Short:** OpenTelemetry instrumentation for gRPC in Go, installed as a gRPC stats handler.
 **Kind:** tech
@@ -2370,6 +2502,12 @@ Reach for it as the first piece of tracing on a FastAPI service, and pair it wit
 **Kind:** tech
 **Lang:** go
 **Roles:** observability/tracing-apm-and-llm-observability @1, apis-frameworks/web-framework-and-http-client @3
+
+### otelslog
+**Short:** OpenTelemetry Go bridge that sends log/slog records into the OpenTelemetry logs pipeline.
+**Kind:** tech
+**Lang:** go
+**Roles:** observability/logging @1
 
 ### OTLP
 **Short:** OpenTelemetry's vendor-neutral wire protocol over gRPC or HTTP carrying traces, metrics and logs.
@@ -2458,6 +2596,12 @@ None of that supplies the part that decides whether a review was worth holding: 
 **Lang:** *
 **Roles:** observability/profiling-and-performance @1
 
+### Parca Agent
+**Short:** eBPF profiler that samples CPU stacks on every process of a host and sends them to a Parca server.
+**Kind:** tech
+**Lang:** go
+**Roles:** observability/profiling-and-performance @1
+
 ### Per-layer profiling
 **Short:** Reading per-operator execution timings from an inference runtime, e.g. OpenVINO's InferRequest.get_profiling_info().
 **Kind:** concept
@@ -2494,11 +2638,23 @@ The reason to run it instead of assembling exporters yourself is the curated das
 
 It is how a memory-hierarchy claim becomes evidence — the same loop traversed row-major versus column-major shows up directly as a cache-miss rate — and how you tell whether threads are running or fighting over a lock, via context-switch counts. It observes the machine rather than a language runtime, so JVM or Python frames need matching symbol support or a runtime-aware profiler alongside it.
 
+### perf bench
+**Short:** perf subcommand with microbenchmarks for syscalls, scheduler pipes, memcpy and futexes, used to compare machines.
+**Kind:** api
+**Lang:** *
+**Roles:** observability/profiling-and-performance @1
+
 ### perf c2c
 **Short:** perf subcommand that reports cache-line contention between cores, the way to prove false sharing.
 **Kind:** api
 **Lang:** *
 **Roles:** observability/profiling-and-performance @1, runtime-systems/memory-processes-and-os @2
+
+### perf record
+**Short:** perf subcommand that samples stack traces on CPU events and writes them to perf.data for perf report or flame graphs.
+**Kind:** api
+**Lang:** *
+**Roles:** observability/profiling-and-performance @1
 
 ### perf sched
 **Short:** Linux perf subcommand recording scheduler events to expose wakeup and run-queue latency per task.
@@ -2511,6 +2667,12 @@ It is how a memory-hierarchy claim becomes evidence — the same loop traversed 
 **Kind:** tech
 **Lang:** *
 **Roles:** observability/profiling-and-performance @1, runtime-systems/memory-processes-and-os @2
+
+### Perfetto
+**Short:** Google tracing system and web trace viewer that shows CPU, GPU and app events from many processes on one timeline.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** observability/profiling-and-performance @1, gpu/gpu-profiling-and-debugging @3
 
 ### perflock
 **Short:** Go tool that locks CPU frequency to reduce noise in benchmarks.
@@ -2642,6 +2804,12 @@ It parses PostgreSQL's own logs and produces a self-contained HTML report: the s
 
 The cost is in the word "scans": it reads the whole relation, so on a large table it is heavy I/O and belongs off-peak. `pgstattuple_approx` samples instead, giving a usable estimate for heap tables at a fraction of the cost, which is the right default when you are surveying many tables rather than investigating one.
 
+### pino
+**Short:** Structured JSON logger for Node.js with low overhead, often used with AsyncLocalStorage to add request context.
+**Kind:** tech
+**Lang:** js
+**Roles:** observability/logging @1
+
 ### Pixie
 **Short:** Kubernetes observability tool that uses eBPF to capture requests, metrics and profiles with no code change.
 **Kind:** tech
@@ -2686,6 +2854,12 @@ It is not a substitute for `tail_sampling` and does not pretend to be: it decide
 **Lang:** *
 **Roles:** observability/profiling-and-performance @1, search-retrieval/lexical-and-hybrid-search @2
 
+### profiling.sampling
+**Short:** Python 3.15 standard-library sampling profiler that attaches to a running process by PID with low overhead.
+**Kind:** api
+**Lang:** python
+**Roles:** observability/profiling-and-performance @1
+
 ### Prometheus
 **Short:** Pull-based metrics server and time-series DB with PromQL, recording rules and alert rules feeding Alertmanager.
 **Kind:** tech
@@ -2718,6 +2892,12 @@ Reach for it when CPU is the wrong scaling signal, which it usually is for a que
 **Lang:** *
 **Roles:** observability/alerting-and-incident-response @1, observability/metrics-and-monitoring @2
 
+### Prometheus external_labels
+**Short:** Prometheus global config setting that adds labels, such as cluster, to every series sent by remote write or federation.
+**Kind:** api
+**Lang:** *
+**Roles:** observability/metrics-and-monitoring @1
+
 ### Prometheus native histograms
 **Short:** Prometheus histogram type with exponential buckets that merge exactly across instances.
 **Kind:** api
@@ -2733,6 +2913,12 @@ Reach for it when CPU is the wrong scaling signal, which it usually is for a que
 It installs CRDs that turn monitoring into Kubernetes objects: a Prometheus resource describes the server, a ServiceMonitor or PodMonitor selects targets by label, and a PrometheusRule holds alerting and recording rules. The operator watches those objects, regenerates the scrape configuration and reloads Prometheus, so a team adds monitoring by shipping a manifest alongside their application instead of filing a change to a central config file.
 
 It is the core of the widely used kube-prometheus-stack chart, which bundles it with Grafana, Alertmanager and node exporters. Reach for it whenever Prometheus runs in Kubernetes; hand-managed scrape config in a cluster with churn goes stale immediately.
+
+### Prometheus remote write
+**Short:** Prometheus protocol that pushes scraped samples over HTTP to a remote store such as Mimir, Thanos Receive or VictoriaMetrics.
+**Kind:** spec
+**Lang:** *
+**Roles:** observability/metrics-and-monitoring @1
 
 ### prometheus-fastapi-instrumentator
 **Short:** ASGI middleware that auto-instruments FastAPI request latency and counts, exposing a /metrics endpoint.
@@ -3314,6 +3500,12 @@ Configure it to wrap the standard library's logging so third-party libraries flo
 **Roles:** observability/profiling-and-performance @1
 **Link:** https://superluminal.eu/
 
+### Swarmia
+**Short:** Engineering effectiveness platform that reports delivery metrics and working agreements from Git and issue data.
+**Kind:** tech
+**Lang:** *
+**Roles:** observability/alerting-and-incident-response @1, workbench/issue-tracking-and-docs @2
+
 ### synthetics
 **Short:** Scripted probes exercising a service from outside on a schedule, producing client-side SLIs of user experience.
 **Kind:** concept
@@ -3422,6 +3614,12 @@ The net effect is unlimited retention on cheap object storage and one global que
 **Lang:** rust
 **Roles:** observability/metrics-and-monitoring @1, observability/profiling-and-performance @2
 
+### trace.FlightRecorder
+**Short:** Go runtime/trace type that keeps the last seconds of execution trace in memory and writes a snapshot on demand.
+**Kind:** api
+**Lang:** go
+**Roles:** observability/profiling-and-performance @1
+
 ### Traceloop
 **Short:** LLM observability platform built on OpenLLMetry, tracing prompts, tool calls and cost as OpenTelemetry spans.
 **Kind:** tech
@@ -3508,6 +3706,12 @@ This is where PII redaction belongs, because it is one place, auditable, and out
 **Kind:** api
 **Lang:** *
 **Roles:** observability/profiling-and-performance @1, data-stores/relational @2
+
+### User Statically-Defined Tracing
+**Short:** USDT: static probe points compiled into user-space programs as no-ops that DTrace, bpftrace or perf can turn on.
+**Kind:** spec
+**Lang:** *
+**Roles:** observability/profiling-and-performance @1
 
 ### valgrind
 **Short:** Dynamic binary instrumentation suite for memory errors, leaks, races and heap profiling; 10-50x slowdown.

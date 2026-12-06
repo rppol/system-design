@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: inference -->
 
-The 147 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 152 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Inference & optimization** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -296,6 +296,18 @@ It also generates kernels for a specific page size, head configuration, mask and
 **Lang:** *
 **Roles:** inference/inference-engine @1, inference/model-format-and-edge @2
 
+### Gemma 3n E4B
+**Short:** Google mobile-first multimodal Gemma 3n model with about 4B effective parameters for on-device use.
+**Kind:** model
+**Lang:** *
+**Roles:** inference/model-format-and-edge @1, applied-ml/vision-speech-and-multimodal @2
+
+### Gemma 4 E4B
+**Short:** Google on-device Gemma 4 model with about 4.5B effective parameters, taking text, image and audio with a 128K context.
+**Kind:** model
+**Lang:** *
+**Roles:** inference/model-format-and-edge @1, applied-ml/vision-speech-and-multimodal @2
+
 ### ggml
 **Short:** C tensor library behind llama.cpp, with the GGUF format and llama-server.
 **Kind:** tech
@@ -365,6 +377,12 @@ It is an approximation, unlike a paged or losslessly compressed cache, so the ri
 **Lang:** python
 **Roles:** inference/quantization-and-compression @1
 **Link:** https://github.com/mobiusml/hqq
+
+### Hugging Face config.json
+**Short:** Model configuration file in a Hugging Face repository that lists layers, KV heads, head size and experts, the input to memory sizing.
+**Kind:** spec
+**Lang:** python
+**Roles:** inference/model-format-and-edge @1
 
 ### HuggingFace TGI
 **Short:** Text Generation Inference: Hugging Face's containerized LLM serving runtime with continuous batching and streaming.
@@ -1140,6 +1158,12 @@ FP8 is not merely a cast, because the format has too little dynamic range to hol
 **Lang:** *
 **Roles:** inference/model-server @1, ml-lifecycle/evaluation-and-benchmarks @2
 
+### Unsloth Dynamic
+**Short:** Unsloth quantization method that picks a bit width per layer for GGUF models with an importance matrix.
+**Kind:** tech
+**Lang:** python
+**Roles:** inference/quantization-and-compression @1
+
 ### vLLM
 **Short:** Self-hosted LLM serving engine: PagedAttention KV cache, continuous batching, prefix caching, LoRA serving.
 **Kind:** tech
@@ -1200,3 +1224,9 @@ That is the appeal against Hessian-based methods, since it needs one forward pas
 It compiles a whole-graph representation rather than dispatching operations one at a time: operations are fused into kernels, buffers are assigned and reused under a static memory plan, layouts are chosen for the target, and collectives are scheduled to overlap with computation. Because everything is planned ahead, shapes must be static, so a new input shape means a new compilation, which is why the first call is slow and why dynamic shapes are padded into buckets.
 
 It is the only path to TPUs and the compiler underneath JAX and TensorFlow, with a bridge for PyTorch. Reach for it when the target is a TPU, or when a JAX program should run the same way on GPU. On NVIDIA hardware the comparison is against `torch.compile` and TensorRT, and the practical friction is identical in all of them: anything that changes the graph forces a recompile you have to design around.
+
+### XLA_FLAGS
+**Short:** Environment variable that passes options to the XLA compiler, such as dumping HLO before and after each pass.
+**Kind:** api
+**Lang:** python
+**Roles:** inference/compiler-and-runtime-optimization @1

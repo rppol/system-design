@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: runtime-systems -->
 
-The 772 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 827 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Runtime & OS** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -34,11 +34,23 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** *
 **Roles:** runtime-systems/io-networking-and-syscalls @1, runtime-systems/memory-processes-and-os @3
 
+### /sys/fs/cgroup/cpu.max
+**Short:** cgroup v2 file that holds a container's CPU quota and period, readable from inside the container to size thread pools.
+**Kind:** api
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1, platform-delivery/container-and-image @3
+
 ### /sys/fs/cgroup/cpu.stat
 **Short:** cgroup v2 file that reports CPU use and throttling counters of a cgroup.
 **Kind:** api
 **Lang:** *
 **Roles:** runtime-systems/memory-processes-and-os @1
+
+### /sys/fs/cgroup/memory.max
+**Short:** cgroup v2 file that holds a container's hard memory limit, readable from inside the container to size heaps.
+**Kind:** api
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1, platform-delivery/container-and-image @3
 
 ### /sys/fs/cgroup/memory.pressure
 **Short:** cgroup v2 file that reports memory pressure stall time of a cgroup.
@@ -697,6 +709,12 @@ Reach for it at an ingestion boundary where the encoding really is unknown, and 
 **Lang:** go
 **Roles:** runtime-systems/runtime-internals-and-types @1, devtools/testing-and-mocking @2
 
+### Chernoff bound
+**Short:** Exponential tail bound on a sum of independent random variables, used to show that repeating a randomized algorithm drives error down fast.
+**Kind:** concept
+**Lang:** *
+**Roles:** runtime-systems/collections-and-algorithms @1
+
 ### cholesky
 **Short:** Cholesky decomposition of a positive-definite matrix; gives stable covariance handling and log-density math.
 **Kind:** concept
@@ -723,6 +741,12 @@ It wraps `sched_setscheduler`, changing which scheduling class a task belongs to
 
 Reach for it when a thread has a genuine latency bound, in audio or a packet-processing loop, where being scheduled late is a correctness failure. The danger is proportionate: a real-time thread that spins without blocking locks out everything below it including your shell, and the kernel's real-time throttle, 950 milliseconds of each second by default, is what saves the machine. For ordinary services cgroup weights express what you actually want.
 
+### Cirq
+**Short:** Google Python library for writing, simulating and running quantum circuits.
+**Kind:** tech
+**Lang:** python
+**Roles:** runtime-systems/collections-and-algorithms @1
+
 ### CLDR
 **Short:** Unicode Common Locale Data Repository, the locale data behind Intl formatters.
 **Kind:** spec
@@ -740,6 +764,12 @@ Reach for it when a thread has a genuine latency bound, in audio or a packet-pro
 **Kind:** tech
 **Lang:** *
 **Roles:** runtime-systems/io-networking-and-syscalls @1, cloud/cloud-networking-and-dns @3
+
+### cmp
+**Short:** Go standard-library package with the Ordered constraint and the Compare, Less and Or helpers for generic comparison.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/collections-and-algorithms @1
 
 ### CO-RE
 **Short:** eBPF technique, Compile Once Run Everywhere, that makes BPF programs portable across kernel versions.
@@ -776,6 +806,12 @@ Reach for it when a thread has a genuine latency bound, in audio or a packet-pro
 **Kind:** api
 **Lang:** python
 **Roles:** runtime-systems/collections-and-algorithms @1
+
+### Collections.emptyList
+**Short:** Java method that returns a shared immutable empty List, a null object to return instead of null.
+**Kind:** api
+**Lang:** java
+**Roles:** runtime-systems/collections-and-algorithms @1, apis-frameworks/design-patterns-and-principles @2
 
 ### Collections.frequency
 **Short:** JDK static helper counting how many elements of a collection equal a given object; a linear O(n) scan.
@@ -978,6 +1014,12 @@ constraint-programming engine is often the better model.
 **Lang:** *
 **Roles:** runtime-systems/memory-processes-and-os @1, observability/profiling-and-performance @3
 
+### CPython
+**Short:** Reference Python interpreter in C, which also exposes USDT probes for tracing function calls and GC.
+**Kind:** tech
+**Lang:** python
+**Roles:** runtime-systems/language-runtimes-and-distributions @1, runtime-systems/runtime-internals-and-types @2
+
 ### CPython ast module
 **Short:** Python stdlib module that parses source into Python's own abstract syntax tree for inspection or rewriting.
 **Kind:** api
@@ -1103,11 +1145,23 @@ Reach for it when data-munging code is genuinely a chain of many small transform
 **Lang:** python
 **Roles:** runtime-systems/collections-and-algorithms @1, runtime-systems/text-encoding-and-regex @3
 
+### dd
+**Short:** Unix command that copies blocks between files and devices, used as a rough sequential I/O test.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1
+
 ### debug.Stack
 **Short:** Go runtime/debug function that returns the stack of the calling goroutine.
 **Kind:** api
 **Lang:** go
 **Roles:** runtime-systems/runtime-internals-and-types @1
+
+### debugfs
+**Short:** e2fsprogs tool that reads and edits ext2, ext3 and ext4 on-disk structures such as inodes and extents.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1
 
 ### debugpy
 **Short:** Debug Adapter Protocol server for Python used by VS Code.
@@ -1204,6 +1258,12 @@ Reach for it first when a process died with no application log entry, the signat
 **Kind:** tech
 **Lang:** cpp
 **Roles:** runtime-systems/io-networking-and-syscalls @1, finance/trading-and-market-data @2
+
+### dumpe2fs
+**Short:** e2fsprogs tool that prints the superblock and block group details of an ext2, ext3 or ext4 file system.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1
 
 ### eBPF
 **Short:** Linux kernel technology that runs sandboxed programs in the kernel for tracing, networking and security.
@@ -1339,6 +1399,12 @@ It talks to the network driver beneath the IP stack: `-S` dumps driver and hardw
 
 Reach for it when packets are disappearing and you need to know whether the NIC dropped them before the kernel ever saw them; the classic finding is an undersized receive ring under bursty traffic. The costs: counter names are driver-specific so there is no portable meaning, changes do not survive a reboot, and disabling an offload to make a capture readable will cost real throughput if you forget to restore it.
 
+### Executors.newSingleThreadExecutor
+**Short:** Java factory method for an executor with one worker thread, which runs submitted tasks one at a time in order.
+**Kind:** api
+**Lang:** java
+**Roles:** runtime-systems/concurrency-and-async @1
+
 ### Executors.newVirtualThreadPerTaskExecutor
 **Short:** Java 21 executor that starts one virtual thread per submitted task instead of pooling platform threads.
 **Kind:** api
@@ -1378,6 +1444,12 @@ Reach for it when the aggregate is invertible, meaning sums, counts or XOR, and 
 **Kind:** api
 **Lang:** java
 **Roles:** runtime-systems/io-networking-and-syscalls @1, runtime-systems/memory-processes-and-os @2
+
+### filefrag
+**Short:** Linux e2fsprogs tool that lists the extents of a file to show fragmentation.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1
 
 ### Files.walk
 **Short:** Java NIO method returning a lazy, closeable Stream over a directory tree without materializing the file list.
@@ -1467,6 +1539,12 @@ The honest guidance is that this is not the default choice in new code. The pack
 **Lang:** js
 **Roles:** runtime-systems/runtime-internals-and-types @1
 
+### free
+**Short:** Linux command that shows total, used, free, shared, buffer and page cache memory.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1
+
 ### free -h
 **Short:** Linux CLI showing total, used and available RAM plus swap; 'available' is the number that actually matters.
 **Kind:** tech
@@ -1476,6 +1554,18 @@ The honest guidance is that this is not the default choice in new code. The pack
 It formats a handful of fields from `/proc/meminfo`. The one to read is available, the kernel's own estimate of how much a new workload could allocate without swapping, because it counts reclaimable page cache and slab that free does not. A healthy busy Linux machine shows almost no free memory by design, since the kernel uses everything spare as cache and hands it back on demand.
 
 Reach for it as a five-second check on whether a host is under genuine memory pressure, reading available together with the swap row: a low available figure alongside growing swap use is the shape of a machine about to thrash. Its limits are that it is one instantaneous sample with no history and no attribution, so `vmstat 1` gives the trend and `ps` sorted by resident size names the culprit.
+
+### frozendict
+**Short:** Immutable, hashable mapping type built into Python 3.15 by PEP 814, usable as a dict key or set member.
+**Kind:** api
+**Lang:** python
+**Roles:** runtime-systems/collections-and-algorithms @1
+
+### frozenset
+**Short:** Python built-in immutable set type that is hashable, so it can be a dict key or a member of another set.
+**Kind:** api
+**Lang:** python
+**Roles:** runtime-systems/collections-and-algorithms @1
 
 ### fstrim
 **Short:** Linux command that issues TRIM for free space on a mounted filesystem.
@@ -1539,6 +1629,12 @@ Reach for it when the native image is a server rather than a short-lived process
 **Lang:** python
 **Roles:** runtime-systems/collections-and-algorithms @1, runtime-systems/memory-processes-and-os @3
 
+### getconf
+**Short:** POSIX command that prints system configuration values such as PAGESIZE, so code does not assume 4096-byte pages.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1
+
 ### github.com/ebitengine/purego
 **Short:** Go library that calls shared libraries with dlopen, with no C compiler needed.
 **Kind:** tech
@@ -1592,17 +1688,41 @@ tool.
 **Lang:** go
 **Roles:** runtime-systems/concurrency-and-async @1, runtime-systems/memory-processes-and-os @3
 
+### Go memory model
+**Short:** Go specification of when a read in one goroutine is guaranteed to see a write in another, defined by happens-before through sync and channels.
+**Kind:** spec
+**Lang:** go
+**Roles:** runtime-systems/concurrency-and-async @1
+
 ### go.uber.org/automaxprocs
 **Short:** Uber Go library that sets GOMAXPROCS from the cgroup CPU quota.
 **Kind:** tech
 **Lang:** go
 **Roles:** runtime-systems/memory-processes-and-os @1, runtime-systems/concurrency-and-async @2
 
+### GODEBUG=cgocheck=1
+**Short:** Go runtime setting, on by default, that does cheap checks of pointers passed to C code under the cgo rules.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/runtime-internals-and-types @1
+
 ### GODEBUG=gctrace=1
 **Short:** GODEBUG setting that prints one line per GC cycle with pauses and heap sizes.
 **Kind:** api
 **Lang:** go
 **Roles:** runtime-systems/memory-processes-and-os @1, observability/profiling-and-performance @2
+
+### GODEBUG=http2debug=1
+**Short:** Go runtime setting that logs HTTP/2 connection and frame events from net/http.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/io-networking-and-syscalls @1
+
+### GODEBUG=netdns=1
+**Short:** Go runtime setting that logs which DNS resolver, pure Go or cgo, the net package chose.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/io-networking-and-syscalls @1, traffic-edge/service-mesh-and-discovery @3
 
 ### GODEBUG=netdns=2
 **Short:** GODEBUG setting that logs which DNS resolver the binary uses.
@@ -1628,6 +1748,12 @@ tool.
 **Lang:** go
 **Roles:** runtime-systems/concurrency-and-async @1, observability/profiling-and-performance @2
 
+### GOEXPERIMENT=cgocheck2
+**Short:** Go build experiment that turns on full pointer checks at every cgo write barrier, too slow for production but useful in CI.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/runtime-internals-and-types @1
+
 ### GOEXPERIMENT=nogreenteagc
 **Short:** Go build setting that turns off the Green Tea GC, for A/B tests.
 **Kind:** api
@@ -1645,6 +1771,12 @@ tool.
 **Kind:** api
 **Lang:** go
 **Roles:** runtime-systems/memory-processes-and-os @1, runtime-systems/runtime-internals-and-types @3
+
+### GOEXPERIMENT=simd
+**Short:** Go build experiment that adds the simd and simd/archsimd packages for vector types in Go code instead of assembly.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/runtime-internals-and-types @1, runtime-systems/collections-and-algorithms @2
 
 ### golang.org/x/exp/constraints
 **Short:** Go package golang.org/x/exp/constraints: Integer, Float, Signed and Unsigned constraints.
@@ -1818,6 +1950,12 @@ It runs the binary on Valgrind's synthetic CPU, watching every memory access and
 
 That third check is the reason to prefer it over a pure race detector, because it finds a potential ABBA deadlock from one non-deadlocking execution. The cost is Valgrind's cost, commonly a twenty-fold slowdown or worse, so it belongs in a targeted test and never in production. It also covers native code only, so for a JVM service it inspects the JNI side. ThreadSanitizer is much faster but needs recompilation.
 
+### Hoeffding bound
+**Short:** Tail bound on the sum of bounded independent random variables, used to size samples and amplify randomized algorithms.
+**Kind:** concept
+**Lang:** *
+**Roles:** runtime-systems/collections-and-algorithms @1
+
 ### Hooks.onOperatorDebug
 **Short:** Reactor hook capturing assembly-time stack traces so a reactive error shows where the chain was built.
 **Kind:** api
@@ -1940,6 +2078,12 @@ It survives because a decade of runbooks use it and because it remains the nativ
 
 ### importlib
 **Short:** Python stdlib module for import machinery: finders, loaders and reload.
+**Kind:** api
+**Lang:** python
+**Roles:** runtime-systems/runtime-internals-and-types @1
+
+### importlib.invalidate_caches
+**Short:** Python function that clears finder caches, so modules created on disk at runtime become importable.
 **Kind:** api
 **Lang:** python
 **Roles:** runtime-systems/runtime-internals-and-types @1
@@ -2091,6 +2235,12 @@ You still meet it everywhere, because Docker's published ports and kube-proxy's 
 **Lang:** *
 **Roles:** runtime-systems/memory-processes-and-os @1
 
+### iter
+**Short:** Go standard-library package that defines Seq and Seq2, the iterator function types behind range-over-func.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/collections-and-algorithms @1
+
 ### Iterable
 **Short:** Java's iteration contract; implementing it is what makes a custom collection usable in the enhanced for loop.
 **Kind:** api
@@ -2120,6 +2270,12 @@ You still meet it everywhere, because Docker's published ports and kube-proxy's 
 **Kind:** api
 **Lang:** java
 **Roles:** runtime-systems/runtime-internals-and-types @1, devtools/build-and-dependency-management @3
+
+### java launcher
+**Short:** JDK java command that starts the JVM and can run a single or multi-file source program directly without a separate javac step.
+**Kind:** tech
+**Lang:** java
+**Roles:** runtime-systems/language-runtimes-and-distributions @1
 
 ### Java Platform Module System
 **Short:** Java module system: module-info.java with exports and requires, checked by compiler and runtime.
@@ -2641,6 +2797,12 @@ The everyday idiom is to build a result behind a local dummy and return the node
 **Lang:** python
 **Roles:** runtime-systems/collections-and-algorithms @1
 
+### List.of
+**Short:** Java factory method that returns an unmodifiable List, the zero-argument form serves as an empty-collection null object.
+**Kind:** api
+**Lang:** java
+**Roles:** runtime-systems/collections-and-algorithms @1
+
 ### list.sort
 **Short:** Python's in-place list sort: stable Timsort, O(n log n), with key= and reverse= and no copy of the list.
 **Kind:** api
@@ -2685,11 +2847,23 @@ Reach for it when a single process must move millions of events per second throu
 **Lang:** java
 **Roles:** runtime-systems/collections-and-algorithms @1
 
+### ls
+**Short:** Unix command that lists directory entries, with -i for inode numbers and -l for link count and size.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1
+
 ### lscpu
 **Short:** Linux command that prints CPU topology, including NUMA nodes.
 **Kind:** tech
 **Lang:** *
 **Roles:** runtime-systems/memory-processes-and-os @1
+
+### lsns
+**Short:** util-linux command that lists the Linux namespaces on a host and the processes in each.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1, platform-delivery/container-and-image @3
 
 ### lsof
 **Short:** Unix tool listing open files, sockets and their owning processes; the fix for FD leaks and port conflicts.
@@ -2771,6 +2945,12 @@ Reach for it when a process is stuck inside a library you have no source-level v
 **Short:** JDK Map method inserting a value or applying a remapping function to the existing one; the idiomatic counter.
 **Kind:** api
 **Lang:** java
+**Roles:** runtime-systems/collections-and-algorithms @1
+
+### maps
+**Short:** Go standard-library package of generic map helpers such as Clone, Copy, DeleteFunc, Keys and Values.
+**Kind:** api
+**Lang:** go
 **Roles:** runtime-systems/collections-and-algorithms @1
 
 ### match/case
@@ -2894,6 +3074,12 @@ can read the whole thing in an afternoon.
 **Kind:** api
 **Lang:** *
 **Roles:** runtime-systems/memory-processes-and-os @1
+
+### modernc.org/libc
+**Short:** C standard library machine-translated to Go, which lets modernc.org/sqlite and similar ports run without cgo.
+**Kind:** tech
+**Lang:** go
+**Roles:** runtime-systems/language-runtimes-and-distributions @1
 
 ### module-info.java
 **Short:** JPMS module declaration listing a module's name and its requires, exports, opens, uses and provides clauses.
@@ -3205,6 +3391,12 @@ Essentially every other array library in Python builds on it or copies its inter
 **Lang:** python
 **Roles:** runtime-systems/collections-and-algorithms @1
 
+### nvme smart-log
+**Short:** nvme-cli command that reads an NVMe drive's health log: media errors, percentage used and temperature.
+**Kind:** api
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1, observability/metrics-and-monitoring @2
+
 ### Objects.hash
 **Short:** JDK helper that composes a null-safe hashCode from several fields, matching an equals implementation.
 **Kind:** api
@@ -3393,6 +3585,12 @@ Before this change, a `StopIteration` raised anywhere inside a generator body wa
 
 It arrived behind a future import in Python 3.5 and became unconditional in 3.7, and the same reasoning was applied to asynchronous generators. The practical consequence is that a bare `next(iterator)` inside a generator must be given a default or have its exception caught explicitly. That migration was mildly annoying and removed an entire class of incident where a consumer silently received a short result.
 
+### PEP 829
+**Short:** Python 3.15 proposal that adds name.start files, whose entry points site calls at startup in place of import lines in .pth files.
+**Kind:** spec
+**Lang:** python
+**Roles:** runtime-systems/runtime-internals-and-types @1
+
 ### perf trace
 **Short:** perf subcommand that traces system calls of a process with low overhead.
 **Kind:** tech
@@ -3471,6 +3669,12 @@ Reach for it when doing conventional inferential statistics and you want the com
 **Lang:** cpp
 **Roles:** runtime-systems/concurrency-and-async @1, runtime-systems/memory-processes-and-os @2
 
+### preempt
+**Short:** Linux boot parameter that picks the kernel preemption model, such as full, lazy, voluntary or none, on CONFIG_PREEMPT_DYNAMIC kernels.
+**Kind:** api
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1
+
 ### probables
 **Short:** Pure-Python library for Bloom, counting Bloom and cuckoo filters.
 **Kind:** tech
@@ -3517,6 +3721,12 @@ It is the engine under Spring WebFlux and the reactive Spring Data drivers, wher
 **Lang:** *
 **Roles:** runtime-systems/memory-processes-and-os @1, observability/profiling-and-performance @2
 
+### pstree
+**Short:** Command that shows running processes as a tree, with a Python 3.14 form, python -m asyncio pstree, that prints await trees.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1
+
 ### pudb
 **Short:** Full-screen console debugger for Python.
 **Kind:** tech
@@ -3528,6 +3738,12 @@ It is the engine under Spring WebFlux and the reactive Spring Data drivers, wher
 **Kind:** api
 **Lang:** cpp
 **Roles:** runtime-systems/runtime-internals-and-types @1
+
+### Py_mod_multiple_interpreters
+**Short:** CPython module slot where a C extension declares whether it supports subinterpreters with their own GIL.
+**Kind:** api
+**Lang:** python
+**Roles:** runtime-systems/runtime-internals-and-types @1, runtime-systems/concurrency-and-async @2
 
 ### Py_NewInterpreter
 **Short:** CPython C API call that creates a sub-interpreter.
@@ -3603,6 +3819,12 @@ As the successor to a shell script it wins the moment the task needs data struct
 **Lang:** python
 **Roles:** runtime-systems/concurrency-and-async @1, workbench/terminal-and-shell @2
 
+### python -m asyncio ps
+**Short:** Python 3.14 command that prints the asyncio task table of another running process.
+**Kind:** api
+**Lang:** python
+**Roles:** runtime-systems/concurrency-and-async @1, observability/profiling-and-performance @2
+
 ### python -m asyncio ps/pstree
 **Short:** Python 3.14 CLI attaching to a running PID to print its live await graph, without restarting the process.
 **Kind:** api
@@ -3677,6 +3899,12 @@ Reach for it when work is CPU-bound, shares a large in-memory structure that wou
 **Lang:** cpp
 **Roles:** runtime-systems/memory-processes-and-os @1
 
+### Qiskit
+**Short:** IBM open source SDK for building, simulating and running quantum circuits.
+**Kind:** tech
+**Lang:** python
+**Roles:** runtime-systems/collections-and-algorithms @1
+
 ### qlog
 **Short:** Structured event log format for QUIC connections, written by the endpoint.
 **Kind:** spec
@@ -3688,6 +3916,18 @@ Reach for it when work is CPU-bound, shares a large in-memory structure that wou
 **Kind:** api
 **Lang:** python
 **Roles:** runtime-systems/concurrency-and-async @1, runtime-systems/collections-and-algorithms @2, data-movement/task-queue-and-jobs @3
+
+### queueing
+**Short:** R package that computes queueing model metrics such as M/M/c waiting times and Erlang C.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/collections-and-algorithms @1
+
+### queueing-tool
+**Short:** Python package that simulates networks of queues to study wait times and capacity.
+**Kind:** tech
+**Lang:** python
+**Roles:** runtime-systems/collections-and-algorithms @1
 
 ### QUIC
 **Short:** Encrypted, multiplexed transport protocol over UDP, defined in RFC 9000.
@@ -3897,6 +4137,18 @@ Reach for it to stop a batch job or a runaway build from stealing time from an i
 **Kind:** tech
 **Lang:** rust
 **Roles:** runtime-systems/concurrency-and-async @1
+
+### rtree
+**Short:** Python wrapper over libspatialindex for R-tree spatial indexes with insert, nearest and intersection queries.
+**Kind:** tech
+**Lang:** python
+**Roles:** runtime-systems/collections-and-algorithms @1, search-retrieval/ann-index-library @2
+
+### runtime.AddCleanup
+**Short:** Go function that runs a cleanup after an object becomes unreachable, safer than finalizers because it cannot resurrect the object.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/memory-processes-and-os @1
 
 ### runtime/debug
 **Short:** Go package runtime/debug: GC percent, memory limit and FreeOSMemory knobs.
@@ -4152,6 +4404,12 @@ It is the general structure where a Fenwick tree is the specialised one: any ass
 **Lang:** python
 **Roles:** runtime-systems/collections-and-algorithms @1
 
+### Shapely
+**Short:** Python library for planar geometry operations on points, lines and polygons, with an STRtree spatial index.
+**Kind:** tech
+**Lang:** python
+**Roles:** runtime-systems/collections-and-algorithms @1
+
 ### SharedWorker
 **Short:** Browser API for a worker that all same-origin tabs share.
 **Kind:** api
@@ -4224,6 +4482,12 @@ It is the general structure where a Fenwick tree is the specialised one: any ass
 **Kind:** tech
 **Lang:** rust
 **Roles:** runtime-systems/collections-and-algorithms @1
+
+### smartctl
+**Short:** smartmontools command that reads SMART health data and runs self-tests on SATA, SAS and NVMe drives.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1, observability/metrics-and-monitoring @2
 
 ### smol
 **Short:** Small, modular Rust async runtime assembled from the async-executor, async-io and blocking crates.
@@ -4361,6 +4625,12 @@ The columns that answer real questions are `Recv-Q` and `Send-Q`. On a listening
 **Short:** Java NIO protocol family for Unix domain sockets on the same host.
 **Kind:** api
 **Lang:** java
+**Roles:** runtime-systems/io-networking-and-syscalls @1
+
+### stat
+**Short:** Unix command that prints a file's inode, link count, size, blocks and timestamps.
+**Kind:** tech
+**Lang:** *
 **Roles:** runtime-systems/io-networking-and-syscalls @1
 
 ### statsmodels
@@ -4643,6 +4913,12 @@ In machine-learning pipelines the common use is verification: parse a model's an
 ### sysconf
 **Short:** POSIX call that reports system values such as the page size.
 **Kind:** api
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1
+
+### sysctl
+**Short:** Linux command that reads and sets kernel parameters under /proc/sys at runtime.
+**Kind:** tech
 **Lang:** *
 **Roles:** runtime-systems/memory-processes-and-os @1
 
@@ -5008,6 +5284,12 @@ Reach for it in tests and continuous integration, where the deep checking is exa
 **Lang:** js
 **Roles:** runtime-systems/text-encoding-and-regex @1
 
+### TypeScript
+**Short:** Typed superset of JavaScript whose compiler checks types at build time and emits plain JavaScript for the target engine.
+**Kind:** tech
+**Lang:** js
+**Roles:** runtime-systems/language-runtimes-and-distributions @1, devtools/compiler-toolchain-and-codegen @1, devtools/static-analysis-and-linting @2
+
 ### TypeVariable.getBounds
 **Short:** Reflection call returning a type variable's full bound list at runtime, including bounds erased from the descriptor.
 **Kind:** api
@@ -5086,6 +5368,12 @@ The reason to know it exists is that what counts as a letter or as whitespace is
 **Lang:** python
 **Roles:** runtime-systems/text-encoding-and-regex @1
 
+### unique
+**Short:** Go standard-library package that interns comparable values into handles, so duplicate strings share one copy and compare by pointer.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/memory-processes-and-os @1, runtime-systems/collections-and-algorithms @2
+
 ### Universal hashing families
 **Short:** Hash families chosen at random to defend against adversarial inputs.
 **Kind:** concept
@@ -5103,6 +5391,18 @@ The reason to know it exists is that what counts as a letter or as whitespace is
 **Kind:** api
 **Lang:** go
 **Roles:** runtime-systems/runtime-internals-and-types @1, runtime-systems/memory-processes-and-os @2
+
+### unshare
+**Short:** util-linux command that runs a program in new Linux namespaces.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/memory-processes-and-os @1, platform-delivery/container-and-image @3
+
+### uuid
+**Short:** Go standard-library package that parses and generates UUIDs, with NewV7 for time-ordered keys.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/collections-and-algorithms @1
 
 ### uvloop
 **Short:** Drop-in libuv-backed asyncio event loop giving 2-4x throughput on I/O-heavy Python workloads.
@@ -5133,6 +5433,18 @@ It only helps where the loop is the bottleneck — CPU-bound handlers gain nothi
 **Roles:** runtime-systems/collections-and-algorithms @1, apis-frameworks/design-patterns-and-principles @3
 
 Vavr brings a functional standard library to Java: `Option` in place of nullable returns, `Either` for a result carrying a typed failure, `Try` that captures a thrown exception as a value so it composes, plus tuples and pattern matching the language does not provide. Its collections are persistent -- an update returns a new structure that shares the unchanged parts rather than copying, so repeatedly "modifying" a large immutable structure stops costing a full copy each time. The main cost is that they are a separate hierarchy from `java.util`: values cross the boundary through explicit conversions, and half-adopting it across a codebase is worse than committing to one side. Reach for it where typed error handling and immutability are central and the team is comfortable with the style; much of what it once uniquely offered -- `Optional`, records, sealed types, pattern matching -- has since arrived in the language itself.
+
+### Vert.x
+**Short:** Eclipse toolkit for reactive JVM apps on Netty event loops, with an event bus and async clients.
+**Kind:** tech
+**Lang:** java
+**Roles:** runtime-systems/concurrency-and-async @1, apis-frameworks/web-framework-and-http-client @2
+
+### VFIO
+**Short:** Linux framework that gives user space or a VM direct device access under IOMMU protection.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1, cloud/compute-and-gpu-capacity @2
 
 ### virtio
 **Short:** OASIS paravirtual device standard for net, block, vsock and fs devices.
@@ -5212,6 +5524,12 @@ In cloud design it is the pragmatic bridge during a migration, giving a VPC reac
 **Lang:** rust
 **Roles:** runtime-systems/runtime-internals-and-types @1, security/supply-chain-and-runtime-security @2
 
+### weak
+**Short:** Go standard-library package for weak pointers that do not keep an object alive.
+**Kind:** api
+**Lang:** go
+**Roles:** runtime-systems/memory-processes-and-os @1
+
 ### weakref
 **Short:** CPython module for references that do not keep an object alive; WeakSet and WeakValueDictionary stop listener leaks.
 **Kind:** api
@@ -5261,6 +5579,18 @@ These turn a vague complaint that a transfer is slow into a named cause. A seque
 **Kind:** tech
 **Lang:** js
 **Roles:** runtime-systems/concurrency-and-async @1
+
+### xfs_db
+**Short:** XFS debugger that reads and changes on-disk structures of an XFS file system.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1
+
+### xfs_info
+**Short:** Command that prints XFS geometry: allocation groups, block size and log size.
+**Kind:** tech
+**Lang:** *
+**Roles:** runtime-systems/io-networking-and-syscalls @1
 
 ### xz
 **Short:** Archive compressor for the LZMA format, with a high compression ratio and slow speed.

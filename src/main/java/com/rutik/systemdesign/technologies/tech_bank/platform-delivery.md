@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: platform-delivery -->
 
-The 309 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 327 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Deploy & cloud** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -236,6 +236,12 @@ It polls the registries behind an Application's images, selects a tag according 
 
 It closes the gap where CI builds an image and nothing bumps the tag in Git, without handing CI any cluster credentials. The tradeoff is that a registry now triggers production changes, so constrain the strategy tightly and keep tags immutable, because a mutable `latest` plus automatic updates is how an unreviewed image reaches production. Flux's image-automation controllers do the same job on the Flux side.
 
+### argocd-agent
+**Short:** Argo CD component that runs an agent in each managed cluster and pulls its applications, so the control plane needs no inbound access.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/ci-cd-and-release @1
+
 ### Artifact Hub
 **Short:** CNCF catalogue for discovering and verifying public Helm charts, operators and other cloud-native packages.
 **Kind:** tech
@@ -379,6 +385,12 @@ The consequence to plan for is address exhaustion: pods consume subnet addresses
 AWX is the upstream open-source project behind Red Hat's automation controller. It stores inventories, playbook projects synced from Git, and credentials encrypted at rest, and its central object is the job template: a playbook plus an inventory plus credentials plus extra variables, launchable from the UI, from a REST call, or on a schedule. Every run is recorded with full per-host output, and RBAC lets someone use a credential without ever seeing it.
 
 Reach for it when playbooks are run by people who did not write them, or when production secrets must not sit on laptops. It is a real service to operate, with a database, a task queue and a Kubernetes-based deployment through its operator, so a small team running playbooks from a reviewed CI job gains little from adding it.
+
+### az aks upgrade
+**Short:** Azure CLI command that upgrades an AKS cluster's control plane and node pools to a later Kubernetes version.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, cloud/cloud-cli-and-sdk @2
 
 ### Azure CNI Powered by Cilium
 **Short:** Azure CNI control plane with the Cilium eBPF dataplane, default on AKS Automatic.
@@ -565,6 +577,12 @@ Reach for it when policy must be identity-aware or protocol-aware, when iptables
 **Lang:** go
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, traffic-edge/service-mesh-and-discovery @2
 
+### CiliumNetworkPolicy
+**Short:** Cilium custom resource that extends Kubernetes NetworkPolicy with L7 rules and toFQDNs egress allow-lists by hostname.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, security/authorization-and-policy @2
+
 ### Cinc
 **Short:** Licence-free community rebuild of Chef: the same Ruby cookbooks and agent/pull converge model, distributed without the trademarked branding.
 **Kind:** tech
@@ -631,6 +649,12 @@ CloudNativePG runs PostgreSQL on Kubernetes without a StatefulSet: its operator 
 
 Reach for it when Postgres has to live in the cluster, giving one platform, one RBAC model and GitOps for databases too, and you accept operating a database. The honest comparison is against a managed service, which removes this work entirely, and the operator does not remove the need for someone who understands vacuum, tuning and storage performance. A fast CSI class or local NVMe matters more than any operator setting.
 
+### Cluster API
+**Short:** Kubernetes project that creates, upgrades and deletes whole clusters through declarative custom resources and provider controllers.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1, platform-delivery/infrastructure-as-code-and-config @2
+
 ### Cluster API Add-on Provider for Helm
 **Short:** Cluster API provider that installs add-ons as Helm charts on workload clusters.
 **Kind:** tech
@@ -669,6 +693,12 @@ It is the piece that makes running Kafka on Kubernetes tractable, and it is what
 **Lang:** go
 **Roles:** platform-delivery/kubernetes-and-orchestration @1
 
+### ClusterClass
+**Short:** Cluster API resource that defines a reusable cluster topology template, so a fleet of clusters is created and upgraded from one spec.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### ClusterNetworkPolicy
 **Short:** Kubernetes cluster-scoped network policy resource with admin and baseline tiers that replaces AdminNetworkPolicy.
 **Kind:** api
@@ -701,6 +731,12 @@ It is the piece that makes running Kafka on Kubernetes tractable, and it is what
 **Roles:** platform-delivery/feature-flags-and-experimentation @1
 **Link:** https://configcat.com/
 
+### Container Device Interface
+**Short:** CNCF spec that describes how a runtime injects device nodes, mounts and hooks into a container, used by containerd and CRI-O.
+**Kind:** spec
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1, gpu/multi-gpu-and-collectives @3
+
 ### containerd
 **Short:** OCI container runtime handling image pull, snapshots and container lifecycle; the default Kubernetes CRI.
 **Kind:** tech
@@ -726,6 +762,18 @@ On any current Kubernetes distribution this is what actually runs your pods, and
 The isolation is not a machine boundary. A container is a process on the host kernel, fenced by namespaces for what it can see, covering PIDs, mounts, network and users, and cgroups for what it can consume. Everything else, the kernel and every syscall it exposes, is shared, so the sandbox is only as strong as the syscall surface left reachable. In practice that means dropping capabilities, a read-only root filesystem, a non-root user with user-namespace remapping, no new privileges, a seccomp profile, and no network unless the workload needs one.
 
 This is a reasonable boundary for code you distrust but that was not written to attack you, such as a generated script or a third-party tool server. It is the wrong boundary for genuinely hostile code, since a single kernel vulnerability crosses it; gVisor, Kata Containers or a Firecracker microVM give an intercepted-syscall or hypervisor boundary instead, at some startup and compatibility cost.
+
+### containers/image
+**Short:** Go library from the containers project that copies, inspects and signs container images across registries and formats.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
+
+### containers/storage
+**Short:** Go library from the containers project that stores image layers and container file systems for Podman and CRI-O.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/container-and-image @1
 
 ### controller-runtime
 **Short:** Go library for writing Kubernetes controllers and operators: reconcile loops, caches, CRD scaffolding.
@@ -906,6 +954,12 @@ Use it whenever consumers of an image sit on more than one architecture, and pre
 **Lang:** *
 **Roles:** platform-delivery/container-and-image @1, platform-delivery/kubernetes-and-orchestration @3
 
+### docker run
+**Short:** Docker CLI command that creates and starts a container, with --init to run tini as PID 1 for signal forwarding and zombie reaping.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/container-and-image @1
+
 ### Docker Swarm
 **Short:** Docker's built-in container orchestrator: simpler than Kubernetes, with services, overlay networks and rolling updates.
 **Kind:** tech
@@ -1064,6 +1118,18 @@ FLUX, unrelated except by name, is a family of open-weight text-to-image diffusi
 Three controllers do the work. The image-reflector controller scans a registry repository and maintains the list of tags, an image policy object selects one according to a semver range, a numeric or alphabetical ordering, or a tag filter, and the image-automation controller rewrites the manifests in Git wherever a policy marker sits beside an image field, then commits and pushes. The ordinary Flux reconcile then performs the deploy.
 
 This keeps Git as the single source of truth while removing the manual tag bump after every build, and the commit becomes a reviewable, revertible record of the deploy. It requires write credentials to the repository, so scope that deploy key tightly and consider committing to a branch that a pull request gates for production. Tag scanning against a large repository costs registry API calls, and an immutable tagging scheme is a prerequisite for any of it to be safe.
+
+### Flux ImagePolicy
+**Short:** Flux custom resource that selects the newest image tag from a scanned repository by semver, alphabetical or numeric rule.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
+
+### Flux ImageRepository
+**Short:** Flux custom resource that scans a container registry for the tags of one image.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/ci-cd-and-release @1
 
 ### Flux ImageUpdateAutomation
 **Short:** Flux resource that watches image registries and commits to Git when a matching tag appears.
@@ -1480,6 +1546,12 @@ Reach for it when the operator's logic is glue around Python libraries, such as 
 **Lang:** go
 **Roles:** platform-delivery/kubernetes-and-orchestration @1
 
+### kube-no-trouble
+**Short:** CLI, also called kubent, that scans a live cluster and Helm releases for Kubernetes APIs that a coming version removes.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### kube-proxy
 **Short:** Kubernetes node agent that programs iptables/IPVS rules so Service virtual IPs load-balance to pod endpoints.
 **Kind:** tech
@@ -1499,6 +1571,12 @@ Two consequences explain most Service surprises. The balancing is L4 and per-con
 kubeadm does the control-plane bootstrap and nothing beyond it. `kubeadm init` generates the certificate authority and every certificate, writes static pod manifests for the API server, controller manager, scheduler and etcd into `/etc/kubernetes/manifests` for the kubelet to run, sets up the bootstrap token, and prints the `kubeadm join` command that adds nodes. `kubeadm upgrade` manages version skew between components across a minor upgrade, and `kubeadm certs` renews certificates that otherwise expire after a year.
 
 Reach for it when you must run your own control plane, whether on-premises, air-gapped or on hardware no managed service covers, and want the conformant community-supported way rather than a bespoke script. It deliberately omits everything else a cluster needs, so a CNI plugin, storage, load balancing in front of a multi-master API server and etcd backups are all yours. The forgotten certificate renewal is the classic outage, and a managed control plane exists precisely to avoid all of this.
+
+### kubeadm upgrade
+**Short:** kubeadm command that plans and applies a control-plane and node upgrade on a self-managed Kubernetes cluster.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### Kubebuilder
 **Short:** Scaffolding framework for writing Kubernetes operators in Go: generates CRD manifests and controller boilerplate.
@@ -1652,6 +1730,12 @@ Configured against a cluster, the plugin turns a pipeline's `agent { kubernetes 
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1, security/authentication-and-identity @2
 
+### Kubernetes Workload API
+**Short:** Kubernetes scheduling.k8s.io resource that declares a gang of Pods with a minimum count, so the scheduler places all of them or none.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### Kueue
 **Short:** Kubernetes job queueing controller adding quotas, fair sharing and gang admission for batch and training jobs.
 **Kind:** tech
@@ -1709,6 +1793,12 @@ The discipline it demands is flag hygiene. Every live flag is a branch in produc
 Lens is a desktop application that reads your kubeconfig files and presents every context as a browsable cluster, showing workloads, events, configuration and RBAC in a resource tree with built-in log streaming, a terminal preloaded with the right context, and port forwarding. It installs metrics into the cluster or reads an existing Prometheus to draw CPU and memory graphs per node, pod and container, and extensions add views for custom resources.
 
 Reach for it when several clusters need watching at once, or when people who are not fluent in `kubectl` still need visibility. Be careful about exactly that convenience, because it holds credentials for every cluster in your kubeconfig on a laptop, and editing a live resource in a UI bypasses whatever review the manifests in Git go through. k9s covers similar ground in a terminal, and recent releases moved parts of Lens behind a paid subscription, which pushed some teams toward alternatives such as Headlamp.
+
+### LimitRange
+**Short:** Kubernetes namespace object that sets default, minimum and maximum CPU and memory requests and limits per container.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### local-path-provisioner
 **Short:** Rancher provisioner creating PersistentVolumes from node-local disk; simple dynamic storage for dev clusters.
@@ -1986,8 +2076,20 @@ Reach for it to move configuration work from boot time to build time, since an i
 **Lang:** *
 **Roles:** platform-delivery/ci-cd-and-release @1, inference/model-format-and-edge @2
 
+### Pluto
+**Short:** Fairwinds CLI that finds deprecated and removed Kubernetes API versions in manifests and Helm releases.
+**Kind:** tech
+**Lang:** go
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
 ### PodDisruptionBudget
 **Short:** Kubernetes resource that limits voluntary disruption of a set of Pods.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
+
+### PodGroup
+**Short:** Kubernetes scheduling resource that groups Pods for gang scheduling with a minimum count, created from a Workload.
 **Kind:** api
 **Lang:** *
 **Roles:** platform-delivery/kubernetes-and-orchestration @1
@@ -2080,6 +2182,12 @@ The classic outage is a liveness probe that checks a downstream dependency: the 
 **Lang:** *
 **Roles:** platform-delivery/ci-cd-and-release @1
 **Link:** https://github.com/googleapis/release-please
+
+### ResourceQuota
+**Short:** Kubernetes namespace object that caps total resource requests, limits and object counts.
+**Kind:** api
+**Lang:** *
+**Roles:** platform-delivery/kubernetes-and-orchestration @1
 
 ### ROCm Kubernetes device plugin
 **Short:** AMD Kubernetes device plugin that allocates amd.com/gpu and scores GPU subsets by NUMA and xGMI.

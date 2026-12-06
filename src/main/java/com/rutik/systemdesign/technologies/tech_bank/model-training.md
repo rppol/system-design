@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: model-training -->
 
-The 221 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 233 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Model training** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -98,6 +98,12 @@ A training job is a container image, an entry point, an instance type and count,
 
 Reach for it when you want ephemeral GPU capacity without operating a cluster, and especially for managed spot training, where the savings are large and the interruption handling is done for you. The costs are a per-hour premium over raw EC2, container startup time that dominates short jobs, and a fair amount of AWS-specific wiring that follows your code around.
 
+### AXLearn
+**Short:** Apple's JAX library for training large models with sharding annotations across TPUs and GPUs.
+**Kind:** tech
+**Lang:** python
+**Roles:** model-training/distributed-training @1, model-training/deep-learning-framework @2
+
 ### Axolotl
 **Short:** YAML-configured LLM fine-tuning framework covering continued pretraining, SFT, LoRA and QLoRA.
 **Kind:** tech
@@ -155,6 +161,12 @@ It is a set of scikit-learn transformers for turning high-cardinality categorica
 Each algorithm is one self-contained file -- PPO in a few hundred lines including environment setup, network, update and logging -- with no shared base classes or abstraction layers to trace through. That is a deliberate inversion of usual library design: you read the whole algorithm top to bottom and modify it by editing your copy rather than subclassing anything. Runs log to TensorBoard and Weights & Biases, and the project publishes benchmarked results so a file's behaviour is a known quantity.
 
 Reach for it to learn how an algorithm actually works, to reproduce a published baseline, or as the starting point for a research variant. The cost is exactly the duplication it embraces: a change you want in five algorithms is five edits, so a production system maintaining many agents is better served by a structured library such as Stable-Baselines3 or TorchRL.
+
+### Coconut
+**Short:** Chain of Continuous Thought: a training method that lets a language model reason in hidden states instead of written tokens.
+**Kind:** concept
+**Lang:** python
+**Roles:** model-training/fine-tuning-and-peft @1
 
 ### composer
 **Short:** MosaicML's PyTorch training library packaging speed-up recipes, batch-size ramping and run monitoring callbacks.
@@ -491,6 +503,18 @@ It is the NumPy API plus composable function transformations: `grad` differentia
 **Lang:** python
 **Roles:** model-training/deep-learning-framework @1
 
+### jax_explain_cache_misses
+**Short:** JAX config flag that logs why a jitted function missed the compilation cache and recompiled.
+**Kind:** api
+**Lang:** python
+**Roles:** model-training/deep-learning-framework @1, inference/compiler-and-runtime-optimization @2
+
+### jax_log_compiles
+**Short:** JAX config flag that logs each time a function is traced and compiled, to catch unwanted recompilation.
+**Kind:** api
+**Lang:** python
+**Roles:** model-training/deep-learning-framework @1, inference/compiler-and-runtime-optimization @2
+
 ### Keras
 **Short:** High-level neural-network API for building and training models; reference impl of many published architectures.
 **Kind:** tech
@@ -650,6 +674,12 @@ A domain fine-tune reliably costs general ability, and the fix here is a weighte
 
 Reach for it after a specialization run that regressed on general benchmarks, or to build a model for a task you have almost no data for by blending existing fine-tunes. It only works between models sharing an architecture and a common ancestor, since averaging unrelated weights produces nothing coherent, and the result needs evaluating on both the target and the retained abilities -- the blend that repairs the regression usually gives back some of the specialization.
 
+### LoRA
+**Short:** Low-Rank Adaptation: fine-tuning method that freezes the base weights and trains small low-rank matrices added to chosen layers.
+**Kind:** concept
+**Lang:** python
+**Roles:** model-training/fine-tuning-and-peft @1
+
 ### Ludwig
 **Short:** Declarative deep-learning framework where a YAML config defines training and LLM fine-tuning.
 **Kind:** tech
@@ -717,6 +747,12 @@ Merging combines several fine-tunes of a shared base model into one set of weigh
 
 Reach for it to combine capabilities tuned separately, or to recover general ability lost in specialization, for the cost of a few minutes rather than a training run. The models must share an architecture and lineage, results are unpredictable enough that you evaluate rather than assume, and a merge cannot add knowledge none of the ingredients had.
 
+### Mixture-of-Recursions
+**Short:** Transformer design that reuses a shared block and picks a recursion depth per token, cutting parameters and compute.
+**Kind:** concept
+**Lang:** python
+**Roles:** model-training/deep-learning-framework @1
+
 ### ml_dtypes
 **Short:** NumPy dtypes for bfloat16, FP8 and FP4, used by JAX.
 **Kind:** tech
@@ -762,6 +798,12 @@ Reach for it when you want a known-good starting configuration for a multi-node 
 **Roles:** model-training/alignment-and-rl @1, llm-apps/agentic-environments @3, applied-ml/vision-speech-and-multimodal @3
 
 It solves contact dynamics in generalized coordinates with a soft, convex contact model, which stays stable at large timesteps and runs far faster than real time. That speed is what makes reinforcement learning, which needs millions of environment steps, practical at all. Models are declared in MJCF XML, and the Gymnasium locomotion tasks built on it are the standard benchmark for continuous-control algorithms such as SAC, TD3 and PPO. It is equally the workhorse for sim-to-real, where randomizing masses, friction and actuation delay across many parallel simulations is how a policy survives contact with real hardware. It is Apache-2.0 open source and maintained by Google DeepMind, with an MJX variant for batched GPU rollouts.
+
+### Muon
+**Short:** Optimizer that orthogonalizes momentum updates for 2-D weight matrices with Newton-Schulz steps, used with AdamW for other parameters.
+**Kind:** concept
+**Lang:** python
+**Roles:** model-training/deep-learning-framework @1
 
 ### Nanotron
 **Short:** HuggingFace's minimal LLM pre-training framework with clean 3D (data/tensor/pipeline) parallelism.
@@ -963,6 +1005,12 @@ In PyMC you write the generative story of your data directly — priors, determi
 
 Reach for it when data per group is thin and pooling helps, when you need calibrated uncertainty rather than a number, or when domain knowledge deserves to be an explicit prior — small-sample A/B tests, hierarchical forecasting, measurement models. The cost is inference time and the need to check convergence; it does not compete with gradient boosting for raw predictive accuracy on large tabular data.
 
+### pytabkit
+**Short:** Python package of tuned deep and tree baselines for tabular data with scikit-learn interfaces.
+**Kind:** tech
+**Lang:** python
+**Roles:** model-training/classical-ml-and-boosting @1
+
 ### PyTorch
 **Short:** Tensor and autograd framework with dynamic graphs; the default runtime for training and running deep models on GPU.
 **Kind:** tech
@@ -1006,6 +1054,18 @@ Reach for it to stop reimplementing the same loop per project and to go from one
 **Kind:** api
 **Lang:** python
 **Roles:** model-training/deep-learning-framework @1
+
+### QLoRA
+**Short:** Fine-tuning method that trains LoRA adapters on a 4-bit quantized frozen base model to cut GPU memory.
+**Kind:** concept
+**Lang:** python
+**Roles:** model-training/fine-tuning-and-peft @1, inference/quantization-and-compression @2
+
+### R1-Searcher
+**Short:** Method that trains a language model with reinforcement learning to call a search engine during reasoning.
+**Kind:** concept
+**Lang:** python
+**Roles:** model-training/alignment-and-rl @1, search-retrieval/rag-and-document-processing @2
 
 ### Ray RLlib
 **Short:** Ray's distributed reinforcement learning library: PPO, DQN, SAC and IMPALA scaled across a cluster.
@@ -1333,6 +1393,12 @@ Reach for it when the inference has to be trustworthy and defensible -- clinical
 **Lang:** python
 **Roles:** model-training/classical-ml-and-boosting @1
 
+### tabm
+**Short:** Deep learning model for tabular data that trains an efficient ensemble of MLPs with shared weights.
+**Kind:** model
+**Lang:** python
+**Roles:** model-training/classical-ml-and-boosting @1
+
 ### TabPFN
 **Short:** Tabular foundation model that predicts in one forward pass.
 **Kind:** model
@@ -1535,6 +1601,12 @@ FlexAttention is the other half: it takes a Python `score_mod` or `mask_mod` fun
 **Kind:** api
 **Lang:** python
 **Roles:** model-training/deep-learning-framework @1, applied-ml/nlp-and-text @3
+
+### torch.optim
+**Short:** PyTorch package of optimizers such as SGD and AdamW, with parameter groups that carry their own learning rate and weight decay.
+**Kind:** api
+**Lang:** python
+**Roles:** model-training/deep-learning-framework @1
 
 ### torch.optim.AdamW
 **Short:** Adam with decoupled weight decay, the standard optimizer for transformer training.

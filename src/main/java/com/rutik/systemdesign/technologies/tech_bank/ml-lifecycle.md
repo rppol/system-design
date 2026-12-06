@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: ml-lifecycle -->
 
-The 215 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 230 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **MLOps & evaluation** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -239,6 +239,12 @@ hand-tuning. The costs: the winner is an ensemble that is slow to serve and hard
 its dependency pins are awkward and Linux-oriented, and a carefully tuned gradient-boosted
 tree usually matches it for far less compute.
 
+### Autodistill
+**Short:** Framework that labels images with a large foundation model and trains a small fast detector on those labels.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1, applied-ml/vision-speech-and-multimodal @2
+
 ### AWS SageMaker
 **Short:** AWS end-to-end ML platform: managed notebooks, distributed training jobs, model registry and autoscaling endpoints.
 **Kind:** tech
@@ -391,6 +397,12 @@ factuality; for a claim-level check use an entailment model or an LLM judge.
 **Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 **Link:** https://gorilla.cs.berkeley.edu/leaderboard.html
 
+### BigCodeBench
+**Short:** Code generation benchmark of practical Python tasks that call many libraries, scored by running unit tests.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
 ### BoTorch
 **Short:** Bayesian optimization library on PyTorch with Gaussian processes, used with Optuna.
 **Kind:** tech
@@ -442,6 +454,12 @@ Fit the calibrator on a held-out split, never on training or test data, or you m
 calibrator. Reach for calibration whenever a probability feeds a threshold, an expected-cost
 calculation or a downstream decision; if only ranking matters, AUC is unchanged and this buys
 nothing. ECE itself depends on the bin count, so report the binning.
+
+### CausalVQA
+**Short:** Video question answering benchmark of counterfactual, hypothetical and anticipation questions about physical events.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1, applied-ml/vision-speech-and-multimodal @2
 
 ### Chatbot Arena
 **Short:** Crowd-sourced LLM benchmark ranking models by blind pairwise human preference votes into Elo-style ratings.
@@ -587,6 +605,24 @@ published Universal Dependencies results -- the alignment rules and the definiti
 are precisely where homemade metrics diverge. It scores dependency structure only; for
 constituency trees the equivalent is evalb's bracketing F1, and the two are not
 interchangeable.
+
+### Cosmos Curator
+**Short:** NVIDIA Cosmos tool that splits, filters and captions large video collections to build world-model training data.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1, applied-ml/vision-speech-and-multimodal @2
+
+### Cosmos Data Factory
+**Short:** NVIDIA Cosmos tool that generates synthetic training data with agentic blueprints for physical AI models.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/labeling-and-synthetic-data @1
+
+### Cosmos Evaluator
+**Short:** NVIDIA Cosmos tool that scores generated video for physical plausibility and quality.
+**Kind:** tech
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1, applied-ml/vision-speech-and-multimodal @2
 
 ### custom drift detectors
 **Short:** Hand-written checks comparing serving feature and prediction distributions against training data.
@@ -850,6 +886,12 @@ published work; those deletions are the difference between numbers that match th
 and numbers that do not. Its blind spot is that bracketing F1 rewards getting the skeleton
 right and is insensitive to which attachment errors hurt downstream. For dependency parses,
 use the CoNLL scorers instead.
+
+### EvalPlus
+**Short:** Code generation benchmark that extends HumanEval and MBPP with many more tests per problem to catch wrong solutions.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### Evals
 **Short:** Generic name for a custom task-evaluation harness that scores model outputs against a fixed set of cases.
@@ -1269,18 +1311,12 @@ pinning is mandatory, and the convenience layer hides dtype and memory decisions
 
 at scale. For serving, an inference engine such as vLLM replaces `transformers` outright.
 
-### Hugging Face Hub
-**Short:** Hosting for models, datasets and Spaces as versioned Git repositories.
-**Kind:** tech
-**Lang:** *
-**Roles:** ml-lifecycle/experiment-tracking-and-tuning @1
-**Link:** https://huggingface.co/docs/hub/
-
 ### HuggingFace Hub
-**Short:** Hosted registry for downloading, versioning and sharing models, LoRA adapters and datasets.
+**Short:** Hosted registry for models, datasets, LoRA adapters and Spaces, each versioned as a Git repository.
 **Kind:** tech
 **Lang:** *
 **Roles:** ml-lifecycle/experiment-tracking-and-tuning @1, model-training/fine-tuning-and-peft @2, inference/model-format-and-edge @3
+**Link:** https://huggingface.co/docs/hub/
 
 Every model, dataset and Space is a Git repository with large files in LFS, which means a checkpoint has commits, branches and tags like code. `from_pretrained("org/name", revision=...)` resolves the repo, downloads only the files that framework needs, caches them locally, and can pin to an exact commit; the `huggingface_hub` library and `hf` CLI expose the same operations for uploading, and repos can be private or gated behind accepting a license.
 
@@ -1344,6 +1380,12 @@ Reach for it for capability and safety evaluations where the trajectory matters 
 to see exactly what happened rather than only the score; the log viewer is the feature people
 stay for. It is MIT-licensed and self-hosted with no service behind it. For a lightweight
 prompt regression gate in CI, promptfoo or DeepEval is considerably less machinery.
+
+### IntPhys 2
+**Short:** Video benchmark that tests whether a model detects physically impossible events, from Meta FAIR.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1, applied-ml/vision-speech-and-multimodal @2
 
 ### jiwer
 **Short:** Computes word and character error rate for speech transcripts with configurable text normalization.
@@ -1798,6 +1840,12 @@ correctly across every layer including embeddings and the output head, and a sub
 silently returns you to standard parametrization; and it transfers across width, not reliably
 across depth, data or batch size. Verify that the small and large loss curves coincide early.
 
+### MVPBench
+**Short:** Video question answering benchmark of minimal-change pairs that tests physical understanding instead of shortcuts.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1, applied-ml/vision-speech-and-multimodal @2
+
 ### NannyML
 **Short:** Estimates a deployed model's performance without labels (CBPE); a covariate-shift tool, not a concept-drift one.
 **Kind:** tech
@@ -1997,6 +2045,12 @@ mid-eighties on the original, with nothing about the models different between th
 Read partial completion and tool-call counts alongside the binary score, because cost per task
 varies several-fold between scaffolds at similar accuracy.
 
+### PAI-Bench
+**Short:** Physical AI benchmark that scores world-model video generation and understanding.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
 ### Penn Treebank
 **Short:** Classic annotated English corpus (~1M tokens) used as a parsing and language-modelling benchmark.
 **Kind:** dataset
@@ -2094,6 +2148,12 @@ Reach for it when a retrieval number has to line up with the literature, where t
 run is your job. For a friendlier API with built-in significance testing and rank fusion, ranx
 covers the same metrics.
 
+### R-Bench
+**Short:** Benchmark cited for robot and world-model quality in physical AI evaluation.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
 ### RAGAS
 **Short:** RAG evaluation library scoring faithfulness, context recall/precision and answer relevance; can synthesize QA sets.
 **Kind:** tech
@@ -2186,6 +2246,12 @@ discovering it after training. Read the per-category numbers, not the average. I
 that ranking accuracy is not the same as being a good optimization target -- a model can rank
 well and still be trivially exploitable by a policy hunting its blind spots.
 
+### RoboArena
+**Short:** Distributed benchmark that ranks robot policies by pairwise real-world evaluations.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
+
 ### Roboflow
 **Short:** Hosted computer-vision dataset platform: annotation, augmentation, versioning and export to YOLO/COCO formats.
 **Kind:** tech
@@ -2195,6 +2261,12 @@ well and still be trivially exploitable by a policy hunting its blind spots.
 Roboflow covers the unglamorous half of a vision project: uploading images, annotating boxes or masks, splitting train and validation sets, applying preprocessing and augmentation as a saved recipe, and exporting the result in whatever layout your trainer expects — YOLO directories, COCO JSON, TFRecord and others. A dataset version is immutable and carries its augmentation settings with it, so a training run can be traced back to exactly the data and transformations that produced it.
 
 Reach for it when labelling and dataset management are the bottleneck rather than modelling. Your images leave your infrastructure, which is the usual reason teams decide against it.
+
+### RoboLab
+**Short:** Benchmark cited for robot policy quality in physical AI evaluation.
+**Kind:** dataset
+**Lang:** *
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### RobustBench
 **Short:** Standardized adversarial robustness leaderboard plus a model zoo of pretrained robust checkpoints.
@@ -2341,6 +2413,18 @@ separately maintained fork carries the work forward, so pin deliberately. Reach 
 quick exploratory evaluation. For anything that ships, scikit-learn's own display classes such
 as `RocCurveDisplay` and `ConfusionMatrixDisplay` cover most of this with no extra dependency,
 and yellowbrick offers a richer visualizer API for model selection.
+
+### scipy.stats.chi2_contingency
+**Short:** SciPy function that runs a chi-square test of independence on a contingency table, used to detect drift in categorical features.
+**Kind:** api
+**Lang:** python
+**Roles:** ml-lifecycle/drift-and-production-monitoring @1, runtime-systems/collections-and-algorithms @2
+
+### scipy.stats.ks_2samp
+**Short:** SciPy function that runs a two-sample Kolmogorov-Smirnov test, used to detect drift in a numeric feature.
+**Kind:** api
+**Lang:** python
+**Roles:** ml-lifecycle/drift-and-production-monitoring @1, runtime-systems/collections-and-algorithms @2
 
 ### SEED-Bench
 **Short:** 19K-question multimodal benchmark spanning 12 dimensions of image and video understanding.
@@ -2549,6 +2633,12 @@ Frontier systems scored dramatically lower here than on that split in the same p
 that gap is roughly what removing the answer key from pretraining costs. The private set means
 you cannot fully self-host the evaluation, and long multi-file tasks make runs expensive, so
 budget scaffold cost as well as model cost and report the harness.
+
+### SWE-bench Verified
+**Short:** Human-checked subset of SWE-bench GitHub issues that scores coding agents by whether their patches pass the tests.
+**Kind:** dataset
+**Lang:** python
+**Roles:** ml-lifecycle/evaluation-and-benchmarks @1
 
 ### SWE-smith
 **Short:** Toolkit that builds software-engineering tasks by injecting bugs, with per-repo Docker environments.

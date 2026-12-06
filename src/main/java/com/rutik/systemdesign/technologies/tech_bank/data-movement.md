@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-movement -->
 
-The 262 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 269 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Queues & streaming** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -406,6 +406,12 @@ Glue runs your Spark code on workers it starts for each job and stops after it, 
 **Kind:** tech
 **Lang:** *
 **Roles:** data-movement/workflow-and-durable-execution @1, cloud/serverless-and-paas @2
+
+### AWS Managed Service for Apache Flink
+**Short:** AWS managed service that runs Apache Flink stream processing applications without operating the cluster.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/event-streaming-and-processing @1
 
 ### AWS SNS
 **Short:** Managed pub/sub notification service fanning a message out to SQS queues, Lambda, HTTP endpoints, email or SMS.
@@ -1010,6 +1016,12 @@ Composer runs Airflow on GKE inside your project: DAG files sync from a Cloud St
 
 Reach for it when the pipeline mostly orchestrates Google Cloud services and you want Airflow's operators without owning the scheduler and its database. The costs are the familiar managed-Airflow ones: upgrades on the provider's cadence, PyPI dependency installs that can fail an environment update, and a bill that accrues whether or not any DAG runs. MWAA and Astronomer Astro are the equivalents, and self-hosting on Kubernetes is cheaper with a platform team.
 
+### Google Cloud Dataflow
+**Short:** Google Cloud managed runner for Apache Beam pipelines, for batch and streaming jobs with autoscaling.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/batch-and-distributed-compute @1, data-movement/event-streaming-and-processing @1
+
 ### Google Cloud Dataproc
 **Short:** Google Cloud's managed Spark and Hadoop service, offered as clusters you size or as serverless batches.
 **Kind:** tech
@@ -1143,6 +1155,12 @@ Reach for it when you want durable execution on a serverless deployment without 
 **Kind:** api
 **Lang:** java
 **Roles:** data-movement/message-broker @1, data-access/orm-and-data-mapping @3
+
+### JdbcMetadataStore
+**Short:** Spring Integration metadata store backed by a database table, so idempotent receivers share state across instances.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/workflow-and-durable-execution @1, data-access/transactions-and-consistency @2
 
 ### JmsTemplate
 **Short:** Spring template collapsing JMS connect/send/translate/close into one call with unchecked exceptions.
@@ -1482,6 +1500,12 @@ Reach for it at the seams, between ingestion and training and again between trai
 **Lang:** rust
 **Roles:** data-movement/task-queue-and-jobs @1
 
+### PGQueuer
+**Short:** Python job queue on PostgreSQL that uses LISTEN/NOTIFY and SKIP LOCKED, with asyncio workers and cron schedules.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/task-queue-and-jobs @1
+
 ### Phoenix Channels
 **Short:** Elixir Phoenix realtime layer with channel multiplexing and presence.
 **Kind:** tech
@@ -1517,6 +1541,12 @@ Reach for it when your pipeline logic is Python and genuinely dynamic, and when 
 **Kind:** tech
 **Lang:** java
 **Roles:** data-movement/batch-and-distributed-compute @1
+
+### Procrastinate
+**Short:** Python task queue on PostgreSQL with asyncio workers, periodic tasks and Django integration.
+**Kind:** tech
+**Lang:** python
+**Roles:** data-movement/task-queue-and-jobs @1
 
 ### provider packages
 **Short:** Airflow's separately versioned integration packages supplying the operators, hooks and sensors for each system.
@@ -1578,6 +1608,12 @@ Classic and quorum queues are a work-queue model, not a log: once acknowledged a
 Enabling the plugin adds a STOMP listener alongside AMQP and maps STOMP destinations onto the broker's own objects: a queue destination is a durable queue, an exchange destination publishes with a routing key, a topic destination goes through the topic exchange, and temporary destinations support reply-to. Subscriptions carry an acknowledgement mode, so a client can acknowledge per message rather than relying on auto-ack, and a companion Web STOMP plugin exposes the same protocol over WebSocket so a browser can connect directly.
 
 This matters because an application's built-in simple STOMP broker keeps subscriptions in the memory of one process, so a second instance never sees the first instance's subscribers and fan-out silently breaks the moment you scale out. Pointing the application at RabbitMQ as an external relay moves that state into the broker and makes horizontal scaling work. The cost is a broker in the path of every message and its own capacity to plan.
+
+### rabbitmq-delayed-message-exchange
+**Short:** RabbitMQ community plugin, deprecated with an archived repository, that delays message delivery by an x-delay header.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-movement/message-broker @1
 
 ### rabbitmq-perf-test
 **Short:** Official RabbitMQ load generator for measuring throughput and latency against your own hardware, payload and queue type.
@@ -1652,6 +1688,12 @@ For a team the change shows up in customization and upgrades: server-side view p
 `XADD` appends an entry with a monotonically increasing id, and readers either scan ranges with `XRANGE` or block on `XREAD`. Consumer groups add the queue semantics: `XREADGROUP` assigns each entry to exactly one member and records it in that group's pending entries list until `XACK`, so a crashed consumer's unacknowledged work stays visible in `XPENDING` and can be reassigned with `XCLAIM` or `XAUTOCLAIM`. Trimming with `MAXLEN` or `MINID` is what bounds memory, since the stream otherwise grows without limit.
 
 Reach for it when Redis is already deployed and you need at-least-once delivery with replay and consumer groups, which is a substantial step up from Pub/Sub's fire-and-forget for no new infrastructure. The limits are Redis's limits: the stream lives in memory, durability depends on the persistence configuration, and there are no partitions, so one stream is one shard's throughput. Kafka is the answer at real streaming volume or long retention.
+
+### RedisMetadataStore
+**Short:** Spring Integration metadata store backed by Redis, so idempotent receivers share state across instances.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/workflow-and-durable-execution @1, caching/distributed-cache @2
 
 ### Redpanda
 **Short:** Kafka API-compatible streaming broker written in C++: no JVM, no ZooKeeper, thread-per-core, drop-in for Kafka clients.

@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: gpu -->
 
-The 386 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 411 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **GPU & parallel** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -241,6 +241,12 @@ Reach for it whenever a kernel using shared memory returns an answer that change
 **Lang:** cpp
 **Roles:** gpu/multi-gpu-and-collectives @1
 
+### cp.async
+**Short:** PTX instruction on sm_80 and newer that copies 4, 8 or 16 bytes from global to shared memory without a register round trip.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
 ### CU_EXEC_AFFINITY_TYPE_SM_COUNT
 **Short:** CUDA execution affinity type that limits a context to a count of SMs.
 **Kind:** api
@@ -371,6 +377,12 @@ Use it unless you specifically need what it hides. The Driver API is the alterna
 **Lang:** cpp, python
 **Roles:** gpu/kernel-programming @1
 
+### CUDA Toolkit
+**Short:** NVIDIA's CUDA release bundle of nvcc, the runtime, math libraries, CCCL and profilers, versioned with a PTX ISA and driver branch.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, devtools/compiler-toolchain-and-codegen @2
+
 ### cuda-checkpoint
 **Short:** NVIDIA tool that checkpoints and restores GPU process state.
 **Kind:** tech
@@ -419,6 +431,18 @@ It has been removed from the CUDA Toolkit and its functionality moved wholesale 
 **Short:** Numba CUDA warp-level barrier and lane-id API; compiles to the same PTX as the CUDA C++ __syncwarp intrinsic.
 **Kind:** api
 **Lang:** python
+**Roles:** gpu/kernel-programming @1
+
+### cuda::memcpy_async
+**Short:** libcu++ function that starts an asynchronous copy into shared memory tied to a barrier or pipeline stage.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### cuda::pipeline
+**Short:** libcu++ class for a multi-stage producer and consumer queue of asynchronous copies in a CUDA kernel.
+**Kind:** api
+**Lang:** cpp
 **Roles:** gpu/kernel-programming @1
 
 ### cuda::ptx
@@ -920,6 +944,12 @@ Work is organized around a plan: you describe the transform once, giving dimensi
 
 Reach for it for signal processing, convolution through the frequency domain, and spectral solvers where the data is already on the device. Create plans once and reuse them, since planning is the expensive part, and watch the real-to-complex layout: the output is the half spectrum with a non-obvious padding rule, and misreading it is the usual source of wrong results.
 
+### cuGraph
+**Short:** RAPIDS GPU graph analytics library with BFS, SSSP, PageRank, connected components and Louvain over cuDF edge lists.
+**Kind:** tech
+**Lang:** python
+**Roles:** gpu/gpu-math-libraries @1, applied-ml/recommenders-and-graph-ml @2
+
 ### cuGreenCtxCreate
 **Short:** CUDA driver call that creates a green context from a descriptor.
 **Kind:** api
@@ -1068,11 +1098,35 @@ It is the foundation CUTLASS 3.x was rebuilt on, and it is what makes recent har
 **Lang:** python
 **Roles:** gpu/kernel-programming @1
 
+### cute.compile
+**Short:** CuTe DSL function that compiles a Python kernel ahead of time and lets you read the PTX and SASS it produced.
+**Kind:** api
+**Lang:** python
+**Roles:** gpu/kernel-programming @1
+
 ### cute.printf
 **Short:** CuTe DSL call that prints resolved values from device code.
 **Kind:** api
 **Lang:** python
 **Roles:** gpu/kernel-programming @1
+
+### cute::print
+**Short:** CuTe function that prints a layout or tensor shape and stride as text for debugging.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, gpu/gpu-profiling-and-debugging @2
+
+### cute::print_latex
+**Short:** CuTe function that prints a layout as LaTeX, used to draw thread-value layout pictures.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, gpu/gpu-profiling-and-debugging @2
+
+### cute::print_layout
+**Short:** CuTe function that prints a 2-D layout as a table of indices.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, gpu/gpu-profiling-and-debugging @2
 
 ### cuTensorMapEncodeIm2col
 **Short:** CUDA driver call that encodes a tensor map for im2col TMA loads.
@@ -1289,6 +1343,12 @@ It is what lets multi-node NCCL and MPI collectives reach line rate, and topolog
 **Lang:** python
 **Roles:** gpu/kernel-programming @1
 
+### HIP
+**Short:** AMD C++ runtime API and kernel language in ROCm that mirrors CUDA, so one source builds for AMD and NVIDIA GPUs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1, gpu/kernel-programming @1
+
 ### HIP IPC
 **Short:** HIP calls for sharing device memory between processes through IPC handles.
 **Kind:** api
@@ -1319,6 +1379,12 @@ It is what lets multi-node NCCL and MPI collectives reach line rate, and topolog
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1, gpu/gpu-portability-and-precision @2
 
+### hipconfig
+**Short:** ROCm script that prints the HIP platform, compiler and paths, used by legacy build wrappers.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1
+
 ### hipCUB
 **Short:** CUB-compatible wrapper that uses rocPRIM on AMD and CUB on NVIDIA.
 **Kind:** tech
@@ -1336,6 +1402,30 @@ It is what lets multi-node NCCL and MPI collectives reach line rate, and topolog
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
+
+### hipexamine-perl.sh
+**Short:** HIPIFY script that scans CUDA sources with the Perl translator and reports how many CUDA calls each file uses, without changing files.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-portability-and-precision @1
+
+### hipexamine.sh
+**Short:** HIPIFY script that scans CUDA sources with the Clang translator and reports conversion statistics per file, without changing files.
+**Kind:** tech
+**Lang:** *
+**Roles:** gpu/gpu-portability-and-precision @1
+
+### hipFFT
+**Short:** ROCm FFT library with a cuFFT-like API that HIPIFY maps cuFFT calls to.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, gpu/gpu-portability-and-precision @2
+
+### hipFile
+**Short:** ROCm library for direct storage-to-GPU file I/O, the HIP counterpart of NVIDIA cuFile.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, gpu/gpu-portability-and-precision @2
 
 ### HIPIFY
 **Short:** AMD tool that translates CUDA source code to HIP.
@@ -1363,11 +1453,35 @@ It is a text substitution script, a large table of CUDA identifiers mapped to HI
 
 That is also its limit. Anything hidden behind a macro, a template parameter or a conditional include is invisible to it, and a wrongly substituted token looks correct until the build fails or, worse, succeeds and behaves differently. Reach for it to survey how much of a codebase is mechanically portable; for the migration you intend to keep, hipify-clang's syntax-tree translation is the one to trust.
 
+### hipRAND
+**Short:** ROCm random number library with a cuRAND-like API over rocRAND.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, gpu/gpu-portability-and-precision @2
+
 ### hipRTC
 **Short:** HIP runtime compilation library, split out of HIP since 7.0.
 **Kind:** api
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
+
+### hipSOLVER
+**Short:** ROCm dense linear solver library with a cuSOLVER-like API.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, gpu/gpu-portability-and-precision @2
+
+### hipSPARSE
+**Short:** ROCm sparse linear algebra library with a cuSPARSE-like API over rocSPARSE.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, gpu/gpu-portability-and-precision @2
+
+### hipTensor
+**Short:** ROCm tensor contraction and permutation library, the HIP counterpart of cuTENSOR.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1, gpu/gpu-portability-and-precision @2
 
 ### IBGDA
 **Short:** InfiniBand GPUDirect Async: a GPU kernel posts RDMA work requests with no CPU in the path.
@@ -1559,6 +1673,12 @@ This is the layer PyTorch's `mps` device and Core ML's GPU path call into, so mo
 **Kind:** tech
 **Lang:** cpp
 **Roles:** gpu/kernel-programming @1
+
+### metal-ar
+**Short:** Apple Metal tool that archives compiled Metal IR files into a library before linking a .metallib.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1, devtools/build-and-dependency-management @2
 
 ### MIG
 **Short:** NVIDIA Multi-Instance GPU: hardware partitioning of an A100/H100 into isolated slices shared by several workloads.
@@ -2169,6 +2289,18 @@ It is also generally the slowest result, because the compiler is inferring a par
 
 Pallas is a JAX extension for writing kernels at block level: you declare a grid and, through `BlockSpec`s, how each program instance's slice of the inputs and outputs is carved out, then write the body against refs with explicit loads and stores. That hands you control over tiling and on-chip memory -- the decisions an XLA fusion makes for you -- while staying inside JAX, so a `pallas_call` composes with `jit`, `vmap` and autodiff like any other primitive. The same source targets both backends: on GPU it lowers through Triton, on TPU it compiles to Mosaic, which is why it is the natural home for a fused attention or normalisation kernel in a JAX codebase. Reach for it when XLA will not fuse something the way you need and the arithmetic intensity justifies a hand-written kernel; it is a lower-level, fast-moving API, and most JAX code should never need it.
 
+### pipeline_memcpy_async
+**Short:** CUDA primitive __pipeline_memcpy_async that copies global memory to shared memory asynchronously per thread on sm_80 and newer.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1
+
+### PTX ISA
+**Short:** NVIDIA's versioned PTX virtual instruction set, where a driver older than the toolkit cannot JIT PTX of a later ISA version.
+**Kind:** spec
+**Lang:** cpp
+**Roles:** gpu/kernel-programming @1, devtools/compiler-toolchain-and-codegen @2
+
 ### PTX ISA reference
 **Short:** NVIDIA's PTX virtual instruction-set spec, read when checking what nvcc --ptx emitted for a kernel.
 **Kind:** spec
@@ -2376,11 +2508,23 @@ Treat a document that still invokes the older names as stale on that basis: thos
 **Lang:** cpp
 **Roles:** gpu/gpu-profiling-and-debugging @1
 
+### rocRAND
+**Short:** AMD ROCm library of pseudo-random and quasi-random number generators for GPUs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
+
 ### rocSHMEM
 **Short:** AMD OpenSHMEM-like library for GPU-initiated communication over a symmetric heap.
 **Kind:** tech
 **Lang:** cpp
 **Roles:** gpu/multi-gpu-and-collectives @1
+
+### rocSPARSE
+**Short:** AMD ROCm library of sparse matrix and vector operations for GPUs.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** gpu/gpu-math-libraries @1
 
 ### rocThrust
 **Short:** AMD ROCm Thrust-compatible parallel algorithm library.
@@ -2688,6 +2832,12 @@ Reach for it when the target is the browser or a portable desktop application an
 **Kind:** tech
 **Lang:** *
 **Roles:** gpu/gpu-profiling-and-debugging @1
+
+### xcrun metal
+**Short:** Xcode command that compiles Metal shading language source to Metal IR offline.
+**Kind:** api
+**Lang:** cpp
+**Roles:** gpu/gpu-portability-and-precision @1, devtools/compiler-toolchain-and-codegen @2
 
 ### xformers
 **Short:** Meta's library of memory-efficient attention kernels and transformer building blocks for PyTorch.

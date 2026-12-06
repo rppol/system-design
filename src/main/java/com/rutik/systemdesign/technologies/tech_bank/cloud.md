@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: cloud -->
 
-The 128 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 137 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Cloud services** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -194,6 +194,18 @@ When you publish a version, Lambda runs the function's initialization once, take
 
 Reach for it when initialization is heavy and unavoidable. Two hazards follow from resuming many environments from one snapshot: anything captured at init is now shared and stale, so a connection or a temporary credential opened before the snapshot must be refreshed in a runtime hook, and a random seed or unique id generated at init is identical in every restored environment. Provisioned Concurrency remains the option for a runtime SnapStart does not cover.
 
+### AWS Lambda@Edge
+**Short:** AWS service that runs Lambda functions at CloudFront regional edge caches to change requests and responses near the user.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1, caching/http-and-cdn-cache @2
+
+### AWS Location Service
+**Short:** AWS hosted API for maps, geocoding, reverse geocoding, place search and routing.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+
 ### AWS Organizations
 **Short:** AWS service that groups accounts and applies service control policies.
 **Kind:** tech
@@ -347,6 +359,12 @@ Azure Functions is Azure's function-as-a-service runtime. A function declares a 
 
 Durable Functions layer stateful orchestration on top of the stateless model, so fan-out/fan-in, retries with backoff and waits for human approval survive process restarts by replaying an event history. Reach for it for event-driven glue and spiky workloads. Steady high-throughput or latency-sensitive services are usually cheaper and more predictable on a container platform.
 
+### Azure Maps
+**Short:** Microsoft Azure hosted API for maps, geocoding, search, routing and other location services.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+
 ### Azure Policy
 **Short:** Azure rules that audit and enforce resource configuration.
 **Kind:** tech
@@ -444,6 +462,12 @@ Reach for it for event-driven glue: reacting to a storage event, handling a webh
 **Kind:** tech
 **Lang:** js
 **Roles:** cloud/serverless-and-paas @1
+
+### CloudFront Functions
+**Short:** Lightweight JavaScript functions that run at every CloudFront edge location for header rewrites, redirects and cache key changes.
+**Kind:** tech
+**Lang:** js
+**Roles:** cloud/serverless-and-paas @1, caching/http-and-cdn-cache @2
 
 ### CloudTrail
 **Short:** AWS service recording every API call in the account as an auditable event log for forensics and compliance.
@@ -687,6 +711,12 @@ Prefer the Cloud Client Library for any service that has one. The default retry 
 **Roles:** cloud/compute-and-gpu-capacity @1
 **Link:** https://cloud.google.com/products/compute
 
+### Google Maps Platform
+**Short:** Google hosted APIs for maps, geocoding, places search and routing.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/serverless-and-paas @1
+
 ### Google Public NTP
 **Short:** Google public NTP service that serves time with a 24-hour leap smear.
 **Kind:** tech
@@ -712,6 +742,12 @@ Prefer the Cloud Client Library for any service that has one. The default retry 
 **Lang:** *
 **Roles:** cloud/compute-and-gpu-capacity @1
 **Link:** https://www.hetzner.com/cloud
+
+### Hyper-V
+**Short:** Microsoft type 1 hypervisor in Windows and Windows Server that runs virtual machines.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1, runtime-systems/memory-processes-and-os @2
 
 ### IBM Cloudability
 **Short:** Third-party FinOps platform for multi-cloud cost allocation, rightsizing recommendations and IaC cost estimates.
@@ -947,6 +983,12 @@ A Spot Fleet request asks for a target capacity, expressed in instances or in vC
 
 Reach for it for large interruptible fleets such as batch, rendering or CI runners, where diversification across pools is the whole point. Note that AWS now steers most use cases toward EC2 Fleet and toward Auto Scaling groups with a mixed-instances policy, which subsume the same capability with better integration, and that on Kubernetes Karpenter makes the equivalent decisions directly from pending pods.
 
+### SR-IOV
+**Short:** PCIe standard that splits one physical device into virtual functions that VMs or containers use directly.
+**Kind:** spec
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1, runtime-systems/io-networking-and-syscalls @2
+
 ### Tanzu CloudHealth
 **Short:** Third-party FinOps platform for multi-cloud cost visibility, allocation, and pre-deploy IaC cost estimates.
 **Kind:** tech
@@ -1006,6 +1048,12 @@ Virtual WAN is a managed hub-and-spoke backbone. You create a virtual hub per re
 
 Reach for it for a multi-region or branch-heavy estate, where the point is not connecting two networks but not hand-maintaining a topology. For a couple of virtual networks in one region, plain peering plus a VPN gateway is far cheaper and less machinery. The costs to model are per hub, per connection and per gigabyte processed, and the managed hub is opinionated, since you do not control its subnets or run your own routing inside it, so unusual designs fight it.
 
+### VMware ESXi
+**Short:** Broadcom VMware type 1 hypervisor that runs virtual machines on bare metal servers.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1
+
 ### VPC Peering
 **Short:** Point-to-point private route between two VPCs: non-transitive, no overlapping CIDRs, traffic stays off the internet.
 **Kind:** tech
@@ -1025,6 +1073,12 @@ Reach for it when a small, stable number of VPCs need to talk, because within a 
 The VPC and its subnets define the address space and, through route tables, what is reachable at all, so a subnet with no route to an internet gateway is private no matter what the firewalls say. A security group attaches to a network interface and is stateful, so the reply to a permitted outbound request is allowed back automatically, and it holds allow rules only with no way to express a deny. A network ACL attaches to a subnet, is stateless so both directions need rules including the ephemeral port range for return traffic.
 
 The working default is to do essentially everything with security groups, referencing another security group as a source rather than a CIDR so the rule follows instances as they come and go. Reserve network ACLs for a coarse subnet-wide guardrail such as blocking a hostile range, because their statelessness is the source of the classic bug where an allowed inbound request has its reply silently dropped on the way out.
+
+### Xen
+**Short:** Open source type 1 hypervisor that runs guest VMs above a privileged control domain.
+**Kind:** tech
+**Lang:** *
+**Roles:** cloud/compute-and-gpu-capacity @1, runtime-systems/memory-processes-and-os @2
 
 ### zonal autoshift
 **Short:** AWS Route 53 ARC feature that moves traffic out of an Availability Zone automatically.

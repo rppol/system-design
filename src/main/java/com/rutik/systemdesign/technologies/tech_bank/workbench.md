@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: workbench -->
 
-The 140 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 156 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Developer workbench** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -37,6 +37,12 @@ You run it inside a git repository and add the files it may edit; aider builds a
 **Lang:** *
 **Roles:** workbench/ide-editor-and-notebook @1
 **Link:** https://developer.android.com/studio
+
+### Antigravity CLI
+**Short:** Google command-line coding agent that reads GEMINI.md, calls MCP tools and uses Google models.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
 
 ### argparse
 **Short:** Python standard-library command-line argument parser with subcommands, types and generated help.
@@ -133,6 +139,12 @@ It runs in a terminal against a real repository — reading files, editing them,
 
 The skill in using it is scoping: it is strongest when done is checkable — a failing test, a lint error, a migration to apply — and weakest when the goal is vague. Every edit lands in your working tree, so a clean git state before a large change is the real undo button.
 
+### CLAUDE.md
+**Short:** Markdown instruction file that Claude Code loads into context from the repository and user directories.
+**Kind:** spec
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1, llm-apps/prompting-context-and-structured-output @2
+
 ### click
 **Short:** Python library for building command-line interfaces from decorators, with nested subcommands and rich help.
 **Kind:** tech
@@ -168,6 +180,18 @@ The product line was subsequently rebranded to Windsurf, whose editor is its suc
 **Kind:** spec
 **Lang:** *
 **Roles:** workbench/version-control-and-code-hosting @1, platform-delivery/ci-cd-and-release @3
+
+### CoderPad
+**Short:** Browser-based collaborative coding environment used for live technical interviews.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
+
+### CodeSignal
+**Short:** Technical assessment platform with coding tests and live interview environments.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
 
 ### Codex CLI
 **Short:** OpenAI open-source coding agent that runs in the terminal.
@@ -225,6 +249,12 @@ Adopt it by enforcing the format in a commit-msg hook, since it degrades the mom
 You assign an issue to it and the work happens on GitHub's infrastructure: an ephemeral environment defined by an Actions workflow clones the repository, the agent explores, makes commits on a branch, and opens a draft pull request. Progress is visible in the pull request timeline, and you steer by leaving review comments, which it answers with further commits.
 
 Reach for it for well-scoped, test-covered issues where the review surface -- a pull request -- is already the team's workflow, since nothing leaves that surface. The limits are the environment, which is only as capable as the workflow you configured, and the task shape: it does mechanical and localised changes well and architecture badly. It requires a paid plan and repository configuration.
+
+### Crowdin
+**Short:** Translation management service that syncs string files with translators and returns localized files to the repository.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/issue-tracking-and-docs @1, frontend/browser-platform-apis @3
 
 ### Cursor IDE
 **Short:** AI-native code editor with inline edit, composer and background agents, and a built-in MCP client.
@@ -325,6 +355,12 @@ It is free, open source and extensible through OSGi plugins, and it remains the 
 **Roles:** workbench/ide-editor-and-notebook @1
 **Link:** https://eclipseide.org/
 
+### Eclipse JDT
+**Short:** Eclipse Java tooling with an incremental compiler, AST and automated refactorings such as Extract Method and Move.
+**Kind:** tech
+**Lang:** java
+**Roles:** workbench/ide-editor-and-notebook @1, devtools/compiler-toolchain-and-codegen @2
+
 ### Emacs
 **Short:** Extensible text editor that you program in Emacs Lisp.
 **Kind:** tech
@@ -356,6 +392,13 @@ instead.
 **Lang:** js
 **Roles:** workbench/issue-tracking-and-docs @1
 
+### Fiddler
+**Short:** Telerik web debugging proxy that captures, inspects and changes HTTP and HTTPS traffic between a client and servers.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/api-client-and-http-debugging @1
+**Link:** https://www.telerik.com/fiddler
+
 ### fish
 **Short:** Interactive shell with autosuggestions and syntax highlighting.
 **Kind:** tech
@@ -369,6 +412,18 @@ instead.
 **Lang:** *
 **Roles:** workbench/terminal-and-shell @1
 **Link:** https://github.com/junegunn/fzf
+
+### Gemini CLI
+**Short:** Open source command-line coding agent from Google that reads GEMINI.md, calls MCP tools and uses Gemini models.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+
+### GEMINI.md
+**Short:** Markdown instruction file that Gemini CLI loads into context from the project and user directories.
+**Kind:** spec
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1, llm-apps/prompting-context-and-structured-output @2
 
 ### Ghostty
 **Short:** Native terminal emulator that renders on the GPU.
@@ -519,6 +574,12 @@ tiers.
 **Lang:** go
 **Roles:** workbench/ide-editor-and-notebook @1, devtools/static-analysis-and-linting @3
 
+### gpg.ssh.allowedSignersFile
+**Short:** Git config key that points to the file of trusted SSH public keys used to verify SSH-signed commits and tags.
+**Kind:** api
+**Lang:** *
+**Roles:** workbench/version-control-and-code-hosting @1, security/secrets-and-cryptography @2
+
 ### GraphiQL
 **Short:** In-browser GraphQL IDE for exploring a schema, autocompleting and running queries against any GraphQL endpoint.
 **Kind:** tech
@@ -584,6 +645,12 @@ hand, and that it is an interactive tool with nothing to commit: for anything re
 **Roles:** workbench/api-client-and-http-debugging @1, apis-frameworks/rpc-graphql-and-streaming @2, devtools/testing-and-mocking @3
 
 It calls a gRPC service from the shell: `list` enumerates services, `describe` prints a method's message types, and `-d` sends a request body as JSON which grpcurl converts to protobuf and back. It gets the schema either from the server's reflection service or, when reflection is disabled, from `.proto` files or a compiled descriptor set passed with `-proto` or `-protoset` -- which is the first thing to check when it cannot find your method. Because gRPC is binary over HTTP/2, curl is not a usable substitute, so this is the tool for confirming a service is up, reproducing a bad request, or checking TLS and metadata handling from outside the application. Reach for it during development and incident debugging, and enable reflection in non-production environments to make it far more pleasant to use.
+
+### HackerRank
+**Short:** Technical assessment platform with coding tests and live interview environments.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ide-editor-and-notebook @1
 
 ### Hoppscotch
 **Short:** Open-source web client for REST, GraphQL and WebSocket APIs.
@@ -748,6 +815,18 @@ Its part in an operations workflow is the same as any tracker's: retrospective a
 
 Reach for it because incident processes fail at follow-through far more often than at response, and the durable fix is putting the work where the team already plans. Keep a label or project for incident-derived items so completion rate stays visible, otherwise they vanish among feature tickets. Jira does the same job, and which one you use matters far less than actually reviewing the list.
 
+### lldb
+**Short:** LLVM native debugger for C, C++ and Swift, used to read a core dump when a crash is in C code.
+**Kind:** tech
+**Lang:** cpp
+**Roles:** workbench/ide-editor-and-notebook @1, observability/profiling-and-performance @3
+
+### Lokalise
+**Short:** Translation management service that syncs app string files with translators and returns localized files.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/issue-tracking-and-docs @1, frontend/browser-platform-apis @3
+
 ### Lovable
 **Short:** Builder that turns a prompt into a full-stack web app.
 **Kind:** tech
@@ -775,6 +854,12 @@ Reach for it because incident processes fail at follow-through far more often th
 **Roles:** workbench/issue-tracking-and-docs @1, observability/alerting-and-incident-response @2
 
 In an incident process the useful property is that a channel is both the coordination surface and the record: declaring an incident opens a dedicated channel, responders work there, and the timestamped transcript becomes the raw material for the postmortem timeline instead of somebody reconstructing it from memory. Alerting tools reach it through incoming webhooks or a bot, so a Grafana or PagerDuty notification lands as a card in the right channel with links back to the dashboard, and a meeting attached to the channel gives you a voice bridge without leaving the tool. The failure mode is routing everything into one channel until people mute it -- keep the urgent page on a pager and leave chat for the informational stream and the coordination. Reach for it when the organisation already runs on Teams; the value comes from the discipline of channel-per-incident, not from the product.
+
+### mini-swe-agent
+**Short:** Minimal software engineering agent from the SWE-agent team that runs only bash commands, used as a harness for evals and RL.
+**Kind:** tech
+**Lang:** python
+**Roles:** workbench/ai-coding-agent @1, llm-apps/agentic-environments @2
 
 ### Mintlify
 **Short:** Hosted platform that builds developer documentation from Markdown.
@@ -873,6 +958,18 @@ Reach for it to explore a graph, sanity-check a model, or profile a query — `P
 **Lang:** *
 **Roles:** workbench/issue-tracking-and-docs @1
 **Link:** https://www.notion.com/
+
+### OpenAI Codex
+**Short:** OpenAI coding agent that runs as a CLI and as cloud tasks, editing and testing code in a sandbox.
+**Kind:** tech
+**Lang:** *
+**Roles:** workbench/ai-coding-agent @1
+
+### OpenAI Codex CLI
+**Short:** OpenAI command-line coding agent in Rust that edits and runs code locally under configurable sandbox modes.
+**Kind:** tech
+**Lang:** rust
+**Roles:** workbench/ai-coding-agent @1
 
 ### OpenCode
 **Short:** Open-source terminal coding agent that works with many model providers.

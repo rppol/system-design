@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: apis-frameworks -->
 
-The 610 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 637 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **APIs & app frameworks** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -443,18 +443,12 @@ family is easy, adding a new product type means editing every concrete factory a
 interface itself. With only one family, a Factory Method or a plain map of suppliers carries
 the same intent with far less scaffolding.
 
-### Actix Web
-**Short:** Rust web framework built on the actix actor runtime and Tokio.
+### actix-web
+**Short:** Rust web framework on Tokio that runs one single-threaded runtime per worker thread.
 **Kind:** tech
 **Lang:** rust
 **Roles:** apis-frameworks/web-framework-and-http-client @1
 **Link:** https://actix.rs/
-
-### actix-web
-**Short:** Mature Rust web framework that runs one single-threaded Tokio runtime per worker thread.
-**Kind:** tech
-**Lang:** rust
-**Roles:** apis-frameworks/web-framework-and-http-client @1
 
 ### Adapter
 **Short:** GoF structural pattern converting one interface into another so incompatible types can collaborate.
@@ -513,6 +507,12 @@ Reach for it when a service fans out to many slow upstreams and you are already 
 **Kind:** tech
 **Lang:** go
 **Roles:** apis-frameworks/dependency-injection-and-config @1
+
+### Amazon SES
+**Short:** AWS email service with an API and SMTP relay, suppression lists and delivery event publishing to SNS or EventBridge.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
 
 ### Amazon SNS Mobile Push
 **Short:** Amazon SNS feature that fans a message out to mobile push services such as APNs and Firebase Cloud Messaging.
@@ -691,6 +691,12 @@ Reach for it when the GraphQL layer itself is Node; if your services are Java or
 **Lang:** python
 **Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/aop-middleware-and-scheduling @2
 
+### Apple Push Notification service
+**Short:** Apple service that delivers push notifications to iOS, iPadOS, macOS and watchOS devices.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+
 ### ApplicationEventPublisher
 **Short:** Spring interface for publishing in-process application events, optionally async or bound to transaction commit.
 **Kind:** api
@@ -732,6 +738,12 @@ Reach for one as soon as a rule exists that people keep breaking. The cost is ma
 rule written too tightly produces constant false failures and gets `@Disabled`, so record a
 frozen baseline for existing violations and require a written reason for each exception. For
 coarse boundaries, a real module system enforces the same thing with no test code.
+
+### ArkType
+**Short:** Validation library that writes schemas in TypeScript type syntax and implements Standard Schema.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
 
 ### ASP.NET Core
 **Short:** Microsoft web framework for .NET with routing, middleware, minimal APIs and Kestrel as the server.
@@ -1155,12 +1167,6 @@ argument with no maximum lets `first: 100000` through the arithmetic unchallenge
 also need per-client tuning or they block legitimate work. On an internal graph, an allowlist
 of trusted documents is simpler and exact.
 
-### Component and JavaFX Parent
-**Short:** The JavaFX Composite archetype: a Parent is itself a Node, so layout and rendering recurse over the scene graph.
-**Kind:** api
-**Lang:** java
-**Roles:** apis-frameworks/design-patterns-and-principles @1
-
 ### Composite
 **Short:** GoF structural pattern: treat leaves and containers uniformly so a client walks a whole tree through one interface.
 **Kind:** concept
@@ -1526,6 +1532,12 @@ simpler and typed.
 **Roles:** apis-frameworks/web-framework-and-http-client @1
 **Link:** https://echo.labstack.com/
 
+### Effect Schema
+**Short:** Schema module of the Effect library that defines bidirectional codecs, so typed data can be decoded and encoded.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
 ### EIP-3009
 **Short:** Ethereum token standard for signed transfer authorizations, enabling sign-now settle-later agent payment flows.
 **Kind:** spec
@@ -1548,6 +1560,18 @@ replayed into a very different context.
 
 ### encoding/json
 **Short:** Go standard package encoding/json: reflection-based JSON encoder and decoder.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### encoding/json/jsontext
+**Short:** Go standard-library package for reading and writing JSON at the token and value level without decoding into Go values.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
+### encoding/json/v2
+**Short:** Go standard-library JSON package with an options-based API, stricter defaults and streaming MarshalWrite and UnmarshalRead.
 **Kind:** api
 **Lang:** go
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1
@@ -1818,6 +1842,12 @@ everything the UI and the workers do.
 **Lang:** python
 **Roles:** apis-frameworks/web-framework-and-http-client @1
 
+### Fastify
+**Short:** Node.js web framework that derives handler types and fast serializers from JSON Schema route definitions.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### federation-jvm
 **Short:** JVM implementation of Apollo Federation, letting a Java service act as a subgraph behind a federated gateway.
 **Kind:** tech
@@ -1841,6 +1871,12 @@ composition in CI, which makes a schema change a cross-team event rather than a 
 **Kind:** tech
 **Lang:** go
 **Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### Firebase Cloud Messaging
+**Short:** Google service that delivers push notifications and data messages to Android, iOS and web apps.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
 
 ### Flask
 **Short:** Minimal synchronous Python web framework; common for quick REST endpoints and model-serving prototypes.
@@ -2525,6 +2561,12 @@ deployments, and that interpolation itself is a security boundary: never build a
 template from user input, and use `ConstraintValidatorContext` to add a parameterized
 violation instead.
 
+### Hono
+**Short:** Web framework built on Web Standard Request and Response that runs on edge runtimes, Node.js, Deno and Bun.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
 ### HTTP
 **Short:** The request/response application protocol of the web: methods, status codes, headers and caching semantics.
 **Kind:** spec
@@ -2544,6 +2586,12 @@ Design to the semantics rather than around them, because proxies, CDNs and clien
 act on them whether or not you meant them. Most production surprises are exactly this: a `GET`
 with side effects being retried or prefetched, or a response cached because it did not say not
 to be.
+
+### http.CrossOriginProtection
+**Short:** Go net/http middleware that blocks cross-origin unsafe requests by checking Sec-Fetch-Site and Origin, with no CSRF tokens.
+**Kind:** api
+**Lang:** go
+**Roles:** apis-frameworks/aop-middleware-and-scheduling @1, security/authentication-and-identity @2
 
 ### HttpClient.newBuilder()
 **Short:** Entry point to the JDK's built-in HTTP client builder, supporting HTTP/2, timeouts and sync or async sends.
@@ -2888,7 +2936,7 @@ ordering.
 **Lang:** java
 **Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/design-patterns-and-principles @2
 
-### Jakarta Expression Language (EL) 6.0
+### Jakarta Expression Language
 **Short:** Jakarta EE's ${...} expression grammar with a pluggable ELResolver, evaluated in templates and framework config.
 **Kind:** spec
 **Lang:** java
@@ -3064,6 +3112,12 @@ framework.
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1, runtime-systems/runtime-internals-and-types @2, apis-frameworks/dependency-injection-and-config @3
 
+### javafx.scene.Parent
+**Short:** JavaFX base class for scene-graph nodes that hold children, so layout and rendering recurse over the tree as in Composite.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/design-patterns-and-principles @1
+
 ### javax.swing.undo.UndoManager
 **Short:** JDK-provided undo/redo stack with edit coalescing; a ready-made Memento caretaker for desktop editors.
 **Kind:** api
@@ -3233,6 +3287,12 @@ HTTP — a pipe, a socket, stdio — which is exactly why MCP adopted it. The co
 specifies the envelope and nothing else: no schema for `params`, no versioning, no discovery,
 no streaming. Those you must add yourself, or pick gRPC, which brings them.
 
+### jsonpatch
+**Short:** Python library that applies and creates RFC 6902 JSON Patch documents.
+**Kind:** tech
+**Lang:** python
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
 ### JSONPath
 **Short:** Path-expression language for selecting values inside a JSON document; used in tests and config selectors.
 **Kind:** spec
@@ -3323,6 +3383,12 @@ boundary, use protobuf or Avro.
 **Lang:** *
 **Roles:** apis-frameworks/dependency-injection-and-config @1, security/secrets-and-cryptography @2, platform-delivery/kubernetes-and-orchestration @2
 
+### KumoMTA
+**Short:** Open source mail transfer agent in Rust for high-volume self-hosted sending, with Lua configuration.
+**Kind:** tech
+**Lang:** rust
+**Roles:** apis-frameworks/communication-apis @1
+
 ### Laravel
 **Short:** Full-stack PHP web framework with routing, an ORM, queues and a template engine.
 **Kind:** tech
@@ -3391,6 +3457,12 @@ answer is about your framework.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/design-patterns-and-principles @1, devtools/compiler-toolchain-and-codegen @2
+
+### Mailgun
+**Short:** Email API service for sending and receiving mail, with routing, webhooks and address validation.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
 
 ### maxQueryDepth
 **Short:** GraphQL query-depth limit that rejects deeply nested queries before they become an amplification attack.
@@ -3543,6 +3615,18 @@ and the project has been quiet for a long time with a small community. For new w
 sandboxed user expressions, CEL or JEXL with an explicit permission model are better-supported
 choices; inside Spring, SpEL is already present.
 
+### negotiator
+**Short:** Node.js library that parses Accept, Accept-Language and similar headers into an ordered preference list.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### NestJS
+**Short:** Node.js backend framework built on decorators, modules and dependency injection.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/web-framework-and-http-client @1, apis-frameworks/dependency-injection-and-config @2
+
 ### net/http
 **Short:** Go standard package net/http: HTTP client and server with context-aware requests.
 **Kind:** api
@@ -3659,6 +3743,12 @@ correct but surprises people expecting isolation.
 **Lang:** *
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1, data-movement/data-quality-and-lineage @2
 
+### Open Graph
+**Short:** Meta tag protocol that sets the title, image and description of the link-preview card for a shared URL.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, frontend/meta-framework-and-rendering @3
+
 ### openai
 **Short:** Official Python SDK for the OpenAI API: chat, embeddings, structured output, tools and streaming.
 **Kind:** tech
@@ -3744,6 +3834,18 @@ regenerate and re-review whenever the spec changes, that a poor spec produces po
 classes, and that customization is limited to templates. Committing the generated client and
 regenerating in CI keeps the diff visible.
 
+### openapi-typescript
+**Short:** Generator that makes TypeScript types from an OpenAPI document, so a client stays in step with the API.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, devtools/compiler-toolchain-and-codegen @2
+
+### openapi-zod-client
+**Short:** Generator that makes Zod schemas and a typed client from an OpenAPI document, so responses are checked at runtime.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, devtools/compiler-toolchain-and-codegen @2
+
 ### org.springframework.web.filter.CorsFilter
 **Short:** Spring's servlet filter applying a CORS configuration source to preflight and actual cross-origin requests.
 **Kind:** api
@@ -3815,6 +3917,18 @@ caller can register a document.
 **Lang:** rust
 **Roles:** apis-frameworks/data-formats-and-api-contracts @1
 
+### Postfix
+**Short:** Open source mail transfer agent often used as a self-hosted outbound SMTP relay.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+
+### Postmark
+**Short:** Transactional email API that keeps transactional and broadcast mail in separate message streams.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
+
 ### Pothos
 **Short:** TypeScript-first GraphQL schema builder that derives the schema from code with full end-to-end type inference.
 **Kind:** tech
@@ -3832,6 +3946,12 @@ provably in step. The costs are the ones every code-first approach carries: the 
 output, so schema review and non-TypeScript consumers work from a generated artifact you must
 remember to publish, and the heavy generic types can slow the compiler and produce error
 messages that take practice to read.
+
+### PowerMTA
+**Short:** Commercial high-volume mail transfer agent with per-domain throttling and IP pools.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
 
 ### ProblemDetail
 **Short:** Spring 6 representation of an RFC 9457 problem-details error body, returned instead of ad-hoc error JSON.
@@ -4532,6 +4652,12 @@ real decision — ignoring extras keeps you forward compatible, rejecting them c
 and you must choose deliberately. Validation also confirms shape, not meaning: a perfectly
 well-formed value can still be hostile.
 
+### Schema.org
+**Short:** Shared vocabulary for structured data in JSON-LD, so search engines read page content as typed entities.
+**Kind:** spec
+**Lang:** *
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1, frontend/meta-framework-and-rendering @3
+
 ### ScopedProxyMode
 **Short:** Spring setting injecting a proxy for a shorter-lived bean so a singleton can hold a request-scoped dependency.
 **Kind:** api
@@ -4549,6 +4675,12 @@ well-formed value can still be hostile.
 **Kind:** api
 **Lang:** java
 **Roles:** apis-frameworks/rpc-graphql-and-streaming @1, data-access/orm-and-data-mapping @2
+
+### SendGrid
+**Short:** Twilio email API with an event webhook for delivery, bounce, complaint and unsubscribe events.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
 
 ### serde
 **Short:** Rust serialization framework: derive Serialize and Deserialize once, and any format crate such as serde_json can read and write the type.
@@ -5557,6 +5689,12 @@ Return an `EventSourceResponse` wrapping an async generator that yields dicts or
 
 It is the low-ceremony way to stream LLM tokens or long-running task progress out of FastAPI. SSE is one-way server-to-client over ordinary HTTP, so it passes through proxies and load balancers with no protocol upgrade and the browser's `EventSource` reconnects on its own - a much smaller commitment than WebSockets when the client only needs to listen. The one thing to remember at deploy time is to disable proxy response buffering, or every chunk arrives at once when the stream ends.
 
+### Standard Schema
+**Short:** Common TypeScript interface for validators, so a form or API library accepts Zod, Valibot or ArkType schemas without an adapter.
+**Kind:** spec
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
+
 ### Standard Webhooks
 **Short:** Specification for webhook payload envelopes and HMAC-SHA256 signature headers.
 **Kind:** spec
@@ -5896,11 +6034,23 @@ three requests where a known URL is one, and that the loose typing means a renam
 fails at runtime. For a stable internal API, a typed HTTP interface client is faster and
 safer.
 
+### tRPC
+**Short:** Library for typed calls between a TypeScript server and client that infers the types end to end without code generation.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/rpc-graphql-and-streaming @1
+
 ### tus
 **Short:** Resumable upload protocol with HEAD for offset and PATCH to append.
 **Kind:** spec
 **Lang:** *
 **Roles:** apis-frameworks/web-framework-and-http-client @1
+
+### Twilio
+**Short:** Communications API for SMS, voice and messaging, often used to send one-time passcodes.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
 
 ### TypeSpec
 **Short:** Microsoft language for describing APIs that emits OpenAPI, JSON Schema and Protobuf from one source.
@@ -5977,6 +6127,12 @@ or adopt Graphcache and are back to writing update logic. The ecosystem is also 
 **Roles:** apis-frameworks/web-framework-and-http-client @1, runtime-systems/concurrency-and-async @2, apis-frameworks/rpc-graphql-and-streaming @3
 
 It implements ASGI over `httptools`/`h11` on an asyncio loop, `uvloop` where available, so a coroutine handler can hold thousands of open connections and handle the WebSocket upgrade that WSGI cannot even express. The thing that surprises people is that one Uvicorn worker is single-threaded: CPU-bound work inside a handler blocks every other connection on that process, so parallelism comes from `--workers` or from one process per container with the orchestrator replicating it, never from the event loop itself. Use it as the default runner for FastAPI or Starlette, and keep a real reverse proxy in front for TLS termination and slow-client buffering.
+
+### Valibot
+**Short:** Modular schema validation library for TypeScript with Standard Schema support that tree-shakes to a small bundle.
+**Kind:** tech
+**Lang:** js
+**Roles:** apis-frameworks/data-formats-and-api-contracts @1
 
 ### Vert.x event bus
 **Short:** Vert.x's address-based in-process message bus with point-to-point and pub/sub modes, clusterable across nodes.
@@ -6156,6 +6312,12 @@ scale — the archetypal case being an agent paying per call. The costs are that
 is early and small, that it presumes a stablecoin and a facilitator you now depend on, and
 that settlement latency and fees sit inside your request path. For known callers, API keys and
 invoicing remain simpler.
+
+### Yahoo Complaint Feedback Loop
+**Short:** Yahoo program that sends senders spam complaint reports for their DKIM-signed mail.
+**Kind:** tech
+**Lang:** *
+**Roles:** apis-frameworks/communication-apis @1
 
 ### yq
 **Short:** Command-line YAML processor with jq-style expressions, used to read and patch Kubernetes and CI manifests.

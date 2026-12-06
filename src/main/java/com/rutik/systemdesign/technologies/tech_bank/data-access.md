@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-access -->
 
-The 224 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 232 tools whose PRIMARY role — the first, best-weighted one — sits in
 the **Data access & DB ops** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -234,6 +234,12 @@ There is no reason to pick it for new work — HikariCP is faster, has far fewer
 The extension registers a text type whose comparison and hashing operators fold case using the database's collation, so `=`, `LIKE`, joins, indexes and — the reason people install it — a `UNIQUE` constraint all behave case-insensitively without every query remembering `lower()`. The value is stored exactly as written, so the original casing survives for display.
 
 The alternative worth knowing is a unique index on the expression `lower(email)`, which needs no extension and is what many teams use; PostgreSQL also supports nondeterministic ICU collations that achieve the same at column level. Choose citext when you want the behaviour attached to the type so no future query can bypass it, and accept that folding is per-character and imperfect in some locales.
+
+### CometBFT
+**Short:** Byzantine fault-tolerant consensus engine, the fork of Tendermint Core that orders transactions for Cosmos blockchains.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/transactions-and-consistency @1
 
 ### ConnectionProvider
 **Short:** Reactor Netty's HTTP connection-pool abstraction: max connections, pending-acquire timeout and idle eviction.
@@ -529,6 +535,12 @@ A pool keeps physical connections open so a request pays a borrow rather than a 
 
 That number is the real ceiling on concurrent database work: the eleventh caller blocks inside `getConnection()` and, after `connection-timeout` (30 seconds by default), gets an exception rather than waiting forever. Bigger is usually not better, since a database serves a modest number of concurrent queries efficiently and thrashes past that point — the pool is deliberately a queue, and under virtual threads it is often the last thing still applying backpressure. Turn on `leak-detection-threshold` outside production to find the path that borrows a connection and never closes it.
 
+### HotStuff
+**Short:** Byzantine fault-tolerant consensus protocol with linear message cost per view, the basis of several blockchain engines.
+**Kind:** concept
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1
+
 ### hypopg
 **Short:** PostgreSQL extension that creates hypothetical indexes so EXPLAIN can price them without building them.
 **Kind:** tech
@@ -636,6 +648,12 @@ Reach for it when the queries are the hard part of the application, such as repo
 **Kind:** api
 **Lang:** java
 **Roles:** data-access/transactions-and-consistency @1, data-access/orm-and-data-mapping @2
+
+### JpaSpecificationExecutor
+**Short:** Spring Data JPA repository interface that adds findAll and count methods taking a Specification of query criteria.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/orm-and-data-mapping @1
 
 ### JTA
 **Short:** Jakarta Transactions: the Java standard API for XA two-phase commit across multiple resource managers.
@@ -1079,6 +1097,12 @@ Reach for it to reclaim disk after a bulk delete or a spell of bloat, or to rebu
 **Lang:** *
 **Roles:** data-access/replication-ha-and-backup @1
 
+### pg_upgrade
+**Short:** PostgreSQL tool that upgrades a cluster to a new major version in place by reusing or linking the data files.
+**Kind:** tech
+**Lang:** *
+**Roles:** data-access/schema-and-migration @1, data-access/replication-ha-and-backup @2
+
 ### pg_uuidv7 extension
 **Short:** PostgreSQL extension generating time-ordered UUIDv7 keys on versions where the function is not yet built in.
 **Kind:** tech
@@ -1161,6 +1185,12 @@ That breadth is the tradeoff. Parsing-based routing is heuristic and surprises p
 **Kind:** tech
 **Lang:** js
 **Roles:** data-access/orm-and-data-mapping @1
+
+### pgx
+**Short:** PostgreSQL driver and toolkit for Go with a native API, the pgxpool connection pool and a database/sql adapter.
+**Kind:** tech
+**Lang:** go
+**Roles:** data-access/drivers-and-connection-pooling @1
 
 ### Postgres advisory locks
 **Short:** PostgreSQL application-level locks used for distributed locks and leases.
@@ -1375,6 +1405,12 @@ Rather than exposing Redis commands, it implements familiar Java interfaces on t
 
 Reach for it for distributed locking around expensive work such as cache stampede protection, and for shared HTTP session storage so you can scale out without sticky sessions. Treat the lock as an optimization, not a correctness guarantee: across a failover the same lock can be granted twice, so anything that must not run concurrently needs its own idempotency or fencing check.
 
+### Redlock
+**Short:** Redis distributed lock algorithm that takes a lock on a majority of independent nodes, with disputed safety under clock drift and pauses.
+**Kind:** concept
+**Lang:** *
+**Roles:** data-access/transactions-and-consistency @1, caching/distributed-cache @2
+
 ### REINDEX CONCURRENTLY
 **Short:** PostgreSQL command that rebuilds a bloated index without taking a write lock on the table.
 **Kind:** api
@@ -1439,12 +1475,6 @@ Reach for it when inheriting a database nobody documented, or run it from CI so 
 
 ### sea-orm
 **Short:** Async ORM for Rust built on sqlx, with entity code generation and an ActiveModel API for inserts and updates.
-**Kind:** tech
-**Lang:** rust
-**Roles:** data-access/orm-and-data-mapping @1
-
-### SeaORM
-**Short:** Async ORM for Rust built on SQLx, with entity generation and a dynamic query builder.
 **Kind:** tech
 **Lang:** rust
 **Roles:** data-access/orm-and-data-mapping @1
@@ -1524,6 +1554,12 @@ The repository interface is the mechanism: declare one extending `JpaRepository`
 
 The things that bite are inherited from JPA rather than caused by this layer: a derived method that walks a lazy association is N+1, a paged query with a fetch join paginates in memory, and `@Transactional(readOnly = true)` matters more than it looks. Use projections to avoid loading entities you only read, and check the emitted SQL rather than trusting method names to do the right thing.
 
+### Spring Data JPA Specification
+**Short:** Spring Data JPA interface that wraps a Criteria API predicate, so query criteria combine with and, or and not.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/orm-and-data-mapping @1, apis-frameworks/design-patterns-and-principles @2
+
 ### Spring Data MongoDB
 **Short:** Spring's object-document mapper for MongoDB: repositories, MongoTemplate, derived queries and aggregation support.
 **Kind:** tech
@@ -1583,6 +1619,12 @@ It is still perfectly good code and is thread-safe once constructed, so one inst
 The abstraction has three parts. `PlatformTransactionManager` and its reactive sibling form the SPI implemented per resource — for a plain `DataSource`, for JPA, for JTA — so demarcation code never names JDBC or Hibernate. `TransactionTemplate` is the programmatic form. `@Transactional` is the declarative one, implemented by an AOP proxy that begins a transaction before the method and commits or rolls back after, driven by propagation, isolation, timeout, read-only and rollback rules.
 
 The proxy is where the surprises live: calling one method of a bean from another method of the same bean bypasses the proxy entirely and runs with no transaction, and by default only unchecked exceptions roll back, so a caught-and-logged exception commits partial work. `REQUIRES_NEW` really does take a second connection, which is how a pool of ten deadlocks under load.
+
+### spring-boot-starter-flyway
+**Short:** Spring Boot 4 starter that adds Flyway and its auto-configuration, needed to run migrations on startup.
+**Kind:** tech
+**Lang:** java
+**Roles:** data-access/schema-and-migration @1
 
 ### spring-boot-starter-liquibase
 **Short:** Spring Boot starter that runs Liquibase schema migrations when the application starts.
@@ -1784,3 +1826,9 @@ That prefix-ordering property is what lets ZooKeeper offer FIFO client order and
 ZooKeeper exposes a small, strongly consistent hierarchical namespace of znodes replicated by the Zab protocol across an odd-sized ensemble, with writes going through the leader and needing a quorum. The useful primitives fall out of two features — ephemeral nodes that vanish when a session's heartbeats stop, and sequential nodes combined with watches — which together give leader election, distributed locks, membership and configuration every participant agrees on.
 
 It is for coordination metadata, not data: small values, low write rate, high durability requirements. Newer systems increasingly embed the same consensus in-process with Raft instead of depending on a separate ensemble — Kafka's KRaft mode is the well-known case — so a new design should ask whether it really wants another cluster to operate.
+
+### ZookeeperLockRegistry
+**Short:** Spring Integration LockRegistry backed by ZooKeeper, for distributed locks across instances.
+**Kind:** api
+**Lang:** java
+**Roles:** data-access/transactions-and-consistency @1

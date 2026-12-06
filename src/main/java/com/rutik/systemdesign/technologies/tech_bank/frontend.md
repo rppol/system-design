@@ -2,13 +2,19 @@
 
 <!-- tech-bank tier: frontend -->
 
-The 187 tools whose PRIMARY role, the first and best-weighted one, sits in
+The 184 tools whose PRIMARY role, the first and best-weighted one, sits in
 the **Frontend & web platform** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
 
 Record format and the full rules: [tech_bank.md](tech_bank.md).
 
+
+### @types/react
+**Short:** Type declarations for React that define ReactNode, the component prop helpers and the useRef overloads.
+**Kind:** tech
+**Lang:** js
+**Roles:** frontend/ui-framework @1, devtools/compiler-toolchain-and-codegen @2
 
 ### Alpine.js
 **Short:** Small library that adds reactive behavior to server-rendered HTML through attributes such as x-data and x-on.
@@ -129,13 +135,6 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** js
 **Roles:** frontend/web-performance-and-accessibility @1
 
-### Chrome UX Report
-**Short:** Public dataset from Google of real-user Core Web Vitals collected in Chrome, queryable by origin and through an API.
-**Kind:** dataset
-**Lang:** *
-**Roles:** frontend/web-performance-and-accessibility @1
-**Link:** https://developer.chrome.com/docs/crux
-
 ### class-variance-authority
 **Short:** Library that makes typed variant APIs that generate class strings from props.
 **Kind:** tech
@@ -201,6 +200,7 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** dataset
 **Lang:** *
 **Roles:** frontend/web-performance-and-accessibility @1
+**Link:** https://developer.chrome.com/docs/crux
 
 ### CSS anchor positioning
 **Short:** CSS module that tethers one element to another, such as a tooltip to its button, with fallback placement when it overflows.
@@ -464,13 +464,6 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Lang:** js
 **Roles:** frontend/ui-framework @1
 
-### Material UI
-**Short:** React component library that implements Material Design, with theming and a large set of ready components.
-**Kind:** tech
-**Lang:** js
-**Roles:** frontend/styling-and-design-system @1
-**Link:** https://mui.com/
-
 ### memlab
 **Short:** Meta tool that finds memory leaks in web apps from scripted scenarios.
 **Kind:** tech
@@ -496,10 +489,11 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Roles:** frontend/ui-framework @1
 
 ### MUI
-**Short:** React component library that follows Material Design, from the MUI organization.
+**Short:** React component library that implements Material Design, with theming and a large set of ready components.
 **Kind:** tech
 **Lang:** js
 **Roles:** frontend/styling-and-design-system @1
+**Link:** https://mui.com/
 
 ### Navigation API
 **Short:** Browser API that intercepts navigations and manages history entries, built for single-page app routing.
@@ -647,17 +641,11 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Link:** https://qwik.dev/
 
 ### Radix Primitives
-**Short:** Unstyled accessible UI primitives for React with asChild composition.
+**Short:** Unstyled accessible React primitives for dialogs, menus and other widgets, composed with asChild and styled by the team.
 **Kind:** tech
 **Lang:** js
 **Roles:** frontend/styling-and-design-system @1
-
-### Radix UI
-**Short:** Unstyled accessible React primitives for dialogs, menus and other widgets that teams style themselves.
-**Kind:** tech
-**Lang:** js
-**Roles:** frontend/styling-and-design-system @1
-**Link:** https://www.radix-ui.com/
+**Link:** https://www.radix-ui.com/primitives
 
 ### React
 **Short:** JavaScript library for building user interfaces from components, with hooks and a concurrent renderer.
@@ -868,12 +856,6 @@ It is the standard building block for a review-before-apply UI, which is why it 
 **Kind:** tech
 **Lang:** js
 **Roles:** frontend/bundler-and-js-toolchain @1, frontend/web-performance-and-accessibility @2
-
-### Solid
-**Short:** Reactive UI framework with fine-grained signals and no virtual DOM.
-**Kind:** tech
-**Lang:** js
-**Roles:** frontend/ui-framework @1
 
 ### SolidJS
 **Short:** UI library that compiles templates to direct DOM updates driven by fine-grained signals, with no virtual DOM.
