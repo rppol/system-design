@@ -1835,7 +1835,7 @@ function renderPractice(view) {
   refreshStats();
   if (!PRACTICE_VIEWS.includes(view)) view = "sections";
   const p = state.progress, secs = state.index.sections;
-  let body = "";
+  let body = "", head = "";
   const blitzCta = () => {
     const s = pickSection();
     return `<button class="cta" id="pracBlitz" data-section="${s}">Start today's suggested blitz<small>${esc(label(s))} &middot; ${deckLen()} questions &middot; ~${estMinutes(deckLen())} min</small></button>`;
@@ -1846,21 +1846,30 @@ function renderPractice(view) {
     try { lastMastery = JSON.parse(localStorage.getItem("sd_last_mastery")) || {}; } catch { /* first visit */ }
     const curMastery = {};
     const suggested = state.today && state.today.section;
-    const tile = (s) => {
+    const dueBy = {};
+    dueReviews().forEach(([, r]) => { dueBy[r.section] = (dueBy[r.section] || 0) + 1; });
+    const unit = (s, i) => {
       const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-      const pct = st.seen ? Math.round((st.correct / st.seen) * 100) : null;
+      const pct = st.seen ? Math.round((st.correct / st.seen) * 100) : null, due = dueBy[s] || 0, tier = tierOf(s);
       if (pct !== null) curMastery[s] = pct;
-      const deltaClass = (pct !== null && lastMastery[s] != null && lastMastery[s] !== pct) ? " mastery-delta" : "";
+      const delta = pct !== null && lastMastery[s] != null && lastMastery[s] !== pct;
       const passChip = (p.awards && (p.awards["interview_" + s] || p.awards["panel_" + s]))
         ? `<span class="c-chip pass sm">Passed</span>` : "";
-      return `<button class="tile${s === suggested ? " suggested" : ""}${deltaClass}" data-section="${s}">
-          <span class="tname">${esc(label(s))}${passChip}</span>
-          <span class="tmeta">${secs[s]} Qs &middot; ${pct === null ? "new" : pct + "% accuracy"}</span>
-          ${pct === null ? "" : `<span class="tbar"><i style="width:${pct}%"></i></span>`}
-        </button>`;
+      const health = pct === null ? "" : pct >= 70 ? "g" : pct < 60 ? "r" : "";
+      const lamp = `${due ? `${due} due` : "nothing due"}, ${pct === null ? "not started" : health === "g" ? "accuracy 70% or more" : health === "r" ? "accuracy under 60%" : "accuracy 60 to 69%"}`;
+      return unitSlot(i, `<button class="pr-unit pr-sec${s === suggested ? " sug" : ""}${delta ? " mastery-delta" : ""}" data-section="${s}" style="--h:${hueOf(s)}">
+          <span class="pr-hue"></span>
+          <span class="pr-nm"><span class="pr-t">${esc(label(s))}</span>${tier ? `<span class="pr-tier ${tier}">${titleize(tier)}</span>` : ""}${passChip}${s === suggested ? `<span class="sr-only">, suggested today</span>` : ""}</span>
+          <span class="led" role="img" aria-label="${lamp}"><i${due ? ' class="on a"' : ""}></i><i${health ? ` class="on ${health}"` : ""}></i></span>
+          <span class="pr-q">${secs[s]}q</span>
+          ${pct === null ? `<span class="pr-pct off">new</span><span class="pr-silk">idle</span>` : `<span class="pr-pct">${pct}%</span><span class="pr-bar"><i style="width:${pct}%"></i></span>`}
+        </button>`);
     };
-    body = sectionGroups().map(([name, ss]) =>
-      `<h3 class="sec-group">${esc(name)}</h3><div class="grid sec-grid practice-grid">${ss.map(tile).join("")}</div>`).join("");
+    body = `<div class="pr-cabs">${sectionGroups().map(([name, ss]) => cabinetHTML(name,
+      `${ss.length} unit${ss.length === 1 ? "" : "s"} &middot; ${ss.reduce((n, s) => n + secs[s], 0).toLocaleString("en-US")} questions`,
+      ss.map(unit).join(""))).join("")}</div>
+      <p class="pr-legend"><span><span class="led"><i class="on a"></i></span>reviews due</span><span><span class="led"><i class="on g"></i></span>70%+ accuracy</span><span><span class="led"><i class="on r"></i></span>under 60%</span><span><span class="pr-sugkey"></span>suggested today</span><span>bar = accuracy</span></p>`;
+    head = blitzCta();
     safeSet("sd_last_mastery", JSON.stringify(curMastery));
   }
 
@@ -1874,15 +1883,15 @@ function renderPractice(view) {
       due.forEach(([, r]) => { bySec[r.section] = (bySec[r.section] || 0) + 1; });
       const tomorrow = toISO(isoAdd(new Date(todayISO() + "T00:00:00"), 1));
       const dueTomorrow = Object.values(p.reviews || {}).filter((r) => r.due === tomorrow).length;
-      body = `<div class="topic-card">
-          <div class="eyebrow good">Spaced repetition</div>
-          <h2>${due.length} due, cleared in ${rounds} round${rounds === 1 ? "" : "s"}</h2>
-          <p class="msg">Resurface what you have missed before it fades.</p>
-          <div class="due-chips">${Object.entries(bySec).sort((a, b) => b[1] - a[1])
-          .map(([s, n]) => `<span class="due-chip">${esc(label(s))} <b>${n}</b></span>`).join("")}</div>
-          ${dueTomorrow ? `<p class="due-tomorrow">+${dueTomorrow} due tomorrow</p>` : ""}
-          <button class="cta" id="pracReview">Start review<small>${Math.min(due.length, deckLen())} questions &middot; ~${estMinutes(Math.min(due.length, deckLen()))} min</small></button>
-        </div>`;
+      const rows = Object.entries(bySec).sort((a, b) => b[1] - a[1]);
+      const top = rows[0][1];
+      head = `<button class="cta" id="pracReview">Start review<small>${Math.min(due.length, deckLen())} questions &middot; ~${estMinutes(Math.min(due.length, deckLen()))} min</small></button>`;
+      body = `<div class="pr-cabs">${cabinetHTML(`${due.length} due, cleared in ${rounds} round${rounds === 1 ? "" : "s"}`,
+        dueTomorrow ? `+${dueTomorrow} due tomorrow` : "",
+        rows.map(([s, n], i) => unitSlot(i, `<div class="pr-unit pr-row" style="--h:${hueOf(s)}"><span class="pr-hue"></span>
+            <span class="pr-nm">${esc(label(s))}</span><span class="pr-pct">${n}</span>
+            <span class="pr-bar warn"><i style="width:${Math.round((n / top) * 100)}%"></i></span></div>`)).join(""),
+        "Resurface what you have missed before it fades.")}</div>`;
     }
   }
 
@@ -1891,24 +1900,26 @@ function renderPractice(view) {
     const conf = p.confusions || {};
     let topPair = null;
     for (const [k, n] of Object.entries(conf)) if (n >= 3 && (!topPair || n > topPair.n)) topPair = { k, n };
-    body = weak.length
-      ? `<div class="weak-list">${weak.slice(0, 8).map((w) => {
+    if (weak.length) {
+      head = `<button class="cta" id="pracWeak">Drill the bottom three<small>${deckLen()} questions from your lowest-accuracy sections</small></button>`;
+      body = cabinetHTML("Lowest accuracy", "sections with 5+ answers", weak.slice(0, 8).map((w, i) => {
         const pct = Math.round(w.acc * 100);
-        return `<div class="weak-row"><span class="wr-name">${esc(label(w.s))}</span>
-            <span class="tbar"><i style="width:${pct}%"></i></span>
-            <span class="wr-pct">${pct}%</span></div>`;
-      }).join("")}</div>
-        <button class="cta" id="pracWeak">Drill the bottom three<small>${deckLen()} questions from your lowest-accuracy sections</small></button>`
-      : `<p class="hm-empty">Answer at least five questions in a section and its accuracy shows up here.</p>${blitzCta()}`;
+        return unitSlot(i, `<div class="pr-unit pr-row${i < 3 ? " pick" : ""}" style="--h:${hueOf(w.s)}"><span class="pr-hue"></span>
+            <span class="pr-nm">${esc(label(w.s))}</span><span class="pr-pct">${pct}%</span>
+            <span class="pr-bar"><i style="width:${pct}%"></i></span></div>`);
+      }).join(""));
+    } else {
+      body = `<p class="hm-empty">Answer at least five questions in a section and its accuracy shows up here.</p>${blitzCta()}`;
+    }
     if (topPair) {
       const [ma, mb] = topPair.k.split("|");
       body += `<button class="review-card confuse" id="pracConfuse">
-          <div><div class="eyebrow warn">Confusion spotted</div>
-          <h2>You keep mixing up ${esc(modDisplay(ma))} and ${esc(modDisplay(mb))}</h2>
+          <div><h2>You keep mixing up ${esc(modDisplay(ma))} and ${esc(modDisplay(mb))}</h2>
           <p class="msg">Missed ${topPair.n}&times; by picking one when the other was right. Drill the pair.</p></div>
           <span class="review-go warn">Drill &rarr;</span>
         </button>`;
     }
+    if (weak.length) body = `<div class="pr-cabs">${body}</div>`;
   }
 
   if (view === "interview") {
@@ -1920,28 +1931,32 @@ function renderPractice(view) {
       const acc = st.seen ? st.correct / st.seen : 0;
       const open = tier === "silver" || tier === "gold";
       return { s, tier, st, acc, open, near: open ? 2 : Math.min(st.seen / need.seen, 1) * Math.min(acc / need.acc, 1) };
-    }).sort((a, b) => b.near - a.near).map(({ s, tier, st, acc, open }) => {
+    }).sort((a, b) => b.near - a.near).map(({ s, tier, st, acc, open }, i) => {
       const passed = awards["interview_" + s] || awards["panel_" + s];
       const stateTxt = tier === "gold" ? "Panel unlocked: 12 advanced questions, one HP bar."
         : tier === "silver" ? "Interviewer unlocked: core to advanced escalation."
           : `${Math.min(st.seen, need.seen)}/${need.seen} seen${st.seen ? ` &middot; ${Math.round(acc * 100)}%` : ""} (need ${Math.round(need.acc * 100)}%)`;
-      return `<button class="iv-card${open ? "" : " locked"}" data-route="${open ? "#/interview/" : "#/topics/"}${s}">
-          <span class="iv-name">${esc(label(s))}${passed ? ` <span class="c-chip pass sm">Passed</span>` : ""}</span>
-          <span class="iv-state">${stateTxt}</span>
-          <span class="review-go">${open ? (tier === "gold" ? "Panel" : "Enter") : "Practice to unlock"} &rarr;</span>
-        </button>`;
+      return unitSlot(i, `<button class="pr-unit pr-iv${open ? "" : " locked"}" data-route="${open ? "#/interview/" : "#/topics/"}${s}" style="--h:${hueOf(s)}">
+          <span class="pr-hue"></span>
+          <span class="led" role="img" aria-label="${open ? "unlocked" : "locked"}"><i${open ? ` class="on ${tier === "gold" ? "g" : "b"}"` : ""}></i></span>
+          <span class="pr-nm"><span class="pr-t">${esc(label(s))}</span>${passed ? `<span class="c-chip pass sm">Passed</span>` : ""}</span>
+          <span class="pr-state">${stateTxt}</span>
+          <span class="pr-go">${open ? (tier === "gold" ? "Panel" : "Enter") : "Practice to unlock"} &rarr;</span>
+        </button>`);
     }).join("");
     body = `<p class="prac-lede">A sealed twelve-question interview per section, with follow-ups drawn from the module graph. Pass it and the section carries a plaque.</p>
-      <div class="iv-grid">${cards}</div>`;
+      ${cabinetHTML("Interview rooms", `${Object.keys(secs).length} sections`, cards)}`;
   }
 
-  app.innerHTML = `
-    <div class="hero"><h1>Practice</h1><p>Everything that puts a question in front of you.</p></div>
-    ${subnavHTML(practiceTabs(), view)}
-    ${body}`;
+  app.innerHTML = `<div class="rk-practice pr-${view}">
+    <div class="pr-head">
+      <div class="hero"><h1>Practice</h1><p>Everything that puts a question in front of you.</p></div>
+      <div class="pr-act">${subnavHTML(practiceTabs(), view)}${head}</div>
+    </div>
+    ${body}</div>`;
   wireSubnav();
   announce("Practice: " + view);
-  document.querySelectorAll(".practice-grid .tile").forEach((b) => {
+  document.querySelectorAll(".pr-sec").forEach((b) => {
     b.addEventListener("click", () => go("#/topics/" + b.dataset.section));
     b.addEventListener("pointerenter", () => prefetchBank(b.dataset.section), { once: true });
     b.addEventListener("focus", () => prefetchBank(b.dataset.section), { once: true });
@@ -1956,8 +1971,15 @@ function renderPractice(view) {
     if (top) cf.addEventListener("click", () => startConfusionDrill(top.k));
   }
   el("#pracBlitz")?.addEventListener("click", (e) => startBlitz(e.currentTarget.dataset.section));
-  document.querySelectorAll(".iv-card[data-route]").forEach((b) =>
+  document.querySelectorAll(".pr-iv[data-route]").forEach((b) =>
     b.addEventListener("click", () => go(b.dataset.route)));
+}
+const hueOf = (s) => (SECTION_IDENTITY[s] || {}).accent || "var(--accent)";
+const unitNo = (i) => `<span class="pr-un" aria-hidden="true">U${String(i + 1).padStart(2, "0")}</span>`;
+const unitSlot = (i, unit) => `<div class="pr-slot">${unitNo(i)}${unit}</div>`;
+function cabinetHTML(title, meta, units, lede = "") {
+  return `<section class="pr-cab"><div class="pr-cab-h"><h2>${title}</h2>${meta ? `<span class="pr-silk">${meta}</span>` : ""}</div>
+    ${lede ? `<p class="pr-lede">${lede}</p>` : ""}${units}</section>`;
 }
 
 /* ---------- Today: the morning status panel ---------- */
@@ -2374,20 +2396,23 @@ async function openTopics(section) {
         .sort((a, b) => rank(a.file) - rank(b.file) || a.name.localeCompare(b.name)));
     }
   }
-  const rows = mods.map((m) => {
+  const stats = moduleStats(state.progress), due = dueModules(), hue = hueOf(section);
+  const rows = mods.map((m, i) => {
     const subs = subMap.get(m.module);
+    const led = ledHTML(unitHealth(m.module, stats, due));
+    const check = `<input type="checkbox" class="modcheck" value="${esc(m.module)}" checked /><span class="pr-hue"></span>
+       <span class="pr-nm mname">${esc(m.name)}</span>`;
     if (!subs) {
-      return `<label class="modrow filterrow"><input type="checkbox" class="modcheck" value="${esc(m.module)}" checked />
-       <span class="mname">${esc(m.name)}</span><span class="mcount">${m.count}</span></label>`;
+      return `<div class="pr-slot filterrow">${unitNo(i)}
+       <label class="pr-unit pr-mod" style="--h:${hue}">${check}${led}<span class="pr-q">${m.count}q</span></label></div>`;
     }
     const subRows = subs.map((s) =>
-      `<label class="subrow"><input type="checkbox" class="subcheck" data-mod="${esc(m.module)}" value="${esc(s.file)}" checked />
-         <span class="sname">${esc(s.name)}</span><span class="scount">${s.count}</span></label>`).join("");
-    return `<div class="modrow-wrap filterrow" data-mod="${esc(m.module)}">
-        <div class="modrow modrow-parent">
-          <label class="modrow-lbl"><input type="checkbox" class="modcheck" value="${esc(m.module)}" checked />
-            <span class="mname">${esc(m.name)}</span></label>
-          <button type="button" class="subtoggle" aria-expanded="false" aria-label="Show ${subs.length} sub-files of ${esc(m.name)}"><span class="subtoggle-count">${m.count}</span><span class="subchev" aria-hidden="true">&#9662;</span></button>
+      `<label class="pr-sub"><input type="checkbox" class="subcheck" data-mod="${esc(m.module)}" value="${esc(s.file)}" checked />
+         <span class="pr-nm">${esc(s.name)}</span><span class="pr-q">${s.count}q</span></label>`).join("");
+    return `<div class="pr-slot filterrow modrow-wrap" data-mod="${esc(m.module)}">${unitNo(i)}
+        <div class="pr-unit pr-mod" style="--h:${hue}">
+          <label class="modrow-lbl">${check}</label>${led}
+          <button type="button" class="subtoggle" aria-expanded="false" aria-label="Show ${subs.length} sub-files of ${esc(m.name)}"><span class="pr-q">${m.count}q</span>${icon("lucide:chevron-down", "subchev")}</button>
         </div>
         <div class="sublist" hidden>${subRows}</div>
       </div>`;
@@ -2395,7 +2420,7 @@ async function openTopics(section) {
   // [E1] session length: 5/10/20 segmented control, persisted as sd_deck_len.
   const lenOpts = [5, 10, 20].map((n) =>
     `<button class="lenopt${deckLen() === n ? " on" : ""}" role="radio" aria-checked="${deckLen() === n}" data-len="${n}">${n}</button>`).join("");
-  app.innerHTML = `
+  app.innerHTML = `<div class="rk-practice pr-topics">
     ${crumbHTML([{ label: "Practice", route: "#/practice" }, { label: label(section) }])}
     <div class="hero"><h1>${esc(label(section))}</h1><p>Pick the sub-topics to drill, or keep them all.</p></div>
     <div class="topicbar">
@@ -2407,11 +2432,11 @@ async function openTopics(section) {
     <div class="lenbar" role="radiogroup" aria-label="Session length">
       <span class="lenbar-label">Session length</span>${lenOpts}
     </div>
-    <div class="modlist">${rows}</div>
+    <section class="pr-cab modlist" aria-label="Topics">${rows}</section>
     <div class="qactions">
       <button class="ghost" id="backBtn">&larr; Back</button>
       <button class="cta inline" id="startSel">Start blitz</button>
-    </div>`;
+    </div></div>`;
   const checks = () => [...document.querySelectorAll(".modcheck")];
   const selected = () => checks().filter((c) => c.checked).map((c) => c.value);
   const subBoxes = (mod) => [...document.querySelectorAll(`.subcheck[data-mod="${mod}"]`)];
