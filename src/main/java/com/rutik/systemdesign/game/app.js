@@ -4111,6 +4111,8 @@ function exportProgress() {
   done();
 }
 
+const hasMarkup = (v) => typeof v === "string" ? /[<>"]/.test(v)
+  : !!v && typeof v === "object" && Object.entries(v).some(([k, x]) => /[<>"]/.test(k) || hasMarkup(x));
 function importProgress(file) {
   const reader = new FileReader();
   reader.onload = () => {
@@ -4119,6 +4121,10 @@ function importProgress(file) {
     if (!blob || typeof blob !== "object" || !blob.data || typeof blob.data !== "object" || blob.data.sd_progress == null) {
       alert("That file isn't a valid LORA backup."); return;
     }
+    // sd_progress values reach innerHTML templates unescaped, so a backup carrying markup is refused.
+    let prog = blob.data.sd_progress;
+    try { if (typeof prog === "string") prog = JSON.parse(prog); } catch { prog = null; }
+    if (!prog || typeof prog !== "object" || hasMarkup(prog)) { alert("That file isn't a valid LORA backup."); return; }
     if (!confirm("Import this backup? It replaces all current progress in this browser.")) return;
     try {
       for (const k of BACKUP_KEYS) { if (blob.data[k] != null) localStorage.setItem(k, blob.data[k]); }
