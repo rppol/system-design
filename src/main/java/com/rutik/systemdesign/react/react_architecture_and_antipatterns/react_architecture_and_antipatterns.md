@@ -557,7 +557,7 @@ type Props = { variant: "primary" | "danger" | "ghost" | "link" };
 <Button variant="danger" />
 ```
 
-Discriminated unions and props that make illegal states unrepresentable belong to [Typing React Components](../typing_react_components/typing_react_components.md).
+Discriminated unions and props that make illegal states unrepresentable belong to [Typing React Components](../typing_react_components/typing_react_components.md). The same patterns outside React, with branded types over `as` casts and the boolean-flag antipattern, are in [TypeScript Patterns and Antipatterns](../../typescript/typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md).
 
 **A `shared/` with no entry rule.** It starts as three primitives and becomes 90 modules, 40 of which import from `features/`. At that point `shared/` is the coupling point, and every feature transitively depends on every other. Two consumers and zero feature imports, enforced by lint.
 

@@ -582,7 +582,9 @@ buf generate --template buf.gen.yaml buf.build/example/orders-api
 Both commands read from the *published, versioned* contract, not a local file someone
 might have edited without running the lint/diff gate — generating from the registry is
 what keeps a hand-maintained SDK from becoming its own, third, silently-drifting copy of
-the contract.
+the contract. How the TypeScript side consumes a generated client, and when an internal
+consumer can skip the artifact and use tRPC instead, is in
+[TypeScript for Node and Backend Services](../../typescript/typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md).
 
 ---
 

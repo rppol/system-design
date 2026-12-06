@@ -506,9 +506,118 @@ Which versions belong in `target` is a support-policy decision, covered in
 
 ## 7. Real-World Examples
 
+### TanStack Query: `.test-d.tsx` files, a six-compiler matrix and a tarball check
+
+TanStack Query is a published library whose main product is inference: `useQuery` must infer
+`data` from `queryFn` without the caller writing a type. Its type tests live next to the unit
+tests as `*.test-d.tsx` files, for example `useQuery.test-d.tsx`, `queryOptions.test-d.tsx` and
+`useMutation.test-d.tsx` in `packages/react-query/src/__tests__/`. They use Vitest's
+`expectTypeOf`:
+
+```tsx
+// packages/react-query/src/__tests__/useQuery.test-d.tsx (abridged)
+import { describe, expectTypeOf, it } from "vitest";
+import { useQuery } from "../useQuery";
+
+describe("useQuery", () => {
+  it("should default to unknown when the query function is unspecified", () => {
+    const noQueryFn = useQuery({ queryKey: key });
+    expectTypeOf(noQueryFn.data).toEqualTypeOf<unknown>();
+    expectTypeOf(noQueryFn.error).toEqualTypeOf<Error | null>();
+  });
+
+  it("should infer the result type from the query function", () => {
+    const fromQueryFn = useQuery({ queryKey: key, queryFn: () => "test" });
+    expectTypeOf(fromQueryFn.data).toEqualTypeOf<string | undefined>();
+    expectTypeOf(fromQueryFn).not.toHaveProperty("promise");
+  });
+});
+```
+
+Every assertion tests inference, not an annotation (§6.3). No call passes a type argument, so
+each test fails if a refactor of the hook's generics changes what TypeScript infers. The
+`not.toHaveProperty("promise")` line is a negative test on the shape of the result. The package's
+Vitest config sets `typecheck: { enabled: true }`, which is the line that §6.7 says a suite
+without it silently lacks.
+
+The version matrix is a set of npm aliases in the root `package.json`, one per compiler:
+
+```json
+{
+  "devDependencies": {
+    "typescript": "catalog:",
+    "typescript57": "npm:typescript@5.7",
+    "typescript58": "npm:typescript@5.8",
+    "typescript59": "npm:typescript@5.9",
+    "typescript70": "npm:typescript@7.0",
+    "typescript71": "npm:typescript@7.1.0-dev.20261009.1"
+  }
+}
+```
+
+The `catalog:` entry resolves to `typescript` 6.0.3 in `pnpm-workspace.yaml`. Each package then
+has a `test:types:ts57` to `test:types:ts71` script plus `test:types:tscurrent`, and each one runs
+that alias's `tsc` with its own `--tsBuildInfoFile`, so the six incremental caches never overwrite
+each other. Those scripts compile `tsconfig.legacy.json`, which excludes `src/__tests__`. The matrix
+therefore proves the library source compiles on six compilers, and the `.test-d.tsx` assertions run
+on the current one through Vitest. The split keeps the matrix cheap: six compiles of the source,
+one run of the assertions. The cost is that an inference change on 5.7 alone would compile and
+pass.
+
+The same package's `test:build` script is `publint --strict && attw --pack`. That covers §6.6
+from the other side: those tools check the packed tarball's `exports` and declaration files,
+which the `.test-d.tsx` files never see.
+
+### DefinitelyTyped: `$ExpectType` comments and `@ts-expect-error`
+
+Every `@types` package on DefinitelyTyped ships with a `<package>-tests.ts` file. The repository
+README defines the two assertions:
+
+```ts
+import { twoslash } from "./";
+
+// $ExpectType string
+const result = twoslash("//");
+
+// @ts-expect-error
+twoslash("//", {});
+```
+
+`// $ExpectType string` asserts the type of the expression on the next line, and
+`@ts-expect-error` is the negative half from §6.2. The README's own example adds one of each when
+a declaration gains a parameter. The test file is type-checked and never run.
+The checks run through `@definitelytyped/dtslint`, which tests each package against every
+TypeScript version less than 2 years old (§6.9).
+
+### type-fest: more than 300 test files, plus a pass that walks every declaration
+
+`type-fest` ships only declaration files, so its tests are only type tests. The `test-d/`
+directory holds more than 300 files, one per utility, written with `expectTypeOf(...).toBe()`
+from Sindre Sorhus's `nz` runner:
+
+```ts
+// test-d/absolute.ts (abridged)
+import { expectTypeOf } from "nz";
+import type { Absolute } from "../index.d.ts";
+
+expectTypeOf<Absolute<0>>().toBe<0>();
+expectTypeOf<Absolute<-1>>().toBe<1>();
+expectTypeOf<Absolute<-512n>>().toBe<512n>();
+expectTypeOf<Absolute<-3.1428>>().toBe<3.1428>();
+```
+
+The repository also has a second config, `tsconfig.declarations.json`, which includes
+`index.d.ts` and `source/**/*.d.ts`. Its comment states the gap it closes: the type tests check
+only the files in their import graph, and this pass checks every declaration, including files
+outside that graph. Without it, a declaration file that no test imports is not checked, so a
+broken utility added without a test would ship green. The `test:tsc` script runs this config
+with the TypeScript 7 native `tsc`.
+
+### Three patterns from application code
+
 **A published SDK's negative suite.** A client library exposes
 `createClient({ baseUrl, timeoutMs })`. Its `test-d` file contains four positive
-assertions and eleven `@ts-expect-error` lines — missing `baseUrl`, wrong types for each
+assertions and eleven `@ts-expect-error` lines: missing `baseUrl`, wrong types for each
 option, an unknown option, a method called with the wrong argument count. The negative
 block is what catches an accidental `[key: string]: unknown` index signature added to the
 options type, which would otherwise make every typo legal for every consumer.

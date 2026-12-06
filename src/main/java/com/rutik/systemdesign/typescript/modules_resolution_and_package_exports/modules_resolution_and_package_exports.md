@@ -502,16 +502,135 @@ half. A green `tsc --noEmit` over `src/` has tested none of this.
 
 ## 7. Real-World Examples
 
+### glob: a dual package with one declaration file per format
+
+`glob` 15 is built with `tshy`, and its published `exports` map is the dual-package shape from
+§6.5 with the types nested inside each format:
+
+```json
+{
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.min.js"
+      },
+      "require": {
+        "types": "./dist/commonjs/index.d.ts",
+        "default": "./dist/commonjs/index.min.js"
+      }
+    },
+    "./package.json": "./package.json"
+  }
+}
+```
+
+The nesting is the part that a hand-written map often gets wrong. A single top-level `types` key
+would give the CJS consumer and the ESM consumer the same `.d.ts`, and under `nodenext` the
+checker would then assume one format for both. Here each `require` resolution reaches a
+declaration file that sits beside the CJS code. `tshy` also writes `dist/commonjs/package.json`
+containing `{ "type": "commonjs" }` and `dist/esm/package.json` containing `{ "type": "module" }`.
+Those two files let each `.js` and `.d.ts` keep the plain extension and still get the correct
+format, through the nearest-`package.json` rule from §6.2.
+
+`arethetypeswrong` reports a single shared `types` entry as "Masquerading as ESM" or "Masquerading
+as CJS". A map with one `.d.ts` per format and a `type` marker per directory avoids both reports.
+
+### chalk and NestJS 12: ESM-only packages that CJS code can still load
+
+`chalk` 6 is the other shape. It has `"type": "module"` and a single export entry, with no
+`require` condition at all:
+
+```json
+{
+  "type": "module",
+  "exports": { "types": "./source/index.d.ts", "default": "./source/index.js" },
+  "engines": { "node": ">=22" }
+}
+```
+
+Before `require(esm)`, a CommonJS app had to use a dynamic `import()` to load a package like this.
+Node removed the `--experimental-require-module` flag in 22.12.0 and 20.19.0, and the Node 24 docs
+mark the feature as no longer experimental from 24.15.0. The main condition left is that the ES
+module must not use top-level `await`. `require()` then returns the module namespace object:
+
+```js
+// report.cjs: plain CommonJS on Node 22.12+ (chalk 6 requires Node 22)
+const { default: chalk, chalkStderr } = require("chalk");
+
+console.log(chalk.green("ok"));
+console.error(chalkStderr.red("failed"));
+```
+
+The default export arrives as `.default`, not as the namespace itself. In TypeScript, a `.cts`
+file writes `import chalk, { chalkStderr } from "chalk"` and `tsc` emits the `require` call. Node
+adds `__esModule: true` to the namespace when the ES module has a default export, so the emitted
+interop helper reads `.default` correctly. The TypeScript handbook states that `nodenext` supports
+`require` of an ES module from TypeScript 5.8. Before 5.8, that import failed with `ts(1479)`.
+
+NestJS 12 depends on the same mechanism at framework scale. Every official Nest package moved
+from CommonJS to ESM, and an existing app that keeps `"module": "commonjs"` still loads them.
+`@nestjs/swagger` 12 states the dependency in its engines field: `"node": "^20.19.0 || >=22.12.0"`.
+Those are exactly the releases where `require(esm)` lost its flag.
+
+### TanStack Query, Zod and Vitest: a private condition for monorepo source
+
+Three widely used packages add a custom condition to their `exports` map that only their own
+monorepo sets. The published `@tanstack/react-query` map puts the custom condition first:
+
+```json
+{
+  "exports": {
+    ".": {
+      "@tanstack/custom-condition": "./src/index.ts",
+      "import": {
+        "types": "./build/modern/index.d.ts",
+        "default": "./build/modern/index.js"
+      },
+      "require": {
+        "types": "./build/modern/index.d.cts",
+        "default": "./build/modern/index.cjs"
+      }
+    }
+  }
+}
+```
+
+A consumer never sets `@tanstack/custom-condition`, so Node, Vite and `tsc` skip that key and
+continue to `import` or `require`. Inside the TanStack repository, the root `tsconfig.json` sets
+`"customConditions": ["@tanstack/custom-condition"]` with `"moduleResolution": "Bundler"`, and
+each package's Vitest config sets the same name in `resolve.conditions`:
+
+```ts
+// packages/react-query/vite.config.ts (abridged)
+export default defineConfig({
+  resolve: { conditions: ["@tanstack/custom-condition"] },
+  test: { typecheck: { enabled: true } },
+});
+```
+
+The result: the editor, the type check and the tests resolve `@tanstack/query-core` to its
+`src/index.ts` with no build step in between. The condition must be first, because the walk stops
+at the first key that matches, and `import` matches in every resolver. Zod 4 uses the same pattern
+with `@zod/source`, and Vitest uses `__vitest_source__`. The names are namespaced for a reason. A
+generic name such as `source` could match in a consumer's build that sets the same condition for
+its own code, and then that build would resolve to a `.ts` file inside `node_modules`.
+
+The same TanStack package runs `publint --strict && attw --pack` as its `test:build` script. That
+is §6.9 in practice: the custom condition is invisible to consumers only if the packed tarball
+proves it, and these two tools check the tarball, not the source tree.
+
 ### Migrating an app to ESM without a big-bang rewrite
 
 A 340-file Express service flipping `"type": "module"` in one commit:
 
 1. Rename the 11 build and ops scripts that use `require` to `.cjs`. They keep working.
 2. Set `"module": "nodenext"`, `"moduleResolution": "nodenext"`, then run `tsc --noEmit` and
-   fix the 780 `ts(2835)` extension errors with one codemod — `tsc` names the correct
+   fix the 780 `ts(2835)` extension errors with one codemod. `tsc` names the correct
    specifier in every message, so the fix is mechanical.
 3. Replace 23 `__dirname` uses with `import.meta.dirname`.
-4. Turn on `verbatimModuleSyntax`, which surfaced 96 `ts(1484)` errors — 96 imports silently
+4. Turn on `verbatimModuleSyntax`, which surfaced 96 `ts(1484)` errors: 96 imports silently
    elided by `tsc` that were about to become real requires under esbuild.
 
 The 780-error step reads alarming and is the cheap one. The 96-error step is the one that would

@@ -299,7 +299,7 @@ export const OrderSchema = z.object({
 export type OrderInput = z.infer<typeof OrderSchema>;
 ```
 
-Three things fall out of that one object: the runtime check on the client, the runtime check on the server, and `OrderInput` as the payload type, so field names are checked by the compiler. `z.coerce.number()` matters because every `FormData` value is a string — a schema written against `z.number()` fails every native submit with `Invalid input: expected number, received string`.
+Three things fall out of that one object: the runtime check on the client, the runtime check on the server, and `OrderInput` as the payload type, so field names are checked by the compiler. The general rule behind this, that a type is only true after a parse at the trust boundary, is in [Runtime Validation and Parse, Don't Validate](../../typescript/runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md). `z.coerce.number()` matters because every `FormData` value is a string — a schema written against `z.number()` fails every native submit with `Invalid input: expected number, received string`.
 
 The `path` on a cross-field `refine` is the load-bearing detail. Without it the issue lands at the object root, where no field is listening, and the user sees an error in the summary that no input is highlighted for.
 
