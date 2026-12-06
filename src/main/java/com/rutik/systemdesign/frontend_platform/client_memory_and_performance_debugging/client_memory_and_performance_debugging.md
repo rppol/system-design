@@ -500,6 +500,85 @@ fails the build. And set the threshold from a measured baseline plus headroom �
 cycle catches a 35 MB-per-cycle regression with no false alarms, where a 50 KB threshold
 fails on a Tuesday for no reason.
 
+### 6.10 The WASM boundary: two heaps, one copy at a time
+
+A WebAssembly module compiled from C, C++, Rust or Go keeps its data in **linear memory**: one
+`WebAssembly.Memory` object whose bytes JavaScript sees as an `ArrayBuffer`. The JS garbage
+collector does not look inside it. A leak inside linear memory is a `malloc` without a `free`,
+and a heap snapshot shows it only as one large `ArrayBuffer` backing store.
+
+```
+JS heap (traced by the GC)               Linear memory (one ArrayBuffer, never traced)
++--------------------------------+       +-------------------------------------------+
+| string "hello"  (UTF-16)       | ----> | ptr 0x1040: 68 65 6c 6c 6f  (UTF-8 copy)  |
+| Uint8Array view (offset, len)  | ====> | the same bytes, no copy, until grow()     |
+| wrapper object {ptr: 0x1040}   | ----> | struct owned by the module; free() or leak|
++--------------------------------+       +-------------------------------------------+
+```
+
+The two heaps meet in three places. A string crosses by copy, a typed-array view looks into
+linear memory without a copy, and a JS wrapper holds a raw pointer that the GC knows
+nothing about.
+
+**Strings cost a copy each way.** JS strings are UTF-16 and most compiled languages want
+UTF-8, so every string that crosses is encoded into linear memory and decoded on the way back.
+`TextEncoder.encodeInto()` writes directly into the module's buffer and avoids an extra
+allocation:
+
+```js
+const enc = new TextEncoder();
+const ptr = exports.alloc(str.length * 3);                 // worst case: 3 bytes per UTF-16 unit
+const { written } = enc.encodeInto(str, new Uint8Array(exports.memory.buffer, ptr, str.length * 3));
+exports.parse(ptr, written);
+exports.free(ptr, str.length * 3);
+```
+
+A boundary call per row in a 100,000-row loop pays that copy 100,000 times. Batch the rows
+into one buffer and make one call. JS String Builtins (Chrome 130, Firefox 134, Safari 26.2)
+let a module import fast string operations and work on JS strings directly, without a copy,
+for toolchains that support them.
+
+**`memory.grow()` detaches every view.** Linear memory grows in 64 KiB pages. A grow on a
+non-shared memory replaces the `ArrayBuffer`: the old one is detached, and every typed array
+built on it has length 0. Any module call that allocates can trigger a grow.
+
+```js
+// BROKEN: the view is created once; after the module grows memory, it reads nothing
+const heap = new Uint8Array(exports.memory.buffer);
+function readResult(ptr, len) {
+  exports.prepare();                        // allocates, may call memory.grow()
+  return heap.slice(ptr, ptr + len);        // empty: heap.buffer is detached
+}
+
+// FIX: create the view after the last call that can allocate
+function readResult(ptr, len) {
+  exports.prepare();
+  return new Uint8Array(exports.memory.buffer, ptr, len).slice();   // fresh view, then copy out
+}
+```
+
+The symptom is an empty result or a `TypeError` about a detached buffer, only on large
+inputs, because small inputs never trigger a grow. Generated bindings such as `wasm-bindgen`
+and Emscripten re-read `memory.buffer` for this reason. Hand-written glue must do it too.
+
+**Pointers in JS wrappers leak when the wrapper dies first.** A JS object that holds a
+pointer into linear memory can be collected while the memory it points to stays allocated.
+Call an explicit `free()`, and use `FinalizationRegistry` (§6.7) only as a backstop, because
+the GC may never run the callback.
+
+**WasmGC changes the picture.** With WasmGC (Chrome 119, Firefox 120, Safari 18.2), languages
+such as Kotlin, Dart and Java compile to GC-managed structs and arrays that live in the same
+heap as JS objects. The one garbage collector then traces them, a cycle between a JS object
+and a Wasm struct is collected, and heap snapshots show the Wasm objects. A module built for
+linear memory keeps the manual `free()` discipline.
+
+| Limit | Value |
+|-------|-------|
+| Page size | 64 KiB |
+| wasm32 address space | 4 GiB (65,536 pages) |
+| Memory64 | Chrome 133, Firefox 134; Safari behind a flag |
+| Where to inspect the bytes | Chrome DevTools **Memory Inspector**, opened on a `WebAssembly.Memory` or `ArrayBuffer` |
+
 ---
 
 ## 7. Real-World Examples
@@ -779,6 +858,25 @@ Three `Float64Array(100_000)` is exactly 2.4 MB in three allocations the collect
 to trace through. The equivalent 100,000 `{x, y, z}` objects measure roughly 5 MB and are
 100,000 separate objects to mark. That matters in a particle system, a grid virtualiser or at
 a WASM boundary, and is pure obfuscation in a settings form — measure before converting.
+
+**Q: Why does a typed array over WebAssembly memory suddenly read as empty?**
+**Short:** A `memory.grow()` replaced the `ArrayBuffer` and detached the old one, so every view built on it now has length 0; create views after the last call that can allocate.
+
+Linear memory grows in 64 KiB pages, and on a non-shared memory each grow swaps in a new
+`ArrayBuffer`. A `Uint8Array` cached at startup still points at the old, detached buffer.
+The bug shows up only on large inputs, because only they make the module allocate enough to
+grow. Read `exports.memory.buffer` again after any export that may allocate, and copy the
+bytes out with `.slice()` before the next call.
+
+**Q: Why does a WebAssembly memory leak not show up as objects in a heap snapshot?**
+**Short:** Linear memory is one `ArrayBuffer` the JS garbage collector never looks inside, so a missing `free()` shows only as a growing backing store, unless the module uses WasmGC.
+
+C, C++ and Rust modules manage their own allocator inside linear memory. The snapshot shows
+one large `ArrayBuffer` and the JS wrappers that hold raw pointers, not the structs. Watch
+`memory.buffer.byteLength` over time, free each pointer explicitly, and use
+`FinalizationRegistry` only as a backstop. A WasmGC module (Chrome 119, Firefox 120, Safari
+18.2) allocates structs in the shared GC heap, so the collector traces them and snapshots
+show them.
 
 **Q: How do you detect a memory leak in production rather than in DevTools?**
 **Short:** Cross-origin isolation unlocks a whole-page memory measurement you can sample from real sessions and chart against how long the tab has been open.

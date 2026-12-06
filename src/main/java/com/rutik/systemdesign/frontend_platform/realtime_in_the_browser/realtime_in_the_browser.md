@@ -69,7 +69,7 @@ server restart does not turn your own users into a denial-of-service attack.
 
 ## 4. Types / Architectures / Strategies
 
-### 4.1 The five transports, and what actually separates them
+### 4.1 The six transports, and what actually separates them
 
 | Transport | Direction | Payload | Reconnect | Proxy risk | Typical fit |
 |-----------|-----------|---------|-----------|-----------|-------------|
@@ -78,6 +78,7 @@ server restart does not turn your own users into a denial-of-service attack.
 | **SSE (`EventSource`)** | server to client | UTF-8 text only | **built in, with resume** | none — plain HTTP | feeds, notifications, token streams |
 | **WebSocket** | bidirectional | text and binary | none — you write it | moderate: `Upgrade` can be stripped | chat, collaboration, trading |
 | **WebTransport** | bidirectional, multi-stream | binary, reliable or not | none | high — needs HTTP/3 end to end | games, media, loss-tolerant streams |
+| **WebRTC data channel** | peer to peer, bidirectional | text and binary, reliable or not | ICE restart, yours to trigger | high: needs a signaling server, STUN, and often TURN | browser-to-browser files, game state, low-latency co-editing |
 
 ### 4.2 The decision procedure
 
@@ -554,6 +555,91 @@ export function openStream(onMsg: (m: unknown) => void) {
 Nulling `onclose` first matters: a deliberate close still fires it, and a reconnect scheduler
 that cannot tell the difference will faithfully reopen the socket you just tore down.
 
+### 6.11 `BroadcastChannel`: the cross-tab bus
+
+Pitfall 3 uses a `BroadcastChannel` to fan one socket's messages out to every tab. The API
+is small, and its rules decide whether that design works:
+
+```ts
+const bus = new BroadcastChannel("session");
+
+bus.onmessage = (e: MessageEvent) => {
+  if (e.data.type === "logout") location.assign("/login");
+  if (e.data.type === "invalidate") cache.delete(e.data.key);
+};
+bus.onmessageerror = () => console.warn("a message could not be deserialized");
+
+// in the tab where the user clicked Sign out
+bus.postMessage({ type: "logout", at: Date.now() });
+
+// on unmount, or the object keeps receiving
+bus.close();
+```
+
+| Rule | Consequence |
+|------|-------------|
+| a channel reaches every `BroadcastChannel` with the same name in the same origin | tabs, iframes, dedicated workers, shared workers and service workers can all join |
+| with storage partitioning, a third-party iframe's channel is keyed by the top-level site too | the same widget embedded on two sites gets two separate buses |
+| the sending object does not receive its own message | the leader in Pitfall 3 renders its own data directly before it broadcasts |
+| `postMessage` uses structured clone | `Map`, `Date`, `ArrayBuffer` and `Blob` survive; functions and DOM nodes throw `DataCloneError` |
+| there are no transferables and no reply channel | a large buffer is copied once per receiving context; for request and reply, use `MessageChannel` or a `SharedWorker` port |
+| nothing is stored | a tab that opens after the message never sees it, so persist state in IndexedDB and broadcast only "something changed" |
+| messages from one sender arrive in the order sent | there is no global order across senders, so two tabs that broadcast at once can interleave |
+
+The older alternative, writing to `localStorage` to fire a `storage` event in other tabs, is
+string-only, blocks the main thread on disk I/O, and leaves the value behind. Use
+`BroadcastChannel` for signals between tabs, and `navigator.locks` when exactly one tab must
+own a resource. A full leader-election design with `SharedWorker` belongs to the
+`web_workers_and_client_threading` module.
+
+### 6.12 WebRTC data channels: peer to peer, reliable or not
+
+Every transport above goes through your server. A WebRTC data channel connects two browsers
+directly, over SCTP on top of DTLS on UDP, so the payload is always encrypted and does not
+pass through your servers unless a TURN relay is needed. You still need a server for two
+jobs: signaling, which carries the SDP offer, the answer and the ICE candidates between the
+peers over a channel you choose (often the WebSocket you already have), and NAT traversal
+with STUN and TURN.
+
+```ts
+const pc = new RTCPeerConnection({
+  iceServers: [
+    { urls: "stun:stun.example.org:3478" },
+    { urls: "turn:turn.example.org:3478", username: "u", credential: "short-lived" },
+  ],
+});
+
+// game state: newest wins, a late packet is worse than a lost one
+const state = pc.createDataChannel("state", { ordered: false, maxRetransmits: 0 });
+// file transfer and chat: TCP-like
+const files = pc.createDataChannel("files");   // ordered and reliable by default
+
+pc.onicecandidate = (e) => e.candidate && signaling.send({ candidate: e.candidate });
+await pc.setLocalDescription(await pc.createOffer());
+signaling.send({ sdp: pc.localDescription });
+```
+
+| Option | Effect |
+|--------|--------|
+| `ordered: true` (default), no limits | reliable and ordered, like TCP; one lost packet delays everything behind it |
+| `ordered: false` | messages can arrive out of order, so a loss does not block later messages |
+| `maxRetransmits: n` | give up on a message after `n` retries; `0` means send once |
+| `maxPacketLifeTime: ms` | give up after that many milliseconds; setting it with `maxRetransmits` throws a `TypeError` |
+| `negotiated: true` with an `id` | both peers create the channel with the same `id`, and no in-band setup message is sent |
+
+Message size is negotiated in SDP through `max-message-size`. MDN states that most modern
+browsers accept at least 256 KB, and the default is 64 KB when the attribute is missing.
+Large messages on one channel block the other channels on the same connection unless both
+peers support message interleaving (RFC 8260), so split a file into chunks of a few tens of
+kilobytes. Flow control uses `bufferedAmount`, the same way as for a WebSocket (§6.5): set
+`bufferedAmountLowThreshold` and send the next chunk on the `bufferedamountlow` event.
+
+Pick a data channel when two browsers exchange data and latency or server bandwidth matters.
+Examples are a file sent between two users or the state of a two-player game. Do not pick it
+for client-to-server traffic: WebTransport (§4.1) gives unreliable streams without the
+signaling and NAT traversal work. A data channel that falls back to TURN puts the bandwidth
+cost back on your servers anyway.
+
 ---
 
 ## 7. Real-World Examples
@@ -684,10 +770,10 @@ onconnect = (e) => { const p = e.ports[0]; ports.push(p); p.start(); };
 const bus = new BroadcastChannel("rt");
 navigator.locks.request("rt-leader", { mode: "exclusive" }, () => {
   const ws = new WebSocket(URL);                       // only the leader connects
-  ws.onmessage = (e) => bus.postMessage(e.data);       // fan out to the followers
+  ws.onmessage = (e) => { render(e.data); bus.postMessage(e.data); };   // leader renders, then fans out
   return new Promise(() => {});                        // hold the lock until this tab dies
 });
-bus.onmessage = (e) => render(e.data);                 // every tab, leader included
+bus.onmessage = (e) => render(e.data);                 // followers: the sender never gets its own message
 ```
 
 Prefer FIX B unless you need the worker for other reasons: `navigator.locks` handles the
@@ -860,6 +946,26 @@ One dropped packet on a WebSocket stalls every logical channel multiplexed over 
 TCP must deliver in order; QUIC streams are independent, and datagram mode skips
 retransmission entirely for data that is stale on arrival — game state, audio. The cost is
 HTTP/3 end to end and unblocked UDP, which many networks refuse. Keep a WebSocket fallback.
+
+**Q: Does a tab receive its own `BroadcastChannel` message, and what else does the API not do?**
+**Short:** No, the sending object never receives its own message, and the API also stores nothing, has no reply path and no transferables, and reaches only the same origin.
+
+Every other `BroadcastChannel` object with the same name in the same origin gets a
+structured clone of the data, including objects in other tabs, iframes and workers. A
+leader tab that renders only from `onmessage` therefore never shows its own data. A tab
+that opens later misses earlier messages, so keep state in IndexedDB and broadcast a
+"changed" signal. For request and reply, use `MessageChannel` or a `SharedWorker`. Call
+`close()` on unmount, or the object keeps receiving.
+
+**Q: When would you use a WebRTC data channel instead of a WebSocket?**
+**Short:** When two browsers exchange data directly and latency or server bandwidth matters, such as file transfer or game state, accepting that you still run signaling, STUN and TURN servers.
+
+A data channel runs SCTP over DTLS between the peers, so the payload is encrypted and skips
+your servers unless the connection must relay through TURN. It can be reliable and ordered
+like TCP, or set `ordered: false` with `maxRetransmits: 0` for state where a late update is
+worthless. The costs are the setup: an SDP offer and answer and ICE candidates exchanged over
+your own signaling channel, plus STUN and TURN for NAT traversal. For client-to-server
+traffic that needs unreliable delivery, WebTransport avoids all of that.
 
 **Q: Long polling still exists. When would you actually use it?**
 **Short:** Holding a request open until data arrives costs a full request cycle per message, which is acceptable only as a fallback for networks that break streaming.
