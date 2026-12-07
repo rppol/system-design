@@ -661,7 +661,7 @@ silently dropped from the game or renders wrong. These rules are derived from
   which approach at what cost, what failure modes, what migration, what you tell a team
   *not* to do. So a file tagged `senior` also carries `principal`, and Principal is the
   LARGER list. Do not "promote" a module to principal because it is advanced; add it
-  because it teaches judgment. `cuda`, `hld`, `lld` and `spring` follow this rule. A
+  because it teaches judgment. `backend`, `cuda`, `hld`, `lld` and `spring` follow this rule. A
   section whose principal list still skips senior files has not been converted yet:
   convert it when you review that section.
 

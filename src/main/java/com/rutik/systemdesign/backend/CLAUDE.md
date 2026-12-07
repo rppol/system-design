@@ -125,11 +125,11 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 ## Learning Paths (Full + Senior + Principal)
 
 `README.md` documents the **Full Path** (all 56 modules = the "9-Phase Learning Path")
-plus two curated tiers: **Senior** (40 modules) and **Principal** (30). They are
-different cuts, not nested depths — senior is the craft (build it, debug it at 3am),
-principal is the judgment (which approach at what cost, what you tell a team *not* to
-do), so principal is usually the smaller list and much of it is material senior never
-sees. Membership is declared ONCE per file, in the `<!-- study-paths -->` block in this
+plus two curated tiers: **Senior** (40 modules) and **Principal** (53). The tiers nest
+(owner rule, 2026-12-07): senior is the craft (build it, debug it at 3am), and principal
+is every senior file plus the judgment material (which approach at what cost, what you
+tell a team *not* to do). So every file tagged `senior` in the block also carries
+`principal`. Membership is declared ONCE per file, in the `<!-- study-paths -->` block in this
 section's `README.md` — the single source of truth for the section's file inventory AND
 its tier membership (see the HARD RULE at the bottom of this file). Each module line is
 followed by its indented files, each tagged with the tiers that file joins; `-` means Full
@@ -142,7 +142,7 @@ The tier tables in `README.md` sit between `<!-- study-path-table <tier> -->` ma
 are **generated** — regenerate with `python3 game/extract.py --write-paths`; a
 hand-edited or stale block fails `extract.py --strict` and the Pages deploy. Case studies
 are tiered the same way, from the same block in `README.md` under the `case_studies`
-entry (8 senior / 6 principal) — `case_studies/case_studies.md` has no block of its own;
+entry (8 senior / 13 principal, nested the same way) — `case_studies/case_studies.md` has no block of its own;
 it is the learning-path index only. The tiers drive the Level filter on the game's Case
 Studies tab. The README also
 carries a Knowledge-Question Map and a 5-week Study Plan (prose; no path impact).

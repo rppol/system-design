@@ -81,33 +81,33 @@ The three columns run independently top-to-bottom (Phase 1/4/7, Phase 2/5/8, Pha
 osi_model_and_networking
   osi_model_and_networking.md  -
 tcp_ip_deep_dive
-  tcp_ip_deep_dive.md  senior
+  tcp_ip_deep_dive.md  senior, principal
 udp_and_quic
   udp_and_quic.md  -
 http_protocols
-  http_protocols.md  senior
-  transport_security_frontier.md  senior
+  http_protocols.md  senior, principal
+  transport_security_frontier.md  senior, principal
 rest_api_design
   rest_api_design.md  senior, principal
 grpc_and_protobuf
-  grpc_and_protobuf.md  senior
-  connect_and_browser_rpc.md  senior
+  grpc_and_protobuf.md  senior, principal
+  connect_and_browser_rpc.md  senior, principal
 graphql
   graphql.md  -
 websockets_and_sse
-  websockets_and_sse.md  senior
+  websockets_and_sse.md  senior, principal
 performance_profiling
-  performance_profiling.md  senior
+  performance_profiling.md  senior, principal
 connection_pooling_deep_dive
-  connection_pooling_deep_dive.md  senior
+  connection_pooling_deep_dive.md  senior, principal
 caching_strategies_deep_dive
   caching_strategies_deep_dive.md  senior, principal
 async_and_concurrency_patterns
-  async_and_concurrency_patterns.md  senior
+  async_and_concurrency_patterns.md  senior, principal
 database_internals_and_indexing
-  database_internals_and_indexing.md  senior
+  database_internals_and_indexing.md  senior, principal
 query_optimization
-  query_optimization.md  senior
+  query_optimization.md  senior, principal
 database_migrations
   database_migrations.md  senior, principal
 distributed_transactions_and_consistency
@@ -119,30 +119,30 @@ search_integration_patterns
 fault_tolerance_patterns
   fault_tolerance_patterns.md  senior, principal
 rate_limiting_in_depth
-  rate_limiting_in_depth.md  senior
+  rate_limiting_in_depth.md  senior, principal
 observability_and_monitoring
   observability_and_monitoring.md  senior, principal
   modern_otel_stack.md  senior, principal
 backend_security_owasp
-  backend_security_owasp.md  senior
+  backend_security_owasp.md  senior, principal
 auth_and_authorization_systems
   auth_and_authorization_systems.md  senior, principal
   authorization_frontier.md  senior, principal
 privacy_engineering_and_data_lifecycle
   privacy_engineering_and_data_lifecycle.md  principal
 backend_testing_strategies
-  backend_testing_strategies.md  senior
+  backend_testing_strategies.md  senior, principal
 load_and_performance_testing
-  load_and_performance_testing.md  senior
+  load_and_performance_testing.md  senior, principal
 chaos_engineering
   chaos_engineering.md  principal
 event_driven_fundamentals
   event_driven_fundamentals.md  principal
 kafka_deep_dive
-  kafka_deep_dive.md  senior
+  kafka_deep_dive.md  senior, principal
 rabbitmq_deep_dive
-  rabbitmq_deep_dive.md  senior
-  rabbitmq_operations.md  senior
+  rabbitmq_deep_dive.md  senior, principal
+  rabbitmq_operations.md  senior, principal
 event_sourcing_and_cqrs
   event_sourcing_and_cqrs.md  principal
 messaging_patterns
@@ -158,37 +158,37 @@ service_mesh_and_service_discovery
   service_mesh_and_service_discovery.md  principal
   ambient_mesh_and_workload_identity.md  principal
 distributed_system_operational_patterns
-  distributed_system_operational_patterns.md  senior
+  distributed_system_operational_patterns.md  senior, principal
 container_and_deployment_patterns
-  container_and_deployment_patterns.md  senior
+  container_and_deployment_patterns.md  senior, principal
 case_studies
-  design_booking_system/design_booking_system.md                        senior
-  design_feed_service/design_feed_service.md                            senior
+  design_booking_system/design_booking_system.md                        senior, principal
+  design_feed_service/design_feed_service.md                            senior, principal
   design_payment_processor/design_payment_processor.md                  senior, principal
   design_event_driven_order_system/design_event_driven_order_system.md  principal
   design_microservices_migration/design_microservices_migration.md      principal
-  design_llm_serving_api/design_llm_serving_api.md  senior
-  design_webhook_delivery_service/design_webhook_delivery_service.md  senior
-  design_rate_limiter_service/design_rate_limiter_service.md  senior
+  design_llm_serving_api/design_llm_serving_api.md  senior, principal
+  design_webhook_delivery_service/design_webhook_delivery_service.md  senior, principal
+  design_rate_limiter_service/design_rate_limiter_service.md  senior, principal
   design_multi_tenant_saas_backend/design_multi_tenant_saas_backend.md  principal
   design_continuous_performance_platform/design_continuous_performance_platform.md  principal
-  design_media_upload_api/design_media_upload_api.md  senior
-  design_search_backed_catalog_api/design_search_backed_catalog_api.md  senior
+  design_media_upload_api/design_media_upload_api.md  senior, principal
+  design_search_backed_catalog_api/design_search_backed_catalog_api.md  senior, principal
   design_gdpr_erasure_pipeline/design_gdpr_erasure_pipeline.md  principal
 api_contracts_and_schema_governance
   api_contracts_and_schema_governance.md  senior, principal
 webhooks_and_event_delivery
   webhooks_and_event_delivery.md  senior, principal
 email_and_notification_delivery
-  email_and_notification_delivery.md  senior
+  email_and_notification_delivery.md  senior, principal
 file_upload_and_media_handling
-  file_upload_and_media_handling.md  senior
+  file_upload_and_media_handling.md  senior, principal
 serving_ai_workloads
   serving_ai_workloads.md  senior, principal
 durable_execution_and_workflows
   durable_execution_and_workflows.md  senior, principal
 batch_processing_and_scheduling
-  batch_processing_and_scheduling.md  senior
+  batch_processing_and_scheduling.md  senior, principal
 multi_tenancy_and_isolation
   multi_tenancy_and_isolation.md  principal
 performance_engineering_method
@@ -202,11 +202,11 @@ queueing_theory_for_capacity
 benchmarking_methodology
   benchmarking_methodology.md  senior, principal
 off_cpu_and_ebpf_analysis
-  off_cpu_and_ebpf_analysis.md  senior
+  off_cpu_and_ebpf_analysis.md  senior, principal
 os_and_io_performance
-  os_and_io_performance.md  senior
+  os_and_io_performance.md  senior, principal
 workload_characterization_and_load_modelling
-  workload_characterization_and_load_modelling.md  senior
+  workload_characterization_and_load_modelling.md  senior, principal
 performance_regression_detection
   performance_regression_detection.md  principal
 performance_incident_playbook
@@ -283,45 +283,68 @@ A ruthless cut to what a **senior backend engineering interview** actually probe
 | Operating Services | Graceful shutdown on Kubernetes, correlation IDs across async hops, feature-flag kill switches and rollout strategies are what you debug during a bad deploy |
 
 <!-- study-path-table principal -->
-### Principal Path (30 modules)
+### Principal Path (53 modules)
 
 | # | Module | Files |
 |---|--------|-------|
+| 2 | [tcp_ip_deep_dive](tcp_ip_deep_dive/tcp_ip_deep_dive.md) | module page only |
+| 4 | [http_protocols](http_protocols/http_protocols.md) | 2 files |
 | 5 | [rest_api_design](rest_api_design/rest_api_design.md) | module page only |
+| 6 | [grpc_and_protobuf](grpc_and_protobuf/grpc_and_protobuf.md) | 2 files |
 | 8 | [api_contracts_and_schema_governance](api_contracts_and_schema_governance/api_contracts_and_schema_governance.md) | module page only |
+| 9 | [websockets_and_sse](websockets_and_sse/websockets_and_sse.md) | module page only |
+| 10 | [file_upload_and_media_handling](file_upload_and_media_handling/file_upload_and_media_handling.md) | module page only |
 | 11 | [performance_engineering_method](performance_engineering_method/performance_engineering_method.md) | module page only |
 | 12 | [latency_budgets_and_slo_math](latency_budgets_and_slo_math/latency_budgets_and_slo_math.md) | module page only |
 | 13 | [tail_latency_and_fan_out](tail_latency_and_fan_out/tail_latency_and_fan_out.md) | module page only |
 | 14 | [queueing_theory_for_capacity](queueing_theory_for_capacity/queueing_theory_for_capacity.md) | module page only |
 | 15 | [benchmarking_methodology](benchmarking_methodology/benchmarking_methodology.md) | module page only |
+| 16 | [performance_profiling](performance_profiling/performance_profiling.md) | module page only |
+| 17 | [off_cpu_and_ebpf_analysis](off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) | module page only |
+| 18 | [os_and_io_performance](os_and_io_performance/os_and_io_performance.md) | module page only |
+| 19 | [connection_pooling_deep_dive](connection_pooling_deep_dive/connection_pooling_deep_dive.md) | module page only |
 | 20 | [caching_strategies_deep_dive](caching_strategies_deep_dive/caching_strategies_deep_dive.md) | module page only |
+| 21 | [async_and_concurrency_patterns](async_and_concurrency_patterns/async_and_concurrency_patterns.md) | module page only |
 | 22 | [serving_ai_workloads](serving_ai_workloads/serving_ai_workloads.md) | module page only |
+| 23 | [database_internals_and_indexing](database_internals_and_indexing/database_internals_and_indexing.md) | module page only |
+| 24 | [query_optimization](query_optimization/query_optimization.md) | module page only |
 | 25 | [database_migrations](database_migrations/database_migrations.md) | module page only |
 | 26 | [distributed_transactions_and_consistency](distributed_transactions_and_consistency/distributed_transactions_and_consistency.md) | module page only |
 | 27 | [database_types_deep_dive](database_types_deep_dive/database_types_deep_dive.md) | module page only |
 | 28 | [search_integration_patterns](search_integration_patterns/search_integration_patterns.md) | module page only |
 | 29 | [fault_tolerance_patterns](fault_tolerance_patterns/fault_tolerance_patterns.md) | module page only |
+| 30 | [rate_limiting_in_depth](rate_limiting_in_depth/rate_limiting_in_depth.md) | module page only |
 | 31 | [multi_tenancy_and_isolation](multi_tenancy_and_isolation/multi_tenancy_and_isolation.md) | module page only |
 | 32 | [observability_and_monitoring](observability_and_monitoring/observability_and_monitoring.md) | 2 files |
+| 33 | [backend_security_owasp](backend_security_owasp/backend_security_owasp.md) | module page only |
 | 34 | [auth_and_authorization_systems](auth_and_authorization_systems/auth_and_authorization_systems.md) | 2 files |
 | 35 | [privacy_engineering_and_data_lifecycle](privacy_engineering_and_data_lifecycle/privacy_engineering_and_data_lifecycle.md) | module page only |
+| 36 | [backend_testing_strategies](backend_testing_strategies/backend_testing_strategies.md) | module page only |
+| 37 | [load_and_performance_testing](load_and_performance_testing/load_and_performance_testing.md) | module page only |
+| 38 | [workload_characterization_and_load_modelling](workload_characterization_and_load_modelling/workload_characterization_and_load_modelling.md) | module page only |
 | 39 | [performance_regression_detection](performance_regression_detection/performance_regression_detection.md) | module page only |
 | 40 | [performance_incident_playbook](performance_incident_playbook/performance_incident_playbook.md) | module page only |
 | 41 | [chaos_engineering](chaos_engineering/chaos_engineering.md) | module page only |
 | 42 | [event_driven_fundamentals](event_driven_fundamentals/event_driven_fundamentals.md) | module page only |
+| 43 | [kafka_deep_dive](kafka_deep_dive/kafka_deep_dive.md) | module page only |
+| 44 | [rabbitmq_deep_dive](rabbitmq_deep_dive/rabbitmq_deep_dive.md) | 2 files |
 | 45 | [event_sourcing_and_cqrs](event_sourcing_and_cqrs/event_sourcing_and_cqrs.md) | module page only |
 | 46 | [durable_execution_and_workflows](durable_execution_and_workflows/durable_execution_and_workflows.md) | module page only |
+| 47 | [batch_processing_and_scheduling](batch_processing_and_scheduling/batch_processing_and_scheduling.md) | module page only |
 | 48 | [messaging_patterns](messaging_patterns/messaging_patterns.md) | module page only |
 | 49 | [webhooks_and_event_delivery](webhooks_and_event_delivery/webhooks_and_event_delivery.md) | module page only |
+| 50 | [email_and_notification_delivery](email_and_notification_delivery/email_and_notification_delivery.md) | module page only |
 | 51 | [microservices_fundamentals](microservices_fundamentals/microservices_fundamentals.md) | module page only |
 | 52 | [modular_monolith_and_service_boundaries](modular_monolith_and_service_boundaries/modular_monolith_and_service_boundaries.md) | module page only |
+| 53 | [container_and_deployment_patterns](container_and_deployment_patterns/container_and_deployment_patterns.md) | module page only |
 | 54 | [api_gateway_patterns](api_gateway_patterns/api_gateway_patterns.md) | 2 files |
 | 55 | [service_mesh_and_service_discovery](service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) | 2 files |
+| 56 | [distributed_system_operational_patterns](distributed_system_operational_patterns/distributed_system_operational_patterns.md) | module page only |
 
-**Not in this path** (26 of 56, Full Path only): `osi_model_and_networking`, `tcp_ip_deep_dive`, `udp_and_quic`, `http_protocols`, `grpc_and_protobuf`, `graphql`, `websockets_and_sse`, `file_upload_and_media_handling`, `performance_profiling`, `off_cpu_and_ebpf_analysis`, `os_and_io_performance`, `connection_pooling_deep_dive`, `async_and_concurrency_patterns`, `database_internals_and_indexing`, `query_optimization`, `rate_limiting_in_depth`, `backend_security_owasp`, `backend_testing_strategies`, `load_and_performance_testing`, `workload_characterization_and_load_modelling`, `kafka_deep_dive`, `rabbitmq_deep_dive`, `batch_processing_and_scheduling`, `email_and_notification_delivery`, `container_and_deployment_patterns`, `distributed_system_operational_patterns`
+**Not in this path** (3 of 56, Full Path only): `osi_model_and_networking`, `udp_and_quic`, `graphql`
 <!-- /study-path-table -->
 
-A different cut, not senior-plus-extras. The Principal Path probes the judgment calls a staff backend engineer owns: which protocol and consistency model a system can afford, how it degrades under partial failure, and what you tell a team **not** to build. Roughly half of it is material the Senior Path never covers, and it is usually the smaller list -- depth of judgment, not depth of syllabus.
+The Principal Path is the whole Senior Path plus the judgment calls a staff backend engineer owns: which protocol and consistency model a system can afford, how it degrades under partial failure, and what you tell a team **not** to build. It leaves out only `osi_model_and_networking`, `udp_and_quic` and `graphql`.
 
 ---
 
