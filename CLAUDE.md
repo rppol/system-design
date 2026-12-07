@@ -656,12 +656,14 @@ silently dropped from the game or renders wrong. These rules are derived from
   modules dragged in 163 sub-files, and `lld` advertised "2 modules fewer" while shipping
   90% of the section.
 
-  **The two tiers are DIFFERENT CUTS, not nested depths.** Senior is the craft — can you
-  build it, debug it at 3am, say why it broke. Principal is the judgment — which approach
-  at what cost, what failure modes, what migration, what you tell a team *not* to do. A
-  module may be in one, both, or neither; principal is usually SMALLER; and roughly half of
-  each principal list is material senior never sees. Do not "promote" a module to principal
-  because it is advanced.
+  **The two tiers NEST (owner-set 2026-12-07).** Senior is the craft: build it, debug it
+  at 3am, say why it broke. Principal is every Senior file plus the judgment material:
+  which approach at what cost, what failure modes, what migration, what you tell a team
+  *not* to do. So a file tagged `senior` also carries `principal`, and Principal is the
+  LARGER list. Do not "promote" a module to principal because it is advanced; add it
+  because it teaches judgment. `cuda`, `hld`, `lld` and `spring` follow this rule. A
+  section whose principal list still skips senior files has not been converted yet:
+  convert it when you review that section.
 
 - **A module id is always `<section>/<module>` — exactly two segments.** `book` is the
   single exception (`book/<book>/<chapter>`). A file living in a sub-directory of a module

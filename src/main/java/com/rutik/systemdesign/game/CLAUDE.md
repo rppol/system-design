@@ -189,12 +189,11 @@ The `game/` directory is an application, not study content — see
   point — the old failure was silent, a new sub-file either invisible to every tier or
   dragged into all of them, with a green build either way.
 
-- **Two tiers, `senior` and `principal` — different CUTS, not nested depths.** Senior
-  is the craft (build it, debug it at 3am); principal is the judgment (which approach
-  at what cost, what migration, what you tell a team *not* to do). Principal is usually
-  the SMALLER list and roughly half of it is material senior never sees, so never
-  describe it as "senior plus extras" or promote a module to principal for being
-  advanced. The Study view renders Full always, then Senior / Principal each iff that
+- **Two tiers, `senior` and `principal`, and they nest (owner-set 2026-12-07).** Senior
+  is the craft (build it, debug it at 3am); principal is every Senior file plus the
+  judgment material (which approach at what cost, what migration, what you tell a team
+  *not* to do). A file tagged `senior` also carries `principal`. Root `CLAUDE.md` lists
+  the sections already converted. The Study view renders Full always, then Senior / Principal each iff that
   tier has members, then Case Studies iff the section has >= 2 — the switch shows only
   when >= 2 options exist. Path choice persists in `sd_study_path`; the Case Studies
   tab's own Level filter (All / Senior N / Principal N) persists **independently** in
@@ -225,10 +224,9 @@ The `game/` directory is an application, not study content — see
   it stays untiered by a live deferral recorded in `technologies/CLAUDE.md`, not because
   it is too small. The section has deep-dive sub-files, so its two tiers
   could differ per file as well as by module membership. This is an open decision, not a
-  settled rule. `cs_fundamentals` and `cuda`
-  have a Senior tier and **zero principal modules** — `check_wiring()` skips a tier
-  whose markers declare none, so demanding a Principal heading there is a false alarm,
-  not a gap.
+  settled rule. `cs_fundamentals` has a Senior tier and **zero principal modules**:
+  `check_wiring()` skips a tier whose markers declare none, so demanding a Principal
+  heading there is a false alarm, not a gap.
 - **The book section navigates one level deeper than every other section** (owner-set
   2026-07-16; module ids are `book/<book_slug>/<chapter>`, three segments). Three
   pieces in `app.js` implement it, all keyed on `BOOK_LABELS` + `bookOf()`:
