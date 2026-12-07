@@ -1690,6 +1690,11 @@ function pickSection() {
   return avail.sort((a, b) => (seen[a]?.seen || 0) - (seen[b]?.seen || 0))[0];
 }
 
+function dueByModule() {
+  const n = new Map();
+  for (const [, r] of dueReviews()) n.set(r.module, (n.get(r.module) || 0) + 1);
+  return n;
+}
 function dueReviews() {
   const t = todayISO();
   return Object.entries(state.progress.reviews || {})
@@ -1873,12 +1878,12 @@ function renderPractice(view) {
         ? `<span class="c-chip pass sm">Passed</span>` : "";
       const health = pct === null ? "" : pct >= 70 ? "g" : pct < 60 ? "r" : "";
       const lamp = `${due ? `${due} due` : "nothing due"}, ${pct === null ? "not started" : health === "g" ? "accuracy 70% or more" : health === "r" ? "accuracy under 60%" : "accuracy 60 to 69%"}`;
-      return unitSlot(i, `<button class="pr-unit pr-sec${s === suggested ? " sug" : ""}${delta ? " mastery-delta" : ""}" data-section="${s}" style="--h:${hueOf(s)}">
+      return unitSlot(`<button class="pr-unit pr-sec${s === suggested ? " sug" : ""}${delta ? " mastery-delta" : ""}" data-section="${s}" style="--h:${hueOf(s)}">
           <span class="pr-hue"></span>
           <span class="pr-nm"><span class="pr-t">${esc(label(s))}</span>${tier ? `<span class="pr-tier ${tier}">${titleize(tier)}</span>` : ""}${passChip}${s === suggested ? `<span class="sr-only">, suggested today</span>` : ""}</span>
           <span class="led" role="img" aria-label="${lamp}"><i${due ? ' class="on a"' : ""}></i><i${health ? ` class="on ${health}"` : ""}></i></span>
           <span class="pr-q">${secs[s]}q</span>
-          ${pct === null ? `<span class="pr-pct off">new</span><span class="pr-silk">idle</span>` : `<span class="pr-pct">${pct}%</span><span class="pr-bar"><i style="width:${pct}%"></i></span>`}
+          ${pct === null ? `<span class="pr-pct off">new</span><span></span>` : `<span class="pr-pct">${pct}%</span><span class="pr-bar"><i style="width:${pct}%"></i></span>`}
         </button>`);
     };
     body = `<div class="pr-cabs">${sectionGroups().map(([name, ss]) => cabinetHTML(name,
@@ -1904,7 +1909,7 @@ function renderPractice(view) {
       head = `<button class="cta" id="pracReview">Start review<small>${Math.min(due.length, deckLen())} questions &middot; ~${estMinutes(Math.min(due.length, deckLen()))} min</small></button>`;
       body = `<div class="pr-cabs">${cabinetHTML(`${due.length} due, cleared in ${rounds} round${rounds === 1 ? "" : "s"}`,
         dueTomorrow ? `+${dueTomorrow} due tomorrow` : "",
-        rows.map(([s, n], i) => unitSlot(i, `<div class="pr-unit pr-row" style="--h:${hueOf(s)}"><span class="pr-hue"></span>
+        rows.map(([s, n]) => unitSlot(`<div class="pr-unit pr-row" style="--h:${hueOf(s)}"><span class="pr-hue"></span>
             <span class="pr-nm">${esc(label(s))}</span><span class="pr-pct">${n}</span>
             <span class="pr-bar warn"><i style="width:${Math.round((n / top) * 100)}%"></i></span></div>`)).join(""),
         "Resurface what you have missed before it fades.")}</div>`;
@@ -1920,7 +1925,7 @@ function renderPractice(view) {
       head = `<button class="cta" id="pracWeak">Drill the bottom three<small>${deckLen()} questions from your lowest-accuracy sections</small></button>`;
       body = cabinetHTML("Lowest accuracy", "sections with 5+ answers", weak.slice(0, 8).map((w, i) => {
         const pct = Math.round(w.acc * 100);
-        return unitSlot(i, `<div class="pr-unit pr-row${i < 3 ? " pick" : ""}" style="--h:${hueOf(w.s)}"><span class="pr-hue"></span>
+        return unitSlot(`<div class="pr-unit pr-row${i < 3 ? " pick" : ""}" style="--h:${hueOf(w.s)}"><span class="pr-hue"></span>
             <span class="pr-nm">${esc(label(w.s))}</span><span class="pr-pct">${pct}%</span>
             <span class="pr-bar"><i style="width:${pct}%"></i></span></div>`);
       }).join(""));
@@ -1952,7 +1957,7 @@ function renderPractice(view) {
       const stateTxt = tier === "gold" ? "Panel unlocked: 12 advanced questions, one HP bar."
         : tier === "silver" ? "Interviewer unlocked: core to advanced escalation."
           : `${Math.min(st.seen, need.seen)}/${need.seen} seen${st.seen ? ` &middot; ${Math.round(acc * 100)}%` : ""} (need ${Math.round(need.acc * 100)}%)`;
-      return unitSlot(i, `<button class="pr-unit pr-iv${open ? "" : " locked"}" data-route="${open ? "#/interview/" : "#/topics/"}${s}" style="--h:${hueOf(s)}">
+      return unitSlot(`<button class="pr-unit pr-iv${open ? "" : " locked"}" data-route="${open ? "#/interview/" : "#/topics/"}${s}" style="--h:${hueOf(s)}">
           <span class="pr-hue"></span>
           <span class="led" role="img" aria-label="${open ? "unlocked" : "locked"}"><i${open ? ` class="on ${tier === "gold" ? "g" : "b"}"` : ""}></i></span>
           <span class="pr-nm"><span class="pr-t">${esc(label(s))}</span>${passed ? `<span class="c-chip pass sm">Passed</span>` : ""}</span>
@@ -1991,8 +1996,7 @@ function renderPractice(view) {
     b.addEventListener("click", () => go(b.dataset.route)));
 }
 const hueOf = (s) => (SECTION_IDENTITY[s] || {}).accent || "var(--accent)";
-const unitNo = (i) => `<span class="pr-un" aria-hidden="true">U${String(i + 1).padStart(2, "0")}</span>`;
-const unitSlot = (i, unit) => `<div class="pr-slot">${unitNo(i)}${unit}</div>`;
+const unitSlot = (unit) => `<div class="pr-slot">${unit}</div>`;
 function cabinetHTML(title, meta, units, lede = "") {
   return `<section class="pr-cab"><div class="pr-cab-h"><h2>${title}</h2>${meta ? `<span class="pr-silk">${meta}</span>` : ""}</div>
     ${lede ? `<p class="pr-lede">${lede}</p>` : ""}${units}</section>`;
@@ -2419,13 +2423,13 @@ async function openTopics(section) {
     const check = `<input type="checkbox" class="modcheck" value="${esc(m.module)}" checked /><span class="pr-hue"></span>
        <span class="pr-nm mname">${esc(m.name)}</span>`;
     if (!subs) {
-      return `<div class="pr-slot filterrow">${unitNo(i)}
+      return `<div class="pr-slot filterrow">
        <label class="pr-unit pr-mod" style="--h:${hue}">${check}${led}<span class="pr-q">${m.count}q</span></label></div>`;
     }
     const subRows = subs.map((s) =>
       `<label class="pr-sub"><input type="checkbox" class="subcheck" data-mod="${esc(m.module)}" value="${esc(s.file)}" checked />
          <span class="pr-nm">${esc(s.name)}</span><span class="pr-q">${s.count}q</span></label>`).join("");
-    return `<div class="pr-slot filterrow modrow-wrap" data-mod="${esc(m.module)}">${unitNo(i)}
+    return `<div class="pr-slot filterrow modrow-wrap" data-mod="${esc(m.module)}">
         <div class="pr-unit pr-mod" style="--h:${hue}">
           <label class="modrow-lbl">${check}</label>${led}
           <button type="button" class="subtoggle" aria-expanded="false" aria-label="Show ${subs.length} sub-files of ${esc(m.name)}"><span class="pr-q">${m.count}q</span>${icon("lucide:chevron-down", "subchev")}</button>
@@ -4844,15 +4848,22 @@ function renderStudy() {
     ? `<button class="review-card st-here" id="contBtn">
          <span class="st-here-k">Continue</span><span class="st-here-t">${esc(lastRead.title || lastRead.path)}</span><span class="st-here-go">Open</span>
        </button>` : "";
+  const dueMods = dueByModule();
   const tile = (s) => {
     const id = SECTION_IDENTITY[s];
-    const mods = modulesFromIndex(s), read = mods.filter((m) => anyFileRead(m.module)).length;
+    const mods = modulesFromIndex(s);
+    let read = 0, due = 0;
+    const slots = mods.map((m) => {
+      const r = anyFileRead(m.module), d = dueMods.get(m.module) || 0;
+      read += r; due += d;
+      return `<i${d ? ' class="due"' : r ? ' class="on"' : ""}></i>`;
+    }).join("");
     const mark = (id && id.icon && icon(id.icon, "cab-logo")) || (id ? `<span class="cab-glyph" aria-hidden="true">${id.glyph}</span>` : "");
     return `<button class="tile cab-tile" data-section="${s}" style="--tile-accent:${id ? id.accent : "var(--accent)"}">
        <span class="cab-mark">${mark}</span>
        <span class="tname">${esc(label(s))}</span>
-       <span class="tmeta">${read} of ${mods.length} read</span>
-       <span class="cab-fill" aria-hidden="true"><i style="width:${mods.length ? Math.round(read / mods.length * 100) : 0}%"></i></span>
+       <span class="tmeta">${read} of ${mods.length} read${due ? `<span class="cab-due">${due} due</span>` : ""}</span>
+       <span class="cab-slots${mods.length > 40 ? " dense" : ""}" aria-hidden="true">${slots}</span>
      </button>`;
   };
   const tiles = sectionGroups()
@@ -5046,6 +5057,15 @@ async function renderTech() {
   const deepPairs = idx.deep || [];
   const deep = deepPairs.map(([i]) => ({ m: mods[i], i }));
   const toolsIn = new Map(deepPairs);
+  // The tool a deep dive is ABOUT, by product name: "Kafka" covers Apache Kafka (and Kafka
+  // Connect when it cites the page); "Keycloak Identity and Access Management" covers Keycloak.
+  const normTool = (s) => s.toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/^apache /, "").trim();
+  const deepKeys = deep.map(({ m, i }) => ({ i, key: normTool(deepTitle(m).replace(/\s+(deep dive|internals)$/i, "")) }));
+  const deepFor = (r) => {
+    const n = normTool(r.n);
+    return n.length > 2 ? deepKeys.find(({ i, key }) => key === n || key.startsWith(n + " ")
+      || (n.startsWith(key + " ") && r.u.some((u) => u[0] === i))) : null;
+  };
   const deepHTML = deep.length ? `
     <section class="tx-shelf">
       <div class="tx-shelf-h"><h2>Hand-written deep dives</h2><span class="tx-silk">${deep.length} pages</span></div>
@@ -5179,12 +5199,12 @@ async function renderTech() {
   const listEl = el("#techList"), countEl = el("#techCount"), findEl = el("#techFilter");
 
   const secChip = (s) => `<span class="tx-dot" title="${esc(label(s))}" style="--tile-accent:${accentOf(s)}"></span>`;
-  const useRow = (u) => {
-    const m = mods[u[0]];
+  const useRow = (u, deepIdx) => {
+    const m = mods[u[0]], isDeep = u[0] === deepIdx;
     const anchor = m.a[0] >= 0 ? idx.anchors[m.a[0]] : "";
-    return `<li><button class="tx-go" data-p="${esc(techPath(m))}" data-a="${esc(anchor)}">
+    return `<li${isDeep ? ' class="tx-use-deep"' : ""}><button class="tx-go" data-p="${esc(techPath(m))}" data-a="${esc(anchor)}">
         <span class="tx-dot" style="--tile-accent:${accentOf(m.m.split("/")[0])}"></span>
-        <span class="tx-gomod">${esc(techName(m))}</span>
+        <span class="tx-gomod">${esc(techName(m))}</span>${isDeep ? `<span class="tx-deep">Deep dive</span>` : ""}
         ${u[1] ? `<span class="tx-why">${esc(u[1])}</span>` : ""}
         <span class="tx-gosec">${esc(label(m.m.split("/")[0]))}</span>
       </button></li>`;
@@ -5425,6 +5445,8 @@ async function renderTech() {
           return `<button class="tx-role${hit ? " on" : ""}${rw === 3 ? " tx-role-weak" : ""}"
             data-role="${esc(rid)}" aria-pressed="${hit}" title="${esc(rt.t.label)}">${esc(rt.r.label)}</button>`;
         }).join("") : "";
+        const dd = deepFor(r);
+        const rowUses = dd ? [uses.find((u) => u[0] === dd.i) || [dd.i, ""], ...uses.filter((u) => u[0] !== dd.i)] : uses;
         const langTag = b && !b.l.includes("*")
           ? `<span class="tx-lang">${b.l.map(esc).join(" / ")}</span>` : "";
         return `${head}<details class="tx-item${b ? " tx-item2" : ""}" data-n="${esc(r.n)}"${openRows.has(r.n) ? " open" : ""}>
@@ -5432,7 +5454,7 @@ async function renderTech() {
             ${techLogo(r.n)}
             <span class="tx-main">
               <span class="tx-line1">
-                <span class="tx-name">${esc(r.n)}</span>${langTag}
+                <span class="tx-name">${esc(r.n)}</span>${dd ? `<span class="tx-deep">Deep dive</span>` : ""}${langTag}
                 <span class="tx-dots">${[...new Set(uses.map((u) => secOf(u[0])))].map(secChip).join("")}</span>
                 ${r.u.length ? `<span class="tx-count">${uses.length}${all}</span>` : ""}
               </span>
@@ -5442,7 +5464,7 @@ async function renderTech() {
           ${b && b.d ? `<div class="tx-desc">${b.d.split("\n\n").map((para) =>
             `<p>${esc(para).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`).join("")}</div>` : ""}
           ${b && b.w ? `<p class="tx-ext"><a class="ghost" href="${esc(b.w)}" target="_blank" rel="noopener">Official docs</a></p>` : ""}
-          ${r.u.length ? `<ul class="tx-uses">${uses.map(useRow).join("")}</ul>`
+          ${rowUses.length ? `<ul class="tx-uses">${rowUses.map((u) => useRow(u, dd && dd.i)).join("")}</ul>`
             : r.x && r.x.length ? `<p class="tx-learn">No module teaches it yet. Modules on the same area:</p>
           <ul class="tx-uses">${r.x.map((m) => useRow([m])).join("")}</ul>` : ""}
         </details>`;
@@ -5722,8 +5744,7 @@ async function openStudySection(sectionPath) {
     return d <= 0 ? ["today", "read today"] : d === 1 ? ["1d", "read yesterday"] : [`${d}d`, `read ${d} days ago`];
   };
   const mstats = moduleStats(state.progress);
-  const dueCount = new Map();
-  if (!casesMode) for (const [, r] of dueReviews()) dueCount.set(r.module, (dueCount.get(r.module) || 0) + 1);
+  const dueCount = casesMode ? new Map() : dueByModule();
   const dueSet = new Set(dueCount.keys());
   // LEDs pulse once for modules that became due since the last visit; the stored set is
   // every due module, not just this rack, so another section's visit does not re-pulse them.
@@ -5764,9 +5785,11 @@ async function openStudySection(sectionPath) {
       read ? (age ? age[1] : "read") : "not read",
       casesMode ? "" : ret === null ? "no review data yet" : `retention ${ret}%`,
       due ? `${due} due` : "", here ? "you are here" : ""].filter(Boolean).join(", ");
-    const leaves = multi ? mFiles.map((fn) => {
+    const leaves = multi ? mFiles.map((fn, j) => {
       const p = `${m.module}/${fn}`;
-      return `<button class="ru-leaf${p === herePath ? " here" : ""}" data-idx="${i}" data-p="${esc(p)}">${esc(leafLabel(fn, m.module))}</button>`;
+      return `<button class="ru-leaf${p === herePath ? " here" : ""}" data-idx="${i}" data-p="${esc(p)}">
+        <i class="ru-ear"></i><i class="ru-bz"></i><span class="ru-u">U${pad2(i + 1)}.${j + 1}</span>
+        <span class="ru-nm"><span class="ru-t">${esc(leafLabel(fn, m.module))}</span></span><i class="ru-ear"></i></button>`;
     }).join("") : "";
     return `<li class="ru-row${pulse.has(m.module) ? " pulse" : ""}" data-idx="${i}">
       <span class="ru-rail" aria-hidden="true">${i + 1}</span>
@@ -5968,7 +5991,7 @@ async function openStudySection(sectionPath) {
 
   const graphEl = el("#topoGraph"), cables = el("#topoCables"), insEl = el("#stIns"), stripEl = el("#stStrip");
   const idxOf = new Map(mods.map((m, i) => [m.module, i]));
-  let graph = null, loading = false, drawn = "", selXY = null, egoN = 8;
+  let graph = null, loading = false, drawn = "", selXY = null, egoN = 8, zk = 1, zx = 0, zy = 0, zRaf = 0;
   const neighbours = (i) => {
     if (!graph || i < 0) return [];
     const id = mods[i].module, vis = new Set(visIdx), out = [];
@@ -6060,10 +6083,12 @@ async function openStudySection(sectionPath) {
     const W = graphEl.clientWidth, H = graphEl.clientHeight;
     if (!graph || view === "rack" || sel < 0 || !W || !H) return;
     showEmpty("");
-    if (drawn !== view) { graphEl.querySelectorAll(".tn").forEach((n) => n.remove()); drawn = view; still = true; }
+    if (drawn !== view) { graphEl.querySelectorAll(".tn").forEach((n) => n.remove()); drawn = view; still = true; zk = 1; zx = zy = 0; }
     const nb = neighbours(sel);
     const pos = view === "ego" ? egoLayout(nb, W, H) : netLayout(W, H);
+    if (view === "network" && zk !== 1) pos.forEach(([x, y], i) => pos.set(i, [x * zk + zx, y * zk + zy]));
     graphEl.classList.toggle("still", !!still);
+    graphEl.classList.toggle("zoomable", view === "network");
     const keep = new Map();
     graphEl.querySelectorAll(".tn:not(.leave)").forEach((n) => keep.set(+n.dataset.idx, n));
     keep.forEach((n, i) => {
@@ -6081,7 +6106,7 @@ async function openStudySection(sectionPath) {
         graphEl.appendChild(n);
       }
       const m = mods[i], k = nbOf.get(i), d = dueCount.get(m.module) || 0;
-      const tag = i === sel ? (d ? `${d} due` : `${m.count}q`) : k ? (k.links ? `${k.links} links` : "lexical") : `${m.count}q`;
+      const tag = i === sel && d ? `${d} due` : `${m.count}q`;
       n.className = `tn ${view === "ego" ? "tn-ego" : "tn-net"}${i === sel ? " sel" : k ? (k.links ? " nb" : " lx") : ""}${top8.has(i) ? " top" : ""}`;
       n.setAttribute("aria-label", `${m.name}, U${pad2(i + 1)}, ${tag}${i === sel ? ", selected" : ""}`);
       if (view === "ego") n.innerHTML = `<span class="tn-nm">${esc(m.name)}</span><small>U${pad2(i + 1)}, ${tag}</small>`;
@@ -6091,11 +6116,8 @@ async function openStudySection(sectionPath) {
     });
     selXY = pos.get(sel);
     if (view === "network") netLabels(pos, nb, top8, W, H);
-    const fade = !still && !REDUCED();
-    cables.classList.toggle("moving", fade);
     cables.setAttribute("viewBox", `0 0 ${W} ${H}`);
     cables.innerHTML = cableSVG(pos, nb);
-    if (fade) { clearTimeout(cables._t); cables._t = setTimeout(() => cables.classList.remove("moving"), 380); }
     el("#topoNote").textContent = view === "ego"
       ? `${Math.min(egoN, nb.length)} of ${nb.length} drawn`
       : `U${pad2(sel + 1)}, ${nb.length} of ${pos.size - 1} lit`;
@@ -6199,12 +6221,11 @@ async function openStudySection(sectionPath) {
     if (sel < 0) { insEl.innerHTML = ""; return; }
     const m = mods[sel], nb = neighbours(sel), ret = retOf(m), d = dueCount.get(m.module) || 0, age = readAge(m);
     const drawnSet = new Set(view === "ego" ? nb.slice(0, egoN).map((n) => n.i) : nb.map((n) => n.i));
-    const linked = nb.filter((n) => n.links).length;
-    const meta = [`U${pad2(sel + 1)}`, `${m.count}q`, graph ? `${nb.length} neighbours, ${linked} linked` : "", age ? age[1] : ""].filter(Boolean).join(", ");
+    const meta = [`U${pad2(sel + 1)}`, `${m.count}q`, graph ? `${nb.length} neighbours` : "", age ? age[1] : ""].filter(Boolean).join(", ");
     const rowsHtml = !graph ? `<p class="si-empty">${loading ? "Loading neighbours." : "No module graph, so no neighbours."}</p>`
       : !nb.length ? `<p class="si-empty">No neighbours in this rack.</p>`
-      : `<div class="si-lh" aria-hidden="true"><span></span><span>Neighbour</span><span>Links</span><span>Lex</span></div>
-        <div class="si-list">${nb.map((n) => `<button class="si-row${drawnSet.has(n.i) ? "" : " off"}" data-idx="${n.i}" aria-label="${esc(mods[n.i].name)}, ${n.links ? `${n.links} page links` : "lexical overlap only"}, lexical score ${n.lex.toFixed(2)}">${cableGlyph(n)}<span class="si-nm">${esc(mods[n.i].name)}</span><span class="si-k${n.links ? " on" : ""}">${n.links}</span><span class="si-k">${n.lex.toFixed(2)}</span></button>`).join("")}</div>`;
+      : `<div class="si-lh" aria-hidden="true"><span></span><span>Neighbour</span></div>
+        <div class="si-list">${nb.map((n) => `<button class="si-row${drawnSet.has(n.i) ? "" : " off"}" data-idx="${n.i}" aria-label="${esc(mods[n.i].name)}, ${n.links ? "page link" : "lexical overlap"}">${cableGlyph(n)}<span class="si-nm">${esc(mods[n.i].name)}</span></button>`).join("")}</div>`;
     insEl.innerHTML = `<div class="st-fh"><span class="st-t">Inspector</span><span class="st-note">U${pad2(sel + 1)}</span>
         <button class="si-close" aria-label="Close inspector">${icon("lucide:x")}</button></div>
       <div class="si-body">
@@ -6222,6 +6243,42 @@ async function openStudySection(sectionPath) {
       <button class="ghost" data-act="open">Open</button>${m.count ? `<button class="cta" data-act="quiz">Quiz ${Math.min(deckLen(), m.count)}</button>` : ""}`;
   }
 
+  // Network zoom is pinch only (trackpad ctrl+wheel, Safari gestures, two touch points); it spreads positions and nodes keep their size.
+  const zoomAt = (f, fx, fy, dx = 0, dy = 0) => {
+    if (view !== "network") return;
+    const k = Math.min(4, Math.max(1, zk * f));
+    zx = k === 1 ? 0 : fx - (fx - zx) * (k / zk) + dx;
+    zy = k === 1 ? 0 : fy - (fy - zy) * (k / zk) + dy;
+    zk = k;
+    if (!zRaf) zRaf = requestAnimationFrame(() => { zRaf = 0; drawTopology(true); });
+  };
+  const local = (x, y) => { const r = graphEl.getBoundingClientRect(); return [x - r.left, y - r.top]; };
+  graphEl.addEventListener("wheel", (e) => {
+    if (view !== "network") return;
+    if (e.ctrlKey) { e.preventDefault(); zoomAt(Math.exp(-e.deltaY / 100), ...local(e.clientX, e.clientY)); }
+    else if (zk > 1) { e.preventDefault(); zoomAt(1, 0, 0, -e.deltaX, -e.deltaY); }
+  }, { passive: false });
+  const touches = new Map();
+  let gScale = 1, pinch = null;
+  graphEl.addEventListener("gesturestart", (e) => { e.preventDefault(); gScale = 1; });
+  graphEl.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    if (touches.size < 2) zoomAt(e.scale / gScale, ...local(e.clientX, e.clientY));
+    gScale = e.scale;
+  });
+  graphEl.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]); });
+  graphEl.addEventListener("pointermove", (e) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size !== 2) return;
+    const [[ax, ay], [bx, by]] = [...touches.values()];
+    const d = Math.hypot(ax - bx, ay - by), [mx, my] = local((ax + bx) / 2, (ay + by) / 2);
+    if (pinch) zoomAt(d / pinch.d, mx, my, mx - pinch.mx, my - pinch.my);
+    pinch = { d, mx, my };
+  });
+  const lift = (e) => { touches.delete(e.pointerId); pinch = null; };
+  graphEl.addEventListener("pointerup", lift);
+  graphEl.addEventListener("pointercancel", lift);
   graphEl.addEventListener("click", (e) => {
     const n = e.target.closest(".tn:not(.leave)");
     if (!n) return;
@@ -6286,6 +6343,14 @@ function forceLayout(ids, pairs, idxOf, aspect) {
       P[a][0] += D[a][0] / d * s; P[a][1] += D[a][1] / d * s;
     }
     t = Math.max(0.002, t * 0.985);
+  }
+  // Unlinked nodes drift far out on repulsion alone; pull them in so min-max scaling does not crush the linked core.
+  const quantile = (v, q) => v.sort((a, b) => a - b)[Math.floor(v.length * q)];
+  const cx = quantile(P.map((p) => p[0]), 0.5), cy = quantile(P.map((p) => p[1]), 0.5);
+  const cap = 1.25 * quantile(P.map((p) => Math.hypot(p[0] - cx, p[1] - cy)), 0.75);
+  for (const p of P) {
+    const d = Math.hypot(p[0] - cx, p[1] - cy);
+    if (d > cap) { p[0] = cx + (p[0] - cx) * cap / d; p[1] = cy + (p[1] - cy) * cap / d; }
   }
   const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), xw = Math.max(...xs) - x0 || 1, yh = Math.max(...ys) - y0 || 1;
