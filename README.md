@@ -363,51 +363,51 @@ A comprehensive guide to mastering **Spring Framework internals**, Spring Boot, 
 |--------|-------------|
 | [Spring MVC Architecture](src/main/java/com/rutik/systemdesign/spring/spring_mvc_architecture/spring_mvc_architecture.md) | DispatcherServlet, HandlerMapping, HandlerAdapter, ViewResolver, message converters |
 | [Request Handling](src/main/java/com/rutik/systemdesign/spring/request_handling/request_handling.md) | @RequestMapping, argument resolvers, @ControllerAdvice, exception handling, content negotiation |
+| [Validation & Error Handling](src/main/java/com/rutik/systemdesign/spring/validation_and_error_handling/validation_and_error_handling.md) | Bean Validation (JSR-380), @Valid/@Validated, validation groups, custom ConstraintValidator, ProblemDetail (RFC 9457) |
 | [Filters & Interceptors](src/main/java/com/rutik/systemdesign/spring/filters_and_interceptors/filters_and_interceptors.md) | Servlet Filter vs. HandlerInterceptor, filter order, OncePerRequestFilter |
 | [Spring WebFlux](src/main/java/com/rutik/systemdesign/spring/spring_webflux/spring_webflux.md) | Project Reactor, Mono/Flux, Netty event loop, RouterFunction, backpressure, WebClient |
+| [Spring HTTP Clients](src/main/java/com/rutik/systemdesign/spring/spring_http_clients/spring_http_clients.md) | RestClient, WebClient and @HttpExchange (RestTemplate is deprecated for removal since Framework 7.1), connection pooling, timeouts, error handling, MockRestServiceServer |
 | [Spring HATEOAS & REST Maturity](src/main/java/com/rutik/systemdesign/spring/spring_hateoas_rest_maturity/spring_hateoas_rest_maturity.md) | Richardson Maturity Model L0-L3, Spring HATEOAS (EntityModel/Link/assemblers), HAL/HAL-FORMS, @HttpExchange/RestClient, ProblemDetail |
+| [Spring for GraphQL](src/main/java/com/rutik/systemdesign/spring/spring_graphql/spring_graphql.md) | Schema-first @QueryMapping/@SchemaMapping, @BatchMapping/DataLoader (N+1), subscriptions, cursor pagination, error handling |
 | [Spring gRPC](src/main/java/com/rutik/systemdesign/spring/spring_grpc/spring_grpc.md) | @GrpcService beans, server/channel autoconfig, Server/ClientInterceptor, Status-exception mapping, deadlines, streaming, security + tracing |
-| [Spring HTTP Clients](src/main/java/com/rutik/systemdesign/spring/spring_http_clients/spring_http_clients.md) | RestTemplate vs WebClient vs RestClient (6.1) vs @HttpExchange, connection pooling, timeouts, error handling, MockRestServiceServer |
 
 #### Phase 5 — Spring Data & Transactions
 | Module | Key Concepts |
 |--------|-------------|
 | [Spring Data JPA](src/main/java/com/rutik/systemdesign/spring/spring_data_jpa/spring_data_jpa.md) | JpaRepository, query derivation, JPQL, native queries, projections, N+1 problem |
-| [Spring Transactions](src/main/java/com/rutik/systemdesign/spring/spring_transactions/spring_transactions.md) | Propagation types, isolation levels, @Transactional internals, proxy limits, distributed TX |
-| [Spring Caching](src/main/java/com/rutik/systemdesign/spring/spring_caching/spring_caching.md) | @Cacheable, @CacheEvict, @CachePut, CacheManager, Redis integration, cache stampede |
 | [Spring Data NoSQL](src/main/java/com/rutik/systemdesign/spring/spring_data_nosql/spring_data_nosql.md) | Spring Data MongoDB (MongoTemplate, aggregation, transactions) + Redis (RedisTemplate, @RedisHash, pub/sub) + reactive repositories |
 | [Database Migrations](src/main/java/com/rutik/systemdesign/spring/database_migrations/database_migrations.md) | Flyway (versioned/repeatable, checksums) + Liquibase (changesets, rollback), expand-contract zero-downtime, Boot integration, Testcontainers |
+| [Spring Transactions](src/main/java/com/rutik/systemdesign/spring/spring_transactions/spring_transactions.md) | Propagation types, isolation levels, @Transactional internals, proxy limits, distributed TX |
+| [Spring Caching](src/main/java/com/rutik/systemdesign/spring/spring_caching/spring_caching.md) | @Cacheable, @CacheEvict, @CachePut, CacheManager, Redis integration, cache stampede |
 
 #### Phase 6 — Spring Security
 | Module | Key Concepts |
 |--------|-------------|
 | [Spring Security Architecture](src/main/java/com/rutik/systemdesign/spring/spring_security_architecture/spring_security_architecture.md) | SecurityFilterChain, AuthenticationManager, SecurityContext, CSRF, CORS, method security |
 | [Spring Security JWT & OAuth2](src/main/java/com/rutik/systemdesign/spring/spring_security_jwt_oauth/spring_security_jwt_oauth.md) | JWT validation, OAuth2 resource server, PKCE, Spring Authorization Server, token introspection |
-| [Spring Session](src/main/java/com/rutik/systemdesign/spring/spring_session/spring_session.md) | SessionRepositoryFilter, Redis/JDBC/Hazelcast backends, session fixation, concurrent-session control, WebSession, JWT vs stateful tradeoff |
+| [Spring Session](src/main/java/com/rutik/systemdesign/spring/spring_session/spring_session.md) | SessionRepositoryFilter, Redis and JDBC backends, session fixation, concurrent-session control, WebSession, JWT vs stateful tradeoff |
 
 #### Phase 7 — Spring Cloud & Messaging
 | Module | Key Concepts |
 |--------|-------------|
-| [Spring Cloud Config](src/main/java/com/rutik/systemdesign/spring/spring_cloud_config/spring_cloud_config.md) | Config server, @RefreshScope, Vault integration, config encryption, Bootstrap context |
-| [Spring Cloud Patterns](src/main/java/com/rutik/systemdesign/spring/spring_cloud_patterns/spring_cloud_patterns.md) | Eureka, Resilience4j (circuit breaker, retry, bulkhead), Spring Cloud Gateway, load balancer |
+| [Spring Events & Scheduling](src/main/java/com/rutik/systemdesign/spring/spring_events_and_scheduling/spring_events_and_scheduling.md) | ApplicationEventPublisher, @EventListener, @TransactionalEventListener, @Scheduled, ShedLock |
+| [Spring Cloud Config](src/main/java/com/rutik/systemdesign/spring/spring_cloud_config/spring_cloud_config.md) | Config Server, spring.config.import, @RefreshScope, Spring Cloud Bus, Vault integration, config encryption |
+| [Spring Cloud Patterns](src/main/java/com/rutik/systemdesign/spring/spring_cloud_patterns/spring_cloud_patterns.md) | Spring Cloud Gateway, Resilience4j, OpenFeign, Eureka, load balancer, Framework 7 core @Retryable/@ConcurrencyLimit |
 | [Spring Messaging](src/main/java/com/rutik/systemdesign/spring/spring_messaging/spring_messaging.md) | @KafkaListener, @RabbitListener, message converters, dead-letter queues, idempotency |
 | [Spring WebSocket & STOMP](src/main/java/com/rutik/systemdesign/spring/spring_websocket_stomp/spring_websocket_stomp.md) | WebSocket handshake, STOMP over WebSocket, simple vs external broker relay, SockJS, per-user destinations, scaling |
+| [Spring Batch](src/main/java/com/rutik/systemdesign/spring/spring_batch/spring_batch.md) | Job/Step/chunk model, ItemReader/Processor/Writer, JobRepository, @StepScope, partitioning, skip/retry |
+| [Spring Integration](src/main/java/com/rutik/systemdesign/spring/spring_integration/spring_integration.md) | EIP: channels, adapters/gateways, router/splitter/aggregator/transformer, Java DSL; contrast with spring_messaging |
+| [Spring Modulith](src/main/java/com/rutik/systemdesign/spring/spring_modulith/spring_modulith.md) | Modular monolith: @ApplicationModule, ArchUnit verification, @ApplicationModuleListener, event publication registry, module tests, docs |
+| [Spring AI](src/main/java/com/rutik/systemdesign/spring/spring_ai/spring_ai.md) | ChatClient fluent API, prompt templates, structured output, VectorStore + RAG advisors, @Tool function calling, MCP server and client (Spring AI 2.1) |
 
 #### Phase 8 — Testing & Production
 | Module | Key Concepts |
 |--------|-------------|
-| [Spring Testing](src/main/java/com/rutik/systemdesign/spring/spring_testing/spring_testing.md) | @SpringBootTest, @WebMvcTest, @DataJpaTest, MockMvc, WebTestClient, Testcontainers, @MockBean |
-| [Spring Performance](src/main/java/com/rutik/systemdesign/spring/spring_performance/spring_performance.md) | Startup optimization, lazy init, virtual threads (Boot 3.2+), GraalVM native, connection pool sizing |
-| [Spring Batch](src/main/java/com/rutik/systemdesign/spring/spring_batch/spring_batch.md) | Job/Step/chunk model, ItemReader/Processor/Writer, JobRepository, @StepScope, partitioning, skip/retry |
-| [Spring Events & Scheduling](src/main/java/com/rutik/systemdesign/spring/spring_events_and_scheduling/spring_events_and_scheduling.md) | ApplicationEventPublisher, @EventListener, @TransactionalEventListener, @Scheduled, ShedLock |
-| [Validation & Error Handling](src/main/java/com/rutik/systemdesign/spring/validation_and_error_handling/validation_and_error_handling.md) | Bean Validation (JSR-380), @Valid/@Validated, custom ConstraintValidator, ProblemDetail (RFC 7807) |
+| [Spring Testing](src/main/java/com/rutik/systemdesign/spring/spring_testing/spring_testing.md) | @SpringBootTest, test slices, MockMvc, RestTestClient, @MockitoBean, @ServiceConnection, Testcontainers |
+| [Spring Performance](src/main/java/com/rutik/systemdesign/spring/spring_performance/spring_performance.md) | HikariCP tuning, lazy init, CDS, JDK AOT cache, CRaC, GraalVM native, virtual threads |
 | [Observability & Tracing](src/main/java/com/rutik/systemdesign/spring/observability_and_tracing/observability_and_tracing.md) | Micrometer Observation API, Micrometer Tracing + OTLP, W3C traceparent, structured logging |
-| [Spring AI](src/main/java/com/rutik/systemdesign/spring/spring_ai/spring_ai.md) | ChatClient fluent API, prompt templates, structured output, VectorStore + RAG advisors, @Tool function calling, model routing via beans (Spring AI 1.0 GA) |
 | [Spring Native & GraalVM](src/main/java/com/rutik/systemdesign/spring/spring_native_graalvm/spring_native_graalvm.md) | AOT processing, reachability metadata/hints, build-time vs runtime init, tracing agent, startup/memory vs peak-throughput tradeoff |
 | [Spring Boot 4 Migration](src/main/java/com/rutik/systemdesign/spring/spring_boot_4_migration/spring_boot_4_migration.md) | Boot 3.5 to 4.x: modular starters, package relocations, Jackson 3, JSpecify, `@MockitoBean`, OpenRewrite |
-| [Spring Integration](src/main/java/com/rutik/systemdesign/spring/spring_integration/spring_integration.md) | EIP: channels, adapters/gateways, router/splitter/aggregator/transformer, Java DSL; contrast with spring_messaging |
-| [Spring Modulith](src/main/java/com/rutik/systemdesign/spring/spring_modulith/spring_modulith.md) | Modular monolith: @ApplicationModule, ArchUnit verification, @ApplicationModuleListener, event publication registry, module tests, docs |
-| [Spring for GraphQL](src/main/java/com/rutik/systemdesign/spring/spring_graphql/spring_graphql.md) | Schema-first @QueryMapping/@SchemaMapping, @BatchMapping/DataLoader (N+1), subscriptions, cursor pagination, error handling |
 
 #### Spring Case Studies
 | Case Study | Core Concepts |
