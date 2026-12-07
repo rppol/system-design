@@ -5828,10 +5828,10 @@ async function openStudySection(sectionPath) {
       read ? (age ? age[1] : "read") : "not read",
       casesMode ? "" : ret === null ? "no review data yet" : `retention ${ret}%`,
       due ? `${due} due` : "", here ? "you are here" : ""].filter(Boolean).join(", ");
-    const leaves = multi ? mFiles.map((fn, j) => {
+    const leaves = multi ? mFiles.map((fn) => {
       const p = `${m.module}/${fn}`;
       return `<button class="ru-leaf${p === herePath ? " here" : ""}" data-idx="${i}" data-p="${esc(p)}">
-        <i class="ru-ear"></i><i class="ru-bz"></i><span class="ru-u">U${pad2(i + 1)}.${j + 1}</span>
+        <i class="ru-ear"></i><i class="ru-bz"></i>
         <span class="ru-nm"><span class="ru-t">${esc(leafLabel(fn, m.module))}</span></span><i class="ru-ear"></i></button>`;
     }).join("") : "";
     return `<li class="ru-row${pulse.has(m.module) ? " pulse" : ""}" data-idx="${i}">

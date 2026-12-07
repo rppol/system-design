@@ -3688,7 +3688,7 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
 .ru-files { grid-column: -3 / -2; display: flex; flex-direction: column; padding: 0 0 4px 18px; }
 .ru-files[hidden] { display: none; }
 .rk-study .ru-leaf {
-  display: grid; grid-template-columns: 11px 4px 40px minmax(0, 1fr) 11px; gap: 0 7px; align-items: center;
+  display: grid; grid-template-columns: 11px 4px minmax(0, 1fr) 11px; gap: 0 7px; align-items: center;
   height: 31px; margin: 1px 0; padding: 0; text-align: left;
   background: var(--face); border: 1px solid var(--glass-brd); border-radius: 2px; box-shadow: var(--glass-hilite);
   color: var(--text); font-size: var(--fs-sm);
@@ -3710,7 +3710,7 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
 :where([data-rack="themed"]) .rk-study:not([data-view="rack"]) .ru.sel { border-radius: var(--radius-sm); }
 :where([data-rack="themed"]) .rk-study .ru-bz { height: 18px; border-radius: 2px; }
 :where([data-rack="themed"]) .rk-study .ru-leaf {
-  grid-template-columns: 3px 40px minmax(0, 1fr) 11px; padding-left: 8px; background: transparent; border-color: transparent; box-shadow: none;
+  grid-template-columns: 3px minmax(0, 1fr) 11px; padding-left: 8px; background: transparent; border-color: transparent; box-shadow: none;
 }
 :where([data-rack="themed"]) .rk-study .ru-leaf:hover { background: var(--glass); }
 :where([data-rack="themed"]) .st-graph {
@@ -3836,6 +3836,10 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
   background: transparent; border-color: transparent transparent var(--glass-brd); border-radius: 0; box-shadow: none;
 }
 :where([data-rack="restrained"]) .rk-study :is(.ru-ear, .ru-bz, .ru-rail) { display: none; }
+:where([data-rack="restrained"]) .rk-study .ru-leaf {
+  grid-template-columns: minmax(0, 1fr); padding-left: 10px;
+  background: transparent; border-color: transparent transparent var(--glass-brd); border-radius: 0; box-shadow: none;
+}
 :where([data-rack="restrained"]) .ru-row { grid-template-columns: minmax(0, 1fr) var(--fan, 26px); }
 :where([data-rack="restrained"]) .ru-list { padding-left: 6px; }
 :where([data-rack="restrained"]) .rk-study:not([data-view="rack"]) .ru.sel { border-color: transparent; border-radius: 3px; }
