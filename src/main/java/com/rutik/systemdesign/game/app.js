@@ -7924,11 +7924,9 @@ function mdRender(src) {
     while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(#{1,6})\s/.test(lines[i]) &&
            !/^\s*```/.test(lines[i]) && !/^>\s?/.test(lines[i]) &&
            !/^\s*([-*+]|\d+\.)\s+/.test(lines[i]) && !/^(---+|\*\*\*+)\s*$/.test(lines[i]) &&
-           // [SH] A "**Short:**" line always starts its OWN paragraph. Authors write
-           // it directly under the question with no blank line, and without this the
-           // collector would fuse question and summary into one <p>. The para.length
-           // guard is load-bearing: without it the line could never be consumed.
-           (para.length === 0 || !/^\*\*Short:\*\*/i.test(lines[i]))) {
+           // [SH] A "**Short:**" line is a paragraph of exactly one line (extract.py's
+           // SHORT_LABEL), else it fuses with the question above or the answer below.
+           !(para.length && [para[0], lines[i]].some((l) => /^\*\*Short:\*\*/i.test(l)))) {
       para.push(lines[i]); i++;
     }
     // A fully-bold paragraph is an interview question (CLAUDE.md §12 format); the
