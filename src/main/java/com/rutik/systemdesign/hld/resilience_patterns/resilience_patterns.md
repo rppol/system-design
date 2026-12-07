@@ -135,6 +135,20 @@ While redundancy itself is covered in [Load Balancing](../load_balancing/load_ba
 - **Active-active** — multiple instances/regions serve traffic simultaneously; "failover" is just the load balancer's health checks routing around the unhealthy instance, which can happen in the time it takes the next health-check cycle to run (often sub-second to a few seconds).
 - **Health-check-driven failover** — the speed and safety of any failover is bounded by how quickly and accurately health checks detect "unhealthy." A health check that only checks "is the process running" (not "can it actually serve a real request") will report healthy right up until the moment a connection-pool-exhausted instance starts timing out every real request.
 
+Two numbers state what a failover promises. **RPO (recovery point objective)** is how much recent data you may lose, measured in time: with asynchronous replication it is the replication lag at the moment of failure. **RTO (recovery time objective)** is how long the service may be down: detection plus promotion plus the routing change. Synchronous replication buys RPO zero at the cost of a slower write on every request.
+
+A regional active-passive failover, with asynchronous database replication and DNS-based routing:
+
+```
+  t = 0s     primary region fails; the last ~2s of writes are not yet replicated   -> RPO ~2s
+  t = 30s    health checks fail 3 times at 10s intervals; failure declared
+  t = 90s    operator or automation promotes the standby database to primary
+  t = 150s   DNS record changed; TTL 60s, so most clients move within a minute
+  t = 210s   standby region serves traffic at full capacity                        -> RTO ~3.5 min
+```
+
+Detection and DNS take most of the RTO, so a lower TTL and a faster health check shorten it more than a faster promotion does. RPO is set by replication lag, so watch the lag metric, not the failover runbook. Quorum placement across three regions, the full RPO and RTO budgets and residency limits are in [Multi-Region and Data Residency](../multi_region_and_data_residency/multi_region_and_data_residency.md) (§6.6 and §6.7).
+
 ### 4.8 Load Shedding
 
 Under genuine overload (not a downstream dependency problem — *this* service is receiving more load than it can handle), load shedding deliberately rejects some requests to protect capacity for the rest:

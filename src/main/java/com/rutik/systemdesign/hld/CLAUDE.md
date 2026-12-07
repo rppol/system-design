@@ -17,9 +17,9 @@ HLD is the architectural overview layer. The `backend/` section contains product
 | `caching/` | Cache-aside, write-through, TTL, eviction, Redis vs Memcached, CDN as cache |
 | `database_design/` | Schema design principles, denormalization, indexing strategy, OLTP vs OLAP |
 | `api_design/` | REST maturity levels, versioning, pagination, idempotency, backward compatibility |
-| `realtime_updates/` | Polling vs SSE vs WebSockets, connection budgets, fan-out cost, gap-fill and resume |
 | `cap_theorem/` | CAP, PACELC, consistency models, partition tolerance, CP vs AP systems |
 | `message_queues/` | Producer-consumer, pub/sub, at-least-once vs exactly-once, DLQ, backpressure |
+| `realtime_updates/` | Polling vs SSE vs WebSockets, connection budgets, fan-out cost, gap-fill and resume |
 | `microservices/` | Decomposition, bounded contexts, inter-service communication, data ownership |
 | `consistent_hashing/` | Ring, virtual nodes, hotspot prevention, rebalancing cost |
 | `rate_limiting/` | Token bucket, sliding window, leaky bucket, distributed rate limiting |
@@ -65,12 +65,12 @@ and `../database/lakehouse_and_table_formats/`.
 
 `README.md` documents the **Full Path** (all 32 modules and 34 module files, the
 "Recommended Learning Order") plus two curated tiers. The tiers nest (owner rule,
-2026-12-07). **Senior** (28 modules, 29 files) is everything a senior engineer needs for
+2026-12-07). **Senior** (29 modules, 30 files) is everything a senior engineer needs for
 interviews and production: build it, debug it, say why it broke. **Principal** (32 modules,
 34 files) is every Senior file plus the judgment material: which approach at what cost,
 what failure domains, what migration, what you tell a team *not* to do. So every file
 tagged `senior` in the block also carries `principal`. Principal adds
-`cell_based_architecture`, `multi_region_and_data_residency`, `event_sourcing_cqrs`,
+`cell_based_architecture`, `multi_region_and_data_residency`,
 `data_platform_architecture` and `resilience_patterns/backpressure_and_load_shedding.md`.
 Membership is declared ONCE per section, in the `<!-- study-paths -->` block in this
 section's `README.md`, naming the files each tier takes; listing a tier joins it, omitting
@@ -81,7 +81,7 @@ markers and emits the gitignored `questions/paths.json`, which the game fetches 
 The tier tables in `README.md` sit between `<!-- study-path-table <tier> -->` markers and
 are **generated** — regenerate with `python3 game/extract.py --write-paths`; a
 hand-edited or stale block fails `extract.py --strict` and the Pages deploy. Case studies
-are tiered in the same README block under `case_studies` (29 senior / 36 principal of
+are tiered in the same README block under `case_studies` (32 senior / 36 principal of
 the 37, nested the same way), driving the Level filter on the game's Case Studies tab. The
 Case Studies track ORDER comes from the link order of the "Full Learning Path" in
 `case_studies/case_studies.md`, which runs in four stages by the modules each study needs

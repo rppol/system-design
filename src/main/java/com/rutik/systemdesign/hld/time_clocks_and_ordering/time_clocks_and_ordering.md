@@ -797,7 +797,7 @@ clocks. CockroachDB uses HLC for transaction timestamps. HLC still needs bounded
 give real-time guarantees, which is why CockroachDB enforces a maximum clock offset.
 
 **Q: How does Spanner use TrueTime to get external consistency?**
-**Short:** It picks a commit timestamp at the top of the clock's uncertainty interval, then waits until every clock has passed it before acknowledging.
+**Short:** Spanner picks a commit timestamp at the top of TrueTime's uncertainty interval, then waits until every clock has passed it before it acknowledges.
 
 TrueTime returns an interval guaranteed to contain true time. Spanner chooses
 `s >= TT.now().latest`, replicates the writes, and does not acknowledge until
@@ -807,7 +807,7 @@ twice the uncertainty bound and overlaps with replication, which is why it is on
 practical with tight GPS and atomic-clock bounds, not NTP.
 
 **Q: CockroachDB runs without atomic clocks. How does it still give consistent reads?**
-**Short:** It defines an uncertainty window above each transaction's timestamp and restarts reads that see values inside that window.
+**Short:** CockroachDB defines an uncertainty window above each transaction's timestamp and restarts reads that see values inside that window.
 
 A transaction's provisional HLC timestamp `ts` comes with a window up to `ts + max_offset`
 (500 ms by default). A committed value stamped inside the window might have been written
@@ -836,7 +836,7 @@ counters). For balances, store immutable entries keyed by idempotency key and de
 total rather than applying deltas in arrival order.
 
 **Q: What happens to a Snowflake-style ID generator when the clock goes backward?**
-**Short:** It would reissue old timestamps and can duplicate IDs, so it must refuse or wait until the clock passes the last timestamp used.
+**Short:** A backward clock makes a Snowflake generator reissue old timestamps and duplicate IDs, so it must refuse or wait until the clock passes the last one used.
 
 The 41-bit time field assumes time only moves forward. If NTP steps the clock back and the
 generator keeps going, it reuses millisecond values it has already used, and with a reset

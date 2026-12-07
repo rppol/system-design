@@ -81,13 +81,9 @@ Each read model is independently scalable and independently rebuildable.
 
 ### 4.4 Event Sourcing with Saga (Long-Running Processes)
 
-Sagas coordinate business processes that span multiple aggregates or services. Two implementation styles:
+Sagas coordinate business processes that span multiple aggregates or services. In choreography, each service reacts to domain events and emits its own. In orchestration, a saga orchestrator sends commands and owns the state machine. Both need a compensating event for every step. [Distributed Transactions](../distributed_transactions/distributed_transactions.md) owns the saga mechanics (§4.3, §5.5, §6.4), and [Long-Running Tasks and Workflows](../long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) §4.7 covers the choice between the two styles for any multi-step job.
 
-**Choreography-based Saga**: Each service listens for domain events and emits its own events in response. No central coordinator. Simple for 2–3 step flows. Becomes hard to trace and debug as step count grows. Failure handling is distributed across services.
-
-**Orchestration-based Saga**: A dedicated saga orchestrator sends commands to services and listens for reply events. The orchestrator owns the state machine. Easier to understand, monitor, and compensate. The orchestrator is a coordination bottleneck if overloaded.
-
-Both styles require compensating events (see §12) to handle partial failures.
+What event sourcing adds is where the saga keeps its state. The orchestrator appends each step result to its own saga stream, so after a crash it rebuilds its position by replay, the same way an aggregate does (§14).
 
 ### 4.5 Snapshot Strategy
 
@@ -217,42 +213,7 @@ flowchart LR
 
 ### Saga: Choreography vs Orchestration
 
-**Choreography** (no central coordinator) — each service reacts only to the event immediately before it; no single component sees the whole flow, so failure handling depends on the right service happening to listen:
-
-```mermaid
-sequenceDiagram
-    participant O as OrderService
-    participant P as PaymentService
-    participant I as InventoryService
-    participant S as ShipmentService
-
-    O->>P: OrderPlaced
-    P->>I: PaymentConfirmed
-    I->>S: InventoryReserved
-    S->>O: Shipped (updates status)
-
-    opt Inventory reservation fails
-        I->>P: InventoryFailed
-        P->>P: emits PaymentRefunded
-    end
-```
-
-**Orchestration** (central coordinator) — a dedicated OrderSaga owns the state machine, issuing commands and waiting for replies; easier to trace and monitor, at the cost of the orchestrator becoming a coordination bottleneck if overloaded:
-
-```mermaid
-sequenceDiagram
-    participant Saga as OrderSaga
-    participant Pay as PaymentSvc
-    participant Inv as InventorySvc
-    participant Ship as ShipmentSvc
-
-    Note over Saga: owns the state machine
-    Saga->>Pay: Command: PayOrder
-    Pay-->>Saga: Reply: Success
-    Saga->>Inv: Command: ReserveInventory
-    Inv-->>Saga: Reply: Success
-    Saga->>Ship: Command: ShipOrder
-```
+The choreography and orchestration sequence diagrams for this order flow, with the compensation path, are in [Distributed Transactions](../distributed_transactions/distributed_transactions.md) §5.5. The event-sourcing addition is in §14 below: the orchestrator stores its own state as events in a saga stream, so a crashed orchestrator resumes from its last committed event.
 
 ### Choosing Among the Architecture Variants
 
@@ -555,7 +516,7 @@ Storing current state IN the event payload — i.e., emitting `{"status": "shipp
 The write model (event store) and the read model (projection) are updated by separate processes. The event must first be appended to the event store, then consumed by the projector, then the read model updated — each step adds latency. Under normal conditions this lag is 10–100ms. During projector restarts or backpressure, it can be seconds to minutes. There is no way to make the read model update synchronous and still keep write/read paths decoupled.
 
 **Q: What is Event Sourcing? How does it differ from storing current state?**
-**Short:** It stores every state change as an immutable event and derives current state by replay.
+**Short:** Event sourcing stores every state change as an immutable event and derives current state by replay, instead of overwriting one row.
 
 Event Sourcing stores every state change as an immutable event in an append-only log. Current state is derived by replaying those events — it is never stored directly. Traditional databases store the result of operations (current state). Event Sourcing stores the operations themselves (events). The key benefit is that you retain the full history and can reconstruct state at any point in time.
 

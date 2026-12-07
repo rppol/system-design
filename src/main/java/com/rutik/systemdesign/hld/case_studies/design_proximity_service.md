@@ -51,7 +51,7 @@
 - Status-toggle events: estimate **~50,000/day** globally (holidays, emergencies, manual "closing early today" toggles) -> roughly **~0.6/sec average**, but these are the highest-priority writes in the system because of the tight freshness SLA (§1)
 
 ### Geo-Index Size
-- Using geohash precision 6 (~1.2km x 0.6km cells, per the table in [Design Google Maps](./design_google_maps.md) §4.1) as the baseline candidate-retrieval precision: 50M businesses, each indexed under its geohash cell -> a geo-index entry of `(geohash_string, business_id, lat, lng)` at roughly **24 bytes/entry** -> 50M x 24 bytes ~= **~1.2GB** for the raw geo-index — trivially small, and the reason this layer can live entirely in memory (Redis or an in-memory geo-grid)
+- Using geohash precision 6 (~1.2km x 0.6km cells, per the precision table in [Geospatial Indexing](../geospatial_indexing/geospatial_indexing.md) §6.2) as the baseline candidate-retrieval precision: 50M businesses, each indexed under its geohash cell -> a geo-index entry of `(geohash_string, business_id, lat, lng)` at roughly **24 bytes/entry** -> 50M x 24 bytes ~= **~1.2GB** for the raw geo-index — trivially small, and the reason this layer can live entirely in memory (Redis or an in-memory geo-grid)
 
 ### Search-Index (Attributes) Size
 - The richer per-business document used for filtering/ranking (category, price, rating, hours, description text for full-text matching, popularity signals) averages **~2KB/document** -> 50M x 2KB = **~100GB** — this is the Elasticsearch-style index, sharded across a cluster (§10)
@@ -970,7 +970,7 @@ A: Without a deterministic tiebreaker, two equal-scoring businesses can swap pos
 
 ## Cross-References
 
-- **Geo-index theory — geohash precision tables, S2/H3 tradeoffs, neighbor-expansion technique (§4.1, §9 War Story 1)** -> [`./design_google_maps.md`](./design_google_maps.md) §4.1, §4.4, §9 War Story 1
+- **Geo-index theory — geohash precision tables, S2/H3 tradeoffs, neighbor-expansion technique (§4.1, §9 War Story 1)** -> [`../geospatial_indexing/geospatial_indexing.md`](../geospatial_indexing/geospatial_indexing.md) §6.2, §6.5
 - **Contrast: proximity matching (write-heavy, simple radius, tight freshness) vs. proximity search (read-heavy, rich filters, looser freshness) (Intuition, §4.1, §11)** -> [`./design_uber.md`](./design_uber.md) §4
 - **Elasticsearch `geo_point` and inverted-index internals for Phase 2 (§4.2, §5, §6)** -> [`../../database/search_engines/search_engines.md`](../../database/search_engines/search_engines.md)
 - **Split-TTL caching strategy for the Attributes vs. Status caches (§4.5, §9 War Story 2)** -> [`../caching/caching.md`](../caching/caching.md)

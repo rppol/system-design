@@ -718,7 +718,7 @@ target. A suspected node gets a suspicion period to refute by gossiping a higher
 number before anyone declares it dead.
 
 **Q: What problem does Lifeguard solve in SWIM?**
-**Short:** It stops a slow or overloaded node from wrongly declaring healthy peers dead by making nodes doubt their own judgement when degraded.
+**Short:** Lifeguard stops a slow or overloaded node from wrongly declaring healthy peers dead by making nodes doubt their own judgement when degraded.
 
 Plain SWIM assumes the local node processes messages promptly. Under CPU or network
 exhaustion, a node misses acks and suspects healthy peers. Lifeguard adds nack messages so
@@ -727,7 +727,7 @@ timeout that starts long and shortens as independent members confirm the suspici
 reports it drastically reduces false positives without slowing detection of real failures.
 
 **Q: Why are incarnation numbers needed in gossip-based membership?**
-**Short:** They let a suspected node refute with newer evidence and stop delayed old messages from overriding newer state.
+**Short:** Incarnation numbers let a suspected node refute with newer evidence and stop delayed old messages from overriding newer state.
 
 Only the member itself can increment its incarnation. An "alive" with a higher incarnation
 overrides a "suspect" with a lower one, so a node coming out of a pause can clear its name.

@@ -68,6 +68,8 @@ Bidirectional, persistent connection between client and server. Enables real-tim
 
 **Best for:** Chat, live notifications, collaborative editing, trading dashboards.
 
+When SSE is the better choice, and how many connections one gateway holds, is in [Realtime Updates](../realtime_updates/realtime_updates.md).
+
 ### Webhooks
 Reverse API — the server pushes data to the client by calling a URL registered by the client. Event-driven.
 
@@ -250,6 +252,8 @@ Two practical consequences. First, offset pagination is perfectly fine for a UI 
 
 ### Authentication
 
+Sessions vs. JWT, OAuth2/OIDC flows and mTLS between services are in [Security and Auth](../security_and_auth/security_and_auth.md).
+
 **API Keys** — static tokens in headers (`X-API-Key: abc123`). Simple but not user-specific, hard to rotate per-user.
 
 **OAuth 2.0** — authorization framework. The grant types to build with, per **RFC 9700 / BCP 240 (OAuth 2.0 Security Best Current Practice, January 2025)**:
@@ -421,7 +425,7 @@ Stripe-Signature: t=1492774577,v1=5257a8...
 
 **Exposing database IDs** — sequential integer IDs leak information (how many users you have). Prefer UUIDs or opaque IDs.
 
-**Missing rate limiting on public endpoints** — any unauthenticated endpoint will be abused without rate limiting.
+**Missing rate limiting on public endpoints** — any unauthenticated endpoint will be abused without rate limiting. The algorithms and the distributed counter design are in [Rate Limiting](../rate_limiting/rate_limiting.md).
 
 **Over-nesting resources** — `/users/1/orders/2/items/3/reviews` is too deep. Flatten where possible: `/reviews?item_id=3`.
 

@@ -764,7 +764,7 @@ while smaller parts mean a dropped connection re-sends less. Mobile clients typi
 16 MiB with 3 to 4 parts in flight.
 
 **Q: What happens to the parts of a multipart upload that is never completed?**
-**Short:** They stay in the bucket and are billed, invisible to normal listings, until the upload is completed or aborted.
+**Short:** Parts of an unfinished multipart upload stay in the bucket and are billed, invisible to normal listings, until the upload is completed or aborted.
 
 Incomplete multipart uploads are a classic silent cost: the bucket's object listing looks clean,
 but the parts are stored and charged. The fix is an `AbortIncompleteMultipartUpload` lifecycle
@@ -789,7 +789,7 @@ success, write derivatives to deterministic keys so a rerun overwrites rather th
 user notifications only from the transition that actually changed state.
 
 **Q: What does a presigned URL authorize, and how do you limit the damage if one leaks?**
-**Short:** It is a bearer token for one method on one key until expiry; limit it with a short expiry, a server-chosen key and size conditions.
+**Short:** A presigned URL is a bearer token for one method on one key until expiry, so limit it with a short expiry, a server-chosen key and size conditions.
 
 Anyone who holds the URL can use it, as many times as they like, until it expires; S3 allows up
 to 7 days with SigV4 and never longer than the signing credentials. Scope it to one key and one
@@ -816,7 +816,7 @@ to `READY` makes "visible" and "complete" the same event. The YouTube case study
 publish state machine.
 
 **Q: Why does a processing function sometimes run forever after an upload?**
-**Short:** It writes its outputs into the bucket that triggers it, so every output fires another event and invokes it again.
+**Short:** The function writes its outputs into the bucket that triggers it, so every output fires another event and invokes it again.
 
 A function subscribed to all `ObjectCreated` events that writes thumbnails back into the same
 bucket triggers itself on each thumbnail. AWS documents this loop. Write derivatives to a

@@ -1221,10 +1221,12 @@ A: When a celebrity user with millions of followers posts something, the system 
 
 A: Use geographic sharding to ensure EU user data stays in EU data centers. Shard by user_id with a metadata lookup that records which region a user belongs to. EU users are assigned EU shard IDs, US users are assigned US shard IDs. The EU shards physically reside in EU AWS/GCP regions. Ensure no cross-region replication of EU data. GDPR itself restricts transfers rather than mandating EU storage, but keeping EU rows in EU regions is the simplest way to stay clear of the transfer rules. For global analytics, use anonymization/aggregation pipelines that don't expose individual data cross-region.
 
-**Q: What is consistent hashing and why is it used in sharding?**
-**Short:** Consistent hashing maps shards and keys onto a ring so adding a shard moves only about 1/N of the data.
+**Q: Consistent hashing limits how much data moves when you add a shard. What does it not solve for a sharded database?**
+**Short:** Consistent hashing scatters range scans across shards, leaves the copy and cutover of moved data to you, and cannot split one hot key.
 
-A: Consistent hashing maps both shards and keys to positions on a ring. A key is assigned to the nearest shard in clockwise direction. Adding a shard only requires moving data from one neighboring shard — approximately 1/N of total data (not 80%+ as with modulo hashing). Virtual nodes (each physical shard occupies multiple ring positions) ensure even distribution even with few shards. Used by DynamoDB, Cassandra, and consistent-hashing-based sharding implementations.
+A: Three problems stay. First, hashing scatters adjacent keys, so a range query (`WHERE created_at BETWEEN ...`) becomes a scatter-gather across every shard, and range sharding is the fix when ranges matter. Second, the ring only says which rows must move: the 1/N of data still has to be copied, kept in sync during the copy and cut over, which is the online resharding work in "A Split, Step by Step" (§5). Third, one hot key lands on one shard however many vnodes you add. [Consistent Hashing](../consistent_hashing/consistent_hashing.md) covers the ring itself.
+
+Background: consistent hashing maps both shards and keys to positions on a ring. A key is assigned to the nearest shard in clockwise direction. Adding a shard only requires moving data from one neighboring shard — approximately 1/N of total data (not 80%+ as with modulo hashing). Virtual nodes (each physical shard occupies multiple ring positions) ensure even distribution even with few shards. Used by DynamoDB, Cassandra, and consistent-hashing-based sharding implementations.
 
 **Q: What are the tradeoffs between range-based and hash-based sharding?**
 **Short:** Range-based sharding favors range queries but risks hotspots; hash-based sharding balances load but scatters ranges.

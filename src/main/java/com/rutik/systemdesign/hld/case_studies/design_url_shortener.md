@@ -273,7 +273,7 @@ HTTP Response: HTTP/1.1 302 Found
                Cache-Control: public, max-age=0, s-maxage=3600
 ```
 
-A 302 is not cacheable by default under RFC 9110, so the response must opt in explicitly. `s-maxage` lets the shared CDN cache hold it (the edge-caching path in §8 and War Story 4) while `max-age=0` keeps the *browser* coming back, preserving per-click analytics. For link owners who prefer performance over analytics, offer an option to use 301 (common in enterprise plans).
+A 302 is not cacheable by default under RFC 9110, so the response must opt in explicitly. `s-maxage` lets the shared CDN cache hold it (the edge-caching path in §8 and War Story 4, and [CDN](../cdn/cdn.md) for how edge caches read these headers) while `max-age=0` keeps the *browser* coming back, preserving per-click analytics. For link owners who prefer performance over analytics, offer an option to use 301 (common in enterprise plans).
 
 ### Redirect Flow
 ```mermaid
@@ -425,7 +425,7 @@ function getRedirectUrl(short_url):
 ### Consistent Hashing
 
 ### The Problem
-Multiple Redis cache nodes. When we add or remove a node, how do we redistribute keys without invalidating most of the cache?
+Multiple Redis cache nodes. When we add or remove a node, how do we redistribute keys without invalidating most of the cache? The ring and virtual nodes are derived in full in [Consistent Hashing](../consistent_hashing/consistent_hashing.md).
 
 ### Consistent Hashing Solution
 ```
@@ -1009,6 +1009,7 @@ A: Origin infrastructure cost becomes the binding constraint, and edge cache hit
 
 - **Consistent hashing for the Redis cluster (§4)** -> [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)
 - **Distributed rate limiting (§4)** -> [`../rate_limiting/rate_limiting.md`](../rate_limiting/rate_limiting.md)
+- **CDN edge caching for 302 redirects (§4, §8)** -> [`../cdn/cdn.md`](../cdn/cdn.md)
 - **Cassandra / wide-column storage internals (§4 Database Design)** -> [`../../database/wide_column_databases/wide_column_databases.md`](../../database/wide_column_databases/wide_column_databases.md)
 - **Redis internals for the redirect cache** -> [`../../database/key_value_stores/key_value_stores.md`](../../database/key_value_stores/key_value_stores.md)
 - **Cache-aside, stampede prevention, and TTL strategy** -> [`../../backend/caching_strategies_deep_dive/caching_strategies_deep_dive.md`](../../backend/caching_strategies_deep_dive/caching_strategies_deep_dive.md), [`../../database/database_caching_patterns/database_caching_patterns.md`](../../database/database_caching_patterns/database_caching_patterns.md)

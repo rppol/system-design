@@ -331,20 +331,11 @@ too: getting an update to a **browser or phone** that is not part of your cluste
 is still the fan-out engine; what changes is the transport at the edge and who pays for the
 idle connection.
 
-**Choose the transport first, and defend the choice.**
-
-| Transport | Direction | Connection cost | Reach for | Watch out for |
-|---|---|---|---|---|
-| **Short polling** | client pulls on a timer | none held; `viewers / interval` req/s | update intervals of 30s+, or anything where staleness is genuinely fine | wasted requests when nothing changed; latency is half the interval on average |
-| **Long polling** | client pulls, server holds the request open | one in-flight request per client | a fallback path, or low client counts on infrastructure that cannot hold sockets | a held request occupies a worker unless the server is async; proxies time it out |
-| **SSE (Server-Sent Events)** | server to client only | one HTTP connection per client | notifications, feeds, progress, dashboards — the common case | text only, and browsers historically cap connections per origin on HTTP/1.1 (a non-issue over HTTP/2) |
-| **WebSocket** | bidirectional | one TCP connection per client | chat, collaborative editing, games — anything with a client-to-server stream | you now own a stateful tier: reconnects, heartbeats, sticky routing, upgrades |
-| **WebTransport** | bidirectional over HTTP/3 | one QUIC connection per client | unreliable or unordered streams where head-of-line blocking hurts | newer, and needs the QUIC load-balancing story from [Load Balancing](../load_balancing/load_balancing.md) |
-
-**The default is SSE, and the burden of proof is on WebSocket.** Most "realtime" features are
-one-directional: the server has something new and the client displays it. SSE is plain HTTP —
-it survives proxies, carries auth headers normally, and reconnects with `Last-Event-ID`
-automatically. Reach for WebSocket when the client genuinely streams *to* the server.
+Which transport to use (polling, SSE, WebSocket or WebTransport), how many connections one
+gateway holds, and how to survive a reconnect storm are owned by
+[Realtime Updates](../realtime_updates/realtime_updates.md) (§4.1 to §4.4, §6.1, §6.4 and
+§6.5). What this module adds is the queue's job in that design: the bus that fans one event
+out to every gateway.
 
 **The architecture behind any of them is the same three pieces:**
 
@@ -384,41 +375,14 @@ subscription set, no business logic — is what lets you restart the rest of the
 Every gateway subscribes to the bus so a publisher never needs to know which gateway holds a
 given client; that is the design that removes sticky routing from the publish path.
 
-**Connection budget is the capacity question.** A connection is cheap in bytes and expensive
-in memory: budget roughly 10-50 KB per idle connection on a JVM or Node gateway, which puts a
-practical ceiling around 50-100k connections per instance; BEAM (Erlang/Elixir) and tuned Go
-or C gateways reach several hundred thousand to a couple of million. So 5M concurrent viewers
-is 50-100 JVM gateways or a handful of BEAM nodes — and that arithmetic, not the protocol
-choice, is what decides the design. Note also that connections scale with **concurrent
-viewers**, not with request rate, which is the opposite of every stateless tier on this page.
-
-**Design the reconnect path first — it is where these systems actually fail.**
-
-- **Thundering herd on reconnect.** A gateway restart drops 60k clients that all reconnect
-  instantly, and the retry wave takes down the replacement. Reconnect with exponential backoff
-  **and full jitter**, always.
-- **The idle-timeout killer.** Load balancers close idle connections (AWS ALB defaults to 60
-  seconds); a feed with nothing to say for a minute is silently disconnected. Send
-  application-level heartbeats — an SSE comment line or a WebSocket ping — well inside that
-  window, and raise the balancer's idle timeout deliberately.
-- **The gap during reconnect.** Messages published while a client was disconnected are gone
-  unless something buffered them. Give every event a monotonic id, have the client send the
-  last id it saw on reconnect (`Last-Event-ID` for SSE), and replay the gap from a short
-  per-topic buffer. Without this, "realtime" quietly means "lossy".
-- **Presence is not connection state.** A TCP connection can stay open long after the device
-  is gone. Presence needs a heartbeat with a TTL, not a socket-open check.
-
-**When polling is the right answer** — and it often is. If the update interval is measured in
-tens of seconds, if clients number in the thousands rather than the millions, or if the page is
-open briefly rather than dwelt on, polling costs a bounded, predictable `viewers / interval`
-request rate and needs no stateful tier at all. The hybrid that most products land on is push
-for the screen the user is currently looking at, polling or fetch-on-navigation for everything
-else.
+The bus carries one publish per event, not one per viewer, so its rate stays low even when
+millions of clients watch. Pick it by what the gateways need on reconnect: a Redis channel
+forgets a message as soon as it is delivered, while a Kafka topic keeps it, so a gateway can
+replay the gap a client missed from a retained offset.
 
 Protocol mechanics — the WebSocket handshake and framing, SSE's wire format, backpressure on a
 socket — belong to [backend/websockets_and_sse](../../backend/websockets_and_sse/websockets_and_sse.md).
-What belongs here is the choice: which transport, how many gateways, and what happens on
-reconnect.
+What belongs here is the bus between the publishers and the gateways.
 
 ---
 
@@ -889,9 +853,9 @@ The queue does not remove a capacity deficit, it defers the failure, and each br
 Start from direction and dwell time, not from which protocol sounds most real-time. If the flow is one-directional — the server has something new and the client renders it — **SSE** is the default: it is plain HTTP, so it passes proxies and auth headers normally, and the browser reconnects on its own and resends `Last-Event-ID` so you get gap recovery for free. Reach for **WebSocket** only when the client genuinely streams *to* the server too (chat, collaborative editing, games), because a bidirectional socket makes you the owner of a stateful tier: heartbeats, reconnect storms, sticky routing, and rolling upgrades that drop every connection. **Polling** is the right answer more often than candidates expect — if the update interval is 30 seconds or more, or the screen is glanced at rather than dwelt on, it costs a bounded `viewers / interval` request rate and needs no stateful tier at all. The shape most products settle on is hybrid: push for the screen currently open, fetch-on-navigation for everything else. Say the capacity consequence aloud, because it is the real difference: polling scales with request rate, push scales with concurrent viewers.
 
 **Q: How many servers do you need to hold 5 million concurrent push connections?**
-**Short:** Roughly 50-100 JVM-style gateways at 50-100k connections each, or a handful of BEAM or tuned Go nodes at up to a million.
+**Short:** Roughly 35-100 JVM-style gateways at 50,000-150,000 connections each, or a handful of BEAM or tuned Go nodes at up to a million.
 
-Between a handful and about a hundred, depending entirely on the runtime — and the arithmetic matters more than the protocol. An idle connection costs memory, not CPU: budget roughly 10-50 KB per connection on a JVM or Node gateway once socket buffers, TLS state, and per-connection objects are counted, which puts a practical ceiling near 50-100k connections per instance, so 5M needs 50-100 gateways plus headroom. A BEAM runtime (Erlang/Elixir, which is why WhatsApp and Discord are built on it) or a carefully tuned Go or C gateway reaches several hundred thousand to around a million per node, turning the same problem into a handful of machines. Three things move the number: TLS session state, per-connection application state (keep the gateway thin — connection plus subscription set, no business logic), and the file-descriptor and ephemeral-port limits you must raise explicitly. The reason this is the capacity question rather than a detail is that a push tier scales with **concurrent viewers**, not with request rate — traffic can be zero while the fleet is at capacity, so autoscaling on CPU or QPS will size it wrongly in both directions.
+Between a handful and about a hundred, depending entirely on the runtime — and the arithmetic matters more than the protocol. An idle connection costs memory, not CPU: budget roughly 10-50 KB per connection on a JVM or Node gateway once socket buffers, TLS state, and per-connection objects are counted, and production sizing budgets such a gateway at 50,000-150,000 connections per instance ([Realtime Updates](../realtime_updates/realtime_updates.md) §6.1), so 5M needs roughly 35-100 gateways plus headroom. A BEAM runtime (Erlang/Elixir, which is why WhatsApp and Discord are built on it) or a carefully tuned Go or C gateway reaches several hundred thousand to around a million per node, turning the same problem into a handful of machines. Three things move the number: TLS session state, per-connection application state (keep the gateway thin — connection plus subscription set, no business logic), and the file-descriptor and ephemeral-port limits you must raise explicitly. The reason this is the capacity question rather than a detail is that a push tier scales with **concurrent viewers**, not with request rate — traffic can be zero while the fleet is at capacity, so autoscaling on CPU or QPS will size it wrongly in both directions.
 
 **Q: A push gateway restarts and drops 60,000 connections — what breaks, and how do you design for it?**
 **Short:** All 60,000 clients reconnect at once and the replacement collapses; fix it with jittered backoff plus event-id-based replay of the gap.

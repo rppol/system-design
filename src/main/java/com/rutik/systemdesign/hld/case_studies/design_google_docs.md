@@ -983,6 +983,7 @@ A: Comments and suggestions can be modeled as a **parallel, secondary operation 
 - **Operation log as event-sourced source of truth (§4.4, §4.1)** -> [`../event_sourcing_cqrs/event_sourcing_cqrs.md`](../event_sourcing_cqrs/event_sourcing_cqrs.md), [`../../backend/event_sourcing_and_cqrs/event_sourcing_and_cqrs.md`](../../backend/event_sourcing_and_cqrs/event_sourcing_and_cqrs.md)
 - **Document-to-shard routing via consistent hashing (§3, §10)** -> [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)
 - **Jittered exponential backoff for reconnects (§9 War Story 2)** -> [`../resilience_patterns/resilience_patterns.md`](../resilience_patterns/resilience_patterns.md)
+- **WebSocket vs SSE choice, connection budgets and resume after reconnect (§4.3)** -> [`../realtime_updates/realtime_updates.md`](../realtime_updates/realtime_updates.md)
 - **WebSocket session lifecycle and protocol details (§4.3, §7)** -> [`../../backend/websockets_and_sse/websockets_and_sse.md`](../../backend/websockets_and_sse/websockets_and_sse.md)
 - **Connection-density comparison for capacity planning (§10)** -> [`./design_whatsapp.md`](./design_whatsapp.md)
 - **Logical clocks, version vectors and why wall-clock order fails for concurrent edits** -> [`../time_clocks_and_ordering/time_clocks_and_ordering.md`](../time_clocks_and_ordering/time_clocks_and_ordering.md)

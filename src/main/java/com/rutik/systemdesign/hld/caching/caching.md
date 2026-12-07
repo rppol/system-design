@@ -296,7 +296,7 @@ One hot key's expiry turns into 1000 simultaneous misses and 1000 parallel DB qu
 ## 6. How It Works — Detailed Mechanics
 
 ### Consistent Hashing for Cache Sharding
-In a distributed cache cluster, requests must be routed to the correct shard. Consistent hashing maps keys to nodes on a ring, minimizing remapping when nodes are added/removed. Virtual nodes improve load distribution.
+In a distributed cache cluster, requests must be routed to the correct shard. Consistent hashing maps keys to nodes on a ring, minimizing remapping when nodes are added/removed. Virtual nodes improve load distribution. The ring, virtual nodes and the cost of adding a node are derived in [Consistent Hashing](../consistent_hashing/consistent_hashing.md).
 
 ### Cache Warming
 Pre-populating a cache before traffic hits it. Prevents cold-start performance degradation after deployments or cache node restarts. Typically done by replaying recent access logs or pre-fetching known hot keys.
@@ -525,7 +525,7 @@ So the first 1.2TB removes 80% of database load, and the second 1.2TB is what yo
 A: In cache-aside, the application manages cache population — it checks the cache, and on a miss, fetches from DB and writes to cache itself. In read-through, the cache layer handles fetching from DB on a miss transparently. Cache-aside gives more control; read-through simplifies application code.
 
 **Q: How would you handle a cache stampede?**
-**Short:** Cache stampedes are prevented with a distributed lock so only one request refills the cache.
+**Short:** Let one request refill the key with a distributed lock, or refresh it early, or serve stale data while one refresh runs.
 
 A: Use distributed locking (Redis `SET key value NX PX`) so only one request repopulates the cache while others wait or serve stale. Alternatively, use probabilistic early expiration (XFetch) or background refresh with stale-while-revalidate semantics.
 

@@ -66,7 +66,7 @@ A saga is a sequence of **local transactions**, each committing independently, w
 - **Orchestration**: a central Saga Orchestrator explicitly calls each service and, on failure, calls compensations in reverse order.
 - **Choreography**: each service publishes an event on completion; the next service reacts to that event. No central coordinator — failure handling is distributed across event listeners.
 
-> This module covers Saga at the decision level (§8, §9) only. The full mechanics — event store, choreography vs. orchestration code, and a worked compensating-transaction example — live in [Event Sourcing & CQRS](../event_sourcing_cqrs/event_sourcing_cqrs.md) (§5 "Saga: Choreography vs Orchestration") and [Microservices](../microservices/microservices.md) (§6.2).
+> This module owns the saga. §5.5 shows choreography and orchestration as sequence diagrams, §6.4 shows why a compensation is not an inverse, and §14 walks a funds transfer with its compensations. [Long-Running Tasks and Workflows](../long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) §4.7 covers how to make the orchestrator durable. Optional: [Event Sourcing & CQRS](../event_sourcing_cqrs/event_sourcing_cqrs.md) §4.4 shows a saga whose state lives in an event store.
 
 ### 4.4 TCC — Try / Confirm / Cancel
 
@@ -142,7 +142,7 @@ the thing that owns the data — anything decided in application memory can be d
 - **Hold-with-TTL reservation.** Convert contention into a two-phase claim: `Try` marks the seat held for 10 minutes, `Confirm` makes it permanent, `Cancel` or expiry releases it. This is exactly TCC (§4.4), and it is why booking systems show a countdown timer.
 - **Idempotency key** (§4.6). Does not reduce contention but makes the retries that contention causes safe.
 - **Single-flight / request coalescing.** N concurrent requests for the same expensive computation collapse into one in-flight call whose result is shared. This is the cache-stampede fix, applied to any duplicated work.
-- **Lease with a fencing token.** When you genuinely need mutual exclusion across processes, a lock alone is not enough — a holder can pause past its TTL and resume. The lock service issues a monotonically increasing token and the *storage layer* rejects writes carrying a stale one. Derived in full in [Consensus Algorithms](../consensus_algorithms/consensus_algorithms.md) §6, which also walks the GC-pause split-brain that motivates it.
+- **Lease with a fencing token.** When you genuinely need mutual exclusion across processes, a lock alone is not enough — a holder can pause past its TTL and resume. The lock service issues a monotonically increasing token and the *storage layer* rejects writes carrying a stale one. Derived in full in [Coordination and Contention](../coordination_and_contention/coordination_and_contention.md) §4.3 and §6.1, which also walk the GC-pause split-brain that motivates it.
 - **Queue as the lock.** Serialize by construction: partition the work by the contended key and give each partition a single consumer. Now there is exactly one writer per key and no lock exists at all. This is how a matching engine and a per-account ledger avoid the problem rather than managing it.
 - **Virtual waiting room.** For a scheduled onsale, admission control *in front of* the system: issue queue tokens at the edge, admit at the rate the inventory tier can actually serve, and show everyone else a position. It converts an unbounded stampede into a known arrival rate, which is the only variable that makes the rest of the design sizable.
 
@@ -303,6 +303,47 @@ flowchart LR
 ```
 
 The orchestrator drives four steps across three services, each writing to its own database plus outbox; all three converge on Kafka for idempotent downstream consumers, and a failure at any step unwinds the prior steps' compensations in reverse order.
+
+### 5.5 Saga: Choreography vs Orchestration
+
+**Choreography** (no central coordinator) — each service reacts only to the event immediately before it; no single component sees the whole flow, so failure handling depends on the right service happening to listen:
+
+```mermaid
+sequenceDiagram
+    participant O as OrderService
+    participant P as PaymentService
+    participant I as InventoryService
+    participant S as ShipmentService
+
+    O->>P: OrderPlaced
+    P->>I: PaymentConfirmed
+    I->>S: InventoryReserved
+    S->>O: Shipped (updates status)
+
+    opt Inventory reservation fails
+        I->>P: InventoryFailed
+        P->>P: emits PaymentRefunded
+    end
+```
+
+**Orchestration** (central coordinator) — a dedicated OrderSaga owns the state machine, issuing commands and waiting for replies; easier to trace and monitor, at the cost of the orchestrator becoming a coordination bottleneck if overloaded:
+
+```mermaid
+sequenceDiagram
+    participant Saga as OrderSaga
+    participant Pay as PaymentSvc
+    participant Inv as InventorySvc
+    participant Ship as ShipmentSvc
+
+    Note over Saga: owns the state machine
+    Saga->>Pay: Command: PayOrder
+    Pay-->>Saga: Reply: Success
+    Saga->>Inv: Command: ReserveInventory
+    Inv-->>Saga: Reply: Success
+    Saga->>Ship: Command: ShipOrder
+```
+
+In the choreography diagram the refund path exists only because PaymentService happens to listen for `InventoryFailed`. With orchestration, the same failure is one branch in the OrderSaga state machine: the saga gets a failure reply and sends the refund command itself. Choose with [Long-Running Tasks and Workflows](../long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) §4.7, which covers the same choice for any multi-step job.
 
 ---
 
@@ -819,8 +860,8 @@ A: Not in the sense of "the operation runs exactly one time, period" — that's 
 
 A: 3PC adds a pre-commit phase so participants can independently commit if the coordinator crashes after that phase. Pre-commit means every participant has already voted yes, which removes 2PC's indefinite-blocking failure mode under a coordinator crash. The catch, per Section 4.2, is that this guarantee only holds "under non-partitioned failures": if the network partitions a participant away from the rest of the cluster after pre-commit, that isolated participant can independently commit while the majority aborts (or vice versa), producing a genuine inconsistency rather than just a delay. Combined with the extra network round trip on every transaction, this means 3PC trades a real latency cost for a guarantee that silently breaks under exactly the failure mode — network partitions — that distributed systems most need to tolerate; production systems facing this problem jump straight to Saga or TCC instead.
 
-**Q: Why is there no protocol in this module's blocking-vs-consistency plane that's both strong and non-blocking?**
-**Short:** No protocol is both strongly consistent and non-blocking under arbitrary failures, per the atomic-commitment impossibility result.
+**Q: Why is no atomic commit protocol both strongly consistent and non-blocking?**
+**Short:** A participant cannot tell a crashed coordinator from a slow one or a partitioned one, so to stay consistent it must wait, which is blocking.
 
 A: That combination is provably impossible to achieve alongside tolerance of arbitrary failures. Section 3's Core Principle 2 ties this to the atomic-commitment impossibility result (Skeen and Stonebraker, 1983: no atomic commit protocol is non-blocking under network partitions), which sits alongside FLP and the same forces behind CAP. The Section 8 quadrant chart shows this empirically: 2PC sits at strong-but-blocking, Saga and Outbox sit at non-blocking-but-eventual, and nothing occupies the "strong and non-blocking" quadrant, because achieving it would require participants to know the global outcome before the coordinator finishes collecting votes — exactly what an arbitrary node or network failure can prevent. TCC and 3PC sit in between not because they've cheated the impossibility result, but because they narrow the blocking window (a bounded TTL instead of an indefinite lock) rather than eliminating it. Treat any vendor or design that claims "strong consistency with zero blocking, tolerant of any failure" as suspect — it has almost certainly narrowed the failure model rather than solved the general problem.
 
@@ -844,11 +885,12 @@ A: Pessimistic, and the reason is that the two degrade in opposite directions. O
 
 A: Three layers, and the first one is the correctness fix while the other two make it survivable. **Correctness:** never read inventory, decide in application code, then write — that check-then-act race is exactly how systems oversell. Make the decrement conditional and atomic, `UPDATE seats SET state = 'held' WHERE seat_id = ? AND state = 'available'`, and treat zero affected rows as "someone beat you". The database decides, not the application. **Reservation:** a buyer needs minutes to enter payment details, so the seat moves to a `held` state with a TTL rather than being sold instantly — TCC's Try/Confirm/Cancel (§4.4), with a sweeper releasing expired holds. This is why every ticketing site shows a countdown. **Admission:** 50,000 simultaneous arrivals against 200 seats means 99.6% of the traffic exists only to be told no, so put a virtual waiting room at the edge that issues queue tokens and admits at the rate the inventory tier can actually serve. That converts an unbounded stampede into a known arrival rate — the only variable that makes the rest sizable. Two supporting details worth volunteering: partition by seat id so contention spreads across rows rather than one, and give the whole onsale its own isolated capacity so it cannot take down the rest of the site.
 
-**Q: Why is a distributed lock without a fencing token unsafe, even with a perfectly reliable lock service?**
-**Short:** A holder can pause past its lease expiry and resume writing, so only a fencing token checked by the storage layer can stop it.
+**Q: A seat hold expires after 10 minutes if the buyer never pays. Which commit protocol is that, and what does the expiry replace?**
+**Short:** A seat hold with a TTL is TCC: the hold is the Try, payment is the Confirm, and expiry is a Cancel the participant runs alone, with no coordinator.
 
-A: Because the lock service can be perfectly correct and still not prevent two writers. Client A acquires the lock with a 10-second lease, then stalls — a GC pause, a hypervisor steal, a slow disk — for 15 seconds. The lease expires, the service correctly grants the lock to client B, and B starts working. Then A wakes up, still believing it holds the lock, and writes. Nothing the lock service does can stop that write, because the write does not go to the lock service; it goes to the storage layer, which has no idea a lock exists. The fix is a **fencing token**: every grant carries a monotonically increasing number, the client passes it with every write, and the storage layer records the highest token it has seen and rejects anything lower. A's stale write arrives with token 33 against a stored high-water mark of 34 and is refused. The general lesson is the one that matters in a design review — the enforcement point must be the component that owns the data, and a lock outside that component is advisory whatever it is called. It is also why Redlock is defensible for efficiency (avoiding duplicate work) and contested for correctness: without fencing, its safety rests on assumptions about clock drift and pause bounds that a real machine does not honour.
+A: It is TCC (§4.4) on one participant. The hold is the Try: the seat moves from `available` to `held` and nobody else can take it. Payment is the Confirm: the seat moves to `sold`. The 10-minute expiry is the Cancel, and it replaces the coordinator's abort message. In 2PC a prepared participant must wait for the coordinator, and if the coordinator crashes the row lock is held until it returns. A hold with a TTL cannot block like that: when the timer runs out, the inventory service releases the seat by itself, and a sweeper job removes the expired holds. This is why a business-level reservation can carry a TTL and a database lock cannot.
 
+The cost is a race between Confirm and expiry. The buyer pays at 9 minutes 59 seconds, the payment takes two seconds, and the hold has expired when the Confirm arrives. So the Confirm must be a conditional write, `UPDATE seats SET state = 'sold' WHERE seat_id = ? AND hold_id = ? AND state = 'held' AND expires_at > now()`. Zero affected rows means the hold is gone, and the saga must void the card authorization. It must not sell a seat that someone else may now hold.
 ---
 
 ## 13. Best Practices

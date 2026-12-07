@@ -1104,6 +1104,8 @@ The connection layer scales roughly linearly, going from ~500 to ~5,000 chat ser
 - **Kafka as the durability buffer** -> [`../../backend/kafka_deep_dive/kafka_deep_dive.md`](../../backend/kafka_deep_dive/kafka_deep_dive.md)
 - **Eventual consistency and cross-region replication** -> [`../../database/consistency_models_and_consensus/consistency_models_and_consensus.md`](../../database/consistency_models_and_consensus/consistency_models_and_consensus.md)
 - **Service decomposition (chat, group, push, media services)** -> [`../microservices/microservices.md`](../microservices/microservices.md)
+- **WebSocket connection budgets, presence fan-out and resume after reconnect** -> [`../realtime_updates/realtime_updates.md`](../realtime_updates/realtime_updates.md)
+- **Offline delivery queue, at-least-once delivery and dedup** -> [`../message_queues/message_queues.md`](../message_queues/message_queues.md)
 - **"Let it crash" supervision and failure recovery** -> [`../../backend/fault_tolerance_patterns/fault_tolerance_patterns.md`](../../backend/fault_tolerance_patterns/fault_tolerance_patterns.md)
 - **Media delivery via CDN** -> [`../../devops/cloud_networking_and_cdn/cloud_networking_and_cdn.md`](../../devops/cloud_networking_and_cdn/cloud_networking_and_cdn.md)
 - **Partitioning by conversation_id and data residency sharding** -> [`../../database/sharding_and_partitioning/sharding_and_partitioning.md`](../../database/sharding_and_partitioning/sharding_and_partitioning.md)

@@ -114,7 +114,7 @@ Designed for understandability (Diego Ongaro, 2014). Raft makes explicit everyth
 - **Leader Election:** On election timeout (randomized 150–300ms) a Follower becomes a Candidate, increments its term, votes for itself, and sends `RequestVote(term, candidateId, lastLogIndex, lastLogTerm)`. The first Candidate to reach a quorum wins. Randomized timeouts make simultaneous elections rare.
 - **Log Replication:** The Leader appends an entry to its log and sends `AppendEntries(term, leaderId, prevLogIndex, prevLogTerm, entries, leaderCommit)` to all Followers in parallel. The entry is *committed* once a quorum (including the leader) has it. Committed entries are applied to the state machine in order.
 - **Safety guarantee:** a Candidate can only win if its log is *at least as up-to-date* as a quorum's logs (compared by last log term, then index). This prevents any node with stale state from ever becoming Leader.
-- **Heartbeat:** the Leader sends empty `AppendEntries` every 50–150ms. Each Follower resets its election timer on receipt, so a healthy leader is never challenged.
+- **Heartbeat:** the Leader sends empty `AppendEntries` at an interval well inside the election timeout (etcd: every 100ms against a 1,000ms timeout). Each Follower resets its election timer on receipt, so a healthy leader is never challenged.
 - **Log consistency:** if two log entries on different nodes share the same index and term, they are identical and so is every preceding entry. If a Follower diverges, the Leader decrements `nextIndex[followerId]` until the logs match, then overwrites the divergent suffix.
 - **The commit rule that bit early implementers:** a leader may only advance `commitIndex` to an entry from its *current* term once that entry is replicated on a quorum. It may not directly commit an entry from a *prior* term just because it is now on a quorum — doing so could be reverted by a future leader. Entries from prior terms are committed indirectly, once a current-term entry above them is committed. This subtle rule (Raft paper Figure 8) is the most commonly mis-implemented part of Raft.
 
@@ -209,7 +209,7 @@ sequenceDiagram
     C-->>A: Success
 ```
 
-Election timeout is randomized 150–300ms to avoid split votes; once elected, the leader's 50–150ms heartbeat keeps Followers from starting a new election.
+Election timeout is randomized (150–300ms in the Raft paper) to avoid split votes; once elected, the leader's heartbeat, sent well inside the election timeout (etcd: 100ms against 1,000ms), keeps Followers from starting a new election.
 
 **Raft Log Replication**
 
@@ -442,7 +442,7 @@ on AppendEntries(term, leaderId, prevLogIndex, prevLogTerm, entries, leaderCommi
     return (currentTerm, success=true)
 ```
 
-The five rules above are the entire safety core of Raft replication. Note that the election timer is reset on *any* valid leader contact — this is why a healthy leader's 50–150ms heartbeat keeps Followers quiet.
+The five rules above are the entire safety core of Raft replication. Note that the election timer is reset on *any* valid leader contact — this is why a healthy leader's heartbeat, sent many times per election timeout, keeps Followers quiet.
 
 **Linearizable reads (ReadIndex):** A naive "read from the leader's local state" can return stale data if the leader was just deposed but does not yet know it. Raft's linearizable read protocol: (1) the leader records the current `commitIndex` as `readIndex`; (2) it sends a round of heartbeats and waits for a quorum to confirm it is still leader; (3) it waits until its state machine has applied up to `readIndex`; (4) only then does it serve the read. This costs one heartbeat round-trip (~1ms same-AZ). Leader leases (see §12) optimize this away when clock skew is bounded.
 
@@ -470,42 +470,7 @@ flowchart LR
 
 Only after the joint configuration commits does Raft cut over to `C_new` — a direct switch risks two disjoint majorities each electing a leader, which is exactly the danger this two-step protocol closes off.
 
-**Fencing tokens — making distributed locks safe.** A consensus-backed lock service (etcd, ZooKeeper, Chubby) hands out a monotonically increasing *fencing token* with every lock grant. The problem it solves: client A acquires the lock, stalls in a GC pause past the lease TTL, the lock expires, client B acquires it — now both A and B think they hold the lock. Without fencing, A's delayed write corrupts shared state.
-
-**BROKEN — lock without fencing:**
-
-```mermaid
-sequenceDiagram
-    participant A as Client A
-    participant B as Client B
-    participant S as Storage
-
-    A->>S: acquire lock (token ignored)
-    Note over A: A stalls - GC pause over lease TTL
-    Note over S: lock expires
-    B->>S: acquire lock
-    A->>S: resumes, writes (stale)
-    Note over S: interleaved A and B writes — corruption
-```
-
-**FIX — every grant carries an increasing token; storage rejects stale tokens:**
-
-```mermaid
-sequenceDiagram
-    participant A as Client A
-    participant B as Client B
-    participant S as Storage
-
-    A->>S: acquire lock, token=33
-    Note over A: A stalls, lock expires
-    B->>S: acquire lock, token=34
-    B->>S: write with token=34
-    S-->>B: lastToken=34 recorded
-    A->>S: resumes, writes with token=33
-    S-->>A: rejected - 33 is less than 34, no corruption
-```
-
-etcd implements this via the key's `mod_revision` (a monotonically increasing revision number); ZooKeeper via the znode's `zxid`/version. The storage layer must enforce the check — the lock service alone cannot prevent a delayed client from writing.
+**Fencing tokens need a consensus-backed counter.** [Coordination and Contention](../coordination_and_contention/coordination_and_contention.md) §4.3, §5.1 and §6.1 own the failure (a lock holder stalls past its lease and writes after a new holder took over) and the fix (the storage layer rejects a write whose token is lower than the highest it has seen). What this module adds is where the token comes from. The fix works only if no two grants ever carry the same token and a later grant always carries a larger one, across a lock-service leader crash and failover. A counter in one process's memory, or on a primary with async replicas, can go backward when a stale node takes over. A value committed through Raft or ZAB cannot: etcd uses the key's `mod_revision` (the cluster-wide revision, which only increases) and ZooKeeper uses the znode's `zxid`/version, both assigned by the replicated log after a quorum commit. The lock service supplies the number, and the storage layer must still enforce the check.
 
 **Testing a consensus implementation: Jepsen and deterministic simulation.**
 
@@ -642,7 +607,7 @@ The four branches map directly to the guidance above: match the trust model and 
 
 ## 10. Common Pitfalls
 
-1. **Election timeout too short → election storm.** Followers time out before the leader's heartbeat arrives (often during a GC pause or CPU saturation). Every node starts an election at once; none wins; the cluster thrashes. Fix: the election timeout should be at least 10× the heartbeat interval. etcd defaults: `heartbeat=100ms`, `election-timeout=1000ms`.
+1. **Election timeout too short → election storm.** Followers time out before the leader's heartbeat arrives (often during a GC pause or CPU saturation). Every node starts an election at once; none wins; the cluster thrashes. Fix: the etcd tuning guide sets the heartbeat interval near the round-trip time between members and the election timeout at least 10× that round-trip time. With the heartbeat near the round-trip time, the usual result is an election timeout of about 10 heartbeats. etcd defaults: `heartbeat=100ms`, `election-timeout=1000ms`.
 
 **Put simply.** "Before a follower is allowed to declare the leader dead, it must have missed roughly ten heartbeats in a row — one late packet is not evidence of death."
 
@@ -719,13 +684,15 @@ No — and this is a common trap. A 4-node cluster has quorum=3, so it tolerates
 
 Split-brain is when two nodes both believe they are the leader and independently accept writes, producing divergent state that cannot be reconciled. Raft prevents it via term numbers: every message carries the sender's current term. If a leader receives a message with a higher term, it immediately reverts to Follower and can commit nothing more. During a partition, the minority side (old leader) cannot reach quorum, so its writes stay uncommitted and are rolled back when the partition heals; the majority side elects a new leader with a higher term. Only one leader can commit per term.
 
-**Q: What is a fencing token and why is a distributed lock unsafe without one?**
-**Short:** A fencing token is a monotonically increasing lock ID that lets storage reject writes from an expired lock holder.
+**Q: Why must a fencing token come from a consensus-backed counter rather than a counter in the lock server's memory?**
+**Short:** Only a counter committed through a quorum never goes backward when the lock service fails over, so no two grants ever share a token.
 
-A fencing token is a monotonically increasing number handed out with each lock grant. Without it, a lock is unsafe: a client can acquire the lock, stall in a GC pause beyond the lease TTL, have the lock expire and be granted to another client, then resume and write — two clients writing as if they hold the lock. The fix is for the lock service to issue an increasing token (etcd `mod_revision`, ZooKeeper version) on each grant, and for the *protected storage* to record the highest token it has seen and reject any write with a lower one. Crucially, the lock service alone cannot prevent corruption — the storage layer must enforce the token check.
+The storage check rejects any token lower than the highest it has seen, so the check is only as good as the rule that tokens always increase. A counter in one lock server's memory restarts or rolls back when that server crashes and a replica with an older value takes over, and then two grants can carry the same token. A counter committed through Raft or ZAB cannot go backward: etcd's `mod_revision` and ZooKeeper's `zxid` are assigned by the replicated log only after a quorum commit, and every later leader has that entry. [Coordination and Contention](../coordination_and_contention/coordination_and_contention.md) §6.1 walks the full broken and fixed lock code.
+
+Background: a fencing token is a monotonically increasing number handed out with each lock grant. Without it, a lock is unsafe: a client can acquire the lock, stall in a GC pause beyond the lease TTL, have the lock expire and be granted to another client, then resume and write — two clients writing as if they hold the lock. The fix is for the lock service to issue an increasing token (etcd `mod_revision`, ZooKeeper version) on each grant, and for the *protected storage* to record the highest token it has seen and reject any write with a lower one. Crucially, the lock service alone cannot prevent corruption — the storage layer must enforce the token check.
 
 **Q: Why can't a follower just serve reads locally in Raft, and what is ReadIndex?**
-**Short:** ReadIndex lets a Raft leader confirm via a quorum heartbeat that it is still leader before serving a linearizable read.
+**Short:** A follower can lag behind the commit index, so ReadIndex has the leader confirm leadership with a quorum heartbeat and apply up to the commit index before a read.
 
 A follower (or even a leader that was just deposed) may have stale state, so serving a read locally can violate linearizability — returning a value that was already overwritten. ReadIndex fixes this on the leader: it records the current `commitIndex` as the read index, confirms via a heartbeat round that it is still the leader (quorum acknowledgment), waits until its state machine has applied up to that index, then serves the read. This costs one round-trip (~1ms same-AZ). Leader leases avoid even that round-trip when clock skew is bounded, at the risk of stale reads if clocks drift.
 
@@ -737,7 +704,7 @@ A quorum is the minimum number of nodes that must agree before an operation coun
 **Q: What is Raft and how does leader election work?**
 **Short:** In Raft, a follower whose election timeout fires becomes a candidate and wins by getting a majority of votes.
 
-Raft is a consensus algorithm designed for understandability. Leader election: when a Follower's election timeout fires (randomized 150–300ms), it becomes a Candidate, increments its term, votes for itself, and sends `RequestVote` to all peers. A Candidate wins if it receives votes from a quorum (majority) before its timeout expires. Randomized timeouts prevent ties. A node grants a vote only if (a) it has not voted in this term, and (b) the Candidate's log is at least as up-to-date as the voter's log (the log-completeness safety check). Practical guidance: set the election timeout to at least 10× the heartbeat interval to prevent spurious elections during a leader's GC pauses.
+Raft is a consensus algorithm designed for understandability. Leader election: when a Follower's election timeout fires (randomized 150–300ms), it becomes a Candidate, increments its term, votes for itself, and sends `RequestVote` to all peers. A Candidate wins if it receives votes from a quorum (majority) before its timeout expires. Randomized timeouts prevent ties. A node grants a vote only if (a) it has not voted in this term, and (b) the Candidate's log is at least as up-to-date as the voter's log (the log-completeness safety check). Practical guidance: set the election timeout to at least 10× the round-trip time between members (the etcd rule), which with a heartbeat near the round-trip time means about 10 heartbeats, to prevent spurious elections during a leader's GC pauses.
 
 **Q: What happens to a Raft cluster when the leader fails?**
 **Short:** When a Raft leader fails, a follower times out, wins a quorum vote, and becomes the new leader.
@@ -818,7 +785,7 @@ Jepsen is black-box: it needs no code changes, runs the real binary on real node
 ## 13. Best Practices
 
 - Use odd-numbered clusters (3, 5, 7) — even sizes add no fault tolerance and create partition ambiguity.
-- Set the election timeout to at least 10× the heartbeat interval to prevent spurious elections during GC pauses.
+- Set the heartbeat near the round-trip time between members and the election timeout to at least 10× that round-trip time (about 10 heartbeats) to prevent spurious elections during GC pauses.
 - Use NVMe SSD for Raft storage — fsync latency directly bounds commit latency; rotational disk (>5ms) triggers elections.
 - Monitor `etcd_server_leader_changes_seen_total` in Prometheus — frequent leader changes signal instability (disk, CPU, or network).
 - Enable `acks=all` with `min.insync.replicas >= 2` in Kafka — a single ISR member is a single point of data loss.

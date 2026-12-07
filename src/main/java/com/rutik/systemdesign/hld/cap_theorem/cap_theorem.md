@@ -235,15 +235,13 @@ Options:
 
 Every sentence above assumes the system *knows* it is partitioned. It never does. On an asynchronous network a partitioned peer and a merely slow peer produce the identical observation — silence — and no algorithm can tell them apart, because any bound you pick could be exceeded by a GC pause, a saturated NIC, or a hypervisor stealing the CPU. Every real system therefore runs an *unreliable failure detector*: it guesses, and it is sometimes wrong in both directions.
 
-**Fixed timeout (binary).** Declare a peer dead after T seconds of silence. The tuning is a straight tradeoff and neither end is safe: a short T convicts healthy-but-busy nodes, triggering elections and failovers that cause the very outage they were meant to prevent; a long T means the CP system keeps blocking, or the AP system keeps writing to a replica nobody can reach, for the whole of T.
-
-**Phi accrual (continuous).** Cassandra replaces up/down with a suspicion score. It fits a distribution to the observed heartbeat inter-arrival times and emits `phi`, calibrated so that `phi = X` means the probability this suspicion is wrong is about `10^-X`. A node is convicted when `phi` exceeds `phi_convict_threshold` (default `8`, i.e. roughly a one-in-10^8 false-positive rate). The value of the design is that the detector adapts: on a link that is normally jittery it becomes patient on its own, without an operator retuning a constant.
-
-**Leader leases (bounding the other side).** Quorum arithmetic proves only one side *can* hold a majority; a lease is what makes that true in wall-clock time. A Raft or ZAB leader serves only while its lease is unexpired, and must step down when it cannot renew — which is exactly the mechanism behind Q6's "leader steps down and a new election starts."
+Three detectors cover most systems. A fixed timeout declares a peer dead after T seconds of silence, so a short T convicts busy nodes and a long T stretches every outage. Phi accrual (Cassandra, `phi_convict_threshold` default `8`) turns silence into a suspicion score that adapts to a jittery link. A leader lease makes a Raft or ZAB leader step down when it cannot renew, which is the mechanism behind Q6's "leader steps down and a new election starts." [Failure Detection and Membership](../failure_detection_and_membership/failure_detection_and_membership.md) §4.5, §4.9 and §6.1 derive all three.
 
 The practical consequence is that a CP system's unavailability window is **detection time plus election time**, and detection usually dominates. A cluster with a 10-second convict threshold and a 200ms election is unavailable for about 10.2 seconds, and it is the detector, not the consensus protocol, that you tune to change that.
 
 ### Quorum-Based Consistency
+
+Why a majority is the threshold, and how Raft builds on it, is in [Consensus Algorithms](../consensus_algorithms/consensus_algorithms.md). Placing quorum replicas across regions is in [Multi-Region and Data Residency](../multi_region_and_data_residency/multi_region_and_data_residency.md) §6.5.
 
 Many CP systems use quorum reads and writes. With N replicas:
 - Write quorum W: write must be acknowledged by W nodes
@@ -314,6 +312,8 @@ Two things fall out. First, only one side can ever have a majority, so split-bra
 
 ### Vector Clocks (AP Conflict Resolution)
 
+The full mechanics, with sibling detection, are in [Time, Clocks and Ordering](../time_clocks_and_ordering/time_clocks_and_ordering.md) §4.4 and §6.2.
+
 Used by the original Amazon Dynamo (the 2007 paper, not the DynamoDB service), Riak. Each value carries a version vector:
 - `{ A: 1, B: 0, C: 0 }` — written by node A
 - `{ A: 1, B: 1, C: 0 }` — node B modified A's value
@@ -322,11 +322,15 @@ When two conflicting versions are detected (neither dominates the other), the sy
 
 ### Last-Write-Wins (LWW)
 
+Hybrid logical clocks and the LWW data-loss cases are in [Time, Clocks and Ordering](../time_clocks_and_ordering/time_clocks_and_ordering.md) §4.5 and §4.7.
+
 Cassandra's default conflict resolution. Each write has a timestamp. On conflict, the write with the higher timestamp wins.
 
 Risk: clock skew between nodes means older writes can overwrite newer ones. Mitigated by NTP and hybrid logical clocks.
 
 ### CRDTs (Conflict-free Replicated Data Types)
+
+LWW vs. CRDT vs. application merge across regions is compared in [Multi-Region and Data Residency](../multi_region_and_data_residency/multi_region_and_data_residency.md) §6.2, and order-independent merges in [Time, Clocks and Ordering](../time_clocks_and_ordering/time_clocks_and_ordering.md) §6.7.
 
 Data structures that can be merged without conflict resolution logic:
 - **G-Counter**: grow-only counter, merge by taking max of each node's count
@@ -336,6 +340,8 @@ Data structures that can be merged without conflict resolution logic:
 Used by Riak, Redis Enterprise active-active databases, and collaborative-editing libraries such as Yjs and Automerge. Figma's multiplayer is a common but wrong example — Figma's server is the central authority that orders events, so it is a last-writer-wins design *inspired by* CRDT registers, not a CRDT.
 
 ### Eventual Consistency Mechanisms
+
+Gossip, Merkle-tree repair, hints and tombstones are derived in [Failure Detection and Membership](../failure_detection_and_membership/failure_detection_and_membership.md) §4.4, §4.8, §6.5 and §6.6.
 
 **Anti-entropy / Gossip Protocol:** Nodes periodically exchange state and reconcile differences. Cassandra uses gossip for cluster membership and Merkle trees for data repair.
 

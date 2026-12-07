@@ -720,6 +720,8 @@ The original paper that popularized consistent hashing for distributed databases
 
 The Dynamo paper is one of the most influential system design papers. DynamoDB, Cassandra, and Riak all derive from its ideas.
 
+The other halves of Dynamo are in other modules: quorum reads and writes in [CAP Theorem](../cap_theorem/cap_theorem.md), vector clocks in [Time, Clocks and Ordering](../time_clocks_and_ordering/time_clocks_and_ordering.md) §4.4, and gossip and Merkle-tree repair in [Failure Detection and Membership](../failure_detection_and_membership/failure_detection_and_membership.md) §4.4 and §6.5.
+
 ### Apache Cassandra
 
 Cassandra uses consistent hashing with configurable vnodes (`num_tokens`, default **16** since 4.0; it was 256 through 3.x, before the deterministic token allocator became the default). Key choices:
@@ -753,7 +755,7 @@ flowchart LR
     class quorum mathOp
 ```
 
-K's replica set is B plus the next two clockwise — C and D (RF=3); if B fails, C and D still form a quorum (2 of 3) so reads and writes continue.
+K's replica set is B plus the next two clockwise — C and D (RF=3); if B fails, C and D still form a quorum (2 of 3) so reads and writes continue. Quorum arithmetic is in [CAP Theorem](../cap_theorem/cap_theorem.md), and how Cassandra's gossip and phi accrual decide that B has failed is in [Failure Detection and Membership](../failure_detection_and_membership/failure_detection_and_membership.md) §4.4 and §4.5.
 
 ### Memcached (libketama)
 
@@ -855,29 +857,15 @@ A hotspot occurs when a disproportionate amount of traffic goes to a single node
 
 **Solutions:**
 
-**1. Key hashing with salt (address popularity skew)**
+Cause 2 needs a hash with good spread, such as Murmur3. Inside the ring, vnodes fix cause 3, and bounded loads (below) cap the damage from any cause. Cause 1, one key that is too popular, is a request problem, not a placement problem. Its fixes (salting the key across shards, a local cache in front, a dedicated hot-key tier, per-key rate limits) are the hot-key toolkit in [Scaling Reads and Writes](../scaling_reads_and_writes/scaling_reads_and_writes.md) §4.3.
 
-For extremely popular keys (e.g., `celebrity_user_123`), append a random suffix before hashing:
-```
-shard_key = hash("celebrity_user_123_" + random_suffix(0, num_shards))
-```
-This spreads a single logical key across multiple physical shards. Requires the application to know how many shards and scatter-gather reads.
-
-**2. Virtual nodes (address ring arc imbalance)**
+**Virtual nodes (address ring arc imbalance)**
 
 More vnodes = smaller, more even arcs. Reduces the probability of any single physical node owning an outsized arc.
 
-**3. Request rate limiting per key**
+**Consistent hashing with bounded loads (cap the node, not the key)**
 
-At the application layer, rate-limit requests for known hot keys and serve from an in-process cache.
-
-**4. Dedicated hot key handling**
-
-Detect hot keys dynamically (e.g., keys with > 1000 req/sec). Route them to a dedicated tier of nodes rather than the general ring.
-
-**5. Consistent hashing with bounded loads (cap the node, not the key)**
-
-The first four fixes all require you to identify the hot key. Bounded-load consistent hashing does not: it caps how overloaded *any* node may become, whatever the key distribution, and does so inside the ring lookup itself.
+The fixes in the hot-key toolkit all require you to identify the hot key. Bounded-load consistent hashing does not: it caps how overloaded *any* node may become, whatever the key distribution, and does so inside the ring lookup itself.
 
 The rule is a single parameter `c = 1 + epsilon`. Compute the average load across the cluster, multiply by `c` to get a per-node ceiling, then do the normal clockwise walk — but if the node you land on is already at its ceiling, keep walking to the next node that is not. Because every node applies the same deterministic rule to the same ring state, all clients agree on where an overflowing key goes; nothing is centrally coordinated.
 
@@ -892,7 +880,7 @@ This is not theoretical. Both major L7 proxies ship it against the same paper:
 
 The tuning intuition is that `c` is a dial between the two failure modes. `c` near 1 forces near-perfect balance but spills keys off their natural node constantly, destroying the cache locality the ring existed to provide. Large `c` restores locality and lets hotspots re-form. Start around 1.25-1.5, which is where both proxies point you.
 
-Note what it does *not* fix: a single key hotter than one node's entire capacity. Bounded load spreads *distinct* keys off an overloaded node; one key is indivisible, so that case still needs salting (fix 1) or a replicated local cache.
+Note what it does *not* fix: a single key hotter than one node's entire capacity. Bounded load spreads *distinct* keys off an overloaded node; one key is indivisible, so that case still needs salting or a replicated local cache from the hot-key toolkit.
 
 ---
 
@@ -902,7 +890,7 @@ It balances **keys**, not **requests**. A ring with 200 vnodes per node distribu
 
 ### Too Few Virtual Nodes
 
-With one token per physical node, arc sizes follow the order statistics of random points on a circle and the standard deviation of load is enormous — a node owning 2-3x its fair share is routine at 10 nodes. This is the single most common misconfiguration, and it presents as "consistent hashing does not work" rather than as a tuning error. Use 100-256 vnodes per node (Cassandra's `num_tokens` default is 16 with the token-allocation algorithm enabled; Dynamo-style rings and client libraries typically use 100-200).
+With one token per physical node, arc sizes follow the order statistics of random points on a circle and the standard deviation of load is enormous — a node owning 2-3x its fair share is routine at 10 nodes. This is the single most common misconfiguration, and it presents as "consistent hashing does not work" rather than as a tuning error. Use 100-200 vnodes per node with random tokens (§4's rule of thumb; 256 was the Cassandra 3.x default). Cassandra's `num_tokens` default is 16 with the token-allocation algorithm enabled.
 
 ### Different Clients Computing Different Rings
 
@@ -988,7 +976,7 @@ Assign vnodes proportionally to the node's capacity. A node with 2x the RAM and 
 **Q: How would you implement a consistent hash ring in production? What monitoring would you set up?**
 **Short:** A production ring is a TreeMap keyed by hash position, monitored for per-node arc size and rebalancing time.
 
-Implement using a TreeMap keyed by hash position. Monitor: (a) arc size per physical node — alert if any node owns more than 2x its fair share; (b) actual request distribution vs expected distribution; (c) rebalancing duration when nodes join/leave; (d) key migration throughput. Use Murmur3, 150–256 vnodes, and test ring balance distribution before deploying to production.
+Implement using a TreeMap keyed by hash position. Monitor: (a) arc size per physical node — alert if any node owns more than 2x its fair share; (b) actual request distribution vs expected distribution; (c) rebalancing duration when nodes join/leave; (d) key migration throughput. Use Murmur3, 100–200 vnodes with random tokens, and test ring balance distribution before deploying to production.
 
 **Q: What happens during a network partition in a consistent hash ring?**
 **Short:** Consistent hashing only handles data placement, not consistency; partitions still need gossip and quorum reads/writes.
@@ -1025,7 +1013,7 @@ Salting turns one logical key into several physical keys, so a single GET become
 ## 13. Best Practices
 
 ### Vnode Count
-With randomly placed tokens, use 150–256 virtual nodes per physical node; more than 256 provides diminishing returns on distribution while increasing ring management overhead. With a deterministic token allocator, start far lower — Cassandra 4.0+ defaults `num_tokens` to 16 for exactly this reason. Either way, tune on the actual standard deviation of key distribution observed in production, not on the default.
+With randomly placed tokens, use 100–200 virtual nodes per physical node (256 was the Cassandra 3.x default); past about 100 the `1/sqrt(V)` gain is fractions of a percent while ring management overhead keeps growing. With a deterministic token allocator, start far lower — Cassandra 4.0+ defaults `num_tokens` to 16 for exactly this reason. Either way, tune on the actual standard deviation of key distribution observed in production, not on the default.
 
 ### Replication Factor
 Set replication factor (RF) to 3 for production systems. RF=3 keeps a read/write quorum of 2 through one node failure, and keeps the data (but not quorum) through two. Never use RF=1 in production.

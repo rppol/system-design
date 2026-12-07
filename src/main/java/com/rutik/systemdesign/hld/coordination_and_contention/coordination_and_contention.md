@@ -136,14 +136,13 @@ fraction of holds never convert (an abandoned checkout, a payment decline).
 
 ### 4.5 Idempotency Keys
 
-The client (or an upstream gateway) generates a unique key per logical operation and
-attaches it to every attempt, including retries. The server records which keys it has
-already processed and returns the *original* result for a repeat, without re-executing the
-side effect. This doesn't prevent contention — two genuinely concurrent requests with
-*different* keys still race — but it makes retries, which are a major source of accidental
-double-writes under load or timeout, safe by construction. Stripe, for example, requires an
-`Idempotency-Key` header on payment-creating requests specifically because a client timing
-out and retrying a charge is indistinguishable, on the wire, from two real charge requests.
+An idempotency key does not stop contention: two concurrent requests with *different* keys
+still race. It makes the retries that contention and timeouts cause safe, because the server
+returns the original result for a repeated key instead of running the side effect again.
+[API Design](../api_design/api_design.md) owns the request contract (who generates the key,
+what the server returns for a repeat), and
+[Distributed Transactions](../distributed_transactions/distributed_transactions.md) §6.5 owns
+the race between two attempts that carry the same key and its fix.
 
 ### 4.6 Single-Flight / Request Coalescing
 
@@ -729,7 +728,7 @@ client-side timeout and retry is indistinguishable, on the wire, from two real c
 attempts.
 
 **Q: How does `SELECT ... FOR UPDATE SKIP LOCKED` differ from a plain row lock, and what's it used for?**
-**Short:** It returns only unlocked rows, letting many workers each grab a different row without ever blocking.
+**Short:** SKIP LOCKED returns only rows no other transaction holds, so many queue workers each claim a different row without blocking.
 
 A plain `SELECT ... FOR UPDATE` blocks the caller until any currently-locked matching row
 becomes free. `SKIP LOCKED` instead excludes already-locked rows from the result set
@@ -760,7 +759,7 @@ touching different items or tables, committing all of them or none, each with it
 condition — the multi-row equivalent of a single optimistic-concurrency check.
 
 **Q: How do S3's `If-None-Match` and `If-Match` headers enable distributed coordination without a lock service?**
-**Short:** They make S3 itself reject a write that would overwrite an existing or changed object.
+**Short:** S3 conditional writes make the store reject a PUT that would overwrite an existing object or one changed since you read it.
 
 `PutObject` with `If-None-Match: *` succeeds only if the key doesn't already exist,
 returning `412 Precondition Failed` otherwise — a "claim this key exactly once" primitive
@@ -829,7 +828,7 @@ pattern) rather than a relative delta. This is the same discipline
 pattern requires of every compensating step.
 
 **Q: Why does a virtual waiting room belong in a coordination-and-contention design, even though it's not a locking mechanism?**
-**Short:** It bounds how many contenders reach the lock at once, which is what keeps the lock itself viable.
+**Short:** A waiting room limits how many contenders reach the lock at once, and that limit keeps the lock usable under a flash crowd.
 
 None of §4's locking, leasing, or optimistic mechanisms are designed to arbitrate among
 hundreds of thousands of simultaneous contenders efficiently — they're designed to make a

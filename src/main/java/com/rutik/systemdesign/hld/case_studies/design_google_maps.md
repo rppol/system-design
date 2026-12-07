@@ -965,6 +965,7 @@ A: Counter-intuitively, it's **not** tile rendering — pre-rendering zoom level
 
 ## Cross-References
 
+- **Geohash, S2 and H3 cell math, k-nearest search and the cell-boundary fix (§4.1, §4.4)** -> [`../geospatial_indexing/geospatial_indexing.md`](../geospatial_indexing/geospatial_indexing.md)
 - **Geospatial indexing as a sharding/partitioning key (§4.1, §4.4, §4.5, §10)** -> [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)
 - **CDN-backed tile serving and the >99% hit-rate target (§3, §4.2, §10, War Story 3)** -> [`../cdn/cdn.md`](../cdn/cdn.md)
 - **Live traffic overlay and historical-fallback as a caching problem (§4.6, §4.7, War Story 2)** -> [`../caching/caching.md`](../caching/caching.md)

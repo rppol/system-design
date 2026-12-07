@@ -97,8 +97,8 @@ Pick 2-3 components to go deep on (interviewer often guides):
 | [Database Design](database_design/database_design.md) | ACID, CAP, SQL vs NoSQL, indexing, normalization | Intermediate |
 | [API Design](api_design/api_design.md) | REST, GraphQL, gRPC, versioning, rate limiting | Intermediate |
 | [CAP Theorem](cap_theorem/cap_theorem.md) | Consistency, availability, partition tolerance | Intermediate |
-| [Realtime Updates](realtime_updates/realtime_updates.md) | Polling vs SSE vs WebSockets, connection budgets, fan-out, gap-fill and resume | Intermediate |
 | [Message Queues](message_queues/message_queues.md) | Kafka, RabbitMQ, pub/sub, delivery guarantees | Intermediate |
+| [Realtime Updates](realtime_updates/realtime_updates.md) | Polling vs SSE vs WebSockets, connection budgets, fan-out, gap-fill and resume | Intermediate |
 | [Microservices](microservices/microservices.md) | Decomposition, bounded contexts, data ownership, inter-service communication | Advanced |
 | [Consistent Hashing](consistent_hashing/consistent_hashing.md) | Hash ring, virtual nodes, Dynamo-style | Advanced |
 | [Rate Limiting](rate_limiting/rate_limiting.md) | Token bucket, sliding window, distributed | Intermediate |
@@ -289,7 +289,7 @@ consensus_algorithms
 multi_region_and_data_residency
   multi_region_and_data_residency.md      principal
 event_sourcing_cqrs
-  event_sourcing_cqrs.md                  principal
+  event_sourcing_cqrs.md                  senior, principal
 stream_processing
   stream_processing.md                    senior, principal
 data_platform_architecture
@@ -303,8 +303,8 @@ case_studies
   design_web_crawler.md                   senior, principal
   design_search_autocomplete.md           senior, principal
   design_distributed_cache.md             senior, principal
-  design_object_storage_s3.md             principal
-  design_netflix.md                       principal
+  design_object_storage_s3.md             senior, principal
+  design_netflix.md                       senior, principal
   design_youtube_upload_pipeline.md       senior, principal
   design_google_drive.md                  senior, principal
   design_live_streaming.md                senior, principal
@@ -321,7 +321,7 @@ case_studies
   design_distributed_job_scheduler.md     senior, principal
   design_distributed_unique_id.md         senior, principal
   design_top_k_heavy_hitters.md           senior, principal
-  design_metrics_monitoring.md            principal
+  design_metrics_monitoring.md            senior, principal
   design_online_judge.md                  senior, principal
   design_instagram_photo_sharing.md       senior, principal
   design_video_conferencing.md            senior, principal
@@ -342,7 +342,7 @@ The section has 32 modules, from scalability fundamentals to consensus, event so
 Every file in the section, from the foundations to the principal material, in the order of [Recommended Learning Order](#recommended-learning-order), with all 37 case studies. Use it for complete coverage. Beyond the Principal Path it adds one file: the Digital Wallet case study, which repeats the ledger and idempotency moves of the Payment System.
 
 <!-- study-path-table senior -->
-### Senior Path (28 modules)
+### Senior Path (29 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -373,12 +373,13 @@ Every file in the section, from the foundations to the principal material, in th
 | 26 | [time_clocks_and_ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | module page only |
 | 27 | [failure_detection_and_membership](failure_detection_and_membership/failure_detection_and_membership.md) | module page only |
 | 28 | [consensus_algorithms](consensus_algorithms/consensus_algorithms.md) | module page only |
+| 30 | [event_sourcing_cqrs](event_sourcing_cqrs/event_sourcing_cqrs.md) | module page only |
 | 31 | [stream_processing](stream_processing/stream_processing.md) | module page only |
 
-**Not in this path** (4 of 32, Full Path only): `cell_based_architecture`, `multi_region_and_data_residency`, `event_sourcing_cqrs`, `data_platform_architecture`
+**Not in this path** (3 of 32, Full Path only): `cell_based_architecture`, `multi_region_and_data_residency`, `data_platform_architecture`
 <!-- /study-path-table -->
 
-Everything a senior engineer needs to pass a system design round and to run the result in production: build it, debug it, and say why it broke. It is the Full Path in the same order, without the four modules whose subject is a cost or architecture decision at organization scale. Each group below says why it is in the Senior Path.
+Everything a senior engineer needs to pass a system design round and to run the result in production: build it, debug it, and say why it broke. It is the Full Path in the same order, without the three modules whose subject is a cost or architecture decision at organization scale. Each group below says why it is in the Senior Path.
 
 | Group | Why it's tested |
 |-------|-----------------|
@@ -395,6 +396,7 @@ Everything a senior engineer needs to pass a system design round and to run the 
 | Security | AuthN vs AuthZ, sessions vs JWT, OAuth2/OIDC flows, and mTLS between services. Every design needs an answer to "who can call this" |
 | Operating the System | Metrics, logs, traces and SLOs, plus continuous profiling to find the function that burns the CPU in production |
 | Cluster Internals | Heartbeats, gossip and phi accrual for "is that node dead", then Raft leader election and quorum sizing for etcd, ZooKeeper and KRaft. The key-value store and message queue case studies need both |
+| Event Logs & Streams | The append-only event log with replay and projections, which the Google Docs operation log and the payment ledger use, then watermarks, windows and exactly-once state in stream processing |
 
 <!-- study-path-table principal -->
 ### Principal Path (32 modules)
@@ -435,7 +437,7 @@ Everything a senior engineer needs to pass a system design round and to run the 
 | 32 | [data_platform_architecture](data_platform_architecture/data_platform_architecture.md) | module page only |
 <!-- /study-path-table -->
 
-The Senior Path plus the judgment material a principal engineer needs: which approach at what cost, which failure domains, which migration, and what to tell a team not to do. The additions are cell-based architecture (blast-radius sizing), multi-region and data residency (active-active cost and legal limits), event sourcing and CQRS (when the log is worth its cost), data platform architecture (Lambda vs Kappa, warehouse vs lakehouse), and the backpressure and load-shedding deep dive (which work to drop under overload). In the case studies it adds Netflix, Google Maps, Object Storage, Metrics Monitoring, Local Delivery, Ad Click Aggregation and Stock Exchange.
+The Senior Path plus the judgment material a principal engineer needs: which approach at what cost, which failure domains, which migration, and what to tell a team not to do. The additions are cell-based architecture (blast-radius sizing), multi-region and data residency (active-active cost and legal limits), data platform architecture (Lambda vs Kappa, warehouse vs lakehouse), and the backpressure and load-shedding deep dive (which work to drop under overload). In the case studies it adds Google Maps, Local Delivery, Ad Click Aggregation and Stock Exchange.
 
 ---
 
@@ -486,9 +488,9 @@ A 6-week plan over the Senior Path. Each week covers its modules in learning ord
 | 3 | Edge, Big Bytes & Data Placement | CDN, Large Blobs and Media Pipelines, Consistent Hashing, Database Sharding, Scaling Reads and Writes | [Video Upload and Transcoding Pipeline](case_studies/design_youtube_upload_pipeline.md) |
 | 4 | Location, Search & Services | Geospatial Indexing, Search Systems, Microservices, Security and Auth | [Proximity Service](case_studies/design_proximity_service.md) |
 | 5 | Cross-Service Consistency & Failure Handling | Distributed Transactions, Coordination and Contention, Long-Running Tasks and Workflows, Observability, Resilience Patterns | [Payment System](case_studies/design_payment_system.md) |
-| 6 | Cluster Internals & Streams | Time, Clocks and Ordering, Failure Detection and Membership, Consensus Algorithms, Stream Processing | [Distributed Key-Value Store](case_studies/design_key_value_store.md) |
+| 6 | Cluster Internals & Streams | Time, Clocks and Ordering, Failure Detection and Membership, Consensus Algorithms, Event Sourcing & CQRS, Stream Processing | [Distributed Key-Value Store](case_studies/design_key_value_store.md) |
 
-For the Principal Path, add a seventh week: Cell-Based Architecture, Multi-Region and Data Residency, Event Sourcing & CQRS, Data Platform Architecture and the backpressure deep dive, with [Ad Click Event Aggregation](case_studies/design_ad_click_aggregation.md) as the case study.
+For the Principal Path, add a seventh week: Cell-Based Architecture, Multi-Region and Data Residency, Data Platform Architecture and the backpressure deep dive, with [Ad Click Event Aggregation](case_studies/design_ad_click_aggregation.md) as the case study.
 
 ---
 
@@ -616,7 +618,7 @@ The peak multiplier is the half everyone drops, and it is the half that decides 
 | requests/day | Total daily request volume |
 | 86,400 | Seconds in a day (`24 x 60 x 60`) — the only constant you must remember |
 | average RPS | `requests per day / 86,400` |
-| peak factor | 2-3x, from daily traffic cycles; higher for event-driven spikes |
+| peak factor | 3x, from daily traffic cycles; higher for event-driven spikes |
 | peak RPS | `average RPS x peak factor` — the number capacity planning actually uses |
 
 **Walk one example.** Take the 1-billion-per-day row all the way to a provisioning number:

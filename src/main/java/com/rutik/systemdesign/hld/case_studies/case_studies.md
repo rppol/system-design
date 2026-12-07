@@ -26,7 +26,7 @@ The case studies run in four stages, ordered by the modules they need. Read them
 
 ### Stage 1: foundation modules only
 
-These need only Phases 1 and 2: scaling, capacity math, load balancing, caching, database design, CAP, APIs, queues, realtime updates and rate limiting.
+These lean on Phases 1 and 2: scaling, capacity math, load balancing, caching, database design, CAP, APIs, queues, realtime updates and rate limiting. Some use a later concept (consistent hashing, CDN edge caching, Snowflake IDs, sharding, circuit breakers). Each study explains it where it first appears and links the module that teaches it.
 
 | Case Study | Primary Concern | Modules it needs | What It Teaches |
 |------------|----------------|------------------|----------------|
@@ -39,7 +39,7 @@ These need only Phases 1 and 2: scaling, capacity math, load balancing, caching,
 
 ### Stage 2: core building blocks
 
-These add the Phase 3 modules: CDN, large blobs, consistent hashing, sharding, geospatial and search indexes, distributed transactions, coordination, long-running work and resilience. No Phase 4 module is needed. Grouped by concern.
+These add the Phase 3 modules: CDN, large blobs, consistent hashing, sharding, geospatial and search indexes, distributed transactions, coordination, long-running work and resilience. No Phase 4 module is a prerequisite. Some studies link one as further reading. Grouped by concern.
 
 #### Search and the cache tier
 

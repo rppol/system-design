@@ -686,7 +686,7 @@ sequenceDiagram
 | **Orchestration** | A central saga orchestrator tells each service what to do and tracks state | Clear state machine in one place, easy to visualize | Orchestrator can become a bottleneck; introduces coupling to orchestrator |
 | **Choreography** | Services react to events and publish events to trigger the next step; no central coordinator | No central coordinator; truly decoupled | Harder to track overall saga state; debugging distributed choreography is complex |
 
-For the full deep-dive — compensating-transaction design, the Outbox pattern for atomic event publication, and a complete choreography vs. orchestration walkthrough with code — see [Event Sourcing & CQRS](../event_sourcing_cqrs/event_sourcing_cqrs.md).
+For the full deep-dive — compensating-transaction design, the Outbox pattern for atomic event publication, and a worked saga with its compensations — see [Distributed Transactions](../distributed_transactions/distributed_transactions.md) (§4.3 to §4.5, §6.3, §6.4). For how to make the orchestrator durable, see [Long-Running Tasks and Workflows](../long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) §4.7.
 
 For full coverage of 2PC, 3PC, TCC, the outbox pattern, and idempotency keys alongside the saga orchestration vs. choreography tradeoffs, see [Distributed Transactions](../distributed_transactions/distributed_transactions.md).
 

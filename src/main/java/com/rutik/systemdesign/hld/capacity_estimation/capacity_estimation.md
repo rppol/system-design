@@ -661,7 +661,7 @@ A candidate who says "we'll need a cache" because the estimated read QPS is 50x 
 Pick a plausible mix (e.g., "80% of events are small heartbeats at ~50 bytes, 20% are payload-bearing at ~5 KB") and compute a weighted average bytes/record from that mix, rather than anchoring on whichever number is easiest to remember. State the mix as an assumption the same way you'd state DAU — it's defensible even if it's not exactly right, and it keeps the rest of the storage chain (§6.2) self-consistent.
 
 **Q: Why is 10^5 seconds/day a useful rounding, given that a day actually has 86,400 seconds?**
-**Short:** It turns "divide by 86,400" into "divide by 10^5," a QPS underestimate of roughly 15% that the peak factor easily absorbs, traded for mental speed.
+**Short:** Dividing by 10^5 instead of 86,400 is fast mental math, and its QPS underestimate of roughly 15% is small enough for the peak factor to absorb.
 
 The ~15% error rounds in the non-conservative direction (it slightly *underestimates* QPS, since you're dividing by a bigger number than the true 86,400), but it's smaller than the error already baked into every other assumption in the chain (DAU guess, actions/user/day, peak factor). The peak factor applied in the next step (§6.1) is a 2x to 3x multiplier, so it covers the gap. Precision at that level was never the point (§8) — the point is finishing the arithmetic fast enough to spend the remaining interview time on the architecture the numbers justify.
 
@@ -686,7 +686,7 @@ For a read-heavy system (a 100:1 or 1000:1 read:write ratio is common — news f
 If peak QPS is 15,000 and load testing (or a reasonable assumption, stated as such) shows one server sustains ~500 req/s for this workload, that's 30 servers at bare capacity — then add N+1 or N+2 headroom so a single instance failure (or a rolling deploy) doesn't push the remaining fleet over its own limit. The "servers sustainable req/s" figure is workload-specific (a CPU-bound endpoint and a mostly-I/O-bound endpoint differ by an order of magnitude), so state it as an assumption rather than reusing a generic number across very different workloads.
 
 **Q: Why might a design deliberately accept a slightly wrong estimate rather than spend more time refining it?**
-**Short:** Because refining an estimate has a cost, and past the decision threshold it buys nothing.
+**Short:** Refining an estimate costs time, and once the number is past the threshold that decides the design, more precision changes nothing.
 
 Once an estimate has clearly landed on one side of the "does this cross the single-node threshold" line (§5.1), additional precision doesn't change any architecture decision — it only spends interview time or engineering time that could go toward the design itself. The discipline is knowing when to stop: an estimate is "done" the moment it's precise enough to justify the next decision, not when it's precise in some absolute sense.
 
@@ -696,7 +696,7 @@ Once an estimate has clearly landed on one side of the "does this cross the sing
 If peak QPS is 15,000 and the average database query takes 10ms, Little's Law gives the average number of concurrent in-flight queries as L = lambda x W = 15,000 x 0.01 = 150 — that's the number of connections the pool actually needs steady-state, not 15,000 (one per request per second), which wildly overprovisions a connection pool for a resource that's expensive per-connection on the database side. This is the same pattern as §6.4's chat example, applied to a connection pool instead of a message-processing budget.
 
 **Q: What's a reasonable read:write ratio to assume when a prompt gives you none, and how would you justify it?**
-**Short:** It depends entirely on the archetype (§4) — state the ratio and the reasoning, don't guess silently.
+**Short:** Pick it from the archetype, such as 100:1 to 1000:1 for a feed or catalog and write-heavy for metrics, and say the assumption out loud.
 
 A social feed or product catalog is typically read-heavy at 100:1 to 1000:1 (many more views than posts); a metrics/logging pipeline can be closer to write-heavy or even write-only from the service's own perspective, with reads happening asynchronously via a separate query path. There's no single universal ratio — the defensible move is naming the archetype the prompt resembles and stating the ratio that archetype implies, so the interviewer can push back on the *reasoning*, not just accept an unexplained number.
 
@@ -716,7 +716,7 @@ CDN-served bytes (static assets, cached API responses) typically cost less than 
 Capacity planning for a system that will run for the next 6-12 months needs to account for expected user growth over that window, not just current DAU — a service growing 10% month-over-month roughly doubles in 7 months, and provisioning for today's number guarantees a scramble well before the next planning cycle. State a growth assumption explicitly (e.g., "add 50% headroom for 6 months of projected growth") the same way every other assumption in this module gets stated, rather than silently under-provisioning.
 
 **Q: Why does a fan-out design (e.g., group chat, social feed) need a separate estimate from the raw write QPS?**
-**Short:** Because delivery volume is write QPS multiplied by group size or follower count, often 10-100x larger.
+**Short:** Fan-out delivery volume is write QPS multiplied by group size or follower count, often 10-100x the raw writes, so it needs its own estimate.
 
 A group-chat platform's raw message-send rate can look unremarkable — 1,000 writes/sec is nothing — while the actual *delivery* volume, once each write fans out to every group member, lands 50x higher (§6.6: 1,000 writes/sec becomes 50,000 average deliveries/sec). Sizing the system off the write rate alone under-provisions the delivery path by exactly that multiplier, which is why fan-out is treated as its own archetype (§4) rather than folded into ordinary write-heavy estimation.
 

@@ -164,7 +164,7 @@ Every location ping lands in Redis first, then fans out from a single Kafka topi
 
 ### Geohash for Spatial Indexing
 
-Geohash encodes a lat/lng coordinate into a short string:
+Geohash encodes a lat/lng coordinate into a short string (the full precision table, S2 and H3 are in [Geospatial Indexing](../geospatial_indexing/geospatial_indexing.md)):
 ```
 Precision 6: ~1.2 km × 0.6 km cell   (good for city-level density)
 Precision 7: ~153m × 153m cell        (good for street-level matching)
@@ -956,7 +956,8 @@ A: Kafka-based location ingestion is the first thing that breaks. At ~5M updates
 
 ## Cross-References
 
-- **Geospatial and consistent hashing theory** -> [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)
+- **Geohash, S2 and H3 cells, neighbor search and hot cells** -> [`../geospatial_indexing/geospatial_indexing.md`](../geospatial_indexing/geospatial_indexing.md)
+- **Consistent hashing theory** -> [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)
 - **Wide-column trip storage (Cassandra/Schemaless-style sharding)** -> [`../../database/wide_column_databases/wide_column_databases.md`](../../database/wide_column_databases/wide_column_databases.md)
 - **Redis internals for the hot driver-location index** -> [`../../database/key_value_stores/key_value_stores.md`](../../database/key_value_stores/key_value_stores.md)
 - **Sharding and resharding strategy (per-city domain boundaries)** -> [`../../database/sharding_and_partitioning/sharding_and_partitioning.md`](../../database/sharding_and_partitioning/sharding_and_partitioning.md)

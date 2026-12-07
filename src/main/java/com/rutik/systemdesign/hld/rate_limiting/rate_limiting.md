@@ -973,7 +973,7 @@ A: Use a centralized Redis instance. Each API server runs a Lua script that atom
 A: If a window is 1 minute, a client can send 100 requests at 00:59 and 100 more at 01:00. Both windows see 100 requests (within limit), but in the 2-second boundary period, 200 requests were processed — twice the intended rate. Sliding window approaches solve this.
 
 **Q: How does the Sliding Window Counter avoid the boundary spike while being memory efficient?**
-**Short:** It weights the previous window's count by remaining overlap, storing just two counters per client instead of every timestamp.
+**Short:** The sliding window counter weights the previous window's count by its remaining overlap, so it stores two counters per client instead of every timestamp.
 
 A: It uses the formula: `rate = curr_count + prev_count * (1 - elapsed/window_size)`. It only stores 2 counters per client (current and previous window counts), unlike Sliding Window Log which stores every timestamp. The approximation is accurate within ~1% for uniform traffic.
 

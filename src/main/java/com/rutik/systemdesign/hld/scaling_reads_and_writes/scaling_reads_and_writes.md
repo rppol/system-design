@@ -862,7 +862,7 @@ Define the budget as a product decision: "a feed may be 5 seconds stale, an acco
 not be stale at all."
 
 **Q: Where does a CDN sit on the read ladder and what can it not cache?**
-**Short:** It sits above the application cache and absorbs URL-identical responses at the edge, but not per-user or authorization-dependent content.
+**Short:** A CDN sits above the application cache and absorbs URL-identical responses at the edge, but cannot cache per-user or authorization-dependent content.
 
 A CDN serves responses identical for many users — public pages, images, popular search results —
 from the edge, so hits never reach the load balancer, the app tier or the cache. It is the only
@@ -872,7 +872,7 @@ it serves content up to its TTL stale. Split pages into a cacheable shell and a 
 API call to get most of the benefit.
 
 **Q: Fan-out on write is a read optimization. Where does it break?**
-**Short:** It breaks on entities with huge fan-out, where one write becomes millions, so those entities switch to fan-out on read.
+**Short:** Fan-out on write breaks on accounts with huge follower counts, where one write becomes millions, so those accounts switch to fan-out on read.
 
 Fan-out on write precomputes each reader's view at write time, which turns reads into single key
 lookups but multiplies each write by the number of readers. It breaks on high-fan-out entities:
@@ -891,10 +891,16 @@ write arithmetic — peak writes per logical key divided by the per-partition li
 not as large as possible. Where reads target a known item, use a calculated suffix such as a hash
 of the item id so the reader can compute which sub-key to query.
 
-**Q: Why does adding more read replicas eventually stop increasing read capacity?**
-**Short:** Each replica spends capacity replaying writes and adds connections and coordination, so returns diminish as writes and replica count grow.
+**Q: Which measurements show that one more read replica will add little read capacity?**
+**Short:** Measure the share of each replica's CPU and disk spent replaying writes, and its replay lag; the read capacity a new replica adds is only what replay leaves free.
 
-Each replica replays every write, so its contribution to reads is one node minus its replay
+Measure how much of each replica goes to replay. Compare a replica's CPU and disk I/O with no
+read traffic against its total capacity, and on PostgreSQL watch `replay_lag` in
+`pg_stat_replication` on the primary. If replay takes 60% of a node, the next replica adds only
+40% of a node for reads, and the primary must stream WAL to one more copy. If replay lag grows
+while read traffic is steady, replay is near the node's ceiling and more replicas cannot fix it.
+
+The reason it saturates: each replica replays every write, so its contribution to reads is one node minus its replay
 share, and that share grows with the write rate. Replicas also multiply connections and
 monitoring, and the Universal Scalability Law's coherence term grows with the number of copies
 that must stay in agreement. A cache in front of a few replicas usually buys more than a large
@@ -932,7 +938,7 @@ shed or throttle when even the partitioned store is full. That shows you know wh
 which problem, which is the actual question.
 
 **Q: What does DynamoDB adaptive capacity do for a hot item, and what does it not do?**
-**Short:** It can move a hot item onto its own partition, but that item stays capped at 3,000 read and 1,000 write units per second.
+**Short:** DynamoDB adaptive capacity can move a hot item onto its own partition, but that item stays capped at 3,000 read and 1,000 write units per second.
 
 Adaptive capacity rebalances partitions so a consistently hot item can end up alone on a
 partition, which stops it from throttling its neighbours. AWS states that the item is still limited

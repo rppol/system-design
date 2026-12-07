@@ -112,20 +112,11 @@ even in scope.
 | **Bandwidth** | QPS x payload size | CDN necessity, egress cost, NIC saturation |
 | **Connections** | concurrent users x connections/user | Push vs. poll, load-balancer and gateway fleet size |
 
-**The four rules that keep the arithmetic honest.**
-
-1. **Peak, never average.** `avg QPS = daily_ops / 86,400` (round 86,400 to 100k and take the
-   error). Real traffic is not flat: apply a peak factor of **3x** for a consumer app with a
-   daily cycle, and 5-10x if the product has scheduled events (a match kickoff, a flash sale,
-   a daily reset). Sizing on average QPS is the single most common estimation error, and it
-   fails at exactly the moment anyone is watching.
-2. **Replication multiplies storage; it does not multiply QPS capacity for writes.** Three
-   replicas means **3x** the bytes on disk, and every write is applied three times. Read
-   capacity scales with replicas; write capacity does not.
-3. **Indexes are not free.** Budget **20-40%** on top of raw row bytes for secondary
-   indexes, and remember that every added index taxes every write.
-4. **Storage is meaningless without a retention window.** "1 TB/day" is not a number; "1
-   TB/day retained 90 days, then downsampled" is.
+Size for peak, never average: `avg QPS = daily_ops / 86,400`, then apply a peak factor of
+**3x** for a consumer app with a daily cycle. The full method (the peak factor for spiky
+products, replication, index overhead, retention, the latency ladder and the 10x re-size) is
+in [Capacity Estimation](../capacity_estimation/capacity_estimation.md). The one worked
+example below is the one this page's scaling arguments lean on.
 
 **Worked example — a photo-sharing service at 10M DAU.**
 
@@ -163,36 +154,11 @@ cacheable, storage belongs in object storage rather than a database, and **egres
 dominant cost** — so the CDN and the cache-hit-rate target are the load-bearing decisions,
 not the application tier. That is what the estimate is for.
 
-**Re-size at 10x before you commit.** Multiply DAU by ten and re-read the four numbers:
-17,000 QPS, 11 PB/year, 68 Gbps, about $380k/month egress. If an architecture survives the 10x
-pass with the same shape and only more instances of each box, it scales. If a box has to
-change *kind* — one Postgres becomes a sharded fleet, one region becomes many — that is
-where the interesting design work is, and naming it is worth more than the estimate itself.
-
-**Latency numbers worth memorizing.** Every capacity claim eventually reduces to "how long
-does this operation take". Carry one ladder, in orders of magnitude, and scale it to human
-time so the ratios stick:
-
-| Operation | Time | If 1 ns were 1 second |
-|---|---|---|
-| L1 cache reference | ~1 ns | 1 second |
-| Branch mispredict | ~3 ns | 3 seconds |
-| L2 cache reference | ~4 ns | 4 seconds |
-| Main memory reference | ~100 ns | 1.7 minutes |
-| Compress 1 KB (Snappy) | ~2 us | 33 minutes |
-| SSD random read | ~16 us | 4.4 hours |
-| Read 1 MB sequentially from memory | ~50 us | 14 hours |
-| Read 1 MB sequentially from NVMe SSD | ~200 us | 2.3 days |
-| Round trip within the same datacenter | ~500 us | 5.8 days |
-| Disk seek (spinning) | ~2 ms | 23 days |
-| Read 1 MB sequentially from disk | ~5 ms | 58 days |
-| Round trip California to Netherlands | ~150 ms | 4.8 years |
-
-The two ratios that decide architectures: **a memory reference is roughly 100x faster than
-an SSD random read and about a million times faster than a cross-continent round trip**, which is why a cache hit and a cache miss
-are different products; and a **same-datacenter round trip is ~500 us**, which is why a
-request that makes 20 sequential service calls has already spent 10 ms before doing any work
-— the argument for parallel fan-out over a call chain.
+Two latency figures from [Capacity Estimation](../capacity_estimation/capacity_estimation.md)
+§5.2 decide scaling shapes on this page: a memory reference (~100 ns) is about a million times
+faster than a cross-continent round trip (~150 ms), which is why a cache hit and a cache miss
+are different products, and a same-datacenter round trip is ~500 us, so a request that makes 20
+sequential service calls has spent 10 ms before doing any work.
 
 ---
 

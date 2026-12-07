@@ -298,7 +298,7 @@ The split costs a second lookup on hydration, and it buys back the properties th
 - Built-in TTL support for ephemeral data
 
 ### Tweet ID: Snowflake
-Twitter's Snowflake generates 64-bit unique IDs:
+Twitter's Snowflake generates 64-bit unique IDs (the full design, with clock skew and worker-ID assignment, is in [Design a Distributed Unique ID Generator](design_distributed_unique_id.md)):
 ```
 [41 bits: timestamp ms] [10 bits: machine id] [12 bits: sequence]
 ```
@@ -871,9 +871,9 @@ A: It's an empirically-tuned constant balancing two costs: set it too low, and t
 ## Cross-References
 
 - **Manhattan / wide-column tweet storage** -> [`../../database/wide_column_databases/`](../../database/wide_column_databases/wide_column_databases.md), [`../../database/key_value_stores/`](../../database/key_value_stores/key_value_stores.md)
-- **Fan-out pipeline on Kafka** -> [`../../backend/kafka_deep_dive/`](../../backend/kafka_deep_dive/kafka_deep_dive.md)
-- **Redis timeline cache + cold-start mitigation** -> [`../../backend/caching_strategies_deep_dive/`](../../backend/caching_strategies_deep_dive/caching_strategies_deep_dive.md), [`../../database/database_caching_patterns/`](../../database/database_caching_patterns/database_caching_patterns.md)
-- **Sharding the tweet/social-graph stores** -> [`../../database/sharding_and_partitioning/`](../../database/sharding_and_partitioning/sharding_and_partitioning.md), [`../../hld/consistent_hashing/`](../consistent_hashing/consistent_hashing.md)
+- **Fan-out pipeline on Kafka** -> [`../message_queues/message_queues.md`](../message_queues/message_queues.md), [`../../backend/kafka_deep_dive/`](../../backend/kafka_deep_dive/kafka_deep_dive.md)
+- **Redis timeline cache + cold-start mitigation** -> [`../caching/caching.md`](../caching/caching.md), [`../../backend/caching_strategies_deep_dive/`](../../backend/caching_strategies_deep_dive/caching_strategies_deep_dive.md), [`../../database/database_caching_patterns/`](../../database/database_caching_patterns/database_caching_patterns.md)
+- **Sharding the tweet/social-graph stores** -> [`../../database/sharding_and_partitioning/`](../../database/sharding_and_partitioning/sharding_and_partitioning.md), [`../../hld/consistent_hashing/`](../consistent_hashing/consistent_hashing.md), [`../database_sharding/database_sharding.md`](../database_sharding/database_sharding.md)
 - **Snowflake ID generator implementation** -> [`../../java/case_studies/design_snowflake_id_generator_java.md`](../../java/case_studies/design_snowflake_id_generator_java.md)
 - **Rate-limiting fan-out writes for near-celebrity accounts** -> [`../rate_limiting/rate_limiting.md`](../rate_limiting/rate_limiting.md)
 - **The read and write ladders that fan-out-on-write vs. fan-out-on-read sit on** -> [`../scaling_reads_and_writes/scaling_reads_and_writes.md`](../scaling_reads_and_writes/scaling_reads_and_writes.md)
