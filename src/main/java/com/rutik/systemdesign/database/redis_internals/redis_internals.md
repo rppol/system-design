@@ -2,13 +2,11 @@
 
 ## 1. Concept Overview
 
-> **Version anchor (2026-10-19).** **Redis Open Source 8.10.2** (17 Sep 2026) is current; the
-> 17 September patch set also shipped **8.8.3**, **8.6.7**, **8.4.7** and **8.2.10**, and the
-> older lines last shipped on 17 August 2026 as **7.4.11**, **7.2.16** and **6.2.24**, in the
-> same patch set as the 8.6.6 security release. **Valkey 9.1.2** (1 Sep 2026, with 9.0.6) is the Linux
-> Foundation fork's current release, and **9.2.0-rc1** followed on 16 Sep 2026.
+> **Version anchor (2026-12-07).** **Redis Open Source 8.12** is current: 8.12.0 shipped on
+> 22 November 2026 and was patched as **8.12.1**, alongside **8.10.4**. **Valkey 9.2.0**
+> (18 November 2026) is the Linux Foundation fork's current release.
 > Redis 8 is **tri-licensed RSALv2 / SSPLv1 / AGPLv3**; Valkey is **BSD-3-Clause**. Behaviour that
-> arrived in a specific release is tagged inline as `[8.0]`, `[8.8]`, `[8.10]`, `[7.0]`,
+> arrived in a specific release is tagged inline as `[8.0]`, `[8.8]`, `[8.12]`, `[7.0]`,
 > `[Valkey 9.0]` — nothing here is called "current" without naming the release it landed in.
 
 ### What this page is, and what it is not
@@ -57,6 +55,8 @@ timeline
     May 2026  : 19 May - Valkey 9.1 - lock-free IO-thread queues, embedded-string threshold 64 to 128
               : 25 May - Redis 8.8 - Array type, INCREX, XNACK
     Jul 2026  : 21 Jul - Valkey 9.1.1 : 29 Jul - Redis 8.10 - compact hashes, HIMPORT, BACKUP
+    Nov 2026  : 18 Nov - Valkey 9.2 - forkless saves, B+ tree sorted sets, HOTKEYS
+              : 22 Nov - Redis 8.12 - compressed bitmaps, set member TTL, BLESS
 ```
 
 **The honest reading.** AGPLv3 is OSI-approved, so by the standard definition Redis 8 *is* open
@@ -69,19 +69,22 @@ And Valkey did not fold when the licence changed back. It is the **default engin
 ElastiCache and MemoryDB**, it is developed by a vendor-neutral group under the Linux Foundation,
 and the two projects have genuinely **diverged**:
 
-| Capability | Redis 8.10 | Valkey 9.1 |
+| Capability | Redis 8.12 | Valkey 9.2 |
 |---|---|---|
 | Licence | RSALv2 / SSPLv1 / AGPLv3 (pick one) | BSD-3-Clause |
 | Query engine, JSON, time series, probabilistic types | In core `[8.0]` (`FT.*`, `JSON.*`, `TS.*`, `BF.*`) | Not present; separate modules or another store |
 | Multi-database in cluster mode | No — db0 only | Yes `[Valkey 9.0]` |
-| Atomic slot migration | No — `MIGRATE`-based, key by key | Yes `[Valkey 9.0]` |
+| Atomic slot migration | Yes `[8.4]` (`CLUSTER MIGRATION IMPORT`) | Yes `[Valkey 9.0]` |
 | Database-level ACLs | No | Yes `[Valkey 9.1]` |
 | Hash-field TTL | Yes `[7.4]` (`HEXPIRE`) | Yes `[Valkey 9.0]` |
-| Newest types | Vector set `[8.0]`, array `[8.8]`, compact hashes `[8.10]` | Not present |
+| Set-member TTL | Yes `[8.12]` (`SEXPIRE`) | No |
+| Large sorted set encoding | B+ tree `[8.12]` | B+ tree, `OBJECT ENCODING` reports `btree` `[Valkey 9.2]` |
+| Snapshot without `fork()` | No | Opt-in forkless saves `[Valkey 9.2]` |
+| Newest types | Vector set `[8.0]`, array `[8.8]`, compact hashes `[8.10]`, compressed bitmaps `[8.12]` | Not present |
 | I/O threading | Reimplemented `[8.0]` | Lock-free queues `[Valkey 9.1]` |
 
 This is a live engineering choice, not a footnote. If you need the query engine or JSON, you need
-Redis. If you need BSD, multi-DB cluster mode, or a managed AWS default, you need Valkey. Everything
+Redis. If you need BSD, multi-DB cluster mode, forkless snapshots, or a managed AWS default, you need Valkey. Everything
 else in this module — encodings, eviction, fork, replication, slots — is common to both, and where
 it is not, the row above says so.
 
@@ -359,7 +362,12 @@ ability to keep working across a rehash.
 
 ### 4.7 skiplist — and where the derivation lives
 
-A large sorted set is a **dual** structure: a `zskiplist` plus a `dict`. The category-level
+`[8.12]` `[Valkey 9.2]` Both engines now have a **B+ tree** encoding for large sorted sets; Valkey
+9.2 uses it instead of the skiplist, and `OBJECT ENCODING` there reports `btree`. The skiplist
+below is the encoding of Redis 8.10, Valkey 9.1 and earlier, so check `OBJECT ENCODING` on your own
+server before you reason about a large sorted set's memory.
+
+On those releases a large sorted set is a **dual** structure: a `zskiplist` plus a `dict`. The category-level
 derivation of why `O(log n)` holds, and the worked 50M-member hop count, is in
 [Key-Value Stores §5](../key_value_stores/key_value_stores.md) — it is not repeated here. What
 belongs on this page is the Redis-specific constants and the one field the derivation does not
@@ -410,6 +418,7 @@ transition is **one-way**.
   zset     members <= zset-max-listpack-entries  (128)    listpack      O(n)    lowest
            AND every member <= 64 bytes
   zset     either threshold crossed                       skiplist      O(log n) 5x
+           (B+ tree on Redis 8.12 and Valkey 9.2, see 4.7)
   -------- --------------------------------------------- ------------ -------- ------
   stream   always                                         stream        O(log n) n/a
 ```
@@ -456,7 +465,10 @@ they inherit those structures' costs.
 - **Bitmap** is also a **string**, addressed by bit offset. `SETBIT key 100000000 1` allocates a
   12.5 MB string immediately, because the string must be dense up to the highest bit set — the
   single most common way to accidentally allocate a large value. `BITCOUNT`/`BITPOS` take
-  `BYTE`/`BIT` ranges; `BITFIELD` packs several small counters into one string.
+  `BYTE`/`BIT` ranges; `BITFIELD` packs several small counters into one string. `[8.12]` Redis
+  folds in roaring compressed bitmaps, which store a sparse bitmap without that dense allocation;
+  they are off by default and turned on with `bitmap-default-roaring`, and `BITRANGEINTARRAY`
+  returns the offsets of set bits in a range.
 - **Geo** is a **sorted set**. `GEOADD` interleaves latitude and longitude into a **52-bit geohash**
   (26 bits per coordinate) and stores it as the *score*, so a proximity search is a set of score
   range queries over neighbouring geohash boxes. That is why `ZRANGE` on a geo key works and returns
@@ -487,13 +499,20 @@ they inherit those structures' costs.
   `INCR`-then-`EXPIRE` race that every rate limiter has to work around in Lua) and `XNACK`
   (explicitly negative-acknowledge a stream entry, returning it to the pending list without waiting
   for the idle timeout that `XAUTOCLAIM` needs).
-- **Compact hashes** `[8.10]` — a lower-overhead hashtable representation for large hashes, aimed
-  squarely at the 5× cliff in §4.8: it narrows the gap between `listpack` and `hashtable` so that
-  crossing `hash-max-listpack-entries` is less punishing. It does not remove the cliff, and it does
-  not make the transition reversible. Shipped alongside `HIMPORT` (bulk-load a hash without a
-  round trip per field) and `BACKUP` (a server-side backup command).
+- **Compact hashes** `[8.10]`: a hash encoding that stores the field names **once** for all keys
+  that share the same set of fields (a shared template), so a million `user:*` hashes with the same
+  20 field names stop paying for those names a million times. `MEMORY USAGE` reports a key's own
+  bytes plus its share of the template, and `INFO` shows `hash_templates` and
+  `used_memory_hash_templates`. It does not make the listpack-to-hashtable conversion of §4.8
+  reversible. Shipped alongside `HIMPORT` (high-throughput bulk insertion of compact hashes) and
+  `BACKUP` (node-side backup and restore built on multi-part AOF).
+- **Compressed bitmaps** `[8.12]`: roaring bitmaps folded into core, opt-in (§4.9).
+- **Set-member expiration** `[8.12]`: the set equivalent of hash-field TTL:
+  `SEXPIRE` / `SPEXPIRE` / `SEXPIREAT` / `SPEXPIREAT` set a TTL on one member, and `STTL` /
+  `SPTTL` / `SEXPIRETIME` / `SPEXPIRETIME` read it.
 
-All three are Redis-only; there is no Valkey equivalent as of 9.1.
+The vector set, array, compact hash and compressed bitmap types are Redis-only; Valkey 9.2 has
+none of them.
 
 ---
 
@@ -837,6 +856,11 @@ Three facts about this list that cost people incidents:
 3. **A `volatile-*` policy with no volatile keys behaves exactly like `noeviction`.** There are no
    candidates, so the write is rejected. This is the classic "we set allkeys... no wait, we set
    volatile-lru and nothing evicts" outage.
+
+`[8.12]` `BLESS SET` marks keys that eviction must skip, so a small set of keys that must stay
+resident can share a node with an LRU or LFU cache. `BLESS GET`, `BLESS SCAN` and `BLESS CLEAR`
+read and remove the marks. Protected keys still count toward `maxmemory`, so protect too many and
+the node is back to `noeviction` behaviour for the rest.
 
 Eviction runs **before each write command** when `used_memory > maxmemory`, and again from
 `serverCron` — not on a timer alone. It frees in a loop until it is back under the ceiling, which is
@@ -1192,8 +1216,20 @@ detecting, and is a genuinely common misconfiguration.
   cluster-allow-replica-migration yes
 ```
 
-**A live slot migration, command by command.** This is what `redis-cli --cluster reshard` runs
-underneath, and knowing the sequence is how you reason about the failure modes:
+**Atomic slot migration `[8.4]`.** On Redis 8.4 and later you start a migration on the
+**destination** node with `CLUSTER MIGRATION IMPORT <start-slot> <end-slot>`. The destination
+pulls a snapshot of the slot range, then streams the writes that arrive during the copy. When the
+lag drops under `cluster-slot-migration-handoff-max-lag-bytes` (default 1 MB), the source pauses
+writes for the slots, sends the rest, and ownership moves in one step. If the handoff does not
+finish within `cluster-slot-migration-write-pause-timeout` (default 10 s), the source resumes
+writes and the migration fails, with no keys split between the nodes. `CLUSTER MIGRATION STATUS`
+and `CLUSTER MIGRATION CANCEL` watch and stop a task. Clients never see `ASK` for the slot, only
+one `MOVED` after the handoff. From Redis 8.10, `redis-cli --cluster reshard` and `rebalance` use
+this path.
+
+**The key-by-key migration, command by command.** This is the path on Redis 8.2 and older and
+the manual path on any version. It is also the source of most redirect bugs that client libraries
+still have, so knowing the sequence is how you reason about the failure modes:
 
 ```bash
 # 1. Mark intent on BOTH nodes. Order matters: importing first, so the
@@ -1249,9 +1285,9 @@ no coarser.
 **The other cluster-mode restrictions**, which decide whether an application can move to Cluster at
 all: only database 0 exists (`SELECT 1` fails); multi-key commands, `MULTI` blocks and Lua `KEYS`
 must resolve to a single slot; and plain Pub/Sub broadcasts to the entire cluster over the bus,
-which is what sharded Pub/Sub `[7.0]` exists to fix (§6.13). `[Valkey 9.0]` removes two of these:
-multi-DB in cluster mode, and atomic slot migration that replaces the key-by-key `MIGRATE` loop
-above.
+which is what sharded Pub/Sub `[7.0]` exists to fix (§6.13). `[Valkey 9.0]` removes the first
+of these with multi-DB in cluster mode, and adds its own atomic slot migration; Redis keeps db0
+only.
 
 ### 6.10 Distributed locks — the honest section
 
@@ -1279,6 +1315,9 @@ else
   return 0
 end
 ```
+
+`[8.4]` `DELEX lock:order:42 IFEQ <unique-token>` does the same compare-and-delete as one native
+command, with no script to load or cache.
 
 **Step 2 — and it is still not safe across a failover, for a reason that has nothing to do with GC
 pauses.** Replication is asynchronous. Therefore:
@@ -1658,13 +1697,13 @@ trade, not a free win.
 
 ### 8.4 Redis vs the neighbours
 
-| | Redis 8.10 | Valkey 9.1 | Memcached | Dragonfly | Garnet |
+| | Redis 8.12 | Valkey 9.2 | Memcached | Dragonfly | Garnet |
 |---|---|---|---|---|---|
 | Licence | RSALv2/SSPL/AGPL | BSD-3 | BSD | BSL | MIT |
 | Threading | 1 command thread + io-threads | Same + lock-free queues | Fully multi-threaded | Multi-threaded shared-nothing | Multi-threaded |
 | Data structures | Full, plus query engine/JSON/TS | Full | Strings only | Redis-compatible | Redis-compatible |
 | Persistence | RDB + AOF | RDB + AOF | None | Snapshots | Checkpoints |
-| Cluster | Built in | Built in, atomic migration | Client-side | Built in | Built in |
+| Cluster | Built in, atomic migration `[8.4]` | Built in, atomic migration, multi-DB | Client-side | Built in | Built in |
 | Reach for it when | You want the ecosystem and the extra types | You want BSD or AWS defaults | Pure string cache, max throughput per core | Vertical scale on one big box | .NET shop wanting Redis wire protocol |
 
 ---
@@ -1735,7 +1774,7 @@ redis-cli DEL product:88231                 # only a delete-and-rewrite reclaims
 
 The fix was to split the locale map into a second key, `product:88231:i18n`, keeping both under the
 threshold, and to alert on `OBJECT ENCODING` for a sample of keys in CI. `[8.10]`'s compact hashes
-soften this cliff; they do not remove it, and they do not make it reversible.
+share field names across keys with the same fields; they do not make the conversion reversible.
 
 **Pitfall 3: `KEYS` in a health check.**
 A Kubernetes liveness probe ran `KEYS health:*` every 10 seconds. At 200K keys it took 4 ms and
@@ -1797,12 +1836,12 @@ every 100 ms surrendered to reclamation, for eleven minutes. p99 tripled on a sc
 
 ### 11.1 The servers
 
-- **Redis**: the server itself, 8.10.2 current, tri-licensed RSALv2/SSPLv1/AGPLv3, with the query
+- **Redis**: the server itself, 8.12 current (8.12.1), tri-licensed RSALv2/SSPLv1/AGPLv3, with the query
   engine, JSON, time-series and probabilistic types folded into core since `[8.0]`, plus the native
   HNSW-backed **vector set** type (`VADD`/`VSIM`) added in the same release.
-- **Valkey**: the BSD-3-Clause Linux Foundation fork from 7.2.4, 9.1.2 current, wire-compatible and
-  the default engine on AWS ElastiCache and MemoryDB, with multi-DB cluster mode and atomic slot
-  migration that Redis has no equivalent of.
+- **Valkey**: the BSD-3-Clause Linux Foundation fork from 7.2.4, 9.2.0 current, wire-compatible and
+  the default engine on AWS ElastiCache and MemoryDB, with multi-DB cluster mode, database-level
+  ACLs and forkless saves that Redis has no equivalent of.
 - **Redis Sentinel** — the HA supervisor for an unsharded primary-replica set: quorum failure
   detection, replica promotion, and config push to Sentinel-aware clients. Always name it in full;
   a bare "Sentinel" collides with Alibaba's flow-control library.
@@ -1904,7 +1943,7 @@ The single-threaded claim applies to the command execution path only. A Redis 8 
 **Q: A hash briefly grew to 513 fields and memory jumped 5x. It is back to 40 fields — why is memory still high?**
 **Short:** Encoding upgrades are one-way, so the hash converted from listpack to hashtable and will never convert back.
 
-Crossing `hash-max-listpack-entries` (512) or `hash-max-listpack-value` (64 bytes) converts the object from `listpack` — a contiguous, pointer-free byte array — to `hashtable`, which costs roughly five times more for the same data. Redis never converts back, for the life of the key: checking on every removal would cost a size computation per delete, and the conversion is an allocation plus a full copy, so a key oscillating around the boundary would thrash. Confirm with `OBJECT ENCODING`, which is the only ground truth — the config tells you the threshold, not the current state. The only way to reclaim the memory is `DEL` and rewrite. `[8.10]`'s compact hashes narrow the gap but neither remove the cliff nor make it reversible.
+Crossing `hash-max-listpack-entries` (512) or `hash-max-listpack-value` (64 bytes) converts the object from `listpack` — a contiguous, pointer-free byte array — to `hashtable`, which costs roughly five times more for the same data. Redis never converts back, for the life of the key: checking on every removal would cost a size computation per delete, and the conversion is an allocation plus a full copy, so a key oscillating around the boundary would thrash. Confirm with `OBJECT ENCODING`, which is the only ground truth — the config tells you the threshold, not the current state. The only way to reclaim the memory is `DEL` and rewrite. `[8.10]`'s compact hashes share field names across keys with the same fields, but they do not make the conversion reversible.
 
 **Q: Your p99 is 40ms but SLOWLOG is completely empty. Where is the time going?**
 **Short:** SLOWLOG times command execution only, so it cannot see fork, fsync, queue wait, expire bursts, rehash slices or swap.
@@ -1941,10 +1980,10 @@ A replica reconnects with `PSYNC <replid> <offset>`; if the offset is still insi
 
 `mem_fragmentation_ratio` is `used_memory_rss / used_memory`, so it counts everything RSS counts: code, thread stacks, and crucially the pages duplicated by a recent `BGSAVE` fork. After a snapshot on a write-heavy instance it routinely reads 1.8–2.0 and settles back over minutes. `allocator_frag_ratio` is `allocator_active / allocator_allocated` and is the number that actually says jemalloc is holding pages it cannot reuse. So 1.9 with an allocator ratio of 1.05 means a fork or a past peak, and buying RAM fixes nothing; 1.9 with an allocator ratio of 1.6 is real fragmentation, where `MEMORY PURGE` returns free pages to the OS and `activedefrag yes` relocates live objects into fuller size classes under a CPU budget. A ratio below 1.0 is the serious reading: part of the dataset has been swapped to disk.
 
-**Q: Walk me through what happens on the wire when a client hits a key during a live slot migration.**
-**Short:** The source replies ASK for keys already moved, and the client must send ASKING to the destination without updating its slot map.
+**Q: What happens on the wire when a client hits a key during a live slot migration?**
+**Short:** In a key-by-key migration the source replies ASK for moved keys, while an atomic migration on Redis 8.4+ gives only one MOVED at handoff.
 
-`MOVED` and `ASK` mean different things and conflating them corrupts the client's routing. During a migration the source holds `MIGRATING` and the destination holds `IMPORTING`. If the key is still on the source, the command executes normally. If that specific key has already been moved, the source replies `ASK <slot> <host:port>` — a one-key, one-time redirect. The client must **not** update its cached slot map, because the slot's owner has not changed yet; it sends `ASKING` on that connection first, which sets a one-shot flag telling the destination "I know you do not own this slot yet", then the command. Only when the reshard completes with `CLUSTER SETSLOT <slot> NODE <id>` does the source start replying `MOVED`, which *is* the signal to update the map. A multi-key command spanning keys on both sides gets `-TRYAGAIN`, and should be retried after a short backoff.
+`MOVED` and `ASK` mean different things and conflating them corrupts the client's routing. During a migration the source holds `MIGRATING` and the destination holds `IMPORTING`. If the key is still on the source, the command executes normally. If that specific key has already been moved, the source replies `ASK <slot> <host:port>` — a one-key, one-time redirect. The client must **not** update its cached slot map, because the slot's owner has not changed yet; it sends `ASKING` on that connection first, which sets a one-shot flag telling the destination "I know you do not own this slot yet", then the command. Only when the reshard completes with `CLUSTER SETSLOT <slot> NODE <id>` does the source start replying `MOVED`, which *is* the signal to update the map. A multi-key command spanning keys on both sides gets `-TRYAGAIN`, and should be retried after a short backoff. All of that is the key-by-key path. With atomic slot migration `[8.4]` (`CLUSTER MIGRATION IMPORT`, and `redis-cli --cluster reshard` from 8.10) the source keeps serving every key in the slot until a short write pause at handoff, so the client sees no `ASK` and no `-TRYAGAIN`, only one `MOVED` after ownership moves. A client library still needs the `ASK` path, because a manual or pre-8.4 migration can happen on any cluster it connects to.
 
 **Q: You need atomic multi-key operations in Redis Cluster. What do you do, and what is the trap?**
 **Short:** Use a hash tag so the keys share a slot — the trap is tagging too coarsely and creating a permanent hot slot.
@@ -2024,7 +2063,7 @@ Per-key overhead alone is about 90–100 bytes for a small string — key SDS, `
 **Q: Is Redis open source in 2026, and does Valkey still matter?**
 **Short:** Redis 8 is tri-licensed with AGPLv3 among them so it qualifies, but tri-licensing means redistributors still choose, and Valkey has diverged rather than folded.
 
-The timeline: BSD through 7.2.4, then a move to dual RSALv2/SSPLv1 on 20 March 2024, with Valkey forked from that last BSD release eight days later under the Linux Foundation. On 1 May 2025 Redis added AGPLv3 as a third option — OSI-approved, so by the standard definition Redis 8 is open source again — and Redis 8.0 GA followed a day later with the former modules folded into core. The honest caveat is that tri-licensing means a redistributor still picks one, so an organisation that cannot ship AGPL is left choosing between two non-open-source licences. Valkey did not fold: it is the default engine on AWS ElastiCache and MemoryDB, and the projects have genuinely diverged — multi-DB cluster mode, atomic slot migration and database-level ACLs exist only in Valkey, while the query engine, JSON and time-series types exist only in Redis. Pick on capabilities and licence policy, not on which one is "the real Redis".
+The timeline: BSD through 7.2.4, then a move to dual RSALv2/SSPLv1 on 20 March 2024, with Valkey forked from that last BSD release eight days later under the Linux Foundation. On 1 May 2025 Redis added AGPLv3 as a third option — OSI-approved, so by the standard definition Redis 8 is open source again — and Redis 8.0 GA followed a day later with the former modules folded into core. The honest caveat is that tri-licensing means a redistributor still picks one, so an organisation that cannot ship AGPL is left choosing between two non-open-source licences. Valkey did not fold: it is the default engine on AWS ElastiCache and MemoryDB, and the projects have genuinely diverged — multi-DB cluster mode, database-level ACLs and forkless saves exist only in Valkey, while the query engine, JSON and time-series types exist only in Redis. Pick on capabilities and licence policy, not on which one is "the real Redis".
 
 **Q: You changed a config with CONFIG SET during an incident and it recurred weeks later. Why?**
 **Short:** CONFIG SET changes only the running process — without CONFIG REWRITE the next restart silently reverts to redis.conf.

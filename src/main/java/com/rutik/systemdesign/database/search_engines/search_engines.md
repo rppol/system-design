@@ -15,7 +15,7 @@ Search engine databases (Elasticsearch, OpenSearch, Solr) are built on top of Ap
 
 ## 2. Intuition
 
-An inverted index is like a book's index: instead of "what's on page 42?" (forward index), it answers "on which pages does 'database' appear?" (inverted). Every word maps to a list of documents containing it — making keyword search O(1) for any term regardless of corpus size.
+An inverted index is like a book's index: instead of "what's on page 42?" (forward index), it answers "on which pages does 'database' appear?" (inverted). Every word maps to a list of documents containing it, so finding a term costs a dictionary lookup, and the work after that grows with the number of matches, not with the corpus size.
 
 - **Key insight**: Elasticsearch is optimized for search, not storage. It provides near-real-time (NRT) search with a 1-second default refresh interval. It is eventually consistent by design. Never use it as a primary source of truth.
 
@@ -211,10 +211,11 @@ Index: a logical namespace
   Replica shard: copy of primary for HA and read scale
 
 Shard sizing:
-  Recommended shard size: 10-50GB
-  Max documents per shard: ~2 billion (Lucene limit)
-  Recommended shards per node: no more than 20 per GB heap
-  Warning triggered: > 1000 shards per node
+  Recommended shard size: 10-50GB, and under 200M documents
+  Hard Lucene limit: ~2.1 billion documents per shard
+  Heap: no fixed shards-per-GB ratio; each mapped field costs heap per segment
+  cluster.max_shards_per_node = 1000 (non-frozen) is a hard limit:
+    index creation fails past 1000 x non-frozen data nodes
 
 Routing:
   routing_factor = index.number_of_routing_shards / index.number_of_shards
@@ -238,14 +239,14 @@ routing-factor arithmetic.
 
 | Symbol | What it is |
 |--------|------------|
-| `number_of_shards` | Primary shards. The divisor in routing. Immutable after index creation |
+| `number_of_shards` | Primary shards. The divisor in routing. Changes only through `_split`, `_shrink` or a reindex |
 | `target_shard_size_GB` | Your chosen point in the 10-50GB band. 40GB is a common default |
 | `ceil(total_GB / target_GB)` | The sizing rule — round up, because a partial shard still needs a whole one |
 | `number_of_replicas` | Copies of each primary. Multiplies both storage and read capacity |
 | `hash(document_id) % shards` | Routing. Deterministic, uniform, and count-dependent |
 
-**Walk one example.** A log index projected to hold 1.2 TB, targeting 40GB shards, on nodes
-with 30GB heap:
+**Walk one example.** A log index projected to hold 1.2 TB, targeting 40GB shards, on a
+4-node data tier:
 
 ```
   primaries : ceil(1200 GB / 40 GB)             = 30 shards
@@ -253,11 +254,11 @@ with 30GB heap:
   replicas=1: 30 primaries + 30 replicas        = 60 shards total
   storage   : 1.2 TB x 2                        = 2.4 TB on disk
   routing   : shard = hash(doc_id) % 30         -> a fixed 1-of-30 choice
-  node cap  : 30 GB heap x 20 shards per GB     = 600 shards per node ceiling
+  shard cap : 4 nodes x 1000 max_shards_per_node = 4000 open shards cluster-wide
 ```
 
-60 shards sits far under both the 600-shard heap budget and the 1000-shard warning, so this
-cluster has room. Contrast the over-sharding war story in Section 10: 50 shards for 500MB
+60 shards sits far under the 4000-shard limit, so this cluster has room for many more
+indices. Contrast the over-sharding war story in Section 10: 50 shards for 500MB
 is `500 / 50 = 10 MB` each — 4000x below the 40GB target here. The correct answer there is
 `ceil(0.5 GB / 40 GB) = 1` shard, and the cluster paid coordination overhead on 49
 unnecessary ones.
@@ -281,11 +282,11 @@ stateDiagram-v2
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     [*] --> Hot
-    Hot --> Warm: rollover<br/>50GB / 100M docs / 7d
-    Warm --> Cold: min_age 7d<br/>force merge, shrink
-    Cold --> Frozen: min_age 30d<br/>replicas=0
-    Frozen --> Deleted: object storage<br/>S3 / GCS
-    Deleted --> [*]: min_age 90d
+    Hot --> Warm: rollover, then min_age 7d<br/>force merge, shrink
+    Warm --> Cold: min_age 30d<br/>replicas=0
+    Cold --> Frozen: min_age 60d<br/>partial snapshot in S3
+    Frozen --> Deleted: min_age 90d
+    Deleted --> [*]
 
     class Hot train
     class Warm base
@@ -298,7 +299,8 @@ Each transition fires automatically off an age or size threshold — the index r
 
 ```
 Hot tier: NVMe SSDs, active writes and reads
-  Rollover: when index.lifecycle.rollover_alias triggers (max size=50GB or max_docs=100M or max_age=7d)
+  Rollover: when any max_ condition is met (max_primary_shard_size=50GB, max_age=7d)
+  A data stream rolls over by itself; a plain index needs index.lifecycle.rollover_alias
 
 Warm tier: SSDs, searchable but no new writes
   Force merge: reduce segments, compress (best_compression codec)
@@ -317,9 +319,11 @@ ILM configuration:
 PUT _ilm/policy/logs_policy {
   "policy": {
     "phases": {
-      "hot":  { "actions": { "rollover": { "max_size": "50GB" } } },
+      "hot":  { "actions": { "rollover": { "max_primary_shard_size": "50gb", "max_age": "7d" } } },
       "warm": { "min_age": "7d", "actions": { "forcemerge": { "max_num_segments": 1 } } },
       "cold": { "min_age": "30d", "actions": { "allocate": { "number_of_replicas": 0 } } },
+      "frozen": { "min_age": "60d",
+                  "actions": { "searchable_snapshot": { "snapshot_repository": "s3-repo" } } },
       "delete": { "min_age": "90d", "actions": { "delete": {} } }
     }
   }
@@ -437,9 +441,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    DOC(["Document<br/>indexed"]) --> MEM("Segment in memory<br/>translog")
-    MEM -->|"refresh<br/>default 1s"| DISK("Immutable segment<br/>on disk, searchable")
-    DISK -->|"flush<br/>30s or 512MB"| DUR("Translog fsynced<br/>durable")
+    DOC(["Document<br/>indexed"]) --> MEM("Indexing buffer<br/>+ translog fsync")
+    MEM -->|"refresh<br/>default 1s"| DISK("Segment in page cache<br/>searchable")
+    DISK -->|"flush<br/>Lucene commit"| DUR("Segments fsynced<br/>translog trimmed")
     DUR -->|"merge"| MRG("Segments merged<br/>fewer, larger")
 
     class DOC io
@@ -449,7 +453,7 @@ flowchart LR
     class MRG frozen
 ```
 
-Refresh (default every 1 second) makes new writes searchable without durability; flush (every 30 seconds or 512MB of translog) fsyncs to disk for crash recovery; a later merge still consolidates the growing pile of small segments into fewer, larger ones.
+Each acknowledged write is already durable, because the translog is fsynced per request by default (`index.translog.durability: request`). Refresh (default every 1 second) makes new writes searchable by opening a segment that still sits in the page cache. Flush is a Lucene commit: it fsyncs the segments and trims the translog, and it runs in the background when the translog grows past `index.translog.flush_threshold_size` (default 10 GB). A later merge consolidates the small segments into fewer, larger ones.
 
 ---
 
@@ -620,7 +624,7 @@ The application only ever queries the `products` alias; a single `_aliases` call
 
 - **Log analytics (ELK Stack)**: Filebeat collects logs → Logstash parses → Elasticsearch indexes → Kibana visualizes. ILM manages retention.
 - **E-commerce search**: Products indexed in Elasticsearch with full-text (match on title/description), term filters (category, brand), range filters (price), and faceted aggregations.
-- **GitHub code search**: Elasticsearch indexes all public code. Queries combine code content matching with file path and language filters.
+- **GitHub code search**: GitHub ran code search on Elasticsearch, then replaced it in 2023 with Blackbird, a custom Rust engine built on n-gram indexes. Code needs exact substring and regex matches, which a word-level analyzer does not give.
 - **Airbnb listing search**: Elasticsearch for full-text (neighborhood descriptions), combined with geospatial filters (geo_shape, geo_distance) for location-based search.
 
 ---
@@ -659,7 +663,7 @@ The application only ever queries the `products` alias; a single `_aliases` call
 ## 10. Common Pitfalls
 
 **Pitfall 1: Too many shards (over-sharding)**
-A team created an index with 50 primary shards for a 500MB dataset. Each shard has overhead: one JVM thread for searching, state tracked in cluster metadata. 50 shards for 500MB = each shard is 10MB — far below the recommended 10-50GB. Cluster performance degraded due to coordination overhead. Fix: 1-2 shards for this dataset size. Rule: `number_of_shards = ceil(total_size_GB / target_shard_size_GB)`.
+A team created an index with 50 primary shards for a 500MB dataset. Each shard has overhead: heap for its segments and mapped fields, file handles, an entry in cluster state, and one search task per shard on every query. 50 shards for 500MB = each shard is 10MB — far below the recommended 10-50GB. Cluster performance degraded due to coordination overhead. Fix: 1-2 shards for this dataset size. Rule: `number_of_shards = ceil(total_size_GB / target_shard_size_GB)`.
 
 **Pitfall 2: Using keyword field for full-text and vice versa**
 ```json
@@ -701,7 +705,7 @@ An application indexed a document, then immediately queried for it — returned 
 | Logstash | Log processing pipeline |
 | Filebeat | Log shipping agent |
 | Fluent Bit | Lightweight log forwarder |
-| Amazon OpenSearch | Managed Elasticsearch alternative |
+| Amazon OpenSearch Service | Managed OpenSearch on AWS |
 | Elastic Cloud | Managed Elasticsearch |
 
 ---
@@ -726,17 +730,17 @@ Elasticsearch field mappings are immutable for most type changes. Zero-downtime 
 **Q: What is a Lucene segment and why does force merge improve search performance?**
 **Short:** Force merge collapses many small immutable Lucene segments into one, cutting per-segment search overhead.
 
-A Lucene segment is an immutable mini-index: a set of files containing the inverted index, stored fields, doc values, and bloom filters for one "snapshot" of data. Each Elasticsearch refresh (default 1 second) creates a new segment. Over time: hundreds of small segments. Search: each segment must be searched separately, results merged → O(segments) overhead. Force merge (`POST /index/_forcemerge?max_num_segments=1`): merges all segments into one. After: search scans one segment = maximum efficiency. Only applies to read-only indexes (warm/cold tier) — writing to a force-merged index immediately creates new segments.
+A Lucene segment is an immutable mini-index: a set of files containing the term dictionary, postings, stored fields, doc values and norms for one "snapshot" of data. Each Elasticsearch refresh (default 1 second) creates a new segment. Over time: hundreds of small segments. Search: each segment must be searched separately, results merged → O(segments) overhead. Force merge (`POST /index/_forcemerge?max_num_segments=1`): merges all segments into one. After: search scans one segment = maximum efficiency. Only applies to read-only indexes (warm/cold tier) — writing to a force-merged index immediately creates new segments.
 
 **Q: Explain the near-real-time (NRT) search mechanism in Elasticsearch.**
-**Short:** Refresh makes new documents searchable roughly every second; flush later fsyncs segments to disk for durability.
+**Short:** Refresh makes new documents searchable about every second, the per-request translog fsync makes them durable, and flush commits segments.
 
-NRT involves two operations: refresh and flush. Refresh (default every 1 second): Lucene "opens" a new segment reader on any new segments that have been written to the in-memory buffer. After refresh, new documents are searchable. Refresh does NOT fsync to disk — the data exists in Lucene's buffer and OS page cache. Flush (default every 30 seconds or when translog reaches 512MB): fsyncs the translog and Lucene segments to disk, clears the translog. After flush, data survives a process crash. Translog: all operations since the last flush are in the translog. On crash recovery: Elasticsearch replays the translog to reconstruct any unflushed operations.
+NRT involves two operations: refresh and flush. Refresh (default every 1 second): Lucene "opens" a new segment reader on any new segments that have been written to the in-memory buffer. After refresh, new documents are searchable. Refresh does NOT fsync to disk — the data exists in Lucene's buffer and OS page cache. Durability comes from the translog, which is fsynced before each write is acknowledged (`index.translog.durability: request`, the default), so an acknowledged document survives a process crash even before any flush. Flush is a Lucene commit: it fsyncs the segments to disk and starts a new translog generation, so the old translog can be trimmed. It runs in the background when the translog passes `index.translog.flush_threshold_size` (default 10 GB). Translog: all operations since the last flush are in the translog. On crash recovery: Elasticsearch replays the translog to reconstruct any unflushed operations.
 
 **Q: How do Elasticsearch aggregations differ from SQL GROUP BY?**
 **Short:** Elasticsearch aggregations are often approximate on high-cardinality fields, unlike SQL's exact GROUP BY.
 
-Elasticsearch aggregations are approximate for high-cardinality fields by default: the `terms` aggregation uses a distributed approximate count (each shard returns its top-N, coordinator merges), which can miss low-frequency terms that appear across many shards. SQL GROUP BY is exact. Elasticsearch `cardinality` aggregation uses HyperLogLog (~3-5% error). SQL `COUNT(DISTINCT)` is exact but slow. Elasticsearch aggregations run on doc values (columnar on-disk format) — very efficient for analytics. SQL aggregations use B+tree index or sequential scan. For aggregations requiring exact counts on high-cardinality fields, Elasticsearch's `shard_size` parameter increases per-shard candidate set at cost of memory and latency.
+Elasticsearch aggregations are approximate for high-cardinality fields by default: the `terms` aggregation uses a distributed approximate count (each shard returns its top-N, coordinator merges), which can miss low-frequency terms that appear across many shards. SQL GROUP BY is exact. Elasticsearch `cardinality` aggregation uses HyperLogLog++: near-exact below `precision_threshold` (default 3000), with a small percentage error above it. SQL `COUNT(DISTINCT)` is exact but slow. Elasticsearch aggregations run on doc values (columnar on-disk format) — very efficient for analytics. SQL aggregations use B+tree index or sequential scan. For aggregations requiring exact counts on high-cardinality fields, Elasticsearch's `shard_size` parameter increases per-shard candidate set at cost of memory and latency.
 
 **Q: What is the difference between match and term queries in Elasticsearch?**
 **Short:** term matches exact unanalyzed values; match applies the indexing analyzer for full-text relevance scoring.
@@ -769,14 +773,14 @@ Tools: (1) Profile API: `GET /index/_search { "profile": true, "query": {...} }`
 Standard object mapping: sub-document fields are flattened into the parent document's index. `{"author": {"name": "Alice", "city": "NYC"}}` → indexed as `author.name=Alice, author.city=NYC`. Problem: array of objects loses the relationship between fields of the same object: `authors: [{"name":"Alice","city":"NYC"}, {"name":"Bob","city":"LA"}]` → can incorrectly match a query for `author.name=Alice AND author.city=LA`. Nested mapping: each nested object stored as a separate hidden Lucene document, preserving field relationships. Queries use `nested` query type. Tradeoff: nested documents increase index size and query complexity. Flattened field type: stores all subfields in a single field, supports `term` and `range` queries, but not aggregations per subfield — useful for dynamic/unknown object structures.
 
 **Q: How do you scale Elasticsearch horizontally and what are the limits?**
-**Short:** Scaling adds data nodes and rebalances shards, but a shard count fixed at index creation caps growth without reindexing.
+**Short:** Scaling adds data nodes and rebalances shards, but the primary count changes only by _split, _shrink or a reindex.
 
-Horizontal scaling: add data nodes. Elasticsearch automatically rebalances shards across new nodes. Index shards are fixed at creation — to scale beyond the original shard count requires reindexing to a new index with more shards. Scaling limits: Elasticsearch cluster health degrades with too many shards — each shard has JVM heap overhead (~few KB for small segments, but shard metadata in cluster state). Recommendation: max 20 shards per GB of heap; a 64GB heap node can handle ~1280 shards. More nodes allow more shards but each additional shard adds coordination overhead. For very large-scale, cross-cluster search (CCS) federation across multiple clusters provides isolation and avoids single-cluster shard count limits.
+Horizontal scaling: add data nodes. Elasticsearch automatically rebalances shards across new nodes. The primary shard count is set at creation. `_split` can multiply it within the `number_of_routing_shards` budget fixed at creation, and anything else needs a reindex to a new index with more shards. Scaling limits: Elasticsearch cluster health degrades with too many shards. Each shard costs heap for its segments and mapped fields, plus an entry in cluster state. `cluster.max_shards_per_node` (default 1000 non-frozen shards per data node) is a hard limit: index creation fails past it. The old "20 shards per GB of heap" rule no longer applies. Keep heap at or below about 31 GB so the JVM keeps compressed object pointers, and add nodes for more capacity. More nodes allow more shards but each additional shard adds coordination overhead. For very large-scale, cross-cluster search (CCS) federation across multiple clusters provides isolation and avoids single-cluster shard count limits.
 
 **Q: How do you determine the right number of primary shards for a new index, and why does over-sharding hurt?**
-**Short:** Size shards to 10-50GB each for the expected mature data volume, since the shard count is fixed until a full reindex.
+**Short:** Size shards to 10-50GB each for the expected mature data volume, since changing the primary count later needs _split, _shrink or a reindex.
 
-The sizing rule is `number_of_shards = ceil(total_size_GB / target_shard_size_GB)`, using the recommended 10-50GB target shard size, so a 500MB dataset needs 1-2 shards, not 50. Each shard carries fixed overhead regardless of how much data it actually holds — a dedicated search thread, cluster-state metadata tracked by the master node, and file handles — so 50 shards on a 500MB dataset means each shard averages 10MB, far below the useful minimum, paying coordination overhead with no compensating benefit. Because the primary shard count is fixed at index creation and cannot be changed without a full reindex into a new index, undersizing is nearly as costly as oversizing: too few shards limits parallelism and caps how large the index can grow before individual shards get unwieldy. Monitor actual shard sizes with `_cat/indices?v&h=index,segments.count,store.size` after data has accumulated, and alert well before crossing 1,000 shards per node, since that is the point cluster stability visibly degrades. Size shards for the data volume you expect at maturity, not the volume at index creation time, since resizing later requires a reindex.
+The sizing rule is `number_of_shards = ceil(total_size_GB / target_shard_size_GB)`, using the recommended 10-50GB target shard size, so a 500MB dataset needs 1-2 shards, not 50. Each shard carries fixed overhead regardless of how much data it actually holds: heap for segments and mapped fields, cluster-state metadata tracked by the master node, file handles, and one search task per shard on every query. So 50 shards on a 500MB dataset means each shard averages 10MB, far below the useful minimum, paying coordination overhead with no compensating benefit. Because the primary shard count is set at index creation and changes only by `_split` (multiples, within the routing-shard budget), `_shrink` (factors, on a read-only index) or a full reindex into a new index, undersizing is nearly as costly as oversizing: too few shards limits parallelism and caps how large the index can grow before individual shards get unwieldy. Monitor actual shard sizes with `_cat/indices?v&h=index,segments.count,store.size` after data has accumulated, and alert well before crossing 1,000 shards per node, since `cluster.max_shards_per_node` rejects new indices at that point. Size shards for the data volume you expect at maturity, not the volume at index creation time, since resizing later requires a reindex.
 
 **Q: What is the difference between query context and filter context, and why should non-scoring predicates use filter?**
 **Short:** Filter context predicates skip scoring and are cacheable, making them faster than the same predicate in query context.

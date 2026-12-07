@@ -156,7 +156,7 @@ typically runs **1.1-1.4x** the raw `_source` size with `best_compression`; usin
 With one replica (for HA and to serve reads off a second copy), total cluster storage is
 **~260 GB.**
 
-**Shard sizing.** Elasticsearch's guidance keeps shards in the 20-50 GB range. At
+**Shard sizing.** Elasticsearch's guidance keeps shards between 10 and 50 GB and under 200M documents. At
 `130 GB ÷ 10 shards = 13 GB/shard` today (matching `number_of_shards: 10` in §4), the
 cluster has headroom to roughly **triple** before a shard hits 30-40 GB and a reindex to
 more shards is needed — see §8's reindex procedure.
@@ -335,13 +335,13 @@ CREATE TABLE inventory (
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
 
--- Category hierarchy (nested set or closure table)
+-- Category hierarchy (adjacency list plus an ltree materialized path)
 CREATE TABLE categories (
     id          INT PRIMARY KEY,
     name        VARCHAR(100) NOT NULL,
     parent_id   INT REFERENCES categories(id),
     path        LTREE,  -- 'Electronics.Phones.Smartphones' (ltree extension)
-    level       INT GENERATED ALWAYS AS (COALESCE(array_length(string_to_array(path::TEXT, '.'), 1), 0)) STORED
+    level       INT GENERATED ALWAYS AS (COALESCE(nlevel(path), 0)) STORED
 );
 CREATE INDEX idx_category_path ON categories USING gist(path);
 ```
@@ -533,8 +533,8 @@ flowchart LR
     class shortfall,rollback lossN
 ```
 
-*Two-tier inventory consistency: the Lua `DECRBY` fast path handles roughly 1M
-ops/second with brief oversell risk if Redis restarts before the 5-second sync to
+*Two-tier inventory consistency: the Lua `DECRBY` fast path handles over 100K
+ops/second per Redis node with brief oversell risk if Redis restarts before the 5-second sync to
 PostgreSQL; `strict_inventory=true` SKUs pay 5-10ms of `SELECT ... FOR UPDATE` latency
 (versus 0.5ms) for a hard zero-oversell guarantee, capped around 1K TPS per product.*
 
@@ -544,15 +544,16 @@ PostgreSQL; `strict_inventory=true` SKUs pay 5-10ms of `SELECT ... FOR UPDATE` l
 # Debezium connector for products table → Kafka → Elasticsearch
 connector.class: io.debezium.connector.postgresql.PostgresConnector
 database.dbname: ecommerce
+topic.prefix: ecommerce            # topics are <prefix>.<schema>.<table>
 table.include.list: public.products,public.product_pricing,public.inventory,public.product_attributes
-
+---
 # Elasticsearch sink connector (Confluent)
 connector.class: io.confluent.connect.elasticsearch.ElasticsearchSinkConnector
 topics: ecommerce.public.products
 connection.url: http://elasticsearch:9200
 key.ignore: false
 schema.ignore: true
-behavior.on.null.values: delete  # Soft delete in ES when product is deactivated
+behavior.on.null.values: delete  # a tombstone (null value) deletes the ES document
 ```
 
 ```java
@@ -570,13 +571,13 @@ public class ProductIndexBuilder {
         if (doc == null || "DELETED".equals(doc.getStatus())) {
             elasticsearchOps.delete(String.valueOf(event.getProductId()), ProductDocument.class);
         } else {
-            // withVersion(updatedAtEpochMillis) + EXTERNAL_GTE: see "out-of-order events" below
-            elasticsearchOps.index(IndexQuery.builder()
-                .id(String.valueOf(doc.getId()))
-                .object(doc)
+            // ProductDocument is @Document(indexName = "products_current",
+            //   versionType = Document.VersionType.EXTERNAL_GTE): see "out-of-order events" below
+            elasticsearchOps.index(new IndexQueryBuilder()
+                .withId(String.valueOf(doc.getId()))
+                .withObject(doc)
                 .withVersion(doc.getUpdatedAtEpochMillis())
-                .withVersionType(VersionType.EXTERNAL_GTE)
-                .build());
+                .build(), IndexCoordinates.of("products_current"));
         }
     }
 }
@@ -725,7 +726,7 @@ WITH price_windows AS (
         product_id,
         price,
         changed_at,
-        leadInFrame(changed_at, 1, toDateTime64('2999-01-01 00:00:00', 3))
+        leadInFrame(changed_at, 1, toDateTime64('2299-12-31 00:00:00', 3))  -- DateTime64 max
             OVER (PARTITION BY product_id ORDER BY changed_at
                   ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS next_changed_at
     FROM price_history
@@ -918,8 +919,8 @@ nodes flip their indices to read-only. *Root cause:* a reindex needs both the ol
 index resident (§8), roughly doubling disk usage; nodes already near capacity crossed
 Elasticsearch's 95% flood-stage watermark, which sets `index.blocks.read_only_allow_delete`
 automatically. *Fix:* never start a reindex when any node is above ~60% disk, staged
-across low-traffic hours; once tripped, recovery needs manually clearing the block after
-freeing space. *Quantified impact:* disk went from 68% to 94% over a 6-hour window, and
+across low-traffic hours; once tripped, free space first, because Elasticsearch removes the
+block by itself only after the node drops below the 90% high watermark. *Quantified impact:* disk went from 68% to 94% over a 6-hour window, and
 the cluster stayed partially read-only for 40 minutes after the trigger.
 
 **Deep pagination blowing up heap.** *Symptom:* a scraper or an "export all my products"
@@ -1005,9 +1006,10 @@ change — roughly 18-24 months out, well ahead of it becoming an incident, whic
 ## 11. Interview Discussion Points
 
 **Q: How do you prevent inventory oversell at 100K concurrent purchases?**
+**Short:** Split by SKU: most SKUs use an atomic Redis Lua DECRBY with a small oversell window, and flagged limited-edition SKUs use PostgreSQL SELECT FOR UPDATE for zero oversell.
 Two tiers, chosen per SKU. Most SKUs run the Redis Lua `DECRBY` path: sub-millisecond,
-roughly 1M ops/second, with a small oversell window if Redis restarts before the 5-second
-async sync to PostgreSQL (bounded by AOF `fsync=everysec`, ~1s max data loss). High-demand,
+over 100K ops/second per node, with a small oversell window if Redis restarts before the 5-second
+async sync to PostgreSQL (bounded by `appendfsync everysec`, ~1s max data loss). High-demand,
 limited-inventory SKUs — flash sale items, pre-orders — are flagged `strict_inventory=true`
 and routed to PostgreSQL `SELECT ... FOR UPDATE`, serializing purchases with absolute
 accuracy at higher latency (5-10ms vs. 0.5ms) and lower throughput (~1K TPS vs.
@@ -1015,6 +1017,7 @@ unlimited). The flag lets one hot SKU opt into strict consistency without a rede
 §9's oversell story is what happens when a SKU needed it and didn't have it set in time.
 
 **Q: How do you keep Elasticsearch consistent with PostgreSQL for 50M products, and what consistency do you actually promise?**
+**Short:** Promise bounded eventual consistency of 1-5 seconds: Debezium streams WAL changes through Kafka, and an indexer upserts with external_gte versions so stale retries lose.
 Bounded eventual consistency, not strong — a 1-5 second window where search can show a
 stale price, stock status, or listing. Debezium tails the WAL and publishes to Kafka
 within ~100ms; a consumer fetches the full current state from PostgreSQL and upserts into
@@ -1024,6 +1027,7 @@ out-of-order retry can never overwrite a fresher write (§4.6). At 50K merchants
 group; the failure mode worth defending against is a bulk-operation backlog spike (§9).
 
 **Q: How do you handle a merchant updating 1,000 products simultaneously?**
+**Short:** Run it as a validated bulk job that upserts in batches and indexes through the Elasticsearch _bulk API, so all 1,000 products are searchable in 10-20 seconds.
 As a bulk job, not 1,000 API calls. The merchant uploads a CSV; the API validates every
 row before writing any, upserts in batches of 100 within transactions, and each batch's
 outbox event flows through Debezium to a consumer using the batched `_bulk` Elasticsearch
@@ -1032,6 +1036,7 @@ path (§9) rather than one request per event. All 1,000 products appear in searc
 merchant's own listings aren't shown to other shoppers until explicitly published.
 
 **Q: Why is JSONB used for product attributes instead of a normalized schema?**
+**Short:** Attribute sets vary by category, and JSONB with a GIN index answers a multi-attribute filter in one index scan where EAV needs one self-join per attribute.
 Attribute sets vary by category in a way a fixed relational schema can't express without
 a sparse wide table or EAV, and EAV forces an N-way self-join per N-attribute filter —
 §4.2 quantifies a 3-attribute filter against a 400M-row EAV table at 400-800ms versus
@@ -1042,6 +1047,7 @@ foreign key on one — so attributes needing referential integrity (`category_id
 `merchant_id`) stay real columns; only the genuinely variable set goes into JSONB.
 
 **Q: Why not serve search directly from PostgreSQL full-text search?**
+**Short:** PostgreSQL FTS ranks text well, but live facet counts over 500K-2M matching rows blow the 200ms budget, while Elasticsearch doc values compute all facets in 10-40ms.
 PostgreSQL FTS (`tsvector`/`tsquery` + GIN) handles ranked text search reasonably well,
 but faceted aggregation is what it cannot do at this scale — §4.3 quantifies a
 single-facet `COUNT(*) GROUP BY` at 200ms-1s+ against a category with 500K-2M matching
@@ -1051,6 +1057,7 @@ in one segment scan (10-40ms). FTS stays right for a much smaller or less-facete
 — see `../../search_engines/search_engines.md`.
 
 **Q: How do you run a zero-downtime reindex when you change the Elasticsearch mapping?**
+**Short:** Build a new index behind an alias, bulk-copy and dual-write until counts match, then swap the alias atomically so the Search API never sees a gap.
 Via an index alias, never a hardcoded index name. Create `products_v2` with the updated
 mapping, bulk-reindex the existing 50M documents in the background (multi-hour), and
 dual-write every new CDC event into both indices so `v2` never falls behind. Once counts
@@ -1060,6 +1067,7 @@ alias. Full sequence in §8; the disk-headroom trap it exposes (both indices res
 once) is the flood-stage story in §9.
 
 **Q: How do you model product variants — is a SKU its own product row?**
+**Short:** Yes, each SKU variant is its own row because stock and price belong to the variant, and the parent listing is only a grouping in the view layer.
 Yes: `products` is keyed at the SKU/variant level, not parent-listing, because every
 downstream store (inventory, pricing, search) needs to key on the thing with its own
 stock and price — a "red, size XL" shirt, not "the shirt." Parent grouping (§2's ~8.3M
@@ -1070,6 +1078,7 @@ inventory/pricing operation to resolve which variant it means — a lookup added
 hottest write paths for no benefit they need.
 
 **Q: How would you extend this design for multiple currencies and locales?**
+**Short:** Multiple currencies already fit the pricing table, but each locale needs translated text and its own language analyzer, plus a fresh check of relevance and freshness.
 `product_pricing` already supports multiple rows per product with a `currency` column
 (§4.1), so multi-currency is closer to a query change than a schema change. Multi-locale
 text is bigger: it needs a `product_translations` table keyed by `(product_id, locale)`,
@@ -1079,6 +1088,7 @@ Japanese correctly. The bigger cost isn't storage, it's re-evaluating every fres
 guarantee and relevance tuning pass per locale.
 
 **Q: Where is the line between search ranking and a personalization/recommendation layer?**
+**Short:** Elasticsearch owns query relevance that is the same for every shopper, and per-shopper personalization runs as a separate re-ranking pass over its top results.
 Elasticsearch owns *query-relevance* ranking — how well a document matches this query,
 using BM25 plus boosts (rating, recency, availability) equal for every shopper. It should
 not own *personalization* — ranking that differs per shopper — because that couples a
@@ -1088,6 +1098,7 @@ shopper history separately; §4.8's recommendation module makes the same choice 
 related reason — precomputed, because order-history input is too expensive to join live.
 
 **Q: When does a managed search service like Algolia beat self-hosting Elasticsearch?**
+**Short:** A managed service wins when cluster operations cost more than the control you gain; at 50M SKUs with heavy custom aggregations, self-hosting usually costs less.
 When the operational cost of running a cluster — JVM tuning, shard/replica management,
 the reindex and mapping-explosion failure modes in §9, on-call for a stateful system —
 outweighs the customization self-hosting buys. A catalog with simpler filtering, a

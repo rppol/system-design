@@ -4,7 +4,7 @@
 
 ## 1. Concept Overview
 
-Database security protects data from unauthorized access, modification, and leakage. Compliance ensures the database meets regulatory requirements (GDPR, PCI DSS, HIPAA, SOC 2) around data handling, access control, audit logging, and data lifecycle management. Security and compliance overlap extensively: most compliance requirements translate directly to technical security controls.
+Database security protects data from unauthorized access, modification, and leakage. Compliance ensures the database meets regulatory requirements (GDPR, India's DPDP Act 2023 with the DPDP Rules 2025, PCI DSS, HIPAA, SOC 2) around data handling, access control, audit logging, and data lifecycle management. Security and compliance overlap extensively: most compliance requirements translate directly to technical security controls.
 
 The threat model spans internal threats (privilege escalation by engineers, accidental data exposure), external threats (SQL injection, credential theft, network attacks), and systemic threats (vendor compromise, cloud misconfiguration). Defense in depth — multiple independent layers — is the guiding principle.
 
@@ -213,18 +213,28 @@ CREATE POLICY tenant_isolation ON orders
     USING (tenant_id = current_setting('app.current_tenant', true)::UUID)
     WITH CHECK (tenant_id = current_setting('app.current_tenant', true)::UUID);
 
--- Application: set tenant context before queries
--- In Spring Boot (with R2DBC or JDBC):
+```
+
+```java
+// Application: set tenant context before queries (JDBC).
+// SET cannot take a bind parameter, so use set_config(); is_local = true scopes it to the
+// transaction, which only exists with autocommit off. A pooled connection then cannot
+// carry one tenant's context into the next borrower's request.
 try (Connection conn = dataSource.getConnection()) {
-    // Set tenant for this connection session
-    conn.prepareStatement("SET LOCAL app.current_tenant = ?")
-        .setString(1, tenantId.toString());
-
-    // All subsequent queries on this connection are tenant-filtered
-    ResultSet rs = conn.prepareStatement("SELECT * FROM orders").executeQuery();
-    // Returns only current tenant's orders — RLS enforces this
+    conn.setAutoCommit(false);
+    try (PreparedStatement ps = conn.prepareStatement(
+            "SELECT set_config('app.current_tenant', ?, true)")) {
+        ps.setString(1, tenantId.toString());
+        ps.execute();
+    }
+    try (ResultSet rs = conn.prepareStatement("SELECT * FROM orders").executeQuery()) {
+        // Returns only current tenant's orders — RLS enforces this
+    }
+    conn.commit();
 }
+```
 
+```sql
 -- Bypass RLS for admin/service accounts:
 CREATE ROLE admin_user WITH LOGIN BYPASSRLS;
 -- Use sparingly; audit all BYPASSRLS usage
@@ -272,8 +282,11 @@ aws rds create-db-instance \
     --storage-encrypted \
     --kms-key-id arn:aws:kms:us-east-1:123456789:key/abc123
 
-# MySQL Enterprise Transparent Data Encryption (TDE):
-# Encrypts tablespace files on disk; keys managed via keyring plugin
+# MySQL InnoDB data-at-rest encryption (TDE):
+# Encrypts tablespace files on disk; the master key comes from a keyring component
+# (component_keyring_file in Community, KMS-backed components in Enterprise).
+# PostgreSQL core has no TDE through version 19: use Percona's pg_tde extension,
+# EDB Postgres Advanced Server, or the cloud provider's storage encryption.
 ```
 
 **PCI DSS v4.0.1 Requirement 3.5.1.2.** Volume encryption (LUKS, EBS, a cloud provider's default storage encryption) is disk-level or partition-level encryption. Since 31 March 2025, when the requirement stopped being a best practice and became mandatory, PCI DSS allows disk-level or partition-level encryption to be the control that renders PAN unreadable only on removable media. On non-removable media, which every database server disk is, PAN must also be made unreadable by another Requirement 3.5.1 method: a keyed cryptographic hash of the whole PAN, truncation, index tokens, or strong cryptography at the file, column or field level. The reason is that volume encryption decrypts transparently for anyone logged in to the running system, so it stops a stolen disk and nothing else.
@@ -326,16 +339,19 @@ User result = queryFactory.selectFrom(user)
 -- Install pgAudit extension
 -- postgresql.conf:
 shared_preload_libraries = 'pgaudit'
-pgaudit.log = 'write, ddl, role, connection'
--- Log categories: read, write, function, role, ddl, misc, connection
+pgaudit.log = 'write, ddl, role'
+-- Log classes: read, write, function, role, ddl, misc, misc_set, all
+-- Connections are not a pgAudit class: log them with the core log_connections setting
 
 -- Session-level logging (all operations by current session):
 SET pgaudit.log = 'all';
 
--- Object-level logging (specific tables):
-CREATE ROLE auditor;
+-- Object-level logging (specific tables). pgaudit.role is superuser-only, so set it
+-- server-wide rather than per session:
+CREATE ROLE auditor NOLOGIN;
 GRANT SELECT ON sensitive_table TO auditor;
-SET pgaudit.role = 'auditor';
+ALTER SYSTEM SET pgaudit.role = 'auditor';
+SELECT pg_reload_conf();
 -- pgAudit logs all SELECT on sensitive_table regardless of who runs it
 
 -- Log format example:
@@ -361,7 +377,7 @@ spring.datasource.password=${DB_PASSWORD}    // if .env file committed to Git �
 
 // RIGHT: HashiCorp Vault dynamic credentials
 // Vault generates time-limited credentials (TTL = 1 hour)
-// Application uses Vault's JDBC secrets engine
+// Application uses Vault's database secrets engine
 
 @Configuration
 public class DatabaseConfig {
@@ -495,7 +511,7 @@ WHERE id = :user_id;
 -- Document: "right to erasure is effective within backup retention period"
 -- Some regulations (GDPR) accept this; review with legal team
 
--- PostgreSQL pg_catalog encryption for stored procedures with PII:
+-- Column access only through a SECURITY DEFINER function:
 CREATE OR REPLACE FUNCTION get_user_email(p_user_id BIGINT)
     RETURNS TEXT
     LANGUAGE SQL
@@ -504,10 +520,27 @@ CREATE OR REPLACE FUNCTION get_user_email(p_user_id BIGINT)
 AS $$
     SELECT email FROM users WHERE id = p_user_id;
 $$;
--- Only grant EXECUTE, not SELECT on users table directly
+-- Only grant EXECUTE, not SELECT on users table directly.
+-- PUBLIC gets EXECUTE on every new function by default, so revoke it first.
+REVOKE EXECUTE ON FUNCTION get_user_email FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION get_user_email TO app_user;
 REVOKE SELECT ON users FROM app_user;  -- access only via function
 ```
+
+### India: DPDP Act 2023 and DPDP Rules 2025
+
+India's Digital Personal Data Protection Act, 2023 (DPDP Act) is put into effect by the DPDP Rules, 2025, notified on 13 November 2025. The rollout is phased. The Data Protection Board provisions applied at once, and consent-manager registration applied from 13 November 2026. The core duties of a Data Fiduciary (the entity that decides why and how data is processed) apply from 13 May 2027: notice and consent, security safeguards, breach reporting, retention limits, and data principal rights. A system that stores personal data of people in India needs these controls in its schema and runbooks before that date.
+
+| Obligation | DPDP Act and Rules 2025 | GDPR | Database control |
+|---|---|---|---|
+| Security safeguards | Rule 6: reasonable safeguards such as encryption, obfuscation, masking or virtual tokens mapped to the data, plus access control, monitoring and logging, and continuity measures | Art. 32: appropriate technical and organisational measures | Column encryption or tokenization for identifiers, least-privilege roles and RLS, pgAudit, tested restores |
+| Log retention | Rule 6: keep logs for breach detection for at least 1 year. Rule 8(3): keep personal data, traffic data and logs from processing for at least 1 year, even after the purpose ends or the account is deleted | No fixed minimum; storage limitation applies | Audit-log tables with a 1-year floor, partitioned by month so an expired partition drops in one statement |
+| Breach reporting | Rule 7: tell affected Data Principals without delay; tell the Data Protection Board without delay, then file a detailed report within 72 hours | 72 hours to the supervisory authority; individuals only when the risk is high | Audit logs that show which rows a session read, so the report can name the data exposed |
+| Erasure on inactivity | Third Schedule: e-commerce and social media intermediaries with 20 million or more registered users in India, and online gaming intermediaries with 5 million or more, erase personal data 3 years after the user's last contact, with a 48-hour warning first | No fixed period | Index on `last_activity_at`; a scheduled job warns at the 48-hour mark, then erases or pseudonymizes |
+| Rights requests | Access, correction, update, erasure and nomination; answer within 90 days | One month, extendable by two | The same PII catalog that serves GDPR access requests |
+| Maximum penalty | INR 250 crore for failing to keep reasonable security safeguards; INR 200 crore for breach-notification and children's-data failures | EUR 20 million or 4% of worldwide annual turnover, whichever is higher | |
+
+The 1-year log floor and the erasure duty pull in opposite directions. Erasure removes the profile rows, but Rule 8(3) keeps the processing logs that refer to them for at least a year. Keep PII in the profile tables only, key the log tables by an internal id with the minimum detail, erase or pseudonymize the profile on request, and let the log partitions expire on their own 1-year schedule. A Significant Data Fiduciary also runs an annual data protection impact assessment and an independent audit, and it can be told to keep some data inside India, which decides where its replicas and backups may run.
 
 ---
 
@@ -610,7 +643,7 @@ Options in increasing security: (1) Kubernetes Secrets (base64-encoded, not encr
 **Q: What is TDE (Transparent Data Encryption) and how does it compare to volume encryption?**
 **Short:** TDE encrypts data files inside the database engine, so copied files and backups stay encrypted; volume encryption encrypts the whole disk at block level and only protects against a stolen or discarded disk.
 
-TDE encrypts database data files at the database engine level, before they are written to disk. The database manages encryption keys internally (often via a keyring plugin). Data is decrypted in memory when read by the database. Provides fine-grained control (can encrypt specific tablespaces). Volume encryption (LUKS, AWS EBS encryption) encrypts the entire storage volume at the block level. The operating system and database see unencrypted data in memory; disk writes are encrypted transparently. Volume encryption is simpler to configure and covers all files (including WAL, temp files, log files). Both protect against physical media theft, and TDE also protects data files copied off a running host and the backups made from them. Neither protects against a user who can run `SELECT`, because both decrypt transparently for any authenticated session. Volume encryption is enough as a baseline, but under PCI DSS v4.0.1 Requirement 3.5.1.2 it cannot be the only control for card numbers on a server disk; that needs column or field encryption, tokenization, or a keyed hash on top.
+TDE encrypts database data files at the database engine level, before they are written to disk. The database manages encryption keys internally (in MySQL via a keyring component). Data is decrypted in memory when read by the database. Provides fine-grained control (can encrypt specific tablespaces). Volume encryption (LUKS, AWS EBS encryption) encrypts the entire storage volume at the block level. The operating system and database see unencrypted data in memory; disk writes are encrypted transparently. Volume encryption is simpler to configure and covers all files (including WAL, temp files, log files). Both protect against physical media theft, and TDE also protects data files copied off a running host and the backups made from them. Neither protects against a user who can run `SELECT`, because both decrypt transparently for any authenticated session. PostgreSQL core has no TDE through version 19, so on PostgreSQL the choice is volume encryption, Percona's `pg_tde` extension, or a commercial fork. Volume encryption is enough as a baseline, but under PCI DSS v4.0.1 Requirement 3.5.1.2 it cannot be the only control for card numbers on a server disk; that needs column or field encryption, tokenization, or a keyed hash on top.
 
 **Q: How does pgAudit differ from PostgreSQL standard logging?**
 **Short:** pgAudit parses every statement into a structured, SIEM-friendly audit record, unlike standard logging's raw query text.
@@ -635,12 +668,12 @@ A `pg_hba.conf` line such as `hostssl all all 10.0.0.0/8 oauth issuer="https://l
 **Q: How do you implement column-level permissions for sensitive data?**
 **Short:** Column-level GRANT restricts a role to specific columns directly in PostgreSQL, though views or masking are often preferred at scale.
 
-PostgreSQL supports column-level GRANT: `GRANT SELECT (id, name, email) ON users TO app_user;` — the role can read only the specified columns, not `ssn` or `credit_card_number`. However, this becomes complex to manage at scale. Alternative approaches: (1) Database views that expose only non-sensitive columns; application queries the view, not the base table. (2) Row-Level Security with attribute-based policies (specific roles see specific columns by using CASE expressions or NULLing sensitive fields for lower-privileged roles). (3) Application-layer masking: fetch all columns at the database layer but mask before returning to the API response. (4) Dedicated data access layer (DAL) with masking logic that intercepts all database reads. Column-level grants are the most rigorous (enforced at DB) but add operational complexity.
+PostgreSQL supports column-level GRANT: `GRANT SELECT (id, name, email) ON users TO app_user;` — the role can read only the specified columns, not `ssn` or `credit_card_number`. However, this becomes complex to manage at scale. Alternative approaches: (1) Database views that expose only non-sensitive columns; application queries the view, not the base table. (2) Masking views whose CASE expressions null or mask sensitive columns for lower-privileged roles (RLS filters rows, not columns, so it cannot do this alone; the PostgreSQL Anonymizer extension adds declarative masking rules). (3) Application-layer masking: fetch all columns at the database layer but mask before returning to the API response. (4) Dedicated data access layer (DAL) with masking logic that intercepts all database reads. Column-level grants are the most rigorous (enforced at DB) but add operational complexity.
 
 **Q: What is the principle of least privilege and how do you audit compliance?**
 **Short:** Auditing least privilege means enumerating every role's actual grants and superuser status, then revoking anything beyond demonstrated need.
 
-Least privilege: every database principal has exactly the minimum permissions required for its function and no more. Audit compliance: (1) Enumerate all roles and their privileges: `SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public'`. (2) Enumerate superusers: `SELECT rolname FROM pg_roles WHERE rolsuper`. (3) Identify roles with excessive privileges: roles granted DML on all tables when they only need access to a subset. (4) Compare actual privileges against documented "least privilege baseline" in a runbook. (5) Use `pg_stat_user_tables` to identify tables that a role accesses — if a role has SELECT on 50 tables but only queries 5, revoke the other 45. Run this audit quarterly; automate with CI/CD that fails if a role has undocumented privileges.
+Least privilege: every database principal has exactly the minimum permissions required for its function and no more. Audit compliance: (1) Enumerate all roles and their privileges: `SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public'`. (2) Enumerate superusers: `SELECT rolname FROM pg_roles WHERE rolsuper`. (3) Identify roles with excessive privileges: roles granted DML on all tables when they only need access to a subset. (4) Compare actual privileges against documented "least privilege baseline" in a runbook. (5) Find the tables a role actually touches from pgAudit object logs or from `pg_stat_statements`, which records the `userid` of each statement (`pg_stat_user_tables` has no per-role breakdown) — if a role has SELECT on 50 tables but only queries 5, revoke the other 45. Run this audit quarterly; automate with CI/CD that fails if a role has undocumented privileges.
 
 **Q: How do you protect against accidental data exposure via overly broad queries?**
 **Short:** Preventing accidental exposure from broad queries layers RLS, scoped application roles, query monitoring, and response validation together.
@@ -667,13 +700,18 @@ SOC 2 Type II evaluates whether security controls operated effectively over a su
 
 A DSAR requires an organization to provide a data subject with a copy of all personal data held about them within one month, whereas the right to erasure requires deleting or anonymizing that data instead. Fulfilling a DSAR at the database layer means being able to answer which tables and columns contain this person's data across the entire schema, not just the obvious `users` table — foreign-keyed records in orders, support tickets, and audit logs all count. Teams typically build a data inventory or catalog, tagging PII columns at the schema level, so a DSAR script can join across every tagged table by the subject's identifier and export a complete, human-readable record. Unlike erasure, a DSAR must include data currently in backups only if it is reasonably accessible without disproportionate effort — most organizations satisfy this by exporting from the live database and documenting that backup data is covered by normal retention policies. Automate DSAR fulfillment before volume makes manual per-request data hunting operationally unsustainable.
 
+**Q: How do India's DPDP Act and the DPDP Rules 2025 change database design compared with GDPR?**
+**Short:** DPDP adds a one-year minimum on processing logs, a detailed breach report to the Board within 72 hours, and inactivity erasure for large platforms, with core duties in force from 13 May 2027.
+
+The DPDP Rules, notified on 13 November 2025, phase in over 18 months, so the security, breach, retention and rights duties apply from 13 May 2027. Four of them land in the database layer. First, Rule 6 asks for reasonable safeguards such as encryption, masking or virtual tokens mapped to the data, plus access control and logging, and it requires breach-detection logs to be kept for at least 1 year; Rule 8(3) extends that floor to personal data, traffic data and logs from processing, even after the account is deleted. GDPR sets no minimum, so a GDPR-only design that purges logs after 90 days falls short. Second, Rule 7 requires notice to affected users without delay and a detailed report to the Data Protection Board within 72 hours, which only works if audit logs can show which rows were read. Third, the Third Schedule makes large e-commerce and social media platforms (20 million or more registered users in India) and online gaming platforms (5 million or more) erase personal data 3 years after the user's last contact, after a 48-hour warning, so `last_activity_at` must be indexed and an erasure job must run on a schedule. Fourth, rights requests get 90 days, against GDPR's one month. Resolve the conflict between the log floor and erasure by keeping PII only in profile tables, keying logs by an internal id, and letting log partitions expire on their own 1-year schedule. The maximum penalty is INR 250 crore for failing to keep reasonable security safeguards.
+
 ---
 
 ## 13. Best Practices
 
 - **Enable TLS with `sslmode=verify-full`** — accept no connections without certificate validation.
-- **Use scram-sha-256** — never md5, whose unsalted-by-username hash falls to offline cracking, and never trust (except for local Unix socket admin).
-- **Move MD5 password hashes to SCRAM before PostgreSQL 19.** Set `password_encryption = 'scram-sha-256'`, list the remaining roles with `SELECT rolname FROM pg_authid WHERE rolpassword LIKE 'md5%'`, and reset each password. 19 warns on every MD5 login, and pg_hba.conf lines using `radius` stop the server from loading the file.
+- **Use scram-sha-256** — never md5, whose hash is salted only by the username, so a leaked `pg_authid` falls to offline cracking and the hash itself works as a password; never trust (except for local Unix socket admin).
+- **Move MD5 password hashes to SCRAM before or during the PostgreSQL 19 upgrade.** Set `password_encryption = 'scram-sha-256'`, list the remaining roles with `SELECT rolname FROM pg_authid WHERE rolpassword LIKE 'md5%'`, and reset each password. 19 warns on every MD5 login, and pg_hba.conf lines using `radius` stop the server from loading the file.
 - **Create a dedicated migration role** with DDL privileges for schema changes; the application role has only DML.
 - **Enable RLS for all multi-tenant tables** — database-enforced isolation is defense against application bugs.
 - **Store credentials in Vault or Secrets Manager** — rotate automatically; never in environment variables committed to repos.
@@ -708,13 +746,15 @@ CREATE POLICY org_isolation ON patients
 -- Clinicians can only see patients in their organization
 -- Even a bug leaking org_id is limited to single org
 
--- 4. Column-level protection for SSN
-REVOKE SELECT ON patients FROM clinician_role;
-GRANT SELECT (id, name, dob, medical_record_number, org_id) ON patients TO clinician_role;
+-- 4. Column-level protection for SSN. Revoke from BOTH roles: clinician_role inherits
+-- readonly_role, so a table-level SELECT left on readonly_role would still expose ssn.
+REVOKE SELECT ON patients FROM readonly_role, clinician_role;
+GRANT SELECT (id, name, dob, medical_record_number, org_id) ON patients TO readonly_role;
 -- SSN column not granted; only accessible via SECURITY DEFINER function with audit log
 
 CREATE FUNCTION get_patient_ssn(p_patient_id BIGINT) RETURNS TEXT
-    LANGUAGE plpgsql SECURITY DEFINER AS $$
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = public, pg_temp AS $$
 DECLARE v_ssn TEXT;
 BEGIN
     SELECT ssn INTO v_ssn FROM patients WHERE id = p_patient_id;
@@ -724,13 +764,17 @@ BEGIN
     RETURN v_ssn;
 END;
 $$;
+REVOKE EXECUTE ON FUNCTION get_patient_ssn FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION get_patient_ssn TO clinician_role;
 
 -- 5. pgAudit configuration
 -- postgresql.conf:
 -- shared_preload_libraries = 'pgaudit'
 -- pgaudit.log = 'ddl,role'
 -- Object-level audit on clinical_notes:
-SET pgaudit.role = 'hipaa_auditor';
+CREATE ROLE hipaa_auditor NOLOGIN;
+ALTER SYSTEM SET pgaudit.role = 'hipaa_auditor';
+SELECT pg_reload_conf();
 GRANT SELECT, INSERT, UPDATE, DELETE ON clinical_notes TO hipaa_auditor;
 -- Now all access to clinical_notes is audit-logged
 
@@ -750,4 +794,4 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON clinical_notes TO hipaa_auditor;
 - Audit trail: pgAudit for DDL/role + object-level for clinical_notes + SSN access log ✓
 - Encryption: RDS at-rest encryption + TLS in transit ✓
 - Workforce access: individual named roles (not shared app_user) + SSM Session Manager ✓
-- Breach notification: audit logs in S3 (90-day retention) enable forensic reconstruction of what data was accessed ✓
+- Breach notification: audit logs in S3 Object Lock storage (6-year retention, matching HIPAA's documentation-retention rule) enable forensic reconstruction of what data was accessed ✓

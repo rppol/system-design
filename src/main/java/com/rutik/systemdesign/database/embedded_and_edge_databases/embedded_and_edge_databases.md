@@ -101,8 +101,8 @@ The address-space merger cuts both ways:
   by whichever engineer wired it into the app, and the wrong default (SQLite's `journal_mode =
   DELETE` under concurrent writers, `synchronous = OFF` anywhere) is now a production incident
   that looks like corruption rather than a slow query.
-- **One writer, usually.** SQLite, DuckDB's native file format, and LMDB all serialize writes to a
-  single writer at a time by design — not a bug, a direct consequence of there being one file and
+- **One writer, usually.** SQLite and LMDB serialize writes to a single writer at a time, and
+  DuckDB's native file allows a single writing process, all by design — not a bug, a direct consequence of there being one file and
   no lock manager coordinating across machines. Concurrent *readers* are the differentiator between
   these engines (see §4), but concurrent *writers* to the same file are, with narrow and recent
   exceptions, not a feature any of them have.
@@ -157,11 +157,11 @@ broken→fixed pair in §10.
 | `OFF` (0) | No `fsync` calls by SQLite at all | Yes | **No** — recent commits can vanish, and in rare cases the file can be corrupted |
 | `NORMAL` (1) | `fsync`s at critical moments; in WAL mode this is the recommended pairing | Yes | Only the most recent transaction(s) since the last WAL checkpoint can be lost — the database itself stays consistent |
 | `FULL` (2) | `fsync`s before every critical write, including every commit | Yes | Yes — the default outside WAL mode, and the safest setting anywhere |
-| `EXTRA` (3) | `FULL` plus an extra sync on rollback-journal-mode checkpoints | Yes | Yes — marginal extra safety, mostly irrelevant in WAL mode |
+| `EXTRA` (3) | `FULL` plus a sync of the directory after the rollback journal is deleted in `DELETE` mode | Yes | Yes — marginal extra safety, irrelevant in WAL mode |
 
 The pairing that matters in practice: **`journal_mode = WAL` + `synchronous = NORMAL`** is
-SQLite's own recommended default for most applications — safe against process and OS crashes,
-and only a genuine power-loss event can lose the last unflushed transactions, never corrupt the
+SQLite's own recommended default for most applications — safe against application crashes,
+and an OS crash or power loss can roll back the last few transactions but never corrupts the
 file. `synchronous = OFF` is a durability opt-out, not a performance tuning knob; treat it as
 `fsync=never`, appropriate only for scratch data you can regenerate.
 
@@ -183,9 +183,9 @@ current, not historical, features.
 
 ### 4.2 DuckDB — embedded OLAP
 
-DuckDB (current stable **1.5.6**, 28 Sep 2026; **2.0**, codename "Cyanoptera", is unreleased:
-its `v2.0-cyanoptera` branch is feature-frozen as of the 2 Sep 2026 alpha, with a new SQL parser,
-a new default storage format, and a reworked C API, and release projected for the second half of October 2026) is "the SQLite of OLAP": same deployment model (a library, one file, no
+DuckDB (current release **2.0.1**, 20 Nov 2026, the first patch to **2.0.0 LTS** "Cinnamon
+Teal" of 21 Oct 2026, supported until at least October 2027; 2.0 makes the PEG parser the
+default and brings a new storage format that DuckDB 1.x cannot read) is "the SQLite of OLAP": same deployment model (a library, one file, no
 server process) but the opposite workload. Where SQLite is optimized for many small transactional
 reads and writes touching a few rows, DuckDB is optimized for a few large analytical queries that
 scan and aggregate millions of rows. It is columnar, vectorized, and ships a cost-based optimizer
@@ -196,13 +196,16 @@ for the columnar-storage and vectorized-execution mechanics this module does not
 What makes DuckDB specifically an *embedded* engine rather than just "small ClickHouse": it reads
 Parquet, CSV, JSON, and Arrow — local or on object storage — directly, without a load step, and it
 can query a `.duckdb` file that is itself a single portable file, the same shape as a `.sqlite`
-file. Its concurrency model historically mirrored SQLite's most restrictive mode: one read-write
-connection to the native file at a time, with additional connections read-only. That is changing
-deliberately rather than being patched around — a "Quack" client-server protocol shipped in beta
-on the 1.5.x line, letting one DuckDB process serve a database over the network so other DuckDB
-processes can attach and route queries to it via `CONNECT`, and DuckDB 2.0 is expected to make
-serving a database this way a first-class mode. Until that lands broadly, the honest planning
-assumption for a `.duckdb` file is a single writer, exactly like SQLite. **MotherDuck** is the
+file. Its file-level concurrency rule is one process: one process may open the native file
+read-write, and other processes can open it only read-only. Inside that one process, DuckDB
+differs from SQLite: several threads can run write transactions at once under MVCC with
+optimistic concurrency control, and a transaction that conflicts with another aborts. DuckDB 2.0
+adds a native client-server mode on top of that rule. The `quack` extension lets one DuckDB
+process serve its databases (`CALL quack_serve(...)`), and other processes `ATTACH 'quack:...'`
+and route queries to it with the `CONNECT` statement. The server listens on localhost by default,
+and DuckDB recommends a TLS-terminating proxy for remote clients. Many clients can now share one
+writer process, but the file still has exactly one process that writes it, the same planning
+assumption as SQLite. **MotherDuck** is the
 managed/hybrid form — DuckDB as a cloud service with the option to run parts of a query locally
 and parts in the cloud — for teams that want DuckDB's engine without owning the file's lifecycle
 themselves. DuckDB Labs also builds **DuckLake**, a lake table format that stores its metadata in
@@ -270,7 +273,7 @@ write copies an entire root-to-leaf path (typically 3–4 pages) rather than one
 ### 4.5 libSQL / Turso — SQLite forked, and rewritten, for the network era
 
 This corner of the space has moved fast enough that names and status words are worth stating
-precisely as of August 2026, not from general familiarity with "Turso" as a brand:
+precisely as of December 2026, not from general familiarity with "Turso" as a brand:
 
 - **libSQL** is an open-source, open-contribution **fork of SQLite**, created and maintained by
   Turso. It extends SQLite's C codebase with features upstream doesn't have — **embedded
@@ -285,7 +288,7 @@ precisely as of August 2026, not from general familiarity with "Turso" as a bran
   of the C codebase. Because it isn't constrained by SQLite's existing single-writer file format
   and locking code, it targets **MVCC with concurrent writes** — the one limitation neither
   SQLite nor libSQL can lift without becoming a different engine — plus async I/O and built-in
-  vector search. As of August 2026 the project states it **has not yet reached a 1.0 release**,
+  vector search; `BEGIN CONCURRENT` is the MVCC write path. As of December 2026 the project states it **has not yet reached a 1.0 release**,
   remains under active development with some features explicitly marked experimental, but is
   already used in production by a handful of organizations including Turso's own cloud service.
   **Do not treat it as a drop-in stable replacement for SQLite yet** — the project's own stated
@@ -586,9 +589,9 @@ PRAGMA wal_autocheckpoint = 1000; -- checkpoint after ~1000 WAL pages (~4MB); th
 ```
 
 Each line fixes a *specific* default that surprises people coming from a client-server database:
-`journal_mode` defaults to `DELETE` (blocking); `synchronous` defaults to `FULL` outside WAL mode
-but should be explicitly set to `NORMAL` once WAL is on, since `FULL` under WAL forces an extra
-sync `FULL` doesn't need to buy safety WAL already provides; `busy_timeout` defaults to `0` (fail
+`journal_mode` defaults to `DELETE` (blocking); `synchronous` defaults to `FULL` in every mode,
+which under WAL syncs the WAL on every commit, while `NORMAL` syncs only at checkpoints, keeps the
+file consistent, and gives up only the last commits on an OS crash or power loss; `busy_timeout` defaults to `0` (fail
 immediately); `foreign_keys` defaults to `OFF` for backward compatibility with pre-3.6.19 schemas.
 
 ### 6.2 The `SQLITE_BUSY` retry loop — broken, then fixed
@@ -598,8 +601,10 @@ immediately); `foreign_keys` defaults to `OFF` for backward compatibility with p
 ```python
 import sqlite3
 
-conn = sqlite3.connect("app.db")          # journal_mode = DELETE (default)
-                                            # busy_timeout = 0 (default)
+conn = sqlite3.connect("app.db", timeout=0)  # journal_mode = DELETE (default)
+                                              # busy_timeout = 0: fail at once
+                                              # (Python's own default is 5 s;
+                                              # most other drivers default to 0)
 
 def record_event(event):
     conn.execute("INSERT INTO events(payload) VALUES (?)", (event,))
@@ -616,7 +621,7 @@ local testing rarely has two writers racing at once.
 ```python
 import sqlite3, time
 
-conn = sqlite3.connect("app.db", timeout=5.0)   # maps to sqlite3_busy_timeout(5000)
+conn = sqlite3.connect("app.db", timeout=5.0)   # sqlite3_busy_timeout(5000); set it explicitly
 conn.execute("PRAGMA journal_mode=WAL")
 conn.execute("PRAGMA synchronous=NORMAL")
 
@@ -744,7 +749,7 @@ embedded model, not tuning it).
 | Dimension | Embedded (SQLite/DuckDB/LMDB) | Client-server (PostgreSQL/MySQL/etc.) |
 |---|---|---|
 | Read/write latency | Function-call floor, ~1–10 μs on a warm cache | Network RTT floor, ~0.3 ms same-AZ and up |
-| Concurrent writers | One, per file, by design (narrow exceptions emerging — DuckDB's Quack protocol, Turso Database) | Many, coordinated by a lock manager / MVCC across connections |
+| Concurrent writers | One process per file, by design (DuckDB 2.0's Quack server shares that one process among many clients; Turso Database's `BEGIN CONCURRENT` is pre-1.0) | Many, coordinated by a lock manager / MVCC across connections |
 | Operational cost | None — no process to patch, monitor, or provision separately | A server (or cluster) to deploy, patch, monitor, and capacity-plan |
 | Backup | Copy a file (correctly — see §10) or use the engine's backup API | Point-in-time recovery, WAL shipping, replica promotion — mature tooling |
 | Scaling | Bigger box, or shard at the application layer across files/processes | Add read replicas, shard, or scale the server vertically — independent of clients |
@@ -845,8 +850,8 @@ host computer; WAL does not work over a network filesystem."** The reason is str
 missing feature: WAL mode requires processes to share a small region of memory (the `-shm` file)
 for coordination, and network filesystems do not reliably support the locking primitives SQLite
 depends on even in rollback-journal mode — the classic failure mode is silent data corruption
-under concurrent access, not a clean error. Even the rollback-journal mode's advisory `flock()`
-locking is unreliable or entirely absent on many NFS configurations. Fix: an embedded database's
+under concurrent access, not a clean error. Even the rollback-journal mode's POSIX advisory
+locking (`fcntl()`) is unreliable or entirely absent on many NFS configurations. Fix: an embedded database's
 file lives on local disk, full stop; if the data must be shared across hosts, that is a
 client-server database's job, not a network-mounted SQLite file's.
 
@@ -894,13 +899,13 @@ same backup discipline — off-box copies, on a schedule, taken with the correct
 | Tool | Category | Notes |
 |---|---|---|
 | SQLite | Embedded relational (OLTP) | 3.54.1 (Oct 2026); public domain, single amalgamated `.c` file; `.diskused` replaces `sqlite3_analyzer`; Windows Vista or later |
-| DuckDB | Embedded analytical (OLAP) | 1.5.6 stable (Sep 2026); 2.0 feature-frozen, unreleased, adds server mode |
+| DuckDB | Embedded analytical (OLAP) | 2.0.1 (Nov 2026) on the 2.0 LTS line; `quack` extension adds client-server mode |
 | MotherDuck | Managed/hybrid DuckDB | Cloud service layered on the DuckDB engine |
 | RocksDB | Embeddable LSM-tree KV library | Facebook-originated; storage layer inside MyRocks, TiKV, others |
 | LevelDB | Embeddable LSM-tree KV library | RocksDB's Google-originated predecessor; simpler, less actively evolved |
 | LMDB | Embeddable memory-mapped CoW B+tree KV library | Symas/OpenLDAP-originated; also used by Postfix, Monero |
 | libSQL | SQLite fork with embedded replicas + sync | Maintained by Turso; new feature work has moved to Turso Database |
-| Turso Database (fka Limbo) | SQLite-compatible engine, ground-up Rust rewrite | Pre-1.0 as of Aug 2026; targets MVCC concurrent writes |
+| Turso Database (fka Limbo) | SQLite-compatible engine, ground-up Rust rewrite | Pre-1.0 as of Dec 2026; `BEGIN CONCURRENT` MVCC writes |
 | Turso Cloud | Managed service around libSQL/Turso Database | Embedded-replica sync as the primary offering |
 | Berkeley DB | Legacy embeddable transactional KV store | Predecessor LMDB was designed to replace |
 | sled / redb | Modern Rust-native embedded KV stores | Smaller ecosystems; simpler crash-safety designs than LSM-trees |
@@ -936,7 +941,7 @@ contention remains past that timeout.
 WAL mode requires processes to share a small memory-mapped region (the `-shm` file) for
 coordination, which network filesystems do not support the way a local filesystem does; SQLite's
 own WAL documentation states plainly that all processes using a database must be on the same host.
-Rollback-journal mode's `flock()`-based locking fares no better — many NFS configurations
+Rollback-journal mode's POSIX advisory locks (`fcntl()`) fare no better — many NFS configurations
 implement advisory locking unreliably or not at all, so two hosts can both believe they hold an
 exclusive lock simultaneously. The failure mode is silent corruption under concurrent writes, not
 a clean rejected connection. The fix is architectural: an embedded database's file belongs on
@@ -989,15 +994,16 @@ coerced. New schemas should default to `STRICT` rather than relying on the histo
 typing.
 
 **Q: What is the practical difference in concurrency model between SQLite and DuckDB's native file format?**
-**Short:** Both allow one read-write connection to the file at a time with additional read-only connections, but DuckDB is actively adding a server mode.
+**Short:** Both allow only one process to open the file read-write, but DuckDB runs concurrent writer threads inside it and 2.0 can serve the file to other processes.
 SQLite in WAL mode allows exactly one writer plus unlimited concurrent readers that never block
-it. DuckDB's native `.duckdb` file historically enforces the same shape at the file level: one
-read-write connection, with any additional connections restricted to read-only. The difference is
-in trajectory, not current mechanics — DuckDB shipped a beta "Quack" client-server protocol on the
-1.5.x line that lets one DuckDB process serve a database over the network so other processes can
-attach and query it via `CONNECT`, with DuckDB 2.0 (feature-frozen, unreleased) expected to make a proper
-server mode first-class. Until that lands as the default deployment shape, plan a `.duckdb` file
-around a single writer exactly as you would a SQLite file.
+it, and that holds even for threads inside one process. DuckDB's native `.duckdb` file enforces a
+similar shape between processes: one process opens it read-write, and other processes can open it
+only read-only. Inside that one process DuckDB goes further than SQLite: several threads can run
+write transactions at the same time under MVCC with optimistic concurrency control, and the one
+that conflicts aborts. DuckDB 2.0 adds a native client-server mode through the `quack` extension:
+one DuckDB process serves the database, and other processes attach to it and route queries with
+`CONNECT`. That lets many clients share the one writer process, but plan a `.duckdb` file around
+a single writing process exactly as you would a SQLite file.
 
 **Q: When does it make sense to run SQLite as the database behind a real production web service, and when does that stop being true?**
 **Short:** SQLite can back a real single-machine service in WAL mode; the boundary is once concurrent write load from multiple processes outruns one file's fsync ceiling.
@@ -1067,9 +1073,9 @@ might still reach them closes its transaction, which is exactly the mechanism be
 long-read-transaction pitfall.
 
 **Q: Why is a `.duckdb` file a reasonable choice for a dashboard, but a bad choice for a multi-writer ingestion pipeline?**
-**Short:** DuckDB's native format allows one read-write connection at a time, so concurrent writers from an ingestion pipeline serialize or fail.
+**Short:** DuckDB's native format allows one read-write process at a time, so independent writer processes in an ingestion pipeline serialize or fail.
 A dashboard's access pattern — one process running large analytical scans, few or no concurrent
-writers — fits DuckDB's single-read-write-connection model perfectly: the file is opened, queried
+writers — fits DuckDB's single-read-write-process model perfectly: the file is opened, queried
 heavily, and closed, with no writer contention to speak of. A multi-writer ingestion pipeline is
 the opposite shape: many independent producers each wanting to write, and DuckDB's native file
 format has no mechanism for that beyond serializing them onto one writer, exactly like SQLite.
@@ -1085,7 +1091,7 @@ structurally still SQLite under the hood; Turso's own documentation calls it act
 but says new feature work has moved elsewhere. Turso Database (developed under the codename
 Limbo) is a from-scratch SQLite-compatible engine written in Rust, unconstrained by SQLite's
 existing locking and file-format code, aiming for genuine concurrent writes via MVCC — but as of
-August 2026 it has not reached 1.0 and its own maintainers say they aren't yet confident it clears
+December 2026 it has not reached 1.0 and its own maintainers say they aren't yet confident it clears
 SQLite-level reliability. A project needing sync today reaches for libSQL; a project willing to
 track a pre-1.0 engine for the promise of concurrent in-process writes watches Turso Database.
 

@@ -119,10 +119,14 @@ ALTER TABLE users DROP CONSTRAINT users_phone_nn;
 **DROP COLUMN — safe approach**:
 ```sql
 -- Step 1: Remove all code references to the column (deploy)
--- Step 2: Mark as unused (PostgreSQL: column not physically removed yet, but ignored)
--- Optional: ALTER TABLE users ALTER COLUMN old_field TYPE TEXT USING NULL; -- set to NULL to free space
--- Step 3: Drop after confirming no code references:
+-- Step 2: Confirm no reads remain (pg_stat_statements, query logs, ORM entity scans)
+-- Step 3: Drop it. In PostgreSQL this is metadata-only: the column is marked dropped
+--         (attisdropped) and old rows keep their bytes until they are rewritten.
+SET lock_timeout = '5s';
 ALTER TABLE users DROP COLUMN old_field;
+-- Do NOT "free the space" with ALTER COLUMN ... TYPE ... USING NULL: that rewrites
+-- the whole table under ACCESS EXCLUSIVE. Space returns as rows are updated, or
+-- all at once with REPACK (CONCURRENTLY) on PostgreSQL 19.
 -- Risk if dropped prematurely: new code deploys fine, old code can't find column → ERROR
 ```
 
@@ -175,17 +179,26 @@ Trading 40 extra minutes of background work for 20 minutes of write availability
 -- Step 1: Add new column
 ALTER TABLE users ADD COLUMN full_name TEXT;
 
--- Step 2: Copy data + keep in sync via trigger
+-- Step 2: Keep both columns in sync via trigger, in BOTH directions.
+-- A one-way trigger (NEW.full_name = NEW.name) breaks in step 4: new pods write
+-- only full_name, and the trigger overwrites it with the stale or NULL name.
 CREATE OR REPLACE FUNCTION sync_name() RETURNS TRIGGER AS $$
 BEGIN
-    NEW.full_name = NEW.name;
+    IF TG_OP = 'INSERT' THEN
+        NEW.full_name := COALESCE(NEW.full_name, NEW.name);
+        NEW.name      := COALESCE(NEW.name, NEW.full_name);
+    ELSIF NEW.name IS DISTINCT FROM OLD.name THEN
+        NEW.full_name := NEW.name;          -- old code wrote name
+    ELSIF NEW.full_name IS DISTINCT FROM OLD.full_name THEN
+        NEW.name := NEW.full_name;          -- new code wrote full_name
+    END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 CREATE TRIGGER sync_name_trigger BEFORE INSERT OR UPDATE ON users
 FOR EACH ROW EXECUTE FUNCTION sync_name();
 
--- Step 3: Backfill
+-- Step 3: Backfill (in id-range batches on a large table, see Section 6)
 UPDATE users SET full_name = name WHERE full_name IS NULL;
 
 -- Step 4: Deploy new code using full_name
@@ -543,7 +556,7 @@ A migration created a new NOT NULL column. The deployment was rolled back due to
 | Skeema | MySQL schema management as code (git-workflow) |
 | pgroll | PostgreSQL expand-contract with versioned schema views (14+) |
 | Spirit | Multi-threaded online schema change for MySQL 8.0+ |
-| `pg_upgrade` | PostgreSQL 18 major upgrade by directory swap, planner statistics kept |
+| `pg_upgrade` | PostgreSQL in-place major upgrade; `--swap` directory mode and kept planner statistics since 18 |
 | `pg_createsubscriber` | PostgreSQL 17+: turn a physical standby into a logical subscriber |
 
 ---
@@ -571,24 +584,24 @@ gh-ost (GitHub's Online Schema Change) avoids locks by never using `ALTER TABLE`
 A schema registry (e.g., Confluent Schema Registry) stores the schema definitions for messages produced to a message broker (Kafka). Producers include a schema ID in each message; consumers use the ID to fetch the schema and deserialize. Importance: (1) Enforces schema evolution rules (BACKWARD, FORWARD, FULL compatibility) — rejects incompatible changes at producer time. (2) Enables consumers to handle older and newer message versions gracefully. (3) Eliminates schema embedded in every message (bandwidth savings). (4) Required for zero-downtime microservice deployments where producers and consumers are deployed independently. Without schema registry: a producer schema change breaks all existing consumers immediately.
 
 **Q: What are Flyway and Liquibase and how do they differ?**
-**Short:** Flyway is simple SQL-first migrations with no built-in rollback, while Liquibase adds multi-format changelogs and rollback support.
+**Short:** Flyway is simple SQL-first migrations whose undo files need a paid edition, while Liquibase adds multi-format changelogs and rollback support.
 
-Both are database migration tools that track which migrations have been applied (stored in a version table) and apply pending ones in order. Flyway: SQL-first, simple, each migration is a `.sql` file named with version prefix (V1__, V2__). Very opinionated, minimal configuration, excellent Spring Boot integration. Does not support rollback (undo migrations require manual reverse SQL). Liquibase: supports XML/YAML/JSON/SQL changelog formats, supports rollback tags, more flexible change tracking (each changeSet has an id, author, and checksum). More complex to set up. Liquibase supports "diff" against database to generate migrations. Choice: use Flyway for simplicity in new projects; Liquibase for complex enterprise projects needing rollback or multi-format changelogs.
+Both are database migration tools that track which migrations have been applied (stored in a version table) and apply pending ones in order. Flyway: SQL-first, simple, each migration is a `.sql` file named with version prefix (V1__, V2__). Very opinionated, minimal configuration, excellent Spring Boot integration. Flyway Community has no rollback: undo migrations (`U__` files) are a paid-edition feature, so most teams write a forward-fix migration instead. Liquibase: supports XML/YAML/JSON/SQL changelog formats, supports rollback tags, more flexible change tracking (each changeSet has an id, author, and checksum). More complex to set up. Liquibase supports "diff" against database to generate migrations. Choice: use Flyway for simplicity in new projects; Liquibase for complex enterprise projects needing rollback or multi-format changelogs.
 
 **Q: How do you handle a migration that must run on a table receiving 50,000 writes per second?**
 **Short:** gh-ost self-throttles on replication lag and system load, making it the safe choice for schema changes on a heavy-write table.
 
-For index creation: `CREATE INDEX CONCURRENTLY` — takes 3x longer but allows continuous writes. For column addition (PostgreSQL 11+): instant for constant defaults. For column type changes: use gh-ost. Deploy gh-ost during the lowest write period. gh-ost self-throttles when replication lag or system load exceeds thresholds — it will pause and resume automatically. For table rebuilds: test gh-ost on a staging environment first. Plan for gh-ost to take 2-4 hours for large tables at high write rates. Communicate expected duration to on-call team. Have a rollback plan (gh-ost creates a separate ghost table — the original is untouched until the final rename, making rollback trivial: just drop the ghost table).
+For index creation: `CREATE INDEX CONCURRENTLY` — takes 3x longer but allows continuous writes. For column addition (PostgreSQL 11+): instant for constant defaults. For column type changes: on MySQL use gh-ost (or Spirit on 8.0+); on PostgreSQL use an expand-contract column swap or a logical-replication cutover. Deploy gh-ost during the lowest write period. gh-ost self-throttles when replication lag or system load exceeds thresholds — it will pause and resume automatically. For table rebuilds: test gh-ost on a staging environment first. Plan for gh-ost to take 2-4 hours for large tables at high write rates. Communicate expected duration to on-call team. Have a rollback plan (gh-ost creates a separate ghost table — the original is untouched until the final rename, making rollback trivial: just drop the ghost table).
 
 **Q: What happens if a Flyway migration fails midway through?**
 **Short:** A failed Flyway migration blocks the app from starting until an operator manually fixes the database and runs flyway repair.
 
 Flyway marks the migration as failed in the `flyway_schema_history` table (`success = false`). On next startup, Flyway sees the failed migration and refuses to start the application (fail-fast behavior). Manual recovery: (1) Assess the state — how much of the migration ran before failure. (2) Manually apply the remaining SQL or roll back the partial changes. (3) After the database is in a consistent state, run `flyway repair` to either mark the migration as successful (if the final state is correct) or delete the failed entry (to allow re-running the migration). (4) Fix the root cause of the failure (disk full, permission error, constraint violation). Lesson: always test migrations against a production-sized database copy before deploying.
 
-**Q: How do you perform a zero-downtime major database version upgrade (e.g., PostgreSQL 14 → 16)?**
+**Q: How do you perform a zero-downtime major database version upgrade (e.g., PostgreSQL 17 → 19)?**
 **Short:** Logical replication to a new major-version instance lets a database upgrade cut over in seconds instead of a full outage.
 
-Logical replication approach: (1) Set up a PostgreSQL 16 instance. (2) Create a logical replication publication on PG14 for all tables. (3) Create a subscription on PG16 — it copies all data and applies ongoing changes. (4) Verify PG16 is caught up (replication lag < 1s). (5) Stop all write traffic to PG14 (maintenance page, load balancer cutover). (6) Wait for PG16 to apply remaining lag (< 1s). (7) Promote PG16 to primary. (8) Update application connection string to PG16. (9) Resume traffic. Downtime: seconds. Alternative: `pg_upgrade --link` (hard links, fast) but requires stopping PG14 first (longer downtime). The logical replication approach enables sub-minute downtime for any table sizes.
+Logical replication approach: (1) Set up a PostgreSQL 19 instance (or seed it from a physical standby with `pg_createsubscriber`). (2) Create a logical replication publication on PG17 for all tables. (3) Create a subscription on PG19 — it copies all data and applies ongoing changes. (4) Verify PG19 is caught up (replication lag < 1s). (5) Stop all write traffic to PG17 (maintenance page, load balancer cutover). (6) Wait for PG19 to apply remaining lag (< 1s). (7) Sync sequences: logical replication does not stream sequence values, so set each one on PG19 past the old maximum (a PG19 publisher can publish `ALL SEQUENCES` and the subscriber copies them with `ALTER SUBSCRIPTION ... REFRESH SEQUENCES`; from PG17 you copy them by script). Skip this and the first insert on the new primary fails with a duplicate key. (8) Point the application connection string at PG19. (9) Resume traffic. Downtime: seconds. Alternative: `pg_upgrade --link` (hard links, fast) but requires stopping PG17 first (longer downtime). The logical replication approach enables sub-minute downtime for any table sizes.
 
 **Q: What does PostgreSQL 18 change about `pg_upgrade` downtime and query plans right after the upgrade?**
 **Short:** PostgreSQL 18 adds pg_upgrade --swap, which moves data directories instead of copying files, and carries planner statistics across, so plans are sane from the first query.
@@ -611,9 +624,9 @@ Spirit is a reimplementation of gh-ost from Block that only supports MySQL 8.0 a
 Pre-production validation: (1) Run migration against a production data clone (real data volumes and distributions). (2) Verify query plans didn't regress: capture EXPLAIN output for top-20 queries before and after migration — compare plans. (3) Run the application's test suite (integration tests, acceptance tests) against the migrated schema. (4) Check for INVALID indexes after CONCURRENTLY operations. (5) Run `ANALYZE` and compare row estimates. Production validation: (1) Canary deployment: apply migration to 10% of read replicas, observe error rates and query latency. (2) Monitor `pg_stat_statements` for new slow queries. (3) Check `pg_stat_user_tables` for bloat after migration (large updates can create dead tuples). (4) Alert threshold: rollback if p99 latency increases > 50%.
 
 **Q: What is the minimum downtime approach for renaming a table in production?**
-**Short:** A compatibility view under the old table name keeps reads working after a rename, though writes still need triggers or coordination.
+**Short:** Rename the table and create a view with the old name in one transaction; a simple single-table view is auto-updatable, so old code keeps reading and writing.
 
-Renaming a table causes immediate breakage for any query using the old name. Zero-downtime approach: (1) Create a view with the old name pointing to the new table: `CREATE VIEW old_name AS SELECT * FROM new_name`. This allows all SELECT queries to continue working through the view. (2) Deploy new code that writes to `new_name`. (3) For writes through old name: either use a INSTEAD OF trigger on the view to redirect writes, or update all write paths simultaneously with the view creation. (4) After all code updated, drop the view. The view approach works for reads but write compatibility requires either triggers (complex) or simultaneous code + schema change (requires careful coordination). Most teams accept a brief maintenance window for table renames because triggers add complexity.
+Renaming a table causes immediate breakage for any query using the old name. Zero-downtime approach: (1) Create a view with the old name pointing to the new table: `CREATE VIEW old_name AS SELECT * FROM new_name`. This allows all SELECT queries to continue working through the view. (2) Deploy new code that writes to `new_name`. (3) For writes through old name: in PostgreSQL (9.3+) and MySQL a single-table `SELECT *` view is automatically updatable, so INSERT, UPDATE and DELETE through `old_name` reach `new_name` with no trigger. An INSTEAD OF trigger is needed only when the view joins or computes columns. (4) After all code updated, drop the view. Run the rename and the view creation in one transaction (`ALTER TABLE old_name RENAME TO new_name; CREATE VIEW old_name AS SELECT * FROM new_name;`) under a short `lock_timeout`, so no query ever sees the old name missing. Caveats: `SELECT *` is expanded when the view is created, so a column added to `new_name` later is invisible through the view until you recreate it, and tools that inspect the catalog (ORM schema validation, some CDC connectors) see a view where they expect a table.
 
 **Q: How do you batch a backfill UPDATE on a large table without harming production?**
 **Short:** Backfilling in small primary-key-ordered batches with pauses avoids the bloat and replication lag a single giant UPDATE would cause.
@@ -638,7 +651,7 @@ Setting `lock_timeout` to a few seconds (commonly 5s) makes DDL give up quickly 
 **Q: How does logical replication enable a blue-green cutover for risky schema changes?**
 **Short:** Logical replication lets a green database with a different schema stay synced from blue, turning a risky migration into a reversible cutover.
 
-You build a green database with the new schema, keep it synchronized from the blue primary via logical replication, and cut traffic over only when lag is near zero. Logical replication decodes row-level changes rather than shipping physical blocks, so blue and green do not need identical physical schemas — green can carry the new column types, indexes, or partitioning (and even a different major version) while still applying blue's stream. Cutover: stop or pause writes, wait for lag under a second, switch the application's connection target, and optionally start reverse replication from green back to blue so you can roll back by pointing traffic back. The costs: double infrastructure for the duration, plus logical replication caveats (sequences and DDL are not replicated and must be synced manually). Reserve this pattern for changes too risky to run in place — it converts a dangerous migration into a rehearsable switch with a rollback path.
+You build a green database with the new schema, keep it synchronized from the blue primary via logical replication, and cut traffic over only when lag is near zero. Logical replication decodes row-level changes rather than shipping physical blocks, so blue and green do not need identical physical schemas — green can carry the new column types, indexes, or partitioning (and even a different major version) while still applying blue's stream. Cutover: stop or pause writes, wait for lag under a second, switch the application's connection target, and optionally start reverse replication from green back to blue so you can roll back by pointing traffic back. The costs: double infrastructure for the duration, plus logical replication caveats (DDL is never replicated, and sequence values are not streamed: sync them by script before cutover, or on a PG19 publisher with `FOR ALL SEQUENCES` and `ALTER SUBSCRIPTION ... REFRESH SEQUENCES`). Reserve this pattern for changes too risky to run in place — it converts a dangerous migration into a rehearsable switch with a rollback path.
 
 **Q: How do you add a foreign key or CHECK constraint to a busy table without a long blocking scan?**
 **Short:** Adding a constraint as NOT VALID then running VALIDATE CONSTRAINT separately moves the full-table scan off the blocking lock.
@@ -666,7 +679,7 @@ Add the constraint as NOT VALID first, then run VALIDATE CONSTRAINT as a separat
 
 **Scenario**: A fintech startup needs to expand their `transactions` table primary key from INT (4 bytes, max 2.1B) to BIGINT (8 bytes) — they've reached 1.8B records and are 90 days from exhaustion. Table: 500GB. Write rate: 30,000 transactions/second. 24/7 system with no acceptable maintenance window.
 
-**Risk**: Standard `ALTER TABLE transactions MODIFY COLUMN id BIGINT` takes an exclusive lock for ~6 hours on 500GB table. 6 hours of downtime is unacceptable.
+**Risk**: Standard `ALTER TABLE transactions MODIFY COLUMN id BIGINT` is a copy-algorithm rebuild that blocks every write for ~6 hours on a 500GB table. 6 hours of downtime is unacceptable.
 
 **Solution using gh-ost**:
 ```bash
@@ -682,16 +695,17 @@ gh-ost \
 # Output: Estimated 4.5 hours at current write rate
 
 # 2. Schedule for lowest write period (2-4 AM, ~15K TPS instead of 30K)
-# 3. Execute:
+# 3. Execute. --max-load pauses when the DB is stressed, --chunk-size is rows per
+#    copy batch, --default-retries retries failed chunks.
 gh-ost \
   --host=primary.db.internal \
   --user=ghost \
   --database=fintech \
   --table=transactions \
   --alter="MODIFY COLUMN id BIGINT NOT NULL AUTO_INCREMENT" \
-  --max-load="Threads_running=50" \        # Pause if DB is stressed
-  --chunk-size=2000 \                      # Rows per copy batch
-  --default-retries=120 \                  # Retry failed chunks
+  --max-load="Threads_running=50" \
+  --chunk-size=2000 \
+  --default-retries=120 \
   --initially-drop-ghost-table \
   --execute
 

@@ -21,11 +21,11 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 
 | Module | Level | Q&As | Key Concepts |
 |--------|-------|------|--------------|
-| `postgresql_internals/` | Expert | 18 | VACUUM, autovacuum, EXPLAIN, TOAST, replication slots, partitioning; sub-file: `planner_and_parallel_execution` |
-| `mysql_innodb_internals/` | Advanced | 15 | Clustered index, redo/undo log, binary log, online DDL, GTID |
-| `query_execution_and_join_algorithms/` | Expert | 20 | Volcano vs vectorized vs compiled execution, nested-loop/sort-merge/Grace hash joins, external sort, hash vs sort aggregation, memory grants and spills, morsel-driven parallelism, adaptive joins (CMU 15-445 #11-14) |
+| `postgresql_internals/` | Expert | 18 | VACUUM, autovacuum, EXPLAIN, TOAST, replication slots, partitioning; sub-file: `planner_and_parallel_execution` (18 Q&As) |
+| `mysql_innodb_internals/` | Advanced | 16 | Clustered index, redo/undo log, binary log, online DDL, GTID |
+| `query_execution_and_join_algorithms/` | Expert | 21 | Volcano vs vectorized vs compiled execution, nested-loop/sort-merge/Grace hash joins, external sort, hash vs sort aggregation, memory grants and spills, morsel-driven parallelism, adaptive joins (CMU 15-445 #11-14) |
 | `sql_query_optimization/` | Advanced | 16 | Join algorithms, CBO statistics, keyset pagination, N+1, window functions |
-| `schema_design_and_normalization/` | Intermediate | 16 | Normal forms, temporal data, audit trails, multi-tenancy, JSONB — sub-file: `surrogate_vs_natural_keys` |
+| `schema_design_and_normalization/` | Intermediate | 16 | Normal forms, temporal data, audit trails, multi-tenancy, JSONB — sub-file: `surrogate_vs_natural_keys` (17 Q&As) |
 | `temporal_and_bitemporal_data/` | Advanced | 18 | Valid vs transaction time, half-open periods, SQL:2011 period tables, `WITHOUT OVERLAPS` and temporal FKs (PostgreSQL 18), `FOR PORTION OF`, SQL Server/MariaDB system versioning |
 | `database_migrations_zero_downtime/` | Intermediate | 19 | Flyway, Liquibase, expand-contract, gh-ost, ADD INDEX CONCURRENTLY |
 
@@ -41,7 +41,7 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | `wide_column_databases/` | Advanced | 22 | Cassandra ring, partition key, compaction (STCS/LCS/TWCS/UCS), consistency levels, tombstones, SAI vs legacy 2i, `VECTOR` + ANN, trie memtables/BTI, Accord `[6.0-alpha]`, HBase/Bigtable lineage, ScyllaDB shard-per-core |
 | `search_engines/` | Advanced | 16 | Inverted index, BM25, Elasticsearch ILM, aggregations, deep pagination |
 | `elasticsearch_internals/` | Expert | 38 | Lucene segments and file extensions, refresh/flush/merge, translog durability, block-tree term index, inlined skip data, doc values vs stored vs `_source`, BM25 norms, per-shard IDF, PIT + `search_after`, routing factor and `_split`, seq-no/primary-term checkpoints, voting configuration, `doc_count_error_upper_bound`, logsdb/TSDS, frozen tier, `dense_vector` BBQ — the PRODUCT internals; the category lives in `search_engines/` |
-| `graph_databases/` | Intermediate | 21 | Property graph, Neo4j index-free adjacency, Cypher 25, GQL (ISO/IEC 39075:2024), SQL/PGQ (Oracle AI Database 26ai; reverted from PostgreSQL 19 before release), fraud detection; sub-file: `graph_query_languages` |
+| `graph_databases/` | Intermediate | 21 | Property graph, Neo4j index-free adjacency, Cypher 25, GQL (ISO/IEC 39075:2024), SQL/PGQ (Oracle AI Database 26ai; reverted from PostgreSQL 19 before release), fraud detection; sub-file: `graph_query_languages` (16 Q&As) |
 | `time_series_databases/` | Intermediate | 21 | TimescaleDB, InfluxDB, ClickHouse, Prometheus, Gorilla compression |
 | `analytical_databases_and_olap/` | Advanced | 18 | Columnar storage, vectorized execution, late materialization, MergeTree parts and the part-count cliff, sparse index granules, sort key vs index, ClickHouse/Druid/Pinot vs warehouses vs DuckDB, HTAP and zero-ETL |
 | `data_warehouse_modeling/` | Advanced | 19 | Kimball four-step design, grain, fact table types, additivity, conformed dimensions, SCD types 0-7, Data Vault 2.0, medallion layers, dbt snapshots, data contracts (ODCS v3.2.0) |
@@ -50,8 +50,7 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 
 | Module | Level | Q&As | Key Concepts |
 |--------|-------|------|--------------|
-| `vector_databases/` | Advanced | 18 | HNSW, IVF, PQ, pgvector, hybrid search, multi-tenancy, RAG integration; sub-file: `disk_ann_and_filtered_search` |
-| `newsql_and_distributed_sql/` | Expert | 16 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
+| `vector_databases/` | Advanced | 18 | HNSW, IVF, PQ, pgvector, hybrid search, multi-tenancy, RAG integration; sub-file: `disk_ann_and_filtered_search` (16 Q&As) |
 | `in_memory_databases/` | Intermediate | 16 | Redis vs Memcached, Volt Active Data, Ignite, eviction, durability modes |
 | `embedded_and_edge_databases/` | Advanced | 20 | SQLite (WAL, single-writer, `busy_timeout`), DuckDB in-process OLAP, RocksDB/LMDB as libraries, litestream/LiteFS replication, local-first sync and CRDT reconciliation, edge read replicas |
 | `lakehouse_and_table_formats/` | Expert | 16 | Metadata-pointer CAS commit, snapshot isolation, time travel and retention cost, column-ID schema evolution, hidden partitioning, CoW vs MoR, deletion vectors, small-file economics, Iceberg vs Delta vs Hudi, the catalog tier |
@@ -64,6 +63,7 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | `sharding_and_partitioning/` | Expert | 17 | Consistent hashing, shard key selection, Vitess, hotspot, resharding |
 | `distributed_transactions/` | Expert | 20 | 2PC, Saga, outbox pattern, idempotency, XA, distributed locks, Percolator/Spanner/CockroachDB Parallel Commits/Calvin |
 | `consistency_models_and_consensus/` | Expert | 19 | Linearizability, Raft, Paxos, CRDTs, vector clocks, fencing tokens |
+| `newsql_and_distributed_sql/` | Expert | 16 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
 | `database_caching_patterns/` | Advanced | 19 | Cache-aside, write-through, write-behind, stampede, hot key, invalidation |
 
 ### Phase 6 — Production Operations
@@ -71,9 +71,9 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | Module | Level | Q&As | Key Concepts |
 |--------|-------|------|--------------|
 | `connection_pool_management/` | Advanced | 19 | HikariCP internals, pool sizing, PgBouncer, ProxySQL, K8s connection storm |
-| `database_performance_tuning/` | Expert | 16 | shared_buffers, work_mem, checkpoint tuning, lock monitoring, slow queries; sub-file: `wait_events_and_benchmarking` |
+| `database_performance_tuning/` | Expert | 16 | shared_buffers, work_mem, checkpoint tuning, lock monitoring, slow queries; sub-file: `wait_events_and_benchmarking` (17 Q&As) |
 | `backup_recovery_and_disaster_recovery/` | Intermediate | 18 | PITR, WAL-G, pg_basebackup, RPO/RTO, restore drills |
-| `database_security_and_compliance/` | Intermediate | 17 | RLS, scram-sha-256, pgAudit, Vault, GDPR erasure, TDE |
+| `database_security_and_compliance/` | Intermediate | 18 | RLS, scram-sha-256, pgAudit, Vault, GDPR and DPDP erasure, TDE |
 
 ### Phase 7 — Architecture & Selection
 
@@ -86,12 +86,18 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 40 modules — the 7-phase order in
-"## Learning Path — 7 Phases" / "## Phase Diagram (ASCII)") plus two curated tiers:
-**Senior** (27 modules) and **Principal** (18). They are different cuts, not nested
-depths — senior is the craft, principal is the judgment (which engine at what cost,
-what migration, what you tell a team *not* to do), so principal is usually the smaller
-list and much of it is material senior never sees. Membership is declared ONCE per section, the `<!-- study-paths -->` block in this section's `README.md`, naming every module, every file it owns, and the tiers each file
+`README.md` documents the **Full Path** (all 40 modules and 45 module files, the 7-phase order in
+"## Learning Path — 7 Phases" / "## Phase Diagram (ASCII)") plus two curated tiers. The tiers
+nest. **Senior** (28 modules, 32 files) is the craft: build it, debug
+it at 3am, say why it broke. **Principal** (35 modules, 40 files) is every Senior file plus the
+judgment material: which engine at what cost, what failure modes, what migration, what you tell
+a team *not* to do. So every file tagged `senior` in the block also carries `principal`.
+Principal adds `temporal_and_bitemporal_data`, `data_warehouse_modeling`,
+`lakehouse_and_table_formats`, `newsql_and_distributed_sql`, `database_security_and_compliance`,
+`database_selection_framework`, `polyglot_persistence_patterns` and
+`graph_databases/graph_query_languages.md`. Full alone adds `mysql_innodb_internals`,
+`mongodb_internals`, `search_engines`, `in_memory_databases` and `database_caching_patterns`.
+Membership is declared ONCE per section, the `<!-- study-paths -->` block in this section's `README.md`, naming every module, every file it owns, and the tiers each file
 each tier takes; listing a tier joins it, omitting the tier opts out, and the module page
 (`<module>.md`) must always be listed. Order is never declared — it comes from `STUDY_ORDER.database` in
 `game/app.js`, so a tier is an ordered subset by construction. **There is no path array
@@ -100,9 +106,11 @@ in `app.js` to edit**: `extract.py` walks the markers and emits the gitignored
 sit between `<!-- study-path-table <tier> -->` markers and are **generated** —
 regenerate with `python3 game/extract.py --write-paths`; a hand-edited or stale block
 fails `extract.py --strict` and the Pages deploy. Case studies are tiered the same way
-in the same `README.md` block (8 senior / 8 principal of the 14), driving the Level
-filter on the game's Case Studies tab. The README also carries a Knowledge-Question Map
-and a 6-week Study Plan (prose; no path impact).
+in the same `README.md` block (9 senior / 14 principal of the 14, nested the same way),
+driving the Level filter on the game's Case Studies tab. The Case Studies track ORDER comes
+from the link order of the "Full Learning Path" in `case_studies/case_studies.md`, which runs
+in dependency order. Link only to earlier rows there: a link to a later case study pulls it up. The README also carries a Knowledge-Question Map
+and a 6-week Study Plan over the Senior Path (prose; no path impact).
 
 ---
 
@@ -175,22 +183,32 @@ those modules and do not re-teach them: `design_metrics_platform/` is the storag
 
 ## Database Version Matrix
 
+Checked against official release pages in December 2026.
+
 | Database | Version |
 |----------|---------|
-| PostgreSQL | 18 (2025) — 19 RC1 on 15 Oct 2026, GA planned 19 Nov 2026; SQL/PGQ was reverted from 19 on 7 Sept 2026 |
-| MySQL | 9.7 LTS (2026) — the last sequential version; Innovation moved to `YY.M` calendar versioning at 26.7 (July 2026). Oracle says future LTS lines will use CalVer too, but none has shipped — treat that half as forward-looking |
-| MongoDB | 9.0 (9.0.0 on 28 Sept 2026, 9.0.4 on 13 Oct 2026); 8.1/8.2/8.3 were Rapid Releases |
-| Redis | 8.10 (2026) |
-| Valkey | 9.1 (2026) |
-| Cassandra | 5.0 (Sept 2024 GA); 6.0 is alpha only — Accord, not production-ready |
-| ScyllaDB | separate C++ shard-per-core codebase, Cassandra wire-compatible — not a Cassandra version |
-| Neo4j | 2026.09 (21 Sept 2026; calendar versioning since 2025.01); Cypher 25 is the shipped default from 2026.02 |
-| GQL | ISO/IEC 39075:2024 (April 2024) — the ISO standard graph query language |
-| Elasticsearch | 9.5 (9.5.0 on 4 Aug 2026, latest patch 9.5.5), Lucene 10.5 — OpenSearch 3.9.0 (29 Sept 2026), forked at 7.10.2 |
-| ClickHouse | 26.x (2026) — latest stable 26.9.21.9 (17 Oct 2026); newest LTS 26.8.30.8 (17 Oct 2026) |
-| Apache Druid | 38.0.0 (1 Oct 2026); Java 17 no longer supported |
-| DuckDB | 1.5.6 (28 Sept 2026); 2.0 is feature-frozen and unreleased |
-| Apache Arrow | 26.0.0 (9 Oct 2026) |
+| PostgreSQL | 19.0, GA 2026-11-19. JIT off by default, `REPACK (CONCURRENTLY)`, `pg_plan_advice`. SQL/PGQ was reverted from 19 on 7 Sept 2026 |
+| MySQL | 9.7 LTS (2026), the last sequential version. Innovation releases use `YY.M` calendar versions: 26.7, then 26.10. Oracle says future LTS lines will use CalVer too, but none has shipped |
+| MongoDB | 9.0.8 (9.0.0 on 28 Sept 2026); 8.1/8.2/8.3 were Rapid Releases |
+| Redis | 8.12 |
+| Valkey | 9.2 |
+| Cassandra | 5.0.9 latest patch (5.0 GA Sept 2024); 6.0-alpha2 (2026-08-07), Accord, not production-ready |
+| ScyllaDB | 2026.3. Separate C++ shard-per-core codebase, Cassandra wire-compatible, not a Cassandra version |
+| Neo4j | 2026.10 (calendar versioning since 2025.01); Cypher 25 is the shipped default from 2026.02 |
+| Apache TinkerPop | 3.8.3 |
+| GQL | ISO/IEC 39075:2024 (April 2024), the ISO standard graph query language |
+| Elasticsearch | 9.5.7, Lucene 10.5.2. OpenSearch 3.10, forked at 7.10.2 |
+| ClickHouse | 26.11 stable, 26.8 LTS |
+| Apache Druid | 39.0.0 (Java 17 support dropped in 38.0.0) |
+| Apache Pinot | 1.6.0 |
+| Apache Doris | 4.1.5 |
+| StarRocks | 4.1.8 |
+| DuckDB | 2.0.1 (2.0 LTS) |
+| Apache Arrow | 26.0.1 |
+| Delta Lake | 4.4.1 |
+| pgvector | 0.8.7 (2026-10-01) |
+| Grafana Mimir | 3.0 |
+| dbt Core | 1.12.8 |
 
 ---
 

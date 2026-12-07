@@ -1,8 +1,8 @@
 # Wide-Column Databases
 
-> **Version anchor (2026-08-25).** **Apache Cassandra 5.0** (GA September 2024) is the current
-> stable generation and this page's baseline. **Cassandra 6.0** exists only as alphas (**6.0-alpha2**,
-> July 2026), not GA and not production-ready, and its headline feature, **Accord**, is called
+> **Version anchor (2026-12-07).** **Apache Cassandra 5.0** (GA September 2024, latest patch 5.0.9
+> on 7 August 2026) is the current stable generation and this page's baseline. **Cassandra 6.0**
+> exists only as alphas (**6.0-alpha2**, 7 August 2026), not GA and not production-ready, and its headline feature, **Accord**, is called
 > out as alpha everywhere it appears below. **ScyllaDB** is a separate C++, shard-per-core
 > reimplementation of the Cassandra wire protocol, covered in its own subsection — a different
 > codebase, not a Cassandra version. **Apache HBase** and its managed descendant **Google Cloud
@@ -40,7 +40,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph ring["Token ring · 6 nodes · RF=3 · vnodes=256/node"]
+    subgraph ring["Token ring · 6 nodes · RF=3 · num_tokens=16/node"]
         direction LR
         n1(["Node1<br/>0-17"]) --> n2(["Node2<br/>17-34"]) --> n3(["Node3<br/>34-51"]) --> n4(["Node4<br/>51-68"]) --> n5(["Node5<br/>68-85"]) --> n6(["Node6<br/>85-99"])
     end
@@ -60,7 +60,7 @@ flowchart LR
     class exch,know req
     class fail lossN
 ```
-Vnodes (default 256 per node) scatter each physical node's ownership across many small token ranges so a partition key's murmur3 hash always lands on some node's range, which owns the key plus its RF-1 replicas; gossip lets every node learn the whole cluster's health every second with no coordinator to elect or fail over.
+Vnodes (`num_tokens: 16` per node in the shipped cassandra.yaml since 4.0) scatter each physical node's ownership across many small token ranges so a partition key's murmur3 hash always lands on some node's range, which owns the key plus its RF-1 replicas; gossip lets every node learn the whole cluster's health every second with no coordinator to elect or fail over.
 
 ### Data Model
 
@@ -92,10 +92,12 @@ Replication Factor = 3
 
 Consistency Level (CL):
   ONE:    Respond after 1 replica acknowledges. Fastest, may read stale data.
-  TWO:    2 replicas. Faster than QUORUM, less consistent.
+  TWO:    2 replicas. At RF=3 this is the same count as QUORUM; at RF=5 it is 2 vs 3.
   QUORUM: ⌊RF/2⌋ + 1 = 2 replicas must respond. Balance of speed and consistency.
+          In multi-DC, RF here is the SUM over all DCs (3 + 3 = 6 -> 4 of 6).
   ALL:    All 3 replicas. Strongest, fails if any replica is down.
   LOCAL_QUORUM: QUORUM only within local datacenter. For multi-DC deployments.
+  LOCAL_ONE: the Java and Python drivers' default when the app sets nothing.
 
 Read + Write QUORUM = "strong consistency" (for this RF):
   Write QUORUM ensures 2/3 replicas have latest value
@@ -152,7 +154,7 @@ Dynamo, Riak, and every other quorum system.
   ONE + ALL      1    3     4      3          +1              yes  (slow reads)
   ALL + ONE      3    1     4      3          +1              yes  (write unavailable if
                                                                     any replica is down)
-  QUORUM x 2     2    2     4      3          +1              yes  (balanced -- the default)
+  QUORUM x 2     2    2     4      3          +1              yes  (balanced -- usual choice)
 
   why QUORUM self-overlaps at any RF:
     RF = 3  ->  floor(3/2)+1 = 2   ->  2 + 2 - 3 = 1
@@ -189,7 +191,7 @@ flowchart LR
     r1 --> steps("1 Commit log WAL<br/>2 Memtable write<br/>3 ACK at CL")
     r2 --> steps
     r3 --> steps
-    steps --> flush{"Memtable full?<br/>~64MB default"}
+    steps --> flush{"Memtable space<br/>over cleanup threshold?"}
     flush -->|"yes"| sstable(["SSTable<br/>immutable · on disk"])
 
     class client io
@@ -199,7 +201,7 @@ flowchart LR
     class flush mathOp
     class sstable base
 ```
-Writes fan out to all RF replicas in parallel; each appends to its commit log (durable) and memtable (sorted, in-memory) before ACKing, and a background flush turns a full memtable into an immutable SSTable — sequential and fast, at the cost of later write amplification from compaction. Every update writes a new row version; the highest timestamp wins.
+Writes fan out to all RF replicas in parallel; each appends to its commit log (durable) and memtable (sorted, in-memory) before ACKing. Memtables share `memtable_heap_space` (default 1/4 of the heap); when occupied space passes `memtable_cleanup_threshold` (default `1 / (memtable_flush_writers + 1)`), the largest memtable flushes to an immutable SSTable — sequential and fast, at the cost of later write amplification from compaction. Every update writes a new row version; the highest timestamp wins.
 
 ### Read Path
 
@@ -215,11 +217,11 @@ flowchart LR
 
     client(["Client"]) --> coord("Coordinator")
     coord -->|"read, CL replicas"| replica("Replica")
-    replica --> bloom{"Bloom filter:<br/>key in SSTable?"}
-    bloom -->|"no · 99.9% accurate"| skip("Skip SSTable<br/>zero I/O")
-    bloom -->|"maybe"| rowcache{"Row cache:<br/>partition cached?"}
+    replica --> rowcache{"Row cache:<br/>partition cached?"}
     rowcache -->|"yes"| immediate(["Return immediately"])
-    rowcache -->|"no"| pkcache{"Partition key<br/>cache hit?"}
+    rowcache -->|"no"| bloom{"Bloom filter:<br/>key in SSTable?"}
+    bloom -->|"no · always right"| skip("Skip SSTable<br/>zero I/O")
+    bloom -->|"maybe"| pkcache{"Partition key<br/>cache hit?"}
     pkcache -->|"yes"| offset("Direct SSTable offset")
     pkcache -->|"no"| index("SSTable index:<br/>binary search")
     offset --> read("Read rows ·<br/>filter by clustering key")
@@ -239,11 +241,11 @@ flowchart LR
     class skip,offset,index,read,merge base
     class rr lossN
 ```
-A read checks each SSTable's Bloom filter first (99.9% accurate, a clean skip on NO costs zero I/O), falls through row-cache and partition-key-cache fast paths before walking the SSTable index, then merges versions across SSTables by timestamp; the coordinator only triggers read repair when replicas disagree.
+A replica checks the row cache first (off by default, `row_cache_size: 0MiB`). On a miss it checks each SSTable's Bloom filter. A NO is never wrong and costs zero I/O. A YES is wrong 1% of the time at the default `bloom_filter_fp_chance` of 0.01. Then the replica tries the key cache before it walks the SSTable index, and merges versions from the memtable and SSTables by timestamp. The coordinator triggers read repair only when replicas disagree.
 
 **What this actually says.** The Bloom filter's false-positive rate, `p = (1 - e^(-kn/m))^k`, reads
 as: "the chance that all `k` of a missing key's bit positions happen to have been set by *other*
-keys." A Bloom filter never says a false NO — only a false YES — so the "99.9% accurate" figure is
+keys." A Bloom filter never says a false NO, only a false YES, so its accuracy figure is
 one-sided: every NO is a guaranteed skip with zero disk I/O, and only the rare false YES costs you a
 wasted seek.
 
@@ -256,7 +258,7 @@ wasted seek.
 | `e^(-kn/m)` | Probability one specific bit is still 0 after all insertions |
 | `p` | False-positive rate. `bloom_filter_fp_chance` in Cassandra's table schema |
 
-**Walk one example.** Working backwards from the stated 99.9% (that is, `p = 0.001`):
+**Walk one example.** Working backwards from a tight target of 99.9% true NOs (`p = 0.001`):
 
 ```
   bits per element   m/n = -ln(p) / (ln 2)^2
@@ -271,9 +273,9 @@ wasted seek.
                          = 0.000999         ->  99.90 percent of NOs are true NOs
 
   memory for 1,000,000 keys in this SSTable:
-                     1e6 x 14.38 bits = 14,380,000 bits = 1.71 MiB of heap
+                     1e6 x 14.38 bits = 14,380,000 bits = 1.71 MiB off-heap
 
-  relaxing to p = 0.01 (the STCS default fp_chance):
+  relaxing to p = 0.01 (the default for STCS, TWCS, UCS; LCS defaults to 0.1):
                      m/n = 9.59 bits, k = 7      ->  1.14 MiB     (33 percent less RAM)
 ```
 
@@ -286,14 +288,14 @@ scale with the SSTable count on every single miss.
 ### Compaction Strategies
 
 ```
-STCS (Size-Tiered Compaction Strategy) — default:
+STCS (Size-Tiered Compaction Strategy) — default when cassandra.yaml sets no default_compaction:
   Merges SSTables of similar size
   Good: write performance (low write amplification)
   Bad:  space amplification (up to 2x), uneven read performance
   Use:  write-heavy workloads, heavy inserts with few reads
 
 LCS (Leveled Compaction Strategy):
-  Organizes into size levels, like LSM-tree
+  Organizes into size levels, like LSM-tree; 160 MB SSTables, fan-out 10 per level
   Good: space efficiency (1.1x), consistent read performance
   Bad:  high write amplification (10-30x), more I/O
   Use:  read-heavy workloads, mixed OLTP
@@ -327,7 +329,7 @@ ALTER TABLE sensor_readings WITH compaction = {
 ```
 disk write (bytes)    = logical write (bytes) x Write amplification
 disk occupied (bytes) = live data (bytes) x Space amplification
-Lk                    = 10^k x L1              <- Level multiplier, fan-out of 10 between levels
+Lk                    = 10^(k-1) x L1          <- Level multiplier, fan-out of 10 between levels
 ```
 
 **Read it like this.** "Write amplification 10-30x" means: for every 1 byte your application writes,
@@ -341,7 +343,7 @@ compaction strategy is choosing *which* of the two amplifications you are willin
 | Write amplification | Bytes written to disk per byte of logical data. STCS ~2x, LCS 10-30x |
 | Space amplification | Disk occupied per byte of live data. STCS up to 2x, LCS ~1.1x |
 | Read amplification | SSTables consulted per lookup. LCS bounds it at roughly one per level |
-| Level multiplier | Fan-out between LSM levels, 10 by default. `Lk` holds `10^k x L1` |
+| Level multiplier | Fan-out between LSM levels, `fanout_size` 10 by default. `Lk` holds `10^(k-1) x L1` |
 
 **Walk one example.** A 100GB/day ingest cluster holding 1TB of live data, priced both ways:
 
@@ -356,17 +358,17 @@ compaction strategy is choosing *which* of the two amplifications you are willin
     LCS   1.1x   1024 GB x 1.1  = 1126 GB provisioned
     delta                         922 GB of disk STCS wastes on stale copies
 
-  LCS level sizing, multiplier 10, L1 = 300 MB:
-    L1     0.3 GB
-    L2     3.0 GB      (10^1 x L1)
-    L3    30.0 GB      (10^2 x L1)
-    L4   300.0 GB      (10^3 x L1)
-    L5  3000.0 GB      (10^4 x L1)  -> 1 TB of data needs 5 levels
-    a row rewritten once per level it descends  ->  ~5 rewrites, plus in-level
-    merges, is where the 10-30x figure comes from
+  LCS level sizing, Cassandra defaults (fanout_size 10, sstable_size_in_mb 160):
+    L1      1.6 GB     (10 x 160 MB)
+    L2       16 GB     (10^1 x L1)
+    L3      160 GB     (10^2 x L1)
+    L4    1,600 GB     (10^3 x L1)  -> 1 TB of data needs 4 levels below L0
+    a row rewritten once per level it descends  ->  ~4 rewrites, and each
+    rewrite merges into ~10 overlapping SSTables of the next level, which is
+    where the 10-30x figure comes from
 ```
 
-The level count is `log10(dataset / L1)` — logarithmic, so a 10x bigger dataset adds only one level.
+The level count is `1 + ceil(log10(dataset / L1))`, here `1 + ceil(log10(1024 / 1.6)) = 1 + 3 = 4`. It is logarithmic, so a 10x bigger dataset adds only one level.
 That is why LCS write amplification plateaus instead of running away, and why LCS is safe on
 read-heavy OLTP but ruinous on a write-saturated ingest pipeline where those 35.6 MB/s of background
 compaction I/O compete directly with the foreground writes.
@@ -377,9 +379,10 @@ compaction I/O compete directly with the foreground writes.
 -- Conditional INSERT (if not exists):
 INSERT INTO users (id, email) VALUES (uuid(), 'alice@example.com')
 IF NOT EXISTS;
--- Uses Paxos protocol: 4-round-trip coordination
+-- Uses Paxos: 4 round trips per write with the default paxos_variant: v1
+--   (prepare, read, propose, commit), 2 with paxos_variant: v2 (4.1+, recommended)
 -- Achieves linearizability (unlike normal Cassandra eventual consistency)
--- Cost: ~4x latency vs regular write, lower throughput
+-- Cost: ~4x latency vs regular write on v1, lower throughput
 
 -- Conditional UPDATE:
 UPDATE accounts SET balance = 600
@@ -393,15 +396,16 @@ IF balance = 500;
 
 ### Accord: Transactions Beyond LWT [6.0-alpha]
 
-LWT above costs 4 round trips because it runs Paxos per operation, and it is scoped to a
-single partition. Apache Cassandra 6.0 (**alpha only as of 2026, published as
-6.0-alpha1 and 6.0-alpha2, not GA, not production-ready**) introduces **Accord**, a leaderless
+LWT above costs 4 round trips on the default Paxos v1 (2 on v2) because it runs Paxos per
+operation, and it is scoped to a single partition. Apache Cassandra 6.0 (**alpha only as of
+December 2026, published as 6.0-alpha1 and 6.0-alpha2 (7 August 2026), not GA, not
+production-ready**) introduces **Accord**, a leaderless
 consensus protocol that aims to provide general-purpose ACID transactions natively,
 alongside Transactional Cluster Metadata and transactional repair.
 
 | | LWT (Paxos, stable today) | Accord (6.0-alpha, design goal) |
 |---|---|---|
-| Round trips, normal case | 4 (prepare, promise, propose, commit) | 1 wide-area round trip |
+| Round trips, normal case | 4 on `paxos_variant: v1` (prepare, read, propose, commit), 2 on `v2` | 1 wide-area round trip |
 | Scope | single partition | general-purpose, multi-partition |
 | Behavior under replica failure | degrades once a majority is unavailable | designed to stay stable under any tolerated minority of replica failures |
 | Status | shipping, backs `IF ... `/CAS today | alpha; the numbers above are design goals awaiting GA validation |
@@ -429,14 +433,15 @@ living in a separate hidden table.
 CREATE INDEX status_idx ON orders (status) USING 'sai';
 CREATE INDEX amount_idx ON orders (amount) USING 'sai';   -- numeric range: >, <, BETWEEN
 CREATE INDEX notes_idx  ON orders (notes)  USING 'sai'
-  WITH OPTIONS = {'case_sensitive': 'false'};              -- text prefix/suffix
+  WITH OPTIONS = {'case_sensitive': 'false'};              -- case-insensitive equality
+-- LIKE (prefix/suffix) is not supported by SAI in 5.0
 ```
 
 | | Legacy 2i | SAI (5.0) |
 |---|---|---|
 | Fan-out on a query without the partition key | cluster-wide scatter-gather | cluster-wide scatter-gather (unchanged) |
 | Storage overhead, N indexed columns | grows ~linearly in N (separate hidden table per index) | grows only marginally in N (shares the base table's storage lifecycle) |
-| Query types | equality only | equality, numeric range, text prefix/suffix, boolean, composite (AND) |
+| Query types | equality only | equality, numeric range, `CONTAINS` / `CONTAINS KEY` on collections, composite (AND); no `LIKE` |
 | Streaming / bootstrap / repair | slow — each hidden index table streams separately | fast — mirrors base table locality |
 | Recommended for new tables | superseded by SAI | yes, for low/medium-cardinality filters |
 
@@ -468,7 +473,7 @@ CREATE CUSTOM INDEX embedding_ann_idx ON product_embeddings (embedding)
   USING 'sai' WITH OPTIONS = {'similarity_function': 'COSINE'};
 
 SELECT product_id, name FROM product_embeddings
-ORDER BY embedding ANN OF [0.12, -0.04, 0.31]
+ORDER BY embedding ANN OF [0.12, -0.04, 0.31, ...]   -- all 1536 values, shortened here
 LIMIT 10;
 ```
 
@@ -536,9 +541,10 @@ async/reactor-per-core model instead of the JVM tooling most Cassandra operators
 already know) and a feature set that diverges from Cassandra's. SAI and UCS above are
 Cassandra 5.0 features. ScyllaDB took its own path: tablets (Raft-managed, per-table
 data distribution) reached feature parity with vnodes in 2026.1, when counters, the last
-missing feature, were added, and 2026.3 (3 September 2026) made vnode-to-tablet migration GA. 2026.3 also added full-text
-search: a `fulltext_index` custom index, queried with `WHERE BM25(col, 'terms') > 0 ORDER BY
-BM25(col, 'terms') LIMIT n`. Strongly consistent keyspaces (`CREATE KEYSPACE ... WITH
+missing feature, were added. Online vnode-to-tablet migration arrived in 2026.2 and is still
+listed as experimental in 2026.3 (September 2026). 2026.3 also added full-text search: a
+`fulltext_index` custom index (`CREATE CUSTOM INDEX ... USING 'fulltext_index'`), queried with
+`WHERE body MATCH 'terms' LIMIT n` and ranked by the `BM25()` scoring function. Strongly consistent keyspaces (`CREATE KEYSPACE ... WITH
 consistency = 'global'`, experimental since 2026.2) give each tablet its own Raft group: a
 write goes to that tablet's Raft leader, is appended to its log, and commits once a majority
 has it. They do not yet support LWT, CDC, materialized views or secondary indexes. 2026.3 also
@@ -548,9 +554,11 @@ Search. Check a specific CQL feature against ScyllaDB's docs rather than assumin
 a Cassandra release.
 
 **Real-world example.** Discord migrated its message-history storage from Cassandra to
-ScyllaDB after Cassandra's JVM garbage collection produced tail-latency spikes at their
-node count and message volume; the move cut both p99 latency and the node count needed
-to serve the same traffic — the canonical case for choosing ScyllaDB over Cassandra.
+ScyllaDB in May 2022 after Cassandra's JVM garbage collection produced tail-latency spikes at
+their node count and message volume. The cluster went from 177 Cassandra nodes to 72 ScyllaDB
+nodes. p99 read latency on historical messages went from 40-125 ms to 15 ms, and p99 insert
+latency went from 5-70 ms to a steady 5 ms. It is the canonical case for choosing ScyllaDB over
+Cassandra.
 
 ---
 
@@ -611,28 +619,31 @@ Within the partition, rows are stored sorted by clustering key (`ts DESC`), so t
 
 ### Trie Memtables & BTI SSTables [5.0]
 
-Cassandra 5.0 adds an alternative memtable implementation and on-disk SSTable format,
-opt-in per table:
+Cassandra 5.0 adds an alternative memtable implementation (chosen per table) and an
+alternative on-disk SSTable format (chosen per node):
 
 - **Trie memtable** stores keys in a trie (prefix tree) instead of the legacy
   skip-list. Shared prefixes are stored once, so the same key set needs fewer objects
   and less heap, and lookups walk the trie's cache-friendly node layout instead of
   chasing skip-list pointers scattered across the heap.
-- **BTI (Big Trie-Index) SSTable format** replaces the legacy skip-list-based on-disk
-  index with a trie-based one — same idea as the memtable change, applied to the
-  immutable SSTable's index rather than the mutable in-memory structure.
+- **BTI (trie-indexed) SSTable format** replaces the legacy BIG format's sorted partition
+  index plus sampled summary (`Index.db`, `Summary.db`) with trie-based partition and row
+  indexes (`Partitions.db`, `Rows.db`). It is the same idea as the memtable change, applied
+  to the immutable SSTable's index rather than the mutable in-memory structure. Select it
+  per node with `sstable: selected_format: bti` in cassandra.yaml; the default is still `big`.
 
 ```cql
+-- 'trie' names an entry under memtable.configurations in cassandra.yaml
 CREATE TABLE sensor_readings (device_id UUID, ts TIMESTAMP, temperature DOUBLE,
     PRIMARY KEY (device_id, ts))
-  WITH memtable = {'class': 'TrieMemtable'};
+  WITH memtable = 'trie';
 ```
 
 Concrete effect: less heap pressure per memtable, which matters most on ingest-heavy
 tables that flush large memtables often — the same failure mode Pitfall 1 below (large
 partitions leading to OOM during compaction) sits next to. Trie memtables and BTI are
-opt-in in 5.0, not the default for existing tables — verify the setting survived an
-upgrade rather than assuming it.
+opt-in in 5.0: the shipped cassandra.yaml maps `default` to `skiplist` and leaves
+`selected_format` at `big`. Verify the setting survived an upgrade rather than assuming it.
 
 ### Tombstone Accumulation Problem
 
@@ -733,9 +744,9 @@ bucket width that puts your busiest key under both limits, then remember the cos
 ## 7. Real-World Examples
 
 - **Netflix**: Uses Cassandra for viewing history, user preferences, billing. Partition key = user_id, clustering key = show_id or timestamp.
-- **Discord**: Stores message history in Cassandra. Partition key = (channel_id, bucket_id) where bucket_id = `timestamp / 1000 / BUCKET_SIZE` to avoid large partitions.
-- **Instagram**: Uses Cassandra for time-series social graph (follower/following counts per user over time).
-- **Apple**: 75,000+ node Cassandra clusters for iCloud data storage (the largest known Cassandra deployment).
+- **Discord**: Stored message history in Cassandra from 2017 until it moved to ScyllaDB in May 2022 (see §4). Partition key = (channel_id, bucket_id) where bucket_id = `timestamp / 1000 / BUCKET_SIZE`, a static time window, to avoid large partitions.
+- **Instagram**: Runs Cassandra for feeds, Direct inbox and activity data. Its Rocksandra project replaced the storage engine with RocksDB and cut p99 read latency on one production cluster from 60 ms to 20 ms, with GC stalls down from 2.5% to 0.3%.
+- **Apple**: Over 160,000 Cassandra instances holding about 100 PB across more than 1,000 clusters (figures given at the Cassandra 4.0 release, July 2021). It is the largest publicly reported Cassandra deployment.
 
 ---
 
@@ -759,7 +770,7 @@ Two efforts aim past Paxos-based LWT in the Cassandra-compatible family:
 | Protocol | Raft, one leader-based group per tablet | Accord, leaderless consensus |
 | Scope | Orders every operation within one tablet; no cross-tablet transactions announced | General multi-partition ACID transactions |
 | Round trips | Leader appends and waits for a majority | Design target of one wide-area round trip |
-| Status (October 2026) | Experimental since ScyllaDB 2026.2; no LWT, CDC, MVs or secondary indexes | Cassandra 6.0-alpha2, not GA |
+| Status (December 2026) | Experimental since ScyllaDB 2026.2; no LWT, CDC, MVs or secondary indexes | Cassandra 6.0-alpha2, not GA |
 | Choose it when | A table needs linearizable reads and writes without per-operation Paxos | Writes must commit atomically across partitions |
 
 ---
@@ -823,6 +834,9 @@ count is your delete rate multiplied by 10 days, no matter how fast compaction r
     latency before      2 ms
     latency after       2,000 ms       ->  1,000x regression
     cause: a query returning 10 live rows may scan 10,000 tombstones first
+    tombstone_warn_threshold     1,000 per read    ->  WARN in the log
+    tombstone_failure_threshold  100,000 per read  ->  query aborts with
+                                                       TombstoneOverwhelmingException
 
   the TTL fix (USING TTL 2592000, plus TWCS)
     expired rows are dropped with the whole SSTable when its time window closes
@@ -830,8 +844,8 @@ count is your delete rate multiplied by 10 days, no matter how fast compaction r
 ```
 
 **Why `gc_grace_seconds` exists at all.** Drop a tombstone too early and a replica that was offline
-during the delete will resurrect the row when it comes back and gossips its "live" copy — the deleted
-data returns. The 10-day default is a bet that any node can be repaired within 10 days. Lowering it
+during the delete will resurrect the row when it comes back: repair or read repair copies its "live"
+copy back to the other replicas, and the deleted data returns. The 10-day default is a bet that any node can be repaired within 10 days. Lowering it
 to buy read performance is trading correctness for latency; the real fix is never generating the
 tombstones, which is exactly what TTL plus TWCS does.
 
@@ -839,7 +853,7 @@ tombstones, which is exactly what TTL plus TWCS does.
 Development team writes `SELECT * FROM orders WHERE status = 'pending' ALLOW FILTERING`. Works fine in dev (1000 rows). In production (100M rows): scans all partitions on all nodes, takes 30+ seconds, saturates network. Fix: redesign table with status as partition key component, or maintain a separate `orders_by_status` table.
 
 **Pitfall 4: Multi-DC replication without LOCAL_QUORUM**
-Using `QUORUM` in a multi-DC deployment: QUORUM requires ⌊RF/2⌋+1 total nodes — this includes nodes in other datacenters. A cross-DC read/write adds 50-300ms latency. Fix: use `LOCAL_QUORUM` — requires quorum within the local datacenter only. Use `EACH_QUORUM` only when all DCs must have the latest data (rare use case).
+Using `QUORUM` in a multi-DC deployment: QUORUM requires ⌊RF/2⌋+1 nodes where RF is the sum over all DCs (3 + 3 = 6, so 4 of 6), so at least one ack must come from another datacenter. A cross-DC read/write adds 50-300ms latency. Fix: use `LOCAL_QUORUM` — requires quorum within the local datacenter only. Use `EACH_QUORUM` only when all DCs must have the latest data (rare use case).
 
 **Pitfall 5: Not understanding replication factor implications**
 A team sets RF=1 ("we don't need replication, we'll use RAID"). Node failure → data for all partitions on that node is lost (no replicas). Cassandra's distributed model assumes nodes will fail — RF=1 provides no fault tolerance. Minimum recommended: RF=3 for production. RF=3 means any single node can fail without data loss or service interruption.
@@ -876,17 +890,22 @@ Start with the query: "Get all readings for device X in time range [T1, T2]." Pa
 **Q: What causes tombstone accumulation and how does it affect read performance?**
 **Short:** Tombstones must be scanned and skipped on reads until gc_grace_seconds passes, slowing reads under heavy deletes.
 
-Every DELETE in Cassandra writes a tombstone marker instead of physically removing data. Tombstones must survive for `gc_grace_seconds` (default 10 days) to allow propagation to temporarily-offline replicas. During reads, Cassandra must scan and skip tombstones to find live data. If many tombstones exist in a partition, reads must process thousands of tombstones before returning results — dramatically increasing read latency and coordinator-side CPU. Detection: `nodetool tablestats` shows `Average tombstones per read`. Prevention: use TTL (`INSERT ... USING TTL N`) instead of DELETE for time-expiring data. Use TWCS compaction for time-series — entire SSTables expire without creating individual tombstones. If using STCS, set `tombstone_compaction_interval_in_day=1` to compact tombstone-heavy SSTables frequently.
+Every DELETE in Cassandra writes a tombstone marker instead of physically removing data. Tombstones must survive for `gc_grace_seconds` (default 10 days) to allow propagation to temporarily-offline replicas. During reads, Cassandra must scan and skip tombstones to find live data. If many tombstones exist in a partition, reads must process thousands of tombstones before returning results — dramatically increasing read latency and coordinator-side CPU. Detection: `nodetool tablestats` shows `Average tombstones per slice (last five minutes)`, and the log warns once a read passes `tombstone_warn_threshold` (1,000); at `tombstone_failure_threshold` (100,000) the read aborts with `TombstoneOverwhelmingException`. Prevention: use TTL (`INSERT ... USING TTL N`) instead of DELETE for time-expiring data. Use TWCS compaction for time-series — entire SSTables expire without creating individual tombstones. If using STCS, set `unchecked_tombstone_compaction` to true and lower `tombstone_threshold` (default 0.2) so single-SSTable tombstone compactions run on tombstone-heavy SSTables; `tombstone_compaction_interval` (default 86400 seconds) sets the minimum SSTable age for them.
+
+**Q: What is ALLOW FILTERING in Cassandra and why is it dangerous?**
+**Short:** Without a partition key, ALLOW FILTERING forces a full cluster scan across every partition, fine on tiny data and disastrous at scale.
+
+`ALLOW FILTERING` instructs Cassandra to perform a full cluster scan — it reads all partitions across all nodes, each replica filters its rows, and the coordinator merges the pages. For a 1TB dataset across 10 nodes, a query with ALLOW FILTERING potentially reads 1TB of data to return a small result set. Cassandra disallows non-partition-key predicates by default to prevent this. When you add `ALLOW FILTERING`, you bypass this protection. In development with small data (1000 rows): returns in milliseconds. In production (100M rows): saturates network, CPU on all nodes, returns in 60+ seconds, blocks other queries. The fix is never ALLOW FILTERING — redesign the table, add a query table for the access pattern, or add an SAI index for a rare secondary filter. Materialized views are no fix either: they are experimental and off by default (`materialized_views_enabled: false`). The exception is a filter inside one partition (`WHERE device_id = ? AND temperature > 30 ALLOW FILTERING`), which reads only that partition and is acceptable when the partition is bounded.
 
 **Q: Explain how Cassandra achieves linearizability with lightweight transactions.**
-**Short:** Cassandra achieves linearizability only for single-partition ops via Paxos-based lightweight transactions, at four round trips.
+**Short:** Cassandra gets linearizability only for single-partition ops via Paxos lightweight transactions: four round trips per write on Paxos v1, two on v2.
 
-Cassandra's default consistency model is eventual (tunable to strong via QUORUM, but not linearizable). Lightweight Transactions (LWT) use the Paxos consensus protocol to achieve linearizability for single-partition operations. LWT workflow: (1) Prepare: coordinator sends prepare to all replicas for the partition, each responds with the highest promised Paxos round it knows. (2) Promise: if coordinator gets majority acknowledgment, proceeds. (3) Propose: coordinator sends the conditional operation (CAS: IF balance = 500 THEN balance = 600). (4) Commit: replicas commit if the condition is still true. Cost: 4 round trips (vs 1 for regular writes) → 4x latency, ~10x less throughput. Use only for: unique constraints (INSERT IF NOT EXISTS for unique emails), distributed counters requiring exact accuracy, reservation systems. Looking ahead: Cassandra 6.0 — alpha only as of 2026, not GA — introduces Accord, a leaderless consensus protocol targeting one wide-area round trip for general-purpose, multi-partition ACID transactions instead of Paxos's four; treat that as a design goal, not something to build on until 6.0 reaches GA.
+Cassandra's default consistency model is eventual (tunable to strong via QUORUM, but not linearizable). Lightweight Transactions (LWT) use the Paxos consensus protocol to achieve linearizability for single-partition operations. LWT workflow with the default `paxos_variant: v1`: (1) Prepare/promise: the coordinator sends a ballot to the replicas, and a majority must promise to ignore older ballots. (2) Read: the coordinator reads the current row at quorum and evaluates the `IF` condition (IF balance = 500); if it is false, the LWT returns `[applied]=false` with the current value. (3) Propose/accept: the coordinator proposes the update (balance = 600) and a majority accepts it. (4) Commit: the replicas apply the accepted value. Cost: 4 round trips (vs 1 for regular writes) → ~4x latency, ~10x less throughput. `paxos_variant: v2` (Cassandra 4.1+, recommended in cassandra.yaml but not the default in 5.0) cuts a write to 2 round trips; switch to it after a full repair on every node. Use only for: unique constraints (INSERT IF NOT EXISTS for unique emails), distributed counters requiring exact accuracy, reservation systems. Looking ahead: Cassandra 6.0 — alpha only as of December 2026 (6.0-alpha2), not GA — introduces Accord, a leaderless consensus protocol targeting one wide-area round trip for general-purpose, multi-partition ACID transactions instead of Paxos's four; treat that as a design goal, not something to build on until 6.0 reaches GA.
 
 **Q: How does Cassandra's consistent hashing with vnodes differ from simple consistent hashing?**
 **Short:** Vnodes give each physical node many small token ranges, spreading rebalancing load across the whole cluster.
 
-Simple consistent hashing: each node owns one contiguous token range. Node addition: the new node takes over one range from one existing node — only data from that one neighbor migrates. Problem: uneven distribution (some nodes get large ranges, others small). Vnodes (virtual nodes): each physical node owns multiple (default 256) non-contiguous token ranges distributed across the ring. Node addition: the new node takes a small range from many existing nodes → migration load distributed across all nodes. Benefits: (1) More uniform data distribution — each node has statistically similar data volume. (2) Faster rebalancing — only a small fraction of data from each node migrates. (3) Heterogeneous hardware: assign more vnodes to larger nodes. The tradeoff: higher coordination overhead (more token ranges to track in gossip).
+Simple consistent hashing: each node owns one contiguous token range. Node addition: the new node takes over one range from one existing node — only data from that one neighbor migrates. Problem: uneven distribution (some nodes get large ranges, others small). Vnodes (virtual nodes): each physical node owns multiple non-contiguous token ranges distributed across the ring (`num_tokens: 16` in the shipped cassandra.yaml since 4.0, down from 256, with `allocate_tokens_for_local_replication_factor: 3` keeping 16 tokens balanced). Node addition: the new node takes a small range from many existing nodes → migration load distributed across all nodes. Benefits: (1) More uniform data distribution — each node has statistically similar data volume. (2) Faster rebalancing — only a small fraction of data from each node migrates. (3) Heterogeneous hardware: assign more vnodes to larger nodes. The tradeoff: more token ranges to track and repair, and lower availability. With 256 tokens per node almost every pair of nodes shares a range, so losing any 2 nodes at RF=3 makes some range lose QUORUM; 16 tokens keeps distribution even while sharply cutting that overlap, which is why 4.0 lowered the default.
 
 **Q: What is the difference between STCS, LCS, and TWCS compaction strategies?**
 **Short:** STCS favors low write amplification, LCS favors low space amplification and reads, TWCS drops SSTables by time window.
@@ -896,47 +915,42 @@ STCS (Size-Tiered): merges SSTables of similar sizes. Low write amplification �
 **Q: What is the replication factor and how does it interact with consistency levels?**
 **Short:** Strong consistency holds when write plus read consistency levels exceed the replication factor (W + R > RF).
 
-Replication factor (RF): how many copies of each partition are stored across nodes. RF=3: every partition is stored on 3 different nodes. Fault tolerance: tolerate RF-1 node failures for full availability. Consistency level (CL) determines how many replicas must respond before acknowledging the operation. Strong consistency guarantee: W + R > RF. With RF=3, QUORUM (2/3) + QUORUM (2/3) = 4 > 3 → strong consistency (every read will see the latest write). With ONE + ONE = 2 ≤ 3 → eventual consistency (may read stale data). In multi-DC setup: `LOCAL_QUORUM` applies the quorum requirement only to the local datacenter, preventing cross-DC latency while maintaining local consistency.
+Replication factor (RF): how many copies of each partition are stored across nodes. RF=3: every partition is stored on 3 different nodes. Fault tolerance depends on the CL: at RF=3, CL=ONE survives 2 replica failures, QUORUM survives 1, and ALL survives none. Consistency level (CL) determines how many replicas must respond before acknowledging the operation. Strong consistency guarantee: W + R > RF. With RF=3, QUORUM (2/3) + QUORUM (2/3) = 4 > 3 → strong consistency (every read will see the latest write). With ONE + ONE = 2 ≤ 3 → eventual consistency (may read stale data). In multi-DC setup: `LOCAL_QUORUM` applies the quorum requirement only to the local datacenter, preventing cross-DC latency while maintaining local consistency.
 
 **Q: How does Cassandra's leaderless architecture differ from a primary-replica model?**
 **Short:** Cassandra's leaderless design lets any node accept writes with no election on failure, unlike a primary-replica model.
 
 Primary-replica (PostgreSQL, MongoDB replica set): one node is the designated writer (primary). All writes go to primary, replicated to replicas. Failure of primary → election required → brief outage. Single-region writes (limited by primary's capacity). Leaderless (Cassandra): any node can handle any request. Client (or coordinator) sends writes to all RF replicas in parallel. No election needed on failure — coordinator simply routes around the failed node to remaining replicas (if CL is satisfied). Advantages: write throughput scales horizontally (any node can accept writes), no single point of failure, no election latency. Disadvantage: no total ordering of writes (conflict resolution via LWW timestamp, not transaction order), requires Paxos (LWT) for linearizability.
 
-**Q: What is ALLOW FILTERING in Cassandra and why is it dangerous?**
-**Short:** ALLOW FILTERING forces a full cluster scan across every partition, fine on tiny data and disastrous at scale.
-
-`ALLOW FILTERING` instructs Cassandra to perform a full cluster scan — it reads all partitions across all nodes, filtering at the coordinator. For a 1TB dataset across 10 nodes, a query with ALLOW FILTERING potentially reads 1TB of data to return a small result set. Cassandra disallows non-partition-key predicates by default to prevent this. When you add `ALLOW FILTERING`, you bypass this protection. In development with small data (1000 rows): returns in milliseconds. In production (100M rows): saturates network, CPU on all nodes, returns in 60+ seconds, blocks other queries. The fix is never ALLOW FILTERING — redesign the table or add a materialized view/secondary index for the access pattern.
-
 **Q: How do you handle multi-datacenter Cassandra deployments?**
 **Short:** Multi-DC Cassandra uses NetworkTopologyStrategy with LOCAL_QUORUM reads and writes to avoid cross-datacenter latency.
 
-Multi-DC Cassandra uses the `NetworkTopologyStrategy` replication strategy: `CREATE KEYSPACE myapp WITH REPLICATION = {'class': 'NetworkTopologyStrategy', 'us-east': 3, 'eu-west': 3}`. This places 3 replicas in each DC (total RF=6). For writes: use `LOCAL_QUORUM` — ensures 2/3 replicas in local DC ACK (fast, no cross-DC latency), then async replication to other DCs. For reads: `LOCAL_QUORUM` reads from local DC. Cross-DC consistency: eventually consistent by default. For globally consistent reads: `EACH_QUORUM` or `ALL` — 50-300ms cross-DC latency. Conflict resolution: Cassandra uses LWW (Last Write Wins) by server timestamp. Ensure NTP is synchronized across DCs (within 1ms accuracy) to prevent incorrect conflict resolution.
+Multi-DC Cassandra uses the `NetworkTopologyStrategy` replication strategy: `CREATE KEYSPACE myapp WITH REPLICATION = {'class': 'NetworkTopologyStrategy', 'us-east': 3, 'eu-west': 3}`. This places 3 replicas in each DC (total RF=6). For writes: use `LOCAL_QUORUM` — the coordinator sends the write to all 6 replicas at once but waits only for 2 of the 3 in the local DC (fast, no cross-DC latency); the remote DC applies it in the background. For reads: `LOCAL_QUORUM` reads from local DC. Cross-DC consistency: eventually consistent by default. For globally consistent reads: `EACH_QUORUM` or `ALL` — 50-300ms cross-DC latency. Conflict resolution: Cassandra uses LWW (Last Write Wins) by cell write timestamp, which the client driver generates by default (the coordinator assigns one only if the driver sends none). Keep NTP synchronized on application hosts and nodes in every DC (within 1ms accuracy) to prevent incorrect conflict resolution.
 
 **Q: What is the bloom filter in Cassandra and how does it reduce disk I/O?**
 **Short:** A per-SSTable bloom filter skips disk I/O for SSTables that definitely lack the requested partition key.
 
-Each SSTable has a Bloom filter — a probabilistic data structure that answers "is this partition key in this SSTable?" with a controlled false positive rate. Default: 0.1% false positive rate. For a read of partition key K: for each SSTable on disk, check its Bloom filter (in memory). If the filter says NO (100% accurate, no false negatives): skip this SSTable entirely — no disk I/O. If YES (99.9% accurate, 0.1% false positive rate): check the SSTable's index and data (may be a false positive — one unnecessary I/O). Without Bloom filters: every SSTable requires an index lookup for every read (O(N SSTables) I/Os). With Bloom filters: typically 1-2 I/Os per read. Memory cost: ~10 bits/key in the filter.
+Each SSTable has a Bloom filter — a probabilistic data structure that answers "is this partition key in this SSTable?" with a controlled false positive rate. Default: `bloom_filter_fp_chance` = 0.01 (1% false positives) for STCS, TWCS and UCS tables, 0.1 for LCS tables. For a read of partition key K: for each SSTable on disk, check its Bloom filter (held in off-heap memory). If the filter says NO (100% accurate, no false negatives): skip this SSTable entirely — no disk I/O. If YES (99% accurate at the 0.01 default): check the SSTable's index and data (may be a false positive — one unnecessary I/O). Without Bloom filters: every SSTable requires an index lookup for every read (O(N SSTables) I/Os). With Bloom filters: typically 1-2 I/Os per read. Memory cost: ~10 bits/key in the filter.
 
 **Q: Explain the read repair mechanism and when it fires.**
 **Short:** Read repair fixes a stale replica by comparing quorum read responses and pushing the latest value to it.
 
-Read repair: during a read, the coordinator contacts multiple replicas (based on CL). If a QUORUM read returns different data from different replicas (one is stale), the coordinator sends a repair write to the stale replica with the latest value. Two modes: (1) Foreground read repair (read_repair_chance=1.0 for QUORUM reads by default): fires synchronously during every QUORUM read — all replicas are checked, stale ones repaired. Adds latency. (2) Background read repair (dclocal_read_repair_chance): fires asynchronously, does not add to read latency. When it fires: configured probability (0.0-1.0) determines what fraction of reads trigger repair. Best practice: rely on full repair (`nodetool repair`) run weekly rather than read repair, which is designed as a secondary consistency mechanism.
+Read repair: during a read, the coordinator contacts multiple replicas (based on CL). If a QUORUM read returns different data from different replicas (one is stale), the coordinator sends a repair write to the stale replica with the latest value. When it fires: the coordinator asks one replica for the data and the others for a digest (a hash); a digest mismatch on a read at CL above ONE triggers it, and only for the replicas that read contacted. The table option `read_repair` controls it: `BLOCKING` (default) makes the read wait until the stale replicas acknowledge the repair writes, so a later read cannot see older data than this one did (monotonic quorum reads); `NONE` reconciles the result for the client but writes nothing back, which keeps partition-level write atomicity at the cost of monotonic reads. Read repair adds latency only on a mismatch. The old probabilistic options `read_repair_chance` and `dclocal_read_repair_chance` were removed in Cassandra 4.0. Best practice: treat read repair as a secondary mechanism and run anti-entropy repair (`nodetool repair`, scheduled by Reaper) on every node at least once per `gc_grace_seconds` (10 days by default).
 
 **Q: How do you monitor partition size and detect large partitions?**
-**Short:** Detect oversized partitions with nodetool tablestats and toppartitions, then re-bucket the key to shrink them.
+**Short:** Detect oversized partitions with nodetool tablestats and tablehistograms plus the partition size guardrail, then re-bucket the key to shrink them.
 
-Large partitions (> 100MB) cause problems: hot nodes during compaction, OOM during reads, slow reads (too much data in one partition). Detection: (1) `nodetool tablestats keyspace.table` → "Average partition size" and "Maximum partition size". A maximum much larger than average indicates problematic large partitions. (2) `nodetool toppartitions -s 100ms 30` → Lists top partitions by size and frequency during a sampling window. (3) Enable `large_partition_warn_threshold_mb = 100` in cassandra.yaml — logs warnings for partitions exceeding threshold. (4) Query `system.size_estimates` for partition size estimates per token range. Fix: redesign partition key to subdivide large partitions (add time bucket, shard bucket).
+Large partitions (> 100MB) cause problems: hot nodes during compaction, OOM during reads, slow reads (too much data in one partition). Detection: (1) `nodetool tablestats keyspace.table` → "Average partition size" and "Maximum partition size". A maximum much larger than average indicates problematic large partitions. (2) `nodetool tablehistograms keyspace table` → partition size and cell count percentiles, up to the max. `nodetool toppartitions keyspace table 10000` lists the hottest partitions by sampled reads and writes over a 10-second window. (3) Set the 5.0 guardrails `partition_size_warn_threshold: 100MiB` (and optionally `partition_size_fail_threshold`) in cassandra.yaml; both default to null (off), and the warning replaces the deprecated `compaction_large_partition_warning_threshold`. (4) Query `system.size_estimates` for partition size estimates per token range. Fix: redesign partition key to subdivide large partitions (add time bucket, shard bucket).
 
 **Q: What happens during a Cassandra node failure and how does the system recover?**
 **Short:** A failed node is covered by hinted handoff until it returns, then nodetool repair reconciles any remaining divergence.
 
-Node failure detection: heartbeat via gossip stops → other nodes mark it DOWN within ~10 seconds. Data availability: RF=3, CL=QUORUM: 2 of 3 replicas remain → operations continue. Reads and writes are served by the remaining 2 replicas. Hinted handoff: coordinator stores "hints" for writes intended for the failed node (up to max_hint_window_in_ms = 3 hours default). On node recovery: coordinator replays stored hints to the recovered node. After hints expire (or for longer outages): run `nodetool repair` to resync the recovered node from neighboring replicas. Full repair: compares data across all replicas, fixes inconsistencies using Merkle trees (anti-entropy mechanism). Schedule weekly `nodetool repair -full` on each node.
+Node failure detection: heartbeat via gossip stops → other nodes mark it DOWN within ~10 seconds. Data availability: RF=3, CL=QUORUM: 2 of 3 replicas remain → operations continue. Reads and writes are served by the remaining 2 replicas. Hinted handoff: coordinator stores "hints" for writes intended for the failed node (up to `max_hint_window: 3h` by default). On node recovery: coordinator replays stored hints to the recovered node. After hints expire (or for longer outages): run `nodetool repair` to resync the recovered node from neighboring replicas. Full repair: compares data across all replicas, fixes inconsistencies using Merkle trees (anti-entropy mechanism). Schedule repair (Reaper, or a cron of `nodetool repair -pr`) so every node completes one at least once per `gc_grace_seconds` (10 days by default).
 
 **Q: How do Cassandra secondary indexes work, and why are they discouraged for high-cardinality columns?**
 **Short:** Cassandra secondary indexes (legacy 2i and 5.0's SAI) are per-node and fan out cluster-wide, unsuitable for high-cardinality lookups.
 
-A Cassandra secondary index is built locally on each node, indexing only the rows that node stores, not as one global structure like a PostgreSQL B+tree. A query filtering only by the secondary-indexed column, with no partition key in the `WHERE` clause, still fans out to every node in the cluster and probes each node's local index, turning what looks like an indexed lookup into a scatter-gather across the ring. This works acceptably for low-cardinality columns, such as a `status` field with a handful of distinct values where each node's local index stays small, but on high-cardinality columns like user email or unique IDs, every node's local index still gets checked for what is effectively a single-row lookup, wasting cluster-wide effort on every query. As of Cassandra 5.0, **SAI (Storage-Attached Index)** — `CREATE INDEX ... USING 'sai'` — is the recommended index type for new tables: it attaches index data to the normal memtable/SSTable lifecycle, so storage overhead grows only marginally as you index more columns and it supports range, prefix/suffix, and composite queries the legacy `2i` cannot. SAI does not change the fan-out behavior above — a query without the partition key still contacts every node — so the recommended fix for high-cardinality lookup patterns is unchanged: a separate query table keyed by that column as the partition key, following Cassandra's "one access pattern, one table" rule, rather than relying on either index type. Reserve secondary indexes (2i or SAI) for genuinely low-cardinality filters layered on top of an already partition-key-scoped query.
+A Cassandra secondary index is built locally on each node, indexing only the rows that node stores, not as one global structure like a PostgreSQL B+tree. A query filtering only by the secondary-indexed column, with no partition key in the `WHERE` clause, still fans out to every node in the cluster and probes each node's local index, turning what looks like an indexed lookup into a scatter-gather across the ring. This works acceptably for low-cardinality columns, such as a `status` field with a handful of distinct values where each node's local index stays small, but on high-cardinality columns like user email or unique IDs, every node's local index still gets checked for what is effectively a single-row lookup, wasting cluster-wide effort on every query. As of Cassandra 5.0, **SAI (Storage-Attached Index)** — `CREATE INDEX ... USING 'sai'` — is the recommended index type for new tables: it attaches index data to the normal memtable/SSTable lifecycle, so storage overhead grows only marginally as you index more columns and it supports numeric range, collection `CONTAINS`, and composite `AND` queries the legacy `2i` cannot (`LIKE` prefix/suffix matching is not supported in 5.0). SAI does not change the fan-out behavior above — a query without the partition key still contacts every node — so the recommended fix for high-cardinality lookup patterns is unchanged: a separate query table keyed by that column as the partition key, following Cassandra's "one access pattern, one table" rule, rather than relying on either index type. Reserve secondary indexes (2i or SAI) for genuinely low-cardinality filters layered on top of an already partition-key-scoped query.
 
 **Q: Why is a large IN clause with many partition keys an anti-pattern in Cassandra, and how do token-aware drivers help?**
 **Short:** A large IN clause forces one coordinator into cluster-wide scatter-gather; token-aware drivers route sub-batches directly.
@@ -961,7 +975,7 @@ STCS, LCS, and TWCS each optimize for a different resource — STCS for low writ
 **Q: How does Accord differ from Paxos-based LWT, and is it available today?**
 **Short:** Accord targets one wide-area round trip for general ACID transactions, but ships only as Cassandra 6.0-alpha, not GA.
 
-Cassandra's Lightweight Transactions run Paxos per operation: prepare, promise, propose, commit — four round trips, and scoped to a single partition. Accord, introduced in Cassandra 6.0, is a leaderless consensus protocol designed to provide general-purpose, multi-partition ACID transactions in roughly one wide-area round trip under normal conditions, with performance designed to stay stable under any tolerated minority of replica failures rather than degrading the way majority-based protocols can. As of 2026, Cassandra 6.0 is published only as 6.0-alpha1 — not GA, not production-ready — so every number above is a design goal awaiting validation at GA, not a benchmarked result. Build on Paxos-based LWT for anything shipping today; Accord is the thing to evaluate once 6.0 reaches general availability and only if the workload genuinely needs transactions that cross partitions.
+Cassandra's Lightweight Transactions run Paxos per operation: prepare, read, propose, commit — four round trips on the default `paxos_variant: v1` (two on `v2`), and scoped to a single partition. Accord, introduced in Cassandra 6.0, is a leaderless consensus protocol designed to provide general-purpose, multi-partition ACID transactions in roughly one wide-area round trip under normal conditions, with performance designed to stay stable under any tolerated minority of replica failures rather than degrading the way majority-based protocols can. As of December 2026, Cassandra 6.0 is published only as alphas (6.0-alpha2 on 7 August 2026) — not GA, not production-ready — so every number above is a design goal awaiting validation at GA, not a benchmarked result. Build on Paxos-based LWT for anything shipping today; Accord is the thing to evaluate once 6.0 reaches general availability and only if the workload genuinely needs transactions that cross partitions.
 
 **Q: When would you choose HBase over Cassandra for a wide-column workload?**
 **Short:** Choose HBase when you want strong per-region consistency by default and already run on HDFS/ZooKeeper.
@@ -989,15 +1003,15 @@ Cassandra 5.0 adds a `VECTOR<FLOAT, N>` CQL type and an approximate-nearest-neig
 5. Never use ALLOW FILTERING in production queries.
 6. Aim for partition sizes < 100MB and < 100K rows per partition.
 7. Use LOCAL_QUORUM for multi-DC deployments to avoid cross-DC latency.
-8. Run `nodetool repair` weekly on each node to prevent replica divergence.
-9. Monitor tombstone counts via `nodetool tablestats` and alert when > 10K per read.
-10. Set `gc_grace_seconds` to < 864000 (10 days default) for tables with frequent deletes.
+8. Run `nodetool repair` (scheduled by Reaper) so every node finishes a repair within `gc_grace_seconds`, to prevent replica divergence and resurrected deletes.
+9. Monitor tombstone counts via `nodetool tablestats` and alert when reads pass `tombstone_warn_threshold` (1,000 per read), well before the 100,000 failure threshold.
+10. Lower `gc_grace_seconds` below 864000 (10 days default) only when repair reliably completes within the new value; otherwise a dropped tombstone lets deleted data return.
 
 ---
 
 ## 14. Case Study
 
-**Scenario**: A smart home platform collects sensor readings from 10 million IoT devices (temperature, humidity, motion, CO2) at 1-minute intervals. Requirements: 24-hour retention, query by device + time range, 500K writes/second, 100K reads/second.
+**Scenario**: A smart home platform collects sensor readings from 10 million IoT devices (temperature, humidity, motion, CO2) at 1-minute intervals. Requirements: 24-hour retention, query by device + time range, ~667K row writes/second (10M devices x 4 sensors / 60 s), 100K reads/second.
 
 **Initial design (problematic)**:
 ```cql
@@ -1059,6 +1073,6 @@ xychart-beta
     line [5760, 172800, 1036800, 2102400]
     line [240, 240, 240, 240]
 ```
-Without bucketing, a single device's partition grows unbounded — the same 5,760 reads/day compounds past 2M rows within a year; bucketing by `(device_id, hour_bucket)` caps every partition at 240 rows no matter how long the device stays online.
+Without bucketing, a single device's partition grows unbounded — the same 5,760 rows/day compounds past 2M rows within a year; bucketing by `(device_id, hour_bucket)` caps every partition at 240 rows no matter how long the device stays online.
 
-**Result**: Partition size: 240 rows, ~30KB max. TWCS compaction efficiently expires 1-hour windows when their TTL passes — no tombstone accumulation. Write throughput: 500K/s with 10-node cluster, RF=3, LOCAL_QUORUM. Read latency: < 5ms for 6-hour range queries. 24-hour data volumes: 10M devices × 1440 readings × 4 types = 57.6B rows/day, distributed evenly across all nodes.
+**Result**: Partition size: 240 rows, ~30KB max (~125 B per row). TWCS compaction efficiently expires 1-hour windows when their TTL passes — no tombstone accumulation. 24-hour data volumes: 10M devices × 1440 readings × 4 types = 57.6B rows/day = 666,667 rows/s, distributed evenly across all nodes. Write throughput: 666,667 rows/s × RF=3 = 2.0M replica writes/s; at ~70K writes/s per 16-core node that is a 30-node cluster, written at LOCAL_QUORUM. Storage: 57.6B rows × 125 B = 7.2 TB/day logical, × RF=3 = 21.6 TB, ~720 GB per node with 24-hour TTL. Read latency: < 5ms for 6-hour range queries (6 or 7 hour buckets in a small `IN`).

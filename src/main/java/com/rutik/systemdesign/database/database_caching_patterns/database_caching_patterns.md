@@ -106,7 +106,7 @@ flowchart LR
         A(["Application"]) -->|"GET key"| B{"Redis hit<br/>or miss?"}
         B -->|"HIT"| C(["return data<br/>~0.5ms"])
         B -->|"MISS"| D["DB query"]
-        D --> E["populate cache<br/>SETEX key value TTL"]
+        D --> E["populate cache<br/>SET key value EX ttl"]
         E --> F(["return data"])
     end
 
@@ -137,7 +137,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["Application"]) -->|"UPDATE row<br/>wait for commit"| B["DB"]
-    B -->|"SET key, value, TTL<br/>atomic with write"| C
+    B -->|"SET key, value, TTL<br/>after the commit"| C
     C@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     C -.->|"SET fails"| D["stale cache<br/>until TTL expires"]
 
@@ -146,7 +146,7 @@ flowchart LR
     class D lossN
 ```
 
-The write is atomic with the DB commit; if the Redis SET fails after the DB commit, the cache stays stale until TTL expiry (the red path above).
+The cache write follows the DB commit but is not atomic with it: if the Redis SET fails after the DB commit, the cache stays stale until TTL expiry (the red path above).
 
 **Write-Behind (Write-Back)**
 
@@ -221,7 +221,7 @@ flowchart LR
         E@{ icon: "logos:redis", form: "square", label: "Redis GET key", pos: "b", h: 44 }
         E --> F{"hit or<br/>miss?"}
         F -->|"hit"| G(["return value"])
-        F -->|"miss"| H{"SET lock<br/>NX PX=5000?"}
+        F -->|"miss"| H{"SET lock<br/>NX PX 5000?"}
         H -->|"acquired"| I["query DB<br/>SET key, value, TTL<br/>DEL lock"]
         H -->|"already locked"| J["sleep 100ms<br/>retry"]
     end
@@ -347,7 +347,7 @@ public void flushPageViews() {
             long articleId = extractId(key);
             db.updatePageViews(articleId, views);
             // Note: do NOT delete the key — counter continues accumulating
-            // Alternatively: use GETSET to atomically read and reset
+            // Alternatively: use GETDEL (or SET key 0 GET) to atomically read and reset
         }
     }
 }
@@ -719,7 +719,7 @@ sharing a batch, not more jitter.
 
 **Hot key causing Redis node saturation**: A "flash sale active" flag is checked on every request (100K/second). All requests go to one Redis key on one node. That node hits 100% CPU. Other keys on that node also slow down. Fix: cache the flag locally in the application process (Caffeine/Guava cache) with a 100ms TTL; check Redis only on miss. This reduces Redis reads for that key by 99%.
 
-**Cache invalidation race condition**: Application reads user from DB, starts writing to cache. Simultaneously, another request updates the user in DB and deletes the cache key. The first request finishes and writes the OLD user to cache (the delete happened before the write). Cache now has stale data until TTL. Fix: use `SET NX` (set only if not exists) when repopulating after a delete, or use version-based keys.
+**Cache invalidation race condition**: Application reads user from DB, starts writing to cache. Simultaneously, another request updates the user in DB and deletes the cache key. The first request finishes and writes the OLD user to cache (the delete happened before the write). Cache now has stale data until TTL. `SET NX` does not fix this: the delete left the key absent, so the stale `SET NX` succeeds. Fix: version-based keys, a lease-style token (store a token on miss, write only if it still matches, and have the writer's delete remove it), or a delayed second delete.
 
 ```mermaid
 sequenceDiagram
@@ -739,7 +739,7 @@ sequenceDiagram
     Note over R: delete already ran first,<br/>cache now holds stale v1 until TTL expiry
 ```
 
-Request A's read started first but is slow; Request B's update-and-delete completes while A's read is still in flight, so A's stale v1 arrives after the delete and repopulates the cache, leaving stale data until TTL expiry (the fix above: SET NX, or version-based keys).
+Request A's read started first but is slow; Request B's update-and-delete completes while A's read is still in flight, so A's stale v1 arrives after the delete and repopulates the cache, leaving stale data until TTL expiry (the fix above: version-based keys, a lease-style token, or a delayed second delete).
 
 ---
 
@@ -775,7 +775,7 @@ Write-behind (write-back) caches writes in Redis and asynchronously persists the
 
 Options: (1) Event-driven invalidation: the service that owns the data publishes a change event to a message bus (Kafka); all services with cached copies subscribe and invalidate. (2) CDC-based invalidation: Debezium tails the database WAL, detects row changes, publishes invalidation events to Kafka; a cache invalidation service consumes events and deletes keys. (3) TTL-only: accept bounded staleness (e.g., 60-second TTL) and rely on TTL expiration. (4) Version-based keys: the DB version column is part of the cache key; old versions expire naturally. Event-driven is most accurate but requires reliable message delivery and idempotent consumers. TTL-only is simplest and handles most cases.
 
-**Q: Explain the difference between cache-aside and read-through caching.**
+**Q: What is the difference between cache-aside and read-through caching?**
 **Short:** Cache-aside has the application manage cache population explicitly, while read-through delegates that job to the cache layer itself.
 
 Cache-aside: the application manages the cache explicitly. On a read miss, the application queries the database, then populates the cache. On a write, the application updates the database and optionally invalidates/updates the cache. The cache is populated on demand. Read-through: the cache layer transparently queries the database on a miss, returning the result and caching it. The application interacts only with the cache interface. Difference: cache-aside gives the application full control (useful for complex caching logic or non-standard data types); read-through is simpler for the application (implemented by frameworks like Spring Cache, Caffeine LoadingCache) but requires the cache layer to know how to query the database.
@@ -851,12 +851,19 @@ public List<User> getUsers(List<Long> userIds) {
         List<User> dbUsers = userRepository.findAllById(missingIds);
 
         // Populate cache for misses (pipeline: single round trip)
-        // multiSet (MSET) cannot carry a TTL, so pipeline SETEX instead —
+        // multiSet (MSET) cannot carry a TTL, so pipeline SET ... EX instead —
         // MSET-populated keys never expire and the cache grows without bound.
-        redis.executePipelined((RedisCallback<Object>) conn -> {
-            dbUsers.forEach(u -> redis.opsForValue()
-                .set("user:" + u.getId(), u, TTL));
-            return null;
+        // SessionCallback, not RedisCallback: only it binds the template's
+        // operations to the pipelined connection.
+        redis.executePipelined(new SessionCallback<Object>() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <K, V> Object execute(RedisOperations<K, V> ops) {
+                var users = (RedisOperations<String, User>) ops;
+                dbUsers.forEach(u -> users.opsForValue()
+                    .set("user:" + u.getId(), u, TTL));
+                return null;
+            }
         });
 
         // Merge DB results into cached list
@@ -912,7 +919,7 @@ L1 caches ultra-hot data locally, reducing Redis network traffic by 90%+ for the
 **Q: What causes the cache invalidation race condition where a stale read repopulates the cache after a delete?**
 **Short:** A slow read that outlasts a concurrent write can repopulate the cache with stale data right after the write's own delete.
 
-A slow read that started before a write can finish after the write's cache delete, so it repopulates the cache with the old value and leaves it stale until the next TTL expiry. Request A begins reading the database while it's still slow to respond; meanwhile Request B updates the database and deletes the cache key; Request A's read then finally completes and writes the pre-update value back into what is now an empty cache slot, and nothing triggers another invalidation until TTL. Fix: use `SET NX` so the repopulating write only succeeds if the key is still absent, or use version-based keys so a stale write targets a version that's already obsolete and never gets read back.
+A slow read that started before a write can finish after the write's cache delete, so it repopulates the cache with the old value and leaves it stale until the next TTL expiry. Request A begins reading the database while it's still slow to respond; meanwhile Request B updates the database and deletes the cache key; Request A's read then finally completes and writes the pre-update value back into what is now an empty cache slot, and nothing triggers another invalidation until TTL. `SET NX` does not close it, because the writer's delete left the key absent and the stale write succeeds anyway. Fix: use version-based keys so a stale write targets a version that's already obsolete and never gets read back, a lease-style token that the writer's delete revokes, or a delayed second delete that removes the stale value.
 
 **Q: In cache-aside, should you delete the cache key before or after the database write?**
 **Short:** The cache key should be deleted after the database write, never before, since deleting first widens the stale-read window.

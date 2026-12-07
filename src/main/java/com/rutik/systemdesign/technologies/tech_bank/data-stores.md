@@ -550,12 +550,6 @@ It is Cassandra run as a service with the operational model inverted: no nodes t
 
 Reach for it when the data model genuinely wants Cassandra's partition-key design and you would rather not run repairs, compaction tuning and node replacements. The tradeoffs are the usual managed ones — consumption billing that rewards efficient partition design and punishes scatter-gather queries, and a control plane you cannot self-host — while Cassandra's modelling discipline still applies in full.
 
-### default_toast_compression
-**Short:** PostgreSQL setting that picks pglz or lz4 for TOAST compression.
-**Kind:** api
-**Lang:** *
-**Roles:** data-stores/relational @1
-
 ### Delta Lake
 **Short:** Lakehouse table format adding ACID transactions, schema enforcement and time travel on top of Parquet in object storage.
 **Kind:** tech
@@ -868,12 +862,6 @@ Reach for it when a graph must be distributed across a cluster you already run a
 **Lang:** java
 **Roles:** data-stores/warehouse-and-olap @1
 
-### jit
-**Short:** PostgreSQL setting that turns JIT compilation of queries on or off.
-**Kind:** api
-**Lang:** *
-**Roles:** data-stores/relational @1
-
 ### KeyDB
 **Short:** Multi-threaded Redis fork with active replication, drop-in compatible with the Redis protocol.
 **Kind:** tech
@@ -979,18 +967,6 @@ Reach for it on bare metal or edge clusters where there is no cloud block-storag
 ### MariaDB
 **Short:** MySQL-compatible database with system-versioned and bitemporal tables.
 **Kind:** tech
-**Lang:** *
-**Roles:** data-stores/relational @1
-
-### max_locks_per_transaction
-**Short:** PostgreSQL setting that sizes the shared lock table.
-**Kind:** api
-**Lang:** *
-**Roles:** data-stores/relational @1
-
-### md5_password_warnings
-**Short:** PostgreSQL setting that warns when MD5 passwords are used.
-**Kind:** api
 **Lang:** *
 **Roles:** data-stores/relational @1
 
@@ -1739,12 +1715,6 @@ It is the right answer for an embedded or on-device store, an application file f
 **Kind:** tech
 **Lang:** js
 **Roles:** data-stores/key-value-and-embedded @1
-
-### standard_conforming_strings
-**Short:** PostgreSQL setting that treats backslashes in string literals as plain text.
-**Kind:** api
-**Lang:** *
-**Roles:** data-stores/relational @1
 
 ### StarRocks
 **Short:** MPP analytical engine with a cost-based optimizer and lakehouse connectors.

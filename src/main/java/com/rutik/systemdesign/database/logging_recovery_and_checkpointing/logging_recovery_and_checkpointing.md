@@ -56,13 +56,13 @@ Which of the two an engine needs is decided entirely by its buffer pool policy.
    in memory)      | e.g. shadow paging              |                                 |
                    +---------------------------------+---------------------------------+
   STEAL            | needs UNDO, no REDO             | needs UNDO and REDO             |
-  (uncommitted     | rarely used                     | fastest at runtime              |
+  (uncommitted     | e.g. SQLite rollback journal    | fastest at runtime              |
    pages may       |                                 | slowest to recover              |
    reach disk)     |                                 | e.g. WAL + ARIES                |
                    +---------------------------------+---------------------------------+
 ```
 
-CMU lecture #21 notes that only the two diagonal corners are used in practice. Almost every modern engine sits in the bottom-right corner: it accepts the most complex recovery in exchange for the fastest normal operation.
+CMU lecture #21 treats the two diagonal corners as the ones used in practice; SQLite's rollback journal is the common exception in the STEAL + FORCE corner. Almost every modern engine sits in the bottom-right corner: it accepts the most complex recovery in exchange for the fastest normal operation.
 
 ### The Two WAL Rules
 
@@ -481,7 +481,7 @@ FROM pg_control_checkpoint();
 
 -- Are checkpoints timed (healthy) or WAL-triggered (max_wal_size too small)?
 SELECT num_timed, num_requested, num_done
-FROM pg_stat_checkpointer;          -- PostgreSQL 17+; older releases: pg_stat_bgwriter
+FROM pg_stat_checkpointer;          -- PostgreSQL 17+ (num_done from 18); older: pg_stat_bgwriter
 ```
 
 `num_requested` climbing faster than `num_timed` means `max_wal_size` is forcing checkpoints, each followed by a burst of full-page images.

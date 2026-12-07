@@ -1,6 +1,6 @@
 # Vector Databases
 
-> **Version anchor — August 2026.** **pgvector 0.8.x** is the current extension line
+> **Version anchor — December 2026.** **pgvector 0.8.x** is the current extension line
 > (0.8.0, November 2024, added **iterative index scans** — `hnsw.iterative_scan` /
 > `ivfflat.iterative_scan`, the fix for the classic overfiltering problem where a
 > filtered ANN query returns fewer rows than `LIMIT` asked for — plus the `sparsevec`
@@ -175,8 +175,8 @@ Search (query):
   3. At L0: explore ef candidates, return the closest k
 
 Parameters:
-  ef_construction=200 (build): larger = better recall, slower build
-  ef=50 (search):              larger = better recall, slower search
+  ef_construction=64 (build):  larger = better recall, slower build (pgvector default)
+  ef_search=40 (search):       larger = better recall, slower search (pgvector default)
   M=16 (connections per layer): larger = better recall, more memory
 
 Performance:
@@ -197,8 +197,8 @@ variable you can raise for one slow-but-accurate query and drop again.
 | Symbol | What it is |
 |--------|------------|
 | `M` | Edges stored per node per layer, default 16. This is the `O(N x M)` memory term |
-| `ef_construction` | Candidate list size while *building*, default 200. Better graph, slower build |
-| `ef` | Candidate list size while *searching*, default 50. Bigger = higher recall, slower query |
+| `ef_construction` | Candidate list size while *building*: pgvector default 64, hnswlib 200. Better graph, slower build |
+| `ef` | Candidate list size while *searching*: pgvector `hnsw.ef_search` default 40. Bigger = higher recall, slower query |
 | `N` | Vector count. Appears as `log N` in query time — the "highway layers" payoff |
 | `O(N x M x log N)` | Build cost: every vector navigates `log N` layers wiring `M` edges at each |
 
@@ -873,8 +873,8 @@ Query embedded with model A, documents embedded with model B → completely diff
 | Milvus | Distributed vector database for billion-scale |
 | Chroma | Embedded vector DB for prototyping and development |
 | Amazon S3 Vectors | Vector buckets with `PutVectors`/`QueryVectors`; serverless object-storage tier, 2B vectors per index |
-| FAISS (Meta AI) | In-process ANN library (CPU + GPU) — the algorithms without the service; see [FAISS Deep Dive](../../llm/faiss_deep_dive/faiss_deep_dive.md) |
-| Annoy (Spotify) | Tree-based ANN, read-only index |
+| FAISS | Meta's in-process ANN library (CPU + GPU) — the algorithms without the service; see [FAISS Deep Dive](../../llm/faiss_deep_dive/faiss_deep_dive.md) |
+| Annoy | Spotify's tree-based ANN library, read-only index |
 | LangChain VectorStores | Abstraction layer over multiple vector DBs |
 | LlamaIndex VectorStoreIndex | Index abstraction for RAG pipelines |
 
@@ -1015,6 +1015,12 @@ WITH (m = 16, ef_construction = 128);
 
 -- Full-text search index:
 CREATE INDEX idx_legal_fts ON legal_documents USING GIN (full_text_search);
+
+-- The vector CTE asks for 50 rows after a jurisdiction filter. Default
+-- hnsw.ef_search = 40 caps the scan below that, and the filter runs after it,
+-- so raise ef_search and let pgvector 0.8+ keep scanning until 50 rows pass.
+SET hnsw.ef_search = 100;
+SET hnsw.iterative_scan = strict_order;
 
 -- Hybrid search query. The rank MUST be computed inside each CTE, over that
 -- list alone -- see the note below for what happens if you rank after the join.

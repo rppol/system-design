@@ -174,7 +174,8 @@ Blocking problem:
   Phase 2: Pre-commit (participants know decision is COMMIT)
   Phase 3: Commit
   Non-blocking for coordinator crash after Phase 2
-  But: still blocks during network partitions (not partition-safe)
+  But: not partition-safe. During a network partition, participants that time out
+  on each side can decide differently (one side commits, the other aborts)
 ```
 
 Two formulas explain why 2PC gets worse — not linearly, but structurally — as participants are added:
@@ -236,8 +237,10 @@ public void transferMoney(long fromAccount, long toAccount, BigDecimal amount) {
     // XA resource 2: audit database
     auditRepository.logTransfer(fromAccount, toAccount, amount);
 
-    // XA resource 3: message broker
-    kafkaProducer.send(new TransferEvent(fromAccount, toAccount, amount));
+    // XA resource 3: a JMS broker with XA support (for example ActiveMQ Artemis).
+    // Kafka has no XA support, so it cannot join this transaction: that gap is why
+    // the outbox pattern exists.
+    jmsTemplate.convertAndSend("transfers", new TransferEvent(fromAccount, toAccount, amount));
 
     // JTA coordinates 2PC across all three XA resources
     // If any fails in prepare phase, all are rolled back
@@ -266,8 +269,10 @@ sequenceDiagram
     Note over S: creates shipment
 
     Note over S: Failure — shipment creation fails
-    S->>P: StockReservationFailed
-    S->>O: StockReservationFailed
+    S->>I: ShipmentFailed
+    S->>P: ShipmentFailed
+    S->>O: ShipmentFailed
+    Note over I: releases stock
     Note over P: refunds card
     Note over O: marks order Failed
 ```
@@ -599,8 +604,8 @@ one consensus round trip instead of two.
 layer establishes a single global order of transactions *before* anything executes; every replica
 then runs that same order and, because execution is deterministic, arrives at the same state
 without any agreement protocol at commit time. The cost is that a transaction's full read/write
-set must be known up front, which makes interactive, multi-round transactions awkward. FaunaDB is
-the best-known Calvin-derived system.
+set must be known up front, which makes interactive, multi-round transactions awkward. FaunaDB was
+the best-known Calvin-derived system; Fauna shut down its hosted service in 2025.
 
 | Design | Commit mechanism | What it removes | What it costs |
 |---|---|---|---|
@@ -706,7 +711,7 @@ TCC is a distributed transaction pattern with three phases per resource: (1) Try
 **Q: What is Temporal.io and how does it simplify distributed transactions?**
 **Short:** Temporal persists workflow execution as events so orchestration state survives crashes and resumes automatically without custom recovery code.
 
-Temporal is a durable workflow engine that makes saga orchestration reliable by persisting the execution state of workflow code as events. If the workflow (orchestrator) crashes mid-execution, it replays from the last recorded event, resuming exactly where it left off without the developer writing explicit state recovery logic. Each "activity" (service call) is retried automatically with configurable policies. Workflows are written as plain code (Go, Java, TypeScript) but execute with durable state, making saga orchestration look like sequential code rather than complex state machines. Compensation is implemented as explicit cancel activities triggered on workflow failure.
+Temporal is a durable workflow engine that makes saga orchestration reliable by persisting the execution state of workflow code as events. If the workflow (orchestrator) crashes mid-execution, it replays from the last recorded event, resuming exactly where it left off without the developer writing explicit state recovery logic. Each "activity" (service call) is retried automatically with configurable policies. Workflows are written as plain code (Go, Java, TypeScript, Python, .NET) but execute with durable state, making saga orchestration look like sequential code rather than complex state machines. Compensation is implemented as explicit cancel activities triggered on workflow failure.
 
 **Q: How does the Redlock algorithm work and why is it controversial?**
 **Short:** Redlock is controversial because a paused lock holder can miss its TTL and let two clients both believe they hold the same lock.
@@ -747,7 +752,7 @@ CREATE TABLE idempotency_keys (
     expires_at TIMESTAMPTZ DEFAULT now() + interval '24 hours'
 );
 ```
-On receiving a request: (1) Check if key exists; if so, return stored response. (2) If not, execute operation, store result with key, return response. The key expires after 24 hours (or business-appropriate window). Client generates the key (UUID v4) and retries with the same key on network errors.
+On receiving a request: (1) Claim the key atomically with `INSERT ... ON CONFLICT (key) DO NOTHING RETURNING key`. A separate "check, then execute" lets two concurrent retries both see no key and both execute. (2) If the insert returned a row, this request owns the key: execute the operation, store the response and status on that row, and return it. (3) If it returned nothing, the key exists: return the stored response, or 409 while the first attempt is still running, and reject the request if its `request_hash` differs from the stored one. The key expires after 24 hours (or business-appropriate window). Client generates the key (UUID v4) and retries with the same key on network errors.
 
 **Q: How does the outbox pattern differ from direct Kafka publishing?**
 **Short:** The outbox pattern avoids the dual-write problem because the event row persists in the database even if the broker publish briefly fails.
@@ -834,8 +839,9 @@ public Order createOrder(CreateOrderRequest req) {
     // Nothing else in this method — single DB transaction
 }
 
-// Saga Orchestrator (driven by Kafka event)
-@KafkaListener(topics = "order-events")
+// Saga Orchestrator (driven by Kafka events). It runs on OrderCreated and again on
+// each step's success reply, executing exactly one step per call.
+@KafkaListener(topics = {"order-events", "saga-replies"})
 public void onOrderCreated(OrderCreatedEvent event) {
     SagaState saga = sagaRepo.createOrResume(event.orderId());
 

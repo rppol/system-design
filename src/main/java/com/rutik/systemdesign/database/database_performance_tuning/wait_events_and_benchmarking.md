@@ -67,16 +67,17 @@ Verified against the current PostgreSQL documentation
 ([postgresql.org/docs/current/monitoring-stats.html](https://www.postgresql.org/docs/current/monitoring-stats.html)),
 `pg_stat_activity.wait_event_type` takes one of these values whenever `wait_event` is
 non-null (a ninth, `Activity`, covers background processes idling in their own main loop —
-not a query wait, and not covered further here):
+not a query wait, and not covered further here; a tenth, `InjectionPoint`, appears only in
+builds with test injection points enabled):
 
 | Type | Means the backend is waiting on… | Example `wait_event` | What it usually points to |
 |---|---|---|---|
 | `Lock` | A heavyweight lock protecting a SQL-visible object | `relation`, `tuple`, `transactionid` | A blocking transaction — the parent module's blocking query (§6 there) targets exactly this class |
-| `LWLock` | A lightweight lock protecting an in-memory shared-memory structure | `BufferContent`, `WALWriteLock`, `LockManager` | Internal contention: too many backends hammering the same buffer, WAL insert point, or lock table |
+| `LWLock` | A lightweight lock protecting an in-memory shared-memory structure | `WALInsert`, `WALWriteLock`, `LockManager` | Internal contention: too many backends hammering the same WAL insert point, WAL write, or lock table |
 | `IO` | A physical I/O operation to complete | `DataFileRead`, `WalWrite`, `DataFileSync` | The storage layer itself — disk latency, not contention |
 | `IPC` | Coordination with another PostgreSQL process | `SyncRep`, `BufferIo`, `CheckpointDone` | Cross-process handoffs — a synchronous replica acknowledging, or waiting on another backend's I/O |
 | `Client` | Activity on the socket to the client application | `ClientRead`, `ClientWrite` | Usually **not a database problem** — the server is waiting on the application or the network, not the other way around |
-| `BufferPin` (`Buffer` in 19 `[19]`) | Exclusive access to a buffer another session has pinned | `BufferPin` (`BufferCleanup` in 19) | An open cursor or a long-held reference holding a page pinned, blocking a `VACUUM` or an index operation |
+| `Buffer` (`BufferPin` before 19 `[19]`) | A buffer pin cleanup, or a buffer content lock another session holds | `BufferCleanup` (`BufferPin` before 19), `BufferExclusive`, `BufferShared` | A page pinned by an open cursor blocking `VACUUM`, or many backends contending for the same hot page (content-lock waits were `LWLock: BufferContent` before 19) |
 | `Timeout` | A timeout expiring on purpose | `VacuumDelay`, `PgSleep` | Usually benign — throttling, not contention |
 | `Extension` | A condition defined by a loaded extension module | (extension-specific) | Investigate the specific extension; PostgreSQL core has no visibility into what it means |
 
@@ -105,7 +106,7 @@ periodically sample which sessions are active and what they are waiting on, then
 
 | Tool | Workload shape | What it is good at proving |
 |---|---|---|
-| `pgbench` | Built-in TPC-B-like OLTP (five statements: two updates, one select, one insert, in a transaction), or a fully custom `-f` script | The quickest, most PostgreSQL-native way to answer "did this config or index change move the number," with full control over the transaction shape via custom scripts |
+| `pgbench` | Built-in TPC-B-like OLTP (five statements: three updates, one select, one insert, in a transaction), or a fully custom `-f` script | The quickest, most PostgreSQL-native way to answer "did this config or index change move the number," with full control over the transaction shape via custom scripts |
 | `sysbench` | Lua-scripted OLTP workloads (`oltp_read_write`, `oltp_read_only`, and others), cross-engine (MySQL, PostgreSQL) | Cross-engine comparisons and CPU/thread-scaling studies, since the same script runs unmodified against either database |
 | `HammerDB` | `TPROC-C` (derived from TPC-C, an order-entry OLTP workload) and `TPROC-H` (derived from TPC-H, a decision-support/analytics workload), driven through virtual users | The workload shape closest to a real transactional or analytical application, and the only one of the three with a first-class analytics-style benchmark (`TPROC-H`) |
 
@@ -274,13 +275,19 @@ the shape of a run is build (create schema), load (populate warehouses/data), th
 timed run against a chosen virtual-user count:
 
 ```tcl
-# Representative HammerDB CLI script (hammerdb-cli, PostgreSQL TPROC-C)
+# Representative HammerDB CLI script (hammerdb-cli, PostgreSQL TPROC-C).
+# Tcl starts a comment only at the start of a command, so a trailing comment needs ";#".
 dbset db pg
+dbset bm TPC-C
 diset connection pg_host localhost
-diset tpcc pg_count_ware 200        # 200 warehouses -- HammerDB's scale unit
-diset tpcc pg_num_vu 32              # 32 virtual users
+diset tpcc pg_count_ware 200   ;# 200 warehouses -- HammerDB's scale unit
+diset tpcc pg_num_vu 32        ;# virtual users that build the schema
 buildschema
+diset tpcc pg_driver timed     ;# timed run, the HammerDB form of pgbench -T
+diset tpcc pg_duration 10      ;# minutes
 loadscript
+vuset vu 32                    ;# virtual users for the timed run
+vucreate
 vurun
 ```
 
@@ -302,7 +309,10 @@ io_method = worker      # default: dedicated background I/O worker processes
 # io_method = io_uring   # Linux 5.1+, PostgreSQL built --with-liburing; fails to
                           # start (not silently falls back) if the platform can't support it
 
-io_workers = 3           # only effective under io_method = worker; worker process count
+# Worker pool size under io_method = worker. PostgreSQL 19 scales it automatically
+# between these bounds; PostgreSQL 18 used a fixed io_workers count (default 3).
+io_min_workers = 2       # default
+io_max_workers = 8       # default
 ```
 
 ```sql
@@ -437,7 +447,7 @@ without a platform check turns a routine deploy into an outage on any host that 
 | `sysbench` | Cross-engine, Lua-scripted OLTP benchmark driver |
 | `HammerDB` | `TPROC-C` (TPC-C-derived OLTP) and `TPROC-H` (TPC-H-derived analytics) workload driver |
 | Amazon RDS Performance Insights | Managed ASH-style session sampler; DB load by wait event, SQL, user, host |
-| `pg_stat_io` / `pg_aios` | PostgreSQL 18 I/O statistics and in-flight async I/O handles |
+| `pg_stat_io` / `pg_aios` | PostgreSQL I/O statistics and in-flight async I/O handles (`pg_aios` since 18) |
 
 ---
 
@@ -600,17 +610,18 @@ to `TPROC-C`/`TPROC-H` specifically to make that distinction explicit), so pick 
 to validate OLTP changes and `TPROC-H` to validate analytical/reporting changes — they are
 not interchangeable, and a config tuned against one can regress the other.
 
-**Q: What changed in PostgreSQL 18's I/O subsystem, and what does `io_workers` control?**
-**Short:** PG18 lets a backend queue multiple page reads at once instead of blocking on each one, chosen via io_method.
+**Q: What changed in PostgreSQL 18's I/O subsystem, and how is the I/O worker pool sized?**
+**Short:** PG18 lets a backend queue multiple page reads at once instead of blocking on each one, chosen via io_method; PG19 sizes the worker pool automatically.
 
 PostgreSQL 18 added an asynchronous I/O subsystem letting a backend queue several page-read
 requests instead of blocking on each individually, speeding up sequential scans, bitmap
 heap scans, and `VACUUM`. `io_method` selects the mechanism — `sync` keeps the pre-PG18
 blocking behavior, `worker` (the default) dispatches reads to a pool of background I/O
 worker processes, and `io_uring` submits them directly to the Linux kernel's `io_uring`
-interface on a supported build. `io_workers` (default 3) sets the size of that worker pool
-and only takes effect when `io_method = worker`. PostgreSQL 19 replaces the fixed pool with
-one that scales between `io_min_workers` and `io_max_workers` (see
+interface on a supported build. Under `io_method = worker`, PostgreSQL 19 scales the pool
+between `io_min_workers` (default 2) and `io_max_workers` (default 8), adding workers as
+I/O demand grows and retiring idle ones after `io_worker_idle_timeout` (default 1 minute); the
+fixed PostgreSQL 18 `io_workers` count (default 3) is gone (see
 [`postgresql_internals`](../postgresql_internals/postgresql_internals.md) §11.1), and adds
 `EXPLAIN (ANALYZE, IO)`, which reports per scan node the prefetch distance, the number and
 average size of I/O requests, and the number of I/O waits `[19]`.

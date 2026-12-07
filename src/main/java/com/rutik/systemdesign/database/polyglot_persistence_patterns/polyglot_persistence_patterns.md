@@ -243,8 +243,7 @@ Debezium connects to PostgreSQL as a logical replication client. It reads WAL ch
 
 > This module owns the **pattern** — why the outbox exists, what dual writes break, and the PostgreSQL-to-Elasticsearch worked example below. [`technologies/debezium_change_data_capture`](../../technologies/debezium_change_data_capture/debezium_change_data_capture.md) owns the **product**: the `EventRouter` SMT's defaults (`aggregateid`, `aggregatetype`, `outbox.event.${routedByValue}`) and therefore why the config below has to override all three of `route.by.field`, `table.field.event.key` and `route.topic.replacement`, plus replication-slot mechanics, snapshot modes, offsets and schema history, and the failure modes behind the war stories in §10.
 
-```yaml
-# Debezium PostgreSQL connector configuration
+```json
 {
   "name": "products-connector",
   "config": {
@@ -254,13 +253,13 @@ Debezium connects to PostgreSQL as a logical replication client. It reads WAL ch
     "database.user": "debezium",
     "database.password": "${DEBEZIUM_PASSWORD}",
     "database.dbname": "mydb",
-    "database.server.name": "mydb",
+    "topic.prefix": "mydb",
 
     "plugin.name": "pgoutput",
     "slot.name": "debezium_slot",
     "publication.name": "dbz_publication",
 
-    "table.include.list": "public.products,public.orders",
+    "table.include.list": "public.outbox",
 
     "transforms": "outbox",
     "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
@@ -275,8 +274,9 @@ Debezium connects to PostgreSQL as a logical replication client. It reads WAL ch
 ```
 
 ```sql
--- PostgreSQL: create logical replication publication for Debezium
-CREATE PUBLICATION dbz_publication FOR TABLE products, orders, outbox;
+-- PostgreSQL: publish only the outbox table. The EventRouter SMT expects outbox rows,
+-- so capturing products or orders through this connector would fail the transform.
+CREATE PUBLICATION dbz_publication FOR TABLE outbox;
 
 -- Create replication slot (Debezium manages this automatically, shown for clarity)
 SELECT pg_create_logical_replication_slot('debezium_slot', 'pgoutput');
@@ -413,29 +413,27 @@ curl -X DELETE /products_v1
 ### GraphQL Federation over Polyglot Stores
 
 ```java
-// GraphQL resolver: fetches from multiple databases
-@Component
-public class ProductResolver implements GraphQLQueryResolver {
+// Spring for GraphQL: each field resolves from the store that owns it
+@Controller
+public class ProductGraphQlController {
 
-    public Product product(long id) {
+    @QueryMapping
+    public Product product(@Argument long id) {
         // Canonical data from PostgreSQL
         return productRepository.findById(id).orElseThrow();
     }
 
-    public SearchResult searchProducts(String query, List<String> facets) {
+    @QueryMapping
+    public SearchResult searchProducts(@Argument String query, @Argument List<String> facets) {
         // Search from Elasticsearch
         return productSearchService.search(query, facets);
     }
-}
 
-// DataLoader: batches N+1 calls into one MGET
-@Component
-public class ProductInventoryDataLoader {
-
-    // Called once per GraphQL request batch, not per product
-    public CompletableFuture<List<Integer>> loadInventory(List<Long> productIds) {
+    // DataLoader under the hood: one call per request for all products, not one per product
+    @BatchMapping
+    public Map<Product, Integer> inventory(List<Product> products) {
         // Single Redis MGET for all N product inventories
-        return inventoryService.getBatch(productIds);
+        return inventoryService.getBatch(products);
     }
 }
 ```
@@ -474,9 +472,9 @@ flowchart LR
 
 ## 7. Real-World Examples
 
-**LinkedIn**: Uses Espresso (document store), Galene (search), and Kafka (event streaming) in a polyglot architecture. Espresso is the primary store; Galene (built on Lucene) is the search read model; changes propagate via Databus (a CDC-like system predating Debezium).
+**LinkedIn**: Uses Espresso (document store), Galene (search), and Kafka (event streaming) in a polyglot architecture. Espresso is the primary store; Galene (built on Lucene) is the search read model; changes propagate via Brooklin, LinkedIn's change-capture and stream-mirroring service, which replaced the older Databus.
 
-**Shopify**: PostgreSQL (Vitess-sharded) as primary store; Elasticsearch for product search; Redis for sessions, rate limiting, and caching; Kafka for event streaming between services. Each is fed via CDC-like pipelines.
+**Shopify**: MySQL, sharded into pods (with Vitess for newer workloads), as primary store; Elasticsearch for product search; Redis for sessions, rate limiting, and caching; Kafka for event streaming between services. Each is fed via CDC-like pipelines.
 
 **Airbnb (Zipline)**: Their ML feature platform uses PostgreSQL for training data labels, Redis for online feature serving (sub-millisecond), and HDFS/Spark for offline feature computation. The same feature is available in different stores optimized for training vs inference.
 
@@ -586,7 +584,7 @@ Event sourcing stores all state changes as an immutable sequence of events rathe
 **Q: How do you handle schema evolution in an event-sourced system?**
 **Short:** Since events are immutable, schema evolution relies on tolerant readers, upcasting old events, or explicit event versioning rather than editing history.
 
-Events are immutable once written — you cannot change old events. Schema evolution strategies: (1) Tolerant reader: consumers ignore unknown fields and handle missing fields with defaults. (2) Upcasting: when reading old events, a transformation layer (upcaster) converts them to the current schema before passing to the domain model. (3) Versioned events: `OrderCreatedV1`, `OrderCreatedV2` — consumers handle both versions. (4) Schema registry: Confluent Schema Registry enforces compatibility rules (BACKWARD_COMPATIBLE = new schema can read old messages; FORWARD_COMPATIBLE = old schema can read new messages). Most event sourcing systems use a combination: tolerant reader for minor changes, versioned events for breaking changes.
+Events are immutable once written — you cannot change old events. Schema evolution strategies: (1) Tolerant reader: consumers ignore unknown fields and handle missing fields with defaults. (2) Upcasting: when reading old events, a transformation layer (upcaster) converts them to the current schema before passing to the domain model. (3) Versioned events: `OrderCreatedV1`, `OrderCreatedV2` — consumers handle both versions. (4) Schema registry: Confluent Schema Registry enforces compatibility rules (`BACKWARD` = new schema can read old messages; `FORWARD` = old schema can read new messages; `FULL` = both; the `_TRANSITIVE` variants check against every earlier version). Most event sourcing systems use a combination: tolerant reader for minor changes, versioned events for breaking changes.
 
 **Q: What is the Strangler Fig pattern applied to database migration?**
 **Short:** The Strangler Fig pattern migrates a database gradually by dual-writing to both systems and incrementally shifting read traffic before decommissioning the old one.
@@ -606,12 +604,12 @@ Materialize is a streaming SQL database that maintains continuously updated view
 **Q: How do you handle ordering and idempotency in CDC consumers?**
 **Short:** CDC ordering per key comes from Kafka partitioning by primary key, while idempotency comes from upserts and using the event's commit timestamp as a version.
 
-Ordering: Debezium assigns Kafka message keys equal to the primary key of the changed row. Kafka guarantees ordering within a partition for the same key — so all changes to `product_id=42` are processed in commit order by the same Kafka partition. Across different keys (different products), ordering is not guaranteed but also not needed (they are independent). Idempotency: Elasticsearch consumer uses `index` (upsert) not `create` — safe to call multiple times for the same document ID. PostgreSQL sink (e.g., ClickHouse or another DB): use `INSERT ... ON CONFLICT DO UPDATE` (PostgreSQL) or `ALTER TABLE ... ENGINE = ReplacingMergeTree` (ClickHouse) to make inserts idempotent. Include the CDC event's `ts_ms` (commit timestamp) as a version field to reject stale events (events with older timestamps do not overwrite newer state).
+Ordering: Debezium assigns Kafka message keys equal to the primary key of the changed row. Kafka guarantees ordering within a partition for the same key — so all changes to `product_id=42` are processed in commit order by the same Kafka partition. Across different keys (different products), ordering is not guaranteed but also not needed (they are independent). Idempotency: Elasticsearch consumer uses `index` (upsert) not `create` — safe to call multiple times for the same document ID. Database sinks: use `INSERT ... ON CONFLICT DO UPDATE` (PostgreSQL), or create the ClickHouse table with `ENGINE = ReplacingMergeTree(version)` so duplicates collapse on merge, to make inserts idempotent. Include the CDC event's `source.ts_ms` (commit timestamp) as a version field to reject stale events (events with older timestamps do not overwrite newer state); `source.lsn` is a stricter version, because two commits in the same millisecond share a `ts_ms` but never an LSN.
 
 **Q: How does Debezium handle initial snapshot (historical data)?**
-**Short:** Debezium's initial snapshot reads all existing rows as CREATE events under a consistent lock point before switching to streaming WAL changes.
+**Short:** Debezium reads every existing row at one consistent point, emits each as a read event (op r), then streams the WAL from that point; incremental snapshots do the same in chunks.
 
-When Debezium first connects to a database, there is existing data that must be captured before streaming begins. Debezium performs an initial snapshot: (1) It acquires a shared lock on the tables to get a consistent snapshot point (LSN). (2) It reads all rows from each table and emits them as CREATE events to Kafka. (3) After the snapshot completes, it transitions to streaming mode (reading WAL from the snapshot LSN). The initial snapshot can take hours for large tables. During this time, existing data is published to Kafka; new changes are also captured (via WAL) and applied after the snapshot is complete. The consumer must be idempotent to handle both initial snapshot events and subsequent CDC events for the same rows.
+When Debezium first connects to a database, there is existing data that must be captured before streaming begins. For PostgreSQL the initial snapshot runs like this: (1) Creating the replication slot exports a consistent snapshot at the slot's LSN. (2) Debezium reads all rows of each captured table in a transaction pinned to that snapshot and emits each one as a read event (`op: "r"`), not a create. (3) After the snapshot completes, it streams the WAL from the slot's LSN, so no change made during the snapshot is lost. The initial snapshot can take hours for large tables, and the slot holds back WAL for that whole time. Incremental snapshots, started through a signaling table, read tables in primary-key chunks while streaming continues, and can re-snapshot one table later without a restart. The consumer must be idempotent to handle both snapshot events and later CDC events for the same rows.
 
 **Q: What is the DataLoader pattern and why is it necessary in GraphQL with polyglot stores?**
 **Short:** DataLoader batches per-tick GraphQL field lookups into one call and deduplicates identical keys, eliminating the N+1 problem across polyglot stores.

@@ -331,7 +331,7 @@ takes over the full expire state and begins expiring independently, as a primary
 -- Lua scripts in Redis are atomic: no other command executes between lines
 -- EVALSHA for efficiency: pre-load script, send SHA for subsequent calls
 
--- Rate limiter (token bucket, atomic):
+-- Rate limiter (fixed-window counter, atomic):
 local key = KEYS[1]
 local limit = tonumber(ARGV[1])
 local window = tonumber(ARGV[2])
@@ -610,7 +610,7 @@ EXEC
 ## 7. Real-World Examples
 
 - **Session storage**: HSET user:session:{token} user_id 42 role admin; EXPIRE 86400. Hash stores session fields; TTL auto-expires.
-- **Rate limiting**: INCR rate:user:42:min:1711234567; EXPIRE 60. Atomic increment + TTL = sliding window rate limiter.
+- **Rate limiting**: INCR rate:user:42:min:1711234567; EXPIRE 60. Atomic increment + TTL = fixed-window rate limiter (a sorted set of timestamps gives a sliding window).
 - **Leaderboard**: ZADD game:scores 1500 user:1 2300 user:2. `ZRANGE game:scores 0 9 REV WITHSCORES` = real-time leaderboard.
 - **Job queue**: LPUSH jobs:email '{"to":"alice@example.com"}'. BRPOP jobs:email 0 for blocking worker.
 - **Pub/Sub**: PUBLISH chat:room1 "Hello". SUBSCRIBE chat:room1 for real-time messaging.
@@ -717,7 +717,7 @@ copies, the hot node's 5x overload cannot be relieved by *any* amount of horizon
 `KEYS user:*` scans all keys in the keyspace — O(N) where N is total key count. In a Redis with 10M keys, this blocks Redis for 100ms+ (single-threaded command). Fix: use `SCAN 0 MATCH user:* COUNT 100` — iterative, non-blocking (yields after each batch). Never use KEYS in production.
 
 **Pitfall 4: AOF rewrite causing memory spike**
-During AOF rewrite (BGREWRITEAOF), Redis forks a child process. The child writes a new, compacted AOF. During rewrite, new commands are appended to both the old AOF and a rewrite buffer. The rewrite buffer can grow to 2-3GB for high write workloads. Combined with the fork (CoW memory duplication), total memory usage can temporarily double. Fix: set `aof-rewrite-incremental-fsync yes` to throttle rewrite I/O; increase available RAM; schedule rewrites during low-traffic periods.
+During AOF rewrite (BGREWRITEAOF), Redis forks a child process. The child writes a new, compacted base AOF. With multi-part AOF (7.0+), new commands go to a new incremental AOF file on disk, so there is no in-memory rewrite buffer to grow. The spike comes from copy-on-write: on a write-heavy instance the parent dirties pages while the child runs, and total memory usage can temporarily approach double. Fix: keep `aof-rewrite-incremental-fsync yes` (the default) so the child fsyncs every 4 MB instead of in one large burst; leave RAM headroom for the CoW copy; raise `auto-aof-rewrite-min-size` or schedule rewrites during low-traffic periods.
 
 **Pitfall 5: Using MULTI/EXEC for conditional updates**
 ```
@@ -804,7 +804,7 @@ Redis expires keys two ways: passively, when a client touches a key that is past
 **Q: What happens when Redis memory reaches maxmemory and eviction policy is allkeys-lru?**
 **Short:** When maxmemory is hit under allkeys-lru, Redis samples a small pool of keys and evicts the approximate least-recently-used one before each write.
 
-When `maxmemory` is reached and a new write operation would exceed it, Redis runs the eviction process before executing the write. With `allkeys-lru`: Redis samples a pool of keys (default 5 samples via `maxmemory-samples=5`), tracks the approximate LRU order, and evicts the least recently used key from the sample. After eviction, the write proceeds. This is approximate LRU (not exact) — Redis uses a clock-hand approach to avoid maintaining a full LRU list. Impact: eviction adds ~0.1-1ms per write when memory is full. If eviction rate is very high (nearly all writes require eviction), Redis throughput degrades. Monitor with `INFO stats` → `evicted_keys` counter. If evicting > 1000/second, increase maxmemory or reduce value sizes.
+When `maxmemory` is reached and a new write operation would exceed it, Redis runs the eviction process before executing the write. With `allkeys-lru`: Redis samples a pool of keys (default 5 samples via `maxmemory-samples=5`), tracks the approximate LRU order, and evicts the least recently used key from the sample. After eviction, the write proceeds. This is approximate LRU (not exact): Redis stores a 24-bit LRU clock in each key's object header and keeps a 16-entry eviction pool of the best candidates across samples, so it never maintains a full LRU list. Impact: eviction adds ~0.1-1ms per write when memory is full. If eviction rate is very high (nearly all writes require eviction), Redis throughput degrades. Monitor with `INFO stats` → `evicted_keys` counter. If evicting > 1000/second, increase maxmemory or reduce value sizes.
 
 **Q: What is Redis pipelining and how does it improve throughput?**
 **Short:** Pipelining batches many commands into one network round trip, multiplying throughput roughly by the number of commands batched per RTT.
@@ -819,7 +819,7 @@ Redis Streams: an append-only log per key. Producers: `XADD stream-key * field v
 **Q: What is the ziplist/listpack and why does it matter for Redis memory?**
 **Short:** Listpack stores small Redis collections as a compact contiguous byte array, using far less memory than a hashtable until a size threshold is crossed.
 
-Listpack is the compact sequential byte encoding Redis uses for small hashes, sets, sorted sets, and list nodes. Stores entries consecutively in memory with no pointer overhead — entries can be as small as 11 bytes total for an integer vs 40+ bytes in a hashtable node. For a hash with 50 fields (≤64 bytes each), listpack uses ~3KB; a hashtable for the same data uses ~12KB — 4x more memory. The encoding automatically upgrades to hashtable/skiplist when the threshold is exceeded. This makes Redis efficient for many small objects: a session object with 10 string fields stays in listpack, dramatically reducing memory for high-cardinality session stores. Tuning: `hash-max-listpack-entries 512, hash-max-listpack-value 64` — reduce thresholds if memory is tight, increase if encoding transitions are frequent and data is just over threshold.
+Listpack is the compact sequential byte encoding Redis uses for small hashes, sets, sorted sets, and list nodes. Stores entries consecutively in memory with no pointer overhead — a small integer entry takes 2 bytes (one encoding byte that holds a 7-bit value, plus a 1-byte back-length) vs 40+ bytes for a hashtable node. For a hash with 50 fields (≤64 bytes each), listpack uses ~3KB; a hashtable for the same data uses ~12KB — 4x more memory. The encoding automatically upgrades to hashtable/skiplist when the threshold is exceeded. This makes Redis efficient for many small objects: a session object with 10 string fields stays in listpack, dramatically reducing memory for high-cardinality session stores. Tuning: `hash-max-listpack-entries 512, hash-max-listpack-value 64` — reduce thresholds if memory is tight, increase if encoding transitions are frequent and data is just over threshold.
 
 **Q: How do you implement a distributed rate limiter using Redis?**
 **Short:** A Redis rate limiter uses an atomic Lua script or sorted set so the increment-and-check for a fixed or sliding window never races.
@@ -892,7 +892,7 @@ MULTI queues every command without executing it, so a GET inside the block retur
 6. Monitor `mem_fragmentation_ratio` — above 1.5 indicates wasted memory from fragmentation.
 7. For distributed locks, use fencing tokens or etcd/ZooKeeper rather than Redlock for safety.
 8. Use `appendfsync everysec` for the best durability/performance balance in production.
-9. Size the buffer pool: 2x the expected hot working set (extra space for encoding overhead, fragmentation).
+9. Size instance RAM at 2x the expected dataset: room for the fork's copy-on-write pages, encoding overhead, and fragmentation.
 10. Avoid `MONITOR` in production — it blocks the single-threaded event loop.
 
 ---

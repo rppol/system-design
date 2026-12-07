@@ -1,6 +1,6 @@
 # Query Execution and Join Algorithms
 
-> Checked 2026-11-25 against CMU 15-445/645 Fall 2025 (lectures #11 Sorting & Aggregations, #12 Joins, #13 Query Execution I, #14 Query Execution II) and the PostgreSQL 19 documentation. PostgreSQL 19 is the current documented release; behaviour that differs in 18 is tagged `[PG18]`.
+> Checked 2026-11-25 against CMU 15-445/645 Fall 2025 (lectures #11 Sorting & Aggregations, #12 Joins, #13 Query Execution I, #14 Query Execution II) and the PostgreSQL 19 documentation; PostgreSQL 19 executor changes re-checked 2026-12-07 against the PostgreSQL 19 release notes. PostgreSQL 19.0 (released 2026-11-19) is the current release; behaviour that differs in 18 is tagged `[PG18]`.
 
 ## 1. Concept Overview
 
@@ -113,6 +113,7 @@ The sort cost for one table is `2M × (1 + ⌈log_{B−1}⌈M/B⌉⌉)`. Hash jo
 | Hash aggregate | Hash table of `group key → running state` | Unordered | Partition by `h1` to disk, then rehash each partition with `h2` |
 | Plain aggregate | Single running state (`SELECT count(*)`) | One row | Never spills |
 | Partial + final | Each worker aggregates its share, the leader combines | Depends | Each partial spills on its own |
+| Aggregate before join `[PG19]` | Part of the aggregation runs below a join, the rest above it | Depends | As the hash or sort aggregate it uses |
 
 The running state depends on the function: `AVG` keeps `(COUNT, SUM)`, not the average. PostgreSQL 13 allowed hash aggregation to spill to disk; before 13, the planner avoided a hash aggregate whenever it expected the hash table to exceed `work_mem`, which pushed large `GROUP BY` queries onto slower sort-based plans.
 
@@ -126,7 +127,7 @@ The running state depends on the function: `AVG` keeps `(COUNT, SUM)`, not the a
 | Incremental sort `[PG13+]` | Input already sorted on a key prefix: sort only within groups that share the prefix |
 | Clustered index scan | Index order equals the required order: no sort at all |
 
-An unclustered index scan in key order is almost always worse than an external sort, because each row may be on a different heap page. The exception is a top-N query with small N.
+PostgreSQL 19 speeds up its sorts with radix sort; the release notes give no figure, so measure on your own data. An unclustered index scan in key order is almost always worse than an external sort, because each row may be on a different heap page. The exception is a top-N query with small N.
 
 ### Parallel Execution
 
@@ -148,7 +149,7 @@ The optimizer commits to an algorithm from estimates. Adaptive execution defers 
 |--------|-----------|-----------------------------|
 | SQL Server 2017+ | Batch-mode Adaptive Join | Scans the build input first, then picks Hash Join or Nested Loops against a row-count threshold |
 | Apache Spark (AQE on by default since 3.2.0) | Re-plans at shuffle boundaries using runtime statistics | Coalesces shuffle partitions, converts sort-merge join to broadcast hash join or shuffled hash join, splits skewed partitions |
-| PostgreSQL 14+ | `Memoize` node | Caches inner-side results of a parameterized nested loop by key, skipping repeated inner scans |
+| PostgreSQL 14+ | `Memoize` node | Caches inner-side results of a parameterized nested loop by key, skipping repeated inner scans; PostgreSQL 19 also allows it for anti joins with a unique inner side |
 | PostgreSQL (all supported) | Generic vs custom prepared-statement plans | Not adaptive mid-query; covered in [SQL Query Optimization](../sql_query_optimization/sql_query_optimization.md) |
 
 ---
@@ -497,6 +498,27 @@ FROM orders o JOIN customers c ON c.id = o.customer_id;
 
 The input is already ordered by `customer_id`, so the executor only sorts each group of rows that share a `customer_id` by `created_at` — thousands of tiny in-memory sorts instead of one 500,000-row sort.
 
+**PostgreSQL 19 additions to the evidence.** `EXPLAIN` now prints Memoize cache and lookup
+estimates, which shows why the planner chose Memoize, and `EXPLAIN (ANALYZE, IO)` reports
+asynchronous I/O activity per query.
+
+### PostgreSQL 19 Executor Changes
+
+The PostgreSQL 19 release notes list these changes that touch the executor. None needs a SQL
+change, so an upgrade can make the same plan run faster, or produce a different plan.
+
+| Change (release notes) | Effect on this page's mechanics |
+|---|---|
+| Improve sort performance using radix sort | Sorts cost less CPU per row; the pass-count arithmetic in §5 does not change, because it counts I/O |
+| Improve hash join's handling of tuples with `NULL` join keys | A `NULL` key can never match an equality join condition; joins over nullable keys benefit |
+| Allow some aggregate processing to be performed before joins | The release notes say this "can reduce the number of rows needed to be processed": the hand-written pre-aggregation in the §14 case study, done by the planner in some cases |
+| Allow use of Memoize for `ANTI JOIN`s with unique inner sides | A `NOT EXISTS` nested loop with repeated outer keys can skip repeated inner probes |
+| Allow TID Range Scans to be parallelized | A `ctid`-range batch over a large table can run under a `Gather` |
+| Allow query table scans to mark pages all-visible in the visibility map | Before 19 only `VACUUM` and `COPY ... FREEZE` could; index-only scans on recently scanned pages need fewer heap fetches |
+| Improve performance of internal row deformation | Extracting columns from heap tuples costs less CPU in every scan |
+| Allow negative `pg_aggregate.aggtransspace` to mean unbounded memory | The planner can tell an aggregate whose state grows without limit from a fixed-size one when it plans memory |
+| Change JIT to be disabled by default | Expression evaluation stays interpreted unless `jit = on` |
+
 ### Sizing the Hash Join Memory Grant
 
 A hash table entry is the tuple plus overhead (bucket pointer, hash value, tuple header). Estimating 64 bytes per entry is conservative for a narrow build side:
@@ -785,7 +807,12 @@ Static plans commit to algorithms from estimates, and estimates can be wrong by 
 **Q: What does PostgreSQL's Memoize node do?**
 **Short:** It caches inner-side results of a parameterized nested loop by key, so repeated outer keys skip the inner scan.
 
-Added in PostgreSQL 14, Memoize sits between a nested loop and its parameterized inner scan. When an outer row's join key was already seen, it returns the cached inner rows instead of re-running the index scan. EXPLAIN shows `Hits`, `Misses` and `Evictions`; 100,000 outer rows over 1,000 distinct keys give 99,000 hits and only 1,000 inner index scans. It helps when the outer side repeats a small set of keys and does nothing useful when every key is distinct; `enable_memoize` turns it off.
+Added in PostgreSQL 14, Memoize sits between a nested loop and its parameterized inner scan. When an outer row's join key was already seen, it returns the cached inner rows instead of re-running the index scan. EXPLAIN shows `Hits`, `Misses` and `Evictions`; 100,000 outer rows over 1,000 distinct keys give 99,000 hits and only 1,000 inner index scans. It helps when the outer side repeats a small set of keys and does nothing useful when every key is distinct; `enable_memoize` turns it off. PostgreSQL 19 also allows Memoize for anti joins with a unique inner side, and its `EXPLAIN` prints the cache and lookup estimates that made the planner choose the node.
+
+**Q: Why can a GROUP BY over a join get faster after an upgrade to PostgreSQL 19 with no query change?**
+**Short:** PostgreSQL 19 can run some aggregate processing before the join, so the join and the final aggregate see far fewer rows.
+
+Before 19, a query such as `SELECT c.region, sum(i.amount) FROM invoices i JOIN customers c ON ... GROUP BY c.region` always joined first, so the join processed every invoice row and the aggregate ran on the joined output. The PostgreSQL 19 release notes add "Allow some aggregate processing to be performed before joins", noting that it "can reduce the number of rows needed to be processed". That is the same move as hand-writing a CTE that aggregates `invoices` per `customer_id` first: 160 million invoice rows can collapse to at most one row per customer before the join. The release notes say "some", so the planner does not do it for every query; compare `EXPLAIN` before and after the upgrade, and keep the hand-written pre-aggregation where the plan still joins first.
 
 **Q: What is the difference between early and late materialization?**
 **Short:** Early materialization copies full tuples through the plan; late materialization carries only keys and record ids and fetches columns at the end.
@@ -899,6 +926,8 @@ JOIN customers c ON c.id = p.customer_id
 GROUP BY c.region, c.plan
 ORDER BY revenue DESC;
 ```
+
+On PostgreSQL 19 the planner can run some aggregate processing before a join without the rewrite, so check `EXPLAIN` for an aggregate node below the join before you hand-write the CTE; the CTE still works when the planner does not choose that plan.
 
 **Result.** With the role-level grant the hash join ran in one batch, and the temporary I/O disappeared. Pre-aggregating by `customer_id` (a hash aggregate over the month's 13 million invoices, using an index on `issued_at`) cut the join's probe side from 160 million rows to at most 2 million. The report dropped from 25 minutes to 31 seconds, and the API tier never saw the larger grant because it runs under a different role.
 

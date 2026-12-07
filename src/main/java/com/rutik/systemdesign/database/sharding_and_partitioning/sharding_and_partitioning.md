@@ -194,7 +194,7 @@ The 9% vs 91% pair for a 10-node cluster is the number quoted in Section 12 — 
 
 This is why Section 10's "4 to 8 shards moves 50% of data" is the *best* mod-N case, not the typical one, and why teams that must live with mod-N always resize by doubling.
 
-**Virtual nodes (vnodes)**: Without virtual nodes, 3 physical nodes have 3 points on the ring, causing uneven distribution. Virtual nodes assign each physical node ~150 random positions on the ring. Each physical node handles ~150/N of the ring. Distribution is now statistically uniform. Adding a physical node by giving it M virtual nodes from each existing node moves ~M/total_vnodes fraction of data from each existing node.
+**Virtual nodes (vnodes)**: Without virtual nodes, 3 physical nodes have 3 points on the ring, causing uneven distribution. Virtual nodes assign each physical node ~150 random positions on the ring. Each physical node still owns ~1/N of the ring, but spread over 150 arcs instead of one. Distribution is now statistically uniform. Adding a physical node by giving it M virtual nodes from each existing node moves ~M/total_vnodes fraction of data from each existing node.
 
 ```
 Cassandra defaults: num_tokens = 16 virtual nodes per physical node
@@ -300,8 +300,8 @@ Reshard (VReplication workflow):
   - Cutover = brief read-only window + atomic routing switch
 ```
 
-```sql
--- VSchema example: shard orders table by customer_id
+```json
+// VSchema example: shard orders table by customer_id
 {
   "sharded": true,
   "vindexes": {
@@ -325,7 +325,7 @@ Postgres has two ways to shard, and they put the routing logic in different plac
 
 **Proxy or router (the Vitess model).** A router speaks the Postgres wire protocol, parses each statement, and sends it to unmodified Postgres shards. A query with the shard key goes to one shard; any other query fans out and the router merges the rows in its own memory.
 
-- **PgDog** (Rust, AGPL-3.0, v0.1.62 on 16 October 2026): a connection pooler, load balancer, and sharder in one process. It shards by hash, list, or range using Postgres's own partition functions, or by schema, can run cross-shard commits as two-phase commit, and reshards online with logical replication. Its README lists AWS RDS as a supported target, which an extension cannot reach.
+- **PgDog** (Rust, AGPL-3.0, v0.1.67 on 3 December 2026): a connection pooler, load balancer, and sharder in one process. It shards by hash, list, or range using Postgres's own partition functions, or by schema, can run cross-shard commits as two-phase commit, and reshards online with logical replication. Its README lists AWS RDS as a supported target, which an extension cannot reach.
 - **Multigres** (Go, Apache-2.0, v0.1.0 on 30 May 2026): a Vitess adaptation for Postgres, still at its first release.
 - **PlanetScale Neki** (platform preview from 10 September 2026, not for production workloads): a router in front of real Postgres shards, each one primary and at least two replicas, with resharding, online schema changes, and version upgrades run as online workflows behind one connection string. It is built for Postgres by the Vitess maintainers, not a Vitess fork, and a database can run unsharded until it needs to split.
 
@@ -440,7 +440,7 @@ CREATE TABLE users_p2 PARTITION OF users FOR VALUES WITH (modulus 4, remainder 2
 CREATE TABLE users_p3 PARTITION OF users FOR VALUES WITH (modulus 4, remainder 3);
 
 -- Each partition can be on different tablespaces (different disks)
--- Indexes must be created on each partition (or use ONLY on parent)
+-- CREATE INDEX on the parent cascades to every partition, present and future
 
 -- Partition pruning in action
 EXPLAIN SELECT * FROM users WHERE id = 12345;
@@ -502,9 +502,9 @@ The four strategies trade router cost for schema cost: scatter-gather fans out a
 
 **Instagram**: Sharded PostgreSQL — several thousand *logical* shards (PostgreSQL schemas) mapped onto a much smaller number of physical servers, so growth is a matter of moving logical shards to new hardware rather than re-sharding. Shard key = user ID, embedded in the ID itself: their published ID scheme packs a millisecond timestamp, the logical shard ID, and a per-shard sequence into 64 bits, so any ID reveals its own shard with no lookup table. All of a user's data lands on one shard, eliminating cross-shard joins for user-centric queries.
 
-**Shopify**: Uses Vitess (MySQL) for sharding. Each shop is assigned to a pod (a group of shards). Shops do not share a shard. Cross-shop operations (e.g., merchant analytics) are handled in a separate reporting database fed by CDC.
+**Shopify**: Shards MySQL by shop into pods. A pod is an isolated set of datastores (MySQL, Redis, Memcached) that holds many shops, and each shop lives in exactly one pod, so a shop's queries never cross pods and a failing pod takes down only its own shops. Shops move between pods with an online shop-mover tool. Cross-shop operations (e.g., merchant analytics) are handled in a separate reporting database fed by CDC. The Shop app, a separate Rails service, runs on Vitess.
 
-**Uber**: Migrated from PostgreSQL to MySQL with a custom sharding framework (Schemaless) for their trip data. Row key = trip UUID. Reads and writes by trip ID always go to one shard.
+**Uber**: Moved trip data from PostgreSQL to MySQL behind its own sharding layer, Schemaless, which grew into Docstore, Uber's distributed database on MySQL. Row key = trip UUID. Reads and writes by trip ID always go to one shard.
 
 **Discord**: Messages are partitioned by `(channel_id, bucket)` — the bucket being a static time window — so a single busy channel's history is split across many partitions instead of growing one without bound, and messages are clustered by ID within each. Discord ran this on Cassandra, then migrated trillions of messages to ScyllaDB in 2022 on the same data model, going from 177 Cassandra nodes to 72 ScyllaDB nodes with message-read p99 dropping from 40-125ms to about 15ms. Note what did *not* change in that migration: the partition key. A working partition key survives a change of database engine, which is the strongest argument there is for spending design time on it.
 
@@ -568,7 +568,7 @@ None of the three sharding triggers — sustained durable writes over 50K TPS, a
 
 **Cross-shard transaction nightmare**: Application code performs a payment: deduct from user A (shard 1) and credit user B (shard 3). Both operations succeed — but a crash between them leaves the system inconsistent. No 2PC was implemented. Fix: use the outbox pattern or saga pattern; accept eventual consistency for cross-shard operations.
 
-**Re-sharding from 4 to 8 shards at scale**: Team initially shards into 4 databases. After growth, they need 8. Moving 50% of data (each shard splits) takes weeks and requires complex dual-write logic. Fix: use Vitess `MoveTables` for online re-sharding, or use consistent hashing with virtual nodes so shard count is logical and remapping is data-movement-minimal.
+**Re-sharding from 4 to 8 shards at scale**: Team initially shards into 4 databases. After growth, they need 8. Moving 50% of data (each shard splits) takes weeks and requires complex dual-write logic. Fix: use the Vitess `Reshard` workflow for online re-sharding, or use consistent hashing with virtual nodes so shard count is logical and remapping is data-movement-minimal.
 
 **Partition bloat from too many tiny partitions**: Team creates daily partitions for a table with 10M rows/day. After 3 years: 1095 partitions. PostgreSQL's planner overhead for partition pruning with 1000+ partitions becomes significant (~10ms plan time). Fix: use monthly partitions and sub-partition if needed; or use range partitions with rolling windows and detach/drop old partitions automatically.
 
@@ -668,7 +668,7 @@ With mod-N hashing (`hash(key) % N`), adding a new node changes N, causing almos
 **Q: How does PostgreSQL partition pruning work and what are its limitations?**
 **Short:** Partition pruning skips partitions excluded by a WHERE clause on the partition key, but needs that key present.
 
-The query planner examines the partition key's constraint exclusion metadata. If a query's WHERE clause includes a condition on the partition key that can exclude certain partitions (e.g., `created_at >= '2024-01-01'` excludes all partitions with upper bounds before 2024), those partitions are not scanned. Limitations: (1) Partition pruning requires the partition key in the WHERE clause — queries without it access all partitions. (2) A key expressed only through a join or a subquery result cannot be pruned at plan time; PostgreSQL falls back to execution-time pruning, which does eliminate partitions for parameterized and `PARTITION BY HASH` lookups but reports the saving as "Subplans Removed" after the fact rather than producing a smaller plan. (3) With 1000+ partitions, planning overhead increases noticeably. (4) Planner overhead is proportional to partition count even for partitions the query will ultimately prune away.
+The query planner compares the WHERE clause with each partition's bounds (constraint exclusion is the older mechanism, used only for inheritance-based partitioning). If a query's WHERE clause includes a condition on the partition key that can exclude certain partitions (e.g., `created_at >= '2024-01-01'` excludes all partitions with upper bounds before 2024), those partitions are not scanned. Limitations: (1) Partition pruning requires the partition key in the WHERE clause — queries without it access all partitions. (2) A key expressed only through a join or a subquery result cannot be pruned at plan time; PostgreSQL falls back to execution-time pruning, which does eliminate partitions for parameterized and `PARTITION BY HASH` lookups but reports the saving as "Subplans Removed" after the fact rather than producing a smaller plan. (3) With 1000+ partitions, planning overhead increases noticeably. (4) Planner overhead is proportional to partition count even for partitions the query will ultimately prune away.
 
 **Q: How do you perform zero-downtime re-partitioning of a large table?**
 **Short:** Build the new partitioned table alongside the old one, backfill and sync changes, then swap names at cutover.
@@ -708,7 +708,7 @@ The difference is where routing runs. Citus runs inside Postgres: the coordinato
 **Q: How does re-sharding differ from initial sharding?**
 **Short:** Consistent hashing turns re-sharding into small incremental additions instead of one costly mod-N doubling.
 
-Initial sharding: data migration from an unsharded system to a sharded one. Typically a one-time bulk migration with a cutover window. Re-sharding: changing the number of shards in an already-sharded system (e.g., 4 → 8 shards). With mod-N hashing, doubling moves ~50% of data — and doubling is mod-N's *best* case, because every residue class splits cleanly in two; going 4 → 5 instead moves 80%. Consistent hashing does not make a doubling cheaper (four new nodes still claim half the ring), it makes doubling unnecessary: you add one node at a time and each addition moves only `1/(N+1)`, so growing 4 → 5 → 6 → 7 → 8 costs 20%, 17%, 14% and 12.5% in four independently schedulable, independently revertible steps instead of one 50% cliff. The operational challenge is doing this without downtime: dual-write to old and new location during migration, then cut over routing, then clean up old locations. Vitess MoveTables and Citus's shard rebalancing automate this.
+Initial sharding: data migration from an unsharded system to a sharded one. Typically a one-time bulk migration with a cutover window. Re-sharding: changing the number of shards in an already-sharded system (e.g., 4 → 8 shards). With mod-N hashing, doubling moves ~50% of data — and doubling is mod-N's *best* case, because every residue class splits cleanly in two; going 4 → 5 instead moves 80%. Consistent hashing does not make a doubling cheaper (four new nodes still claim half the ring), it makes doubling unnecessary: you add one node at a time and each addition moves only `1/(N+1)`, so growing 4 → 5 → 6 → 7 → 8 costs 20%, 17%, 14% and 12.5% in four independently schedulable, independently revertible steps instead of one 50% cliff. The operational challenge is doing this without downtime: dual-write to old and new location during migration, then cut over routing, then clean up old locations. The Vitess `Reshard` workflow and Citus's shard rebalancer automate this.
 
 **Q: Explain partition-wise joins in PostgreSQL and when they help.**
 **Short:** Partition-wise joins let PostgreSQL join matching partition pairs locally instead of assembling all data first.
@@ -734,7 +734,7 @@ Partition-wise joins (off by default; enable with `enable_partitionwise_join = o
 
 **Scenario**: A multi-tenant B2B SaaS platform with 5000 business tenants (10 enterprise, 100 mid-market, 4890 small) uses a single unsharded PostgreSQL database. The top 10 enterprise tenants generate 70% of write traffic. The database is approaching write saturation at 40K TPS. Schema: `orders`, `order_items`, `invoices`, `payments` — all keyed by `tenant_id`.
 
-**Sharding strategy selected**: Directory-based sharding with Citus extension.
+**Sharding strategy selected**: Directory-style placement on Citus. Tables are hash-distributed on `tenant_id`, each enterprise tenant is moved to its own shard with `isolate_tenant_to_new_shard`, and `citus_move_shard_placement` puts that shard on a dedicated worker.
 
 ```
 Shard assignment:

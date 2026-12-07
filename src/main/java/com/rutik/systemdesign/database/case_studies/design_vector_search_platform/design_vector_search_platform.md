@@ -156,7 +156,7 @@ A 16-vCPU node, leaving 4 cores for ingest and housekeeping:
 Growth: 15%/quarter on 200M = 30M chunks/quarter = ~3.9 chunks/s average
 
 Bulk onboarding, a 40M-document enterprise arriving at once:
-  40M docs x ~9 chunks/doc = 360M chunks -- nearly doubles the corpus
+  40M docs x ~9 chunks/doc = 360M chunks -- 1.8x the current corpus
   embedding: 360e6 x 420 tokens = 151 billion tokens
              at $0.02 per 1M tokens (1,536-dim small model) = $3,024
   the bottleneck is API throughput, not indexing:
@@ -184,7 +184,8 @@ Original documents:
 ```
 
 The asymmetry is the point: **8.8 TB of documents costs $202/month and 1.28 TB of vectors
-$12,800/month** — 6,000x more per byte, because vectors must be resident.
+$12,800/month**. Per byte, RAM at $5/GB-month costs about 200x
+more than S3 at $0.023, because vectors must be resident.
 
 ---
 
@@ -286,12 +287,12 @@ cross-tenant leak.*
 
 ### 4.1 The small tier: pgvector, and exactly where its ceiling is
 
-For 9,100 tenants averaging 8,700 chunks each, a dedicated vector store is absurd. They live in
+For 9,100 tenants averaging about 880 chunks each, a dedicated vector store is absurd. They live in
 Postgres beside their own relational data, which removes an entire class of consistency problem:
 a chunk and its ACL row commit in the same transaction. HNSW, IVF and pgvector index mechanics are in [Vector Databases](../../vector_databases/vector_databases.md).
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS vector;   -- pgvector 0.8.6
+CREATE EXTENSION IF NOT EXISTS vector;   -- pgvector 0.8.7
 
 CREATE TABLE chunks (
   id           BIGSERIAL PRIMARY KEY,
@@ -458,7 +459,7 @@ functional test, because the lexical results are plausible enough that nobody ch
 are.
 
 Native RRF as of 2026: Elasticsearch ships an `rrf` retriever (Retrievers GA in **8.16**),
-OpenSearch has hybrid normalization processors, Weaviate exposes `rankedFusion`, and Qdrant's
+OpenSearch's hybrid query has score normalization and an RRF processor (2.19+), Weaviate exposes `rankedFusion`, and Qdrant's
 Query API offers RRF as a fusion method. **pgvector has none**, so on the small tier fusion
 happens in application code exactly as above.
 
@@ -531,7 +532,7 @@ Result: ~32x memory reduction with recall within ~1 point of exact,
 ```
 
 This pattern is now standard rather than exotic. Elasticsearch ships it as **BBQ** (Better Binary
-Quantization) — tech preview in **8.16**, GA in the **9.0**/Lucene 9.0 generation, and the
+Quantization) — tech preview in **8.16**, GA in **8.18 and 9.0** (Lucene 10), and the
 **default for dense vectors of 384 dimensions or more in 9.1**, with rescoring integral rather
 than optional. Qdrant exposes the same shape through an explicit `oversampling` parameter
 (`oversampling = 2.4` with `limit = 100` pre-selects 240, rescores, returns 100) and recommends
@@ -547,7 +548,7 @@ justify any additional moving part.
 Modern embedding models are trained with **Matryoshka Representation Learning**, front-loading
 information into the leading dimensions so a vector truncates and renormalizes with graceful
 rather than catastrophic degradation. OpenAI's `text-embedding-3` exposes a `dimensions`
-parameter, Nomic Embed v1.5 supports 64-768, Jina v3 truncates 1024 to 32, Cohere's embed-v4
+parameter, Nomic Embed v1.5 supports 64-768, Jina v4 truncates 2048 to 128, Cohere's embed-v4
 emits 256/512/1024/1536, and Google's `gemini-embedding-001` spans 128-3072.
 
 ```
@@ -652,7 +653,7 @@ throughput number has cherry-picked its own source.
 
 | Tier | Dims | Precision | Rescore | Bytes/vector | Rationale |
 |---|---|---|---|---|---|
-| Small | 1,536 | `halfvec` (fp16) | no | 3,072 | savings do not justify a rescore path at 8,700 chunks/tenant |
+| Small | 1,536 | `halfvec` (fp16) | no | 3,072 | savings do not justify a rescore path at ~880 chunks/tenant |
 | Medium | 1,536 | int8 | no | 1,536 | 4x saving, ~1-2 pt recall, no extra infrastructure |
 | Large | 1,536 | binary + oversample 3x | **yes** | 192 resident | 32x saving on 50% of the corpus; rescore against full-precision on NVMe |
 
@@ -714,12 +715,12 @@ sync, and the discipline that **the filter must be applied identically to both a
 
 | Tool | Role in this design | Why over the alternative | Operational cost it adds |
 |---|---|---|---|
-| PostgreSQL + pgvector 0.8.6 | Small tier: vectors beside relational data | One transaction for chunk + ACL + metadata; no second system for 9,100 tenants | HNSW build memory, `ef_search` tuning per query class, patching discipline (CVE-2026-3172) |
+| PostgreSQL + pgvector 0.8.7 | Small tier: vectors beside relational data | One transaction for chunk + ACL + metadata; no second system for 9,100 tenants | HNSW build memory, `ef_search` tuning per query class, patching discipline (CVE-2026-3172) |
 | Qdrant | Medium and large tiers | Filterable HNSW checks predicates *during* traversal, which is exactly this workload's hard problem | A second stateful system: snapshots, replication, capacity planning |
 | pgvectorscale | Evaluated for the medium tier | StreamingDiskANN pushes past the RAM ceiling on Postgres | Rejected here on index build time (11 h vs 3.3 h in the vendor's own benchmark) versus rebuild-window requirements |
 | Elasticsearch | BM25 arm of hybrid retrieval | Mature lexical scoring, native `rrf` retriever, filters shared with the dense arm | Cluster ops, shard sizing, index lifecycle |
 | Redis | Revocation list, query cache, embedding cache | Sub-millisecond membership test is what makes 5-second revocation possible without a rebuild | Memory sizing, eviction policy, failover |
-| S3 | Chunk text and original documents | $0.023/GB-month against $5/GB-month for RAM — the 6,000x asymmetry that shapes the design | Request cost on the rescore path, lifecycle policies |
+| S3 | Chunk text and original documents | $0.023/GB-month against $5/GB-month for RAM, the ~200x per-byte gap that shapes the design | Request cost on the rescore path, lifecycle policies |
 | Hosted embedding API | Query and document embeddings | Avoids operating GPU inference for a workload that is bursty by nature | Rate limits become an ingest bottleneck; a model change is a full re-embed |
 | Kafka | Ingest pipeline between chunking, embedding and indexing | Absorbs bulk-onboarding bursts and makes the pipeline resumable | Broker ops, consumer lag monitoring |
 
@@ -783,8 +784,8 @@ sync, and the discipline that **the filter must be applied identically to both a
 The highest-risk routine operation in this platform, because it invalidates every vector.
 
 1. **Never mix models in one index.** The failure is silent and the results look reasonable.
-2. Provision a **shadow index** and re-embed into it. Budget from §2: 151 billion tokens, weeks
-   of provisioned throughput, roughly $3,000 at small-model pricing.
+2. Provision a **shadow index** and re-embed into it. Budget: 200M chunks x 420 tokens = 84 billion
+   tokens, weeks of provisioned throughput, roughly $1,700 at small-model pricing.
 3. Dual-write new documents to both indexes so the shadow never falls behind.
 4. Evaluate the shadow on the golden set — a newer model is not automatically better on *your*
    corpus, and this is the gate.
@@ -871,7 +872,7 @@ SMALL TIER  -- 9,100 tenants, 8M chunks, halfvec(1536)
   vectors:  8e6 x 3,072 B                        = 24.6 GB
   HNSW:     8e6 x 144 B                          =  1.2 GB
   payload:  8e6 x 120 B                          =  1.0 GB
-  BM25 + heap + everything else Postgres does    ~ 40 GB
+  heap + other indexes, on disk (hot part cached) ~ 40 GB
   -> 2 x r7g.2xlarge (64 GB) primary + replica.  Comfortable, room to grow.
 
 MEDIUM TIER -- 2,700 tenants, 92M chunks, int8
@@ -932,7 +933,7 @@ COUNTERFACTUAL -- the same platform on float32, no quantization, no tiering:
 5x growth at the current tier mix:
   small   40M  halfvec ->  123 GB      medium 460M int8   -> 707 GB
   large  500M  binary  ->   96 GB (+3.1 TB NVMe for rescore)
-  + graph and payload  -> ~1,070 GB resident, RF=2 = 2.14 TB  ~$10,700/month
+  + graph and payload  -> ~1,190 GB resident, RF=2 = 2.38 TB  ~$11,900/month
 
 Two levers, in order of preference:
   1. Medium tier int8 -> binary + rescore: 707 GB -> 88 GB, saves ~$6,200/month.
@@ -959,7 +960,8 @@ first — a 16-vCPU node serves a few thousand QPS because HNSW is bound by rand
 rather than FLOPs — so the cluster is sized by bytes and the cores come free. Everything else in
 the design is a way of making that first number smaller.
 
-**Q: What is overfiltering and why is it the most dangerous bug in this space?** An ANN index
+**Q: What is overfiltering and why is it the most dangerous bug in this space?**
+An ANN index
 walks a graph that knows nothing about your metadata, so it returns `ef_search` candidates from
 the whole index and the filter is applied afterwards. If the filter selects 3% of the index,
 roughly 3 of 100 candidates survive and a `LIMIT 50` query returns 3 rows — **with no error and
@@ -971,7 +973,8 @@ an engine that filters *during* traversal, which is Qdrant's filterable HNSW; or
 `hnsw.iterative_scan` (0.8.0+). And dashboard the result-count distribution — the one metric
 that catches this on day one.
 
-**Q: Why fuse hybrid results with RRF instead of combining the scores?** Because the scores are
+**Q: Why fuse hybrid results with RRF instead of combining the scores?**
+Because the scores are
 not commensurable. BM25 produces an unbounded positive score whose scale depends on corpus
 statistics; cosine similarity produces a value in [-1, 1]. Adding them is meaningless, and
 normalizing requires each retriever's score distribution on this corpus for this query, which
@@ -983,7 +986,8 @@ each list so a document ranked 3rd and 4th beats one ranked 1st and unranked, fa
 is better at identifiers and the other at paraphrase. Tune it against your own relevance set
 rather than inheriting 60 unexamined.
 
-**Q: When does pgvector stop being the right answer?** Not at a vector count — at the point where
+**Q: When does pgvector stop being the right answer?**
+Not at a vector count — at the point where
 the graph and vectors stop fitting comfortably in the node's cache alongside everything else
 Postgres is doing. That is a measurable trigger (index cache hit ratio, p95) rather than a
 number, because it depends on dimensions, on whether you used `halfvec`, and on what else shares
@@ -995,7 +999,8 @@ after it, tuned quantization with oversampling, and disk-resident options. A thi
 staying in Postgres with `pgvectorscale`'s StreamingDiskANN, trading index build time for a much
 higher per-node ceiling.
 
-**Q: Walk me through the quantization ladder and where each rung is appropriate.** float32 at
+**Q: How does the quantization ladder work, and where is each rung appropriate?**
+float32 at
 1,536 dimensions is 6,144 bytes per vector, the baseline. `halfvec`/float16 halves it for
 typically under half a point of recall, because embedding coordinates do not carry 24 bits of
 useful precision — close to a free 2x. int8 scalar quantization is 4x smaller for one to two
@@ -1006,7 +1011,8 @@ destroys the distance information. It works only in two phases: search the binar
 recovers recall to within about a point of exact. This is now the industry default — BBQ became
 Elasticsearch's default for vectors of 384 dimensions and up in 9.1, with rescoring built in.
 
-**Q: What is Matryoshka truncation and how does it compare with quantization?** Matryoshka
+**Q: What is Matryoshka truncation and how does it compare with quantization?**
+Matryoshka
 Representation Learning trains the model so information is front-loaded into the leading
 dimensions, which means you can keep the first 768 of 1,536 and renormalize, with graceful rather
 than catastrophic degradation. OpenAI's `text-embedding-3` exposes it as a `dimensions`
@@ -1019,7 +1025,8 @@ operational difference is that changing quantization is a re-index and changing 
 **re-embed**, which costs API tokens and weeks of throughput — so truncation is a planned
 migration, not a knob.
 
-**Q: How do you handle deletes when the index is a graph?** Carefully, and in two layers, because
+**Q: How do you handle deletes when the index is a graph?**
+Carefully, and in two layers, because
 HNSW does not really delete. Removing a node would sever the edges other nodes navigate through,
 so implementations mark it deleted and filter it at search time — leaving "tombstone hops" that
 cost traversal and return nothing. At a 1% delete rate that is fine; at 30% it degrades recall
@@ -1031,7 +1038,8 @@ by tracking the tombstone ratio and rebuilding at ~20% into a shadow index with 
 swap. Updates are deletes plus inserts, so debouncing re-embedding per document is a cheap
 order-of-magnitude improvement.
 
-**Q: How do you do multi-tenancy across 12,000 tenants with a 200,000x size spread?** With three
+**Q: How do you do multi-tenancy across 12,000 tenants with a 200,000x size spread?**
+With three
 mechanisms, not one, because the right isolation genuinely changes with size. For the 9,100 small
 tenants, a shared table hash-partitioned by `tenant_id` plus row-level security: partitioning
 turns the filtering problem into a **routing** problem, so a query touches one partition's graph
@@ -1043,7 +1051,8 @@ and the rebuild blast radius should be one customer. Dedicated collections for a
 clean answer, rejected on fixed per-collection overhead; one shared index for all 12,000 is the
 cheap answer, failing the small tenants (overfiltering) and the large ones alike.
 
-**Q: A tenant reports that search quality dropped. How do you triage?** Start with the
+**Q: A tenant reports that search quality dropped. How do you triage?**
+Start with the
 result-count distribution, not with relevance — if the mass has shifted below `k`, it is
 overfiltering and the model is innocent. Then diff the golden-set evaluation **per query type**:
 a uniform drop points at the index, a drop confined to exact-identifier queries at the lexical
@@ -1054,7 +1063,8 @@ vectors in different spaces; has the tombstone ratio crossed 20%. Only after tho
 a modelling question — and by then you have eliminated four causes cheaper to fix than a model
 change.
 
-**Q: Why is hybrid retrieval the baseline rather than an enhancement?** Because dense and lexical
+**Q: Why is hybrid retrieval the baseline rather than an enhancement?**
+Because dense and lexical
 retrieval fail on disjoint query classes, and enterprise search contains both. An embedding
 generalizes, which is precisely why it loses exact rare tokens: "error code E4021" and "SKU
 TK-9910" are where BM25's exact-term matching is unbeatable and a dense retriever returns
@@ -1065,7 +1075,8 @@ close decision. The costs are bounded: a second index to keep in sync, and the d
 **both arms must carry the identical filter**, since applying the ACL filter to only the dense arm
 is a cross-tenant leak that passes every functional test.
 
-**Q: What happens when you need to change the embedding model?** It is the highest-risk routine
+**Q: What happens when you need to change the embedding model?**
+It is the highest-risk routine
 operation in the platform, because it invalidates every vector: query embeddings from the new
 model against document embeddings from the old are still perfectly well-defined under cosine
 similarity and are meaningless, so the failure is **silent**. The procedure is a shadow index —
@@ -1077,7 +1088,8 @@ small-model pricing and weeks of provisioned throughput — the bottleneck is th
 rate limit, not indexing. And version the model in the index metadata so a mismatched query is
 refused rather than answered.
 
-**Q: You have a $6,000/month budget and a corpus growing 5x. What do you change first?** Nothing
+**Q: You have a $6,000/month budget and a corpus growing 5x. What do you change first?**
+Nothing
 architectural — two compression levers, in order. First, move the medium tier from int8 to binary
 plus rescore: at 460 million chunks that is 707 GB down to 88 GB, roughly $6,200 a month saved,
 and the cost is a rescore path the tier does not have today plus NVMe for full-precision vectors.
@@ -1088,7 +1100,8 @@ bill. The judgment worth stating is the timing: start evaluating at 400 million,
 because the second lever takes weeks of embedding throughput and you do not want to be
 discovering that under budget pressure.
 
-**Q: When would you not build any of this?** When exact search is fast enough, which is more often
+**Q: When would you not build any of this?**
+When exact search is fast enough, which is more often
 than people expect. Under roughly 100,000 vectors a brute-force SIMD scan is single-digit
 milliseconds and **exactly correct** — no recall tradeoff, no index build, no tombstones, no
 `ef_search` to get wrong. The same applies inside a very selective filter: narrow to 2,000

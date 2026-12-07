@@ -1,3 +1,5 @@
+# Case Study: Design a Job Queue on PostgreSQL
+
 ## Intuition
 
 A job queue answers one question: **"hand this unit of work to exactly one
@@ -19,9 +21,10 @@ when a worker crashes mid-job (§4.2), what happens when a job fails
 repeatedly (§4.3), what happens when the claim index doesn't match the claim
 query (§4.4), and what happens to table health once claims, retries, and
 completions are all running as updates against the same hot rows all day
-(§9). Every claim below was checked against the PostgreSQL 18 documentation
+(§9). Every claim below was checked against the PostgreSQL documentation
 directly, and the two central numbers in §4.5 were measured, live, against a
-real PostgreSQL 18.6 instance rather than estimated.
+real PostgreSQL 18.6 instance rather than estimated. Nothing here changes in
+PostgreSQL 19: `SKIP LOCKED` has worked the same way since 9.5.
 
 ---
 
@@ -99,7 +102,7 @@ Measured (this session, PostgreSQL 18.6, Docker, 10 concurrent workers,
 That gap is the entire case for this design over a naive `FOR UPDATE`
 implementation, and it was produced by running both queries against a real
 instance, not projected. Extrapolating conservatively from this measurement
-and published third-party benchmarks (§6 cites GoCardless's Que reaching
+and published third-party benchmarks (§6 cites Que reaching
 **~10,000 claims/sec on a single AWS `c3.8xlarge`** and River's author citing
 **"tens of thousands of jobs/sec on commodity hardware"**), a single
 well-indexed PostgreSQL primary is a realistic fit for:
@@ -136,11 +139,11 @@ flowchart LR
     classDef terminal fill:#e06c75,stroke:#c0392b,color:#fff
     classDef reaper   fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    PROD["Producer<br/>(app request handler)"]:::svc -->|"INSERT<br/>status = pending"| PG@{ icon: "logos:postgresql", form: "square", label: "jobs table<br/>PostgreSQL 18", pos: "b", h: 44 }
+    PROD("Producer<br/>(app request handler)"):::svc -->|"INSERT<br/>status = pending"| PG@{ icon: "logos:postgresql", form: "square", label: "jobs table<br/>PostgreSQL", pos: "b", h: 44 }
 
-    PG -->|"NOTIFY jobs_ready<br/>(payload under 8000B)"| W1["Worker 1"]:::worker
-    PG -->|"NOTIFY jobs_ready"| W2["Worker 2"]:::worker
-    PG -.->|"poll fallback<br/>every N seconds"| W3["Worker N"]:::worker
+    PG -->|"NOTIFY jobs_ready<br/>(payload under 8000B)"| W1("Worker 1"):::worker
+    PG -->|"NOTIFY jobs_ready"| W2("Worker 2"):::worker
+    PG -.->|"poll fallback<br/>every N seconds"| W3("Worker N"):::worker
 
     W1 -->|"FOR UPDATE SKIP LOCKED<br/>claim + lease"| PG
     W2 -->|"FOR UPDATE SKIP LOCKED<br/>claim + lease"| PG
@@ -148,10 +151,9 @@ flowchart LR
 
     W1 -->|"success: status = done"| PG
     W1 -->|"failure: backoff,<br/>status = pending"| PG
-    W1 -->|"max attempts exceeded"| DL["dead_letter"]:::terminal
+    W1 -->|"max attempts exceeded"| DL("dead_letter"):::terminal
 
-    RP["Reaper<br/>(scheduled job)"]:::reaper -->|"lease expired,<br/>worker never<br/>committed"| PG
-    RP --> PG
+    RP("Reaper<br/>(scheduled job)"):::reaper -->|"lease expired,<br/>worker never<br/>committed"| PG
 
     class PG store
 ```
@@ -178,7 +180,7 @@ with the primary, not independently of it.
 ### 4.1 The schema and what SKIP LOCKED actually guarantees
 
 ```sql
--- PostgreSQL 18
+-- PostgreSQL 9.5+ (SKIP LOCKED); tested on 18.6
 CREATE TABLE jobs (
     id           bigserial    PRIMARY KEY,
     status       text         NOT NULL DEFAULT 'pending',  -- pending | processing | done | dead_letter
@@ -209,7 +211,7 @@ SELECT id FROM jobs
  FOR UPDATE SKIP LOCKED;
 ```
 
-The PostgreSQL 18 documentation is explicit about both what this guarantees
+The PostgreSQL documentation is explicit about both what this guarantees
 and what it does not:
 
 > "With `SKIP LOCKED`, any selected rows that cannot be immediately locked
@@ -217,7 +219,7 @@ and what it does not:
 > data, so this is not suitable for general purpose work, but can be used to
 > avoid lock contention with multiple consumers accessing a queue-like
 > table."
-> — [PostgreSQL 18 documentation, §7.6.2 Locking Clauses](https://www.postgresql.org/docs/current/sql-select.html)
+> — [PostgreSQL documentation, `SELECT`, The Locking Clause](https://www.postgresql.org/docs/current/sql-select.html)
 
 This is the whole trick, precisely scoped: **it is a queue-claiming
 primitive, not a general-purpose consistency tool.** Two things worth
@@ -230,7 +232,7 @@ condition." Second, the documentation notes row-level locks are what
 > "Note that `NOWAIT` and `SKIP LOCKED` apply only to the row-level lock(s)
 > — the required `ROW SHARE` table-level lock is still taken in the
 > ordinary way."
-> — [PostgreSQL 18 documentation, §7.6.2 Locking Clauses](https://www.postgresql.org/docs/current/sql-select.html)
+> — [PostgreSQL documentation, `SELECT`, The Locking Clause](https://www.postgresql.org/docs/current/sql-select.html)
 
 `ROW SHARE` is compatible with itself and with almost every other lock mode
 except `ACCESS EXCLUSIVE`, so this does not reintroduce contention — it is
@@ -248,7 +250,7 @@ combined with `ORDER BY`:
 > transaction isolation level this would cause a serialization failure ...
 > so there is no possibility of receiving rows out of order under these
 > isolation levels."
-> — [PostgreSQL 18 documentation, §7.6.2 Locking Clauses](https://www.postgresql.org/docs/current/sql-select.html)
+> — [PostgreSQL documentation, `SELECT`, The Locking Clause](https://www.postgresql.org/docs/current/sql-select.html)
 
 For this design that is an acceptable trade at the default `READ COMMITTED`
 level: `priority`/`id` ordering here is a *scheduling preference* ("prefer
@@ -342,8 +344,9 @@ instead of a second queue.
 
 This is the pitfall that turns a fast queue into a slow one without any
 error, warning, or code change — only data growth. Run for real against
-PostgreSQL 18.6 with the `jobs_claim_idx` from §4.1 (`(id) WHERE status =
-'pending'`, the simplest form, before the priority column was added):
+PostgreSQL 18.6 with an earlier, simpler form of the claim index,
+`jobs_claim_idx ON jobs (id) WHERE status = 'pending'`, built before the
+priority column was added:
 
 **Broken — the index doesn't cover the ordering the query actually needs.**
 The moment the claim query orders by `priority` (a real requirement from
@@ -485,7 +488,7 @@ comes with real constraints straight from the documentation:
 > notify events are not delivered until and unless the transaction is
 > committed." ... "If this queue [of pending notifications] becomes full,
 > transactions calling `NOTIFY` will fail at commit."
-> — [PostgreSQL 18 documentation, §9.4 `NOTIFY`](https://www.postgresql.org/docs/current/sql-notify.html)
+> — [PostgreSQL documentation, `NOTIFY`](https://www.postgresql.org/docs/current/sql-notify.html)
 
 Three consequences follow directly: the payload is a *hint* ("something
 changed on channel X"), not the job data itself, since 8000 bytes will not
@@ -552,14 +555,14 @@ outperforming it on raw throughput. Sources:
 [37signals Dev, "Introducing Solid Queue"](https://dev.37signals.com/introducing-solid-queue/);
 [GitHub, `rails/solid_queue`](https://github.com/rails/solid_queue).
 
-**GoCardless — Que.** GoCardless (a payments infrastructure company)
-built and open-sourced Que, a Ruby job queue on PostgreSQL. Que's own
-published benchmark, run on an AWS `c3.8xlarge` against PostgreSQL 9.3,
+**Que (Ruby).** Que is a Ruby job queue on PostgreSQL, written by Chris
+Hanks and run in production by GoCardless (a payments infrastructure
+company), which maintained a fork of it. Que's own published benchmark, run on an AWS `c3.8xlarge` against PostgreSQL 9.3,
 reports throughput **approaching 10,000 jobs/sec — roughly twenty times**
 the throughput of the DelayedJob and QueueClassic libraries it was
 benchmarked against, using PostgreSQL advisory locks (§5's rejected
 alternative to `SKIP LOCKED`) as the claim mechanism rather than row locks.
-Source: [GitHub, `gocardless/que`](https://github.com/gocardless/que).
+Source: [GitHub, `que-rb/que`](https://github.com/que-rb/que).
 
 **River (Go).** An independent, actively maintained Postgres-backed queue
 library whose author (previously an engineer at Stripe and Heroku)
@@ -585,7 +588,7 @@ centers.
 
 | Tool | Role | Notes |
 |---|---|---|
-| PostgreSQL 18 | Queue table, claim query, `LISTEN`/`NOTIFY` | [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) |
+| PostgreSQL | Queue table, claim query, `LISTEN`/`NOTIFY` | [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) |
 | `pg_cron` / external scheduler | Runs the reaper (§4.2) and retention purge (§8) on a fixed interval | Alternative: a long-lived worker process with its own sleep loop |
 | PgBouncer | Pools claim-query and reaper connections; explicitly NOT used for `LISTEN` connections | [`connection_pool_management`](../../connection_pool_management/connection_pool_management.md), §4.6 |
 | `pg_stat_activity` / `pg_locks` | Diagnose stuck leases and lock contention | §8, §9 |
@@ -706,7 +709,7 @@ trusting the notification to carry job identity.
 with just 10 concurrent workers on unremarkable hardware and a 2,000-row
 table — nowhere near this design's actual ceiling, since neither the worker
 count nor the hardware was scaled up to find it. Two independent published
-data points bound where that ceiling likely sits: GoCardless's Que
+data points bound where that ceiling likely sits: Que's
 benchmark (§6) reached **~10,000 claims/sec on a single `c3.8xlarge`**, and
 River's author (§6) states a well-built library "can easily scale to tens of
 thousands of jobs/sec" on suitable commodity hardware. Treating those as the
@@ -854,7 +857,7 @@ retention (§8).
 **Q: How would you decide whether this Postgres-based design is still the right choice at 50,000 jobs/sec?**
 **Short:** Check whether it's genuinely one throughput number, or whether independent consumer services and multi-region delivery are also being asked for.
 50,000/sec sits above the "tens of thousands" ceiling §10 treats as this
-design's credible comfortable range per its cited sources (GoCardless's Que,
+design's credible comfortable range per its cited sources (Que,
 River) — worth investigating on its own, but throughput alone is only one
 of three questions §10 poses. If every consumer is still a horizontally
 identical worker process reading the same table, and everything runs in one

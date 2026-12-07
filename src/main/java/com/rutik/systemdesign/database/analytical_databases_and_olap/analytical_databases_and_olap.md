@@ -1,13 +1,13 @@
 # Analytical Databases and OLAP
 
-> **Version anchor (October 2026).** **ClickHouse 26.9.21.9-stable** (17 Oct 2026) is the current
-> stable line and **26.8.30.8-lts** (17 Oct 2026) the newest LTS (the 26.3 LTS line is still
+> **Version anchor (December 2026).** **ClickHouse 26.11.12.3-stable** (6 Dec 2026) is the newest
+> stable line and **26.8.57.3-lts** (6 Dec 2026) the newest LTS (the 26.3 LTS line is still
 > patched); versions are `YY.M.patch.build`,
 > stable cut monthly with ~3 months of patches, LTS cut in March and August with 12+ months.
-> **Apache Druid 38.0.0** (1 Oct 2026, Java 17 no longer supported), **Apache Pinot 1.5.1**
-> (5 Jun 2026), **Apache Doris 4.1.3** (13 Jul 2026), **StarRocks 4.1.3** (14 Jul 2026),
-> **DuckDB 1.5.6** (28 Sep 2026; 2.0 is feature-frozen and unreleased), **Apache Arrow 26.0.0**
-> (9 Oct 2026). Version-dependent
+> **Apache Druid 39.0.0** (2 Dec 2026), **Apache Pinot 1.6.0** (23 Oct 2026),
+> **Apache Doris 4.1.5** (15 Oct 2026), **StarRocks 4.1.8** (18 Nov 2026), **DuckDB 2.0.1**
+> (20 Nov 2026; 2.0.0 shipped on 21 Oct 2026 as an LTS line with the Quack server mode),
+> **Apache Arrow 26.0.1** (3 Nov 2026). Version-dependent
 > behaviour is tagged inline like `[26.3]`. Cross-links: the row-vs-column storage primitive lives in
 > [Storage Engines Internals](../storage_engines_internals/storage_engines_internals.md);
 > ClickHouse *as a time-series store* lives in
@@ -277,11 +277,13 @@ Why this is now an architectural choice rather than a toy: a single machine with
 RAM and NVMe will run an interactive dashboard over hundreds of gigabytes of Parquet, which
 covers a very large fraction of the workloads that get a five-node cluster provisioned for
 them. The scaling limit is real and worth stating plainly: one process, one machine, and — for
-the native `.duckdb` file — one read-write connection at a time, with additional connections
-read-only. That last constraint is being actively worked on rather than treated as permanent:
-the "Quack" client-server protocol shipped in beta on the 1.5.x line `[1.5.2]` to allow
-concurrent writers across processes, and a server mode is announced for 2.0. Until it lands,
-plan for a single writer or put a managed service (MotherDuck) in front.
+the native `.duckdb` file — one read-write process at a time, with other processes opening it
+read-only. DuckDB 2.0 (LTS, 21 Oct 2026) relaxes the last constraint with the "Quack"
+client-server protocol, first shipped in 1.5.3: one server process (`CALL quack_serve(...)` or
+the CLI `-serve` flag) holds the file open for writing, and other processes `ATTACH` it over
+`quack:` and write through that server. That gives concurrent writers from many processes,
+but it is still one machine and one writer process underneath. For more than that, put a
+managed service (MotherDuck) in front or move to a server engine.
 
 ### 4.4 HTAP and zero-ETL — one system, or two systems glued
 
@@ -452,16 +454,18 @@ INSERT INTO events VALUES (...);   -- ONE row
 
 Engine work per INSERT, regardless of row count:
   1. sort the block by ORDER BY key
-  2. write one directory per part containing, PER COLUMN:
-       <col>.bin   compressed data
-       <col>.cmrk3 marks (offset of each granule)
+  2. write one directory per part. A small part is Compact:
+       data.bin    all columns, compressed
+       data.cmrk3  marks (offset of each granule)
      plus primary.idx, columns.txt, checksums.txt, count.txt, ...
+     Above min_bytes_for_wide_part (10 MB) the part is Wide:
+       <col>.bin + <col>.cmrk2 for EACH column
   3. register the part in the transaction log / ZooKeeper (if Replicated*)
   4. schedule a background merge
 
-For a 12-column table that is ~26 files and one coordination round trip
-to write ONE row.  At 8,192 rows per granule, a 1-row part holds one
-granule that is 8,191 rows empty.
+With async_insert = 0, that is a new directory, about 10 files and one
+coordination round trip to write ONE row. At 8,192 rows per granule, a
+1-row part holds one granule that is 8,191 rows empty.
 ```
 
 The arithmetic that follows is the reason batching is mandatory:
@@ -491,7 +495,8 @@ threshold, not on the exception.
 
 ```python
 # BROKEN — a straight port of an OLTP ingest loop.
-# Works in dev at 10 rows/s. Falls over in production at 10,000/s.
+# Works in dev at 10 rows/s. Falls over in production at 10,000/s
+# when async_insert is off (the default before 26.3, or set per user).
 for event in stream:
     client.execute(
         "INSERT INTO events (org_id, event_type, ts, amount) VALUES",
@@ -767,7 +772,7 @@ answers to the same question.
 |---|---|---|---|---|---|
 | Deployment | self/managed cluster | self/managed cluster | self/managed cluster | fully managed | in-process library |
 | Ingest | very high, batch-loving | high, stream-native | high, stream-native | batch + streaming | file load |
-| Query concurrency | tens to low hundreds | high | very high | elastic (you pay) | one process |
+| Query concurrency | tens to low hundreds | high | very high | elastic (you pay) | one machine |
 | Ad-hoc SQL generality | best of the three | limited | limited | best overall | very good |
 | Joins across large tables | weak | very weak | weak | strong | good (single node) |
 | Sub-second p99 under load | with care | yes, by design | yes, by design | with a warm warehouse | yes, small data |
@@ -829,9 +834,10 @@ and revisit when the refresh no longer fits its window — that is a measurable 
 guess.
 
 **DuckDB is the right answer when** the working set fits one machine (call it under a few
-hundred GB of Parquet), there is one writer, and the consumers are notebooks, a small internal
-app, or a batch job. It removes an entire tier of infrastructure. Reach past it when you need
-concurrent writers, HA, or multi-node scale — not when the data merely sounds big.
+hundred GB of Parquet), one process owns the writes (a Quack server can front it for other
+processes), and the consumers are notebooks, a small internal app, or a batch job. It removes
+an entire tier of infrastructure. Reach past it when you need HA, multi-node scale, or more
+write load than one server process takes — not when the data merely sounds big.
 
 **A real-time OLAP cluster is the right answer when** freshness is measured in seconds *and*
 the query concurrency is high enough that a warehouse's per-query billing or cold-warehouse
@@ -942,16 +948,18 @@ them what a `SELECT *` costs on the same table — the answer shows the projecti
 disappearing.
 
 **Q: Why does a single-row INSERT bring down a ClickHouse cluster?**
-**Short:** Every INSERT creates a whole immutable part with per-column files; at thousands per second the background merges cannot keep up and writes are rejected.
+**Short:** With async inserts off, every INSERT creates a whole immutable part, and at thousands per second the background merges cannot keep up, so writes are rejected.
 
-Each INSERT writes a new part — a directory containing a compressed data file and a marks file
-per column, plus the primary index and checksums — regardless of whether it holds one row or a
-million. At 10,000 inserts a second that is 10,000 parts a second, while background merges
+Each synchronous INSERT writes a new part — a directory containing compressed data, marks, the
+primary index and checksums (one `data.bin` for a small Compact part, one `.bin` per column for
+a Wide part) — regardless of whether it holds one row or a million. At 10,000 inserts a
+second that is 10,000 parts a second, while background merges
 sustain perhaps tens of parts a second per partition. Part count climbs, ClickHouse first
 delays inserts at `parts_to_delay_insert` (1,000 per partition) and then rejects them at
 `parts_to_throw_insert` (3,000) with `TOO_MANY_PARTS`. The fix is batching on both a row count
 and a time bound so a quiet period still flushes; if the application genuinely cannot batch,
-`async_insert = 1` moves the same buffering to the server, and a Kafka topic with the engine
+`async_insert = 1` moves the same buffering to the server (it is on by default from 26.3, so
+the incident hits older clusters and users who turn it off), and a Kafka topic with the engine
 consuming in batches is the version that also gives you replay. This is the LSM write-stall
 failure mode wearing a columnar hat — the same shape as Cassandra's pending-compaction cliff.
 
@@ -1085,7 +1093,7 @@ bytes, which pushes toward open table formats over proprietary warehouse storage
 **Q: What is the small-file or part-count problem, and how is it the same problem in ClickHouse and a data lake?**
 **Short:** Both write immutable files per ingest batch, so a high ingest rate with small batches produces metadata and per-file overhead that swamps the actual data.
 
-In ClickHouse each INSERT produces a part with per-column files; in a lakehouse table each
+In ClickHouse each synchronous INSERT produces a part directory; in a lakehouse table each
 write produces Parquet files listed in manifest metadata. In both cases the reader must open,
 seek and read a footer or mark file per file, and the cost is per-file rather than per-byte, so
 a million 4 KB files is far worse than one 4 GB file holding identical data. Both systems answer

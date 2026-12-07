@@ -329,7 +329,7 @@ Every Spanner server has GPS receivers and atomic clocks. TrueTime provides `TT.
 
 Data is split into ranges of up to 512 MiB (`range_max_bytes` default since v20.1). Each range is a Raft group with its own leader (on one of the 3+ replicas). The distributed SQL planner decomposes a query into sub-plans targeting the ranges that own the relevant data. Each sub-plan executes as a local read/write against Pebble, CockroachDB's LSM storage engine, which replaced RocksDB.
 
-**Transaction heartbeating**: Long-running transactions send periodic heartbeats to their transaction record. If a conflicting transaction detects an expired heartbeat, it can abort the timed-out transaction and proceed. Default heartbeat interval = 2s; default txn expiry = 24h.
+**Transaction heartbeating**: Long-running transactions send periodic heartbeats to their transaction record. If a conflicting transaction detects an expired heartbeat, it can abort the timed-out transaction and proceed. The coordinator heartbeats every 1 s, and a record with no heartbeat for 5 s (five intervals) counts as expired.
 
 **Write intents**: CockroachDB writes "intents" (uncommitted values) directly to the MVCC data. Readers encountering an intent either wait, push the transaction's timestamp, or abort depending on priority.
 
@@ -376,7 +376,7 @@ flowchart LR
     class b1,b2,b3 train
 ```
 
-A `BIGSERIAL` key always routes the next insert to the range holding the current max key — one hot node regardless of cluster size — while a UUID, ULID, or CockroachDB's `USING HASH WITH (bucket_count = 8)` spreads inserts evenly across N buckets on N different nodes.
+A `BIGSERIAL` key always routes the next insert to the range holding the current max key — one hot node regardless of cluster size — while a random UUID or CockroachDB's `USING HASH WITH (bucket_count = 8)` spreads inserts evenly across N buckets on N different nodes. A time-ordered ULID or UUIDv7 does not: its timestamp prefix sends new keys to the last range.
 
 ```sql
 -- PROBLEMATIC: All inserts hit the same node (max key range leader)
@@ -393,10 +393,10 @@ CREATE TABLE orders (
     amount DECIMAL
 );
 
--- BETTER: ULID — time-sortable but random enough to spread writes
--- First 10 bits of millisecond timestamp + 80 random bits
+-- NOT A FIX: ULID or UUIDv7, 48-bit millisecond timestamp first, then 80 random bits
 -- Example: 01ARZ3NDEKTSV4RRFFQ69G5FAV
--- Sortable by time, but random suffix prevents single-range concentration
+-- New keys still sort to the end of the keyspace, so inserts still hit the last range.
+-- Use them when time order matters, and spread writes with a hash-sharded index.
 
 -- CockroachDB specific: hash-sharded indexes
 CREATE TABLE orders (
@@ -475,7 +475,7 @@ SELECT /*+ READ_FROM_STORAGE(tiflash[orders]) */ ...
 
 ## 10. Common Pitfalls
 
-**Sequential primary keys causing hotspots**: Every team migrating from MySQL to CockroachDB hits this. Inserts slow to a single-node rate because all writes target the max-key range. Fix: UUID, ULID, or hash-sharded indexes on day one.
+**Sequential primary keys causing hotspots**: Every team migrating from MySQL to CockroachDB hits this. Inserts slow to a single-node rate because all writes target the max-key range. Fix: random UUIDs or hash-sharded indexes on day one. A ULID or UUIDv7 key keeps the hotspot, because its timestamp prefix is still monotonic.
 
 **Underestimating cross-region latency**: A team running Spanner multi-region expects it to feel like a local database. Cross-region commits are 100–200ms. A checkout flow with 5 serialized distributed writes becomes a 500ms–1s operation. Fix: batch writes, reduce cross-region transaction frequency with locality tables.
 
@@ -534,7 +534,7 @@ cluster has.
 | Google Spanner | Proprietary | Proprietary | Cloud Spanner (GCP)     | TrueTime external consistency |
 | CockroachDB    | Go       | CockroachDB Software License (source-available) | CockroachDB Cloud — Basic / Standard / Advanced | PostgreSQL wire protocol      |
 | TiDB           | Go/Rust  | Apache 2.0   | TiDB Cloud              | HTAP (TiKV + TiFlash)        |
-| YugabyteDB     | C++      | Apache 2.0   | Yugabyte Managed        | PostgreSQL + Cassandra APIs   |
+| YugabyteDB     | C++      | Apache 2.0   | YugabyteDB Aeon         | PostgreSQL + Cassandra APIs   |
 | Amazon Aurora  | C++      | Proprietary  | AWS Aurora              | Shared log, fast failover     |
 | PlanetScale    | Go       | Proprietary  | PlanetScale Cloud       | Vitess-based MySQL and managed Postgres, branch model |
 | Vitess         | Go       | Apache 2.0   | Self-hosted             | MySQL sharding middleware      |
@@ -556,12 +556,17 @@ TrueTime is Google's globally synchronized clock API that returns a time interva
 **Q: What is the hotspot problem with auto-increment keys in CockroachDB and how do you fix it?**
 **Short:** Auto-increment keys funnel all inserts to the range holding the highest values, so CockroachDB fixes this with random UUIDs or hash-sharded indexes.
 
-Auto-increment keys are monotonically increasing, so all new rows are written to the range with the highest key values. That range's Raft leader handles 100% of inserts regardless of cluster size — the other nodes sit idle for writes. Fix by using random UUIDs (`gen_random_uuid()`), ULIDs (sortable but random suffix), or CockroachDB's hash-sharded indexes which split a sequential key space across N buckets automatically.
+Auto-increment keys are monotonically increasing, so all new rows are written to the range with the highest key values. That range's Raft leader handles 100% of inserts regardless of cluster size — the other nodes sit idle for writes. Fix by using random UUIDs (`gen_random_uuid()`) or CockroachDB's hash-sharded indexes, which split a sequential key space across N buckets automatically. ULIDs and UUIDv7 do not fix it: their leading timestamp keeps new keys in the last range.
+
+**Q: Does a ULID or UUIDv7 primary key fix the write hotspot in a range-partitioned distributed SQL database?**
+**Short:** No: both start with a millisecond timestamp, so new keys still sort to the end of the keyspace and every insert lands in the last range.
+
+A ULID is a 48-bit millisecond timestamp followed by 80 random bits, and UUIDv7 (RFC 9562) has the same shape. The random tail only orders keys inside one millisecond; across milliseconds the keys grow with time, so a range-partitioned store such as CockroachDB, TiDB or Spanner sends every new row to the range that holds the newest keys. That range splits under load, but each new split becomes the tail again, so one leaseholder still takes the whole insert stream. Random UUIDv4 keys spread inserts across all ranges and give up time locality; a hash-sharded index (`USING HASH` in CockroachDB, `AUTO_RANDOM` or `SHARD_ROW_ID_BITS` in TiDB) keeps a sequential column but puts a bucket in front of it. Keep ULID or UUIDv7 for a single-node B-tree engine, where appending at the right edge is the goal, and hash-shard them in a distributed one.
 
 **Q: Explain how CockroachDB's distributed SQL execution works.**
 **Short:** CockroachDB's gateway node pushes predicates down to local ranges and either shuffles or co-locates joins before assembling the final result.
 
-The SQL gateway node decomposes a query into a physical plan targeting specific key ranges. For a join between two tables, the planner estimates whether to shuffle one table to the other (similar to a distributed hash join) or to co-locate the computation where both tables share a Raft leader. Predicates are pushed down so each TiKV/RocksDB node filters data locally before sending results to the coordinator. The gateway assembles partial results into the final output.
+The SQL gateway node decomposes a query into a physical plan targeting specific key ranges. For a join between two tables, the planner estimates whether to shuffle one table to the other (similar to a distributed hash join) or to co-locate the computation where both tables share a Raft leader. Predicates are pushed down so each node filters data locally from its Pebble store before sending results to the coordinator. The gateway assembles partial results into the final output.
 
 **Q: When would you choose CockroachDB over PostgreSQL with read replicas?**
 **Short:** CockroachDB is worth choosing once write scale needs multiple nodes or multi-region active-active writes, while single-region reads favor PostgreSQL replicas.
@@ -622,7 +627,7 @@ PlanetScale uses Vitess, which is a sharding middleware for MySQL. Each shard is
 
 ## 13. Best Practices
 
-- **Use UUIDs or ULIDs as primary keys** from day one to prevent write hotspots on sequential key ranges.
+- **Use random UUIDs or a hash-sharded index for primary keys** from day one to prevent write hotspots on sequential key ranges; time-ordered ULIDs and UUIDv7 keep the hotspot.
 - **Design for locality**: with CockroachDB REGIONAL BY ROW or Spanner's interleaved tables, co-locate related rows in the same region and range.
 - **Keep transactions short**: distributed MVCC contention grows with transaction duration. Aim for < 1 second; anything > 10 seconds is a design problem.
 - **Test with 3+ nodes from the start**: single-node distributed SQL behaves differently from production multi-node clusters. Failure scenarios (Raft leader unavailability, node crashes) must be tested.
@@ -685,8 +690,9 @@ Each region runs its own 3-node Raft group (9 nodes total, tolerating one node f
 ```sql
 -- Global payments table with row-level locality
 CREATE TABLE payments (
-    id UUID DEFAULT gen_random_uuid(),
-    crdb_region crdb_internal_region NOT NULL,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    crdb_region crdb_internal_region NOT NULL
+        DEFAULT default_to_database_primary_region(gateway_region())::crdb_internal_region,
     payer_id UUID NOT NULL,
     payee_id UUID NOT NULL,
     amount DECIMAL(19,4) NOT NULL,
@@ -695,8 +701,9 @@ CREATE TABLE payments (
     created_at TIMESTAMPTZ DEFAULT now()
 ) LOCALITY REGIONAL BY ROW;
 
--- Index on payer for regional lookup
-CREATE INDEX ON payments (payer_id, created_at DESC) LOCALITY REGIONAL BY ROW;
+-- Index on payer for regional lookup. Indexes on a REGIONAL BY ROW table are
+-- partitioned by crdb_region automatically; CREATE INDEX takes no LOCALITY clause.
+CREATE INDEX ON payments (payer_id, created_at DESC);
 ```
 
 **Key Design Decisions**:

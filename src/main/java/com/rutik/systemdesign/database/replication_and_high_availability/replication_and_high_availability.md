@@ -299,7 +299,7 @@ FROM pg_replication_slots;
 
 **Replication slot danger**: If a replica disconnects for days, the primary accumulates all WAL since the replica's last consumed LSN. A 1TB/day write workload fills disk in hours. This has caused production outages: replica slot WAL accumulation fills the primary's disk, crashing the database.
 
-**Rule**: Always monitor slot lag size. Alert at 10GB. Drop the slot if the replica is permanently gone: `SELECT pg_drop_replication_slot('replica_1');`
+**Rule**: Always monitor slot lag size. Alert at 10GB. Drop the slot if the replica is permanently gone: `SELECT pg_drop_replication_slot('replica_1');`. Set `max_slot_wal_keep_size` to a value the disk can hold (it is `-1`, unlimited, by default), so a lost replica costs a rebuild and not a primary outage.
 
 ### Synchronous vs Asynchronous Replication
 
@@ -382,7 +382,7 @@ The 55ms floor is what a perfectly engineered New York to Dublin link would cost
 Patroni uses a Distributed Configuration Store (DCS — etcd, Consul, or ZooKeeper) as the arbiter. The DCS is itself a 3-node quorum, tolerating 1 node failure. Patroni's leader holds a DCS lease (TTL = 30s). If the leader fails to renew, the lease expires and a new leader is elected.
 
 **Fencing**: Before promoting a new primary, Patroni ensures the old primary is fenced:
-1. Patroni calls the DCS to revoke the old primary's lease
+1. The old primary fences itself: when its Patroni cannot renew the lease before the TTL ends, it demotes PostgreSQL to read-only. If Patroni itself hangs, the Linux watchdog (`watchdog.mode: required`) resets the node before the lease can expire, so no hung primary keeps taking writes
 2. Optionally: STONITH (power off the old primary via IPMI, cloud API) — prevents it from accepting writes even if it comes back up
 3. The new primary issues a `pg_ctl promote`
 
@@ -516,6 +516,8 @@ The default mode is `standby_replay`, which waits until the change is applied an
 - **`FOR ALL TABLES EXCEPT (...)`** publishes everything but a named list, so a new table is included without editing the publication.
 - **Per-subscription `wal_receiver_timeout`**, so one slow cross-region subscriber can get a longer timeout than the rest.
 - **`pg_stat_recovery`** is a new system view that reports the recovery status of a standby.
+- **Update-after-delete conflicts are detected.** A subscription created `WITH (retain_dead_tuples = true)` keeps the dead rows it needs to spot an update that arrives for a row a concurrent delete removed, and `pg_stat_subscription_stats.update_deleted` counts them. The rows are held through a slot named `pg_conflict_detection`, so set `max_retention_duration` to cap how much VACUUM falls behind.
+- **`wal_sender_shutdown_timeout`** limits how long a primary waits at shutdown for replicas to catch up. The default still waits forever, so set it before a planned switchover if one slow replica must not hold the shutdown.
 
 ### MySQL Binary Log and GTID Replication
 
@@ -727,9 +729,9 @@ This module owns logical replication and the replication slot as general primiti
 Split-brain occurs when two nodes both believe they are the primary and accept writes simultaneously, creating divergent data that cannot be automatically reconciled. Patroni prevents this using a Distributed Configuration Store (etcd, Consul, or ZooKeeper) as an external arbiter. Only the node holding the DCS leader lease may act as primary. When a primary fails to renew its lease (due to crash or network partition), the lease expires and a new election occurs. Before promoting a new primary, Patroni optionally fences the old primary (via STONITH or cloud API) to ensure it cannot accept writes even if it recovers connectivity.
 
 **Q: Why can replication slots be dangerous in production?**
-**Short:** An orphaned replication slot makes the primary retain WAL forever, filling its disk within hours.
+**Short:** With default settings an orphaned replication slot makes the primary retain WAL forever, which can fill its disk within hours.
 
-Replication slots prevent the primary from discarding WAL that a replica has not yet consumed. If a replica disconnects (maintenance, failure, misconfiguration) and its slot is not dropped, the primary retains all WAL generated since the replica's last applied position. In a write-heavy environment, this can fill the primary's disk in hours. PostgreSQL does not automatically drop slots or limit WAL accumulation — it will crash with "no space left on device" rather than drop a slot. Always monitor `pg_replication_slots.restart_lsn` lag and alert when slot lag exceeds 10GB.
+Replication slots prevent the primary from discarding WAL that a replica has not yet consumed. If a replica disconnects (maintenance, failure, misconfiguration) and its slot is not dropped, the primary retains all WAL generated since the replica's last applied position. In a write-heavy environment, this can fill the primary's disk in hours. PostgreSQL never drops a slot by itself, and by default it never invalidates one either, so it will stop with "no space left on device" first. Two settings put a limit on this: `max_slot_wal_keep_size` (PostgreSQL 13+) invalidates a slot whose retained WAL passes the size, and `idle_replication_slot_timeout` (PostgreSQL 18+) invalidates a slot that stays idle for that long. Both are off by default, and an invalidated slot means the replica or consumer must be rebuilt, so pick the size that disk can hold and accept that trade. Always monitor `pg_replication_slots.restart_lsn` lag and alert when slot lag exceeds 10GB.
 
 **Q: Why does a CDC connector or logical subscriber break after a PostgreSQL failover, and how does PostgreSQL 17 fix it?**
 **Short:** Before PostgreSQL 17 a logical slot lived only on the primary, so the promoted standby had none; PG17 failover slots copy it to standbys via `sync_replication_slots`.
@@ -746,7 +748,7 @@ Without it, the primary's logical walsender can ship a change to the subscriber 
 
 Options in increasing complexity: (1) Route all reads to the primary: simple, but defeats the purpose of replicas. (2) Track the last write's LSN per session and only read from a replica that has caught up to that LSN, which requires replica lag monitoring and routing logic. (3) Use sticky sessions: after a write, route all reads from that session to the primary for a brief window (e.g., 500ms). (4) On PostgreSQL 19, save `pg_current_wal_insert_lsn()` from the primary after the commit and run `WAIT FOR LSN '<lsn>' WITH (TIMEOUT '200ms', NO_THROW)` on the replica before the read; on `timeout`, read from the primary. This gives the guarantee of (2) without polling lag. PostgreSQL `pg_stat_replication.replay_lag` provides the per-replica lag. Application frameworks like Spring Data can route reads using a custom `AbstractRoutingDataSource` with lag awareness.
 
-**Q: Explain semi-synchronous replication tradeoffs.**
+**Q: What are the tradeoffs of semi-synchronous replication?**
 **Short:** Semi-sync waits for one replica to receive the transaction, adding one RTT, then falls back to async on timeout.
 
 Semi-synchronous replication waits for at least one replica to acknowledge that it has RECEIVED the transaction before the primary returns success to the client. In MySQL (`rpl_semi_sync_source_enabled`) that acknowledgment means the event reached the replica's relay log, not that it has been applied. This provides a guarantee that committed data exists on at least two servers, reducing data loss window to near-zero, while adding only one network RTT of latency (~0.5–2ms on LAN). If no replica acknowledges within `rpl_semi_sync_source_timeout` (default 10s), MySQL falls back to asynchronous mode to avoid blocking indefinitely. The fallback means semi-sync is not a hard RPO=0 guarantee.
@@ -759,7 +761,7 @@ Streaming replication sends raw WAL bytes (physical replication) — the replica
 **Q: How do you perform a zero-downtime major version upgrade of PostgreSQL?**
 **Short:** Replicate logically to a new-version subscriber, wait for lag to reach zero, then cut the application over.
 
-Use PostgreSQL's built-in logical replication across versions: a subscriber may run a different major version than its publisher, which is exactly what makes this work. (1) Stand up a PostgreSQL 18 instance alongside the PG 17 primary, which must have `wal_level = logical` (a restart). A PostgreSQL 19+ publisher needs only `wal_level = replica`: creating the first logical slot raises `effective_wal_level` to `logical` with no restart. (2) `CREATE PUBLICATION` on PG 17 and `CREATE SUBSCRIPTION` on PG 18; no external extension is needed. On a large database, run `pg_createsubscriber` (PostgreSQL 17+) against an existing physical standby instead; it converts the standby into the logical subscriber in place and skips the initial data copy, which is where nearly all the time goes. (3) Wait for lag to fall under a second, then put the application into read-only mode or drain writes. (4) Wait for lag to reach 0. (5) Repoint the application DSN at PG 18. (6) Retire PG 17. Caveats: DDL is not replicated, and sequence values are not replicated when the publisher runs PostgreSQL 18 or older, so advance them manually at cutover. With a PostgreSQL 19+ publisher, `CREATE PUBLICATION ... FOR ALL SEQUENCES` plus `ALTER SUBSCRIPTION ... REFRESH SEQUENCES` at cutover copies the current values instead. Alternatives: `pg_upgrade --link` (fast, but needs a maintenance window; from PostgreSQL 17 it also carries replication slots forward so replicas survive), or RDS/Aurora Blue/Green Deployments.
+Use PostgreSQL's built-in logical replication across versions: a subscriber may run a different major version than its publisher, which is exactly what makes this work. (1) Stand up a PostgreSQL 19 instance alongside the PG 18 primary, which must have `wal_level = logical` (a restart). A PostgreSQL 19+ publisher needs only `wal_level = replica`: creating the first logical slot raises `effective_wal_level` to `logical` with no restart. (2) `CREATE PUBLICATION` on PG 18 and `CREATE SUBSCRIPTION` on PG 19; no external extension is needed. On a large database, run `pg_createsubscriber` (PostgreSQL 17+) against an existing physical standby instead; it converts the standby into the logical subscriber in place and skips the initial data copy, which is where nearly all the time goes. (3) Wait for lag to fall under a second, then put the application into read-only mode or drain writes. (4) Wait for lag to reach 0. (5) Repoint the application DSN at PG 19. (6) Retire PG 18. Caveats: DDL is not replicated, and sequence values are not replicated when the publisher runs PostgreSQL 18 or older, so advance them manually at cutover. With a PostgreSQL 19+ publisher, `CREATE PUBLICATION ... FOR ALL SEQUENCES` plus `ALTER SUBSCRIPTION ... REFRESH SEQUENCES` at cutover copies the current values instead. Alternatives: `pg_upgrade --link` (fast, but needs a maintenance window; when the old cluster is PostgreSQL 17 or newer it carries logical slots and subscriptions forward, so logical subscribers survive, while physical standbys still need a rebuild), or RDS/Aurora Blue/Green Deployments.
 
 **Q: What is cascading replication and when is it useful?**
 **Short:** Cascading replication chains a replica off another replica to reduce WAL sender load on the primary.
@@ -796,7 +798,7 @@ STONITH (Shoot The Other Node In The Head) is a fencing mechanism that forcibly 
 
 Patroni runs as an agent next to each PostgreSQL and elects a leader by holding a TTL lease in a DCS (etcd, Consul, ZooKeeper, or the Kubernetes API); clients find the primary through HAProxy or a VIP that checks Patroni's REST API. CloudNativePG is a Kubernetes operator: an instance manager runs in each pod, the `Cluster` resource status in the API server is the only source of truth, and on failure the operator promotes the most advanced standby and repoints the `-rw` Service. Synchronous replication is set with `.spec.postgresql.synchronous` (`method`, `number`, `dataDurability`), and HA physical slots are on by default with a `_cnpg_` prefix. Pick Patroni for PostgreSQL on VMs or bare metal, or when an etcd cluster already exists; pick CloudNativePG when the platform is Kubernetes-native and backups, upgrades, and failover should live in one CRD. The CNPG trade-off is coupling: failover needs a working Kubernetes control plane, and it only works within one Kubernetes cluster, so cross-cluster failover is a manual promotion of a replica cluster.
 
-**Q: Explain the differences between RPO and RTO in the context of database replication.**
+**Q: How do RPO and RTO differ in the context of database replication?**
 **Short:** RPO measures acceptable data loss in time; RTO measures acceptable downtime before recovery.
 
 RPO (Recovery Point Objective) is the maximum acceptable data loss measured in time: how many minutes or seconds of committed transactions can the business afford to lose? With async replication, RPO = replication lag at the time of failure (typically seconds to minutes). With synchronous replication, RPO = 0. RTO (Recovery Time Objective) is the maximum acceptable downtime: how long can the service be unavailable? With Patroni HA, RTO = 15–30 seconds (automatic failover). With manual failover, RTO = 5–30 minutes (human response time). Cloud managed HA (RDS Multi-AZ) typically achieves RTO < 2 minutes. Both metrics must be defined by business requirements before designing the replication topology.
@@ -831,7 +833,7 @@ For PostgreSQL: query `pg_stat_replication.replay_lag` from the primary every 30
 - **Test failover quarterly** under realistic load — failover behavior under a busy buffer pool is different from failover on an idle test server.
 - **Monitor replication lag with two signals**: time lag (seconds) for application impact, and WAL lag (bytes) for disk risk.
 - **Use connection pooling (PgBouncer) in front of the primary** so that failover is transparent to the connection pool, not to every application connection.
-- **Enable `wal_log_hints = on`** in PostgreSQL to allow `pg_rewind` — used by Patroni to resynchronize an old primary after failover without a full base backup.
+- **Enable `wal_log_hints = on`, or data checksums (the `initdb` default from PostgreSQL 18),** to allow `pg_rewind` — used by Patroni to resynchronize an old primary after failover without a full base backup.
 - **Set `idle_in_transaction_session_timeout`** on the primary: long idle transactions block VACUUM and can cause replica recovery conflicts.
 
 ---

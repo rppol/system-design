@@ -133,9 +133,9 @@ Using a conservative practical density of 2 TB of compacted data per node (a com
 870 TB ÷ 2 TB/node  ≈  435 nodes  →  ~220 nodes per region
 ```
 
-Sustained write throughput per node at 1,750,000 writes/s ÷ 435 nodes ≈ **4,020 writes/s/node**, which is well inside Cassandra's comfortable per-node write budget (tens of thousands of writes/s/node is achievable for small rows) — the node count here is **storage-bound, not throughput-bound**, which is the expected shape for a TTL'd time-series table.
+Sustained write throughput per node at 1,750,000 writes/s ÷ 435 nodes ≈ **4,020 coordinated writes/s/node**. Each write lands on all 6 replicas, so every node also applies `1,750,000 × 6 ÷ 435 ≈ 24,000` replica writes/s, which is still well inside Cassandra's comfortable per-node write budget (tens of thousands of writes/s/node is achievable for small rows) — the node count here is **storage-bound, not throughput-bound**, which is the expected shape for a TTL'd time-series table.
 
-Incoming write bandwidth to the cluster: `1,750,000 writes/s × 64 bytes ≈ 112 MB/s` sustained, `~336 MB/s` at the 3x post-write peak — trivial for a cluster this size.
+Incoming write bandwidth to the cluster: `1,750,000 writes/s × 64 bytes ≈ 112 MB/s` sustained, `~336 MB/s` at the 3x post-write peak, or about 670 MB/s sustained after the 6 replica copies. That is under 2 MB/s per node, trivial for a cluster this size.
 
 ### Redis feed-cache working set (100M DAU)
 
@@ -252,7 +252,7 @@ flowchart LR
         ew3("Replica 3"):::base
     end
     coord -->|"LOCAL_QUORUM<br/>2 of 3 ack, same DC"| useast
-    coord -.->|"async cross-DC<br/>hint / stream"| euwest
+    coord -.->|"sent at once<br/>not awaited"| euwest
 
     class w io
     class coord mathOp
@@ -384,24 +384,23 @@ A `user_feed` read that has to skip past too many tombstones to assemble its `LI
 
 ```mermaid
 sequenceDiagram
-    participant W as Fan-out write
+    participant D as Delete fan-out
     participant R1 as Replica 1 (up)
     participant R2 as Replica 2 (up)
     participant R3 as Replica 3 (down)
     participant Rep as nodetool repair
 
-    W->>R1: INSERT user_feed row
-    W->>R2: INSERT user_feed row
-    W-->>R3: INSERT user_feed row (lost, node down)
-    Note over R1,R2: TTL expires: row becomes a tombstone
-    Note over R1,R2: gc_grace_seconds = 10 days window opens
-    R3->>R3: Node rejoins cluster, still has the OLD row
-    Rep->>R3: repair MUST run inside the 10-day window
-    Rep->>R1: stream tombstone to R3
-    Note over R3: Without repair in time, R3's stale row<br/>resurrects the deleted post on next read
+    Note over R1,R3: all three replicas hold the user_feed row
+    D->>R1: DELETE user_feed row (post deleted)
+    D->>R2: DELETE user_feed row
+    D-->>R3: DELETE lost, node down
+    Note over R1,R2: tombstone written, gc_grace_seconds = 10 days window opens
+    R3->>R3: node rejoins, still holds the live row
+    Rep->>R3: repair inside the window streams the tombstone
+    Note over R3: without repair in time, compaction purges the<br/>tombstones on R1 and R2 and R3's live row resurrects
 ```
 
-Repair is what keeps `R3` from serving a resurrected row after it rejoins the cluster later than `gc_grace_seconds` allows — the war story in §9 is exactly this sequence with the last step skipped.
+A TTL-expired row cannot resurrect this way, because every replica expires its own copy on the same clock. The risk comes from explicit deletes (a deleted post, an unfollow purge). Repair is what keeps `R3` from serving a resurrected row after it rejoins the cluster later than `gc_grace_seconds` allows — the war story in §9 is exactly this sequence with the last step skipped.
 
 ---
 
@@ -679,7 +678,7 @@ The 10K threshold is configurable at runtime (a per-user flag flipped by the fol
 
 ### Consistency level: `LOCAL_QUORUM`, not `QUORUM`
 
-Feed writes and reads use `LOCAL_QUORUM` (2 of 3 replicas, same datacenter) rather than `QUORUM` (2 of 4, spanning both regions) or `ALL`. `QUORUM` across the `{'us-east': 3, 'eu-west': 3}` topology would require every write to wait on a cross-Atlantic round trip (adding ~70-100ms to every fan-out write, multiplied across the fan-out batch), which the P99-200ms feed-load budget cannot absorb once that latency also shows up on hot-path reads during a cross-region failover. `LOCAL_QUORUM` accepts a small, bounded staleness window for the *other* region in exchange for keeping the write and read path entirely intra-DC. See §11 for the explicit tradeoff discussion.
+Feed writes and reads use `LOCAL_QUORUM` (2 of 3 replicas, same datacenter) rather than `QUORUM` (4 of 6, spanning both regions) or `ALL`. `QUORUM` across the `{'us-east': 3, 'eu-west': 3}` topology would require every write to wait on a cross-Atlantic round trip (adding ~70-100ms to every fan-out write, multiplied across the fan-out batch), which the P99-200ms feed-load budget cannot absorb once that latency also shows up on hot-path reads during a cross-region failover. `LOCAL_QUORUM` accepts a small, bounded staleness window for the *other* region in exchange for keeping the write and read path entirely intra-DC. See §11 for the explicit tradeoff discussion.
 
 ### TTL-driven expiry, not an explicit deletion job
 
@@ -723,7 +722,7 @@ Feed writes and reads use `LOCAL_QUORUM` (2 of 3 replicas, same datacenter) rath
 | **Kafka** | Event bus: `PostCreated` outbox, engagement events into the trending pipeline | Durable, ordered, replayable event log decouples the post-write path from fan-out and trending, so a slow downstream consumer never blocks a post from saving | Consumer-lag monitoring, partition-count planning for the trending topic, retention tuning |
 | **TWCS (Time Window Compaction Strategy)** | Cassandra compaction for `user_feed` | Drops whole expired time windows cheaply instead of merging tombstones across size-tiered SSTables (§4.4) | Requires the write pattern to actually be time-ordered — misconfiguring window size against actual TTL causes SSTable sprawl |
 | **NetworkTopologyStrategy, multi-DC** | Cassandra replication across `us-east`/`eu-west` | `LOCAL_QUORUM` reads/writes stay intra-region for latency, with async cross-region replication for durability | Requires `nodetool repair` discipline across DCs (§8) and careful consistency-level choice per query (§5) |
-| **Prometheus + Grafana** | Scrapes and dashboards every metric in §8 (queue lag, tombstone counts, cache hit rate) | Pull-based scraping survives a partially-down service better than push-based agents during the exact incidents this design needs visibility into | One more stateful system to run highly-available; long-retention metrics need a remote-write tier (Thanos/Cortex-class) at this node count |
+| **Prometheus + Grafana** | Scrapes and dashboards every metric in §8 (queue lag, tombstone counts, cache hit rate) | Pull-based scraping survives a partially-down service better than push-based agents during the exact incidents this design needs visibility into | One more stateful system to run highly-available; long-retention metrics need a remote-write tier (Thanos/Mimir-class) at this node count |
 | **PagerDuty (or equivalent)** | Routes the §8 alert thresholds to on-call | Alert fatigue is the real risk at ~440 Cassandra nodes — needs threshold tuning, not just wiring | Alert-threshold drift requires periodic review or the fan-out-lag and tombstone alerts either go silent or go noisy |
 
 ---
@@ -802,7 +801,7 @@ Schema changes to `user_feed` (e.g., adding a column) roll out as an additive `A
 
 **5. `nodetool repair` skipped past `gc_grace_seconds`, resurrecting deleted posts.**
 - *Symptom:* a user reports seeing a post in their feed that they, or the post's author, explicitly deleted days earlier.
-- *Root cause:* the delete/expiry tombstone reached 2 of 3 same-DC replicas, but the third replica was down for maintenance longer than the 10-day `gc_grace_seconds` window and missed repair — so it still holds the pre-delete row when it rejoins and later serves a read.
+- *Root cause:* the delete tombstone reached 2 of 3 same-DC replicas, but the third replica was down for maintenance longer than the 10-day `gc_grace_seconds` window and missed repair — so it still holds the pre-delete row when it rejoins and later serves a read.
 - *Fix:* treat the repair schedule as a hard operational SLA (§8), not best-effort maintenance; alert specifically on any node whose time-since-last-repair approaches the `gc_grace_seconds` margin.
 - *Impact:* a visible, trust-damaging bug — a user sees content they explicitly deleted reappear, with no clear reason why, until support traces it back to the missed repair window.
 
@@ -863,7 +862,7 @@ At 300M posts/day growing at, say, 20% year-over-year, the Cassandra cluster's 3
 ## 11. Interview Discussion Points
 
 **Q: Why Cassandra instead of PostgreSQL for feed storage?**
-Feed writes are 3,500 posts/second × average 500 followers = 1.75M Cassandra writes/second (fan-out on write for non-celebrities), and PostgreSQL cannot sustain that write throughput on a single primary. Cassandra's leaderless architecture distributes writes across the cluster (§2 derives ~435 nodes at ~4,000 writes/s/node — comfortably within a single node's budget). The access pattern is also a first-class fit: partition by `user_id` puts all of a user's feed on one node, cluster by `created_at DESC` gives natural time-ordered retrieval, and the 30-day TTL plus TWCS compaction handle expiry natively instead of requiring a scheduled DELETE job that would itself create write and vacuum pressure on PostgreSQL at this row count.
+Feed writes are 3,500 posts/second × average 500 followers = 1.75M Cassandra writes/second (fan-out on write for non-celebrities), and PostgreSQL cannot sustain that write throughput on a single primary. Cassandra's leaderless architecture distributes writes across the cluster (§2 derives ~435 nodes at ~4,000 coordinated writes/s/node, about 24,000 replica writes/s/node across the 6 copies, comfortably within a single node's budget). The access pattern is also a first-class fit: partition by `user_id` puts all of a user's feed on one node, cluster by `created_at DESC` gives natural time-ordered retrieval, and the 30-day TTL plus TWCS compaction handle expiry natively instead of requiring a scheduled DELETE job that would itself create write and vacuum pressure on PostgreSQL at this row count.
 
 **Q: How does fan-out on write vs fan-out on read work, and when do you switch?**
 Fan-out on write pushes the post ID into every follower's feed partition immediately at post time, trading O(followers) write cost for an O(1) read; fan-out on read stores the post once and merges it into feeds at query time, trading O(1) write cost for O(followees) read cost. The switch point is wherever fan-out-on-write's cost becomes prohibitive: §2 shows a 100M-follower account would need ~1,000 seconds to fully propagate one post under naive fan-out, competing with the platform's entire 1.75M writes/s regular fan-out load — so this design switches accounts to fan-out-on-read at a 10K-follower threshold, chosen as a defensible per-post Cassandra write budget rather than an arbitrary number.

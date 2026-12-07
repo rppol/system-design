@@ -3,8 +3,8 @@
 > **Version anchor (2026-10-19).** **Apache Iceberg** table spec **v3** is ratified and shipped
 > (usable from Iceberg Java **1.10.0**, 11 Sep 2025); the current Java library is **1.12.0**
 > (September 2026) and PyIceberg is **0.12.0** (1 Sep 2026). Spec **v4** is in design (milestone open; community
-> timeline puts production availability at late 2027 at the earliest). **Delta Lake 4.4.0**
-> (20 Aug 2026) is current, pairing with Apache Spark 4.2. **Apache Hudi 1.0** GA'd 16 Dec 2024;
+> timeline puts production availability at late 2027 at the earliest). **Delta Lake 4.4**
+> (4.4.0 on 20 Aug 2026, 4.4.1 on 5 Oct 2026) is current, pairing with Apache Spark 4.2. **Apache Hudi 1.0** GA'd 16 Dec 2024;
 > the current line is **1.2** (1.2.0 on 23 May 2026, 1.2.1 on 24 Sep 2026). **DuckLake 1.0** shipped 13 Apr 2026. **Apache Polaris**
 > graduated to an Apache Top-Level Project on 18 Feb 2026. Version-dependent behaviour is tagged
 > inline like `[v3]`.
@@ -312,7 +312,7 @@ availability at late 2027 at the earliest, so it is context, not a plan.
 ### 4.3 Delta Lake
 
 Databricks-originated, open-sourced, and now well past the version most people remember.
-**4.4.0** (20 Aug 2026) is current and pairs with Apache Spark 4.2. The 4.0 generation added
+The **4.4** line (4.4.0 on 20 Aug 2026, 4.4.1 on 5 Oct 2026) is current and pairs with Apache Spark 4.2. The 4.0 generation added
 **Delta Connect** (Delta operations over the Spark Connect wire protocol), the **Variant**
 type, **Type Widening** out of preview, and **Coordinated Commits** — a pluggable commit
 protocol that decouples the commit from filesystem semantics, which is Delta's answer to the
@@ -398,7 +398,7 @@ The catalog is where the atomic CAS lives, so it decides what concurrency guaran
 | Catalog | What it is | Atomicity | Notes |
 |---|---|---|---|
 | **Hive Metastore** | the legacy default | single-table, via an RDBMS transaction on `metadata_location` | works, but drags a Thrift service and a schema nobody wants |
-| **AWS Glue Data Catalog** | AWS's managed metastore | single-table pointer swap | does **not** implement the Iceberg REST spec; AWS-native integration |
+| **AWS Glue Data Catalog** | AWS's managed metastore | single-table pointer swap | AWS-native API, plus an Iceberg REST endpoint at `glue.<region>.amazonaws.com/iceberg` (SigV4 auth) |
 | **Amazon S3 Tables** | Iceberg tables as a first-class S3 resource (GA Dec 2024) | managed | S3 runs compaction and snapshot expiry for you; an S3-integrated Iceberg REST endpoint |
 | **Iceberg REST Catalog** | an OpenAPI spec, not a product | server-side atomic commit | the de-facto standard interface; the reason engines are portable |
 | **Apache Polaris** | Snowflake-donated REST catalog, **Apache TLP since 18 Feb 2026** | server-side | vendor-neutral governance, RBAC, credential vending |
@@ -620,15 +620,21 @@ the size of the touched files, not to the number of changed rows.
 # and nothing is expirable because retention was never configured.
 
 # FIXED — three changes: a sane trigger, a compaction job, and expiry.
+# Fanout off (the default) needs rows clustered by partition in each task. Spark
+# rejects a sort on a streaming DataFrame, so sort each micro-batch instead:
+# one open writer per task at a time, not 200.
+def write_batch(batch_df, batch_id):
+    # foreachBatch is at-least-once: a retried batch appends twice unless deduped.
+    (batch_df.sortWithinPartitions("event_date")
+        .writeTo("db.events")
+        .append())
+
 (spark.readStream.format("kafka").load()
    .writeStream
-   .format("iceberg")
-   .outputMode("append")
    .trigger(processingTime="5 minutes")      # 288 commits/day, 30x fewer files
-   .option("fanout-enabled", "false")        # sort by partition before write:
-                                             # one open writer at a time, not 200
    .option("checkpointLocation", CKPT)
-   .toTable("db.events"))
+   .foreachBatch(write_batch)
+   .start())
 ```
 
 ```sql
@@ -1223,10 +1229,10 @@ TBLPROPERTIES (
 **Backfill.** Seven years of history moved with a keyset-paginated Spark job reading
 PostgreSQL by primary-key range — 340 batches, sorted by `(carrier_id, event_time)` before
 write so the file-level statistics would be narrow from the start. **Ongoing sync** ran through
-Debezium into Kafka, with a Flink job writing to Iceberg on a 5-minute trigger.
+Debezium into Kafka, with a Flink job writing to Iceberg on a 5-minute checkpoint interval (the Iceberg sink commits once per checkpoint).
 
 **The incident that taught the lesson.** The first three weeks ran with a **30-second** Flink
-trigger, because "fresher is better" and nobody had a file budget. With daily partitions times
+checkpoint interval, because "fresher is better" and nobody had a file budget. With daily partitions times
 16 carrier buckets, that produced up to **46,000 files a day**. By week three the table held
 **970,000 files**, Trino query planning had gone from 3 seconds to **4 minutes 40 seconds**, and
 the S3 request line on the monthly bill had grown by **$1,900** — which is how it was noticed,
@@ -1251,7 +1257,7 @@ CALL lake.system.remove_orphan_files(
   older_than => TIMESTAMP '2026-08-19 00:00:00');
 ```
 
-The Flink trigger moved to 5 minutes, and compaction plus expiry became an hourly and daily
+The Flink checkpoint interval moved to 5 minutes, and compaction plus expiry became an hourly and daily
 Airflow DAG respectively. **Both changes were required** — compacting once without changing the
 trigger would have re-accumulated the same 970,000 files in another three weeks.
 

@@ -1,18 +1,18 @@
 # Time-Series Databases
 
-> **Version anchor (2026-08-25).** **Prometheus 3.x** is current — 3.0 shipped
-> November 2024 (first major release since 2.0 in 2017, rebuilt UI, native OTLP
+> **Version anchor (December 2026).** **Prometheus 3.x** is current (3.16.0,
+> 5 November 2026) — 3.0 shipped November 2024 (first major release since 2.0 in 2017, rebuilt UI, native OTLP
 > ingestion, UTF-8 metric/label names) and **native histograms went stable in
 > 3.8**. **Remote-Write 2.0** (`io.prometheus.write.v2.Request`) is opt-in per
 > `remote_write` block; the `protobuf_message` default is still the 1.0
 > `prometheus.WriteRequest`. **InfluxDB 3** (Core and
 > Enterprise) reached GA in **April 2025**: a ground-up Rust rewrite on Apache
 > Arrow / DataFusion / Parquet / Arrow Flight that replaces the TSM-indexed
-> 1.x/2.x engine entirely; where a fact is specific to the old engine it is
+> 1.x/2.x engine entirely and queries with SQL and InfluxQL (no Flux); where a fact is specific to the old engine it is
 > tagged `[InfluxDB 1.x/2.x]`. The open-source **`TimescaleDB`** extension keeps
 > its name exactly as written throughout this page — only the company and
 > managed platform changed, to **Tiger Data** and **Tiger Cloud** (rebranded 17
-> June 2025). **ClickHouse 26.x** is current. Behaviour that depends on a
+> June 2025); the extension is at 2.32 (December 2026). **ClickHouse 26.x** is current. Behaviour that depends on a
 > specific version is tagged inline, e.g. `[3.8]`, `[InfluxDB 3]`.
 
 > **See also:** [Temporal and Bitemporal Data](../temporal_and_bitemporal_data/temporal_and_bitemporal_data.md) (valid time vs transaction time, SQL:2011 periods and as-of queries); [Design a Metrics Platform](../case_studies/design_metrics_platform/design_metrics_platform.md) (case study: the TSDB storage layer, head block and WAL, chunk codec, postings index, compaction).
@@ -40,34 +40,38 @@ Time-series data has predictable patterns: values arrive in chronological order,
 **XOR compression (Gorilla algorithm, Facebook 2015)**:
 ```
 Floating-point values often differ only in a few bits.
+(32-bit floats shown for width; Gorilla XORs 64-bit doubles, same idea)
 22.1 in IEEE 754: 0 10000011 01100001100110011001101
 22.3 in IEEE 754: 0 10000011 01100100110011001100110
 
-XOR: 0 00000000 00000101110101010001011 (many leading zeros)
+XOR: 0 00000000 00000101010101010101011 (many leading zeros)
 → Store only the non-zero portion with leading/trailing zero counts
 
-Result: ~1.37 bits per timestamp (vs 64 bits raw) for typical metrics
+Result: ~1.37 bytes per data point (timestamp + value, vs 16 bytes raw)
 Gorilla paper: 12x compression on real Facebook production metrics
 ```
 
 ```
-Meaningful bits         = 64 bits - Leading zeros        <- what survives after common bits cancel
-stored bits (XOR != 0)  = 2 + 5 + 6 + Meaningful bits    <- control + leading-count + length + payload
-stored bits (XOR == 0)  = 1                              <- exact repeat, just the control bit
+Meaningful bits         = 64 - leading zeros - trailing zeros  <- the window that differs
+stored bits (XOR != 0)  = 2 + 5 + 6 + Meaningful bits          <- control, leading, length, payload
+stored bits (XOR == 0)  = 1                                    <- exact repeat, control bit only
 ```
 
-**What this actually says.** "1.37 bits per value" reads: "consecutive readings of the same physical
-quantity are nearly identical, so XOR cancels almost every bit, and only the handful of surviving
-bits need storing." The compression is not generic — it is a bet on *physical continuity*, which is
-why it collapses on data that jumps around (random IDs, unrelated values interleaved into one series).
+**What this actually says.** "1.37 bytes per point" reads: "consecutive readings of the same physical
+quantity are nearly identical, so XOR cancels almost every bit of the value, delta-of-delta cancels
+almost every bit of the timestamp, and only the handful of surviving bits need storing." The
+compression is not generic — it is a bet on *physical continuity* and a fixed scrape interval, which
+is why it collapses on data that jumps around (random IDs, unrelated values interleaved into one
+series).
 
 | Symbol | What it is |
 |--------|------------|
-| 64 bits | An IEEE 754 double stored raw — the baseline |
+| 64 bits | An IEEE 754 double stored raw, the baseline for the value |
+| 16 bytes | A raw point: 8-byte timestamp plus 8-byte double |
 | XOR | Bitwise difference of consecutive values. Identical bits cancel to `0` |
-| Leading zeros | Bits both values share (sign + exponent + high mantissa). Stored as a count, not bits |
+| Leading / trailing zeros | Bits both values share at each end. Stored as counts, not bits |
 | Meaningful bits | The surviving non-zero window — the only part actually written |
-| 1.37 bits | Average cost per value on typical slowly-changing production metrics |
+| 1.37 bytes | Average cost per point (timestamp + value) on Facebook's production metrics |
 
 **Walk one example.** Two consecutive CPU readings, then the storage arithmetic:
 
@@ -79,20 +83,22 @@ why it collapses on data that jumps around (random IDs, unrelated values interle
     stored: 2 control bits + 5-bit leading count + 6-bit length + 16 bits = 29 bits
     a repeated value (XOR == 0)           -> 1 control bit, nothing else
 
-  amortised over a real metric stream, the repeats dominate:
-    average                                = 1.37 bits per value
+  timestamps on a fixed interval: delta-of-delta = 0  -> 1 bit each
+
+  amortised over a real metric stream, repeats and regular timestamps dominate:
+    average per point                      = 1.37 bytes = ~11 bits
 
   compression vs raw
-    64 / 1.37                              = 46.7x on the value column alone
-    1,000,000,000 readings raw             = 1e9 x 8 bytes  = 8.00 GB
-    1,000,000,000 readings Gorilla         = 1e9 x 1.37 / 8 = 0.171 GB
-    saved                                                     7.83 GB
+    16 / 1.37                              = 11.7x, the paper's "12x"
+    1,000,000,000 points raw               = 1e9 x 16 bytes   = 16.00 GB
+    1,000,000,000 points Gorilla           = 1e9 x 1.37 bytes =  1.37 GB
+    saved                                                       14.63 GB
 ```
 
-**Why the paper says 12x and this says 46.7x.** They measure different things. The 46.7x is the
-value column in isolation; the paper's 12x is the whole record — timestamps (compressed separately
-with delta-of-delta), series keys, and block overhead included. Quote 12x when asked about a real
-system's disk footprint and 46.7x only about the float column, or the numbers will not reconcile.
+**Why 1.37 bytes and not 1.37 bits.** The paper's figure is per *point*, timestamp included, and it
+is bytes. Misquoting it as "1.37 bits per value" overstates the compression by about 8x. On a
+regular scrape interval the timestamp costs about 1 bit, so nearly all of the ~11 bits per point are
+the XOR-encoded value; series with noisy, high-precision floats cost more than that.
 
 **Dictionary encoding**: For string columns with low cardinality (host names, metric names), map values to small integers. 1000 unique hosts → 10-bit integer per row vs 20-50 byte string.
 
@@ -114,7 +120,7 @@ flowchart LR
 
     raw([Raw column values]) --> pick{Column<br/>behavior?}
     pick -->|"slowly-changing<br/>number"| delta["Delta encoding"]
-    pick -->|"floating-point<br/>metric"| xor["XOR / Gorilla<br/>~1.37 bits/value"]
+    pick -->|"floating-point<br/>metric"| xor["XOR / Gorilla<br/>~1.37 bytes/point"]
     pick -->|"low-cardinality<br/>string"| dict["Dictionary encoding"]
     pick -->|"long runs,<br/>same value"| rle["Run-length encoding"]
     delta --> zstd(("LZ4 / ZSTD<br/>final pass"))
@@ -140,17 +146,25 @@ Each column takes exactly one branch based on its data behavior, and every branc
 TimescaleDB is a PostgreSQL extension that adds time-series capabilities while remaining SQL-compatible.
 
 ```sql
--- Create a hypertable (automatically partitioned by time):
+-- Create a hypertable (TimescaleDB 2.20+), automatically partitioned by time:
 CREATE TABLE sensor_readings (
     time        TIMESTAMPTZ NOT NULL,
     device_id   BIGINT NOT NULL,
     temperature DOUBLE PRECISION,
     humidity    DOUBLE PRECISION
+) WITH (
+    tsdb.hypertable,
+    tsdb.partition_column = 'time',
+    tsdb.chunk_interval   = '7 days',
+    tsdb.segmentby        = 'device_id',
+    tsdb.orderby          = 'time DESC'
 );
-SELECT create_hypertable('sensor_readings', 'time', chunk_time_interval => INTERVAL '7 days');
 -- Default chunk = 7 days of data. Each chunk is a separate PostgreSQL table.
+-- tsdb.columnstore defaults to true, and that also creates a columnstore policy,
+-- so older chunks convert to the columnstore with no extra call.
 
--- Columnstore (Hypercore API, TimescaleDB 2.18+):
+-- Converting an existing plain table instead (Hypercore API, 2.18+):
+SELECT create_hypertable('sensor_readings', by_range('time', INTERVAL '7 days'));
 ALTER TABLE sensor_readings SET (
     timescaledb.enable_columnstore,
     timescaledb.segmentby = 'device_id',
@@ -181,16 +195,17 @@ SELECT add_retention_policy('sensor_readings', INTERVAL '90 days');
 `TimescaleDB` and every SQL snippet on this page runs unchanged — nothing about
 the open-source product's name or API changed. What changed (17 June 2025) is
 the company behind it: **Timescale rebranded to Tiger Data**, and its managed
-service is now **Tiger Cloud** rather than "Timescale Cloud". Tiger Cloud's
+service is now **Tiger Cloud** rather than "Timescale Cloud". The extension's
 storage engine, **Hypercore**, is a hybrid row-columnar engine: a freshly
 inserted row lands in row-oriented form (fast single-row inserts and updates,
 the same job the uncompressed active chunk does above), then converts to the
 columnar form in place as it ages past the columnstore policy: one engine
 covering both regimes instead of a row store plus a separately-maintained
-columnar copy. Tiger Cloud layers hot/cold data tiering and horizontally
-scalable read replicas on top of that engine. None of this changes how you
-write to a self-hosted `TimescaleDB` extension; it is what you get by paying
-for the managed platform.
+columnar copy. Hypercore ships in the self-hosted extension (the
+Timescale-licensed community edition), so the `enable_columnstore` and
+`add_columnstore_policy` calls above work on your own servers too. What
+Tiger Cloud adds on top is tiered storage that moves old chunks to object
+storage and managed read replicas.
 
 ### InfluxDB
 
@@ -246,8 +261,10 @@ InfluxDB 3 storage stack:
               data as it arrives, before it is queried
 ```
 
-Because SQL now runs through DataFusion, InfluxDB 3 speaks SQL directly (Flux
-still works for 2.x compatibility, but SQL is the primary language). The
+Because SQL now runs through DataFusion, InfluxDB 3 speaks SQL directly, and
+it also accepts InfluxQL for 1.x compatibility. It does not run Flux, so a 2.x
+estate built on Flux queries rewrites them in SQL or InfluxQL as part of the
+move. The
 Parquet files are addressed by (measurement, time range) rather than by a
 resident per-series index entry, so **there is no in-memory structure whose
 size is a product of tag cardinality** — the specific mechanism behind
@@ -274,9 +291,11 @@ ORDER BY (device_id, ts)      -- Primary key: also the physical sort order
 
 -- Compression:
 -- Default: LZ4 per column
--- Better: CODEC(Delta, ZSTD) for slowly-changing values (temperature, metrics)
--- CODEC(Gorilla) for floating-point metrics (implements XOR Gorilla algorithm)
-ALTER TABLE sensor_readings MODIFY COLUMN temperature Float32 CODEC(Delta(4), ZSTD(3));
+-- CODEC(DoubleDelta, ZSTD) for timestamps and monotonic counters
+-- CODEC(Gorilla, ZSTD) for slowly changing floats (implements XOR Gorilla algorithm)
+-- Naming a codec replaces the default, so CODEC(Gorilla) alone has no LZ4 pass
+ALTER TABLE sensor_readings MODIFY COLUMN ts DateTime CODEC(DoubleDelta, ZSTD(1));
+ALTER TABLE sensor_readings MODIFY COLUMN temperature Float32 CODEC(Gorilla, ZSTD(1));
 
 -- Materialized views (real-time pre-aggregation):
 CREATE MATERIALIZED VIEW sensor_hourly
@@ -530,7 +549,7 @@ Result: read only relevant data blocks, not entire table
 
 -- ClickHouse (column store):
 -- Reads ONLY the timestamp and temperature columns
--- Compressed with Delta+ZSTD: effectively ~2-4 bytes/row
+-- Compressed with DoubleDelta/Gorilla + ZSTD: effectively ~2-4 bytes/row
 -- IO: reads 2 columns = 6 bytes × 1B rows (compressed) ≈ 6GB before decompression
 -- Vectorized CPU operations on arrays (SIMD)
 -- Result: ClickHouse query: ~3 seconds vs PostgreSQL: ~300 seconds
@@ -577,7 +596,7 @@ survives a `SELECT *`.
 
   ClickHouse (column store)
     needs          ts + temperature only
-    compressed     ~6 bytes for both columns combined (Delta + ZSTD)
+    compressed     ~6 bytes for both columns combined (codecs + ZSTD)
     must read      6 bytes/row x 1,000,000,000 rows    =    6 GB
     time                                                    ~3 s
 
@@ -612,9 +631,10 @@ CREATE TABLE sensor_readings (
     temperature Float32
 ) ENGINE = MergeTree()
 ORDER BY (device_id, ts)
-TTL ts + INTERVAL 30 DAY DELETE,            -- Delete raw data after 30 days
-    ts + INTERVAL 7 DAY TO DISK 'ssd',     -- Move to SSD after 7 days
-    ts + INTERVAL 24 HOUR TO VOLUME 'hot'; -- Move to hot tier within 24 hours
+TTL ts + INTERVAL 24 HOUR TO VOLUME 'warm', -- Move off NVMe after 24 hours
+    ts + INTERVAL 7 DAY TO VOLUME 'cold',   -- Move to S3 after 7 days
+    ts + INTERVAL 30 DAY DELETE             -- Delete raw data after 30 days
+SETTINGS storage_policy = 'tiered';         -- volumes 'hot' (NVMe), 'warm' (HDD), 'cold' (S3)
 ```
 
 **Put simply.** A downsampling ladder says: "keep resolution only where queries need it, because
@@ -668,14 +688,14 @@ stateDiagram-v2
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    state "New row<br/>(active part)" as New
-    state "hot volume" as Hot
-    state "ssd disk" as Ssd
+    state "New row<br/>(hot NVMe volume)" as New
+    state "warm volume<br/>(HDD)" as Hot
+    state "cold volume<br/>(S3)" as Ssd
     state "Deleted" as Gone
 
     [*] --> New: insert
-    New --> Hot: age over 24 hours<br/>TO VOLUME 'hot'
-    Hot --> Ssd: age over 7 days<br/>TO DISK 'ssd'
+    New --> Hot: age over 24 hours<br/>TO VOLUME 'warm'
+    Hot --> Ssd: age over 7 days<br/>TO VOLUME 'cold'
     Ssd --> Gone: age over 30 days<br/>TTL DELETE
     Gone --> [*]
 
@@ -685,17 +705,16 @@ stateDiagram-v2
     class Gone lossN
 ```
 
-Tracing one row through the multi-clause TTL statement makes the ordering concrete: active data cools into the hot volume at 24 hours, moves to SSD at 7 days, and is deleted at 30 days — the same age-based tiering that lets ClickHouse keep only what's still worth its storage tier.
+Tracing one row through the multi-clause TTL statement makes the ordering concrete: a new row lands on the hot NVMe volume, cools to the warm HDD volume at 24 hours, moves to S3 at 7 days, and is deleted at 30 days — the same age-based tiering that lets ClickHouse keep only what's still worth its storage tier.
 
 ---
 
 ## 7. Real-World Examples
 
 - **Cloudflare**: Uses ClickHouse for DNS analytics — 1 trillion+ DNS queries per day, queried in < 1 second.
-- **Uber**: Uses InfluxDB for ride request metrics, surge pricing triggers, driver location time-series.
-- **Netflix**: Uses TimescaleDB for application performance monitoring (APM) — thousands of services emitting metrics.
-- **Grafana**: Uses Prometheus + Thanos for its own infrastructure monitoring (millions of time-series).
-- **Discord**: Uses ClickHouse for analytics — replaced Spark-based analytics with ClickHouse for 100x query speedup.
+- **Uber**: Built M3, an open-source Prometheus-compatible metrics platform with its own distributed TSDB (M3DB), after earlier stores could not keep up with its metric volume.
+- **Netflix**: Built Atlas, an in-house dimensional TSDB that keeps recent data in memory for fast operational dashboards and alerting.
+- **Grafana Labs**: Runs Grafana Cloud metrics on Grafana Mimir, which stores Prometheus TSDB blocks in object storage and scales out horizontally.
 
 ---
 
@@ -703,7 +722,7 @@ Tracing one row through the multi-clause TTL statement makes the ordering concre
 
 | Feature | TimescaleDB | InfluxDB | ClickHouse | Prometheus |
 |---------|-------------|---------|------------|------------|
-| SQL support | Full PostgreSQL | InfluxQL/Flux | SQL-like | PromQL only |
+| SQL support | Full PostgreSQL | SQL + InfluxQL (3.x); InfluxQL/Flux (2.x) | SQL-like | PromQL only |
 | Write throughput | High (1M rows/s) | Very High | Very High | Medium |
 | Query performance | Excellent | Good | Excellent | Good |
 | Compression | Excellent (90%+) | Good | Excellent (90-99%) | Good |
@@ -824,7 +843,7 @@ rule guarding a *product*: three tags each just inside 10,000 still multiply out
 A ClickHouse table with `ORDER BY ts` (time only). Query pattern: `WHERE device_id = 42 AND ts > now() - 1h`. ClickHouse reads all granules for the time range — all devices. Fix: `ORDER BY (device_id, ts)` — device_id as leading key allows skipping granules for other devices. Primary key selectivity: highest-cardinality, most-filtered field should be first in ORDER BY.
 
 **Pitfall 3: Prometheus storage filling up without long-term solution**
-Prometheus default retention is 15 days. Teams forget to configure Thanos/Cortex/VictoriaMetrics for long-term storage. When the 15-day window fills: old data is dropped silently. Capacity alert: configure `--storage.tsdb.retention.size=50GB` to limit by size, not just time. For compliance or SLA reporting requiring 90 days of metrics: set up Thanos sidecar or VictoriaMetrics remote write immediately. `[3.0]` Point the `remote_write` config at Remote-Write 2.0 rather than 1.0 when the receiving backend supports it (protocol negotiation falls back to 1.0 automatically otherwise) — the payload-size and CPU savings compound with retention length, since a longer-lived long-term store is shipped proportionally more data.
+Prometheus default retention is 15 days. Teams forget to configure Thanos/Cortex/VictoriaMetrics for long-term storage. When the 15-day window fills: old data is dropped silently. Capacity alert: configure `--storage.tsdb.retention.size=50GB` to limit by size, not just time. For compliance or SLA reporting requiring 90 days of metrics: set up Thanos sidecar or VictoriaMetrics remote write immediately. `[3.0]` Point the `remote_write` config at Remote-Write 2.0 (`protobuf_message: io.prometheus.write.v2.Request`) once the receiving backend supports it; there is no automatic fallback, so a backend that only speaks 1.0 rejects the writes. The payload-size and CPU savings compound with retention length, since a longer-lived long-term store is shipped proportionally more data.
 
 **Pitfall 4: Missing chunk_time_interval tuning in TimescaleDB**
 Default chunk_time_interval=7 days may be wrong. For high-write workloads (1B rows/day), 7-day chunks become too large to compress efficiently — the in-memory chunk (active chunk) consumes too much RAM. Fix: smaller chunk interval (1 day or even 4 hours for very high throughput). For low-write workloads (1M rows/day), 7-day chunks are fine. Rule: active chunk should fit in ~25% of available RAM.
@@ -839,7 +858,7 @@ Default chunk_time_interval=7 days may be wrong. For high-write workloads (1B ro
 | Tool | Purpose |
 |------|---------|
 | `TimescaleDB` | PostgreSQL extension for time-series (hypertables, compression, continuous aggs) — open-source name unchanged |
-| Tiger Cloud | Managed `TimescaleDB` platform from Tiger Data (formerly Timescale Cloud); adds Hypercore hybrid row-columnar storage |
+| Tiger Cloud | Managed `TimescaleDB` platform from Tiger Data (formerly Timescale Cloud); adds tiered object storage and managed read replicas |
 | pg_partman | Automated partition management for PostgreSQL |
 | InfluxDB 3 Core / InfluxDB 3 Enterprise | Purpose-built TSDB, GA April 2025 — Rust on Arrow/DataFusion/Parquet/Flight, unlimited cardinality; Enterprise adds HA/security/scale |
 | Telegraf | Agent for collecting metrics (InfluxDB ecosystem) |
@@ -859,27 +878,27 @@ Default chunk_time_interval=7 days may be wrong. For high-write workloads (1B ro
 **Q: How does ClickHouse achieve such high compression ratios on time-series data?**
 **Short:** ClickHouse layers columnar storage, per-column codecs like Delta and Gorilla, then LZ4/ZSTD for 10-100x compression.
 
-ClickHouse achieves 10-100x compression through three layers: (1) Columnar storage: same-type values stored together, enabling type-specific encoding. Integers compress much better than mixed row data. (2) Per-column codecs: `Delta` encoding for sequences that change slowly (subtract adjacent values → small deltas → compress well). `Gorilla` codec implements XOR compression for floating-point metrics (as few as 1.37 bits per value on slowly-changing metrics). `T64` for integer columns. (3) General compression (LZ4 or ZSTD) applied on top of encoded column data. For a typical IoT temperature dataset: raw 64-bit float per reading = 8 bytes; Delta + ZSTD ≈ 0.5-1 byte per reading = 8-16x compression. Production datasets with many repeated values (status fields, hostname) achieve 100x+ compression.
+ClickHouse achieves 10-100x compression through three layers: (1) Columnar storage: same-type values stored together, enabling type-specific encoding. Integers compress much better than mixed row data. (2) Per-column codecs: `Delta` encoding for sequences that change slowly (subtract adjacent values → small deltas → compress well). `Gorilla` codec implements XOR compression for floating-point metrics (the Gorilla paper averages 1.37 bytes per timestamp-plus-value point on slowly changing metrics). `T64` for integer columns. (3) General compression (LZ4 or ZSTD) applied on top of encoded column data. For a typical IoT temperature dataset: raw 64-bit float per reading = 8 bytes; Delta + ZSTD ≈ 0.5-1 byte per reading = 8-16x compression. Production datasets with many repeated values (status fields, hostname) achieve 100x+ compression.
 
 **Q: What is the Gorilla XOR compression algorithm and how does it work?**
-**Short:** Gorilla XORs consecutive floats, exploiting shared exponent bits to compress typical metrics to about 1.37 bits per value.
+**Short:** Gorilla XORs consecutive floats and delta-of-delta encodes timestamps, compressing typical metrics to about 1.37 bytes per point.
 
-Gorilla (Facebook 2015) compresses floating-point time-series values using XOR between consecutive readings. IEEE 754 doubles representing similar physical values (e.g., server CPU = 75.2%, 75.3%, 75.4%) differ only in their mantissa bits — the exponent and sign bits are the same. XOR of consecutive values produces a result with many leading zero bits (same exponent/sign) and a small non-zero portion. Gorilla stores: (1) First value in full (64 bits). (2) For each subsequent value: if XOR=0 (same value), store 1 control bit. If XOR differs in the same bit range as the previous XOR, store 2 control bits + the non-zero bits. Otherwise, store the leading zero count + length + non-zero bits. Result: typical metrics compress to 1.37 bits/value. Real numbers like 75.200001, 75.200002 share 48+ bits in XOR — stored in 16 bits or less.
+Gorilla (Facebook 2015) compresses floating-point time-series values using XOR between consecutive readings. IEEE 754 doubles representing similar physical values (e.g., server CPU = 75.2%, 75.3%, 75.4%) differ only in their mantissa bits — the exponent and sign bits are the same. XOR of consecutive values produces a result with many leading zero bits (same exponent/sign) and a small non-zero portion. Gorilla stores: (1) First value in full (64 bits). (2) For each subsequent value: if XOR=0 (same value), store 1 control bit. If XOR differs in the same bit range as the previous XOR, store 2 control bits + the non-zero bits. Otherwise, store the leading zero count + length + non-zero bits. Timestamps get delta-of-delta encoding, so a fixed scrape interval costs about 1 bit per timestamp. Result: typical metrics compress to about 1.37 bytes per point (timestamp plus value) against 16 bytes raw, the paper's 12x. Real numbers like 75.200001, 75.200002 share 48+ bits in XOR — stored in 16 bits or less.
 
 **Q: When would you choose TimescaleDB over InfluxDB?**
 **Short:** Choose TimescaleDB for SQL and relational joins; choose InfluxDB for a pure metrics workload with the Telegraf ecosystem.
 
-Choose TimescaleDB when: (1) Team knows SQL and PostgreSQL — no new query language to learn. (2) Need full ACID compliance and joins with relational data (user table + sensor table). (3) Data model has complex relationships (not purely metrics). (4) Want to use PostgreSQL ecosystem tools (pg_stat_statements, pgBouncer, Patroni, existing ORM). (5) Compression and retention needs are met by TimescaleDB (they usually are for < 1M writes/second per node). Choose InfluxDB when: (1) Pure metrics/monitoring use case with no relational joins. (2) Need the Telegraf ecosystem (agents, pre-built collectors for 200+ data sources). (3) Simple time-series model fits naturally (measurement + tags + fields). (4) Team prefers Flux or SQL (InfluxDB 3) for querying. TimescaleDB's advantage: it's PostgreSQL underneath — you get mature RDBMS features, whereas InfluxDB is a specialized tool. Note the naming split: the open-source extension is still called `TimescaleDB`; the company and managed platform behind it are now Tiger Data and Tiger Cloud (rebranded June 2025). And if the specific worry is InfluxDB's historical tag-cardinality ceiling, that concern applies to the 1.x/2.x line — InfluxDB 3 (GA April 2025) removed it with an Arrow/Parquet rewrite, so it is no longer a reason to prefer TimescaleDB by default.
+Choose TimescaleDB when: (1) Team knows SQL and PostgreSQL — no new query language to learn. (2) Need full ACID compliance and joins with relational data (user table + sensor table). (3) Data model has complex relationships (not purely metrics). (4) Want to use PostgreSQL ecosystem tools (pg_stat_statements, pgBouncer, Patroni, existing ORM). (5) Compression and retention needs are met by TimescaleDB (they usually are for < 1M writes/second per node). Choose InfluxDB when: (1) Pure metrics/monitoring use case with no relational joins. (2) Need the Telegraf ecosystem (agents, pre-built collectors for 200+ data sources). (3) Simple time-series model fits naturally (measurement + tags + fields). (4) Team prefers InfluxQL or SQL (both supported by InfluxDB 3) for querying. TimescaleDB's advantage: it's PostgreSQL underneath — you get mature RDBMS features, whereas InfluxDB is a specialized tool. Note the naming split: the open-source extension is still called `TimescaleDB`; the company and managed platform behind it are now Tiger Data and Tiger Cloud (rebranded June 2025). And if the specific worry is InfluxDB's historical tag-cardinality ceiling, that concern applies to the 1.x/2.x line — InfluxDB 3 (GA April 2025) removed it with an Arrow/Parquet rewrite, so it is no longer a reason to prefer TimescaleDB by default.
 
 **Q: How does Prometheus TSDB store and compress time-series data?**
 **Short:** Prometheus stores 2-hour blocks using delta-of-delta timestamp compression and XOR-encoded float samples.
 
-Prometheus TSDB stores data in 2-hour blocks (chunks). Each chunk contains: (1) Index: maps labels (metric name, tag key-value pairs) to series IDs. (2) Samples: compressed time-series data using delta-of-delta compression for timestamps (timestamps change by a constant scrape_interval — delta-of-delta is usually 0 or 1 bit) and XOR encoding for float values. Compression: delta-of-delta for 15-second intervals achieves ~1.7 bytes per sample (vs 16 bytes raw). Chunks compacted periodically into larger blocks for efficiency. Retention: 15-day default → blocks older than 15 days deleted. Long-term: use `remote_write` to send samples to Thanos, VictoriaMetrics, or Cortex for S3-backed storage. As of Prometheus 3.0, `remote_write` defaults to **Remote-Write 2.0**, which adds metadata/exemplars/native-histogram support and string-interned labels to the wire format — reported at roughly 60% smaller payloads and 70% less CPU than 1.0 for the same sample volume, negotiated automatically down to 1.0 if the receiving backend doesn't support 2.0. This is the transport for the same 2-hour-block data described above; it changes what gets shipped off-box, not how the local TSDB stores it.
+Prometheus TSDB stores data in 2-hour blocks. Each block contains: (1) Index: maps labels (metric name, tag key-value pairs) to series IDs. (2) Chunks of samples (up to 120 samples per chunk): compressed time-series data using delta-of-delta compression for timestamps (timestamps change by a constant scrape_interval — delta-of-delta is usually 0 or 1 bit) and XOR encoding for float values. Compression: delta-of-delta for 15-second intervals achieves ~1.7 bytes per sample (vs 16 bytes raw). Blocks are compacted periodically into larger blocks for efficiency. Retention: 15-day default → blocks older than 15 days deleted. Long-term: use `remote_write` to send samples to Thanos, VictoriaMetrics, or Cortex for S3-backed storage. Prometheus 3.x can send **Remote-Write 2.0**, which adds metadata/exemplars/native-histogram support and string-interned labels to the wire format — reported at roughly 60% smaller payloads and 70% less CPU than 1.0 for the same sample volume. It is opt-in per `remote_write` block (`protobuf_message` still defaults to the 1.0 `prometheus.WriteRequest`), with no automatic fallback, so switch a block only after its receiver supports 2.0. This is the transport for the same 2-hour-block data described above; it changes what gets shipped off-box, not how the local TSDB stores it.
 
 **Q: What is a hypertable in TimescaleDB and how does partitioning work?**
 **Short:** A hypertable transparently partitions a table into time-based chunks, enabling pruning, compression, and instant drops.
 
-A hypertable is a PostgreSQL table abstracted over multiple underlying "chunk" tables, automatically partitioned by time (and optionally by another dimension). `create_hypertable('sensor_readings', 'time', chunk_time_interval => '1 week')` creates the abstraction. Internally: TimescaleDB creates one child table per time interval (one per week by default). Data is automatically routed to the correct chunk on INSERT based on the timestamp. Benefits: (1) Queries with time predicates only scan relevant chunks (partition pruning). (2) Old chunks can be compressed (column-oriented, 90%+ compression). (3) Data retention: `drop_chunks` drops entire chunk tables (instant, no bloat). (4) Parallel query: PostgreSQL parallel workers can scan chunks in parallel. The hypertable is transparent to SQL queries — they still use the parent table name.
+A hypertable is a PostgreSQL table abstracted over multiple underlying "chunk" tables, automatically partitioned by time (and optionally by another dimension). `CREATE TABLE ... WITH (tsdb.hypertable, tsdb.partition_column = 'time')` (2.20+) or `create_hypertable('sensor_readings', by_range('time', INTERVAL '1 week'))` on an existing table creates the abstraction. Internally: TimescaleDB creates one child table per time interval (one per week by default). Data is automatically routed to the correct chunk on INSERT based on the timestamp. Benefits: (1) Queries with time predicates only scan relevant chunks (partition pruning). (2) Old chunks can be compressed (column-oriented, 90%+ compression). (3) Data retention: `drop_chunks` drops entire chunk tables (instant, no bloat). (4) Parallel query: PostgreSQL parallel workers can scan chunks in parallel. The hypertable is transparent to SQL queries — they still use the parent table name.
 
 **Q: How do continuous aggregates in TimescaleDB differ from PostgreSQL materialized views?**
 **Short:** Continuous aggregates recompute only the affected time buckets incrementally, unlike a full materialized view refresh.
@@ -907,9 +926,10 @@ CREATE TABLE events (
 ) ENGINE = MergeTree()
 ORDER BY (device_id, ts)
 TTL ts + INTERVAL 7 DAY TO VOLUME 'warm',
-    ts + INTERVAL 90 DAY TO VOLUME 'cold';
+    ts + INTERVAL 90 DAY TO VOLUME 'cold'
+SETTINGS storage_policy = 'tiered';
 ```
-Moves are triggered by background merge threads. Data automatically migrates from NVMe → HDD → S3 based on age. Query still works across all tiers (ClickHouse fetches from S3 when needed). This dramatically reduces storage costs: NVMe at $2/GB, S3 at $0.023/GB-month — 87x cost difference for cold data.
+Moves run on background move threads (`background_move_pool_size`), separate from merges. Data automatically migrates from NVMe → HDD → S3 based on age. Query still works across all tiers (ClickHouse fetches from S3 when needed). This reduces storage costs: block storage such as EBS gp3 lists at $0.08/GB-month against S3 Standard at $0.023/GB-month (us-east-1), about 3.5x cheaper per copy, and more once the replicas that local disks need are counted.
 
 **Q: What is the difference between InfluxDB tags and fields and why does cardinality matter?**
 **Short:** In InfluxDB 1.x/2.x's TSM index, high-cardinality values belong in fields, not tags; InfluxDB 3 removes that limit.
@@ -954,7 +974,7 @@ TimescaleDB compresses each chunk by reorganizing its rows into column-oriented 
 **Q: What is a native histogram in Prometheus and how does it change the cardinality math versus a classic histogram?**
 **Short:** A native histogram stores one series per label set instead of multiplying bucket count into every combination.
 
-A classic Prometheus histogram materializes one time series per `le` bucket boundary *per label combination* — if you pick 12 buckets and have 500 distinct label combinations, that is `12 x 500 = 6,000` series (plus separate `_sum`/`_count` series on top). A native histogram stores the entire distribution — an exponential bucket schema, counts, and sum — inside a single series per label combination, so the same workload becomes `1 x 500 = 500` series: a 12x reduction from collapsing the bucket axis alone, before counting any other label. Enable it per scrape target with `scrape_native_histograms: true`; the feature was experimental starting in Prometheus 3.0 and became stable in **3.8**. The quantile math also improves as a side effect: `histogram_quantile()` over a classic histogram is only as accurate as the bucket boundaries you guessed at instrumentation time, while the native histogram's exponential schema resolves quantiles without pre-committing to a boundary set. The tradeoff is that native histograms require both the client library and the Prometheus server to support the format — mixed fleets need `scrape_classic_histograms` fallback during migration.
+A classic Prometheus histogram materializes one time series per `le` bucket boundary *per label combination* — if you pick 12 buckets and have 500 distinct label combinations, that is `12 x 500 = 6,000` series (plus separate `_sum`/`_count` series on top). A native histogram stores the entire distribution — an exponential bucket schema, counts, and sum — inside a single series per label combination, so the same workload becomes `1 x 500 = 500` series: a 12x reduction from collapsing the bucket axis alone, before counting any other label. Enable it per scrape target with `scrape_native_histograms: true`; the feature was experimental starting in Prometheus 3.0 and became stable in **3.8**. The quantile math also improves as a side effect: `histogram_quantile()` over a classic histogram is only as accurate as the bucket boundaries you guessed at instrumentation time, while the native histogram's exponential schema resolves quantiles without pre-committing to a boundary set. The tradeoff is that native histograms require both the client library and the Prometheus server to support the format. Mixed fleets set `always_scrape_classic_histograms: true` during migration so the classic series keep flowing.
 
 **Q: What does Remote-Write 2.0 add over Remote-Write 1.0 in Prometheus, and why does it matter at scale?**
 **Short:** Remote-Write 2.0 adds metadata, exemplars, and native histograms, plus string interning that shrinks payloads sharply.
@@ -982,7 +1002,7 @@ InfluxDB 1.x/2.x's TSM engine has to know, in memory, which files hold which ser
 
 1. Use chunk interval that keeps the active chunk (latest time period) in 25% of available RAM.
 2. Apply columnstore policies (`add_columnstore_policy`) to TimescaleDB chunks older than the active write period.
-3. Use Delta + ZSTD codec for slowly-changing numeric metrics in ClickHouse.
+3. Use `CODEC(Gorilla, ZSTD)` for slowly changing floats and `CODEC(DoubleDelta, ZSTD)` for timestamps and counters in ClickHouse.
 4. Set data retention policies before going to production — disk fills silently without them.
 5. For InfluxDB: keep tag cardinality below 10,000 unique values per tag.
 6. For Prometheus: avoid high-cardinality labels; use recording rules to pre-aggregate.
@@ -1005,7 +1025,7 @@ CREATE TABLE machine_metrics (
     ts          DateTime64(3),           -- millisecond precision
     machine_id  UInt32,
     sensor_type LowCardinality(String),  -- enum-like encoding
-    value       Float32 CODEC(Gorilla)   -- XOR compression for float metrics
+    value       Float32 CODEC(Gorilla, ZSTD(1))  -- XOR compression, then ZSTD
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(ts)
 ORDER BY (machine_id, sensor_type, ts)
@@ -1046,7 +1066,7 @@ ratio is the number you must defend, since a 2x error there is a 2x error in the
 | 100,000 x 50 | Machines x sensors each — this product is the ingest rate, and also the series count |
 | 16 bytes | Raw width of one reading (timestamp + machine_id + sensor_type + float) |
 | 7,776,000 | Seconds in the 90-day retention window |
-| 40:1 | Compression ratio delivered by `CODEC(Gorilla)` + `LowCardinality` + LZ4 together |
+| 40:1 | Compression ratio delivered by `CODEC(Gorilla, ZSTD(1))` + `LowCardinality` together |
 
 **Walk one example.** Every published figure in the results block, rebuilt from the scenario:
 
@@ -1070,6 +1090,6 @@ ratio is the number you must defend, since a 2x error there is a 2x error in the
 **Why the compression ratio is the load-bearing term.** Hold everything else fixed and vary only
 that divisor: at 40:1 you provision 15.55 TB, at 20:1 you provision 31.1 TB, at 10:1 you provision
 62.2 TB. Nothing else in the chain is uncertain — machine count and sample rate are contractual, and
-16 bytes is arithmetic. This is why the schema pins `CODEC(Gorilla)` on the float and
+16 bytes is arithmetic. This is why the schema pins `CODEC(Gorilla, ZSTD(1))` on the float and
 `LowCardinality(String)` on `sensor_type` explicitly rather than accepting the LZ4 default: those two
 declarations *are* the capacity plan.

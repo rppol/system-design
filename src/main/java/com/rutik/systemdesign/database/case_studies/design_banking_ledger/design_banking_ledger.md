@@ -204,10 +204,10 @@ flowchart LR
     Primary --> Replica2
     Replica2@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>Replica 2", pos: "b", h: 44 }
 
-    PaymentAPI -.->|"continuous archiving"| WALG
+    Primary -.->|"continuous archiving"| WALG
     WALG@{ icon: "logos:aws-s3", form: "square", label: "WAL-G to S3<br/>(RPO ~ seconds)", pos: "b", h: 44 }
-    PaymentAPI -.->|"HA failover"| Patroni("Patroni + etcd<br/>(RTO ~ 15-30s)")
-    PaymentAPI -.->|"async outbox relay"| Kafka
+    Patroni("Patroni + etcd<br/>(RTO ~ 15-30s)") -.->|"HA failover"| Primary
+    Primary -.->|"async outbox relay"| Kafka
     Kafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>(outbox relay)", pos: "b", h: 44 }
 
     Kafka --> Notify(["Notification<br/>Service"])
@@ -665,7 +665,7 @@ flowchart LR
 
     Request(["Payment request<br/>+ idempotency key"]) --> CacheCheck{"Result<br/>cached?"}
     CacheCheck -->|"hit"| CachedReturn("Return cached result")
-    CacheCheck -->|"miss"| LockAttempt{"Acquire lock<br/>(SETNX, 30s TTL)"}
+    CacheCheck -->|"miss"| LockAttempt{"Acquire lock<br/>(SET NX PX 30000)"}
     LockAttempt -->|"already locked"| LockFailed(["Reject: duplicate<br/>in-flight request"])
     LockAttempt -->|"acquired"| Execute("Execute payment<br/>(SERIALIZABLE tx)")
     Execute --> StoreResult("Store result in Redis<br/>(24h TTL)")
@@ -775,7 +775,7 @@ when asked "would you ever build this on something other than Postgres?"
 
 | Metric | Source | Unit |
 |---|---|---|
-| Serialization failure rate (`40001`) | `pg_stat_database.xact_rollback`, filtered | failures/s and % of attempted transactions |
+| Serialization failure rate (`40001`) | Application retry counter on SQLSTATE `40001` (PostgreSQL keeps no per-SQLSTATE counter; `xact_rollback` counts every rollback) | failures/s and % of attempted transactions |
 | Deadlocks | `pg_stat_database.deadlocks` | deadlocks/s |
 | Synchronous replication lag | `pg_stat_replication` (`flush_lag`) | ms |
 | WAL archiving lag (WAL-G) | WAL-G status | seconds behind |
@@ -796,9 +796,10 @@ Sev1 regardless of amount — a $0.01 delta is a bug signal, not a rounding shru
 
 **1. Synchronous standby degraded or unreachable.**
 1. Confirm via `pg_stat_replication` whether the standby is lagging or fully down.
-2. If briefly lagging, wait out `synchronous_standby_names` timeout behavior — Postgres
-will not commit past an unreachable synchronous standby, which is the RPO guarantee working as
-designed, at the cost of write availability.
+2. If briefly lagging, let commits wait. `synchronous_standby_names` has no timeout: Postgres
+will not report a commit until the synchronous standby confirms it, and blocks indefinitely when
+that standby is unreachable. That is the RPO guarantee working as designed, at the cost of write
+availability.
 3. If down longer than the incident tolerates, relaxing to async is a deliberate,
 ticketed decision — never a silent default — because it briefly reopens the exact loss window in
 §9's DR war story.
@@ -915,8 +916,8 @@ a binary float, anywhere in the path, no exceptions.
 **Async failover losing committed transactions.** During a primary outage, the on-call promoted
 the nearest available replica — which turned out to be the asynchronous cross-region DR replica,
 because the synchronous local standby happened to be down for maintenance at the same time. **47
-seconds** of committed transactions, roughly **141,000 ledger entries** at peak load, had never
-replicated to the promoted node and were lost outright. It surfaced the next day as a permanent,
+seconds** of committed transactions, roughly **141,000 transactions (about 282,000 ledger
+entries)** at average load, had never replicated to the promoted node and were lost outright. It surfaced the next day as a permanent,
 unexplainable reconciliation delta and required manual reconstruction from the Kafka outbox event
 log. Fix: the failover runbook must distinguish "promote the synchronous standby" from "promote
 any available replica" as two entirely different operations with different RPO guarantees, and
@@ -945,7 +946,7 @@ from the absence of insert errors.
 
 | Tier | Instance class (illustrative) | Count | RAM | Storage | Provisioned IOPS | Role |
 |---|---|---|---|---|---|---|
-| Primary | 96 vCPU, high-memory | 1 | 768 GB | 120 TB (io2 Block Express or equivalent) | 64,000 | Source of truth, all writes |
+| Primary | 96 vCPU, high-memory | 1 | 768 GB | 120 TB (2 striped io2 Block Express volumes of ~60 TB, since one volume caps at 64 TiB) | 64,000 (32,000 per volume) | Source of truth, all writes |
 | Synchronous standby | Same spec as primary | 1 | 768 GB | 120 TB | 64,000 | RPO=0 partner, failover target |
 | Async read replicas | 32 vCPU | 2 | 256 GB | 100 TB (gp3-class) | 16,000 each | Balance-query offload from §4.6 |
 | Cross-region DR replica | Same spec as primary | 1 | 768 GB | 120 TB | 64,000 | Async DR target, different region |
@@ -955,7 +956,7 @@ from the absence of insert errors.
 ```
 Primary compute (96 vCPU, high-mem, on-demand equivalent)  ≈ $18,000/mo
 Primary storage: 120 TB x $0.125/GB-mo (io2)                = $15,000/mo
-Primary provisioned IOPS: 64,000 x $0.065/IOPS-mo            ≈  $4,160/mo
+Primary provisioned IOPS: 2 x 32,000 x $0.065/IOPS-mo        ≈  $4,160/mo
                                                     Primary total ≈ $37,160/mo
 Synchronous standby (same spec)                              ≈ $37,160/mo
 2x async read replicas (32 vCPU, gp3, smaller)                ≈ $9,000/mo combined
@@ -970,11 +971,12 @@ worth defending in an interview, not the specific dollar figure.
 ### Growth headroom
 
 From §2: hot storage plateaus at ~95 TB once the 2-year online window starts shedding partitions,
-against a 120 TB provisioned volume — **≈ 25 TB of headroom**. At the average accumulation rate of
-~130 GB/day, that is roughly **192 days (~6 months)** before the volume needs to grow or the
-online retention window needs to shrink. The write-IOPS budget is tighter: peak sustained write
-IOPS of ~60,000 (§2) against 64,000 provisioned leaves only **≈ 7% headroom** — this is the number
-that actually determines when a single-primary design stops working.
+against 120 TB provisioned — **≈ 25 TB of headroom**. While the partition detach keeps pace, that
+headroom holds. It is consumed only by growth or by a stalled detach: at the average
+accumulation rate of ~130 GB/day, a detach job that stops running fills it in roughly **192 days
+(~6 months)**. The write-IOPS budget is tighter: peak sustained write IOPS of ~60,000 (§2)
+against 64,000 provisioned leaves only **≈ 6% headroom** — this is the number that actually
+determines when a single-primary design stops working.
 
 ### Scaling triggers
 
@@ -989,7 +991,10 @@ that actually determines when a single-primary design stops working.
 
 ## 11. Interview Discussion Points
 
-**Q: Why double-entry bookkeeping instead of just tracking one balance per account?** Double-entry
+**Q: Why double-entry bookkeeping instead of just tracking one balance per account?**
+**Short:** Every transaction posts entries that sum to zero, so a conservation bug shows up as a nonzero sum, and the entries are the audit trail.
+
+Double-entry
 turns "no money was created or destroyed" from a hope into a mechanical invariant: every
 transaction produces entries whose amounts sum to zero, so any bug that violates conservation of
 money shows up immediately as a nonzero sum rather than silently corrupting a single balance
@@ -997,7 +1002,10 @@ column. It also gives you a full audit trail for free — the ledger entries are
 history, not a side effect of it — and it composes cleanly with fees, FX, and multi-leg
 transactions, which a single-balance model handles only with ad hoc special cases.
 
-**Q: Why SERIALIZABLE isolation instead of READ COMMITTED for payment processing?** SERIALIZABLE
+**Q: Why SERIALIZABLE isolation instead of READ COMMITTED for payment processing?**
+**Short:** SERIALIZABLE aborts one of two transactions that would both see enough funds and both debit, which READ COMMITTED allows as write skew.
+
+SERIALIZABLE
 prevents write skew — the scenario where two concurrent transactions each read a balance, both see
 sufficient funds, and both debit, resulting in a negative balance. READ COMMITTED allows write
 skew because both transactions can read the same committed value before either commits their
@@ -1011,7 +1019,10 @@ rather than assuming a number; for financial correctness the cost is accepted wh
 measures.
 
 **Q: What does write skew actually look like at the row level, and why doesn't a row lock alone
-fix it?** Write skew happens when two transactions read overlapping data, make decisions based on
+fix it?**
+**Short:** Two transactions read overlapping rows and write disjoint ones, and a row lock helps only on code paths that remember to take it, while SSI catches every path.
+
+Write skew happens when two transactions read overlapping data, make decisions based on
 it, and write to *disjoint* rows in a way that violates a constraint spanning both — exactly what
 "check balance, then insert two new ledger rows" is. A row lock (`SELECT ... FOR UPDATE`) does
 help, but only if every code path remembers to take it; SERIALIZABLE catches the same bug class
@@ -1020,7 +1031,10 @@ predicate level (SSI) instead of relying on locking discipline everywhere — th
 for SERIALIZABLE over "REPEATABLE READ plus discipline" in a codebase with more than one team
 writing to the ledger.
 
-**Q: Why is balance derived from ledger entries instead of stored as a column?** A stored balance
+**Q: Why is balance derived from ledger entries instead of stored as a column?**
+**Short:** A stored balance can drift from the entries without anything noticing, so balance is summed from entries and bounded by daily checkpoints.
+
+A stored balance
 column creates a risk of ledger/balance divergence — if a bug or a direct DB manipulation changes
 the balance column without corresponding ledger entries, the account shows an incorrect number
 that nothing catches. Deriving balance by summing ledger entries keeps it mathematically
@@ -1031,7 +1045,10 @@ checkpoints, bounding the query to "since the last checkpoint" regardless of how
 is.
 
 **Q: How does the idempotency key prevent double-charging on network retries, and why a 24-hour
-TTL specifically?** The client generates a key once, before the first attempt (not inside a retry
+TTL specifically?**
+**Short:** The client reuses one key across retries, the database UNIQUE constraint returns the stored result, and Redis caches it for 24 hours to cover overnight retries.
+
+The client generates a key once, before the first attempt (not inside a retry
 wrapper — §9 has a war story about exactly that mistake), and sends it with every retry of the
 same logical operation. The server checks the `idempotency_key` UNIQUE constraint; if a row
 already exists, it returns the stored result without processing again. Redis holds a fast-path
@@ -1041,7 +1058,10 @@ not a retry). The TTL is a Redis-layer optimization only: the DB's UNIQUE constr
 and is the actual correctness backstop if Redis evicts early or is briefly unavailable.
 
 **Q: Why must the ledger be append-only, and how do you actually enforce that rather than just
-documenting it?** Regulators need to replay history exactly as it happened, mistakes included — an
+documenting it?**
+**Short:** Regulators must replay history exactly, so you revoke UPDATE and DELETE from the app role, add a trigger that raises, and correct with reversing entries.
+
+Regulators need to replay history exactly as it happened, mistakes included — an
 editable ledger lets someone quietly rewrite the past, defeating the point of an audit trail.
 Enforcement needs two layers because either alone has a hole: revoke `UPDATE`/`DELETE`/`TRUNCATE`
 from the application role (privileges), and add a `BEFORE UPDATE OR DELETE` trigger that raises on
@@ -1050,7 +1070,10 @@ Corrections happen by posting a new, reversing entry referencing the original �
 then shows both the mistake and its remedy, a strictly more useful record than one showing no
 mistake ever happened.
 
-**Q: How do you achieve RPO=0 without degrading write throughput significantly?** Use synchronous
+**Q: How do you achieve RPO=0 without degrading write throughput significantly?**
+**Short:** Use synchronous replication to one standby in the same datacenter, which adds 1 to 2 ms per commit, and keep cross-region DR asynchronous.
+
+Use synchronous
 replication to exactly one standby within the same datacenter: `synchronous_standby_names = 'FIRST
 1 (replica1)'`. The primary waits for that standby to flush the WAL before returning commit
 success. On a LAN this adds 1–2ms per transaction — cheap against a <100ms P99 target.
@@ -1061,7 +1084,10 @@ replica is available" is precisely how a real transaction-loss incident happens 
 runbook has to keep those as two distinct, clearly labeled operations.
 
 **Q: How do you handle multi-currency accounts and FX conversion without breaking the double-entry
-invariant?** Every ledger entry carries its own `currency`, and the sum-to-zero invariant is
+invariant?**
+**Short:** Every entry carries its currency, the sum-to-zero check runs per currency, and an FX transfer posts explicit legs that record the rate in fixed-point decimal.
+
+Every ledger entry carries its own `currency`, and the sum-to-zero invariant is
 checked per currency, not globally — a USD debit and a EUR credit are not expected to net to zero
 against each other. An FX transfer is modeled as its own explicit leg: a debit in the source
 currency, a credit in the destination currency, and a third "FX conversion" entry pair (or a
@@ -1070,7 +1096,10 @@ rather than silently baked into the transfer amount. All FX math is done in fixe
 never floating point — §9's rounding-drift war story is exactly what floating-point FX math costs
 at volume.
 
-**Q: How would you shard a ledger, and why might you choose not to?** The natural shard key is
+**Q: How would you shard a ledger, and why might you choose not to?**
+**Short:** Shard by account only when the write-IOPS trigger fires, because cross-shard transfers need 2PC or a saga and one primary handles this load.
+
+The natural shard key is
 `account_id`, since almost every query and lock is scoped to one or two accounts. The problem is
 any transfer between accounts on different shards, which turns a local SERIALIZABLE transaction
 into a distributed one — two-phase commit or a saga, with all the complexity that entails (see
@@ -1081,7 +1110,10 @@ the honest answer is: shard when the write-IOPS trigger in §10 actually fires, 
 a sharded ledger is strictly harder to reason about and reconcile, and that cost is only worth
 paying once a single primary genuinely cannot keep up.
 
-**Q: What does daily reconciliation actually check, and what do you do when it fails?** Three
+**Q: What does daily reconciliation actually check, and what do you do when it fails?**
+**Short:** It checks per-transaction balance, per-period balance and external settlement files, and any failure is fixed with a correcting entry, never an UPDATE.
+
+Three
 widening checks: per-transaction balance (should always hold given the constraints — a failure
 here means a control was bypassed, a Sev1 on its own), per-period balance across a day/currency
 (catches drift a per-transaction check can't see), and external reconciliation against ground
@@ -1092,7 +1124,10 @@ blocks it anyway), always a correcting entry referencing the discrepancy — the
 trail ends up recording the investigation too.
 
 **Q: How does a saga or 2PC boundary work when the ledger is only one of several services in a
-larger transaction (e.g., "reserve inventory and charge the customer")?** The ledger's
+larger transaction (e.g., "reserve inventory and charge the customer")?**
+**Short:** A saga runs each service's local step with a compensating action, and the ledger only keeps its own step idempotent and durable so retries are safe.
+
+The ledger's
 SERIALIZABLE transaction is a strong local guarantee, but it cannot span a service it doesn't own
 — inventory reservation lives in a different database entirely. The practical pattern is a saga:
 reserve inventory first (with a compensating "release" action), then call the payment API, and if

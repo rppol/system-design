@@ -1119,12 +1119,6 @@ That matters because a random v4 key scatters inserts across the whole index, di
 **Lang:** *
 **Roles:** data-access/replication-ha-and-backup @1
 
-### pgAdmin ERD
-**Short:** pgAdmin's entity-relationship designer, reverse-engineering a visual schema diagram and generating DDL from it.
-**Kind:** api
-**Lang:** *
-**Roles:** data-access/schema-and-migration @1, workbench/database-client @3
-
 ### pgBackRest
 **Short:** PostgreSQL backup and restore manager with parallel, compressed, encrypted backups and point-in-time recovery.
 **Kind:** tech

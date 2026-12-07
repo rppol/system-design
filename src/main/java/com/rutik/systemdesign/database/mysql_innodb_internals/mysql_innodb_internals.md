@@ -1,13 +1,13 @@
 # MySQL InnoDB Internals
 
-> **Version anchor — August 2026.** **MySQL 9.7 LTS** (2026) is the current
+> **Version anchor — December 2026.** **MySQL 9.7 LTS** (9.7.0 on 2026-04-21) is the current
 > long-term-support line and, per the MySQL manual, "the final release line using the
 > sequential versioning model." Innovation releases moved to **calendar versioning** at
-> **26.7**; Oracle has announced that future LTS lines will use it too, but no CalVer LTS
+> **26.7** (2026-07-28), and the newest Innovation release is **26.10** (2026-10-20); Oracle has announced that future LTS lines will use it too, but no CalVer LTS
 > has shipped yet, so treat that half as forward-looking. CalVer is `YY.M` form, where `YY` is the year and `M` the scheduled
 > release month with no leading zero: **26.7** is the July 2026 release, 27.7 would be
-> July 2027. An LTS keeps its `YY.M` fixed for its whole lifecycle (all 26.7 LTS
-> releases stay `26.7.x`). The two tracks are otherwise unchanged: LTS gets bug and
+> July 2027. An LTS keeps its `YY.M` fixed for its whole lifecycle, and its patch
+> releases change only the third number. The two tracks are otherwise unchanged: LTS gets bug and
 > security fixes only, with 5 years premier plus 3 years extended support; Innovation
 > gets new features, behaviour changes and deprecation removals, and is supported only
 > until the next Innovation release. Everything in this module is InnoDB behaviour
@@ -51,8 +51,8 @@ flowchart TD
 
     subgraph DISK["InnoDB Disk"]
         TS("Tablespace Files<br/>*.ibd - data + PK index")
-        RL("Redo Log iblog<br/>circular buffer")
-        UL("Undo Log<br/>system tablespace")
+        RL("Redo log files<br/>32 files, circular")
+        UL("Undo tablespaces<br/>undo_001, undo_002")
     end
 
     BP -.->|"flush dirty pages"| TS
@@ -130,7 +130,7 @@ For full durability (ACID), both must be synced to disk on commit:
 - `innodb_flush_log_at_trx_commit = 1` (sync redo log per commit)
 - `sync_binlog = 1` (sync binary log per commit)
 
-Both `=1` is slowest but safest. Common tradeoff: set both to 0 or 2 for higher performance with risk of 1-second data loss on crash.
+Both `=1` is slowest but safest. Common tradeoff: `innodb_flush_log_at_trx_commit = 2` with `sync_binlog = 0` (or a group size such as 100) for higher throughput, at the risk of about 1 second of commits on an OS crash or power loss.
 
 ### Change Buffer
 
@@ -303,8 +303,9 @@ WHERE name LIKE '%your_table%';
 ### Online DDL Algorithms
 
 ```sql
--- INSTANT (MySQL 8.0+): Zero-copy, zero-lock
--- Supported: ADD COLUMN at end, DROP COLUMN (metadata-only)
+-- INSTANT: metadata-only, no copy. The default when the change qualifies.
+-- Supported: ADD COLUMN at any position and DROP COLUMN (8.0.29+), RENAME COLUMN,
+-- SET/DROP DEFAULT. Each table allows 64 instant row versions, then needs a rebuild.
 ALTER TABLE t ADD COLUMN new_col INT DEFAULT 0, ALGORITHM=INSTANT;
 -- Returns immediately for any table size
 
@@ -330,8 +331,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ALT(["ALTER TABLE change"]) --> Q1{"Add column at end<br/>or drop column only?"}
-    Q1 -->|"Yes"| INSTANT("ALGORITHM=INSTANT<br/>zero-copy, zero-lock<br/>MySQL 8.0+")
+    ALT(["ALTER TABLE change"]) --> Q1{"Add, drop or rename<br/>a column, or a default?"}
+    Q1 -->|"Yes"| INSTANT("ALGORITHM=INSTANT<br/>metadata-only<br/>64 versions per table")
     Q1 -->|"No"| Q2{"InnoDB supports an<br/>online rebuild?"}
     Q2 -->|"Yes"| INPLACE("ALGORITHM=INPLACE<br/>LOCK=NONE<br/>background rebuild")
     Q2 -->|"No, needs full<br/>table rewrite"| Q3{"Table size and<br/>traffic?"}
@@ -485,38 +486,42 @@ InnoDB is forced to stop the world and flush them all at once.
 
 ```
                   log size   write rate   wrap time = size / rate   verdict
-  MySQL 5.7 default   48 MB    30 MB/s        1.6 s                stalls every 1-2 s
+  engine default     100 MB    30 MB/s        3.3 s                stalls every few s
   bumped to          512 MB    30 MB/s       17.1 s                usable
   recommended fix   1024 MB    30 MB/s       34.1 s                flusher keeps up
 ```
 
 Nothing about the write rate changed across those three rows — only the runway. The
-21x jump from 1.6s to 34.1s is why the fix is a one-line config change rather than
+10x jump from 3.3s to 34.1s is why the fix is a one-line config change rather than
 faster disks: the flusher was never too slow, it was never given time.
 
-**Pitfall 2: NOT NULL column without default requires table rebuild**
+**Pitfall 2: An ADD COLUMN that silently rebuilds the table**
 ```sql
--- Broken (MySQL < 8): copies entire table
+-- Broken: no ALGORITHM clause. MySQL uses INSTANT when the change qualifies and
+-- silently falls back to INPLACE, a full table rebuild, when it does not: a
+-- ROW_FORMAT=COMPRESSED table, a table with a FULLTEXT index, or a table that has
+-- used all 64 instant row versions.
 ALTER TABLE users ADD COLUMN phone_verified BOOLEAN NOT NULL DEFAULT FALSE;
--- For 500M rows: hours of downtime
+-- On 500M rows the fallback is hours of rebuild and hours of replica lag.
 
--- Fix: Add nullable first, backfill, then add constraint
-ALTER TABLE users ADD COLUMN phone_verified BOOLEAN DEFAULT NULL;
--- Backfill in batches: UPDATE users SET phone_verified=false WHERE id BETWEEN ... AND ...
--- Finally: ALTER TABLE users MODIFY phone_verified BOOLEAN NOT NULL DEFAULT FALSE;
+-- Fix: ask for INSTANT, so a change that does not qualify fails at once
+ALTER TABLE users ADD COLUMN phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  ALGORITHM=INSTANT;
+-- ERROR 1846 (0A000): ALGORITHM=INSTANT is not supported ... -> plan a gh-ost run
 
--- MySQL 8 INSTANT DDL: many cases now instant
-ALTER TABLE users ADD COLUMN phone_verified BOOLEAN DEFAULT FALSE, ALGORITHM=INSTANT;
+-- See how many instant row versions a table has used (the limit is 64):
+SELECT NAME, TOTAL_ROW_VERSIONS FROM information_schema.INNODB_TABLES
+WHERE NAME = 'mydb/users';
 ```
 
 **Pitfall 3: Semi-sync replication timeout causing sync replication on primary**
 Semi-sync replication waits for at least one replica to acknowledge receipt of the binlog event. If the replica is slow or disconnected, the primary waits for `rpl_semi_sync_source_timeout` (default 10 seconds) before falling back to async. During those 10 seconds, every commit on the primary is delayed by 10 seconds — effectively freezing the database. Fix: reduce timeout, ensure replica network reliability, use GTID-based auto-failover.
 
-**Pitfall 4: Missing index on foreign key column causes locking escalation**
-In InnoDB, when a row in a parent table is deleted/updated, InnoDB scans all child rows to enforce the foreign key constraint. Without an index on the child table's FK column, this is a full table scan — and takes a shared lock on the entire child table for the duration. Fix: always index foreign key columns.
+**Pitfall 4: Foreign-key checks lock the parent row**
+InnoDB checks a foreign key by taking a shared record lock on the parent row it reads. An order service inserts `order_items` rows (FK to `orders`) in one transaction while another transaction for the same order updates `orders.total` and then inserts its own items. Each child insert holds a shared lock on the parent row, each parent update needs an exclusive lock on it, and the two transactions deadlock; InnoDB rolls one back. Under load this is a steady deadlock rate in `SHOW ENGINE INNODB STATUS`. Fix: in every code path that changes both, lock the parent first (`SELECT ... FROM orders WHERE id = ? FOR UPDATE`), then write the children, and keep the transaction short. A missing index is not the cause: InnoDB creates an index on the FK column itself if none exists.
 
 **Pitfall 5: Large transactions exhausting undo log space**
-A batch job ran a single transaction deleting 50M rows. The undo log grew to 120GB (old row versions preserved for MVCC readers). This exceeded the system tablespace size. MySQL crashed with "cannot allocate undo log space." Fix: batch deletes with `DELETE FROM t WHERE id BETWEEN ... AND ... LIMIT 10000; COMMIT;` loop. Undo log for each batch is released at commit.
+A batch job ran a single transaction deleting 50M rows. The undo tablespaces grew to 120GB, the history list length climbed into the millions, and every read view had to walk longer version chains. After 3 hours the team killed the job, and the rollback took longer than the forward run, because InnoDB undoes the change row by row. Fix: batch deletes with `DELETE FROM t WHERE id BETWEEN ... AND ... LIMIT 10000; COMMIT;` loop. Each batch's undo becomes purgeable at commit, and `innodb_undo_log_truncate` (on by default) shrinks the undo tablespaces afterwards.
 
 ---
 
@@ -549,6 +554,11 @@ They serve orthogonal purposes. The redo log ensures committed writes survive cr
 
 `=1` (default): every commit triggers an fsync of the redo log buffer to disk. An fsync on HDD takes 1-10ms; on NVMe SSD, 0.05-0.3ms. At 1000 TPS, this adds 50-10,000ms of I/O per second. `=2`: every commit flushes to OS page cache (no fsync); fsync happens once per second. This means the OS can batch multiple writes, dramatically reducing I/O — typically 2-5x higher throughput. Durability difference: `=1` guarantees zero data loss on any crash (hardware included). `=2` loses up to 1 second of commits on hardware failure, but not on mysqld crash (OS cache survives). For most applications, `=2` with `sync_binlog=1` provides good balance: MySQL crash-safe via binlog, hardware-crash loses at most 1s.
 
+**Q: Why can an `ALTER TABLE ... ADD COLUMN` that is usually instant tie up a large table for hours?**
+**Short:** Without ALGORITHM=INSTANT, MySQL silently falls back to an INPLACE rebuild when a change does not qualify, for example after 64 instant row versions.
+
+Since 8.0.29, ADD COLUMN at any position and DROP COLUMN can run as INSTANT: InnoDB changes only the data dictionary and tags rows with a row version, so the statement returns in milliseconds on any table size. INSTANT is the default when the change qualifies, and that is the trap: when it does not, MySQL picks the next algorithm and does not tell you. A table that has used all 64 instant row versions (`TOTAL_ROW_VERSIONS` in `information_schema.INNODB_TABLES`), a `ROW_FORMAT=COMPRESSED` table, or a table with a `FULLTEXT` index gets an INPLACE rebuild instead, which on 500M rows means hours of I/O and replicas that lag for the length of the rebuild. Write `ALGORITHM=INSTANT` in every migration so an ineligible change fails with error 1846, then run that change through gh-ost. A table rebuild resets the row-version count to 0.
+
 **Q: How does the InnoDB buffer pool LRU work with young and old sublists?**
 **Short:** InnoDB's buffer pool inserts new pages into the midpoint old sublist, so a one-time sequential scan can't evict genuinely hot pages from the young sublist.
 
@@ -567,7 +577,7 @@ Each transaction starts with a view (snapshot) of committed data. The view is de
 **Q: What is the difference between MySQL binary log and InnoDB redo log?**
 **Short:** MySQL's binary log records logical statement or row changes for replication and PITR, while InnoDB's redo log records physical page changes only for crash recovery.
 
-Binary log: MySQL server-level log, records all data changes (INSERT/UPDATE/DELETE) in statement or row format. Used for replication (shipped to replicas) and PITR (point-in-time recovery by replaying binlog events after a base backup restore). Sequential files, not circular. InnoDB redo log: engine-level circular log recording physical page changes (byte-level). Used for crash recovery only — on startup, replays uncommitted redo records to restore state. Not used for replication. Not human-readable. The two are separate and must both be flushed for full ACID: `innodb_flush_log_at_trx_commit=1` for redo log, `sync_binlog=1` for binary log.
+Binary log: MySQL server-level log, records all data changes (INSERT/UPDATE/DELETE) in statement or row format. Used for replication (shipped to replicas) and PITR (point-in-time recovery by replaying binlog events after a base backup restore). Sequential files, not circular. InnoDB redo log: engine-level circular log recording physical page changes (byte-level). Used for crash recovery only — on startup, replays the redo records written after the last checkpoint to restore state. Not used for replication. Not human-readable. The two are separate and must both be flushed for full ACID: `innodb_flush_log_at_trx_commit=1` for redo log, `sync_binlog=1` for binary log.
 
 **Q: How does gh-ost perform online schema changes without taking table locks?**
 **Short:** gh-ost avoids table locks by copying rows to a shadow table while tailing the binlog, then swapping tables with only a brief metadata lock.
@@ -607,12 +617,12 @@ The default `innodb_autoinc_lock_mode=2` (interleaved): AUTO_INCREMENT values ar
 **Q: Explain InnoDB's doublewrite buffer and when you can disable it.**
 **Short:** InnoDB's doublewrite buffer prevents torn pages on crash and can be safely disabled only on storage with power-loss-protected write caching.
 
-The doublewrite buffer is a sequential area in the system tablespace where InnoDB writes complete 16KB pages before writing them to their actual locations. This prevents "torn pages": if a crash occurs during the 16KB page write (OS writes in 4KB chunks), the doublewrite copy is intact and used for recovery. Disable safely when: using enterprise SSDs or NVMe drives with "power-loss data protection" (PLP) — battery-backed write cache or capacitor ensures in-flight writes complete even on power failure. Disable with `innodb_doublewrite=OFF`. Performance gain: ~5-10% write throughput improvement. Never disable on consumer SSDs without PLP.
+The doublewrite buffer is a sequential area, held in its own `#ib_16384_0.dblwr`-style files since 8.0.20, where InnoDB writes complete 16KB pages before writing them to their actual locations. This prevents "torn pages": if a crash occurs during the 16KB page write (OS writes in 4KB chunks), the doublewrite copy is intact and used for recovery. Disable safely when: using enterprise SSDs or NVMe drives with "power-loss data protection" (PLP) — battery-backed write cache or capacitor ensures in-flight writes complete even on power failure. Disable with `innodb_doublewrite=OFF`, or use `DETECT_ONLY` (8.0.30+), which writes only metadata so InnoDB can still detect a torn page. Performance gain: ~5-10% write throughput improvement. Never disable on consumer SSDs without PLP.
 
 **Q: What is the InnoDB locking model at REPEATABLE READ vs READ COMMITTED?**
 **Short:** REPEATABLE READ adds gap and next-key locks to prevent phantom reads, while READ COMMITTED skips them for better insert concurrency.
 
-REPEATABLE READ (default): uses record locks + gap locks + next-key locks. Gap locks prevent phantom reads by blocking INSERTs in locked ranges. Semi-consistent reads for UPDATE/DELETE (reads a fresh committed version, not the snapshot version, before acquiring the row lock). READ COMMITTED: only record locks (no gap locks, no next-key locks). Better INSERT concurrency. Allows phantom reads (same range query can return different rows if another transaction committed between reads). Semi-consistent reads for all DML. For applications that never re-read the same range within a transaction, READ COMMITTED is often preferred for better concurrency. OLAP/reporting connections on replicas typically use READ COMMITTED.
+REPEATABLE READ (default): uses record locks + gap locks + next-key locks. Gap locks prevent phantom reads by blocking INSERTs in locked ranges. A locking UPDATE or DELETE locks every row it scans and holds those locks until commit, matched or not. READ COMMITTED: only record locks (no gap locks, no next-key locks). Better INSERT concurrency. Allows phantom reads (same range query can return different rows if another transaction committed between reads). UPDATE uses a semi-consistent read: it reads the latest committed version of a locked row, and releases the lock at once on rows that do not match its WHERE clause. For applications that never re-read the same range within a transaction, READ COMMITTED is often preferred for better concurrency. OLAP/reporting connections on replicas typically use READ COMMITTED.
 
 ---
 
@@ -622,7 +632,7 @@ REPEATABLE READ (default): uses record locks + gap locks + next-key locks. Gap l
 2. Set `innodb_flush_log_at_trx_commit = 1` and `sync_binlog = 1` for full ACID on primary.
 3. Size the redo log with `innodb_redo_log_capacity` (1GB+), or start with `--innodb-dedicated-server` and let it scale with CPU count.
 4. Use `BIGINT AUTO_INCREMENT` primary keys for InnoDB tables, not UUID v4.
-5. Index all foreign key columns to avoid lock escalation on parent DELETE.
+5. In a transaction that inserts child rows and also updates the parent, lock the parent row first; FK checks take shared locks on parent rows.
 6. Use gh-ost for online schema changes on tables > 10GB.
 7. Use GTID replication with `binlog_format=ROW` for reliable failover.
 8. Monitor `SHOW ENGINE INNODB STATUS` — watch redo log utilization and buffer pool hit rate.
@@ -647,15 +657,15 @@ SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_read%';
 SHOW ENGINE INNODB STATUS\G
 -- Log sequence number: 82540000000
 -- Log flushed up to: 82540000000
--- Pages flushed up to: 81290000000  ← 1.25GB of dirty data
--- Last checkpoint at: 80540000000   ← redo log contains 2GB of unflushed changes
+-- Pages flushed up to: 82370000000  ← oldest dirty page is 170MB of redo behind
+-- Last checkpoint at: 82350000000   ← 190MB of redo not yet checkpointed
 
 SELECT @@innodb_redo_log_capacity;   -- 209715200 (200MB — WAY too small!)
--- Checkpoint age: 2GB >> redo capacity (200MB) → emergency checkpoints firing constantly
+-- Checkpoint age: 190MB of a 200MB log → InnoDB is in forced (sync) flushing
 
--- Checkpoint events:
-SHOW GLOBAL STATUS LIKE 'Innodb_checkpoint%';
--- Innodb_checkpoint_age: huge value relative to log size
+-- The same numbers from status variables (8.0.30+):
+SHOW GLOBAL STATUS LIKE 'Innodb_redo_log_%_lsn';
+-- Innodb_redo_log_current_lsn - Innodb_redo_log_checkpoint_lsn = checkpoint age
 ```
 
 **Read it like this.** Two independent ratios are being computed in that diagnosis block,
@@ -685,15 +695,17 @@ writer run". The first comes back healthy, which is what makes the second the an
     pages flushed up to             = 81,290,000,000
     last checkpoint at              = 80,540,000,000
 
-    dirty but unflushed  = 82,540,000,000 - 81,290,000,000 = 1.25 GB
-    checkpoint age       = 82,540,000,000 - 80,540,000,000 = 2.00 GB
-    redo capacity        = innodb_redo_log_capacity        = 0.20 GB
+    oldest dirty page    = 82,540,000,000 - 82,370,000,000 = 170 MB of redo
+    checkpoint age       = 82,540,000,000 - 82,350,000,000 = 190 MB
+    redo capacity        = innodb_redo_log_capacity        = 210 MB (200 MiB)
 
-    ratio = 2.00 GB / 0.20 GB = 10x over capacity          the actual bug
+    ratio = 190 MB / 210 MB = 0.90 of capacity             the actual bug
 ```
 
-A checkpoint age 10x larger than the entire redo log means InnoDB is firing a sharp
-checkpoint continuously — it can never let the write head advance. That is why raising
+A checkpoint age at 90% of the redo log means the write head is about to lap the
+checkpoint, so InnoDB keeps forcing synchronous flushes of the oldest dirty pages and
+makes writers wait for them. The checkpoint age can never exceed the capacity; it sits
+pinned just under it, which is the signature to look for. That is why raising
 `innodb_redo_log_capacity` to 2G fixed a latency problem that a 91.4% hit rate said was
 not a memory problem.
 
@@ -709,7 +721,7 @@ than a peak-hour burst":
 ```
 
 A 10x larger log buys a 10x longer runway at the same 50MB/s. The background flusher
-was already capable of clearing 1.25GB of dirty pages — it simply needed more than four
+was already capable of keeping up with the dirty pages — it simply needed more than four
 seconds in which to do it, which is why no maintenance window was needed at all and the
 disks were never touched.
 

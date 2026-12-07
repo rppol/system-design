@@ -8,10 +8,9 @@
 > you. Join-algorithm cost crossovers and generic `EXPLAIN` reading live in
 > [SQL Query Optimization](../sql_query_optimization/sql_query_optimization.md) — read that
 > first if you have not; this file builds on its cost-model vocabulary rather than
-> re-deriving it. **Version anchor (2026-10-19)**: PostgreSQL 18 is current stable; every
-> GUC name, default and behaviour below is PG18 unless tagged `[PG19]`. PG19 reached RC1 on
-> 15 October 2026 and GA is planned for 19 November 2026; a release candidate can still take
-> a fix before GA, so re-check a `[PG19]` default against the final release notes.
+> re-deriving it. **Version anchor (2026-12-07)**: PostgreSQL 19.0 (released 2026-11-19) is
+> current stable; every GUC name, default and behaviour below is PG19. Items tagged `[PG19]`
+> are new in 19, and §6 lists the 19 planner changes from the release notes.
 
 ---
 
@@ -180,6 +179,7 @@ populate it (§10 covers this as a standing trap).
 | `Parallel Index / Index-Only Scan` | Workers divide leaf-page ranges of a B-tree | Index exceeds `min_parallel_index_scan_size` (default `512kB`) |
 | `Parallel Hash Join` | All workers cooperatively build **one shared** hash table, then each probes it | Both a parallel-safe outer scan and a build side worth sharing |
 | `Parallel Append` | Each worker takes whole branches of a `UNION ALL` / partition set | Partitioned tables or `UNION ALL` queries — see also partition-wise joins in the parent module |
+| Parallel TID Range Scan | `[PG19]` Workers divide the block range of a `ctid` range predicate | A `WHERE ctid >= '(N,0)' AND ctid < '(M,0)'` scan over a large table, such as one batch of a chunked backfill |
 
 **Leader participation**: the process that ran the planner is also a worker by default — it
 executes part of the parallel subplan itself while waiting on the others, rather than sitting
@@ -197,10 +197,10 @@ expensive-to-produce) compiled code on top of the previous level:
 | `jit_optimize_above_cost` | `500000` | Run LLVM's optimization passes over that compiled code — better code, slower to produce |
 | `jit_inline_above_cost` | `500000` | Additionally inline small functions and operators into the compiled expression — best code, most compile time |
 
-`[PG19]` The `jit` GUC itself defaults to `on` in every currently-shipped stable release
-(PG12 through PG18), but **PostgreSQL 19 flips the default to `off`**, per the committed
+`[PG19]` The `jit` GUC itself **defaults to `off`** in PostgreSQL 19, per the committed
 change to `jit` (`pgsql-committers`, "jit: Change the default to off") and PG19's own release
-notes. The commit's stated reason: JIT reliably helps large analytical scans but "may be so
+notes; from PG12 through PG18 it defaulted to `on`. The thresholds above only matter once
+`jit = on`. The commit's stated reason: JIT reliably helps large analytical scans but "may be so
 expensive it completely outweighs the JIT benefits for shorter queries," most large-scale
 deployments including the major managed-Postgres vendors already disabled it by default, and
 the new default aligns core with that established practice. §6 below walks the pathology this
@@ -229,7 +229,7 @@ other operations." Three values:
 | `io_method` | Default? | Mechanism | Platform |
 |---|---|---|---|
 | `sync` | No | The pre-PG18 blocking-read behaviour, kept for troubleshooting/compatibility | All |
-| `worker` | **Yes** (PG18 default) | Dedicated background I/O workers (count set by `io_workers`, default `3`) perform reads on the backend's behalf | All (Linux, macOS, Windows) |
+| `worker` | **Yes** | Dedicated background I/O workers perform reads on the backend's behalf. `[PG19]` The pool sizes itself between `io_min_workers` and `io_max_workers` (with `io_worker_idle_timeout` and `io_worker_launch_interval`); the fixed `io_workers` count of PG18 is removed | All (Linux, macOS, Windows) |
 | `io_uring` | No | Hands read requests to the Linux kernel's `io_uring` interface, sharing a ring buffer with the kernel to cut syscall overhead | Linux only, kernel 5.1+, and PostgreSQL must be built `--with-liburing` |
 
 `effective_io_concurrency` and `maintenance_io_concurrency` (both default `16`) now also
@@ -249,7 +249,7 @@ latency, queue depth support, and how cold the cache really is.
 | `enable_seqscan` / `enable_nestloop` / etc. | Core, session-settable GUCs | Blunt on/off switches per plan-node type — a **diagnostic** tool ("does disabling this change the plan?"), not a targeted fix; flipping one off can push every other query on the connection onto a worse plan |
 | `pg_hint_plan` | Out-of-tree extension (third-party, not in PostgreSQL core or `contrib`) | Oracle/MySQL-style `/* comment */` hints embedded in SQL text; the closest thing Postgres has had to inline plan hints, for over a decade, precisely because core never shipped one |
 | CTE materialization fence | Core, `AS MATERIALIZED` / `AS NOT MATERIALIZED` `[PG12]` | An accidental optimization fence before PG12 (multiply-referenced CTEs always materialized); made explicit and controllable in PG12 — full mechanics in [SQL Query Optimization §6](../sql_query_optimization/sql_query_optimization.md), not re-derived here |
-| `pg_plan_advice` / `pg_stash_advice` | `[PG19]`, in-core `contrib` module | Attaches verified "advice" to a specific query id so a plan you have checked stops flipping when statistics change — see §12 for exactly what "in-core" and "beta" mean here |
+| `pg_plan_advice` / `pg_stash_advice` | `[PG19]`, in-core `contrib` modules | `pg_plan_advice` constrains the planner with advice tags (`JOIN_ORDER(f d)`, `HASH_JOIN(d)`, `SEQ_SCAN(f)`) set in `pg_plan_advice.advice`; `pg_stash_advice` stores advice per query id and applies it by itself — see §12 |
 
 ---
 
@@ -289,14 +289,14 @@ processes, and whether to spend extra planning time compiling the winning plan's
 ```
 Gather  (cost=1000.00..21877.03 rows=50000 width=24)
         (actual time=0.412..145.223 rows=50000 loops=1)
-  Workers Planned: 4
-  Workers Launched: 4
+  Workers Planned: 3
+  Workers Launched: 3
   ->  Parallel Seq Scan on events  (cost=0.00..15877.03 rows=12500 width=24)
                                    (actual time=0.089..120.451 rows=12500 loops=4)
         Filter: (created_at > (now() - '30 days'::interval))
         Rows Removed by Filter: 375000
 ```
-*Reading it: `loops=4` means this node ran once per worker (leader included), each returning
+*Reading it: `loops=4` means this node ran in four processes (three workers plus the leader), each returning
 about a quarter of the 50,000-row total — `rows=` on a parallel node is per-worker, `Gather`'s
 own `rows=` is the reassembled total. `Workers Planned` came from the tripling formula in §6;
 `Workers Launched` can fall short of it at runtime (§6, §10) if the shared worker pool is
@@ -465,15 +465,42 @@ hurts a 2ms query far more, proportionally, than a 2-second one.
 
 Under `io_method = sync` (the pre-PG18 behaviour), a backend performing a sequential scan
 issues one blocking read, waits for it, processes the page, then issues the next — I/O and
-CPU never overlap within that backend. Under `io_method = worker` (the PG18 default), the
-backend can queue several page-read requests at once and hand them to a pool of `io_workers`
-(default `3`) background processes, so the kernel can service multiple reads concurrently
+CPU never overlap within that backend. Under `io_method = worker` (the default since PG18), the
+backend can queue several page-read requests at once and hand them to a pool of background
+I/O workers, which PG19 grows and shrinks between `io_min_workers` and `io_max_workers`, so
+the kernel can service multiple reads concurrently
 while the backend keeps processing pages it already has. `io_method = io_uring` does the same
 queuing without a separate worker-process hop, submitting requests directly into a ring
 buffer shared with the Linux kernel — available only on Linux with kernel 5.1+ and a
 PostgreSQL build compiled `--with-liburing`. Setting `io_method = io_uring` on a platform or
 build lacking that support is a startup-time configuration error, not a silent fallback —
 verify the build was compiled with `liburing` support before relying on it in production.
+`[PG19]` `EXPLAIN (ANALYZE, IO)` reports the asynchronous I/O a query issued, so you can see
+whether reads were in flight together instead of guessing from timing.
+
+### PostgreSQL 19 Planner Changes `[PG19]`
+
+The PG19 release notes list these optimizer changes. Each one can change a plan on upgrade
+with no SQL edit, so re-run `EXPLAIN` on your top queries after the upgrade.
+
+| Change (release-notes wording, shortened) | What it means for a plan |
+|---|---|
+| `NOT IN` can become an `ANTI JOIN` when NULLs are not present | A `WHERE id NOT IN (SELECT ...)` over `NOT NULL` columns can use a hash or merge anti join, not a per-row subplan |
+| More `LEFT JOIN`s can become `ANTI JOIN`s | The `LEFT JOIN ... WHERE b.id IS NULL` idiom gets an anti join in more cases |
+| Memoize for `ANTI JOIN`s with a unique inner side | A nested-loop anti join can cache inner lookups for repeated outer keys |
+| Some aggregate processing can run before joins | A partial aggregate below the join shrinks the rows the join must process |
+| Better semijoin planning; hash join handles `NULL` join keys better | `EXISTS` / `IN` plans and hash joins over nullable keys can change shape |
+| `Append` and `MergeAppend` can consider explicit incremental sorts | A child already sorted on a key prefix can feed the merge through an incremental sort, not a full sort |
+| Constant folding: `IS [NOT] DISTINCT FROM NULL` becomes `IS [NOT] NULL`; `IS [NOT] DISTINCT FROM` becomes `=` / `<>` on proven non-nullable inputs; `COALESCE()` and `ROW(...) IS [NOT] NULL` skip arguments that cannot matter | The planner works on the simpler form of a NULL-safe predicate and skips arguments that cannot change the result |
+| Faster join selectivity math at large statistics targets | Raising `default_statistics_target` costs less planning time |
+| Proper statistics for functions that return `boolean`; extended statistics on virtual generated columns | `WHERE is_active(row)`-style predicates and expressions behind a virtual column get real estimates |
+| `pg_restore_extended_stats()` and `pg_clear_extended_stats()`; `pg_dump` can carry restorable extended statistics | A restored database can have its multi-column statistics back without waiting for `ANALYZE` |
+| Startup costs of partial paths are considered | The planner compares parallel (partial) paths on startup cost as well as total cost |
+| Memoize cache and lookup estimates appear in `EXPLAIN` | You can see why the planner chose Memoize |
+
+The executor side of 19 (radix sort, parallel TID range scans, table scans that set
+visibility-map bits) is covered in
+[Query Execution and Join Algorithms](../query_execution_and_join_algorithms/query_execution_and_join_algorithms.md).
 
 ---
 
@@ -531,10 +558,10 @@ point lookups, so the planner never even considers parallelizing them — there 
 tune here for small transactional queries; look at `min_parallel_table_scan_size` only for
 mid-sized tables that should be parallel and are not yet crossing the threshold.
 
-**Leave JIT at its PG18 default (`on`) only on genuinely analytical workloads**; on a
-connection pool mixing OLTP and reporting traffic, prefer PG19's new default (`off`) or, on
-PG18, lower `jit_above_cost`'s exposure by disabling JIT for the OLTP role specifically
-rather than cluster-wide.
+**Turn JIT on only for genuinely analytical workloads.** PG19 ships with `jit = off`; on a
+connection pool mixing OLTP and reporting traffic, keep that default cluster-wide and run
+`ALTER ROLE reporting SET jit = on` for the analytical role only. A cluster upgraded from 18
+that relied on JIT for long aggregations must turn it back on explicitly.
 
 **Do not adopt a columnar table AM for a table that needs fast single-row
 `UPDATE`/`DELETE`** — that access pattern is exactly what `heap` is built for; reach for a
@@ -619,15 +646,28 @@ Diagnose by checking concurrent parallel query load at the time, not by re-tunin
 in isolation.
 
 **Q: A fast, well-indexed OLTP query suddenly gets slower right after a bulk load — what should you check first?**
-**Short:** Check whether stale post-load statistics inflated the estimated cost past jit_above_cost, triggering unwanted JIT compilation.
+**Short:** Check for stale post-load statistics, which cause bad plans and, where JIT is on, can push the cost past jit_above_cost and trigger compilation.
 
 Two separate mechanisms produce this exact symptom and both trace back to statistics:
-mis-sized join/scan choices from stale row counts (the classic cause), and — less obviously —
-an inflated cost estimate crossing `jit_above_cost` (default `100000`) and triggering LLVM
+mis-sized join/scan choices from stale row counts (the classic cause), and — less obviously,
+on a server with `jit = on` (the default through PG18; PG19 ships it `off`) — an inflated
+cost estimate crossing `jit_above_cost` (default `100000`) and triggering LLVM
 compilation of a query that used to run in a couple of milliseconds. `ANALYZE` the affected
 table first; if the query is still slow, compare `EXPLAIN (ANALYZE)` with and without `SET
 jit = off` for that session to isolate whether JIT compile time, not the plan itself, is the
 new cost.
+
+**Q: PostgreSQL 19 turned JIT off by default, so when should you turn it back on?**
+**Short:** Turn JIT on only for long analytical queries where expression evaluation dominates, scoped to that role, since compile time outweighs the gain on short queries.
+
+The JIT decision is made from the *estimated* plan cost before execution, so with `jit = on`
+any query whose estimate crosses `jit_above_cost` (`100000`) pays LLVM compile time, even a
+misestimated 2ms lookup. The commit that flipped the default says the compile step "may be so
+expensive it completely outweighs the JIT benefits for shorter queries". JIT earns its keep on
+multi-second scans and aggregations over millions of rows, where per-row expression cost
+dominates. Enable it per role or per session (`ALTER ROLE reporting SET jit = on`), confirm the
+gain by running the query once with and once without it, and leave the OLTP roles at the
+default `off`.
 
 **Q: Why does a correlated predicate like "WHERE city = 'San Francisco' AND state = 'CA'" get badly misestimated?**
 **Short:** The planner multiplies each column's independent selectivity together, which massively undercounts when the columns are not actually independent.
@@ -639,6 +679,18 @@ state almost deterministically — so the product of two individually-plausible 
 (a common state times a rare city) produces an estimate far below the truth. §6 works this
 to a concrete number: 48 estimated rows against 50,000 actual, a roughly 1,000x miss that
 flips the join algorithm the planner should have picked.
+
+**Q: Why can a NOT IN subquery get a different plan after upgrading to PostgreSQL 19?**
+**Short:** PG19 can turn NOT IN into an anti join when NULLs are not present, so a per-row subplan can become a hash or merge anti join.
+
+`x NOT IN (SELECT y ...)` returns no rows at all when the subquery yields a NULL, because the
+comparison with that NULL is unknown. An anti join does not have that behaviour, so before 19
+the planner could not rewrite `NOT IN` and ran it as a subplan, hashed if it fit in
+`work_mem` and re-executed per row if not. The PG19 release notes add the conversion "when
+NULLs are not present", and also convert more `LEFT JOIN ... WHERE b.id IS NULL` forms to anti
+joins and allow Memoize on anti joins with a unique inner side. Declare the columns on both
+sides `NOT NULL` so the planner can prove the condition, or write `NOT EXISTS`, which was
+always an anti join candidate.
 
 **Q: You just ran CREATE STATISTICS and the next query's estimate did not change — why?**
 **Short:** A newly created statistics object holds no data until the next ANALYZE runs against that table.
@@ -670,7 +722,7 @@ SSD controller's sequential read-ahead advantage, not seek latency. Changing thi
 reprices every index-vs-seq-scan decision in the planner simultaneously, because it appears
 in every index-scan cost formula.
 
-**Q: Walk through how PostgreSQL prices a sequential scan.**
+**Q: How does PostgreSQL price a sequential scan?**
 **Short:** Seq scan cost is seq_page_cost times pages read, plus (cpu_tuple_cost + cpu_operator_cost) times every row scanned.
 
 `cost = seq_page_cost x pages + (cpu_tuple_cost + cpu_operator_cost) x rows`. The disk term
@@ -712,15 +764,18 @@ specific common value **combinations**, which is the most precise fix when a par
 `city`/`state` example in §6 uses both `dependencies` and `mcv` together.
 
 **Q: What can PostgreSQL never parallelize, regardless of GUC tuning?**
-**Short:** The write phase of INSERT/UPDATE/DELETE, any function not marked PARALLEL SAFE, and cursors held open across transactions.
+**Short:** Any query that writes or locks rows, any query calling a PARALLEL UNSAFE function, and any query that may run incrementally, such as a cursor.
 
-Three categories stay serial no matter how the parallel GUCs are tuned: the actual row
-modification in data-changing statements always happens in the leader (though the read-side
-subplan feeding an `UPDATE`/`DELETE` can itself be parallel); any function or operator not
-explicitly marked `PARALLEL SAFE` forces the whole plan back to serial, because the planner
-cannot prove it is safe to run concurrently across workers; and `WITH HOLD` cursors, which
-must survive past the transaction that opened them, are incompatible with the transient
-worker processes a parallel plan depends on.
+Three categories stay serial no matter how the parallel GUCs are tuned. A query that writes
+data or locks rows (`INSERT`, `UPDATE`, `DELETE`, `SELECT ... FOR UPDATE`, or a data-modifying
+CTE) gets no parallel plan at all; the exceptions are `CREATE TABLE ... AS`, `SELECT INTO`,
+`CREATE MATERIALIZED VIEW` and `REFRESH MATERIALIZED VIEW`, whose `SELECT` part can run in
+parallel. A query that calls any function marked `PARALLEL UNSAFE` stays serial, and
+user-defined functions are `PARALLEL UNSAFE` unless declared otherwise; a `PARALLEL
+RESTRICTED` function does not block the plan but runs only in the leader. And a query that
+might be suspended mid-run never goes parallel: a `DECLARE CURSOR` cursor and a PL/pgSQL
+`FOR x IN query LOOP` both run serially, because the parallel workers cannot be held open
+while client or loop code runs between fetches.
 
 **Q: What is the pluggable table access method API, and what does it actually let you change?**
 **Short:** Since PostgreSQL 12, table storage is a pluggable interface, letting a table use a non-heap access method like a columnar layout.
@@ -738,14 +793,14 @@ OLTP schemas never need to leave `heap` at all.
 Before PG18, a backend's sequential or bitmap heap scan issued one blocking read, waited,
 processed the page, then issued the next — I/O and CPU never overlapped within that backend.
 `io_method` now selects how reads are queued: `sync` keeps the old blocking behaviour,
-`worker` (the PG18 default) hands queued reads to a small pool of background I/O workers
-(`io_workers`, default `3`), and `io_uring` submits them directly to the Linux kernel's
+`worker` (the default) hands queued reads to a pool of background I/O workers, which PG19
+sizes on its own between `io_min_workers` and `io_max_workers`, and `io_uring` submits them directly to the Linux kernel's
 `io_uring` interface on supported Linux builds. No official PostgreSQL source publishes a
 specific speedup multiplier for this change — the documented benefit is the mechanism
 (overlapping I/O and CPU on cold-cache scans), not a benchmark number.
 
 **Q: How did PostgreSQL historically achieve plan stability without an in-core hint mechanism, and what does PG19 change?**
-**Short:** Postgres relied on out-of-tree pg_hint_plan and blunt enable_* GUCs; PG19 (GA planned 19 November 2026) adds pg_plan_advice, an in-core advice module keyed by query id.
+**Short:** Postgres relied on out-of-tree pg_hint_plan and blunt enable_* GUCs; PostgreSQL 19 adds pg_plan_advice and pg_stash_advice, in-core modules that pin plans by query id.
 
 Core PostgreSQL never shipped Oracle/MySQL-style inline hints; the levers available were the
 `enable_*` GUCs (blunt, session-wide, diagnostic rather than targeted), statistics tuning,
@@ -753,9 +808,12 @@ query rewriting, and the third-party out-of-tree extension `pg_hint_plan` for SQ
 hints. `[PG19]` `pg_plan_advice`, plus its companion `pg_stash_advice`, changes this by
 shipping as an **in-core `contrib` module** — not a third-party extension — that attaches
 verified advice to a specific query id, so a plan you have checked stays pinned even after
-statistics change underneath it. It ships in PostgreSQL 19, which reached RC1 on 15 October
-2026 with GA planned for 19 November 2026; on PG18 and earlier, the out-of-tree `pg_hint_plan` is still the usual
-way to pin a plan.
+statistics change underneath it. You generate advice with `EXPLAIN (PLAN_ADVICE)`, which
+prints tags such as `JOIN_ORDER(f d)` and `HASH_JOIN(d)`, keep the tags you want, and set them
+in `pg_plan_advice.advice`. Advice constrains the planner but cannot force a plan it would
+never consider; an impossible request shows up as a `Disabled: true` node. It ships in
+PostgreSQL 19 (released 2026-11-19); on PG18 and earlier, the out-of-tree `pg_hint_plan` is
+still the usual way to pin a plan.
 
 **Q: How does pg_plan_advice differ from pg_hint_plan?**
 **Short:** pg_hint_plan is a third-party out-of-tree extension using inline SQL comments; pg_plan_advice is an in-core PG19 contrib module keyed by query id, not query text.

@@ -59,7 +59,7 @@ flowchart LR
     t2(["Thread 2"]) --> bag
     t3(["Thread 3"]) --> bag
     t4(["Thread 4"]) -.->|"waits up to<br/>connectionTimeout 30s"| bag
-    bag -.->|"none freed<br/>in 30s"| ex(["SQLTimeoutException"])
+    bag -.->|"none freed<br/>in 30s"| ex(["SQLTransientConnection<br/>Exception"])
 
     bag --> e1["PoolEntry 1<br/>IN USE"]
     bag --> e2["PoolEntry 2<br/>IN USE"]
@@ -81,7 +81,7 @@ flowchart LR
     class ex lossN
 ```
 
-Three threads hold checked-out PoolEntries from the lock-free `ConcurrentBag`; a fourth thread waits up to `connectionTimeout` (30s) and throws `SQLTimeoutException` if none free up in time. HikariCP evicts entries in the background via `idleTimeout` (10 min) and `maxLifetime` (30 min), and sends a keepalive query every `keepaliveTime` (30s) to prevent TCP RST.
+Three threads hold checked-out PoolEntries from the lock-free `ConcurrentBag`; a fourth thread waits up to `connectionTimeout` (30s) and throws `SQLTransientConnectionException` ("Connection is not available, request timed out after 30000ms") if none free up in time. HikariCP evicts entries in the background via `idleTimeout` (10 min) and `maxLifetime` (30 min), and pings idle connections every `keepaliveTime` (30s in the config below, 2 min by default) so a firewall or the database does not drop them.
 
 **PgBouncer Transaction Pooling — Multiplexing**
 
@@ -119,13 +119,13 @@ xychart-beta
     bar "With PgBouncer" [50, 50]
 ```
 
-Without PgBouncer, 50 pods at HikariCP pool size 10 already sit at PostgreSQL's `max_connections=500` limit, and scaling to 200 pods during peak drives 2000 connections — a crash. With PgBouncer (DaemonSet or sidecar), the same 50-to-200 pod scale-out only grows PgBouncer's client-side connections; `server_pool_size=50` keeps actual PostgreSQL connections flat at 50.
+Without PgBouncer, 50 pods at HikariCP pool size 10 already sit at PostgreSQL's `max_connections=500` limit, and scaling to 200 pods during peak drives 2000 connections — a crash. With PgBouncer (DaemonSet or sidecar), the same 50-to-200 pod scale-out only grows PgBouncer's client-side connections; `default_pool_size=50` keeps actual PostgreSQL connections flat at 50.
 
 The two bars come from two different arithmetics:
 
 ```
   without PgBouncer :  db_connections = pods x pool_size_per_pod
-  with PgBouncer    :  db_connections = pgbouncer_instances x server_pool_size
+  with PgBouncer    :  db_connections = pgbouncer_instances x default_pool_size
 ```
 
 **Stated plainly.** "Without a pooler, every pod you add multiplies straight through to the database; with one, the database sees a constant that has nothing to do with your pod count."
@@ -135,7 +135,7 @@ The two bars come from two different arithmetics:
 | `pods` | Application replicas, set by the HPA — a number that changes on its own during traffic spikes |
 | `pool_size_per_pod` | HikariCP `maximum-pool-size` inside each pod |
 | `pgbouncer_instances` | PgBouncer processes, typically one per Kubernetes node (DaemonSet) — grows with nodes, not pods |
-| `server_pool_size` | PgBouncer's cap on real PostgreSQL connections per user+database pair |
+| `default_pool_size` | PgBouncer's cap on real PostgreSQL connections per user+database pair |
 | `max_connections` | The PostgreSQL-side ceiling both formulas are measured against |
 
 **Walk one example.** The scale-out drawn in the chart, `pool_size = 10` and `max_connections = 500`:
@@ -145,14 +145,14 @@ The two bars come from two different arithmetics:
   without PgBouncer   50  x   10  =        500          exactly at the limit
   without PgBouncer  200  x   10  =       2000          4x over -> refused, crash
 
-  with PgBouncer (server_pool_size = 50, one instance per node)
+  with PgBouncer (default_pool_size = 50, one instance per node)
                       50      --            50          10% of the limit
                      200      --            50          unchanged
 ```
 
 The difference is not that PgBouncer is more efficient. It is that `pods` left the equation entirely. The first formula has an input the platform's autoscaler controls; the second has only inputs you control.
 
-**Why the sidecar variant fails.** Running PgBouncer inside each pod rather than per node puts `pods` right back into the formula — `200 pods x server_pool_size 5 = 1000` connections, still double the limit. The multiplexing only pays off when the pooler is *shared*, which is what the DaemonSet placement in Section 6 buys.
+**Why the sidecar variant fails.** Running PgBouncer inside each pod rather than per node puts `pods` right back into the formula — `200 pods x default_pool_size 5 = 1000` connections, still double the limit. The multiplexing only pays off when the pooler is *shared*, which is what the DaemonSet placement in Section 6 buys.
 
 ---
 
@@ -180,8 +180,8 @@ spring:
       keepalive-time: 30000        # Send keepalive query every 30s to prevent TCP RST
 
       # Validation
-      connection-test-query: SELECT 1  # Validation query (for old JDBC drivers)
-      # PostgreSQL driver supports isValid() — no need for test-query with PG JDBC 42+
+      # connection-test-query: SELECT 1   # only for pre-JDBC4 drivers. Leave unset:
+      # pgjdbc supports isValid(), which HikariCP uses when no test query is set
 
       # Leak detection (development only — high overhead)
       leak-detection-threshold: 60000  # Warn if connection held > 60s
@@ -408,7 +408,7 @@ auth_file = /etc/pgbouncer/userlist.txt
 pool_mode = transaction    # Connection returned after each transaction
 
 # Server connection limits
-server_pool_size = 20      # Max server connections per user+database pair
+default_pool_size = 20     # Max server connections per user+database pair
 max_client_conn = 1000     # Max total client connections accepted
 
 # Server connection lifecycle
@@ -570,7 +570,7 @@ DaemonSet placement (one PgBouncer per node, shared over a localhost socket by e
 | Concern | No pooling | App-level pool | PgBouncer proxy |
 |---------|------------|-----------------|------------------|
 | Connection overhead | Per-request | Amortized | Amortized (lower) |
-| DB connections held | 1 per active req | pool_size per inst | server_pool_size |
+| DB connections held | 1 per active req | pool_size per inst | default_pool_size |
 | Prepared statements | Per connection | Per connection | Protocol-level kept (1.21+); SQL `PREPARE` lost in txn mode |
 | Session variables | Per connection | Per connection | Lost in txn mode |
 | Operational overhead | None | Low | Medium (extra service) |
@@ -714,7 +714,7 @@ Without connection validation, the invalid connection is returned to the pool as
 **Q: What is the connection overhead of PostgreSQL and why does it matter for serverless workloads?**
 **Short:** PostgreSQL connection setup takes 5-10ms, which can exceed a short Lambda invocation's own execution time.
 
-Establishing a PostgreSQL connection requires: TCP three-way handshake (~0.3ms), TLS handshake (~1–2ms), PostgreSQL authentication (md5/scram-sha-256 challenge-response, ~1–2ms), PostgreSQL session initialization (process fork, shared memory setup, pg_hba.conf check, ~2–3ms). Total: 5–10ms per connection establishment. For a Lambda function with a 5ms execution time that establishes a new PostgreSQL connection per invocation, connection setup is 2× the function's own execution time. With 1000 Lambda invocations/second, 1000 connections are established/torn down per second — PostgreSQL forks and kills 1000 backend processes per second, overwhelming the server. Fix: AWS RDS Proxy or a long-lived PgBouncer instance absorbs Lambda connection spikes.
+Establishing a PostgreSQL connection requires: TCP three-way handshake (~0.3ms), TLS handshake (~1–2ms), PostgreSQL authentication (scram-sha-256 challenge-response, ~1–2ms), PostgreSQL session initialization (process fork, shared memory setup, pg_hba.conf check, ~2–3ms). Total: 5–10ms per connection establishment. For a Lambda function with a 5ms execution time that establishes a new PostgreSQL connection per invocation, connection setup is 2× the function's own execution time. With 1000 Lambda invocations/second, 1000 connections are established/torn down per second — PostgreSQL forks and kills 1000 backend processes per second, overwhelming the server. Fix: AWS RDS Proxy or a long-lived PgBouncer instance absorbs Lambda connection spikes.
 
 **Q: How does idle_in_transaction_session_timeout protect the database?**
 **Short:** idle_in_transaction_session_timeout auto-terminates stalled transactions that would otherwise hold locks and block VACUUM.
@@ -741,7 +741,7 @@ PgBouncer never looks inside a query: it hands a client's transaction to any fre
 
 Before PostgreSQL 17, a TLS connection sent an `SSLRequest` packet, waited for a one-byte `S`, and only then started the TLS handshake. With `sslnegotiation=direct` the client sends a TLS `ClientHello` (ALPN `postgresql`) right after the TCP connect, which removes one round trip: negligible at 0.3 ms inside a zone, about 70 ms per connection across regions, where serverless functions and reconnect storms pay it on every cold start. libpq allows it only with `sslmode=require` or stricter, so it cannot fall back to plaintext. The server must be 17+, and any pooler, proxy or load balancer between client and server must understand a direct TLS start; one that waits for `SSLRequest` drops the connection. Enable it per connection string after testing the whole path.
 
-**Q: Explain AWS RDS Proxy and when to use it.**
+**Q: What is AWS RDS Proxy and when should you use it?**
 **Short:** AWS RDS Proxy is a managed pooler that absorbs Lambda connection spikes and preserves connections through Multi-AZ failover.
 
 AWS RDS Proxy is a managed connection pooler that sits between your application and an RDS/Aurora database. It uses IAM authentication for security, stores database credentials in Secrets Manager, and maintains a persistent connection pool to the database. Applications (especially Lambda functions) connect to the Proxy endpoint, which handles pooling transparently. Key features: (1) Absorbs Lambda connection spikes (thousands of function invocations → dozens of database connections). (2) Automatic failover: RDS Proxy preserves client connections during RDS Multi-AZ failover, reducing application-visible downtime. (3) IAM authentication: no database passwords in application code. Use when: Lambda-to-RDS, ECS tasks that scale rapidly, or any workload where managing PgBouncer infrastructure is undesirable.
@@ -749,7 +749,7 @@ AWS RDS Proxy is a managed connection pooler that sits between your application 
 **Q: How do you configure HikariCP for optimal performance with Spring Data JPA?**
 **Short:** Tuning HikariCP for JPA means sizing the pool for real concurrency and disabling Open Session in View to stop connection exhaustion.
 
-Spring Boot auto-configures HikariCP when `spring-boot-starter-data-jpa` is on the classpath. Key settings for JPA: (1) `maximum-pool-size`: match to concurrency needs, not JPA default (10). (2) `max-lifetime = 1800000` (30 min): prevents connections from staling; should be less than PostgreSQL's `tcp_keepalives_idle` and any firewall idle timeout. (3) `connection-timeout = 20000` (20s): shorter than typical HTTP request timeout to fail fast. (4) Disable `autoCommit = false` if using JPA transactions (Spring manages transactions explicitly). (5) JPA `spring.jpa.open-in-view = false`: prevents holding connections during view rendering (common source of pool exhaustion in web apps). The Open Session in View anti-pattern holds a connection from the start of the HTTP request to the end of view rendering — potentially blocking for seconds while HTML is rendered.
+Spring Boot auto-configures HikariCP when `spring-boot-starter-data-jpa` is on the classpath. Key settings for JPA: (1) `maximum-pool-size`: match to concurrency needs, not the HikariCP default (10). (2) `max-lifetime = 1800000` (30 min): prevents connections from staling; set it a few seconds shorter than any database, load balancer or firewall connection time limit. (3) `connection-timeout = 20000` (20s): shorter than typical HTTP request timeout to fail fast. (4) Set `auto-commit: false` together with `spring.jpa.properties.hibernate.connection.provider_disables_autocommit=true`: Hibernate then skips the autocommit check at transaction start and takes the connection only at the first statement, so a transaction that does slow non-database work first holds no connection during it. (5) JPA `spring.jpa.open-in-view = false`: prevents holding connections during view rendering (common source of pool exhaustion in web apps). The Open Session in View anti-pattern holds a connection from the start of the HTTP request to the end of view rendering — potentially blocking for seconds while HTML is rendered.
 
 **Q: How does ProxySQL differ from PgBouncer, and when do you need ProxySQL's extra capabilities?**
 **Short:** ProxySQL adds query-aware read/write splitting on top of connection pooling, which PgBouncer alone does not do.
@@ -764,12 +764,12 @@ When Patroni or RDS Multi-AZ promotes a replica to primary, every checked-out po
 **Q: What does PgBouncer's SHOW POOLS command tell you, and how do you diagnose pool exhaustion from it?**
 **Short:** SHOW POOLS counters reveal whether client demand, server pool sizing, or a connection leak is causing pool exhaustion.
 
-PgBouncer's `SHOW POOLS` reports per-pool counters such as `cl_active`, `cl_waiting`, `sv_active`, and `sv_idle` that reveal whether client demand is outrunning the server-side pool. `cl_active` counts client connections currently executing a query, `cl_waiting` counts clients queued because no server connection is free, `sv_active` counts server connections in use, and `sv_idle` counts server connections sitting ready. A healthy pool keeps `cl_waiting` at zero with a comfortable margin of `sv_idle`; sustained `cl_waiting > 0` means `server_pool_size` needs to grow or queries are holding connections too long. If `sv_idle` stays near zero while `cl_active` is also low, connections are likely leaking — not returned promptly after each transaction in transaction-pooling mode. Compare `cl_active` to `sv_active` as a multiplexing ratio: many clients mapped to few server connections confirms PgBouncer is working, while a ratio near 1:1 means multiplexing isn't happening at all; feed `SHOW POOLS` into a metrics pipeline on a fixed interval rather than checking it only after something breaks.
+PgBouncer's `SHOW POOLS` reports per-pool counters such as `cl_active`, `cl_waiting`, `sv_active`, and `sv_idle` that reveal whether client demand is outrunning the server-side pool. `cl_active` counts client connections currently executing a query, `cl_waiting` counts clients queued because no server connection is free, `sv_active` counts server connections in use, and `sv_idle` counts server connections sitting ready. A healthy pool keeps `cl_waiting` at zero with a comfortable margin of `sv_idle`; sustained `cl_waiting > 0` means `default_pool_size` needs to grow or queries are holding connections too long. If `sv_idle` stays near zero while `cl_active` is also low, connections are likely leaking — not returned promptly after each transaction in transaction-pooling mode. Compare `cl_active` to `sv_active` as a multiplexing ratio: many clients mapped to few server connections confirms PgBouncer is working, while a ratio near 1:1 means multiplexing isn't happening at all; feed `SHOW POOLS` into a metrics pipeline on a fixed interval rather than checking it only after something breaks.
 
 **Q: How do you size and isolate connection pools in a multi-tenant database serving many services?**
 **Short:** Multi-tenant pool isolation needs per-tenant PgBouncer pools with capped limits so one noisy tenant cannot starve the rest.
 
-Each tenant sharing a single PostgreSQL instance competes for the same fixed `max_connections` budget, so naive per-service pools multiplied across dozens of tenants quickly exceed it. The fix is a shared pooling layer (PgBouncer) with a separate pool per database or per tenant schema, each capped by a `server_pool_size` proportional to that tenant's actual concurrency needs rather than a uniform default. For noisy-neighbor protection, set per-pool `max_client_conn` limits so one high-traffic tenant cannot starve server connections away from smaller tenants, and consider a dedicated PgBouncer instance for tenants with strict latency SLAs. Monitor per-pool `cl_waiting` independently so exhaustion in one tenant's pool is visible without being masked by healthy aggregate metrics across the whole cluster. This isolation mirrors the RLS-based data isolation used elsewhere in multi-tenant systems — connection pooling needs the same per-tenant boundary thinking, not just a bigger shared pool.
+Each tenant sharing a single PostgreSQL instance competes for the same fixed `max_connections` budget, so naive per-service pools multiplied across dozens of tenants quickly exceed it. The fix is a shared pooling layer (PgBouncer) with a separate pool per database or per tenant schema, each capped by a `pool_size` (per database in `[databases]`, else `default_pool_size`) proportional to that tenant's actual concurrency needs rather than a uniform default. For noisy-neighbor protection, set `max_db_client_connections` and `max_user_client_connections` (PgBouncer 1.24+) so one high-traffic tenant cannot starve server connections away from smaller tenants, and consider a dedicated PgBouncer instance for tenants with strict latency SLAs. Monitor per-pool `cl_waiting` independently so exhaustion in one tenant's pool is visible without being masked by healthy aggregate metrics across the whole cluster. This isolation mirrors the RLS-based data isolation used elsewhere in multi-tenant systems — connection pooling needs the same per-tenant boundary thinking, not just a bigger shared pool.
 
 ---
 
@@ -789,7 +789,7 @@ Each tenant sharing a single PostgreSQL instance competes for the same fixed `ma
 
 ## 14. Case Study
 
-**Scenario**: A Spring Boot e-commerce application with 50 Kubernetes pods, each with HikariCP pool size 20. Total: 1000 connections to PostgreSQL. PostgreSQL `max_connections = 500` — at twice the limit. Developers observe sporadic `ConnectionAcquisitionTimeoutException` errors during peak traffic. Database CPU is 90% even though QPS is only 5K/second (a 4-core database should handle 20K+ QPS).
+**Scenario**: A Spring Boot e-commerce application with 50 Kubernetes pods, each with HikariCP pool size 20. Total: 1000 connections to PostgreSQL. PostgreSQL `max_connections = 500` — at twice the limit. Developers observe sporadic `SQLTransientConnectionException: Connection is not available, request timed out` errors during peak traffic. Database CPU is 90% even though QPS is only 5K/second (a 4-core database should handle 20K+ QPS).
 
 **Root cause analysis**:
 ```mermaid
@@ -804,7 +804,7 @@ PostgreSQL backend count: 1000 processes × 8MB RAM = 8GB RAM consumed by connec
 
 **Fixes applied**:
 1. PgBouncer DaemonSet (4 nodes × 1 PgBouncer each):
-   - Each PgBouncer: `server_pool_size = 25` → 4 PgBouncer × 25 = 100 PostgreSQL connections
+   - Each PgBouncer: `default_pool_size = 25` → 4 PgBouncer × 25 = 100 PostgreSQL connections
    - App pods connect to node-local PgBouncer (Unix socket)
    - PostgreSQL connections: 1000 → 100
 
@@ -832,7 +832,7 @@ PostgreSQL backend count: 1000 processes × 8MB RAM = 8GB RAM consumed by connec
 |--------|------------|
 | `pods × pool_size` | Connections the database is asked to hold. `50 × 20 = 1000` here |
 | `backends × RAM_per_backend` | Memory PostgreSQL burns on connection state alone, before caching a single page |
-| `pgbouncers × server_pool_size` | Connections the database actually holds after the fix. `4 × 25 = 100` |
+| `pgbouncers × default_pool_size` | Connections the database actually holds after the fix. `4 × 25 = 100` |
 | multiplexing ratio | Client connections ÷ server connections. How many app-side connections each real backend serves |
 | `idle_in_txn × stall_duration` | Connection-seconds destroyed by holding a transaction open across a remote API call |
 

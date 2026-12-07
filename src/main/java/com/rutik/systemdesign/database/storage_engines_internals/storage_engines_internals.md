@@ -21,7 +21,7 @@ A storage engine is the component of a database system responsible for storing, 
 
 ### Write-Ahead Log (WAL)
 
-Before any data page is modified, the change is written to the WAL (a sequential append-only file). On crash, the database replays WAL from the last checkpoint to recover in-progress transactions.
+Before any data page is modified, the change is written to the WAL (a sequential append-only file). On crash, the database replays WAL from the last checkpoint to restore every committed change that had not yet reached the data files.
 
 ```mermaid
 flowchart LR
@@ -55,7 +55,7 @@ WAL levels (PostgreSQL):
 
 The buffer pool is a memory-resident cache of disk pages. All reads go through the buffer pool; cache misses trigger a disk read. All writes update the buffer pool page (making it "dirty") without immediately writing to disk.
 
-**LRU-K eviction (PostgreSQL clock-sweep, InnoDB LRU with young/old sublists)**: evicts pages not recently accessed. InnoDB uses a 5/8 (young sublist) + 3/8 (old sublist) split to protect frequently accessed pages from being evicted by large scans.
+**Scan-resistant eviction (PostgreSQL clock-sweep with per-buffer usage counts, InnoDB midpoint-insertion LRU with young/old sublists)**: evicts pages not recently accessed. InnoDB uses a 5/8 (young sublist) + 3/8 (old sublist) split to protect frequently accessed pages from being evicted by large scans.
 
 ```mermaid
 pie showData
@@ -642,10 +642,10 @@ Production PostgreSQL with 64GB RAM but `shared_buffers=128MB` (default). Hot pa
 An application keyed on UUID v4 inserted at random positions throughout the index rather than appending at one end, so every full leaf page anywhere in the tree could split at any moment. Fix: set `FILLFACTOR=70` on the index to leave 30% free space, reducing split frequency. The better fix is to remove the randomness: UUIDv7 (standardised in RFC 9562) and ULID both prefix a millisecond timestamp, so new keys cluster at the right-hand edge of the tree, where splits are cheap and the hot pages stay in cache.
 
 **Pitfall 5: LSM compaction falling behind**
-Write throughput exceeded compaction throughput → L0 files accumulate → read latency degrades → reads trigger more compaction → positive feedback loop. Fix: throttle ingestion rate, increase `compaction_throughput_mb_per_sec`, add compaction threads.
+Write throughput exceeded compaction throughput → L0 files accumulate → read latency degrades → reads trigger more compaction → positive feedback loop. Fix: throttle ingestion rate, raise the compaction budget (`compaction_throughput` in Cassandra's `cassandra.yaml`), and add compaction threads (`concurrent_compactors` in Cassandra, `max_background_jobs` in RocksDB).
 
 **Pitfall 6: Torn page without double-write buffer**
-Team disabled InnoDB double-write buffer (`innodb_doublewrite=OFF`) for 10% write performance gain. After power failure, several 16KB pages had only their first 4KB written. The pages were unreadable — not even crash recovery could fix them. The team had to restore from backup (4 hours of data loss). Always keep double-write enabled or use SSDs with power-loss protection.
+Team disabled InnoDB double-write buffer (`innodb_doublewrite=OFF`) for 10% write performance gain. After power failure, several 16KB pages had only their first 4KB written. The pages were unreadable — not even crash recovery could fix them. The team had to restore from backup (4 hours of data loss). Keep double-write enabled unless the storage stack guarantees atomic 16KB writes; power-loss protection on the SSD alone does not.
 
 ---
 
@@ -661,8 +661,8 @@ Team disabled InnoDB double-write buffer (`innodb_doublewrite=OFF`) for 10% writ
 | LMDB | CoW B+tree | Row | Embedded, read-heavy |
 | Cassandra | LSM (SSTables) | Wide-column | Write-heavy distributed |
 | ClickHouse | MergeTree | Columnar | Analytics |
-| Parquet | Columnar | Columnar | Data lake analytics |
-| WiredTiger | B+tree + LSM | Both | MongoDB default engine |
+| Apache Parquet | Columnar | Columnar | Data lake analytics |
+| WiredTiger | B-tree | Row | MongoDB default engine |
 | Amazon Aurora | Log-structured shared storage, 6-way quorum | Row | Managed MySQL/PostgreSQL OLTP |
 | Neon | Safekeepers + pageserver over object storage | Row | Serverless PostgreSQL, branching |
 | AlloyDB | Disaggregated regional storage + columnar engine | Row + in-memory columnar | Managed PostgreSQL OLTP/HTAP |
@@ -695,7 +695,7 @@ The WAL is an append-only sequence of all changes ever made to the database. By 
 **Q: What is write amplification in LSM-trees and how do you minimize it?**
 **Short:** Write amplification measures disk bytes written per application byte, reduced with larger SSTables or tiered compaction.
 
-Write amplification (WA) = bytes written to disk / bytes written by application. In Leveled Compaction (LCS), data moves through multiple levels: L0→L1→L2→L3. Each level-crossing rewrites the data. WA = sum over levels of (level_ratio), typically 10-30x. Minimization strategies: (1) Increase SSTable sizes (fewer compaction events). (2) Use Size-Tiered Compaction (STCS) which has lower WA (~10x) at cost of space amplification. (3) Tune `level0_file_num_compaction_trigger` to reduce premature compaction. (4) Use WA-optimized algorithms like RocksDB's Dynamic Leveled Compaction.
+Write amplification (WA) = bytes written to disk / bytes written by application. In Leveled Compaction (LCS), data moves through multiple levels: L0→L1→L2→L3. Each level-crossing rewrites the data. WA = sum over levels of (level_ratio), typically 10-30x. Minimization strategies: (1) Increase SSTable sizes (fewer compaction events). (2) Use Size-Tiered Compaction (STCS) which has lower WA (~10x) at cost of space amplification. (3) Tune `level0_file_num_compaction_trigger` to reduce premature compaction. (4) Separate large values from keys with RocksDB's integrated BlobDB (`enable_blob_files`), so compaction rewrites only keys and small blob pointers instead of the full values.
 
 **Q: Explain the difference between B+tree and LSM-tree for a workload with 10,000 writes/second and 100 reads/second.**
 **Short:** LSM-trees convert random writes into sequential ones, making them better suited to write-heavy workloads than B+trees.
@@ -720,7 +720,7 @@ In CoW trees (LMDB; ZFS and Btrfs use the same idea for filesystem metadata), ev
 **Q: What is tombstone accumulation in LSM-trees and how does it affect performance?**
 **Short:** LSM tombstones must be checked and skipped on every read until compaction removes them, degrading read latency.
 
-A delete in an LSM-tree writes a tombstone marker (a special delete record). The original row may still exist in older SSTables. During reads, the system must check all SSTables, find the tombstone, and skip the row — increasing read amplification. Tombstones are only removed during compaction when all SSTables containing the original row have been merged. In Cassandra with heavy deletes and slow compaction, tombstone count can reach millions, degrading read latency from <5ms to >500ms. Fix: tune `tombstone_compaction_interval`, use TTL-based expiry instead of explicit deletes, use TWCS with time-based data.
+A delete in an LSM-tree writes a tombstone marker (a special delete record). The original row may still exist in older SSTables. During reads, the system must check all SSTables, find the tombstone, and skip the row — increasing read amplification. Tombstones are only removed during compaction when all SSTables containing the original row have been merged, and only after `gc_grace_seconds` (default 864000, 10 days) has passed, so a replica that missed the delete can still learn it during repair. In Cassandra with heavy deletes and slow compaction, tombstone count can reach millions, degrading read latency from <5ms to >500ms. Fix: tune `tombstone_compaction_interval`, use TTL-based expiry instead of explicit deletes, use TWCS with time-based data.
 
 **Q: How does RocksDB's bloom filter reduce read amplification?**
 **Short:** A per-SSTable bloom filter skips files that definitely lack a key, cutting reads to one or two files per lookup.
@@ -743,9 +743,9 @@ In a mirrored MySQL setup the primary writes redo, binlog, data pages, the doubl
 Neon runs standard PostgreSQL as compute but redirects its storage. WAL goes to safekeepers, which replicate it with Paxos and acknowledge a commit when a quorum has it. The pageserver consumes that WAL and materializes page versions from base images plus WAL, keeping its long-term history in object storage. Because every past page version is addressable by LSN, creating a branch copies no data: the new timeline points at a parent timeline and LSN, and only pages it later modifies take new storage, so a branch of a 500 GB database takes seconds and costs almost nothing until it diverges. The same design makes compute disposable. Neon suspends a compute after 5 minutes of inactivity by default and restarts it in a few hundred milliseconds on the next connection; computes above 16 CU stay always on, and paid plans can turn suspension off. The costs are a cold buffer pool after every resume and page reads over the network, which is why latency-sensitive production branches usually disable scale to zero.
 
 **Q: What is the doublewrite buffer in InnoDB and is it still needed on modern SSDs?**
-**Short:** The doublewrite buffer prevents torn InnoDB pages on crash and can be safely disabled on power-loss-protected SSDs.
+**Short:** The doublewrite buffer prevents torn 16KB InnoDB pages, and it is safe to disable only when the storage stack guarantees atomic 16KB writes.
 
-The doublewrite buffer is a sequential area in the InnoDB tablespace where pages are written before being written to their actual locations. This prevents torn pages: if a crash occurs during the 16KB page write, InnoDB recovers the page from the doublewrite buffer. On modern SSDs with power-loss protection (PLP) capacitors (enterprise SSDs, NVMe with 'power loss data protection'), torn writes are guaranteed not to occur because the capacitor provides enough power to complete the in-flight write. With PLP SSDs, `innodb_doublewrite=OFF` is safe and eliminates ~10% write overhead. Consumer SSDs without PLP still need the doublewrite buffer.
+The doublewrite buffer is a sequential area where InnoDB writes pages before it writes them to their actual locations (since MySQL 8.0.20 it lives in separate `#ib_*.dblwr` files, not the system tablespace). This prevents torn pages: if a crash occurs during the 16KB page write, InnoDB recovers the page from the doublewrite buffer. Power-loss protection (PLP) capacitors on enterprise SSDs only guarantee that writes the drive has already accepted reach flash. They do not make a 16KB page write atomic: the host can lose power after the kernel has sent only some of the page's 4KB blocks. `innodb_doublewrite=OFF` is safe, and eliminates ~10% write overhead, only when the stack guarantees 16KB atomic writes, for example ZFS (copy-on-write, so a page is never half overwritten) or a device whose atomic write unit covers 16KB, used with `O_DIRECT`. `innodb_doublewrite=DETECT_ONLY` (MySQL 8.0.30 and later) writes only page metadata, so it detects a torn page without repairing it. On any other storage, consumer or enterprise, keep the doublewrite buffer on.
 
 **Q: How does columnar storage achieve 10-100x compression compared to row storage?**
 **Short:** Columnar storage compresses far better than row storage via delta, run-length, and dictionary encoding.
@@ -765,7 +765,7 @@ The redo log is a circular buffer: new records are appended at the write positio
 **Q: How do MVCC dead tuples cause table bloat in PostgreSQL?**
 **Short:** Updates leave dead tuples behind under MVCC, and PostgreSQL only reclaims their space once VACUUM runs.
 
-In PostgreSQL's MVCC, UPDATE = delete old version + insert new version. The old version (dead tuple) is marked with xmax = committing transaction's ID but remains physically in the heap until VACUUM reclaims it. Dead tuples consume disk space and increase heap scan cost. On a table with 100M rows and 10% update rate per day: after 30 days without VACUUM, 30M dead tuples accumulate. A sequential scan reads them all. VACUUM removes dead tuples by marking their space as reusable (doesn't return space to OS — that requires VACUUM FULL, which takes an exclusive lock). Auto-vacuum triggers when the dead tuple count exceeds `autovacuum_vacuum_threshold` (default 50) + `autovacuum_vacuum_scale_factor` (default 0.2) × table row count — so a 100M-row table waits for 20M dead tuples before autovacuum touches it, which is why large hot tables normally get a per-table `autovacuum_vacuum_scale_factor` of 0.01 or lower via `ALTER TABLE ... SET`.
+In PostgreSQL's MVCC, UPDATE = delete old version + insert new version. The old version (dead tuple) is marked with xmax = committing transaction's ID but remains physically in the heap until VACUUM reclaims it. Dead tuples consume disk space and increase heap scan cost. On a table with 100M rows and 10% update rate per day: after 30 days without VACUUM, 30M dead tuples accumulate. A sequential scan reads them all. VACUUM removes dead tuples by marking their space as reusable (doesn't return space to OS — that requires VACUUM FULL, which takes an exclusive lock). Auto-vacuum triggers when the dead tuple count exceeds `autovacuum_vacuum_threshold` (default 50) + `autovacuum_vacuum_scale_factor` (default 0.2) × table row count — so a 100M-row table waits for 20M dead tuples before autovacuum touches it (PostgreSQL 18 added `autovacuum_vacuum_max_threshold`, default 100M, which caps the threshold only on tables above ~500M rows), which is why large hot tables normally get a per-table `autovacuum_vacuum_scale_factor` of 0.01 or lower via `ALTER TABLE ... SET`.
 
 **Q: What is the LSM tree's space amplification and how does leveled compaction reduce it?**
 **Short:** Leveled compaction bounds space amplification near 1.1x by removing key overlap within a level, at higher write cost.
@@ -780,7 +780,7 @@ Space amplification = actual disk space / minimum space needed for data. Size-Ti
 2. Monitor write amplification in RocksDB/Cassandra with `rocksdb.bytes.written` metric.
 3. Use `FILLFACTOR=70-90` on B+tree indexes with heavy update patterns to reduce page splits.
 4. Configure WAL durability explicitly: never set `fsync=off` in production; the default `synchronous_commit=on` is correct.
-5. Enable InnoDB double-write buffer unless on enterprise SSDs with power-loss protection.
+5. Keep the InnoDB double-write buffer on unless the storage stack guarantees atomic 16KB writes (for example ZFS); power-loss protection alone is not enough.
 6. For LSM-based systems, tune compaction to stay ahead of write throughput — falling behind causes read latency spikes.
 7. Choose primary key data types carefully: random UUIDs cause random B+tree inserts (cache thrashing); use sequential ULIDs or timestamp-prefixed IDs for insert-heavy workloads.
 8. Monitor buffer pool hit rate: below 99% means the working set doesn't fit in memory — increase buffer pool or add RAM.
@@ -796,11 +796,14 @@ Space amplification = actual disk space / minimum space needed for data. Size-Ti
 -- Check checkpoint frequency and duration.
 -- Checkpoint counters live in pg_stat_checkpointer, NOT pg_stat_bgwriter --
 -- pg_stat_bgwriter now carries only background-writer columns.
-SELECT num_timed, num_requested, write_time, sync_time, buffers_written
+SELECT num_timed, num_requested, num_done,
+       round(write_time / nullif(num_done, 0)) AS avg_write_ms,
+       buffers_written / nullif(num_done, 0)   AS avg_buffers
 FROM pg_stat_checkpointer;
--- Result: num_timed=288 (5min interval),
---         write_time=45000ms (45 seconds!),
---         buffers_written=800000 (6.4GB of dirty data per checkpoint)
+-- Result, 24 hours after a stats reset:
+--         num_timed=0, num_requested=1440 (one checkpoint per minute),
+--         avg_write_ms=28000 (each checkpoint writes for ~28 seconds),
+--         avg_buffers=100000 (~800MB of dirty pages per checkpoint)
 
 -- Check WAL configuration
 SHOW max_wal_size; -- 1GB (the default; too small here, forcing frequent checkpoints)

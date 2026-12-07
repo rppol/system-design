@@ -1,3 +1,5 @@
+# Case Study: Design a Chat Message Store
+
 ## Intuition
 
 A chat app's hardest storage problem is not "store a message" — it is **"store a
@@ -146,12 +148,12 @@ each touching an existing row (no growth), which is the difference between a
 table that grows forever and one that stays a constant size proportional to
 `users x conversations`, not `users x messages`.
 
-**Index and storage overhead.** A B-tree primary key plus one covering index
-for pagination adds roughly 40-60 bytes/row on top of the base row; at 800M
+**Index and storage overhead.** A B-tree primary key, which also serves
+pagination, adds roughly 40-60 bytes/row on top of the base row; at 800M
 rows/day that is another 32-48 GB/day of index growth, which is why time-based
 partitioning and a bounded retention window (§4, §10) are not optional at this
-scale — an unpartitioned messages table crosses 20 billion rows within a
-year, at which point `VACUUM`, index maintenance, and `autovacuum` all degrade
+scale — an unpartitioned messages table crosses 20 billion rows in under a
+month (about 290 billion a year), at which point `VACUUM`, index maintenance, and `autovacuum` all degrade
 the way [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) §9-10
 describes for any single billion-row heap.
 
@@ -171,7 +173,7 @@ flowchart LR
     C2(["Web client"]):::client --> LB
     LB --> API["Chat API<br/>(stateless)"]:::svc
 
-    API -->|"writes<br/>(sync commit)"| PG1@{ icon: "logos:postgresql", form: "square", label: "Primary<br/>PostgreSQL 18", pos: "b", h: 44 }
+    API -->|"writes<br/>(sync commit)"| PG1@{ icon: "logos:postgresql", form: "square", label: "Primary<br/>PostgreSQL 19", pos: "b", h: 44 }
     API -->|"reads<br/>(scroll, sync poll)"| PG2@{ icon: "logos:postgresql", form: "square", label: "Read replica(s)", pos: "b", h: 44 }
     PG1 -->|"streaming<br/>replication"| PG2
 
@@ -249,7 +251,7 @@ index or a join.
 **The schema:**
 
 ```sql
--- PostgreSQL 18. Partitioned by month for retention (§4.6) and bloat
+-- PostgreSQL 19. Partitioned by month for retention (§4.6) and bloat
 -- containment (§9); partition key must be part of every unique constraint
 -- (a documented PostgreSQL limitation, quoted below).
 CREATE TABLE messages (
@@ -266,10 +268,6 @@ CREATE TABLE messages (
     PRIMARY KEY (conversation_id, message_id, created_at)
 ) PARTITION BY RANGE (created_at);
 
--- One local index per partition, propagated automatically to every
--- partition attached now or in the future (see quote below).
-CREATE INDEX ON messages (conversation_id, message_id);
-
 CREATE TABLE messages_2026_08 PARTITION OF messages
     FOR VALUES FROM ('2026-08-01') TO ('2026-09-01');
 CREATE TABLE messages_2026_09 PARTITION OF messages
@@ -277,7 +275,7 @@ CREATE TABLE messages_2026_09 PARTITION OF messages
 ```
 
 **Why `created_at` is redundant in the key, and why it is there anyway.**
-PostgreSQL 18's own documentation is explicit about this constraint:
+PostgreSQL's own documentation is explicit about this constraint:
 
 > "To create a unique or primary key constraint on a partitioned table, ...
 > the constraint's columns must include all of the partition key columns.
@@ -285,7 +283,7 @@ PostgreSQL 18's own documentation is explicit about this constraint:
 > constraint can only directly enforce uniqueness within their own
 > partitions; therefore, the partition structure itself must guarantee that
 > there are not duplicates in different partitions."
-> — [PostgreSQL 18 documentation, §5.12.2.3 Limitations](https://www.postgresql.org/docs/current/ddl-partitioning.html)
+> — [PostgreSQL documentation, Declarative Partitioning, Limitations](https://www.postgresql.org/docs/current/ddl-partitioning.html)
 
 In plain terms: PostgreSQL cannot enforce "no two rows share this
 `(conversation_id, message_id)`" *across* partitions with a single physical
@@ -298,14 +296,15 @@ design: the actual collision-freedom guarantee comes from the Snowflake ID
 generator, and the wide primary key is the price PostgreSQL charges to let
 you partition by time at all.
 
-The second `CREATE INDEX ON messages (conversation_id, message_id)` is the
-one every read in this case study actually uses. PostgreSQL's own docs
-confirm this propagates automatically:
+The primary key's index leads with `(conversation_id, message_id)`, so it is
+the index every read in this case study uses, and a second index on those two
+columns would only add write cost. PostgreSQL's own docs confirm that an index
+on the partitioned table propagates to every partition automatically:
 
 > "Create an index on the key column(s) ... on the partitioned table ...
 > This automatically creates a matching index on each partition, and any
 > partitions you create or attach later will also have such an index."
-> — [PostgreSQL 18 documentation, §5.12.2.2](https://www.postgresql.org/docs/current/ddl-partitioning.html)
+> — [PostgreSQL documentation, Declarative Partitioning](https://www.postgresql.org/docs/current/ddl-partitioning.html)
 
 ### 4.2 Broken -> fixed: OFFSET pagination skips and duplicates messages
 
@@ -358,7 +357,7 @@ SELECT message_id, body FROM messages
 (5 rows)
 ```
 
-Real output, run against PostgreSQL 18.6 in this session — `message_id 1005`
+In this output, `message_id 1005`
 appears on **both** page 1 and page 2. The new row at the top pushed every
 row down by one position, and `OFFSET 5` skips five rows from the *current*
 result set, not five rows from where the client actually stopped. In the
@@ -418,9 +417,9 @@ SELECT message_id, body FROM messages
 
 No overlap with page 1, and both new arrivals (`1010`, `1011`) are correctly
 excluded from page 2 because they sort *after* the cursor, not because of an
-accidental position shift. `EXPLAIN` on the same query, also real output from
-this session, confirms the mechanism — the planner seeks directly into the
-index rather than scanning and discarding:
+accidental position shift. `EXPLAIN` on the same query confirms the mechanism:
+the planner seeks directly into each partition's primary-key index rather than
+scanning and discarding:
 
 ```
 EXPLAIN (COSTS off) SELECT message_id, body FROM messages
@@ -428,11 +427,20 @@ EXPLAIN (COSTS off) SELECT message_id, body FROM messages
  ORDER BY message_id DESC LIMIT 5;
 
                              QUERY PLAN
----------------------------------------------------------------------
+------------------------------------------------------------------------------------------
  Limit
-   ->  Index Scan Backward using messages_pkey on messages
-         Index Cond: ((conversation_id = 1) AND (message_id < 1005))
+   ->  Merge Append
+         Sort Key: messages.message_id DESC
+         ->  Index Scan Backward using messages_2026_08_pkey on messages_2026_08 messages_1
+               Index Cond: ((conversation_id = 1) AND (message_id < 1005))
+         ->  Index Scan Backward using messages_2026_09_pkey on messages_2026_09 messages_2
+               Index Cond: ((conversation_id = 1) AND (message_id < 1005))
 ```
+
+The query has no `created_at` bound, so the planner cannot prune and probes
+every partition. Each probe is a cheap index seek, but the count grows with
+retention. To prune, decode the timestamp bits of the cursor's Snowflake id and
+add `AND created_at <= :cursor_ts`, which removes every newer partition.
 
 The cursor is not a row *position*, it is a row *identity* — the same fix as
 §4.3's read-receipt cursor and §4.4's sync cursor, which is the pattern this
@@ -495,8 +503,9 @@ SELECT count(*) FROM messages
  WHERE conversation_id = 55 AND message_id > 91042;
 ```
 
-Cheap with the `(conversation_id, message_id)` index from §4.1 — it is a
-tight index range scan, not a table scan — and it is *always correct* because
+Cheap with the primary key from §4.1, which leads with
+`(conversation_id, message_id)` — it is a tight index range scan, not a table scan — and it
+is *always correct* because
 there is nothing to keep in sync. It gets expensive only when a conversation
 has an enormous message count ahead of a badly stale cursor (a user muting a
 10,000-message/day channel for a month), where the range being counted grows
@@ -598,14 +607,16 @@ CREATE TABLE attachments (
 ```
 
 Two independent reasons, both grounded in how PostgreSQL actually stores
-large values. First, any `text`/`bytea` value over roughly 2KB is
-automatically moved out-of-line into a **TOAST** table by PostgreSQL's own
-storage engine — see
+large values. First, once a row passes roughly 2KB, PostgreSQL compresses its
+large `text`/`bytea` values and moves them out-of-line into a **TOAST** table.
+See
 [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) §3
-and [`storage_engines_internals`](../../storage_engines_internals/storage_engines_internals.md) —
-so even an *attempt* to inline a 2MB image would silently split the row
-across the main heap and a TOAST heap, doubling I/O for every read that
-touches the row even when the query never selects the attachment column.
+and [`storage_engines_internals`](../../storage_engines_internals/storage_engines_internals.md).
+A query that does not select the column never reads those chunks, so the cost
+is not on the read path. It is everywhere else: a 2MB image becomes about 1,000
+TOAST chunks of about 2KB, each one an indexed row, and every byte goes through
+WAL, the replicas, and every backup. Updating any other column copies only the
+TOAST pointer, but a delete or retention purge has to vacuum all those chunks.
 Second, and more decisively: attachment bytes belong behind a CDN
 (`design_ecommerce_catalog` and this repo's blob-storage pattern generally),
 which PostgreSQL is not — a 2MB video played back through the OLTP primary's
@@ -684,7 +695,7 @@ of record.
 
 | Tool | Role | Notes |
 |---|---|---|
-| PostgreSQL 18 | Primary message store | Declarative `RANGE` partitioning; see [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) |
+| PostgreSQL 19 | Primary message store | Declarative `RANGE` partitioning; see [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) |
 | Streaming replicas | Read scaling | [`replication_and_high_availability`](../../replication_and_high_availability/replication_and_high_availability.md) |
 | PgBouncer / HikariCP | Connection pooling under fan-out read load | [`connection_pool_management`](../../connection_pool_management/connection_pool_management.md) |
 | Redis | Optional read-through cache for unread badges on the conversation list | [`key_value_stores`](../../key_value_stores/key_value_stores.md) |
@@ -708,7 +719,7 @@ window, detach and archive (not delete-in-place) the oldest partition monthly:
 
 ```sql
 -- SHARE UPDATE EXCLUSIVE only — does not block concurrent reads/writes on
--- the parent table, per PostgreSQL 18 docs (§4.1's citation applies here too).
+-- the parent table, per the PostgreSQL ALTER TABLE docs.
 ALTER TABLE messages DETACH PARTITION messages_2024_08 CONCURRENTLY;
 -- Now an independent table: COPY it to cold storage, then:
 DROP TABLE messages_2024_08;
@@ -815,13 +826,17 @@ externally published benchmark.
 Using the §2 baseline (800M messages/day, 20M DAU, 200-byte average message):
 
 ```
-Message storage, 1 year, before index overhead   : 800M x 365 x 200B  = ~58 TB
-Primary index overhead (~50B/row)                 : 800M x 365 x 50B   = ~14.5 TB
-conversation_read_state (bounded, not growing)     : ~20M users x 15 convos x 100B  = ~30 GB (steady-state, not per-year)
-sync_log, 1 year (event row ~80B)                  : 800M x 365 x 80B   = ~23 TB (candidate for its own short retention — 30-90 days is enough for offline-sync purposes, unlike the message store itself)
+Message storage, 1 year, before index overhead     : 800M x 365 x 200B  = ~58 TB
+Primary index overhead (~50B/row)                  : 800M x 365 x 50B   = ~14.5 TB
+conversation_read_state (bounded, not growing)     : 20M x 15 x 100B    = ~30 GB
+                                                     (steady state, not per year)
+sync_log, 1 year (event row ~80B)                  : 800M x 365 x 80B   = ~23 TB
+                                                     (give it its own 30-90 day
+                                                      retention; offline sync
+                                                      needs no more)
 
 Total messages+indexes, 1 year                     : ~72.5 TB
-Total messages+indexes, 3 years (compliance floor) : ~217 TB, spread across ~36 monthly partitions
+Total messages+indexes, 3 years (compliance floor) : ~217 TB, ~36 monthly partitions
 ```
 
 **Read replica count.** From §2's peak read rate of ~926,000 reads/sec and a
@@ -882,8 +897,8 @@ newest-first feed between page 1 and page 2, every existing row shifts down
 one position; `OFFSET 5` on page 2 now lands on a row that was already shown
 on page 1, producing a duplicate. If a row above the cursor is instead
 deleted, the shift goes the other way and a row is skipped entirely. This
-reproduces on demand — see §4.2 for a real run against PostgreSQL 18.6 with
-the actual duplicate row in the output.
+reproduces on demand — see §4.2 for a run with the duplicate row in the
+output.
 
 **Q: What specifically does keyset pagination fix, and what does it cost?**
 **Short:** Keyset pagination anchors each page to a row identity instead of a position, at the cost of losing random-page jump access.
@@ -932,12 +947,12 @@ write path stays `O(1)` per event; the read path pays a join, bounded by
 already in this design.
 
 **Q: Why keep attachment bytes out of the messages table even though PostgreSQL can store large values?**
-**Short:** Any value over roughly 2KB gets automatically TOASTed out-of-line, and OLTP connections are the wrong place to serve binary payloads anyway.
+**Short:** Large values get TOASTed into about 2KB chunks that WAL, replicas and backups all carry, and OLTP connections are the wrong place to serve binary payloads anyway.
 PostgreSQL's TOAST mechanism moves large `text`/`bytea` values into a
-separate heap once they exceed roughly 2KB, so even a successful insert
-splits the logical row across two physical locations, adding I/O to any scan
-that touches the row regardless of whether the query selects the attachment
-column. Separately, serving a multi-megabyte file through the OLTP
+separate heap once the row exceeds roughly 2KB, so a 2MB file becomes about
+1,000 chunk rows. A query that does not select the column skips them, but
+every chunk is written to WAL, shipped to each replica, copied into every
+backup, and vacuumed when the message is deleted. Separately, serving a multi-megabyte file through the OLTP
 connection pool competes for the same `shared_buffers` and connection slots
 the write and read-receipt paths depend on. Storing only metadata (S3 key,
 size, content type) and serving bytes through a CDN removes both problems.

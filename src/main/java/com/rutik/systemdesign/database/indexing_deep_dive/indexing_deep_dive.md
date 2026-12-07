@@ -165,7 +165,7 @@ Query: WHERE ts BETWEEN '2024-01-15' AND '2024-01-16'
 → Skip 99% of blocks
 ```
 
-Not useful when: data is not correlated with physical order (after deletes/updates scatter data).
+Not useful when: data is not correlated with physical order (after deletes/updates scatter data). PostgreSQL 14 added the `minmax-multi` operator classes, which keep several min/max intervals per range and so tolerate a few out-of-order rows, and a `bloom` class for equality on uncorrelated columns. Neither one rescues a fully random column.
 
 ```sql
 CREATE INDEX idx_brin_ts ON logs USING BRIN (created_at) WITH (pages_per_range = 128);
@@ -324,7 +324,7 @@ SELECT * FROM events WHERE EXTRACT(year FROM created_at) = 2024; -- Uses index
 The most common indexing mistake: wrong column order in a composite index.
 
 Rule: Place **equality columns first**, then **range columns**.
-Within equality columns: **higher cardinality first** (broader filtering first).
+Within equality columns, the order does not change how many index entries this query reads: equality on `(a, b)` lands on the same contiguous run as equality on `(b, a)`. Order them so **other queries can use the leading prefix**, and let selectivity break a tie.
 
 The rule as a decision, not just a sentence — every predicate sorts into one of two buckets, and only one of those buckets gets ranked internally:
 
@@ -339,7 +339,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     W(["WHERE clause<br/>predicates"]) --> SPLIT{"Equality<br/>or range?"}
-    SPLIT -->|"equality"| RANK("Rank by cardinality<br/>highest first")
+    SPLIT -->|"equality"| RANK("Rank by prefix reuse<br/>by other queries")
     SPLIT -->|"range"| TAIL("Place after<br/>all equality columns")
     RANK --> HEAD("Place first<br/>in key order")
     HEAD --> IDX(["Composite index<br/>key order"])
@@ -486,6 +486,10 @@ ORDER BY pg_relation_size(indexrelid) DESC;
 CREATE EXTENSION pgstattuple;
 SELECT * FROM pgstattuple('idx_orders_customer_id');
 -- dead_tuple_percent > 20% → consider REINDEX
+
+-- For a B-tree, pgstatindex shows how full the leaf pages are
+SELECT avg_leaf_density, leaf_fragmentation FROM pgstatindex('idx_orders_customer_id');
+-- avg_leaf_density far below the 90% fillfactor → the index is bloated
 
 -- Fix without locking:
 REINDEX INDEX CONCURRENTLY idx_orders_customer_id;
@@ -776,7 +780,7 @@ A covering index was added expecting Index Only Scans. EXPLAIN showed `Heap Fetc
 **Q: How do you choose the column order in a composite index?**
 **Short:** Composite index columns should order equality predicates first and range predicates last, since a range stops the index from narrowing further columns.
 
-Put equality-filtered columns first, range-filtered columns last. Within equality columns, put higher-cardinality columns first for broader initial filtering. Reason: a B+tree composite index (a, b, c) first sorts by a, then b within equal a values, then c. If a has an equality predicate, the index efficiently narrows to all rows with that a value, then continues the scan with b and c. A range on a (like `a > 5`) stops the index from being useful for b and c — the planner must check all values of a > 5 and cannot use b/c predicates efficiently.
+Put equality-filtered columns first, range-filtered columns last. Within equality columns, the order does not change how many entries this query reads, so order them by which leading prefix other queries also need, and use selectivity only as a tiebreaker. Reason: a B+tree composite index (a, b, c) first sorts by a, then b within equal a values, then c. If a has an equality predicate, the index efficiently narrows to all rows with that a value, then continues the scan with b and c. A range on a (like `a > 5`) stops the index from being useful for b and c — the planner must check all values of a > 5 and cannot use b/c predicates efficiently.
 
 **Q: When would you use a partial index?**
 **Short:** A partial index covers only rows matching a fixed low-selectivity condition, staying smaller and cheaper to maintain than indexing the whole column.
@@ -796,7 +800,7 @@ The database heap (data file) stores full rows. An index stores only the indexed
 **Q: How does the query planner decide between a sequential scan and an index scan?**
 **Short:** The planner picks a sequential scan over an index scan when index selectivity is low, since sequential I/O beats the random I/O of many heap fetches.
 
-The cost-based optimizer (CBO) estimates: (1) Index scan cost = index traversal cost + heap fetch cost (random_page_cost × estimated rows). (2) Sequential scan cost = seq_page_cost × total pages. If index selectivity is low (query returns 20%+ of rows), sequential scan is often cheaper because sequential I/O is faster than random I/O (by ~4x on HDD, ~1.5x on SSD). Settings: `random_page_cost` defaults to 4.0 (HDD assumption); for SSD, set to 1.1-1.5. `effective_cache_size` tells the planner how much data fits in OS cache — affects whether "random" I/Os are truly random or cached.
+The cost-based optimizer (CBO) estimates: (1) Index scan cost = index traversal cost + heap fetch cost (random_page_cost × estimated rows). (2) Sequential scan cost = seq_page_cost × total pages. If index selectivity is low (the query returns more than a few percent of rows), sequential scan is often cheaper because sequential I/O is faster than random I/O. On a raw HDD a random read costs far more than 4x a sequential one; the default `random_page_cost` of 4.0 is lower because it assumes most random reads hit cache. For SSD, set it to 1.1-1.5. `effective_cache_size` tells the planner how much data fits in OS cache — affects whether "random" I/Os are truly random or cached.
 
 **Q: What are GIN indexes and when do you choose them over B+tree?**
 **Short:** GIN indexes invert value-to-row mappings for containment queries like JSONB or arrays, while B+tree suits scalar equality and range lookups.
@@ -809,7 +813,7 @@ GIN (Generalized Inverted Index) is an inverted index: it maps each element valu
 BRIN (Block Range Index) stores min/max values per range of 128 consecutive table pages. It's tiny (1/1000th of a B+tree) and has very low maintenance cost. Query: if the query range overlaps the BRIN min/max for a block range, read that block range; otherwise skip it. Limitation: only useful if data values are correlated with physical storage order. An append-only `created_at` column is perfect — new rows have newer timestamps and are physically at the end. A `user_id` column in a randomly-ordered table is useless for BRIN — every block range has min and max spanning the entire domain, so BRIN cannot skip any blocks.
 
 **Q: How do you find and remove unused indexes in production?**
-**Short:** Unused indexes are found via idx_scan = 0 in pg_stat_user_indexes after a stats reset and a representative traffic window, then dropped concurrently.
+**Short:** Unused indexes show idx_scan = 0 or an old last_idx_scan in pg_stat_user_indexes on every node over a representative traffic window, and you drop them concurrently.
 
 ```sql
 SELECT schemaname, tablename, indexname, idx_scan
@@ -817,7 +821,7 @@ FROM pg_stat_user_indexes
 WHERE idx_scan = 0
 ORDER BY pg_relation_size(indexrelid) DESC;
 ```
-`idx_scan = 0` since last stats reset means the index was never used. Verify: reset stats with `SELECT pg_stat_reset()`, wait 1-2 weeks to accumulate representative traffic. Indexes still at idx_scan=0 are candidates for removal. Test removal safely: use MySQL's INVISIBLE INDEX feature or PostgreSQL's `pg_hint_plan` to disable index use and measure query performance. Drop with `DROP INDEX CONCURRENTLY idx_name` to avoid locking.
+`idx_scan = 0` since last stats reset means the index was never used. Since PostgreSQL 16, `last_idx_scan` records when the index was last used, so you can check it over a 1-2 week window without a reset. Do not call `pg_stat_reset()` for this: it also clears the dead-tuple counters that autovacuum uses to decide when to run. Check every replica too, because the counters are per node and an index that serves only read-replica queries shows `idx_scan = 0` on the primary. Indexes unused everywhere are candidates for removal. Test removal safely: use MySQL's INVISIBLE INDEX feature or PostgreSQL's `pg_hint_plan` to disable index use and measure query performance. Drop with `DROP INDEX CONCURRENTLY idx_name` to avoid locking.
 
 **Q: Explain the prefix matching rule for composite indexes in MySQL.**
 **Short:** MySQL navigates a composite index by a left-to-right column prefix and stops at the first range; omitting the leading column needs a skip scan, cheap only if it has few distinct values.
@@ -860,9 +864,9 @@ GIN index updates are expensive: each row that changes must update the posting l
 UUID v4 is random — inserts go to random B+tree leaf pages, causing constant cache misses (each insert fetches a different page). At scale, the index cannot fit in the buffer pool, so every insert causes a disk read. Solutions: (1) Use a time-ordered identifier — UUID v7 or ULID — so new inserts land at the end of the index and only the last few pages need to be in cache. PostgreSQL 18 ships `uuidv7()` natively (alongside the explicit `uuidv4()` alias), so this no longer needs an extension. (2) Use a sequence or BIGSERIAL primary key for internal use, expose UUID externally. (3) Use hash partitioning on UUID — each partition's index is smaller and can fit in cache. (4) Increase `shared_buffers` / buffer pool so the index fits — only viable for small tables.
 
 **Q: What is the difference between REINDEX and REINDEX CONCURRENTLY?**
-**Short:** Plain REINDEX locks the table exclusively for the whole rebuild, while REINDEX CONCURRENTLY takes longer but keeps reads and writes flowing.
+**Short:** Plain REINDEX blocks writes to the table and every read that uses the index for the whole rebuild, while REINDEX CONCURRENTLY takes longer but keeps both flowing.
 
-`REINDEX INDEX idx_name`: Acquires an ACCESS EXCLUSIVE lock on the table for the entire duration of the index rebuild. All reads and writes to the table are blocked. Fast but causes downtime. `REINDEX INDEX CONCURRENTLY idx_name` (PostgreSQL 12+): Uses the same algorithm as `CREATE INDEX CONCURRENTLY` — multiple passes, no exclusive lock, reads and writes continue. Takes significantly longer and requires temporary extra disk space (old + new index exist simultaneously). If REINDEX CONCURRENTLY fails, leaves an INVALID index — drop it and retry. Use CONCURRENTLY in production; use regular REINDEX only during maintenance windows.
+`REINDEX INDEX idx_name`: Takes a SHARE lock on the table and an ACCESS EXCLUSIVE lock on the index for the entire rebuild. Writes to the table are blocked, and so is every query that plans to use that index; sequential-scan reads still run. Fast but causes downtime for anything that depends on the index. `REINDEX INDEX CONCURRENTLY idx_name` (PostgreSQL 12+): Uses the same algorithm as `CREATE INDEX CONCURRENTLY` — multiple passes, no exclusive lock, reads and writes continue. Takes significantly longer and requires temporary extra disk space (old + new index exist simultaneously). If REINDEX CONCURRENTLY fails, leaves an INVALID index — drop it and retry. Use CONCURRENTLY in production; use regular REINDEX only during maintenance windows.
 
 **Q: Explain how a B+tree index supports ORDER BY without a sort step.**
 **Short:** A B+tree's leaf pages are already stored in sorted order, so scanning them satisfies ORDER BY without a separate sort step.
@@ -919,6 +923,8 @@ ON patient_records (clinic_id, record_date DESC)
 INCLUDE (record_id, patient_id, diagnosis_code, created_at, summary);
 -- Every SELECT column must be in the key or the INCLUDE list, created_at
 -- included, or the scan falls back to Index Scan with a heap fetch per row.
+-- INCLUDE columns count toward the B-tree tuple limit (2704 bytes on an 8 KB
+-- page): a long summary makes the INSERT fail with "index row size exceeds".
 -- Took 4 hours to build on live system (no downtime)
 
 -- Step 2: Verify

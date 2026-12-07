@@ -1,8 +1,9 @@
 # Graph Databases
 
-> **Version anchor (October 2026).** Neo4j **2026.09** (21 September 2026; calendar versioning since 2025.01;
-> 5.26 is the last of the old LTS line, and a new LTS lands every 18–24 months with a
-> three-year support window). Neo4j's default query language is **Cypher 25** —
+> **Version anchor (December 2026).** Neo4j **2026.10** (20 October 2026, patch 2026.10.2 on
+> 6 November 2026; calendar versioning since 2025.01; 5.26 is the last of the old LTS line, a
+> new LTS lands every 18–24 months with a three-year support window, and Neo4j's notices call
+> the coming one "2026.LTS"). Neo4j's default query language is **Cypher 25** —
 > `db.query.default_language=CYPHER_25` is set in the shipped `neo4j.conf` from 2026.02
 > onward, so a new database gets it unless you say otherwise. The query language *standard*
 > is **GQL (ISO/IEC 39075:2024)**, published April 2024. **SQL/PGQ** (ISO SQL:2023 Part 16),
@@ -219,8 +220,9 @@ nodes spill into overflow stores (`block.node.xd.db`, `block.relationship.xd.db`
 about 31 bytes go to `block.big_values.db`, and high-degree nodes keep their relationships in
 `block.relationship.dense.db`, a tree sorted by type and direction. Block also lifts the
 aligned limits: 2^48 nodes against 2^35, and no cap on relationships or properties. The
-standard and `high_limit` formats are deprecated since 5.23; the next LTS (planned November
-2026) is the last release that includes them, so migrate those stores with
+standard and `high_limit` formats are deprecated since 5.23; the next LTS ("2026.LTS" in Neo4j's
+notices, not yet released as of 2026.10) is the last release that includes them, and a
+`high_limit` database fails to start on any later release, so migrate those stores with
 `neo4j-admin database migrate --to-format=block`.
 
 ---
@@ -230,30 +232,30 @@ standard and `high_limit` formats are deprecated since 5.23; the next LTS (plann
 ### Cypher Query Language
 
 ```cypher
--- Create nodes and relationships:
+// Create nodes and relationships:
 CREATE (alice:User {name: "Alice", age: 30})
 CREATE (bob:User {name: "Bob", age: 25})
 CREATE (alice)-[:FOLLOWS {since: date("2024-01-15")}]->(bob)
 
--- Find: users Alice follows who work at tech companies:
+// Find: users Alice follows who work at tech companies:
 MATCH (alice:User {name: "Alice"})-[:FOLLOWS]->(u:User)-[:WORKS_AT]->(c:Company)
 WHERE c.industry = "Technology"
 RETURN u.name, c.name
 
--- Shortest path (BFS):
+// Shortest path (BFS):
 MATCH path = shortestPath((alice:User {name: "Alice"})-[:KNOWS*]-(target:User {name: "Charlie"}))
 RETURN path, length(path) AS degrees
 
--- Variable-length traversal (1 to 5 hops):
+// Variable-length traversal (1 to 5 hops):
 MATCH (alice:User {name: "Alice"})-[:FOLLOWS*1..5]->(u:User)
 RETURN u.name, count(*) AS reach
 
--- Pattern for fraud detection (ring transaction):
+// Pattern for fraud detection (ring transaction):
 MATCH (a:Account)-[:SENT_TO]->(b:Account)-[:SENT_TO]->(c:Account)-[:SENT_TO]->(a)
 WHERE a <> c
 RETURN a.id, b.id, c.id
 
--- MERGE (upsert — create if not exists, match if exists):
+// MERGE (upsert — create if not exists, match if exists):
 MERGE (u:User {email: "alice@example.com"})
 ON CREATE SET u.created_at = datetime(), u.name = "Alice"
 ON MATCH SET u.last_seen = datetime()
@@ -316,7 +318,7 @@ pulling every vendor toward.
 ### Graph Algorithms (GDS — Graph Data Science Library)
 
 ```cypher
--- PageRank (node importance/centrality):
+// PageRank (node importance/centrality):
 CALL gds.pageRank.stream('social-graph', {
   maxIterations: 20,
   dampingFactor: 0.85
@@ -324,11 +326,11 @@ CALL gds.pageRank.stream('social-graph', {
 RETURN gds.util.asNode(nodeId).name, score
 ORDER BY score DESC LIMIT 10
 
--- Community detection (Louvain):
+// Community detection (Louvain):
 CALL gds.louvain.stream('social-graph') YIELD nodeId, communityId
 RETURN communityId, count(*) AS members ORDER BY members DESC
 
--- Shortest path (Dijkstra weighted):
+// Shortest path (Dijkstra weighted):
 CALL gds.shortestPath.dijkstra.stream('road-network', {
   sourceNode: sourceId,
   targetNode: targetId,
@@ -412,15 +414,15 @@ LIMIT 10
 ### TinkerPop / Gremlin (Vendor-Neutral Traversal)
 
 ```groovy
-// Gremlin traversal (works with Neo4j, JanusGraph, Amazon Neptune):
+// Gremlin traversal (JanusGraph, Amazon Neptune, any TinkerPop-enabled graph):
 // Find products purchased by customers who also bought product 42:
-g.V().has('Product', 'id', 42)        // Start at product 42
-  .in('PURCHASED')                    // Traverse to customers who bought it
-  .out('PURCHASED')                  // Traverse to what they also bought
-  .where(neq(V().has('Product', 'id', 42).next()))  // Exclude product 42
-  .groupCount()                       // Count by product
-  .order(local).by(values, desc)     // Sort by frequency
-  .limit(local, 10)                   // Top 10
+g.V().has('Product', 'id', 42).as('p')  // Start at product 42, label it
+  .in('PURCHASED')                      // Traverse to customers who bought it
+  .out('PURCHASED')                     // Traverse to what they also bought
+  .where(neq('p'))                      // Exclude product 42 itself
+  .groupCount()                         // Count by product
+  .order(local).by(values, desc)        // Sort by frequency
+  .limit(local, 10)                     // Top 10
 ```
 
 ### Full-Text Search in Cypher: the SEARCH Clause `[2026.09]`
@@ -428,7 +430,8 @@ g.V().has('Product', 'id', 42)        // Start at product 42
 A full-text index is a Lucene index over analyzed terms in `STRING` properties, and each hit
 carries a relevance score. Before 2026.09 the only way to query one was a procedure call
 (`db.index.fulltext.queryNodes()` / `queryRelationships()`). Neo4j 2026.09 adds the
-Cypher 25 `SEARCH` clause, which binds a `MATCH` variable to the index hits:
+Cypher 25 `SEARCH` clause, which binds a `MATCH` variable to the index hits, and 2026.10
+deprecates the two procedures:
 
 ```cypher
 CREATE FULLTEXT INDEX namesAndTeams FOR (n:Employee|Manager) ON EACH [n.name, n.team];
@@ -510,20 +513,20 @@ slowly; keep plain vector search for single-fact lookups.
 ### Access Control Graph
 
 ```cypher
--- RBAC/ABAC via graph:
+// RBAC/ABAC via graph:
 (:User {id, name})
   -[:MEMBER_OF]→ (:Group {name})
   -[:HAS_ROLE]→ (:Role {name})
   -[:GRANTS]→ (:Permission {action, resource})
 
--- "Can Alice delete documents in project X?":
+// "Can Alice delete documents in project X?":
 MATCH (alice:User {name: "Alice"})-[:MEMBER_OF*1..3]->(:Group)-[:HAS_ROLE]->(:Role)-[:GRANTS]->(p:Permission)
 WHERE p.action = "delete" AND p.resource = "document"
   AND (p)-[:SCOPED_TO]->(:Project {id: "X"})
 RETURN count(p) > 0 AS allowed
 
--- This handles nested group membership automatically (GROUP-IN-GROUP)
--- Relational equivalent: 3-5 recursive CTEs + JOINs — much more complex
+// This handles nested group membership automatically (GROUP-IN-GROUP)
+// Relational equivalent: 3-5 recursive CTEs + JOINs — much more complex
 ```
 
 ---
@@ -535,7 +538,7 @@ RETURN count(p) > 0 AS allowed
 - **NASA**: Knowledge graph for equipment maintenance, tracking dependencies between systems.
 - **Airbnb**: Knowledge graph for recommendations — host-guest interaction patterns, location graphs.
 - **eBay**: Shopping graph for product recommendations based on browsing patterns.
-- **Twitter**: Social graph for following/followers — initially used relational, moved to graph for relationship traversal.
+- **Twitter**: Built FlockDB, a sharded adjacency-list store on MySQL, for follower edges. It answered one-hop set queries (who follows X, intersections) at high write rates, not deep traversals.
 
 ---
 
@@ -543,7 +546,7 @@ RETURN count(p) > 0 AS allowed
 
 | Feature | Graph DB (Neo4j) | PostgreSQL (recursive CTE) | MongoDB |
 |---------|-----------------|--------------------------|---------|
-| Multi-hop traversal | O(degree) per hop | O(n log n) per hop | Not designed for |
+| Multi-hop traversal | O(degree) per hop | O(log n) index probe per row per hop | `$graphLookup` only, not designed for it |
 | Query language | Cypher (intuitive for graphs) | SQL (complex for graphs) | MQL (poor for graphs) |
 | ACID | Yes (full) | Yes | Yes (4.0+) |
 | Write throughput | Medium | High | High |
@@ -608,13 +611,13 @@ Relationship-traversal-heavy and shallow-and-simple both point away from a graph
 
 **Pitfall 1: Modeling everything as a property instead of a relationship**
 ```cypher
--- Broken: friend IDs as a list property
+// Broken: friend IDs as a list property
 (:User {id: 1, friends: [2, 3, 4, ...]})
--- Cannot traverse, index only on id (not list contents), no relationship properties
+// Cannot traverse, index only on id (not list contents), no relationship properties
 
--- Fix: explicit relationships
+// Fix: explicit relationships
 (:User {id: 1})-[:FRIENDS_WITH {since: date("2024")}]→(:User {id: 2})
--- Now: traversal is native, relationship has properties, indexable
+// Now: traversal is native, relationship has properties, indexable
 ```
 
 **Pitfall 2: Supernode problem (high-degree nodes)**
@@ -703,7 +706,7 @@ Neo4j without indexes on node properties is equivalent to a full graph scan for 
 | Neo4j Browser | Graph visualization, Cypher query interface |
 | Neo4j GDS | Graph Data Science library (PageRank, community detection) |
 | `EXPLAIN` / `PROFILE` | Query plan analysis in Neo4j |
-| Amazon Neptune | Managed graph database (Gremlin + SPARQL) |
+| Amazon Neptune | Managed graph database (Gremlin, openCypher, SPARQL) |
 | TigerGraph | Distributed graph for very large graphs |
 | JanusGraph | Open-source distributed graph (Cassandra/HBase backend) |
 | Memgraph | In-memory graph database |
@@ -734,9 +737,9 @@ Schema:
 
 Ring pattern (3-hop loop):
 ```cypher
-MATCH (a:Account)-[:SENT_TO]->(b:Account)-[:SENT_TO]->(c:Account)-[:SENT_TO]->(a)
+MATCH ring = (a:Account)-[:SENT_TO]->(b:Account)-[:SENT_TO]->(c:Account)-[:SENT_TO]->(a)
 WHERE a.id <> b.id AND b.id <> c.id
-  AND all(r IN relationships() WHERE r.timestamp > datetime() - duration('P7D'))
+  AND all(r IN relationships(ring) WHERE r.timestamp > datetime() - duration('P7D'))
 RETURN a.id, b.id, c.id AS ring
 ```
 
@@ -776,17 +779,17 @@ A supernode is a node with extremely high degree (many relationships) — exampl
 **Q: What graph databases work at billion-node scale?**
 **Short:** Neo4j scales to billions of nodes on one large-RAM server, while TigerGraph and JanusGraph distribute natively across a cluster.
 
-Neo4j: handles billions of nodes on a single server with high RAM (2-4TB RAM servers handle 10B+ nodes). Not horizontally scalable in the traditional sense — Fabric provides federation across multiple Neo4j instances. TigerGraph: natively distributed, handles 100B+ nodes and 1T+ edges across a cluster. Uses parallel graph computation (GSQL parallel traversals). Used by financial institutions for global fraud detection. JanusGraph: distributed graph using Cassandra or HBase as backend storage — horizontally scalable but with higher latency per hop than native graphs. Amazon Neptune: managed, scales to billions of nodes, but latency is higher than on-premise native graphs due to network round trips. At extreme scale (>100B nodes): consider specialized graph processing frameworks like Apache Spark GraphX or Pregel for batch analytics.
+Neo4j: handles billions of nodes on a single server with high RAM (2-4TB RAM servers handle 10B+ nodes). Not horizontally scalable in the traditional sense — composite databases (built on Fabric) federate queries across separate Neo4j databases, and the application chooses which database holds which data. TigerGraph: natively distributed, handles 100B+ nodes and 1T+ edges across a cluster. Uses parallel graph computation (GSQL parallel traversals). Used by financial institutions for global fraud detection. JanusGraph: distributed graph using Cassandra or HBase as backend storage — horizontally scalable but with higher latency per hop than native graphs. Amazon Neptune: managed, scales to billions of nodes, but latency is higher than on-premise native graphs due to network round trips. At extreme scale (>100B nodes): consider specialized graph processing frameworks like Apache Spark GraphX or Pregel for batch analytics.
 
 **Q: How does Neo4j handle transactions and ACID compliance?**
-**Short:** Neo4j gives full ACID guarantees via write-ahead logging and MVCC, replicating writes through Raft consensus to followers in a cluster.
+**Short:** Neo4j gives full ACID guarantees through its transaction log and locking, and in a cluster it commits writes through Raft among the primaries.
 
-Neo4j provides full ACID compliance at the graph level. Write transactions: all changes to nodes and relationships within a transaction are atomic (either all committed or all rolled back). WAL (write-ahead log): changes written to WAL before data files, ensuring crash recovery. MVCC: readers do not block writers; each transaction gets a consistent snapshot. Constraint enforcement: unique constraints (on node properties), existence constraints. Transaction timeouts: configurable to prevent long-running transactions from holding locks. Cluster: in a causal cluster, write transactions are applied to the leader (primary), replicated via Raft consensus to followers. Read transactions can be served by followers (potentially slightly stale). `USING PERIODIC COMMIT` (or `CALL { ... } IN TRANSACTIONS OF N ROWS`): batch large write operations to avoid memory exhaustion on large imports.
+Neo4j provides full ACID compliance at the graph level. Write transactions: all changes to nodes and relationships within a transaction are atomic (either all committed or all rolled back). WAL (write-ahead log): changes written to WAL before data files, ensuring crash recovery. Isolation: the default level is read committed, and writers take locks on the nodes and relationships they change, so concurrent writers to the same node wait or deadlock-retry. Constraint enforcement: unique constraints (on node properties), existence constraints. Transaction timeouts: configurable to prevent long-running transactions from holding locks. Cluster: each database has primaries that run Raft, and the Raft leader for that database accepts its writes; a write commits once a majority of primaries has it. Secondaries replicate asynchronously and serve reads (potentially slightly stale). `CALL { ... } IN TRANSACTIONS OF N ROWS`: batch large write operations to avoid memory exhaustion on large imports.
 
 **Q: What are the index types in Neo4j and how do you choose?**
-**Short:** Neo4j offers range, text, point, and composite indexes, chosen by whether the property needs equality/range, full-text, spatial, or compound matching.
+**Short:** Neo4j offers range, text, point, full-text and vector indexes, chosen by whether the predicate is equality or range, substring, spatial, relevance search or similarity.
 
-Neo4j index types: (1) Range index (B+tree based): supports equality, range, prefix, and ordering. Use for: numeric properties (age, price), dates, string prefixes. Default index type. (2) Text index (Lucene-based): full-text search on string properties. Use for: free-text search within graph queries (`MATCH (u:User) WHERE u.bio CONTAINS "database expert"`). (3) Point index: for spatial properties (latitude, longitude). Use for geospatial queries (within distance, bounding box). (4) Composite index: multiple properties in one index for compound queries. (5) Full-text index: Lucene-based search across multiple node labels and properties, queried in Cypher 25 with the `SEARCH` clause `[2026.09]`. Create: `CREATE INDEX idx_user_email FOR (u:User) ON (u.email)`. Always create indexes on properties used in MERGE conditions, MATCH patterns, and WHERE clauses on high-cardinality properties.
+Neo4j index types: (1) Range index (B+tree based): supports equality, range, prefix, and ordering. Use for: numeric properties (age, price), dates, string prefixes. Default index type. (2) Text index (trigram-based): speeds up `CONTAINS` and `ENDS WITH` on one string property, with no relevance score. Use for: substring filters (`MATCH (u:User) WHERE u.bio CONTAINS "database expert"`). (3) Point index: for spatial properties (latitude, longitude). Use for geospatial queries (within distance, bounding box). (4) Composite index: multiple properties in one index for compound queries. (5) Full-text index: Lucene-based search across multiple node labels and properties, queried in Cypher 25 with the `SEARCH` clause `[2026.09]`. (6) Vector index: HNSW over an embedding property, also queried with `SEARCH`. Create: `CREATE INDEX idx_user_email FOR (u:User) ON (u.email)`. Always create indexes on properties used in MERGE conditions, MATCH patterns, and WHERE clauses on high-cardinality properties.
 
 **Q: How do you model a hierarchical permission system in a graph database?**
 **Short:** Modeling RBAC as nested group and role nodes lets inherited-permission queries run as a single variable-depth Cypher traversal instead of nested SQL joins.
@@ -802,12 +805,12 @@ Advantages over relational RBAC: inherited permissions through group hierarchies
 **Q: What is the difference between a labeled property graph and an RDF triple store?**
 **Short:** A labeled property graph attaches properties directly to nodes and relationships, while an RDF triple store represents everything as subject-predicate-object triples.
 
-Labeled property graph (LPG — used by Neo4j, Amazon Neptune property graph): nodes and relationships are first-class objects with labels (type tags) and properties (key-value pairs attached directly). Relationships have a direction, type, and properties. Query: Cypher or Gremlin. RDF triple store (used by Amazon Neptune RDF, AllegroGraph): data modeled as subject-predicate-object triples. Attributes are additional triples: `(alice, age, 30)` instead of a property. No native relationship properties — must reify relationships as nodes. Query: SPARQL. RDF follows W3C standards for semantic web and linked data. LPG: more intuitive for application development, better performance for typical graph queries. RDF: better for knowledge graph integration, linked data, ontology reasoning. Many enterprise knowledge graphs use RDF (Google Knowledge Graph, DBpedia).
+Labeled property graph (LPG — used by Neo4j, Amazon Neptune property graph): nodes and relationships are first-class objects with labels (type tags) and properties (key-value pairs attached directly). Relationships have a direction, type, and properties. Query: Cypher or Gremlin. RDF triple store (used by Amazon Neptune RDF, AllegroGraph): data modeled as subject-predicate-object triples. Attributes are additional triples: `(alice, age, 30)` instead of a property. No native relationship properties — must reify relationships as nodes. Query: SPARQL. RDF follows W3C standards for semantic web and linked data. LPG: more intuitive for application development, better performance for typical graph queries. RDF: better for knowledge graph integration, linked data, ontology reasoning. Many public knowledge graphs publish RDF and a SPARQL endpoint (Wikidata, DBpedia).
 
 **Q: What is Gremlin/TinkerPop and how does it differ from Cypher for portability across graph databases?**
 **Short:** Gremlin is an imperative, vendor-neutral traversal language portable across graph engines, while Cypher is Neo4j's declarative pattern-matching language.
 
-Gremlin is a vendor-neutral graph traversal language from the Apache TinkerPop project, portable across Neo4j, JanusGraph, and Amazon Neptune unchanged. Cypher, by contrast, is Neo4j's own declarative query language, adopted by a handful of other vendors through the openCypher initiative but not natively supported everywhere Gremlin is. Gremlin traversals are written imperatively as a chain of steps — `g.V().has(...).out(...).groupCount()` — describing exactly how to walk the graph, while Cypher is declarative pattern matching where you describe the shape you want and let the query planner decide how to traverse it. The practical tradeoff is portability versus readability: Gremlin is the right choice when a system might migrate between graph engines or must support several simultaneously, while Cypher's declarative style is generally easier to read and lets Neo4j's planner optimize automatically. Amazon Neptune supports Gremlin and SPARQL but not Cypher, which matters when choosing between AWS-managed graph options and self-hosted Neo4j.
+Gremlin is a vendor-neutral graph traversal language from the Apache TinkerPop project, portable across TinkerPop-enabled systems such as JanusGraph, Amazon Neptune and Azure Cosmos DB for Apache Gremlin. Cypher, by contrast, is Neo4j's own declarative query language, adopted by a handful of other vendors through the openCypher initiative but not natively supported everywhere Gremlin is. Gremlin traversals are written imperatively as a chain of steps — `g.V().has(...).out(...).groupCount()` — describing exactly how to walk the graph, while Cypher is declarative pattern matching where you describe the shape you want and let the query planner decide how to traverse it. The practical tradeoff is portability versus readability: Gremlin is the right choice when a system might migrate between graph engines or must support several simultaneously, while Cypher's declarative style is generally easier to read and lets Neo4j's planner optimize automatically. Amazon Neptune supports Gremlin, openCypher and SPARQL, so a Cypher codebase can move to AWS, but Neptune's openCypher omits Neo4j-specific procedures such as APOC and GDS.
 
 **Q: Why do graph databases have limited write throughput compared to relational or document databases?**
 **Short:** Index-free adjacency makes writes expensive because each new relationship must splice into both endpoints' linked pointer chains, capping graph write throughput well below relational databases.
@@ -819,10 +822,10 @@ Index-free adjacency, the mechanism that makes traversals fast, requires every w
 
 A Cypher pattern like `[:KNOWS*]` with no upper bound tells Neo4j to explore paths of any length, and on a dense graph this can expand combinatorially. A few hops from a well-connected node can touch a large fraction of the entire graph before the query even returns a result. Always cap variable-length traversals with an explicit maximum, such as `[:KNOWS*1..6]` instead of `[:KNOWS*]`, so the traversal engine has a hard stop regardless of how connected the graph turns out to be. Combine the depth cap with early filtering predicates, matching on node properties before expanding further, so the traversal prunes unproductive branches instead of exploring them fully first. For genuinely unbounded reachability questions, use a dedicated graph algorithm such as bounded breadth-first search or the GDS shortest-path procedures instead of a raw variable-length MATCH, since these are built to terminate efficiently rather than materialize every path; profile with `EXPLAIN`/`PROFILE` before shipping any variable-length traversal to catch a missing upper bound before it reaches production data volumes.
 
-**Q: How does Neo4j's causal cluster provide read scaling while keeping reads causally consistent?**
-**Short:** Neo4j's causal cluster uses bookmarks so a client's read on a follower waits until that follower has replayed the client's own prior write.
+**Q: How does a Neo4j cluster provide read scaling while keeping reads causally consistent?**
+**Short:** A Neo4j cluster uses bookmarks so a client's read on another member waits until that member has applied the client's own prior write.
 
-A causal cluster elects one leader that accepts all writes and replicates them via Raft consensus to follower and read-replica nodes, which can serve read traffic without going through the leader. To prevent a client from writing on the leader and then immediately reading stale data from a lagging follower, Neo4j issues a bookmark after every write — an opaque token representing the transaction's position in the replication stream — that the client passes with its next read request. A follower receiving a read with a bookmark waits until it has caught up to that bookmark's position before executing the query, guaranteeing the client always sees at least its own prior writes even though the read was served by a different node than the write. This "causal chaining" gives read-scaling without full linearizability: reads across different clients that never exchange bookmarks can still observe different points in time, but a single client's session is always causally consistent with itself. Use bookmarks explicitly in any workflow where a user's read must reflect their own immediately preceding write, such as showing a freshly created record right after its creation request.
+A Neo4j cluster runs Raft among each database's primaries; the Raft leader accepts that database's writes, and the other primaries plus asynchronous secondaries serve read traffic without going through the leader. To prevent a client from writing on the leader and then immediately reading stale data from a lagging member, Neo4j issues a bookmark after every write — an opaque token representing the transaction's position in the replication stream — that the client passes with its next read request. A member receiving a read with a bookmark waits until it has caught up to that bookmark's position before executing the query, guaranteeing the client always sees at least its own prior writes even though the read was served by a different node than the write. This "causal chaining" gives read-scaling without full linearizability: reads across different clients that never exchange bookmarks can still observe different points in time, but a single client's session is always causally consistent with itself. Use bookmarks explicitly in any workflow where a user's read must reflect their own immediately preceding write, such as showing a freshly created record right after its creation request.
 
 **Q: When would you use Apache AGE, a PostgreSQL graph extension, instead of a standalone graph database like Neo4j?**
 **Short:** Apache AGE adds Cypher-style graph queries inside PostgreSQL, trading Neo4j's index-free adjacency performance for a single operational database.
@@ -862,7 +865,7 @@ Sometimes, and the boundary is sharp. SQL/PGQ (ISO SQL:2023 Part 16) lets you de
 7. Profile traversal queries with EXPLAIN and PROFILE to catch full graph scans.
 8. Limit unbounded variable-length traversals with max depth ([:KNOWS*1..6] not [:KNOWS*]).
 9. Use APOC library for utility operations (data import, path finding utilities).
-10. For production: use causal cluster (leader + followers) for HA and read scale.
+10. For production: run a cluster with three primaries for HA and add secondaries for read scale.
 
 ---
 
@@ -900,7 +903,7 @@ RETURN count(DISTINCT a2) AS suspicious_accounts_sharing_device
 // Query 3: Rapid transfer chain (layering)
 MATCH path = (a:Account {id: $account_id})-[:SENT_TO*3..10]->(:Account)
 WHERE ALL(r IN relationships(path) WHERE r.ts > datetime() - duration('PT1H'))
-RETURN length(path) AS chain_length, extract(r IN relationships(path) | r.amount) AS amounts
+RETURN length(path) AS chain_length, [r IN relationships(path) | r.amount] AS amounts
 ORDER BY chain_length DESC LIMIT 5
 ```
 

@@ -969,10 +969,9 @@ A laser-focused, principal-engineer-level reference for database internals, sele
 | Module | Key Concepts |
 |--------|-------------|
 | [Vector Databases](src/main/java/com/rutik/systemdesign/database/vector_databases/vector_databases.md) | HNSW, IVF, PQ, pgvector, hybrid search, multi-tenancy, RAG integration |
-| [NewSQL & Distributed SQL](src/main/java/com/rutik/systemdesign/database/newsql_and_distributed_sql/newsql_and_distributed_sql.md) | Spanner TrueTime, CockroachDB Raft, TiDB HTAP, YugabyteDB, global ACID |
 | [In-Memory Databases](src/main/java/com/rutik/systemdesign/database/in_memory_databases/in_memory_databases.md) | Redis vs Memcached, VoltDB, Ignite, eviction policies, durability modes |
-| [Lakehouse and Table Formats](src/main/java/com/rutik/systemdesign/database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) | ACID on object storage, snapshot isolation, time travel, Iceberg vs Delta vs Hudi, CoW vs MoR, compaction |
 | [Embedded & Edge Databases](src/main/java/com/rutik/systemdesign/database/embedded_and_edge_databases/embedded_and_edge_databases.md) | SQLite, DuckDB, RocksDB, LMDB, litestream, local-first sync |
+| [Lakehouse and Table Formats](src/main/java/com/rutik/systemdesign/database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) | ACID on object storage, snapshot isolation, time travel, Iceberg vs Delta vs Hudi, CoW vs MoR, compaction |
 
 #### Phase 5 — Distributed Database Concepts
 | Module | Key Concepts |
@@ -981,6 +980,7 @@ A laser-focused, principal-engineer-level reference for database internals, sele
 | [Sharding & Partitioning](src/main/java/com/rutik/systemdesign/database/sharding_and_partitioning/sharding_and_partitioning.md) | Consistent hashing, shard key selection, Vitess, celebrity shard, resharding |
 | [Distributed Transactions](src/main/java/com/rutik/systemdesign/database/distributed_transactions/distributed_transactions.md) | 2PC, Saga (choreography vs orchestration), outbox pattern, idempotency keys |
 | [Consistency Models & Consensus](src/main/java/com/rutik/systemdesign/database/consistency_models_and_consensus/consistency_models_and_consensus.md) | Linearizability, Raft, Paxos, CRDTs, vector clocks, fencing tokens |
+| [NewSQL & Distributed SQL](src/main/java/com/rutik/systemdesign/database/newsql_and_distributed_sql/newsql_and_distributed_sql.md) | Spanner TrueTime, CockroachDB Raft, TiDB HTAP, YugabyteDB, global ACID |
 | [Database Caching Patterns](src/main/java/com/rutik/systemdesign/database/database_caching_patterns/database_caching_patterns.md) | Cache-aside, write-through, write-behind, stampede prevention, hot key |
 
 #### Phase 6 — Production Operations

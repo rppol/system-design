@@ -21,11 +21,12 @@ Phase 3: NoSQL Databases
   analytical_databases_and_olap → data_warehouse_modeling
 
 Phase 4: Emerging Databases
-  vector_databases → newsql_and_distributed_sql → in_memory_databases →
-  embedded_and_edge_databases → lakehouse_and_table_formats
+  vector_databases → in_memory_databases → embedded_and_edge_databases →
+  lakehouse_and_table_formats
 
 Phase 5: Distributed Database Concepts
-  replication_and_high_availability → sharding_and_partitioning → distributed_transactions → consistency_models_and_consensus → database_caching_patterns
+  replication_and_high_availability → sharding_and_partitioning → distributed_transactions → consistency_models_and_consensus →
+  newsql_and_distributed_sql → database_caching_patterns
 
 Phase 6: Production Operations
   connection_pool_management → database_performance_tuning → backup_recovery_and_disaster_recovery → database_security_and_compliance
@@ -53,8 +54,8 @@ Phase 7: Architecture & Selection
 | Module | Level | Q&As | Key Concepts |
 |--------|-------|------|--------------|
 | [PostgreSQL Internals](postgresql_internals/postgresql_internals.md) | Expert | 18 | VACUUM, autovacuum, EXPLAIN, TOAST, replication slots, partitioning; deep-dive sub-file: [planner and parallel execution](postgresql_internals/planner_and_parallel_execution.md) |
-| [MySQL InnoDB Internals](mysql_innodb_internals/mysql_innodb_internals.md) | Advanced | 15 | Clustered index, redo/undo log, binary log, online DDL, GTID |
-| [Query Execution & Join Algorithms](query_execution_and_join_algorithms/query_execution_and_join_algorithms.md) | Expert | 20 | Volcano iterator vs vectorized vs compiled execution, nested-loop/sort-merge/Grace and hybrid hash joins, external merge sort, hash vs sort aggregation, memory grants and spills, morsel-driven parallelism, adaptive joins |
+| [MySQL InnoDB Internals](mysql_innodb_internals/mysql_innodb_internals.md) | Advanced | 16 | Clustered index, redo/undo log, binary log, online DDL, GTID |
+| [Query Execution & Join Algorithms](query_execution_and_join_algorithms/query_execution_and_join_algorithms.md) | Expert | 21 | Volcano iterator vs vectorized vs compiled execution, nested-loop/sort-merge/Grace and hybrid hash joins, external merge sort, hash vs sort aggregation, memory grants and spills, morsel-driven parallelism, adaptive joins |
 | [SQL Query Optimization](sql_query_optimization/sql_query_optimization.md) | Advanced | 16 | Join algorithms, CBO statistics, keyset pagination, N+1, window functions |
 | [Schema Design & Normalization](schema_design_and_normalization/schema_design_and_normalization.md) | Intermediate | 16 | Normal forms, temporal data, audit trails, multi-tenancy, JSONB — with 1 deep-dive sub-file ([surrogate vs natural keys](schema_design_and_normalization/surrogate_vs_natural_keys.md)) |
 | [Temporal & Bitemporal Data](temporal_and_bitemporal_data/temporal_and_bitemporal_data.md) | Advanced | 18 | Valid time vs transaction time, half-open periods, SQL:2011 period tables, `WITHOUT OVERLAPS` and temporal foreign keys (PostgreSQL 18), `FOR PORTION OF`, SQL Server and MariaDB system versioning, as-of queries |
@@ -76,12 +77,12 @@ Phase 7: Architecture & Selection
 | [Time-Series Databases](time_series_databases/time_series_databases.md) | Intermediate | 21 | TimescaleDB, InfluxDB, ClickHouse, Prometheus, Gorilla compression |
 | [Analytical Databases & OLAP](analytical_databases_and_olap/analytical_databases_and_olap.md) | Advanced | 18 | Columnar storage, vectorized execution, late materialization, MergeTree parts and the part-count cliff, sparse index granules, ClickHouse/Druid/Pinot vs warehouses vs DuckDB, HTAP |
 | [Data Warehouse Modeling](data_warehouse_modeling/data_warehouse_modeling.md) | Advanced | 19 | Kimball four-step design, grain, fact table types, additivity, conformed dimensions and the bus matrix, SCD types 0-7, Data Vault 2.0, medallion layers, dbt snapshots, data contracts (ODCS v3.2.0) |
+
 ### Phase 4 — Emerging Databases
 
 | Module | Level | Q&As | Key Concepts |
 |--------|-------|------|--------------|
 | [Vector Databases](vector_databases/vector_databases.md) | Advanced | 18 | HNSW, IVF, PQ, pgvector, hybrid search, multi-tenancy, RAG integration; deep-dive sub-file: [DiskANN and filtered search](vector_databases/disk_ann_and_filtered_search.md) |
-| [NewSQL & Distributed SQL](newsql_and_distributed_sql/newsql_and_distributed_sql.md) | Expert | 16 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
 | [In-Memory Databases](in_memory_databases/in_memory_databases.md) | Intermediate | 16 | Redis vs Memcached, Volt Active Data, Ignite, eviction, durability modes |
 | [Embedded & Edge Databases](embedded_and_edge_databases/embedded_and_edge_databases.md) | Advanced | 20 | SQLite, DuckDB, RocksDB, LMDB, litestream, local-first sync, CRDT replication |
 | [Lakehouse & Table Formats](lakehouse_and_table_formats/lakehouse_and_table_formats.md) | Expert | 16 | Iceberg v3, Delta Lake, Hudi, catalogs, snapshot isolation, compaction, time travel |
@@ -94,6 +95,7 @@ Phase 7: Architecture & Selection
 | [Sharding & Partitioning](sharding_and_partitioning/sharding_and_partitioning.md) | Expert | 17 | Consistent hashing, shard key selection, Vitess, hotspot, resharding |
 | [Distributed Transactions](distributed_transactions/distributed_transactions.md) | Expert | 20 | 2PC, Saga, outbox pattern, idempotency, XA, distributed locks |
 | [Consistency Models & Consensus](consistency_models_and_consensus/consistency_models_and_consensus.md) | Expert | 19 | Linearizability, Raft, Paxos, CRDTs, vector clocks, fencing tokens |
+| [NewSQL & Distributed SQL](newsql_and_distributed_sql/newsql_and_distributed_sql.md) | Expert | 16 | Spanner TrueTime, CockroachDB Raft, TiDB, YugabyteDB, global ACID |
 | [Database Caching Patterns](database_caching_patterns/database_caching_patterns.md) | Advanced | 19 | Cache-aside, write-through, write-behind, stampede, hot key, invalidation |
 
 ### Phase 6 — Production Operations
@@ -103,7 +105,7 @@ Phase 7: Architecture & Selection
 | [Connection Pool Management](connection_pool_management/connection_pool_management.md) | Advanced | 19 | HikariCP internals, pool sizing, PgBouncer, ProxySQL, K8s connection storm |
 | [Database Performance Tuning](database_performance_tuning/database_performance_tuning.md) | Expert | 16 | shared_buffers, work_mem, checkpoint tuning, lock monitoring, slow queries; deep-dive sub-file: [wait events and benchmarking](database_performance_tuning/wait_events_and_benchmarking.md) |
 | [Backup, Recovery & Disaster Recovery](backup_recovery_and_disaster_recovery/backup_recovery_and_disaster_recovery.md) | Intermediate | 18 | PITR, WAL-G, pg_basebackup, RPO/RTO, restore drills |
-| [Database Security & Compliance](database_security_and_compliance/database_security_and_compliance.md) | Intermediate | 17 | RLS, scram-sha-256, pgAudit, Vault, GDPR erasure, TDE |
+| [Database Security & Compliance](database_security_and_compliance/database_security_and_compliance.md) | Intermediate | 18 | RLS, scram-sha-256, pgAudit, Vault, GDPR and DPDP erasure, TDE |
 
 ### Phase 7 — Architecture & Selection
 
@@ -129,8 +131,8 @@ flowchart TD
     p1("Phase 1: Foundations<br/>fundamentals -&gt; storage_engines -&gt;<br/>indexing -&gt; locking -&gt; logging_recovery")
     p2("Phase 2: Relational<br/>postgresql -&gt; mysql -&gt; query_execution -&gt; sql_opt -&gt;<br/>schema -&gt; temporal -&gt; migrations")
     p3("Phase 3: NoSQL &amp; Analytical<br/>document -&gt; mongodb_internals -&gt; kv -&gt; redis_internals -&gt; dynamodb -&gt;<br/>wide_col -&gt; search -&gt; es_internals -&gt; graph -&gt; timeseries -&gt;<br/>analytical_olap -&gt; warehouse_modeling")
-    p4("Phase 4: Emerging<br/>vector -&gt; newsql -&gt; in_memory -&gt;<br/>embedded -&gt; lakehouse")
-    p5("Phase 5: Distributed Concepts<br/>replication -&gt; sharding -&gt; dist_tx -&gt;<br/>consensus -&gt; caching")
+    p4("Phase 4: Emerging<br/>vector -&gt; in_memory -&gt;<br/>embedded -&gt; lakehouse")
+    p5("Phase 5: Distributed Concepts<br/>replication -&gt; sharding -&gt; dist_tx -&gt;<br/>consensus -&gt; newsql -&gt; caching")
     p6("Phase 6: Production Ops<br/>conn_pool -&gt; perf_tuning -&gt;<br/>backup -&gt; security")
     p7("Phase 7: Architecture<br/>selection_framework -&gt;<br/>polyglot_persistence")
 
@@ -151,41 +153,41 @@ flowchart TD
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
 database_fundamentals
-  database_fundamentals.md  senior
+  database_fundamentals.md  senior, principal
 storage_engines_internals
   storage_engines_internals.md  senior, principal
 indexing_deep_dive
-  indexing_deep_dive.md  senior
+  indexing_deep_dive.md  senior, principal
 concurrency_control_and_locking
-  concurrency_control_and_locking.md  senior
+  concurrency_control_and_locking.md  senior, principal
 logging_recovery_and_checkpointing
-  logging_recovery_and_checkpointing.md  senior
+  logging_recovery_and_checkpointing.md  senior, principal
 postgresql_internals
-  postgresql_internals.md  senior
-  planner_and_parallel_execution.md  senior
+  postgresql_internals.md  senior, principal
+  planner_and_parallel_execution.md  senior, principal
 mysql_innodb_internals
   mysql_innodb_internals.md  -
 query_execution_and_join_algorithms
-  query_execution_and_join_algorithms.md  senior
+  query_execution_and_join_algorithms.md  senior, principal
 sql_query_optimization
-  sql_query_optimization.md  senior
+  sql_query_optimization.md  senior, principal
 schema_design_and_normalization
   schema_design_and_normalization.md  senior, principal
-  surrogate_vs_natural_keys.md        senior, principal
+  surrogate_vs_natural_keys.md  senior, principal
 temporal_and_bitemporal_data
   temporal_and_bitemporal_data.md  principal
 database_migrations_zero_downtime
   database_migrations_zero_downtime.md  senior, principal
 document_databases
-  document_databases.md  senior
+  document_databases.md  senior, principal
 mongodb_internals
   mongodb_internals.md  -
 key_value_stores
-  key_value_stores.md  senior
+  key_value_stores.md  senior, principal
 redis_internals
-  redis_internals.md  senior
+  redis_internals.md  senior, principal
 dynamodb_deep_dive
-  dynamodb_deep_dive.md  senior
+  dynamodb_deep_dive.md  senior, principal
 wide_column_databases
   wide_column_databases.md  senior, principal
 search_engines
@@ -193,13 +195,13 @@ search_engines
 elasticsearch_internals
   elasticsearch_internals.md  senior, principal
 graph_databases
-  graph_databases.md  senior
-  graph_query_languages.md  senior
+  graph_databases.md  senior, principal
+  graph_query_languages.md  principal
 time_series_databases
-  time_series_databases.md  -
+  time_series_databases.md  senior, principal
 vector_databases
-  vector_databases.md  senior
-  disk_ann_and_filtered_search.md  senior
+  vector_databases.md  senior, principal
+  disk_ann_and_filtered_search.md  senior, principal
 newsql_and_distributed_sql
   newsql_and_distributed_sql.md  principal
 in_memory_databases
@@ -215,10 +217,10 @@ consistency_models_and_consensus
 database_caching_patterns
   database_caching_patterns.md  -
 connection_pool_management
-  connection_pool_management.md  senior
+  connection_pool_management.md  senior, principal
 database_performance_tuning
-  database_performance_tuning.md  senior
-  wait_events_and_benchmarking.md  senior
+  database_performance_tuning.md  senior, principal
+  wait_events_and_benchmarking.md  senior, principal
 backup_recovery_and_disaster_recovery
   backup_recovery_and_disaster_recovery.md  senior, principal
 database_security_and_compliance
@@ -228,20 +230,20 @@ database_selection_framework
 polyglot_persistence_patterns
   polyglot_persistence_patterns.md  principal
 case_studies
-  design_banking_ledger/design_banking_ledger.md                                  senior
-  design_ecommerce_catalog/design_ecommerce_catalog.md                            senior
-  design_social_media_feed_storage/design_social_media_feed_storage.md            senior
-  design_realtime_analytics_platform/design_realtime_analytics_platform.md        principal
-  design_multitenant_saas_database/design_multitenant_saas_database.md            principal
+  design_banking_ledger/design_banking_ledger.md  senior, principal
+  design_ecommerce_catalog/design_ecommerce_catalog.md  senior, principal
+  design_social_media_feed_storage/design_social_media_feed_storage.md  senior, principal
+  design_realtime_analytics_platform/design_realtime_analytics_platform.md  principal
+  design_multitenant_saas_database/design_multitenant_saas_database.md  senior, principal
   design_monolith_to_polyglot_migration/design_monolith_to_polyglot_migration.md  principal
   design_global_multiregion_oltp/design_global_multiregion_oltp.md  principal
   design_vector_search_platform/design_vector_search_platform.md  senior, principal
   design_chat_message_store/design_chat_message_store.md  senior, principal
   design_job_queue_on_postgres/design_job_queue_on_postgres.md  senior, principal
-  design_10tb_table_migration/design_10tb_table_migration.md  -
-  design_metrics_platform/design_metrics_platform.md  senior
+  design_10tb_table_migration/design_10tb_table_migration.md  principal
+  design_metrics_platform/design_metrics_platform.md  senior, principal
   design_data_warehouse_and_semantic_layer/design_data_warehouse_and_semantic_layer.md  principal
-  design_dynamodb_single_table_order_service/design_dynamodb_single_table_order_service.md  senior
+  design_dynamodb_single_table_order_service/design_dynamodb_single_table_order_service.md  senior, principal
 analytical_databases_and_olap
   analytical_databases_and_olap.md  senior, principal
 data_warehouse_modeling
@@ -249,18 +251,18 @@ data_warehouse_modeling
 lakehouse_and_table_formats
   lakehouse_and_table_formats.md  principal
 embedded_and_edge_databases
-  embedded_and_edge_databases.md  senior
+  embedded_and_edge_databases.md  senior, principal
 -->
 ## Learning Paths
 
-This section is exhaustive by design — 40 modules spanning storage internals, relational and NoSQL engines, distributed-systems theory, and production operations. That is the right depth for a reference and the wrong shape for someone two weeks from a database-heavy interview. So there are **two ways through it**; the browser learning game's **Study** view surfaces both as a **Full / Interview** toggle (Full is the default).
+The section has 40 modules, 5 deep-dive sub-files and 14 case studies. The browser learning game's **Study** view offers three paths through it as a **Full / Senior / Principal** toggle (Full is the default). The paths nest. Principal holds every Senior file, and Full holds every file. Case studies take the same tiers: 9 are Senior and all 14 are Principal.
 
 ### Full Path (40 modules)
 
-The complete curriculum in the order above — see [Phase Diagram (ASCII)](#phase-diagram-ascii). Use it for genuine mastery: every phase from storage internals and crash recovery through query execution, full NoSQL breadth (document, key-value, wide-column, search, graph, time-series) with the MongoDB, Redis, DynamoDB and Elasticsearch product internals, the analytical and emerging-database frontier (OLAP, warehouse modeling, NewSQL, in-memory, embedded/edge, lakehouse), and the complete production-operations depth (connection pooling, performance tuning, backup/DR, security/compliance, polyglot persistence). Nothing is dropped.
+Every file in the section, in the order of the [Phase Diagram (ASCII)](#phase-diagram-ascii). Use it for complete coverage. It adds the files no interview tier needs: the MySQL InnoDB and MongoDB product internals, the search-engine category page (Elasticsearch Internals teaches the engine in more depth), in-memory databases, and database caching patterns, which `hld/` and `backend/` also teach.
 
 <!-- study-path-table senior -->
-### Senior Path (27 modules)
+### Senior Path (28 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -280,59 +282,77 @@ The complete curriculum in the order above — see [Phase Diagram (ASCII)](#phas
 | 17 | [dynamodb_deep_dive](dynamodb_deep_dive/dynamodb_deep_dive.md) | module page only |
 | 18 | [wide_column_databases](wide_column_databases/wide_column_databases.md) | module page only |
 | 20 | [elasticsearch_internals](elasticsearch_internals/elasticsearch_internals.md) | module page only |
-| 21 | [graph_databases](graph_databases/graph_databases.md) | 2 files |
+| 21 | [graph_databases](graph_databases/graph_databases.md) | module page only |
+| 22 | [time_series_databases](time_series_databases/time_series_databases.md) | module page only |
 | 23 | [analytical_databases_and_olap](analytical_databases_and_olap/analytical_databases_and_olap.md) | module page only |
 | 25 | [vector_databases](vector_databases/vector_databases.md) | 2 files |
-| 28 | [embedded_and_edge_databases](embedded_and_edge_databases/embedded_and_edge_databases.md) | module page only |
-| 30 | [replication_and_high_availability](replication_and_high_availability/replication_and_high_availability.md) | module page only |
-| 31 | [sharding_and_partitioning](sharding_and_partitioning/sharding_and_partitioning.md) | module page only |
-| 32 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
-| 33 | [consistency_models_and_consensus](consistency_models_and_consensus/consistency_models_and_consensus.md) | module page only |
+| 27 | [embedded_and_edge_databases](embedded_and_edge_databases/embedded_and_edge_databases.md) | module page only |
+| 29 | [replication_and_high_availability](replication_and_high_availability/replication_and_high_availability.md) | module page only |
+| 30 | [sharding_and_partitioning](sharding_and_partitioning/sharding_and_partitioning.md) | module page only |
+| 31 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
+| 32 | [consistency_models_and_consensus](consistency_models_and_consensus/consistency_models_and_consensus.md) | module page only |
 | 35 | [connection_pool_management](connection_pool_management/connection_pool_management.md) | module page only |
 | 36 | [database_performance_tuning](database_performance_tuning/database_performance_tuning.md) | 2 files |
 | 37 | [backup_recovery_and_disaster_recovery](backup_recovery_and_disaster_recovery/backup_recovery_and_disaster_recovery.md) | module page only |
 
-**Not in this path** (13 of 40, Full Path only): `mysql_innodb_internals`, `temporal_and_bitemporal_data`, `mongodb_internals`, `search_engines`, `time_series_databases`, `data_warehouse_modeling`, `newsql_and_distributed_sql`, `in_memory_databases`, `lakehouse_and_table_formats`, `database_caching_patterns`, `database_security_and_compliance`, `database_selection_framework`, `polyglot_persistence_patterns`
+**Not in this path** (12 of 40, Full Path only): `mysql_innodb_internals`, `temporal_and_bitemporal_data`, `mongodb_internals`, `search_engines`, `data_warehouse_modeling`, `in_memory_databases`, `lakehouse_and_table_formats`, `newsql_and_distributed_sql`, `database_caching_patterns`, `database_security_and_compliance`, `database_selection_framework`, `polyglot_persistence_patterns`
 <!-- /study-path-table -->
 
-A ruthless cut to what a **senior backend / database-heavy interview** actually probes: the storage-and-concurrency vocabulary everything else depends on, PostgreSQL as the default RDBMS, the two NoSQL stores and the vector-search topic that come up most, and the distributed-systems and selection-framework questions that close almost every round. Same learning order, a strict subset of the Full Path.
+Everything a senior engineer needs for a database-heavy interview and for production work: the storage and concurrency vocabulary, PostgreSQL as the default RDBMS, the NoSQL and analytical stores that come up most, the distributed-systems core, and the operations work that pages you at 3am. It is the Full Path in the same order, with the narrow modules removed.
 
-| Group | Why it's tested |
-|-------|-----------------|
-| Storage & Concurrency Foundations | ACID/BASE/CAP vocabulary, B+tree vs LSM-tree tradeoffs, how an index actually narrows a scan, MVCC/deadlock/gap-lock mechanics, and how the WAL and ARIES-style restart keep a commit durable — the foundation every later answer builds on |
-| Relational Depth | PostgreSQL is the default RDBMS in almost every interview; EXPLAIN plan reading, join-algorithm choice and hash-join spills, and normalize-vs-denormalize tradeoffs drive nearly every schema-design prompt |
-| NoSQL & Vector Stores | Embedding-vs-referencing, Redis data-structure choice and DynamoDB single-table key design are the most common non-relational deep dives; HNSW/pgvector now appears in any RAG-adjacent design round |
-| Distributed Systems Core | Replication topology, shard-key selection, 2PC/Saga, and Raft/linearizability are the spine of every "design a globally available database" question |
-| Caching & Selection | Cache-aside vs write-through, and the "which database, and why" decision framework, are what close almost every database interview |
+| Group | Why it is in the Senior Path |
+|-------|------------------------------|
+| Storage & Concurrency Foundations | ACID/BASE/CAP vocabulary, B+tree vs LSM-tree tradeoffs, how an index narrows a scan, MVCC/deadlock/gap-lock mechanics, and how the WAL and ARIES-style restart keep a commit durable. Every later answer builds on these |
+| Relational Depth | PostgreSQL is the default RDBMS in most interviews. EXPLAIN plan reading, join-algorithm choice and hash-join spills, normalize-vs-denormalize tradeoffs, and expand-contract migrations drive most schema-design prompts |
+| NoSQL, Analytical & Vector Stores | Embedding vs referencing, Redis data-structure choice, DynamoDB single-table keys, Cassandra partition keys, Elasticsearch refresh and merge, TSDB series cardinality, columnar storage, graph traversal, SQLite and DuckDB in process, and HNSW/pgvector for any RAG-adjacent round |
+| Distributed Systems Core | Replication topology, shard-key selection, 2PC/Saga, and Raft/linearizability carry every "design a globally available database" question |
+| Production Operations | Pool sizing and PgBouncer modes, wait-event diagnosis and benchmarking, and PITR restore drills |
 
 <!-- study-path-table principal -->
-### Principal Path (18 modules)
+### Principal Path (35 modules)
 
 | # | Module | Files |
 |---|--------|-------|
+| 1 | [database_fundamentals](database_fundamentals/database_fundamentals.md) | module page only |
 | 2 | [storage_engines_internals](storage_engines_internals/storage_engines_internals.md) | module page only |
+| 3 | [indexing_deep_dive](indexing_deep_dive/indexing_deep_dive.md) | module page only |
+| 4 | [concurrency_control_and_locking](concurrency_control_and_locking/concurrency_control_and_locking.md) | module page only |
+| 5 | [logging_recovery_and_checkpointing](logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md) | module page only |
+| 6 | [postgresql_internals](postgresql_internals/postgresql_internals.md) | 2 files |
+| 8 | [query_execution_and_join_algorithms](query_execution_and_join_algorithms/query_execution_and_join_algorithms.md) | module page only |
+| 9 | [sql_query_optimization](sql_query_optimization/sql_query_optimization.md) | module page only |
 | 10 | [schema_design_and_normalization](schema_design_and_normalization/schema_design_and_normalization.md) | 2 files |
 | 11 | [temporal_and_bitemporal_data](temporal_and_bitemporal_data/temporal_and_bitemporal_data.md) | module page only |
 | 12 | [database_migrations_zero_downtime](database_migrations_zero_downtime/database_migrations_zero_downtime.md) | module page only |
+| 13 | [document_databases](document_databases/document_databases.md) | module page only |
+| 15 | [key_value_stores](key_value_stores/key_value_stores.md) | module page only |
+| 16 | [redis_internals](redis_internals/redis_internals.md) | module page only |
+| 17 | [dynamodb_deep_dive](dynamodb_deep_dive/dynamodb_deep_dive.md) | module page only |
 | 18 | [wide_column_databases](wide_column_databases/wide_column_databases.md) | module page only |
 | 20 | [elasticsearch_internals](elasticsearch_internals/elasticsearch_internals.md) | module page only |
+| 21 | [graph_databases](graph_databases/graph_databases.md) | 2 files |
+| 22 | [time_series_databases](time_series_databases/time_series_databases.md) | module page only |
 | 23 | [analytical_databases_and_olap](analytical_databases_and_olap/analytical_databases_and_olap.md) | module page only |
 | 24 | [data_warehouse_modeling](data_warehouse_modeling/data_warehouse_modeling.md) | module page only |
-| 26 | [newsql_and_distributed_sql](newsql_and_distributed_sql/newsql_and_distributed_sql.md) | module page only |
-| 29 | [lakehouse_and_table_formats](lakehouse_and_table_formats/lakehouse_and_table_formats.md) | module page only |
-| 30 | [replication_and_high_availability](replication_and_high_availability/replication_and_high_availability.md) | module page only |
-| 31 | [sharding_and_partitioning](sharding_and_partitioning/sharding_and_partitioning.md) | module page only |
-| 32 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
-| 33 | [consistency_models_and_consensus](consistency_models_and_consensus/consistency_models_and_consensus.md) | module page only |
+| 25 | [vector_databases](vector_databases/vector_databases.md) | 2 files |
+| 27 | [embedded_and_edge_databases](embedded_and_edge_databases/embedded_and_edge_databases.md) | module page only |
+| 28 | [lakehouse_and_table_formats](lakehouse_and_table_formats/lakehouse_and_table_formats.md) | module page only |
+| 29 | [replication_and_high_availability](replication_and_high_availability/replication_and_high_availability.md) | module page only |
+| 30 | [sharding_and_partitioning](sharding_and_partitioning/sharding_and_partitioning.md) | module page only |
+| 31 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
+| 32 | [consistency_models_and_consensus](consistency_models_and_consensus/consistency_models_and_consensus.md) | module page only |
+| 33 | [newsql_and_distributed_sql](newsql_and_distributed_sql/newsql_and_distributed_sql.md) | module page only |
+| 35 | [connection_pool_management](connection_pool_management/connection_pool_management.md) | module page only |
+| 36 | [database_performance_tuning](database_performance_tuning/database_performance_tuning.md) | 2 files |
 | 37 | [backup_recovery_and_disaster_recovery](backup_recovery_and_disaster_recovery/backup_recovery_and_disaster_recovery.md) | module page only |
 | 38 | [database_security_and_compliance](database_security_and_compliance/database_security_and_compliance.md) | module page only |
 | 39 | [database_selection_framework](database_selection_framework/database_selection_framework.md) | module page only |
 | 40 | [polyglot_persistence_patterns](polyglot_persistence_patterns/polyglot_persistence_patterns.md) | module page only |
 
-**Not in this path** (22 of 40, Full Path only): `database_fundamentals`, `indexing_deep_dive`, `concurrency_control_and_locking`, `logging_recovery_and_checkpointing`, `postgresql_internals`, `mysql_innodb_internals`, `query_execution_and_join_algorithms`, `sql_query_optimization`, `document_databases`, `mongodb_internals`, `key_value_stores`, `redis_internals`, `dynamodb_deep_dive`, `search_engines`, `graph_databases`, `time_series_databases`, `vector_databases`, `in_memory_databases`, `embedded_and_edge_databases`, `database_caching_patterns`, `connection_pool_management`, `database_performance_tuning`
+**Not in this path** (5 of 40, Full Path only): `mysql_innodb_internals`, `mongodb_internals`, `search_engines`, `in_memory_databases`, `database_caching_patterns`
 <!-- /study-path-table -->
 
-A different cut, not senior-plus-extras. The Principal Path probes the decisions that outlive a schema: engine and topology selection, the migration path off a wrong choice, and the failure modes that only appear at production scale. Seven of its eighteen modules -- 39%, not half -- are material the Senior Path never covers (`temporal_and_bitemporal_data`, `data_warehouse_modeling`, `newsql_and_distributed_sql`, `lakehouse_and_table_formats`, `database_security_and_compliance`, `database_selection_framework`, `polyglot_persistence_patterns`); the other eleven overlap. It is still the smaller list -- depth of judgment, not depth of syllabus. Whether 39% is the right shape is an open owner decision; see [Known Gaps & Planned Work](#known-gaps--planned-work).
+The Senior Path plus the judgment material a principal engineer needs: which engine and topology at what cost, the migration path off a wrong choice, and the failure modes that appear only at production scale. The additions are temporal and bitemporal data, data warehouse modeling, lakehouse table formats, NewSQL and distributed SQL, security and compliance, the database selection framework, polyglot persistence, and the graph query-language comparison in [graph query languages](graph_databases/graph_query_languages.md).
 
 ---
 
@@ -375,16 +395,16 @@ The highest-frequency database *knowledge* questions mapped to the file that ans
 
 ## Study Plan
 
-A 6-week plan over the Senior Path. Each week pairs modules with one case study to rehearse the "design X" format.
+A 6-week plan over the Senior Path. Each week pairs its modules with one Senior case study to rehearse the "design X" format.
 
 | Week | Focus | Modules | Case study |
 |------|-------|---------|------------|
-| 1 | Storage & Concurrency Foundations | Database Fundamentals, Storage Engines Internals, Indexing Deep Dive, Concurrency Control & Locking | [Banking Ledger](case_studies/design_banking_ledger/design_banking_ledger.md) (SERIALIZABLE isolation, locking, ACID under load) |
-| 2 | Relational Depth | PostgreSQL Internals, SQL Query Optimization, Schema Design & Normalization | [Multi-Tenant SaaS Database](case_studies/design_multitenant_saas_database/design_multitenant_saas_database.md) (RLS, schema-per-tenant, connection pooling) |
-| 3 | NoSQL & Vector Stores | Document Databases, Key-Value Stores, Vector Databases | [Social Media Feed Storage](case_studies/design_social_media_feed_storage/design_social_media_feed_storage.md) (Cassandra wide-rows, Redis leaderboards) |
-| 4 | Distributed Systems I — Replication & Sharding | Replication & High Availability, Sharding & Partitioning | [Real-Time Analytics Platform](case_studies/design_realtime_analytics_platform/design_realtime_analytics_platform.md) (partitioned columnar storage, replica reads) |
-| 5 | Distributed Systems II — Transactions & Consensus | Distributed Transactions, Consistency Models & Consensus | [Monolith to Polyglot Migration](case_studies/design_monolith_to_polyglot_migration/design_monolith_to_polyglot_migration.md) (CDC dual-write, idempotency, cutover consistency) |
-| 6 | Caching & Selection | Database Caching Patterns, Database Selection Framework | [E-Commerce Catalog](case_studies/design_ecommerce_catalog/design_ecommerce_catalog.md) (Redis inventory counters, polyglot selection rationale) |
+| 1 | Storage & Concurrency Foundations | Database Fundamentals, Storage Engines Internals, Indexing Deep Dive, Concurrency Control & Locking, Logging, Recovery & Checkpointing | [Banking Ledger](case_studies/design_banking_ledger/design_banking_ledger.md) (SERIALIZABLE isolation, locking, ACID under load) |
+| 2 | Relational Depth | PostgreSQL Internals, Query Execution & Join Algorithms, SQL Query Optimization, Schema Design & Normalization, Database Migrations (Zero Downtime) | [Job Queue on PostgreSQL](case_studies/design_job_queue_on_postgres/design_job_queue_on_postgres.md) (`SKIP LOCKED` claims, lease recovery, hot-row bloat) |
+| 3 | NoSQL Stores | Document Databases, Key-Value Stores, Redis Internals, DynamoDB Deep Dive, Wide-Column Databases | [DynamoDB Single-Table Order Service](case_studies/design_dynamodb_single_table_order_service/design_dynamodb_single_table_order_service.md) (access-pattern-first keys, per-partition ceilings) |
+| 4 | Search, Analytics & Vectors | Elasticsearch Internals, Graph Databases, Time-Series Databases, Analytical Databases & OLAP, Vector Databases, Embedded & Edge Databases | [Metrics Platform](case_studies/design_metrics_platform/design_metrics_platform.md) (head block and WAL, series cardinality) |
+| 5 | Distributed Systems Core | Replication & High Availability, Sharding & Partitioning, Distributed Transactions, Consistency Models & Consensus | [Chat Message Store](case_studies/design_chat_message_store/design_chat_message_store.md) (partition and clustering keys, cursor pagination) |
+| 6 | Production Operations | Connection Pool Management, Database Performance Tuning, Backup, Recovery & Disaster Recovery | [Multi-Tenant SaaS Database](case_studies/design_multitenant_saas_database/design_multitenant_saas_database.md) (RLS, `SET LOCAL` under PgBouncer transaction pooling) |
 
 ---
 
@@ -412,22 +432,8 @@ A 6-week plan over the Senior Path. Each week pairs modules with one case study 
 ## Known Gaps & Planned Work
 
 Recorded 2026-09-04 from a verified gap review. Everything here is measured, not estimated.
-Nothing in this block is a defect that has been left in place — the defects were fixed; these
-are shortfalls against the section's own quality bars, plus decisions that need an owner.
-
-### Open owner decisions
-
-**1. Principal-tier shape.** The Principal Path is 18 modules, 11 of which the Senior Path also
-carries, so **39%** of it is principal-exclusive. The section's stated intent is that
-"roughly half" should be material Senior never sees. When this was recorded (2026-09-04) the
-figures were 16 modules and 31%; the 2026-11-25 pass added two principal-only modules,
-`temporal_and_bitemporal_data` and `data_warehouse_modeling`, which narrowed the gap without
-re-cutting any existing tier. Either the sentence is wrong or the cut is;
-this was fixed as a *sentence* and the cut left alone, because re-cutting tiers is an owner call,
-not an editorial one. Candidates for dropping from Principal to restore the shape, all four
-being product-internals craft that reads as Senior's register:
-`elasticsearch_internals`, `wide_column_databases`, `analytical_databases_and_olap`,
-`schema_design_and_normalization`.
+The defects found then were fixed. What remains are cross-section proposals and shortfalls
+against the section's own quality bars.
 
 ### Cross-section overlap — proposals only, not scheduled work
 
@@ -478,25 +484,40 @@ table — so the slot is named but not yet filled.
 
 ## Database Version Matrix
 
+Versions checked against official release pages in December 2026.
+
 | Database | Version | Notable Changes |
 |----------|---------|-----------------|
 | PostgreSQL | 16 (2023) | Parallel workers for logical replication, pg_stat_io |
 | PostgreSQL | 17 (2024) | Incremental backup, MAINTAIN privilege, JSON_TABLE |
 | PostgreSQL | 18 (2025) | Asynchronous I/O (up to 3x faster reads), `uuidv7()`, virtual generated columns, B-tree skip scan, OAuth 2.0 auth |
+| PostgreSQL | 19.0 (GA 2026-11-19) | JIT off by default, `REPACK (CONCURRENTLY)`, `pg_plan_advice`. SQL/PGQ was reverted before release |
 | MySQL | 8.4 (2024-LTS) | Replication improvements, GTID enhancements |
-| MySQL | 9.7 (2026-LTS) | Hypergraph optimizer, JSON duality, in-database JavaScript, OpenID auth, replication applier metrics in Community |
+| MySQL | 9.7 (2026-LTS) | Hypergraph optimizer, JSON duality, in-database JavaScript, OpenID auth, replication applier metrics in Community. The last sequential version |
+| MySQL | Innovation 26.7, 26.10 (2026) | Innovation releases use `YY.M` calendar versions from 26.7 |
 | MongoDB | 8.0 (2024) | ~25% better throughput, 54% faster bulk inserts, Queryable Encryption range queries, faster resharding |
-| MongoDB | 9.0 (2026) | 9.0.0 on 28 Sept 2026; per-operation memory cap of 1 GB or 20% of server memory, server-side JavaScript on a WASM engine. 8.1/8.2/8.3 were Rapid Releases |
+| MongoDB | 9.0 (2026) | 9.0.0 on 28 Sept 2026, latest patch 9.0.8. Per-operation memory cap of 1 GB or 20% of server memory, server-side JavaScript on a WASM engine. 8.1/8.2/8.3 were Rapid Releases |
 | Redis | 7.4 (2024) | Hash field expiration (HEXPIRE) |
 | Redis | 8.x (2025+) | AGPLv3 option, JSON/time-series/vector-set and probabilistic types in core, Redis Query Engine, new I/O threading |
-| Redis | 8.10 (2026) | Current stable; compact hashes, `HIMPORT`, `BACKUP`. 8.8 added the Array type, `INCREX`, `XNACK` |
-| Valkey | 9.1 (2026) | BSD-3 fork at 9.1.1; lock-free I/O-thread queues, database-level ACLs, multi-DB cluster mode and atomic slot migration from 9.0 |
-| Cassandra | 5.0 (2024) | Storage-Attached Indexes (SAI), vector type + ANN search, trie memtables/SSTables, dynamic data masking |
-| Elasticsearch | 9.5 (2026) | Lucene 10.5, Better Binary Quantization GA, ES\|QL JOIN, search/IO parallelism; latest patch 9.5.5 — OpenSearch 3.9.0 (29 Sept 2026), forked at 7.10.2 |
-| ClickHouse | 26.x (2026) | Calendar versioning (YY.M); latest stable 26.9.21.9 (17 Oct 2026), newest LTS 26.8.30.8 (17 Oct 2026) |
-| Apache Druid | 38.0.0 (2026) | Released 1 Oct 2026; Java 17 no longer supported |
-| DuckDB | 1.5.6 (2026) | Released 28 Sept 2026; 2.0 is feature-frozen and unreleased |
-| Apache Arrow | 26.0.0 (2026) | Released 9 Oct 2026 |
+| Redis | 8.12 (2026) | Latest stable. 8.10 added compact hashes, `HIMPORT` and `BACKUP`. 8.8 added the Array type, `INCREX` and `XNACK` |
+| Valkey | 9.2 (2026) | BSD-3 fork. Lock-free I/O-thread queues and database-level ACLs from 9.1. Multi-DB cluster mode and atomic slot migration from 9.0 |
+| Cassandra | 5.0 (2024) | Latest patch 5.0.9. Storage-Attached Indexes (SAI), vector type + ANN search, trie memtables/SSTables, dynamic data masking |
+| Cassandra | 6.0-alpha2 (2026-08-07) | Accord transactions. Alpha only, not for production |
+| ScyllaDB | 2026.3 | Separate C++ shard-per-core codebase, Cassandra wire-compatible |
+| Neo4j | 2026.10 | Calendar versioning since 2025.01. Cypher 25 is the default from 2026.02 |
+| Apache TinkerPop | 3.8.3 | Gremlin reference implementation |
+| Elasticsearch | 9.5 (2026) | Latest patch 9.5.7 on Lucene 10.5.2. Better Binary Quantization GA, ES\|QL JOIN, search/IO parallelism. OpenSearch 3.10, forked at 7.10.2 |
+| ClickHouse | 26.x (2026) | Calendar versioning (YY.M). Latest stable 26.11, latest LTS 26.8 |
+| Apache Druid | 39.0.0 (2026) | Java 17 support was dropped in 38.0.0 |
+| Apache Pinot | 1.6.0 | Real-time OLAP |
+| Apache Doris | 4.1.5 | Real-time OLAP |
+| StarRocks | 4.1.8 | Real-time OLAP |
+| DuckDB | 2.0.1 (2026) | 2.0 is an LTS line |
+| Apache Arrow | 26.0.1 (2026) | Columnar in-memory format |
+| Delta Lake | 4.4.1 | Lakehouse table format |
+| pgvector | 0.8.7 (2026-10-01) | PostgreSQL vector extension |
+| Grafana Mimir | 3.0 | Prometheus-compatible long-term metrics store |
+| dbt Core | 1.12.8 | Warehouse transformation tool |
 
 ---
 

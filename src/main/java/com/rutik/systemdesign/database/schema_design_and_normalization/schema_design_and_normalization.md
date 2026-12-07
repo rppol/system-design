@@ -553,11 +553,11 @@ The 40x is the visible failure; the 195 GB is why raising `max_connections` is n
 |------|---------|
 | `pg_dump --schema-only` | Export schema for review/version control |
 | `pgBadger` | Identify queries that fail to use normalized schema indexes |
-| `liquibase` / `flyway` | Schema version control and migration |
+| `Liquibase` / `Flyway` | Schema version control and migration |
 | `pgTAP` | Test schema constraints and data integrity |
-| `pgAdmin` ERD | Visual entity-relationship diagram |
+| `pgAdmin` | ERD tool: visual entity-relationship diagram of a live schema |
 | `SchemaSpy` | Generate ERD from existing schema |
-| `atlas` | Modern schema-as-code migration tool |
+| `Atlas` | Declarative schema-as-code: diffs the desired schema against the database and plans the migration |
 
 ---
 
@@ -578,7 +578,7 @@ Bi-temporal data tracks two independent time dimensions: valid time (when the fa
 
 Schema-per-tenant: each tenant has a separate PostgreSQL schema (`search_path` isolation). Advantages: complete data isolation (no cross-tenant query risk), simple tenant deletion (DROP SCHEMA), per-tenant indexes. Disadvantages: connection pool complexity (different schemas need different connections), PostgreSQL handles 10,000+ schemas but planning overhead grows, cross-tenant reporting requires UNION ALL. Shared schema with tenant_id: simpler connections, but cross-tenant data risk if WHERE tenant_id is forgotten. Mitigate with RLS. Cross-tenant reports are single queries. Tenant deletion requires DELETE WHERE tenant_id=X (risk of missing tables). Recommendation: shared schema + RLS for < 10,000 tenants. Schema-per-tenant for large enterprise tenants with strict isolation requirements.
 
-**Q: Explain why EAV is an anti-pattern and what you'd use instead.**
+**Q: Why is EAV an anti-pattern, and what would you use instead?**
 **Short:** EAV loses type safety and constraints, forcing slow multi-join queries instead of typed columns or JSONB.
 
 EAV stores attributes as rows (product_id, attr_name, attr_value). Problems: (1) Type safety lost — all values are TEXT, requiring casts. (2) Multi-attribute queries require multiple self-joins (one per attribute), which are slow even with indexes. (3) Constraints (NOT NULL, foreign keys, CHECK) cannot be applied per attribute. (4) Aggregations (SUM, AVG on numeric attributes) require CAST and filtering. (5) Schema changes (add attribute) require documentation rather than column metadata. Alternative: JSONB for flexible attributes (GIN index supports containment queries), generated/computed columns for commonly queried JSONB fields, or a proper table for known attributes with a JSONB catch-all.
@@ -606,7 +606,7 @@ Store all amounts in the smallest unit of the currency (cents for USD, pence for
 **Q: What are the pros and cons of using JSONB columns for product attributes?**
 **Short:** JSONB skips schema migrations for flexible attributes but loses per-attribute constraints and fast typed aggregation.
 
-Pros: (1) No schema migration needed to add a new attribute. (2) GIN index supports containment and existence queries efficiently. (3) Attributes can vary per product category without sparse columns. (4) Can query nested structures (`data->'dimensions'->>'height'`). (5) Works well for user-defined custom fields. Cons: (1) No column-level constraints (NOT NULL, CHECK, foreign key) per attribute — must enforce in application. (2) Aggregations on JSONB values require CAST and are slower than typed columns. (3) A GIN index over a whole JSONB document indexes every key and value in it, so it is typically far larger and slower to update than a B-tree on one extracted column; `jsonb_path_ops` shrinks it at the cost of supporting only containment. (4) Query syntax is more complex than `WHERE attribute = value`. (5) Cannot easily add a standard B+tree index on a JSONB path (can use generated columns). Best practice: known, frequently-queried attributes as typed columns; flexible/custom attributes in JSONB.
+Pros: (1) No schema migration needed to add a new attribute. (2) GIN index supports containment and existence queries efficiently. (3) Attributes can vary per product category without sparse columns. (4) Can query nested structures (`data->'dimensions'->>'height'`). (5) Works well for user-defined custom fields. Cons: (1) No column-level constraints (NOT NULL, CHECK, foreign key) per attribute — must enforce in application. (2) Aggregations on JSONB values require CAST and are slower than typed columns. (3) A GIN index over a whole JSONB document indexes every key and value in it, so it is typically far larger and slower to update than a B-tree on one extracted column; `jsonb_path_ops` shrinks it at the cost of supporting only containment. (4) Query syntax is more complex than `WHERE attribute = value`. (5) A B+tree on one attribute needs an expression index, `CREATE INDEX ON products ((attributes->>'brand'))`, and a query uses it only when it repeats that exact expression; a stored generated column gives the attribute a real type and a plain index instead. Best practice: known, frequently-queried attributes as typed columns; flexible/custom attributes in JSONB.
 
 **Q: When would you use a materialized view vs a regular view?**
 **Short:** Materialized views precompute and cache expensive queries; regular views recompute live on every access.

@@ -2,13 +2,13 @@
 
 > Deep-dive sub-file of [Graph Databases](graph_databases.md). That module owns the Cypher
 > primer, the GQL standard (ISO/IEC 39075:2024), the GDS algorithm library, and a short
-> TinkerPop mention; see `graph_databases.md` L230-315 and L412-425. This file is the
+> TinkerPop mention; see the parent's §4 (Cypher, GQL, SQL/PGQ) and §6 (TinkerPop). This file is the
 > language-FAMILY comparison: one schema, five query surfaces, and the paradigm differences
-> the parent only gestures at. Version anchors verified against primary sources August 2026:
-> Apache TinkerPop **3.8.1** (April 2026); SPARQL 1.1 is a W3C **Recommendation** (21 March
-> 2013); SPARQL 1.2 is a W3C **Working Draft**, not yet a Recommendation (dated 20 August
-> 2026); RDF 1.2 (the standardized RDF-star) is a W3C **Candidate Recommendation Snapshot**
-> (7 April 2026), also not yet a Recommendation.
+> the parent only gestures at. Version anchors verified against primary sources December 2026:
+> Apache TinkerPop **3.8.3** (23 November 2026); SPARQL 1.1 is a W3C **Recommendation** (21 March
+> 2013); SPARQL 1.2 is a W3C **Working Draft**, not yet a Recommendation (dated 1 December
+> 2026); RDF 1.2 (the standardized RDF-star) is at W3C **Candidate Recommendation** (RDF 1.2
+> Concepts Candidate Recommendation Draft, 16 November 2026), also not yet a Recommendation.
 
 ## 1. Concept Overview
 
@@ -88,7 +88,7 @@ CREATE TABLE purchases(person_id TEXT, product_id TEXT, amount NUMERIC, purchase
 
 The RDF version costs **3 extra triples** (`ex:order1 ex:product/amount/date`) to represent
 one purchase that the property graph represents as a single edge with two properties — the
-reification cost the parent module names at `graph_databases.md` L59, now counted concretely.
+reification cost the parent module names in §3 (Property Graph Model), now counted concretely.
 
 ### The translation table
 
@@ -126,7 +126,7 @@ own.
 
 ### Family 1 — Declarative pattern matching (Cypher, openCypher, GQL)
 
-Already covered for syntax in `graph_databases.md` L230-315; shown here only as the baseline
+Already covered for syntax in the parent's §4; shown here only as the baseline
 against which the other four families are compared.
 
 ```cypher
@@ -205,8 +205,8 @@ the shape of computation PageRank or connected-components needs, not the shape a
 "find Alice's purchases" lookup needs. Gremlin wins for programmatic construction: appending
 `.has(prop, val)` to a traversal object in a loop is safe string-free composition, whereas
 building a Cypher `MATCH` by concatenating strings invites both bugs and injection. It loses
-on readability — the fraud-ring pattern that is one line of Cypher (`graph_databases.md`
-L252-254) takes a `repeat().until()` chain in Gremlin, and nothing about the traversal's
+on readability — the fraud-ring pattern that is one line of Cypher (parent §4,
+"ring transaction") takes a `repeat().until()` chain in Gremlin, and nothing about the traversal's
 *shape* is visible without mentally executing it step by step.
 
 ### Family 3 — RDF / triple-pattern (SPARQL)
@@ -262,14 +262,14 @@ joining the results locally — genuinely federated querying that neither Cypher
 has a standard equivalent for. **RDF-star**, the informal name for letting a triple itself be
 used as the subject or object of another triple (so a `FOLLOWS` edge could directly carry a
 `since` property without the `ex:order1`-style reification shown above), has been folded into
-the formal standards track as **RDF 1.2** and **SPARQL 1.2** — but as of August 2026 those are
-a W3C Candidate Recommendation Snapshot and a Working Draft respectively, not Recommendations,
+the formal standards track as **RDF 1.2** and **SPARQL 1.2** — but as of December 2026 those are
+a W3C Candidate Recommendation and a Working Draft respectively, not Recommendations,
 so reification remains the portable way to attach properties to a relationship in production
 RDF today.
 
 ### Family 4 — SQL-embedded (SQL/PGQ, Oracle PGQL)
 
-`graph_databases.md` L262-315 already covers `CREATE PROPERTY GRAPH` and `GRAPH_TABLE` in
+The parent's §4 (GQL and SQL/PGQ) already covers `CREATE PROPERTY GRAPH` and `GRAPH_TABLE` in
 full, including the Oracle AI Database 26ai example, so this section stays short by design.
 
 ```sql
@@ -441,8 +441,8 @@ something is not guaranteed.
 
 A Gremlin client never sends raw text to the server. It builds a traversal object locally,
 which TinkerPop serializes to **Gremlin bytecode** — a language-neutral instruction sequence —
-before transmitting it. The same bytecode executes against Neo4j, JanusGraph, or Amazon
-Neptune Gremlin unmodified, which is the portability property TinkerPop is built around.
+before transmitting it. The same bytecode executes against JanusGraph, Amazon Neptune or Azure
+Cosmos DB for Apache Gremlin unmodified, which is the portability property TinkerPop is built around.
 Execution mode is a configuration choice on the `TraversalSource`, not a different language:
 the default is **OLTP**, walking the live graph store one `Traverser` at a time for
 millisecond-latency interactive queries; attaching `.withComputer(...)` switches to **OLAP**,
@@ -454,9 +454,9 @@ PageRank-style algorithms need and interactive lookups do not.
 
 ## 7. Real-World Examples
 
-- **Amazon Neptune** ships Gremlin and SPARQL as its two query surfaces over the same managed
-  service, letting a team pick imperative property-graph traversal or RDF triple queries
-  against the identical underlying storage without standing up a second database.
+- **Amazon Neptune** ships Gremlin, openCypher and SPARQL in one managed service. Gremlin and
+  openCypher query the same property graph, and SPARQL queries RDF data loaded into the same
+  cluster, so a team picks the surface without standing up a second database.
 - **TigerGraph** customers writing native GSQL for parallel graph analytics get openCypher
   compatibility layered on top via query translation, so a team migrating off Neo4j can start
   with familiar Cypher-shaped queries before adopting GSQL for performance-critical paths.
@@ -486,7 +486,7 @@ PageRank-style algorithms need and interactive lookups do not.
 | Best fit for programmatic generation | Awkward (string templating) | Strong (traversal objects compose) | Awkward (string templating) | Awkward (string templating) |
 | Native edge properties | Yes | Yes | No — requires reification | Yes (inherited from source columns) |
 | Federation across stores | No standard mechanism | No standard mechanism | Yes — `SERVICE` | No — single database |
-| Bounded variable-length hops | Yes — `*1..3` | Yes — `.times(n)` | No standard bound — see §10 | Fixed-depth only (parent §4) |
+| Bounded variable-length hops | Yes — `*1..3` | Yes — `.times(n)` | No standard bound — see §10 | Bounded quantifier `{1,3}` where the engine supports it; no unbounded |
 | Requires a new storage engine | Yes | Yes | Yes | No — view over existing tables |
 
 ---
@@ -512,7 +512,7 @@ reach for it because the data model is triples.
 
 **Choose SQL/PGQ or Oracle PGQL** when the graph is a *view* over data that already lives in a
 relational database and the traversals are shallow and fixed-depth — it removes the entire
-argument for a second database (parent module, `graph_databases.md` L309-315). Move to a
+argument for a second database (parent module, §4 "The practical rule"). Move to a
 native engine and a declarative graph language once queries need variable-length traversal,
 shortest path, or a graph-algorithm library the SQL/PGQ view cannot express.
 
@@ -521,7 +521,7 @@ shortest path, or a graph-algorithm library the SQL/PGQ view cannot express.
 1. **The data model you already have.** RDF triples in hand → SPARQL family. Rows in a
    relational database → SQL/PGQ before anything else, because it needs zero migration.
    Neither → a native property graph and Cypher/GQL.
-2. **The engine you must run on.** Amazon Neptune forces Gremlin or SPARQL, never Cypher.
+2. **The engine you must run on.** Amazon Neptune offers Gremlin, openCypher and SPARQL, but no APOC or GDS procedures.
    TigerGraph's fastest paths are native GSQL. The engine constrains the language before
    preference does.
 3. **Hand-written vs machine-generated queries.** Programmatic query construction favors
@@ -541,16 +541,16 @@ shortest path, or a graph-algorithm library the SQL/PGQ view cannot express.
 **Pitfall 1: SPARQL `+`/`*` property paths with no way to bound the hop count**
 
 ```sparql
--- Broken (in the sense of "always was going to be unbounded"): looks like it
--- should stop somewhere, but SPARQL 1.1 removed {n,m} bounded repetition
--- from the FINAL Recommendation during standardization — it appeared in
--- late working drafts and was cut before publication.
+# Broken (in the sense of "always was going to be unbounded"): looks like it
+# should stop somewhere, but SPARQL 1.1 removed {n,m} bounded repetition
+# from the FINAL Recommendation during standardization — it appeared in
+# late working drafts and was cut before publication.
 SELECT ?reached WHERE { ex:alice ex:follows+ ?reached }
--- On a densely connected graph this walks every path of every length,
--- which is combinatorial exactly like an uncapped Cypher [:FOLLOWS*].
+# On a densely connected graph this walks every path of every length,
+# which is combinatorial exactly like an uncapped Cypher [:FOLLOWS*].
 
--- Fix (portable SPARQL 1.1): unroll the fixed depths you actually need,
--- unioned together, rather than relying on a vendor-specific {1,3} extension
+# Fix (portable SPARQL 1.1): unroll the fixed depths you actually need,
+# unioned together, rather than relying on a vendor-specific {1,3} extension
 SELECT DISTINCT ?reached WHERE {
   { ex:alice ex:follows ?reached }
   UNION { ex:alice ex:follows/ex:follows ?reached }
@@ -564,15 +564,15 @@ module's `[:KNOWS*1..6]` guidance (Best Practice 8) never has to think about in 
 **Pitfall 2: an unanchored `MATCH` produces a Cartesian product, not an error**
 
 ```cypher
--- Broken: two comma-separated patterns share no variable, so Cypher
--- returns every Person paired with every Product — 10,000,000 x 50,000
--- rows before the WHERE clause even runs
+// Broken: two comma-separated patterns share no variable, so Cypher
+// returns every Person paired with every Product — 10,000,000 x 50,000
+// rows before the WHERE clause even runs
 MATCH (a:Person), (p:Product)
 WHERE a.city = "Reykjavik"
 RETURN a.name, p.name
 
--- Fix: connect the patterns through a relationship, or filter each
--- pattern independently before any implicit cross join happens
+// Fix: connect the patterns through a relationship, or filter each
+// pattern independently before any implicit cross join happens
 MATCH (a:Person {city: "Reykjavik"})-[:PURCHASED]->(p:Product)
 RETURN a.name, p.name
 ```
@@ -599,7 +599,7 @@ and the fix is always the same: move `has()` as far left as the data dependency 
 **Pitfall 4: a fixed-hop `GRAPH_TABLE` chain silently returns a partial answer**
 
 A SQL/PGQ pattern written as a chain of explicit edges answers exactly that many hops
-(parent module, `graph_databases.md` L309-315). A pattern like
+(parent module, §4 "The practical rule"). A pattern like
 `(a)-[IS follows]->(b)-[IS follows]->(c)` answers "exactly 2 hops"; "1 to 3 hops" needs a
 bounded quantifier on the edge (`-[IS follows]->{1,3}`) where the engine supports one. Teams
 hand-translating a bounded-hop Cypher query to SQL/PGQ often write the fixed chain instead,
@@ -616,7 +616,7 @@ requirement before treating SQL/PGQ as a drop-in replacement for a variable-leng
 |---|---|---|
 | Cypher / GQL (ISO/IEC 39075:2024) | Declarative | Native property-graph query — full coverage in the parent module |
 | openCypher | Declarative | Multi-vendor Cypher dialect, now converging implementors toward GQL |
-| Apache TinkerPop (3.8.1) / Gremlin | Imperative | Vendor-neutral traversal API and bytecode protocol |
+| Apache TinkerPop (3.8.3) / Gremlin | Imperative | Vendor-neutral traversal API and bytecode protocol |
 | Gremlin Server | Imperative | Reference server executing Gremlin bytecode over any TinkerPop-compliant graph |
 | Apache Jena / ARQ | RDF | Java RDF framework and SPARQL engine; source of the `{n,m}` nonstandard path extension |
 | SPARQL (1.1, W3C Recommendation, 2013) | RDF | Query, Update, Federated Query, and 8 further Recommendations |
@@ -648,12 +648,12 @@ Gremlin has no cost-based planner reordering pattern clauses the way Cypher and 
 GQL adopted the bulk of Cypher's `MATCH`/`RETURN` pattern-matching shape, but its write and iteration keywords differ: `INSERT` does what Cypher's `CREATE` does, and a `FOR` statement does what Cypher's `UNWIND` does. Neo4j's own GQL-conformance appendix lists these as additional-Cypher features with no GQL equivalent expected to disappear — existing Cypher queries keep working, and GQL-flavored syntax is offered as an alternative surface rather than a replacement. The practical guidance is to write new queries in whichever surface a team is more comfortable with, since Neo4j intends to support both indefinitely rather than deprecating Cypher's original keywords.
 
 **Q: Is SPARQL-star (letting a triple be the subject or object of another triple) part of a finished W3C standard yet?**
-**Short:** No — its standardized form, RDF 1.2's triple terms, is only a Candidate Recommendation Snapshot, and SPARQL 1.2 is only a Working Draft.
-"RDF-star" and "SPARQL-star" were the community names for the extension that lets a triple be nested inside another triple's subject or object position, which would let a `FOLLOWS` edge carry a `since` property directly instead of requiring the `ex:order1`-style reification this file's schema uses. The W3C formalized that work as RDF 1.2 (introducing "triple terms") and SPARQL 1.2. As of August 2026, RDF 1.2 Concepts is a Candidate Recommendation Snapshot (7 April 2026) and SPARQL 1.2 Query Language is a Working Draft (20 August 2026) — both on the Recommendation track, neither yet a Recommendation. Until they finish standardizing, reification remains the only standards-compliant way to attach a property to an RDF relationship.
+**Short:** No — its standardized form, RDF 1.2's triple terms, is only at Candidate Recommendation, and SPARQL 1.2 is only a Working Draft.
+"RDF-star" and "SPARQL-star" were the community names for the extension that lets a triple be nested inside another triple's subject or object position, which would let a `FOLLOWS` edge carry a `since` property directly instead of requiring the `ex:order1`-style reification this file's schema uses. The W3C formalized that work as RDF 1.2 (introducing "triple terms") and SPARQL 1.2. As of December 2026, RDF 1.2 Concepts is a Candidate Recommendation Draft (16 November 2026) and SPARQL 1.2 Query Language is a Working Draft (1 December 2026) — both on the Recommendation track, neither yet a Recommendation. Until they finish standardizing, reification remains the only standards-compliant way to attach a property to an RDF relationship.
 
 **Q: What is Gremlin bytecode and why does it matter for building traversals across multiple programming languages?**
 **Short:** Gremlin bytecode is a serialized, language-neutral traversal representation that lets Java, Python, and JavaScript clients submit identical traversals to any TinkerPop server.
-A Gremlin client never ships raw traversal text to the server; it builds a traversal object in its host language and TinkerPop serializes that object graph into bytecode before transmission. Because the bytecode format is language-neutral, the same logical traversal — built with Gremlin-Java, Gremlin-Python, or Gremlin-JavaScript — executes identically against any TinkerPop-compliant graph, whether that is Neo4j, JanusGraph, or Amazon Neptune. This is the mechanism behind Gremlin's portability claim: it is not that the syntax merely looks similar across languages, it is that the wire protocol is the same regardless of which client language authored the traversal.
+A Gremlin client never ships raw traversal text to the server; it builds a traversal object in its host language and TinkerPop serializes that object graph into bytecode before transmission. Because the bytecode format is language-neutral, the same logical traversal — built with Gremlin-Java, Gremlin-Python, or Gremlin-JavaScript — executes identically against any TinkerPop-compliant graph, whether that is JanusGraph, Amazon Neptune or Azure Cosmos DB for Apache Gremlin. This is the mechanism behind Gremlin's portability claim: it is not that the syntax merely looks similar across languages, it is that the wire protocol is the same regardless of which client language authored the traversal.
 
 **Q: What actually changes when you attach `.withComputer()` to a Gremlin traversal?**
 **Short:** withComputer() switches a traversal from single-machine OLTP graph walking to a distributed OLAP GraphComputer running vertex programs across a cluster.
@@ -673,7 +673,7 @@ A SPARQL `WHERE` block's ordinary triple patterns form a basic graph pattern eva
 
 **Q: Why does representing a relationship's properties in RDF require an extra reified resource, and what does that cost?**
 **Short:** RDF triples have no slot for edge properties, so a relationship's attributes must become a separate resource linked by additional triples.
-A bare triple is only ever `subject predicate object`; there is nowhere on a `ex:alice ex:purchased ex:sku42` triple to attach an `amount` or a `date`. The standard fix is reification: replace the direct triple with an intermediate resource (`ex:order1`) that the subject links to, and attach the properties to that resource instead, turning one logical fact into three or four physical triples. A property graph represents the identical fact as a single edge record carrying both properties directly, which is both fewer records to store and a shorter, simpler query to write and read back. This is the concrete cost behind the parent module's statement that RDF triple stores "reduce everything to bare subject-predicate-object atoms" (`graph_databases.md` L33): not an abstract inconvenience but a measurable multiplication of storage records per fact.
+A bare triple is only ever `subject predicate object`; there is nowhere on a `ex:alice ex:purchased ex:sku42` triple to attach an `amount` or a `date`. The standard fix is reification: replace the direct triple with an intermediate resource (`ex:order1`) that the subject links to, and attach the properties to that resource instead, turning one logical fact into three or four physical triples. A property graph represents the identical fact as a single edge record carrying both properties directly, which is both fewer records to store and a shorter, simpler query to write and read back. This is the concrete cost behind the parent module's statement that RDF triple stores "reduce everything to bare subject-predicate-object atoms" (§3, Property Graph Model): not an abstract inconvenience but a measurable multiplication of storage records per fact.
 
 **Q: How does TigerGraph support openCypher without abandoning its native GSQL execution engine?**
 **Short:** TigerGraph translates incoming openCypher queries into GSQL before execution, so Cypher-shaped queries run on the same native, performance-tuned engine.
@@ -685,7 +685,7 @@ NebulaGraph's own documentation describes nGQL as combining a native surface wit
 
 **Q: When does a machine-generated (programmatically constructed) graph query favor Gremlin over Cypher or GQL, independent of raw readability?**
 **Short:** Gremlin traversal objects compose safely by appending steps in code, while building an equivalent declarative query means concatenating strings.
-When a query is assembled by application logic (conditionally adding a filter, a hop, or a projection based on runtime branches), a Gremlin traversal is built by calling methods on a traversal object (`.has(...)`, `.out(...)`), which is ordinary, type-checked, injection-safe code composition. Building the equivalent Cypher or GQL query programmatically usually means concatenating query-string fragments, which is both more error-prone and reopens the same injection surface that parameterized SQL exists to close. This is the concrete version of the parent module's portability-vs-readability tradeoff (`graph_databases.md` L810): portability matters for cross-vendor deployment, but compositionality is the reason a query-building library or an internal DSL is more often built on Gremlin than on string-templated Cypher.
+When a query is assembled by application logic (conditionally adding a filter, a hop, or a projection based on runtime branches), a Gremlin traversal is built by calling methods on a traversal object (`.has(...)`, `.out(...)`), which is ordinary, type-checked, injection-safe code composition. Building the equivalent Cypher or GQL query programmatically usually means concatenating query-string fragments, which is both more error-prone and reopens the same injection surface that parameterized SQL exists to close. This is the concrete version of the parent module's portability-vs-readability tradeoff (its Gremlin/TinkerPop Q&A): portability matters for cross-vendor deployment, but compositionality is the reason a query-building library or an internal DSL is more often built on Gremlin than on string-templated Cypher.
 
 **Q: Why can't a Cypher query with rich edge properties always be translated 1:1 into equivalent SPARQL?**
 **Short:** The data models mismatch — RDF triples have no native edge-property slot, so any edge property must be reified as an extra resource with no single canonical translation.
@@ -693,7 +693,7 @@ A Cypher `(a)-[:PURCHASED {amount: 549, date: "2026-01-15"}]->(b)` relationship 
 
 **Q: Given that GQL and openCypher conformance is still partial across vendors, what is the risk of standardizing all new graph query development on GQL today?**
 **Short:** Partial conformance means a GQL query written against one engine's supported subset can fail unmodified on another engine still closing its own conformance gaps.
-GQL is the ISO standard, but conformance is a moving target across vendors: Neo4j documents its own outstanding mandatory-feature gaps in a public conformance appendix, and Neptune, TigerGraph, and Oracle are all described as having conformance work "in flight" rather than complete (`graph_databases.md` L270-276). A query written against the subset of GQL one engine already supports is not guaranteed to run unmodified on a different engine still catching up on that same feature, which undercuts the "write once, run anywhere" case for standardizing early. The pragmatic mitigation is to write GQL-conformant Cypher, sticking to the mandatory feature set every major engine already implements, while treating full cross-vendor portability as a target the ecosystem is converging toward rather than a guarantee available right now.
+GQL is the ISO standard, but conformance is a moving target across vendors: Neo4j documents its own outstanding mandatory-feature gaps in a public conformance appendix, and Neptune, TigerGraph, and Oracle are all described as having conformance work "in flight" rather than complete (parent §4, "Where each engine stands"). A query written against the subset of GQL one engine already supports is not guaranteed to run unmodified on a different engine still catching up on that same feature, which undercuts the "write once, run anywhere" case for standardizing early. The pragmatic mitigation is to write GQL-conformant Cypher, sticking to the mandatory feature set every major engine already implements, while treating full cross-vendor portability as a target the ecosystem is converging toward rather than a guarantee available right now.
 
 ---
 

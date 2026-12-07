@@ -196,30 +196,33 @@ The weekly restore drill pulls the latest base backup, replays WAL to the newest
 ### pg_dump (Logical Backup)
 
 ```bash
-# Full database dump (SQL format)
+# Full database dump in custom format (pg_restore can reorder and parallelize it).
+# A comment after a trailing backslash ends the command, so comments go above it.
+# zstd:6 compresses faster than gzip at a similar ratio (PostgreSQL 16+).
 pg_dump \
     --host=localhost \
     --port=5432 \
     --username=postgres \
     --dbname=mydb \
-    --format=custom \          # custom binary format (fastest restore)
-    --compress=9 \             # gzip compression level 9
+    --format=custom \
+    --compress=zstd:6 \
     --no-password \
     --file=/backups/mydb_$(date +%F).dump
 
-# Parallel dump (uses multiple worker processes)
+# Parallel dump: directory format with 4 worker processes
 pg_dump \
+    --dbname=mydb \
     --format=directory \
-    --jobs=4 \                 # 4 parallel workers
+    --jobs=4 \
     --file=/backups/mydb_dir_$(date +%F)/
 
-# Restore
+# Restore with 4 parallel workers
 pg_restore \
     --host=new-server \
     --port=5432 \
     --username=postgres \
     --dbname=mydb \
-    --jobs=4 \                 # parallel restore
+    --jobs=4 \
     /backups/mydb_$(date +%F).dump
 
 # Time for 100GB database:
@@ -245,8 +248,8 @@ export PGUSER=postgres
 #   wal_level = replica
 
 # Take base backup:
-wal-g backup-push /var/lib/postgresql/15/main
-# Creates compressed, encrypted backup in S3
+wal-g backup-push /var/lib/postgresql/19/main
+# Creates a compressed backup in S3 (encrypted too, if a key is set)
 
 # List available backups:
 wal-g backup-list
@@ -254,19 +257,19 @@ wal-g backup-list
 # Restore to specific point in time:
 # 1. Stop PostgreSQL
 # 2. Clear data directory
-rm -rf /var/lib/postgresql/15/main/*
+rm -rf /var/lib/postgresql/19/main/*
 # 3. Restore base backup
-wal-g backup-fetch /var/lib/postgresql/15/main LATEST
-# 4. Configure recovery
-cat > /var/lib/postgresql/15/main/postgresql.auto.conf << EOF
+wal-g backup-fetch /var/lib/postgresql/19/main LATEST
+# 4. Configure recovery (append: backup-fetch restored the old auto.conf settings)
+cat >> /var/lib/postgresql/19/main/postgresql.auto.conf << EOF
 restore_command = 'wal-g wal-fetch "%f" "%p"'
 recovery_target_time = '2025-12-01 14:30:00 UTC'
 recovery_target_action = 'promote'
 EOF
 # 5. Create recovery signal file
-touch /var/lib/postgresql/15/main/recovery.signal
+touch /var/lib/postgresql/19/main/recovery.signal
 # 6. Start PostgreSQL — it replays WAL and stops at target time
-pg_ctl start -D /var/lib/postgresql/15/main
+pg_ctl start -D /var/lib/postgresql/19/main
 ```
 
 ### pgBackRest (Enterprise-Grade Backup Tool)
@@ -275,24 +278,28 @@ pg_ctl start -D /var/lib/postgresql/15/main
 # /etc/pgbackrest/pgbackrest.conf
 
 [global]
+repo1-type=s3
 repo1-path=/var/lib/pgbackrest
 repo1-s3-bucket=my-backups
+repo1-s3-endpoint=s3.us-east-1.amazonaws.com
 repo1-s3-region=us-east-1
 repo1-s3-key=...
 repo1-s3-key-secret=...
-repo1-type=s3
-repo1-retention-full=4        # Keep last 4 full backups
-repo1-retention-diff=7        # Keep last 7 differential backups
+# Keep the last 4 full and 7 differential backups.
+# Comments go on their own line: pgBackRest does not strip inline comments.
+repo1-retention-full=4
+repo1-retention-diff=7
 
 # Encryption
 repo1-cipher-type=aes-256-cbc
 repo1-cipher-pass=supersecretpassword
 
 [mydb]
-pg1-path=/var/lib/postgresql/15/main
+pg1-path=/var/lib/postgresql/19/main
 pg1-user=postgres
+```
 
-# Commands:
+```bash
 # Full backup:
 pgbackrest --stanza=mydb backup --type=full
 
@@ -302,8 +309,9 @@ pgbackrest --stanza=mydb backup --type=diff
 # Incremental backup (since last any backup):
 pgbackrest --stanza=mydb backup --type=incr
 
-# Restore to specific time:
+# Restore to specific time (--target needs --type=time):
 pgbackrest --stanza=mydb restore \
+    --type=time \
     --target="2025-12-01 14:30:00" \
     --target-action=promote
 ```
@@ -314,7 +322,7 @@ pgBackRest 2.60.0 (October 18, 2026) checks page checksums during restore. If an
 
 ```bash
 # Install Percona XtraBackup
-apt install percona-xtrabackup-80
+apt install percona-xtrabackup-84
 
 # Full backup (hot — no table locks)
 xtrabackup \
@@ -535,27 +543,32 @@ pgBackRest (block incremental with `repo1-block=y` and `repo1-bundle=y`, since 2
 ### Backup Encryption
 
 ```bash
-# WAL-G with AES-256 encryption
-export WALG_LIBSODIUM_KEY_TRANSFORM=scrypt
-export WALG_LIBSODIUM_KEY=my_32_byte_encryption_key_here
-
-# pgBackRest with AES-256-CBC
-repo1-cipher-type=aes-256-cbc
-repo1-cipher-pass=${BACKUP_ENCRYPTION_PASSWORD}  # from Vault/Secrets Manager
+# WAL-G with libsodium (XChaCha20-Poly1305 secretstream).
+# The key is 32 random bytes; base64 tells WAL-G how to decode the variable.
+export WALG_LIBSODIUM_KEY_TRANSFORM=base64
+export WALG_LIBSODIUM_KEY="$(openssl rand -base64 32)"   # store it in Vault, not here
 
 # AWS: use S3 server-side encryption (SSE-S3 or SSE-KMS) as additional layer
 # GCS: default encryption at rest; customer-managed keys via CMEK
+```
+
+```ini
+# pgBackRest with AES-256-CBC (pgbackrest.conf).
+# Load the passphrase from Vault or Secrets Manager. pgBackRest also reads
+# PGBACKREST_REPO1_CIPHER_PASS from the environment.
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=CHANGE_ME
 ```
 
 ---
 
 ## 7. Real-World Examples
 
-**GitLab**: Restored production data after an accidental deletion incident (January 2017). The DBA accidentally deleted the wrong directory (`pg_drop`). Only 5-hour-old pg_dump backups were available (WAL archiving was misconfigured). ~6 hours of production data lost. RTO was 18 hours. Led to open-sourcing their backup procedures and creating the "GitLab.com Recovery" public documentation.
+**GitLab** (January 31, 2017): while fixing replication lag, an engineer ran `rm -rf` on the data directory of the primary (db1) when he meant the secondary (db2). Every backup layer then failed. The nightly `pg_dump` had been failing silently because it ran the 9.2 binary against a 9.6 server, and the failure emails were rejected by DMARC. Azure disk snapshots were not enabled for the database servers, and the S3 backup bucket was empty. The restore came from an LVM snapshot taken about 6 hours earlier for staging. About 6 hours of data were lost and recovery took about 18 hours. GitLab published the postmortem, and its main fix was to own and test restores, not only backups.
 
-**Tesla**: Uses automated PITR testing: every 24 hours, automated jobs restore the previous day's backup to an isolated cluster, run a suite of data integrity checks, and report results to an internal dashboard. This verifies that backups are restorable.
+**Heroku**: built WAL-E, the WAL-archiving tool that WAL-G replaced, to run continuous archiving and PITR for its hosted PostgreSQL fleet. Every Heroku Postgres database is a base backup plus a stream of WAL in object storage, and new followers and forks are made by restoring from that archive.
 
-**Stripe**: Employs a two-datacenter strategy: production data in US-EAST-1 with real-time replication to US-WEST-2. WAL archiving to a third location (S3 with cross-region replication). Recovery tests quarterly with full RTO measurement.
+**Amazon RDS**: automated backups take a daily storage snapshot and upload transaction logs to S3 about every 5 minutes, so the latest restorable time is usually about 5 minutes behind. Retention is 1 to 35 days. A point-in-time restore always creates a new instance, so the RTO includes DNS and connection-string changes as well as the WAL replay.
 
 ---
 
@@ -622,7 +635,7 @@ Backup-method selection as a decision chain: small databases or selective-restor
 
 **Backup encryption key in the backup**: Team encrypts backups and stores the key in the backup directory alongside the backup. Ransomware encrypts both the database and the backup. Neither is accessible without the key. The key is gone with everything else. Fix: encryption keys in a separate system (Vault, AWS KMS, AWS Secrets Manager); the key must survive independent of the database and backups.
 
-**Long PITR replay during RTO window**: A 5TB database with 30 minutes of WAL to replay. Base backup restore takes 45 minutes; WAL replay takes another 90 minutes. Total RTO = 2.25 hours, exceeding the 1-hour SLA. Fix: use streaming replication as primary HA (15-30s RTO); WAL archiving as backup (high-RPO recovery scenario). Or: take base backups more frequently (every 4 hours) to reduce WAL replay window.
+**Long PITR replay during RTO window**: A 5TB database whose last base backup is 30 hours old, so it has about 30 hours of WAL to replay. Base backup restore takes 45 minutes; at a replay rate near 20:1, WAL replay takes another 90 minutes. Total RTO = 2.25 hours, exceeding the 1-hour SLA. Fix: use streaming replication as primary HA (15-30s RTO); WAL archiving as backup (high-RPO recovery scenario). Or: take base backups more frequently (every 4 hours) to reduce WAL replay window.
 
 **Weak pgBackRest subkey survives the upgrade**: pgBackRest before 2.59.3 did not check for an error when it generated random data for encryption, so a repository can hold a weak subkey (six or more zero bytes, per the October 4, 2026 security notice). A weak subkey in `archive.info` exposes all WAL in the repository; one in `backup.info` exposes every backup. The team upgrades to 2.59.3 and assumes it is fixed, but the upgrade does not replace an existing subkey, and diff and incr backups keep using their full backup's subkey. Fix: run the notice's check script against each encrypted repository; if a subkey is weak, create the stanza in a new repository, take a new full backup there, and keep the old repository only until its backups age out of retention.
 
@@ -704,7 +717,7 @@ Automated restore testing: (1) Daily: verify that WAL segments are being success
 **Q: What is pgBackRest's advantage over WAL-G?**
 **Short:** pgBackRest's delta restores and built-in parallel restore make it faster than WAL-G for very large databases.
 
-Both WAL-G and pgBackRest provide PITR-capable PostgreSQL backup to object storage. Key differences: (1) pgBackRest supports delta restores: it can restore only the blocks that changed since a previous backup, much faster for large databases. (2) pgBackRest has built-in parallel restore with configurable worker count. (3) pgBackRest supports standby backup, taking the backup from a replica to avoid primary I/O impact. (4) WAL-G is simpler to configure (environment variables) and has broader cloud storage support out of the box. For most use cases, either is appropriate. pgBackRest's delta restore is a significant advantage for databases > 1TB where full restore time would otherwise exceed the RTO. Also weigh maintainer bus factor: pgBackRest's author announced on April 27, 2026 that it was no longer maintained, and work resumed on May 18, 2026 only after AWS, Supabase, pgEdge, Tiger Data, Percona, and Eon.io agreed to fund it. Check who funds and reviews a backup tool before you bet the restore path on it.
+Both WAL-G and pgBackRest provide PITR-capable PostgreSQL backup to object storage. Key differences: (1) pgBackRest supports delta restores: `restore --delta` compares each file in the existing data directory with the backup manifest by checksum and copies only the files that differ, much faster for large databases. (2) pgBackRest has built-in parallel restore with configurable worker count. (3) pgBackRest supports standby backup, taking the backup from a replica to avoid primary I/O impact. (4) WAL-G is simpler to configure (environment variables) and has broader cloud storage support out of the box. For most use cases, either is appropriate. pgBackRest's delta restore is a significant advantage for databases > 1TB where full restore time would otherwise exceed the RTO. Also weigh maintainer bus factor: pgBackRest's author announced on April 27, 2026 that it was no longer maintained, and work resumed on May 18, 2026 only after AWS, Supabase, pgEdge, Tiger Data, Percona, and Eon.io agreed to fund it. Check who funds and reviews a backup tool before you bet the restore path on it.
 
 **Q: How do you handle backup retention and storage costs?**
 **Short:** Tiered retention moves aging backups to cheaper cold storage while WAL retention must cover the oldest kept full backup.
@@ -737,9 +750,9 @@ A disaster recovery runbook is a step-by-step procedure document for restoring s
 AWS RDS automatically takes daily snapshots and continuously archives transaction logs to S3. RDS supports PITR to any second within the backup retention window (1–35 days). To restore: select the instance, choose "Restore to point in time," specify the target time — RDS creates a new instance and replays transaction logs to the specified moment. RTO for RDS PITR: 10–45 minutes depending on database size. Aurora has continuous backup to Aurora's shared storage layer; snapshots are taken by copying storage layer pointers (instantaneous, no performance impact). Aurora PITR restores to a new cluster. Both RDS and Aurora support cross-region snapshot copies for DR to a different region.
 
 **Q: How do you perform a cross-version PostgreSQL upgrade with minimal downtime?**
-**Short:** Logical replication to a new major-version server allows cutover with only a brief write-only pause, not full downtime.
+**Short:** Logical replication to a new major-version server allows cutover with only a brief pause in writes, not full downtime.
 
-Use logical replication for zero-downtime major version upgrades: (1) Set up a new PostgreSQL 17 server. (2) Create a logical publication on the PG 15 primary for all tables. (3) Create a logical subscription on the PG 17 server. (4) Wait for PG 17 to fully catch up (replication lag < 1 second). (5) Put the application in read-only mode briefly (or use traffic shaping to drain writes). (6) Wait for PG 17 lag to reach 0. (7) Update application database connection string to PG 17. (8) Remove the subscription and publication. Limitation: logical replication does not replicate sequences automatically — sync sequences from PG 15 to PG 17 before cutover. Alternative: `pg_upgrade --link` (faster, but requires downtime for the pg_upgrade process itself).
+Use logical replication for zero-downtime major version upgrades: (1) Set up a new PostgreSQL 19 server. (2) Create a logical publication on the PG 18 primary for all tables. (3) Create a logical subscription on the PG 19 server. (4) Wait for PG 19 to fully catch up (replication lag < 1 second). (5) Put the application in read-only mode briefly (or use traffic shaping to drain writes). (6) Wait for PG 19 lag to reach 0. (7) Update application database connection string to PG 19. (8) Remove the subscription and publication. Limitation: sequences. PostgreSQL 19 can publish them (`CREATE PUBLICATION ... FOR ALL SEQUENCES`, then `ALTER SUBSCRIPTION ... REFRESH SEQUENCES` at cutover), but a PG 18 publisher cannot, so on this upgrade you still copy each sequence value from PG 18 to PG 19 after writes stop and before cutover. Alternative: `pg_upgrade --link` or `--swap` (PG 18+), which finishes in seconds to minutes on a large cluster but still needs downtime while it runs.
 
 **Q: How do you protect backups from ransomware that also compromises production credentials?**
 **Short:** Isolating backups in a separate account with immutable storage stops compromised production credentials from destroying them.
@@ -747,19 +760,19 @@ Use logical replication for zero-downtime major version upgrades: (1) Set up a n
 Ransomware that steals production database credentials can reach and destroy backups stored in the same account, so backup isolation must be a first-class security control, not an afterthought. Store backups in a separate cloud account or subscription from production, with IAM policies that prevent the production service account from deleting or overwriting historical backups (S3 Object Lock in compliance mode, or a write-only IAM role for the backup uploader). Enable versioning and MFA-delete on the backup bucket so even a compromised write credential cannot purge existing objects. Combine this with air-gapped or offline copies for the most critical data, and test the restore path from the isolated account quarterly as part of the DR runbook. Treat the backup account's credentials as more sensitive than production's, since it is the last line of defense when production itself is compromised.
 
 **Q: How do you encrypt backups and where should encryption keys be stored?**
-**Short:** Encrypt with AES-256 and keep keys in a secrets system outside the backup path; pgBackRest repositories made before 2.59.3 may need a new repo.
+**Short:** Encrypt client-side before upload and keep keys in a secrets system outside the backup path; pgBackRest repositories made before 2.59.3 may need a new repo.
 
-Backup encryption uses AES-256 (WAL-G via libsodium, pgBackRest via aes-256-cbc) applied before or during upload to object storage, with the encryption key managed entirely outside the backup path. Storing the key in the same directory or bucket as the backup is a common mistake: ransomware or an attacker that reaches the backup also gets the key, making the encryption pointless. Keep keys in a dedicated secrets system (HashiCorp Vault, AWS KMS, AWS Secrets Manager) that the backup and restore jobs authenticate to separately from the storage layer, and enable automatic key rotation on a schedule independent of the backup cycle. Layer storage-level encryption (S3 SSE-KMS, GCS CMEK) on top of application-level encryption for defense in depth. Always verify that a restore using only the KMS-stored key succeeds end-to-end during routine restore drills. The tool's own key generation matters too: pgBackRest before 2.59.3 could write weak repository subkeys and salts, and upgrading does not replace them. Treat a subkey with six or more zero bytes as weak, then create the stanza in a new repository with a new full backup, because diff and incr backups reuse their full backup's subkey (pgBackRest security notice, October 4, 2026).
+Backup encryption uses an authenticated or strong symmetric cipher (WAL-G via libsodium XChaCha20-Poly1305, pgBackRest via aes-256-cbc) applied before or during upload to object storage, with the encryption key managed entirely outside the backup path. Storing the key in the same directory or bucket as the backup is a common mistake: ransomware or an attacker that reaches the backup also gets the key, making the encryption pointless. Keep keys in a dedicated secrets system (HashiCorp Vault, AWS KMS, AWS Secrets Manager) that the backup and restore jobs authenticate to separately from the storage layer, and enable automatic key rotation on a schedule independent of the backup cycle. Layer storage-level encryption (S3 SSE-KMS, GCS CMEK) on top of application-level encryption for defense in depth. Always verify that a restore using only the KMS-stored key succeeds end-to-end during routine restore drills. The tool's own key generation matters too: pgBackRest before 2.59.3 could write weak repository subkeys and salts, and upgrading does not replace them. Treat a subkey with six or more zero bytes as weak, then create the stanza in a new repository with a new full backup, because diff and incr backups reuse their full backup's subkey (pgBackRest security notice, October 4, 2026).
 
 **Q: What went wrong in GitLab's January 2017 data loss incident and what fix did it drive?**
-**Short:** GitLab's 2017 outage showed that untested backups are not real backups, since a deletion met silently failed WAL archiving.
+**Short:** GitLab's 2017 outage showed that untested backups are not real backups, since an rm -rf on the primary met a silently failing pg_dump, no disk snapshots and an empty S3 bucket.
 
-GitLab's incident began when an engineer accidentally deleted the production database directory, and the only backups on hand were five hours old because WAL archiving had silently failed. The team discovered during the actual outage that none of their several backup and replication mechanisms were verified as working, turning a routine mistake into roughly six hours of permanent data loss and an eighteen-hour recovery. The core lesson was that untested backups are not backups at all: a misconfigured archive command had gone unnoticed for weeks because nothing alerted on archive failures. GitLab responded by open-sourcing their incident review and building automated, alerting restore drills as a standing practice rather than a one-time setup step. The postmortem remains one of the most cited examples of why "we have backups" must be proven continuously, not assumed.
+GitLab's incident began when an engineer, fixing replication lag, ran `rm -rf` on the primary's data directory instead of the secondary's, and the only usable copy was an LVM snapshot taken about six hours earlier for staging. The team discovered during the actual outage that none of their several backup and replication mechanisms were verified as working, turning a routine mistake into roughly six hours of permanent data loss and an eighteen-hour recovery. The core lesson was that untested backups are not backups at all: the nightly `pg_dump` had been failing silently because a 9.2 binary ran against a 9.6 server, the failure emails were rejected by DMARC, Azure disk snapshots were off, and the S3 bucket was empty. GitLab responded by open-sourcing their incident review and building automated, alerting restore drills as a standing practice rather than a one-time setup step. The postmortem remains one of the most cited examples of why "we have backups" must be proven continuously, not assumed.
 
 **Q: How do you choose backup frequency to bound your worst-case recovery time?**
 **Short:** Taking base backups more often shortens the maximum WAL replay window, keeping worst-case recovery inside the RTO budget.
 
-Base backup frequency directly caps the WAL replay window in a PITR recovery, so a database taking daily backups can require replaying up to 24 hours of WAL before it is usable again. For a 5TB database where a single base backup restore already takes 45 minutes, replaying 90 minutes of accumulated WAL pushes total RTO to 2.25 hours, blowing past a 1-hour SLA even though nothing failed except the backup schedule itself. Taking base backups every 4 hours instead of daily bounds the maximum WAL replay to 4 hours' worth of changes, trading additional storage and network cost for a predictable, shorter recovery window. The right frequency is derived backwards from the RTO SLA: divide the acceptable recovery time budget between base-backup restore time and WAL replay time, then pick an interval that keeps replay within budget at worst case. Recalculate this interval whenever write volume grows, since WAL generation rate is what determines how much replay a given interval implies.
+Base backup frequency directly caps the WAL replay window in a PITR recovery, so a database taking daily backups can require replaying up to 24 hours of WAL before it is usable again. For a 5TB database where a single base backup restore already takes 45 minutes, a WAL replay that takes 90 minutes pushes total RTO to 2.25 hours, blowing past a 1-hour SLA even though nothing failed except the backup schedule itself. Taking base backups every 4 hours instead of daily bounds the maximum WAL replay to 4 hours' worth of changes, trading additional storage and network cost for a predictable, shorter recovery window. The right frequency is derived backwards from the RTO SLA: divide the acceptable recovery time budget between base-backup restore time and WAL replay time, then pick an interval that keeps replay within budget at worst case. Recalculate this interval whenever write volume grows, since WAL generation rate is what determines how much replay a given interval implies.
 
 ---
 
@@ -834,7 +847,7 @@ flowchart LR
     class Terminate io
 ```
 
-Four independent components close the gap: Patroni promotes a replica in 15-30 seconds for hardware failure; WAL-G archives continuously for a 1-5 minute RPO; a daily 02:00 UTC base backup pushes the 200GB database at roughly 200MB/s, finishing in about 17 minutes; and a weekly restore drill on a fresh EC2 instance verifies checksums and row counts before alerting or tearing down. Retention keeps WAL for 14 days (twice the recovery window) and 7 full backups, transitioning WAL to S3 Infrequent Access after 7 days for a 50% storage-cost reduction.
+Four independent components close the gap: Patroni promotes a replica in 15-30 seconds for hardware failure; WAL-G archives continuously for a 1-5 minute RPO; a daily 02:00 UTC base backup pushes the 200GB database at roughly 200MB/s, finishing in about 17 minutes; and a weekly restore drill on a fresh EC2 instance verifies checksums and row counts before alerting or tearing down. Retention keeps WAL for 14 days (twice the recovery window) and 7 full backups, transitioning WAL to S3 Infrequent Access after 7 days, which cuts the storage price of that WAL by about 45% ($0.0125 against $0.023 per GB-month in us-east-1).
 
 **DR scenario test results**:
 - Simulated: disk failure + 3 hours of silent WAL archive failure (max risk scenario)

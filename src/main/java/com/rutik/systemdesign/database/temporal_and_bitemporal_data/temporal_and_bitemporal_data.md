@@ -108,8 +108,9 @@ the `timestamp` session variable changes the value recorded. Two consequences:
 - **The application must not supply transaction time.** If it can, it can forge history.
 - **Transaction-begin timestamps do not follow commit order.** A transaction that starts at
   10:00:00 and commits at 10:00:05 stamps its rows 10:00:00, earlier than a short transaction
-  that started at 10:00:02 and committed first. "As of 10:00:03" therefore cannot see the
-  long transaction's rows, even though nothing else could have read them before 10:00:05.
+  that started at 10:00:02 and committed first. "As of 10:00:03" therefore already shows the
+  long transaction's rows and hides the versions they replaced, even though nothing else
+  could have read the new rows before 10:00:05.
   For forensic ordering, keep a commit sequence (a log position) beside the timestamp.
 
 ### 3.3 Valid time is asserted, and corrections are new assertions
@@ -132,7 +133,7 @@ recorded at a later transaction time. In a bitemporal table the old assertion st
   constraints on system-versioned tables to be temporal; they are enforced on current rows.
   History rows are whatever was valid when they were current.
 
-### 3.5 Three query shapes
+### 3.5 Query shapes
 
 Snodgrass's taxonomy is the cleanest way to reason about temporal SQL:
 
@@ -567,8 +568,11 @@ Two documented behaviours worth knowing before production:
 - An `UPDATE` that lists a versioned column in `SET` writes a history row **even if no value
   changes** (`UPDATE t SET x = x`). An ORM that writes every column on save creates a history
   row per save.
-- In the documentation's example, a `TIMESTAMP(6)` row-end column shows the open-ended value
-  `2038-01-19 05:14:07.999999`: the maximum of the 32-bit epoch, not a business date.
+- A `TIMESTAMP(6)` row-end column holds the open-ended value `2106-02-07 06:28:15.999999` UTC
+  in MariaDB 11.5 and later: the maximum of the unsigned 32-bit epoch, not a business date.
+  Older servers, and history rows carried over from them without conversion, show
+  `2038-01-19 03:14:07.999999` UTC instead, so never test for "current" by comparing with a
+  literal.
 
 ### 6.8 Sizing history
 
@@ -882,8 +886,9 @@ Queries use `FOR SYSTEM_TIME` with `AS OF`, `FROM ... TO`, `BETWEEN ... AND`,
 **Short:** Engines stamp rows with the transaction begin time, so a long transaction's rows carry a timestamp earlier than their commit and earlier than rows committed before them.
 
 A transaction that starts at 10:00:00 and commits at 10:00:05 stamps 10:00:00. A query "as of
-10:00:03" sees it as already current, although no reader could have seen it then; and two
-transactions' timestamps can order differently from their commits. For forensic ordering,
+10:00:03" sees it as already current, although no reader could have seen it then, and the
+version it replaced, which was committed and current at 10:00:03, is missing from the result.
+Two transactions' timestamps can also order differently from their commits. For forensic ordering,
 keep a commit sequence (a log position or monotonic counter) and treat the timestamp as a
 label, not an order.
 

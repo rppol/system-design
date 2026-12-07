@@ -243,7 +243,7 @@ depending entirely on three numbers set by your workload rather than by your con
 
 | Symbol | What it is |
 |--------|------------|
-| `work_mem` | Memory ceiling for ONE sort, hash join, or hash aggregate node |
+| `work_mem` | Memory ceiling for ONE sort node. Hash join and hash aggregate nodes get `work_mem x hash_mem_multiplier` (default 2.0) |
 | operations | Sort/hash nodes in a single plan. Read them off `EXPLAIN` — often 3-5 |
 | connections | Concurrent backends actually running queries, bounded by `max_connections` |
 | parallel workers | `max_parallel_workers_per_gather`. Each worker gets its own `work_mem` |
@@ -351,6 +351,8 @@ LIMIT 10;
 --   actual time vs cost: if actual >> estimated, stale statistics
 --   rows (estimated) vs rows (actual): large difference = bad plan
 --   Buffers read: high disk reads → index missing or buffer pool too small
+--     (EXPLAIN ANALYZE prints Buffers by default since PG 18; PG 19 adds the IO option
+--      to report asynchronous I/O activity)
 --   Sort Method: heapsort (good for top-N), external merge (bad, spills to disk)
 --   Hash Batches > 1: hash join spilled to disk (increase work_mem)
 ```
@@ -420,8 +422,8 @@ max_wal_size = 4GB
 min_wal_size = 1GB
 
 # checkpoint_completion_target: Spread checkpoint I/O over this fraction of checkpoint interval
-# Default: 0.5 (spread I/O over 50% of interval → spiky I/O)
-# Best practice: 0.9 (spread over 90% → smooth I/O)
+# Default: 0.9 since PostgreSQL 14 (was 0.5). A postgresql.conf carried forward from an
+# older version may still pin 0.5, which squeezes each checkpoint into half the interval.
 checkpoint_completion_target = 0.9
 ```
 
@@ -438,10 +440,16 @@ random_page_cost = 1.5  # for SSD
 seq_page_cost = 1.0  # keep at default
 
 # effective_io_concurrency: Estimated concurrent I/O operations the disk can handle
+# Default: 16 since PostgreSQL 18 (was 1); maintenance_io_concurrency also 16
 # HDD: 1-2
 # SSD: 100-200
 # NVMe RAID: 200-500
 effective_io_concurrency = 200  # for SSD
+
+# io_method: asynchronous I/O (PostgreSQL 18+). Default 'worker'; 'io_uring' on Linux.
+# PostgreSQL 19 scales the I/O worker pool itself between io_min_workers and
+# io_max_workers (the fixed io_workers setting is gone).
+io_method = worker
 
 # max_worker_processes, max_parallel_workers: Parallel query workers
 # Parallel query helps for large sequential scans
@@ -551,6 +559,12 @@ SELECT * FROM pgstattuple('orders');
 -- Manual VACUUM if autovacuum isn't keeping up:
 VACUUM (ANALYZE, VERBOSE) orders;
 VACUUM (FULL, ANALYZE) orders;  -- Rewrites table, removes all bloat, but takes exclusive lock
+
+-- PostgreSQL 19: REPACK replaces VACUUM FULL and CLUSTER. CONCURRENTLY holds
+-- SHARE UPDATE EXCLUSIVE for the copy and ACCESS EXCLUSIVE only for the final swap.
+-- Needs a primary key or replica identity index, a free slot under
+-- max_repack_replication_slots, and free disk equal to table + indexes.
+REPACK (CONCURRENTLY) orders;
 ```
 
 ### Autovacuum Tuning
@@ -559,7 +573,8 @@ VACUUM (FULL, ANALYZE) orders;  -- Rewrites table, removes all bloat, but takes 
 -- Per-table autovacuum settings for high-write tables
 ALTER TABLE orders SET (
     autovacuum_vacuum_scale_factor = 0.01,   -- Vacuum when 1% of rows are dead (default: 20%)
-    autovacuum_vacuum_cost_delay = 2,        -- 2ms delay between I/O bursts (less throttling)
+    autovacuum_vacuum_cost_limit = 2000,     -- 10x the I/O budget per round (default 200);
+                                             -- cost_delay is already 2ms by default since PG 12
     autovacuum_vacuum_threshold = 1000,      -- Vacuum when > 1000 dead tuples (default: 50)
     autovacuum_analyze_scale_factor = 0.005  -- Analyze more frequently for accurate stats
 );
@@ -614,7 +629,7 @@ WHERE query LIKE 'autovacuum:%';
 
 **Work_mem increase**: only for specific sessions with confirmed sort/hash spill to disk. Never increase globally without calculating OOM risk.
 
-**VACUUM FULL**: last resort for bloat (requires exclusive lock); prefer aggressive autovacuum tuning first.
+**VACUUM FULL**: last resort for bloat (requires exclusive lock); prefer aggressive autovacuum tuning first, and `REPACK (CONCURRENTLY)` (PostgreSQL 19) when a rewrite is unavoidable.
 
 **Parallel workers**: useful for analytics/OLAP queries that do large sequential scans; not useful for OLTP point queries.
 
@@ -626,7 +641,7 @@ WHERE query LIKE 'autovacuum:%';
 
 **Missing statistics causing bad query plan**: A bulk load inserts 100M rows into a table. Autovacuum hasn't run ANALYZE yet — statistics still show 1000 rows. The planner estimates a tiny result set and chooses nested loop join instead of hash join. Query takes 30 minutes instead of 30 seconds. Fix: run `ANALYZE orders;` after bulk loads. Set `autovacuum_analyze_scale_factor = 0.01` for high-write tables.
 
-**Checkpoint I/O spike**: `max_wal_size = 1GB` (default) with a write workload generating 500MB/minute of WAL. Checkpoint fires every 2 minutes, flushing 1GB of dirty pages in a 1-second burst. Disk I/O saturates; all queries stall. Fix: set `max_wal_size = 4GB`, `checkpoint_completion_target = 0.9` — checkpoints spread I/O over 9 minutes, eliminating spikes.
+**Checkpoint I/O spike**: `max_wal_size = 1GB` (default) with a write workload generating 500MB/minute of WAL, on a server whose `postgresql.conf` was carried forward from PostgreSQL 13 and still pinned `checkpoint_completion_target = 0.5` (the pre-14 default). Checkpoint fires every 2 minutes and must write ~1GB of dirty pages in about a minute; the kernel holds much of that in its page cache, and the fsync at the end of each checkpoint pushes it to disk in one burst. Disk I/O saturates; all queries stall. Fix: set `max_wal_size = 4GB`, `checkpoint_completion_target = 0.9` (the default since 14). Checkpoints now fire on the 5-minute timeout and spread their writes over 4.5 minutes.
 
 **Put simply.** Two independent numbers control checkpoints, and they do different jobs.
 `interval = min(checkpoint_timeout, max_wal_size / wal_rate)` sets *how often* a checkpoint
@@ -640,7 +655,7 @@ move both.
 | `wal_rate` | WAL bytes the workload generates per minute. Measure it, do not guess |
 | `max_wal_size` | WAL accumulated before a checkpoint is forced. Default 1 GB |
 | `checkpoint_timeout` | Time-based trigger. Default 5 min. Whichever fires first, wins |
-| `checkpoint_completion_target` | Fraction of the interval used to write dirty pages. 0.5 -> 0.9 |
+| `checkpoint_completion_target` | Fraction of the interval used to write dirty pages. Default 0.9 since PostgreSQL 14 (0.5 before) |
 | write rate | `dirty_bytes / (interval x completion_target)` — the number the disk actually feels |
 
 **Walk one example.** The incident's own 500 MB/min WAL rate:
@@ -656,18 +671,21 @@ move both.
 
   Sustained write rate seen by the disk, flushing ~1 GB of dirty pages:
 
-    before : 1,024 MB in 1 second                        = 1,024 MB/s   <- saturates
-    after  : 1,024 MB over 0.9 x 5 min = 270 s           =   3.8 MB/s
+    before     : 1,024 MB over 0.5 x 2.05 min = 61.5 s   =  16.7 MB/s  + fsync burst at the end
+    4 GB only  : 1,024 MB over 0.5 x 5 min    = 150 s    =   6.8 MB/s
+    both fixes : 1,024 MB over 0.9 x 5 min    = 270 s    =   3.8 MB/s
 
-    1,024 / 3.8 = 270x lower peak write rate
+    16.7 / 3.8 = 4.4x lower write rate, and 2.4x fewer checkpoints
 ```
 
-**Why raising `max_wal_size` alone would not have fixed it.** At 4 GB the WAL trigger moves out
-to 8.19 min, past `checkpoint_timeout`, so checkpoints now fire on the 5-minute clock instead —
-the headroom stops mattering the moment the timeout becomes the binding constraint. What
-actually flattened the disk was `checkpoint_completion_target` going 0.5 to 0.9, turning a
-1-second burst into a 270-second trickle. The `max_wal_size` bump earns its keep by making the
-timeout the trigger, which is the stable, predictable one. As Section 8 notes, the price is crash
+**Why the two settings do different jobs.** At 4 GB the WAL trigger moves out to 8.19 min, past
+`checkpoint_timeout`, so checkpoints now fire on the 5-minute clock instead — the headroom stops
+mattering the moment the timeout becomes the binding constraint. That alone makes checkpoints
+2.4x rarer and gets the disk to 6.8 MB/s. Restoring `checkpoint_completion_target = 0.9` spreads
+each one over 270 s instead of 150 s, which takes it to 3.8 MB/s. On Linux, a lower
+`vm.dirty_background_bytes` keeps the kernel writing back steadily so the final fsync has less
+to flush. The `max_wal_size` bump also makes the timeout the trigger, which is the stable,
+predictable one. As Section 8 notes, the price is crash
 recovery: more WAL between checkpoints means more WAL to replay after an unclean shutdown.
 
 **Index bloat from UPDATE-heavy workload**: A table with 10M rows undergoes 1M updates/day. Each UPDATE creates a new row version (dead tuple + new tuple). Without sufficient VACUUM, dead tuples and index entries accumulate. After 6 months: table is 4× larger than data, index is 3× larger. Reads slow because pages are sparse. Fix: increase autovacuum frequency for that table, use REINDEX CONCURRENTLY to rebuild bloated indexes.
@@ -711,10 +729,13 @@ That last line is the diagnostic worth carrying into an interview: compare measu
 `1 + scale_factor`, and if measured is larger, stop tuning the scale factor and go find out why
 the worker never finished — a long-running transaction holding back the xmin horizon, a vacuum
 cost delay throttling it below the dead-tuple arrival rate, or too few `autovacuum_max_workers`
-for the number of hot tables. Pinning `autovacuum_vacuum_cost_delay = 2` per-table, as the
-settings above do, addresses the throttling case specifically.
+for the number of hot tables. Raising `autovacuum_vacuum_cost_limit` per-table, as the
+settings above do, addresses the throttling case specifically. PostgreSQL 19 adds two more
+levers for the "too few workers" case: parallel index vacuuming inside autovacuum
+(`autovacuum_max_parallel_workers`) and a scoring system, visible in `pg_stat_autovacuum_scores`,
+that decides which table a free worker takes next.
 
-**Query plan regression after PostgreSQL upgrade**: After upgrading from PG 13 to PG 15, a critical query plan changes from index scan to sequential scan. Throughput drops 10×. Root cause: PG 15 improved the cost model; now accurately estimates the table is larger and planner switches to seq scan. Fix: use `pg_hint_plan` extension to pin the old plan temporarily while investigating. Long term: add a more selective index or rewrite the query to use a covering index.
+**Query plan regression after PostgreSQL upgrade**: After upgrading from PG 17 to PG 19, a critical query plan changes from index scan to sequential scan. Throughput drops 10×. Root cause: the post-upgrade `ANALYZE` produced fresh statistics that estimate many more matching rows, so the planner now costs a sequential scan cheaper. Fix: capture the old plan's advice with `EXPLAIN (PLAN_ADVICE)` on a PG 19 replica restored from before the change, and pin it temporarily with the `pg_plan_advice` module (`SET pg_plan_advice.advice = 'INDEX_SCAN(t idx_orders_user)'`), or use the third-party `pg_hint_plan` on older versions. Long term: add a more selective index or rewrite the query to use a covering index. A second PG 19 upgrade trap: JIT is now off by default, so a large reporting query that relied on JIT compilation can slow down until you set `jit = on` for that workload.
 
 ---
 
@@ -726,6 +747,8 @@ settings above do, addresses the throttling case specifically.
 | EXPLAIN ANALYZE       | Per-query execution plan analysis           |
 | pgBadger              | PostgreSQL log analyzer (slow query report) |
 | pgstattuple           | Table/index bloat measurement               |
+| pg_repack             | Online table rewrite to remove bloat (extension; built-in `REPACK (CONCURRENTLY)` on PG 19) |
+| pg_plan_advice        | Capture and pin planner decisions (PostgreSQL 19 contrib module) |
 | pg_activity           | Real-time pg_stat_activity dashboard        |
 | pt-query-digest       | MySQL slow query log analyzer (Percona)     |
 | pt-online-schema-change | MySQL zero-downtime schema changes        |
@@ -738,14 +761,14 @@ settings above do, addresses the throttling case specifically.
 ## 12. Interview Questions with Answers
 
 **Q: How do you diagnose and fix table bloat in PostgreSQL?**
-**Short:** Table bloat is diagnosed via the dead-to-live tuple ratio in pg_stat_user_tables and fixed with VACUUM, tuned autovacuum, or pg_repack.
+**Short:** Table bloat is diagnosed via the dead-to-live tuple ratio in pg_stat_user_tables and fixed with VACUUM, tuned autovacuum, or an online rewrite with REPACK (CONCURRENTLY).
 
-Table bloat is excess storage from dead tuples not yet reclaimed by VACUUM. Diagnose: query `pg_stat_user_tables` for `n_dead_tup` and compare with `n_live_tup`; a dead-to-live ratio above 20% indicates bloat. For accurate measurement, use `pgstattuple`. Fix: (1) Run `VACUUM (ANALYZE, VERBOSE) table_name` to reclaim dead tuple space without a lock. (2) If autovacuum is not keeping up, tune per-table: `ALTER TABLE t SET (autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_cost_delay = 2)`. (3) For extreme bloat requiring full rewrite, use `VACUUM FULL` (exclusive lock) or `pg_repack` extension (concurrent rewrite, no lock). Also run `REINDEX CONCURRENTLY` to rebuild bloated indexes.
+Table bloat is excess storage from dead tuples not yet reclaimed by VACUUM. Diagnose: query `pg_stat_user_tables` for `n_dead_tup` and compare with `n_live_tup`; a dead-to-live ratio above 20% indicates bloat. For accurate measurement, use `pgstattuple`. Fix: (1) Run `VACUUM (ANALYZE, VERBOSE) table_name` to reclaim dead tuple space; it takes only a SHARE UPDATE EXCLUSIVE lock, so reads and writes continue. (2) If autovacuum is not keeping up, tune per-table: `ALTER TABLE t SET (autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_cost_limit = 2000)`. (3) For extreme bloat requiring full rewrite, use `REPACK (CONCURRENTLY) t` on PostgreSQL 19, which copies the table under SHARE UPDATE EXCLUSIVE and takes ACCESS EXCLUSIVE only for the final file swap (it needs a primary key or replica identity index and free disk equal to table plus indexes). On older versions the `pg_repack` extension does the same job with brief exclusive locks at start and end. `VACUUM FULL` holds ACCESS EXCLUSIVE for the whole rewrite. Also run `REINDEX CONCURRENTLY` to rebuild bloated indexes.
 
 **Q: What is work_mem and why can setting it too high cause OOM kills?**
 **Short:** work_mem caps memory per sort or hash operation, not per query, so many concurrent operations can multiply it into a server-wide OOM.
 
-`work_mem` is the memory limit per sort/hash operation within a query execution. It is NOT a per-query or per-session limit — a complex query can have multiple simultaneous sort and hash operations, each using up to `work_mem`. With `max_connections = 200`, `work_mem = 256MB`, and a complex query with 5 operations: 200 × 5 × 256MB = 256GB potential memory demand — far exceeding any server. PostgreSQL does not enforce a global memory cap, so this can OOM-kill the server. Best practice: keep the global `work_mem` at 8–32MB; increase per-session with `SET work_mem = '256MB'` for known heavy analytical queries.
+`work_mem` is the memory limit per sort/hash operation within a query execution. It is NOT a per-query or per-session limit — a complex query can have multiple simultaneous sort and hash operations, each using up to `work_mem`. With `max_connections = 200`, `work_mem = 256MB`, and a complex query with 5 operations: 200 × 5 × 256MB = 256GB potential memory demand — far exceeding any server. PostgreSQL does not enforce a global memory cap, so this can OOM-kill the server. Hash joins and hash aggregates may use `work_mem × hash_mem_multiplier`, which defaults to 2.0 (since PostgreSQL 15), so a hash-heavy plan doubles the figure. Best practice: keep the global `work_mem` at 8–32MB; increase per-session with `SET work_mem = '256MB'` for known heavy analytical queries.
 
 **Q: How do you find the top N slow queries in production without pg_stat_statements installed?**
 **Short:** Without pg_stat_statements, slow queries can still be found by parsing logs, polling pg_stat_activity, or enabling auto_explain.
@@ -753,9 +776,9 @@ Table bloat is excess storage from dead tuples not yet reclaimed by VACUUM. Diag
 Options in degrading priority: (1) Check PostgreSQL log files: if `log_min_duration_statement` is set, slow queries are logged. Parse with `pgBadger` or `grep`. (2) Use `pg_stat_activity`: query it repeatedly and look for long-running queries (duration = `now() - query_start`). (3) Enable `pg_stat_statements` at next maintenance window — it requires a server restart (shared_preload_libraries). (4) Use `auto_explain` module with `auto_explain.log_min_duration = 1000` to log query plans for slow queries without restarting. (5) Check OS-level: high CPU process → identify PostgreSQL PID → `SELECT query FROM pg_stat_activity WHERE pid = <pid>`.
 
 **Q: What is checkpoint_completion_target and how does it affect I/O spikes?**
-**Short:** checkpoint_completion_target spreads dirty-page flushing across most of the checkpoint interval, eliminating a sudden I/O spike.
+**Short:** checkpoint_completion_target spreads dirty-page flushing across 90% of the checkpoint interval by default, eliminating a sudden I/O spike.
 
-When a checkpoint fires, PostgreSQL must flush all dirty shared_buffers pages to disk. Without `checkpoint_completion_target`, all dirty pages are flushed as fast as possible — causing a brief I/O spike that starves concurrent queries. `checkpoint_completion_target = 0.9` tells PostgreSQL to spread the dirty page flush over 90% of the checkpoint interval. If checkpoints occur every 5 minutes (max_wal_size limit), the background writer spreads I/O over 4.5 minutes, eliminating the spike. Set to 0.9 in all production environments. The default of 0.5 is too aggressive for write-heavy workloads.
+When a checkpoint fires, PostgreSQL must flush all dirty shared_buffers pages to disk. Squeezed into a short window, that flush becomes an I/O spike that starves concurrent queries. `checkpoint_completion_target = 0.9` tells the checkpointer process to pace the dirty page writes over 90% of the expected checkpoint interval. If checkpoints occur every 5 minutes (`checkpoint_timeout`), the checkpointer spreads I/O over 4.5 minutes, eliminating the spike. 0.9 has been the default since PostgreSQL 14; the old default of 0.5 still turns up in config files carried forward from older versions and halves the window, so check for it after every major upgrade.
 
 **Q: How do you read the output of EXPLAIN ANALYZE to identify the bottleneck?**
 **Short:** Reading EXPLAIN ANALYZE means checking for sequential scans, bad row estimates, heavy disk buffer reads, and sort or hash spills to disk.
@@ -765,7 +788,7 @@ Key signals: (1) `Seq Scan` on a large table — check if an index could convert
 **Q: How do you tune autovacuum for a high-write table?**
 **Short:** Tuning autovacuum for a high-write table means lowering its scale factor and threshold so VACUUM fires long before default settings would.
 
-Default autovacuum triggers when `autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor × reltuples` dead tuples accumulate. For a 100M-row table with default 20% scale factor: autovacuum triggers only after 20M dead tuples — by then, the table is severely bloated. Per-table tuning: `ALTER TABLE orders SET (autovacuum_vacuum_scale_factor = 0.005, autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_cost_delay = 2)`. This triggers VACUUM after 500K dead tuples (0.5% of 100M), runs with less throttling (2ms delay vs 20ms default). Also increase `autovacuum_max_workers` globally if multiple tables need concurrent vacuuming.
+Default autovacuum triggers when `autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor × reltuples` dead tuples accumulate. For a 100M-row table with default 20% scale factor: autovacuum triggers only after 20M dead tuples — by then, the table is severely bloated. Per-table tuning: `ALTER TABLE orders SET (autovacuum_vacuum_scale_factor = 0.005, autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_cost_limit = 2000)`. This triggers VACUUM after 500K dead tuples (0.5% of 100M) and gives each round 10x the default I/O budget of 200 cost units; the cost delay is already 2ms by default since PostgreSQL 12, so lowering it buys little. Since PostgreSQL 18, `autovacuum_vacuum_max_threshold` (default 100M dead tuples) caps the trigger on very large tables even when the scale factor would allow more. Also increase `autovacuum_max_workers` globally if multiple tables need concurrent vacuuming; with `autovacuum_worker_slots` (PostgreSQL 18) that change no longer needs a restart, and PostgreSQL 19 can vacuum one table's indexes with parallel autovacuum workers.
 
 **Q: What is the effect of random_page_cost on query planning for SSD storage?**
 **Short:** The default random_page_cost of 4 overstates SSD random-access cost, so lowering it to around 1.1-1.5 lets the planner favor index scans correctly.
@@ -780,7 +803,7 @@ The InnoDB buffer pool is the primary memory cache for table and index data. Rea
 **Q: What is the XID wraparound problem in PostgreSQL and how do you prevent it?**
 **Short:** PostgreSQL prevents XID wraparound corruption by having autovacuum freeze old transaction IDs well before the 2.1 billion limit.
 
-PostgreSQL uses 32-bit transaction IDs (XIDs). After ~2.1 billion transactions, the XID counter approaches the "frozen" XID, and older transactions could appear to be in the future — corrupting visibility. PostgreSQL prevents this with `VACUUM FREEZE`: it marks old rows with a special "frozen" XID that is always considered in the past. `autovacuum_freeze_max_age = 200M` (default): autovacuum aggressively freezes tables when their oldest XID is within 200M of the wraparound limit. Signs of approaching wraparound: PostgreSQL warns in logs ("WARNING: database X must be vacuumed within N transactions"). Emergency: PostgreSQL forces a single-user maintenance mode at 100M XIDs before wraparound. Monitor: `SELECT age(datfrozenxid) FROM pg_database ORDER BY 1 DESC`. Alert if age > 150M.
+PostgreSQL uses 32-bit transaction IDs (XIDs) compared modulo 2^32, so any XID more than ~2.1 billion transactions old would suddenly appear to be in the future, making committed rows invisible. PostgreSQL prevents this by freezing: VACUUM marks old rows as frozen, which every snapshot treats as in the past. `autovacuum_freeze_max_age = 200M` (default): once a table's oldest unfrozen XID is 200M transactions old, autovacuum forces an anti-wraparound vacuum on it, even if autovacuum is otherwise disabled. If that vacuum cannot keep up, `vacuum_failsafe_age` (1.6B by default) makes VACUUM skip index cleanup and cost-based delay to finish faster. Signs of approaching wraparound: PostgreSQL warns in logs ("WARNING: database X must be vacuumed within N transactions") once fewer than 40M XIDs remain. Emergency: with fewer than 3M left, PostgreSQL refuses to assign new XIDs, so only read-only transactions can start. Recovery is a plain `VACUUM` as superuser in normal multi-user mode; single-user mode is no longer needed or recommended. Monitor: `SELECT age(datfrozenxid) FROM pg_database ORDER BY 1 DESC`. Alert if age > 500M, well past the 200M where forced vacuums start but far from the stop point, and find what blocks freezing (long transactions, stale replication slots, orphaned prepared transactions).
 
 **Q: How do you measure and improve database cache hit rate?**
 **Short:** A PostgreSQL cache hit rate below 95% signals frequent disk reads, fixed by growing shared_buffers or adding indexes on cold tables.
@@ -795,17 +818,17 @@ pgBadger is a log analyzer for PostgreSQL log files that generates HTML reports 
 **Q: How do you tune PostgreSQL for write-heavy OLTP workloads?**
 **Short:** Tuning for write-heavy OLTP combines synchronous_commit off, smoother checkpoints, group commit delay, and batched bulk loads.
 
-Key settings: (1) `synchronous_commit = off` for non-critical writes: allows OS to buffer WAL before fsync, 3× write throughput at the cost of up to 200ms data loss window on crash. (2) `max_wal_size = 4GB`, `checkpoint_completion_target = 0.9`: fewer, smoother checkpoints. (3) `commit_delay = 100`, `commit_siblings = 5`: delay individual commits briefly to batch WAL flushes when many transactions are committing concurrently (group commit). (4) Use `UNLOGGED TABLE` for scratch/temporary tables that don't need WAL (no crash recovery). (5) Use `COPY` instead of `INSERT` for bulk loads. (6) Batch commits: commit every 1000 rows rather than every row (`BEGIN; INSERT × 1000; COMMIT`).
+Key settings: (1) `synchronous_commit = off` for non-critical writes: the commit returns before its WAL is flushed, often 3× write throughput, at the cost of losing commits from the last 3 × `wal_writer_delay` (600 ms by default) on a crash. The database stays consistent; only those recent commits are lost. (2) `max_wal_size = 4GB`, `checkpoint_completion_target = 0.9`: fewer, smoother checkpoints. (3) `commit_delay = 100`, `commit_siblings = 5`: delay individual commits briefly to batch WAL flushes when many transactions are committing concurrently (group commit). (4) Use `UNLOGGED TABLE` for scratch/temporary tables that don't need WAL (no crash recovery). (5) Use `COPY` instead of `INSERT` for bulk loads. (6) Batch commits: commit every 1000 rows rather than every row (`BEGIN; INSERT × 1000; COMMIT`).
 
 **Q: What is the difference between VACUUM and VACUUM FULL in PostgreSQL?**
-**Short:** VACUUM reclaims dead tuple space without locking or shrinking the file, while VACUUM FULL rewrites the table under an exclusive lock.
+**Short:** VACUUM reclaims dead tuple space without blocking reads or writes or shrinking the file, while VACUUM FULL rewrites the table under an exclusive lock.
 
-`VACUUM` reclaims dead tuple space and marks it as reusable within the table file — the file does not shrink. It runs concurrently with reads and writes (does not hold an exclusive lock). It is the correct tool for routine bloat management. `VACUUM FULL` rewrites the entire table into a new file, removing all free space and returning it to the OS — the table file shrinks. It requires an exclusive lock (no reads or writes for the duration) and can take hours on large tables. Use `pg_repack` extension instead of `VACUUM FULL` when you need space reclaimed without a table lock. Never run `VACUUM FULL` in production during business hours without a maintenance window.
+`VACUUM` reclaims dead tuple space and marks it as reusable within the table file — the file does not shrink. It runs concurrently with reads and writes (does not hold an exclusive lock). It is the correct tool for routine bloat management. `VACUUM FULL` rewrites the entire table into a new file, removing all free space and returning it to the OS — the table file shrinks. It requires an exclusive lock (no reads or writes for the duration) and can take hours on large tables. Use `REPACK (CONCURRENTLY)` on PostgreSQL 19, or the `pg_repack` extension on older versions, instead of `VACUUM FULL` when you need space reclaimed without a long table lock; both take ACCESS EXCLUSIVE only briefly to swap the files. Never run `VACUUM FULL` in production during business hours without a maintenance window.
 
 **Q: How do you use parallel query and when does it not help?**
-**Short:** Parallel query speeds up large scans and aggregations but does not help index scans or single-row OLTP queries, and can starve them of CPU.
+**Short:** Parallel query speeds up large scans and aggregations but does not help short index lookups or single-row OLTP queries, and can starve them of CPU.
 
-PostgreSQL parallel query (`max_parallel_workers_per_gather = 4`) splits a sequential scan or aggregation across multiple workers, each processing a portion of the table. It speeds up: large sequential scans, hash joins on large tables, aggregations (COUNT, SUM, AVG) over many rows. It does NOT help: index scans (single-page access pattern, no parallelism benefit), single-row OLTP queries, UPDATE/DELETE (parallel DML is limited). Parallel query can hurt OLTP by consuming CPU for a single analytical query, starving concurrent OLTP queries. Use `max_parallel_workers_per_gather = 0` for OLTP-only databases; enable parallel workers only on read replicas used for analytics.
+PostgreSQL parallel query (`max_parallel_workers_per_gather = 4`) splits a sequential scan or aggregation across multiple workers, each processing a portion of the table. It speeds up: large sequential scans, hash joins on large tables, aggregations (COUNT, SUM, AVG) over many rows. It does NOT help: short index lookups that touch a few pages (parallel B-tree index scans exist since PostgreSQL 10, but pay off only for large range scans), single-row OLTP queries, and writes (INSERT, UPDATE and DELETE never get a parallel plan; only the SELECT inside `CREATE TABLE AS` or a materialized-view refresh runs in parallel). Parallel query can hurt OLTP by consuming CPU for a single analytical query, starving concurrent OLTP queries. Use `max_parallel_workers_per_gather = 0` for OLTP-only databases; enable parallel workers only on read replicas used for analytics.
 
 **Q: How do you diagnose and resolve lock contention that's stalling production queries?**
 **Short:** Joining pg_stat_activity with pg_blocking_pids finds the blocking session, while lock_timeout and statement_timeout bound the damage automatically.
@@ -828,13 +851,13 @@ Querying `pg_stat_activity` joined via `pg_blocking_pids()` reveals which sessio
 - **Set statement_timeout and idle_in_transaction_session_timeout** — runaway queries and stalled transactions are the two most common lock sources.
 - **Test query plans at production data scale** — a plan that uses an index on 10K rows may switch to sequential scan at 100M rows.
 - **Monitor checkpoint frequency** — if checkpoints occur more often than every 5 minutes, increase max_wal_size.
-- **Prefer pg_repack over VACUUM FULL** for large tables — same result (space reclaim) without the exclusive lock.
+- **Prefer REPACK (CONCURRENTLY) or pg_repack over VACUUM FULL** for large tables. Same result (space reclaim) with the exclusive lock held only for the final swap.
 
 ---
 
 ## 14. Case Study
 
-**Scenario**: A fintech application's transaction history query for a user's last 90 days of transactions runs at 4,500ms P99 in production. The database is PostgreSQL 15, 64GB RAM. The table has 500M rows.
+**Scenario**: A fintech application's transaction history query for a user's last 90 days of transactions runs at 4,500ms P99 in production. The database is PostgreSQL 19, 64GB RAM. The table has 500M rows.
 
 **Step 1: EXPLAIN ANALYZE**
 ```sql

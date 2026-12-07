@@ -19,7 +19,7 @@ Think of a database as a shared ledger that thousands of accountants access simu
 
 ### ACID Properties
 
-**Atomicity**: A transaction is all-or-nothing. If a bank transfer debits account A and credits account B, both must succeed or neither does. On failure, the database rolls back to the pre-transaction state. Implemented via undo logs.
+**Atomicity**: A transaction is all-or-nothing. If a bank transfer debits account A and credits account B, both must succeed or neither does. On failure, the database rolls back to the pre-transaction state. InnoDB implements this with undo logs. PostgreSQL has no undo log: an aborted transaction's row versions stay in the heap, `pg_xact` marks the transaction aborted, so no snapshot sees them, and VACUUM removes them later.
 
 **Consistency**: A transaction brings the database from one valid state to another. Constraints (foreign keys, CHECK, UNIQUE) are enforced at commit time. Note: consistency in ACID is about application-defined invariants, NOT the "C" in CAP.
 
@@ -156,7 +156,7 @@ flowchart TD
     class F lossN
 ```
 
-Each rung down this ladder drops a guarantee to buy back latency: linearizability forces a coordination round-trip on every read (etcd, ZooKeeper, Spanner), while eventual consistency (DNS, S3, Cassandra at CL=ONE) gives no ordering promise at all in exchange for never blocking.
+Each rung down this ladder drops a guarantee to buy back latency: linearizability forces a coordination round-trip on every read (etcd, ZooKeeper, Spanner), while eventual consistency (DNS, Cassandra at CL=ONE, DynamoDB's default reads) gives no ordering promise at all in exchange for never blocking.
 
 **In plain terms.** "Linearizability means every operation waits for a majority of nodes to agree before it counts — so the network round-trip to that majority becomes a hard floor under how fast a single key can change." The cost is not CPU or disk; it is the speed of light between your nodes.
 
@@ -228,7 +228,8 @@ UPDATE accounts SET balance = balance + 100 WHERE id = 2;
 COMMIT; -- Both or neither
 
 -- If crash occurs after debit but before commit:
--- PostgreSQL reads WAL on restart, finds uncommitted xact, applies UNDO
+-- PostgreSQL replays WAL on restart (redo only). The xact never wrote a commit
+-- record, so its new row versions stay invisible and VACUUM removes them later.
 ```
 
 ### MVCC Mechanics
@@ -465,7 +466,7 @@ Production incident: An airline overbooking system ran at READ COMMITTED. Two bo
 Eventual consistency means data converges — it does not mean data can be permanently wrong. In Cassandra's LWW model, the last write (by timestamp) wins. If clocks drift, the "last" write may not be the intended one. Fix: NTP synchronization, or use conditional writes (CAS operations).
 
 **Pitfall 4: Ignoring PACELC**
-Teams choosing Cassandra for "high availability" don't realize they also chose high latency over consistency in the PACELC else-branch. For same-datacenter applications, a well-tuned PostgreSQL with connection pooling often has lower latency than Cassandra.
+Teams choosing Cassandra for "high availability" don't realize they also chose latency over consistency in the PACELC else-branch: a read at CL=ONE can return stale data even when no partition exists. For same-datacenter applications, a well-tuned PostgreSQL with connection pooling often has lower latency than Cassandra.
 
 **Pitfall 5: A long snapshot is a storage leak, not just a stale read**
 Any MVCC engine must keep every row version that the oldest live snapshot might still need. A reporting transaction left open at REPEATABLE READ therefore pins that horizon: in PostgreSQL, VACUUM can reclaim nothing newer than it and the table bloats; in InnoDB the equivalent symptom is the undo history list growing without bound because purge is blocked. Note this bites hardest on the engine whose *default* is REPEATABLE READ — MySQL/InnoDB — while PostgreSQL's READ COMMITTED default takes a fresh snapshot per statement and releases the horizon between them. Fix (PostgreSQL): set `idle_in_transaction_session_timeout`, watch `pg_stat_activity` for old `xact_start` values, and run long reports on a replica. Fix (InnoDB): watch `History list length` in `SHOW ENGINE INNODB STATUS` and keep reporting transactions short.
@@ -490,17 +491,17 @@ Any MVCC engine must keep every row version that the oldest live snapshot might 
 **Q: What are the four ACID properties and what failure does each prevent?**
 **Short:** Atomicity stops partial writes, consistency stops constraint violations, isolation stops concurrency anomalies, and durability stops data loss.
 
-Atomicity prevents partial writes (all-or-nothing). Consistency prevents constraint violations. Isolation prevents concurrency anomalies (dirty reads, lost updates). Durability prevents data loss after commit. Each is implemented by a different mechanism: undo logs for atomicity, constraint checking for consistency, MVCC/locking for isolation, WAL for durability.
+Atomicity prevents partial writes (all-or-nothing). Consistency prevents constraint violations. Isolation prevents concurrency anomalies (dirty reads, lost updates). Durability prevents data loss after commit. Each is implemented by a different mechanism: undo logs (InnoDB) or aborted-version visibility (PostgreSQL) for atomicity, constraint checking for consistency, MVCC/locking for isolation, WAL for durability.
 
-**Q: Explain CAP theorem with a concrete production scenario.**
+**Q: How does the CAP theorem play out in a concrete production scenario?**
 **Short:** In a Cassandra partition, the minority side must choose between going unavailable or serving stale reads, showing CP versus AP in practice.
 
-During a network partition in a Cassandra cluster with RF=3, CL=QUORUM requires 2/3 nodes. If the partition splits into [2 nodes] and [1 node], the minority partition cannot form a quorum and must choose: go unavailable (CP behavior) or serve stale reads with CL=ONE (AP behavior). Cassandra defaults to AP — it returns stale data rather than erroring. Zookeeper makes the opposite choice: minority nodes stop serving reads to preserve consistency.
+During a network partition in a Cassandra cluster with RF=3, CL=QUORUM requires 2/3 nodes. If the partition splits into [2 nodes] and [1 node], the minority partition cannot form a quorum and must choose: go unavailable (CP behavior) or serve stale reads with CL=ONE (AP behavior). Cassandra defaults to AP — it returns stale data rather than erroring. ZooKeeper makes the opposite choice: minority nodes stop serving reads to preserve consistency.
 
 **Q: What is PACELC and why is it a better model than CAP?**
 **Short:** PACELC improves on CAP by also modeling the latency-versus-consistency tradeoff that exists during normal, partition-free operation.
 
-CAP only describes behavior during network partitions. PACELC extends it: when there IS a partition (P), choose A or C; ELSE (no partition), choose between Latency and Consistency. Most production systems face the latency vs consistency tradeoff far more often than actual partitions. PACELC reveals that synchronous replication (low latency sacrifice for consistency) vs asynchronous (low latency, eventual consistency) is an ELC tradeoff.
+CAP only describes behavior during network partitions. PACELC extends it: when there IS a partition (P), choose A or C; ELSE (no partition), choose between Latency and Consistency. Most production systems face the latency vs consistency tradeoff far more often than actual partitions. PACELC reveals that synchronous replication (pay latency for consistency) vs asynchronous (low latency, eventual consistency) is an ELC tradeoff.
 
 **Q: What is the difference between READ COMMITTED and REPEATABLE READ isolation levels?**
 **Short:** READ COMMITTED takes a fresh snapshot per statement, while REPEATABLE READ holds one consistent snapshot for the whole transaction.
@@ -535,9 +536,9 @@ MVCC maintains multiple row versions — readers see a consistent snapshot witho
 **Q: What is linearizability and why is it expensive?**
 **Short:** Linearizability is expensive because every write needs a round trip to a majority of nodes before it can be acknowledged.
 
-Linearizability guarantees that every operation appears to take effect atomically at some point between its start and completion, and the global order is consistent with real time. It's expensive because: every write must be seen by all nodes before acknowledging, requiring at minimum one round-trip to a majority of nodes (Raft commit). This adds latency proportional to network RTT — typically 1–10ms in a local cluster, 50–200ms across regions.
+Linearizability guarantees that every operation appears to take effect atomically at some point between its start and completion, and the global order is consistent with real time. It's expensive because every write must reach a majority of nodes before it is acknowledged, which costs at least one round trip to that majority (Raft commit), and a linearizable read must also confirm leadership with a majority (ReadIndex) or rely on a time-bound lease. This adds latency proportional to network RTT — typically 1–10ms in a local cluster, 50–200ms across regions.
 
-**Q: Explain read-your-writes consistency and when it breaks.**
+**Q: What is read-your-writes consistency and when does it break?**
 **Short:** Read-your-writes breaks when a load balancer routes a post-write read to a lagging replica instead of back to the writer.
 
 Read-your-writes guarantees that after you write, you always see your own write. It breaks with: (1) load balancers routing your read to a replica that hasn't received the write yet (replication lag), (2) session cookie loss (server-side state cleared), (3) switching from session-sticky read routing to round-robin. Fix: route reads for same user session to primary for a short TTL after writes, or use synchronous replication.
@@ -588,7 +589,7 @@ Use REPEATABLE READ (or Snapshot Isolation) for: reporting queries needing a con
 5. Test write skew scenarios explicitly before going to production for booking or financial systems.
 6. For read-your-writes in microservices, use a short-lived primary read window after writes, not permanent primary reads.
 7. Design data models with the consistency model in mind — do not use eventual-consistent Cassandra for inventory that cannot oversell.
-8. Use `pg_stat_statements` to identify long-running transactions causing MVCC bloat.
+8. Use `pg_stat_activity` (`xact_start`, `backend_xmin`) to find long-running transactions that hold back VACUUM and cause MVCC bloat.
 
 ---
 

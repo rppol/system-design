@@ -28,8 +28,9 @@ The second, quieter question is what value the surrogate carries. A monotonic in
 sequence, a random 128-bit UUID, and a time-ordered UUID are all "meaningless", but they behave
 completely differently in a B-tree, in the WAL, in the buffer pool, and in a URL.
 
-**Current versions this file is written against**: PostgreSQL 18 (18.4 is the current minor as of
-July 2026; PostgreSQL 19 reached RC1 on 15 October 2026, with GA planned for 19 November 2026), MySQL 9.7 LTS (released 21 April 2026), and RFC 9562 (May
+**Current versions this file is written against**: PostgreSQL 19 (19.0 released on 19 November
+2026; the `uuidv7()` and identity behaviour shown here is the same on PostgreSQL 18, which added
+`uuidv7()`), MySQL 9.7 LTS (released 21 April 2026), and RFC 9562 (May
 2024), which obsoletes RFC 4122 and is where UUIDv6, UUIDv7 and UUIDv8 are defined.
 
 ---
@@ -629,7 +630,7 @@ The per-entry arithmetic in PostgreSQL is `MAXALIGN(8-byte IndexTupleData header
 
 Two distinct leaks. Enumeration: `/invoices/48213` implies `/invoices/48212`, so a single missing authorization check becomes a full-table exfiltration — this is exactly how roughly 114,000 iPad owners' email addresses were harvested from AT&T's activation endpoint in June 2010 by brute-forcing ICC-IDs. Business intelligence: the difference between two ids taken a month apart is your monthly volume, the same estimator Allied analysts used on captured German tank serial numbers (statistical estimate 246 per month against an intelligence estimate of 1,400; the true figure was 245). The fix is a `public_id` column with a unique index — UUIDv7 normally, UUIDv4 if the creation time is itself sensitive — plus, non-negotiably, an authorization check on every handler that resolves it.
 
-**Q: Describe the two-key pattern and why the internal key must never leak.**
+**Q: What is the two-key pattern, and why must the internal key never leak?**
 **Short:** Keep a BIGINT identity for joins and foreign keys and a separate indexed UUID or slug for the API, and never let the two cross.
 
 The internal key optimizes for the database: 8 bytes, monotonic, perfect index locality, cheap in every child FK. The external key optimizes for the boundary: opaque, non-enumerable, and decoupled from physical layout. Resolve the external id exactly once per request, at the edge, through a unique index probe, and use the internal id for every join thereafter. The reason the internal key must never appear in a response is that the moment a client stores it, it becomes part of your public contract — you can no longer renumber, re-shard, or migrate the table without breaking someone. Stripe's `cus_NffrFeUfNV2Hib` is the pattern in production: prefixed so the type is legible in a log, opaque so it reveals nothing about volume.

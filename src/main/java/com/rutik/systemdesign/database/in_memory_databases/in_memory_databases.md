@@ -164,7 +164,7 @@ flowchart LR
 
 | Feature | Redis | Memcached |
 |---------|-------|-----------|
-| Data structures | String, List, Hash, Set, Sorted Set, HyperLogLog, Stream, Bitmap, Geo | String only |
+| Data structures | String, List, Hash, Set, Sorted Set, HyperLogLog, Stream, Bitmap, Geo, plus JSON, vector set and time series in Redis 8 | String only |
 | Persistence | RDB + AOF + hybrid | None |
 | Cluster mode | Redis Cluster (native) | None (client sharding) |
 | Replication | Primary-replica | None |
@@ -175,7 +175,7 @@ flowchart LR
 | Memory efficiency | Slightly higher overhead | Slightly lower overhead |
 | Expiration | Per-key TTL | Per-key TTL |
 | Max key size | 512MB | 250 bytes (key) |
-| Max value size | 512MB | 1MB per item |
+| Max value size | 512MB | 1MB per item by default (`-I` raises it) |
 
 Memcached remains relevant for simple string caching at very high throughput where multi-threading matters and no persistence or data structure richness is needed. Redis dominates for all other use cases.
 
@@ -193,6 +193,8 @@ When Redis reaches its `maxmemory` limit, it evicts keys according to the config
 | allkeys-random | Evict random key from all keys |
 | volatile-random | Evict random key from keys with TTL only |
 | volatile-ttl | Evict key with shortest remaining TTL |
+| allkeys-lrm | Evict least-recently-modified key from all keys (Redis 8.6+) |
+| volatile-lrm | Evict least-recently-modified key from keys with TTL only (Redis 8.6+) |
 
 The policy name encodes a two-stage decision: which keys are eligible (`allkeys-*` vs `volatile-*`), then which one to pick within that pool.
 
@@ -213,18 +215,20 @@ flowchart LR
     AllPool --> LRU1("LRU<br/>evict least-recently-used")
     AllPool --> LFU1("LFU<br/>evict least-frequently-used")
     AllPool --> RND1("random<br/>evict random key")
+    AllPool --> LRM1("LRM<br/>evict least-recently-modified")
 
     VolPool --> LRU2("LRU<br/>evict least-recently-used")
     VolPool --> LFU2("LFU<br/>evict least-frequently-used")
     VolPool --> RND2("random<br/>evict random key")
+    VolPool --> LRM2("LRM<br/>evict least-recently-modified")
     VolPool --> TTL2("TTL<br/>evict soonest-expiring")
 
     class Full mathOp
-    class Err,LRU1,LFU1,RND1,LRU2,LFU2,RND2,TTL2 lossN
+    class Err,LRU1,LFU1,RND1,LRM1,LRU2,LFU2,RND2,LRM2,TTL2 lossN
     class AllPool,VolPool base
 ```
 
-**LRU vs LFU**: LRU evicts the key not accessed for the longest time. LFU tracks access frequency; a key accessed once yesterday is evicted before a key accessed 100 times last week. Use LFU when access patterns are skewed (most data accessed rarely, hot data accessed frequently) — this is common for caches.
+**LRU vs LFU vs LRM**: LRU evicts the key not accessed for the longest time. LRM (Redis 8.6) ranks keys by last write, so a key that clients read all the time but never update still ages out. LFU tracks access frequency; a key accessed once yesterday is evicted before a key accessed 100 times last week. Use LFU when access patterns are skewed (most data accessed rarely, hot data accessed frequently) — this is common for caches.
 
 **noeviction production gotcha**: Redis with `noeviction` in a cache role will return `OOM command not allowed when used memory > 'maxmemory'` errors on writes, causing application errors rather than gracefully degrading. Always pair `noeviction` with monitoring and capacity planning, or use an LRU/LFU policy for caches.
 
@@ -281,7 +285,7 @@ Volt Active Data eliminates traditional locking by assigning each table partitio
 
 ### Apache Ignite: Distributed In-Memory Grid
 
-Ignite is a distributed in-memory cache and compute grid. Data is partitioned across cluster nodes using consistent hashing. Ignite supports:
+Ignite is a distributed in-memory cache and compute grid. Data is partitioned across cluster nodes with rendezvous (highest-random-weight) hashing, the default `RendezvousAffinityFunction`. Ignite supports:
 
 - **Replicated cache**: all nodes have all data (read-anywhere, write to all)
 - **Partitioned cache**: data split across nodes with configurable backup count
@@ -307,11 +311,11 @@ Cold start is a major operational concern for in-memory systems. Options:
 
 ## 7. Real-World Examples
 
-**Twitter**: Used Redis Sorted Sets for user timelines (score = tweet timestamp). Each user's timeline is a sorted set of tweet IDs. `ZREVRANGE` retrieves the last N tweets in O(log N + K) time. Timeline capacity was capped at 800 tweets per sorted set to bound memory.
+**Twitter**: Stored each user's home timeline in a Redis cluster as a list of tweet IDs (Twitter's own "Hybrid List" variant of the Redis list). Fan-out on write pushed each new tweet ID onto the followers' lists, and a read took the first N entries with `LRANGE`. Each timeline was capped at 800 entries to bound memory.
 
 **GitHub**: Uses Memcached for fragment caching of rendered HTML and Redis for queues, rate limiting, and distributed locking across their infrastructure.
 
-**Stack Overflow**: Relies heavily on in-memory SQL Server (in-memory OLTP tables) for hot counters and vote tallying. The entire active question/answer dataset fits in 256GB RAM.
+**Stack Overflow**: Ran its main site for years on a few SQL Server hosts with enough RAM (768 GB per server in the 2016 hardware) to keep the hot question and answer data in the buffer pool, with Redis as a shared cache in front. The database was disk-backed. RAM size, not an in-memory engine, kept reads off the disk.
 
 **Twitch**: Uses Redis for chat presence (which users are in which channel), real-time viewer counts, and pub/sub for chat message fanout.
 
@@ -529,7 +533,7 @@ RDB creates point-in-time snapshots by forking the process and writing a compact
 **Q: How does Redis Sorted Set support a leaderboard with 10 million users?**
 **Short:** A Redis Sorted Set backed by a skip list gives O(log N) rank and range queries, handling a 10-million-user leaderboard in about 1GB of RAM.
 
-A Redis Sorted Set stores members with a floating-point score, backed by a skip list for O(log N) rank operations. `ZADD leaderboard score user_id` adds or updates a user's score. `ZRANK leaderboard user_id` returns the user's rank (0-indexed) in O(log N). `ZREVRANGE leaderboard 0 9` retrieves the top 10 in O(log N + 10). Memory usage: a `skiplist`-encoded ZSet stores every member twice — once in the skiplist for ordering, once in a hashtable for O(1) score lookup — which works out to ~100 bytes per member for short ids (48-byte skiplist node + 16-byte member sds + 24-byte dict entry + ~11 bytes of bucket array) and ~125 bytes if members are 36-char UUIDs. So 10M users ≈ 1GB RAM, and the number you must be able to defend in an interview is the *derivation*, not the constant. The full byte-by-byte walk lives in [`key_value_stores`](../key_value_stores/key_value_stores.md). This is a well-known Redis use case that handles 10M entries with sub-millisecond operations.
+A Redis Sorted Set stores members with a floating-point score, backed by a skip list for O(log N) rank operations. `ZADD leaderboard score user_id` adds or updates a user's score. `ZRANK leaderboard user_id` returns the user's rank (0-indexed) in O(log N). `ZRANGE leaderboard 0 9 REV` retrieves the top 10 in O(log N + 10). Memory usage: a `skiplist`-encoded ZSet stores every member twice — once in the skiplist for ordering, once in a hashtable for O(1) score lookup — which works out to ~100 bytes per member for short ids (48-byte skiplist node + 16-byte member sds + 24-byte dict entry + ~11 bytes of bucket array) and ~125 bytes if members are 36-char UUIDs. So 10M users ≈ 1GB RAM, and the number you must be able to defend in an interview is the *derivation*, not the constant. The full byte-by-byte walk lives in [`key_value_stores`](../key_value_stores/key_value_stores.md). This is a well-known Redis use case that handles 10M entries with sub-millisecond operations.
 
 **Q: What is the Redis fork pause and how do you mitigate it?**
 **Short:** Redis's fork for RDB or AOF rewrite pauses the process for roughly 1ms per GB of used memory while the page table is copied.
@@ -559,7 +563,7 @@ This script executes atomically (Redis single-threaded commands). The key is sco
 **Q: What is Apache Ignite's near cache and when is it useful?**
 **Short:** Apache Ignite's near cache is a local L1 cache that serves hot entries from an application node without a network round trip to the cluster.
 
-A near cache is a local in-process cache on each application node that stores frequently accessed entries from the distributed Ignite cluster. When a node requests a cached entry, Ignite first checks the near cache (L1), then the distributed cluster (L2). Near cache reduces network round trips for hot data to zero. It is useful when a small subset of data is accessed by nearly every application node (e.g., product catalog, configuration). The risk: near cache invalidation lag — when the primary copy updates, near caches become stale for up to the configured invalidation window. Not suitable for data requiring strict consistency.
+A near cache is a local in-process cache on each application node that stores frequently accessed entries from the distributed Ignite cluster. When a node requests a cached entry, Ignite first checks the near cache (L1), then the distributed cluster (L2). Near cache reduces network round trips for hot data to zero. It is useful when a small subset of data is accessed by nearly every application node (e.g., product catalog, configuration). Ignite keeps near caches consistent: when the primary copy changes, the cluster updates or invalidates every near-cache copy of that key, so reads do not go stale. The cost is on the write path and in memory: each write fans out to every node that holds a near copy, and each node spends heap on the copies. Use it for read-mostly hot data, not for keys that change on every request.
 
 **Q: How does Aerospike achieve high throughput with datasets larger than RAM?**
 **Short:** Aerospike keeps indexes in DRAM and values on NVMe SSD, giving sub-millisecond reads on datasets far larger than available RAM.
@@ -627,7 +631,7 @@ Global leaderboard:    ZADD global_lb <score> <player_id>
 Game leaderboard:      ZADD game:{game_id}_lb <score> <player_id>
 Friend leaderboard:    Computed by ZINTERSTORE or ZUNIONSTORE with user's friend set
 
-Read top 100:          ZREVRANGE global_lb 0 99 WITHSCORES → O(log N + 100)
+Read top 100:          ZRANGE global_lb 0 99 REV WITHSCORES → O(log N + 100)
 Read player rank:      ZREVRANK global_lb <player_id>       → O(log N)
 Score update:          ZADD global_lb XX <new_score> <player_id> → O(log N)
 ```
@@ -650,7 +654,7 @@ short numeric ids, which takes this design to ~6.9GB.
 
 **Results**:
 - Score update: 800ms (PostgreSQL) → 0.2ms (Redis ZADD)
-- Top-100 query: 800ms → 0.1ms (ZREVRANGE)
+- Top-100 query: 800ms → 0.1ms (`ZRANGE ... REV`)
 - Player rank: 800ms → 0.1ms (ZREVRANK)
 - 5M concurrent players × 5-second refresh = 1M reads/second — well within Redis Cluster capacity (~500K ops/node × 3 data nodes)
 - Persistence: AOF `fsync=everysec` — acceptable to lose 1 second of score updates on failure

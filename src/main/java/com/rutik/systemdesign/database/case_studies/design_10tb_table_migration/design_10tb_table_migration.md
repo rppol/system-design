@@ -4,7 +4,7 @@
 
 Every other migration in this section gets to lean on at least one of three crutches: take
 a lock, take a maintenance window, or fit the working set in memory so the fix is fast once
-it starts. This one has none of them. The table is 10 TB and 8.2 billion rows — larger than
+it starts. This one has none of them. The table is 10 TB and 1.9 billion rows — larger than
 the server's RAM by a factor of 20, so there is no "just cache it and rewrite" shortcut. The
 business will not accept downtime, so `ACCESS EXCLUSIVE` is off the table for anything that
 takes longer than a few milliseconds. And the change itself — the primary key is about to
@@ -38,10 +38,10 @@ polyglot case study's `orders` table move.
 
 ### Functional requirements
 
-- Convert the primary key of a live, 10 TB, 8.2-billion-row `orders` table from `integer`
-  (32-bit) to `bigint` (64-bit) on PostgreSQL 18, because the current sequence value is at
-  roughly 90% of the `int4` ceiling (2,147,483,647) and will overflow in the observable
-  future at the current insert rate.
+- Convert the primary key of a live, 10 TB, 1.9-billion-row `orders` table from `integer`
+  (32-bit) to `bigint` (64-bit) on PostgreSQL 19, because the current sequence value is at
+  roughly 90% of the `int4` ceiling (2,147,483,647) and will overflow in about 48 days at the
+  current insert rate (§2).
 - Every dependent object (the primary key constraint, six foreign-key columns in other
   tables, three non-unique indexes, and the `serial`-owned sequence created `AS integer`) must migrate
   consistently; no orphaned foreign key and no row silently left on the old type.
@@ -67,7 +67,7 @@ polyglot case study's `orders` table move.
 
 - Not a cross-database or cross-engine migration — that is
   [Monolith to Polyglot Migration](../design_monolith_to_polyglot_migration/design_monolith_to_polyglot_migration.md).
-  Everything here stays on the same PostgreSQL 18 primary.
+  Everything here stays on the same PostgreSQL 19 primary.
 - Not sharding or repartitioning the table — that is
   [`sharding_and_partitioning`](../../sharding_and_partitioning/sharding_and_partitioning.md).
   The row count and boundaries are unchanged; only one column's physical type changes.
@@ -87,9 +87,9 @@ polyglot case study's `orders` table move.
 - Is "zero downtime" literal, or is a single-digit-second lock acceptable at 3 a.m. low
   traffic? (This changes whether the final cutover can be a plain rename or needs an
   online, lock-free swap.)
-- What PostgreSQL major version, and is `NOT VALID` / `VALIDATE CONSTRAINT` available
-  (PostgreSQL 12+)? The whole plan below assumes PostgreSQL 18; an older version changes
-  which DDL forms in §4.2 are metadata-only.
+- What PostgreSQL major version? `SET NOT NULL` can use a validated `CHECK` to skip its
+  full-table scan only from PostgreSQL 12. The whole plan below assumes PostgreSQL 19; an
+  older version changes which DDL forms in §4.2 are metadata-only.
 - Single primary, or a multi-region write topology? This case study assumes single-primary
   streaming replication; a multi-region write path pushes into
   [`replication_and_high_availability`](../../replication_and_high_availability/replication_and_high_availability.md)
@@ -109,13 +109,13 @@ published numbers from those companies' own migrations.
 | Quantity | Value |
 |---|---|
 | Table size | 10 TB (heap + TOAST + indexes) |
-| Row count | 8.2 billion |
-| Average row width | 10 TB / 8.2B ≈ 1.22 KB |
+| Row count | 1.9 billion |
+| Average size per row, all-in | 10 TB / 1.9B ≈ 5.3 KB (heap tuple ≈ 2 KB; the rest is TOAST and indexes) |
 | Primary server | 128 vCPU, 512 GB RAM, NVMe SSD |
 | `shared_buffers` | 128 GB (25% of RAM, per the sizing rule in
   [`database_performance_tuning`](../../database_performance_tuning/database_performance_tuning.md)) |
-| Working set that actually fits | Last ~90 days of orders, ≈ 600 GB — **already exceeds
-  RAM on its own**, before counting the other 9+ years of history |
+| Working set that actually fits | Last ~90 days of orders, 405M rows ≈ 2.1 TB — **already
+  exceeds RAM on its own**, before counting the rest of the history |
 
 The working-set line is the whole reason this case study exists as a distinct problem:
 even the *hot* slice of the table does not fit in memory, so any operation that touches
@@ -125,26 +125,32 @@ of it, not the cheap in-memory cost a smaller table would get away with.
 ### Write rate *(illustrative)*
 
 ```
-Average: 45,000,000 new rows/day  =  520 rows/sec sustained
-Peak (checkout rush):             ≈ 4,000 rows/sec
+Average inserts: 4,500,000 new rows/day  =  52 rows/sec sustained
+Average writes (inserts + status updates):  ≈ 600 rows/sec
+Peak writes (checkout rush):                ≈ 4,000 rows/sec
+
+Ids left: 2,147,483,647 - ~1,932,000,000  ≈ 215,000,000
+Time to overflow: 215,000,000 / 4,500,000 per day  ≈ 48 days
 ```
 
 ### Backfill throughput and calendar time *(illustrative)*
 
-The backfill has to touch all 8.2 billion existing rows without pushing replication lag
+The backfill has to touch all 1.9 billion existing rows without pushing replication lag
 past the 5-second budget. Assume the lag-adaptive throttle in §4.4 settles at a sustained
-average of 5,000 rows/sec (well below the primary's raw write capacity, deliberately
+average of 2,000 rows/sec (well below the primary's raw write capacity, deliberately
 conservative to leave headroom for live traffic):
 
 ```
-8,200,000,000 rows / 5,000 rows/sec = 1,640,000 sec ≈ 19.0 days
+1,900,000,000 rows / 2,000 rows/sec = 950,000 sec ≈ 11 days
 ```
 
-Nineteen days is the order-of-magnitude answer this case study is built around: not hours,
-not "one weekend," but weeks — and that estimate is corroborated, not contradicted, by the
+Eleven days of backfill against 48 days of id headroom is the real deadline: the six child
+columns (§4.7) must also finish inside those 48 days. Eleven days is the order-of-magnitude
+answer this case study is built around: not hours, not "one weekend," but weeks — and that
+estimate is corroborated, not contradicted, by the
 real companies in §6: GitLab's own batched-background-migration framework describes
 individual large-table migrations running for **months**, and Buildkite's bigint migration
-(8.5 TB, 2 billion+ rows — smaller than this table) was run as a background job over an
+(8.5 TB, 2 billion+ rows — close to this table's size) was run as a background job over an
 extended period rather than a single sitting. Any plan that promises to finish a genuine
 10 TB structural migration in under a day should be treated as suspicious until proven
 otherwise.
@@ -152,15 +158,15 @@ otherwise.
 ### WAL volume, broken vs. chunked *(illustrative)*
 
 ```
-BROKEN — one unbatched UPDATE touching all 8.2B rows in a single transaction:
-  each UPDATE writes a full new row version (~1.22 KB) plus WAL overhead, and repeated
-  full-page-writes near every checkpoint roughly double the effective cost during the run
-    8,200,000,000 rows x 1.22 KB x ~1.5x WAL overhead ≈ 15 TB of WAL in one unbroken burst
+BROKEN — one unbatched UPDATE touching all 1.9B rows in a single transaction:
+  each UPDATE writes a full new heap tuple (~2 KB; unchanged TOAST values are not
+  copied) plus WAL overhead, and full-page writes after every checkpoint add more
+    1,900,000,000 rows x 2 KB x ~1.5x WAL overhead ≈ 5.7 TB of WAL in one unbroken burst
 
 CHUNKED — same total row count, 5,000-row batches, each committed independently:
-  same total bytes eventually written, but delivered as a steady ~5,000 rows/sec trickle
+  same total bytes eventually written, but delivered as a steady ~2,000 rows/sec trickle
   instead of one burst, which is exactly what keeps replay_lag inside its 5-second budget
-    same ~15 TB total, spread over 19 days ≈ 9 MB/sec average WAL rate — a rounding error
+    same ~5.7 TB total, spread over 11 days ≈ 6 MB/sec average WAL rate — a rounding error
     against the primary's NVMe throughput
 ```
 
@@ -171,14 +177,14 @@ actually survive. §4.6 makes this the entire argument for why the broken approa
 ### New column and index storage *(illustrative)*
 
 ```
-New id_bigint column: 8 bytes/row x 8.2B rows                  ≈  61 GB
+New id_bigint column: 8 bytes/row x 1.9B rows                  ≈  15 GB
 New unique index on id_bigint (comparable density to the
-  existing int4 primary key index, wider key)                  ≈  70-90 GB
+  existing int4 primary key index, wider key)                  ≈  40-45 GB
 Temporary total overhead during migration (before old
-  int4 column is dropped in Phase 4)                            ≈ 130-150 GB
+  int4 column is dropped in Phase 4)                            ≈  55-60 GB
 ```
 
-150 GB of temporary overhead against a 10 TB table and 512 GB of RAM is entirely
+60 GB of temporary overhead against a 10 TB table and 512 GB of RAM is entirely
 affordable — the constraint on this migration was never disk space, it was replication
 lag and lock duration, which is why §4 spends almost no time on storage and almost all of
 it on the backfill's pacing.
@@ -197,8 +203,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    App(["Application<br/>checkout + order service"]) -->|"reads/writes<br/>id (int)"| Primary[("PostgreSQL 18<br/>Primary<br/>orders: 10TB / 8.2B rows")]
-    Primary -->|"AFTER INSERT/UPDATE<br/>trigger"| DualWrite("Dual-write trigger<br/>sets id_bigint = id")
+    App(["Application<br/>checkout + order service"]) -->|"reads/writes<br/>id (int)"| Primary[("PostgreSQL 19<br/>Primary<br/>orders: 10TB / 1.9B rows")]
+    Primary -->|"BEFORE INSERT/UPDATE<br/>trigger"| DualWrite("Dual-write trigger<br/>sets id_bigint = id")
     Backfill("Backfill worker<br/>keyset cursor · batched UPDATE") -->|"chunked writes"| Primary
     LagCtl{"Lag controller<br/>reads replay_lag"} -->|"grow/shrink<br/>batch size"| Backfill
     Primary -->|"streaming<br/>replication"| Replica[("Read replica<br/>reporting + fraud scoring")]
@@ -249,7 +255,7 @@ is hours to a day, during which every read and every write against `orders` bloc
 not a tuning problem to work around; it is disqualified by the zero-downtime requirement in
 §1 before the migration even starts.
 
-### 4.2 DDL Classification — Metadata-Only vs. Table-Rewriting, PostgreSQL 18
+### 4.2 DDL Classification — Metadata-Only vs. Table-Rewriting, PostgreSQL 19
 
 This is the table every plan in §4.5 is built to respect. Verified against the PostgreSQL
 current-version documentation
@@ -316,20 +322,29 @@ What this migration adds on top is a control loop that adapts the batch size to
 **observed replication lag**, rather than a fixed `pg_sleep` throttle:
 
 ```sql
--- One backfill batch: keyset cursor, not an id-range guess
-UPDATE orders
-SET id_bigint = id
-WHERE id > :last_seen_id
-  AND id_bigint IS NULL
-ORDER BY id
-LIMIT :batch_size
-RETURNING id INTO :last_seen_id;  -- pseudocode: capture the max id seen this batch
+-- One backfill batch: keyset cursor, not an id-range guess.
+-- PostgreSQL UPDATE has no ORDER BY or LIMIT, so the batch is picked in a CTE.
+WITH batch AS (
+  SELECT id
+  FROM orders
+  WHERE id > :last_seen_id
+  ORDER BY id
+  LIMIT :batch_size
+),
+upd AS (
+  UPDATE orders o
+  SET id_bigint = o.id
+  FROM batch b
+  WHERE o.id = b.id
+    AND o.id_bigint IS NULL
+)
+SELECT max(id) AS next_last_seen_id FROM batch;  -- NULL means the backfill is done
 ```
 
 ```
 Lag-adaptive controller (runs once per batch, pseudocode):
 
-  lag = query_replica("SELECT extract(epoch FROM replay_lag)
+  lag = query_primary("SELECT extract(epoch FROM replay_lag)
                         FROM pg_stat_replication WHERE application_name = 'reporting_replica'")
 
   if lag > 5.0 seconds:
@@ -344,7 +359,7 @@ Lag-adaptive controller (runs once per batch, pseudocode):
   run_batch(batch_size)
 ```
 
-This is a multiplicative-decrease/additive-growth loop, not a novel algorithm — the
+This is a multiplicative-decrease loop with slow growth, not a novel algorithm — the
 insight worth taking into an interview is *what signal to throttle on*. A fixed
 `pg_sleep(0.01)` between batches, the pattern
 [`database_migrations_zero_downtime`](../../database_migrations_zero_downtime/database_migrations_zero_downtime.md)
@@ -437,6 +452,8 @@ BEGIN;
   ALTER TABLE order_items DROP CONSTRAINT order_items_order_id_fkey;  -- one per child (§4.7)
   ALTER TABLE orders DROP CONSTRAINT orders_pkey;
   ALTER TABLE orders ADD CONSTRAINT orders_pkey PRIMARY KEY USING INDEX idx_orders_id_bigint;
+  ALTER TABLE orders ALTER COLUMN id_int_old DROP DEFAULT;   -- else every insert calls nextval twice
+  ALTER TABLE orders ALTER COLUMN id_int_old DROP NOT NULL;  -- new rows leave it NULL
   ALTER TABLE order_items ADD CONSTRAINT order_items_order_id_fkey
     FOREIGN KEY (order_id) REFERENCES orders (id) NOT VALID;          -- one per child
   DROP TRIGGER orders_dual_write_id_trigger ON orders;
@@ -482,13 +499,13 @@ is enough, and races the backfill as a single statement to "just get it done":
 UPDATE orders SET id_bigint = id WHERE id_bigint IS NULL;
 ```
 
-What this actually does on an 8.2-billion-row table:
+What this actually does on a 1.9-billion-row table:
 
 - **Holds one transaction open for hours.** Every row this transaction touches gets a new
   MVCC version; none of those old versions can be reclaimed until the transaction commits
   or aborts, because PostgreSQL cannot reclaim a dead tuple that a still-running
   transaction might need to see.
-- **Bloats the table by roughly its own size.** 8.2 billion new row versions land inside a
+- **Bloats the table by roughly its heap size.** 1.9 billion new row versions land inside a
   10 TB table before the old versions are eligible for cleanup — a worst case of nearly
   doubling the table's footprint mid-run.
 - **Blocks autovacuum on this table for the transaction's entire duration**, per the same
@@ -496,7 +513,7 @@ What this actually does on an 8.2-billion-row table:
   [`database_performance_tuning`](../../database_performance_tuning/database_performance_tuning.md)
   documents for long-running transactions — worse here because the blocking transaction
   *is itself* the source of the dead tuples autovacuum would otherwise be cleaning.
-- **Pins the WAL.** The §2 estimate for this exact statement is roughly 15 TB of WAL
+- **Pins the WAL.** The §2 estimate for this exact statement is roughly 5.7 TB of WAL
   generated as a single unbroken burst *(illustrative)* — nowhere near steady-state, and
   enough to overrun `max_wal_size`, blow through the checkpoint interval repeatedly, and
   detach the replica, whose `replay_lag` climbs unbounded because there is no commit
@@ -510,7 +527,7 @@ What this actually does on an 8.2-billion-row table:
 committed independently, throttled by observed `replay_lag` rather than a fixed sleep.
 Killing it at any point loses at most one in-flight batch, not the whole run; autovacuum
 runs freely between batches because no single transaction stays open past a few
-milliseconds; and the WAL is delivered as the ~9 MB/sec steady trickle from §2 instead of
+milliseconds; and the WAL is delivered as the ~6 MB/sec steady trickle from §2 instead of
 a burst that outruns the replica.
 
 ### 4.7 The Six Foreign Keys and the Sequence Type
@@ -587,8 +604,8 @@ The lock modes and their conflict table are in
 ## 6. Real-World Implementations
 
 **Buildkite** migrated a `jobs` table's primary key from `integer` to `bigint` across
-three partitions totaling **8.5 TB and over 2 billion rows** — smaller than this case
-study's table, but the same shape of problem and the same solution: add a shadow
+three partitions totaling **8.5 TB and over 2 billion rows** — close to this case
+study's table in size, and the same shape of problem and the same solution: add a shadow
 `id_bigint` column, a trigger to dual-write it on every insert/update, a threaded,
 load-aware backfill batching update, a `CREATE UNIQUE INDEX CONCURRENTLY`, an `ADD
 CONSTRAINT ... NOT VALID` followed by `VALIDATE CONSTRAINT` to avoid a full-table scan
@@ -624,7 +641,7 @@ it is cited here, not re-derived, as the precedent for "throttle on the real sig
 
 | Tool | Role in this migration |
 |---|---|
-| PostgreSQL 18 `ALTER TABLE` (metadata-only forms) | Every Phase 1/2/3 DDL statement in §4.5, verified against §4.2's classification |
+| PostgreSQL 19 `ALTER TABLE` (metadata-only forms) | Every Phase 1/2/3 DDL statement in §4.5, verified against §4.2's classification |
 | `CREATE INDEX CONCURRENTLY` | Builds the shadow column's unique index without blocking reads or writes |
 | `pg_stat_replication.replay_lag` | The feedback signal the §4.4 backfill controller throttles on |
 | `pg_stat_activity` / `pg_blocking_pids()` | Confirms no migration step is holding a lock that blocks production queries — see
@@ -659,7 +676,7 @@ it is cited here, not re-derived, as the precedent for "throttle on the real sig
 2. **Before Phase 2 starts in earnest:** confirm the Phase 1 trigger has been live and
    error-free for at least one full day of production traffic.
 3. **Before Phase 3 (cutover):** backfill 100% complete, `VALIDATE CONSTRAINT` succeeded,
-   and the §9 checksum sample passes on a fresh 100,000-row sample taken *after* the
+   and the §9 checksum sample passes on a fresh ~95,000-row sample taken *after* the
    backfill's last batch. Application code that will read `id` as a `bigint` is deployed
    but feature-flagged off until the cutover transaction commits.
 4. **Before Phase 4:** two-week bake period elapsed with zero rollback triggers and zero
@@ -699,7 +716,7 @@ fix is `pg_cancel_backend()` on that session, not waiting it out.
 
 **The `max_id` vs. live-row-count trap.** Batching a cursor by an `id` numeric range
 rather than by rows that actually exist silently wastes enormous amounts of time on a
-table with heavy deletion history — a table with 8.2 billion live rows but a `max_id` far
+table with heavy deletion history — a table with 1.9 billion live rows but a `max_id` far
 above that runs mostly-empty range batches. This exact trap, and the keyset-over-real-rows
 fix §4.4 uses, is documented in full in
 [`database_migrations_zero_downtime`](../../database_migrations_zero_downtime/database_migrations_zero_downtime.md) —
@@ -740,14 +757,14 @@ off-by-one'd a subset of values during a brief deploy window produces an identic
 on both sides. The independent check, run before Phase 3's go/no-go gate:
 
 ```sql
--- Random 100K-row checksum sample, comparing the two columns directly
+-- Random ~95K-row checksum sample, comparing the two columns directly
 -- (same table, same transaction -- unlike the polyglot case study's cross-store
 --  checksum in its own §4.5, this validates the trigger and backfill, not a
 --  cross-engine copy)
 SELECT count(*) AS mismatches
 FROM (
   SELECT id, id_bigint
-  FROM orders TABLESAMPLE SYSTEM (0.01)  -- ~100K rows on an 8.2B-row table
+  FROM orders TABLESAMPLE SYSTEM (0.005)  -- 0.005% = ~95K rows on a 1.9B-row table
 ) sample
 WHERE id_bigint IS DISTINCT FROM id::bigint;
 -- Expect exactly 0. Anything else blocks Phase 3.
@@ -758,28 +775,29 @@ WHERE id_bigint IS DISTINCT FROM id::bigint;
 ## 10. Capacity Planning
 
 **Temporary overhead during the migration**, from §2's illustrative estimate: roughly
-130-150 GB for the new column plus its index, against a 10 TB table and 512 GB of RAM —
+55-60 GB for the new column plus its index, against a 10 TB table and 512 GB of RAM —
 never the binding constraint. The binding constraints are the two throttled resources:
 replication lag (§4.4) and the write-path lock budget (§8's alert thresholds).
 
 **I/O headroom reserved for the backfill.** The backfill is deliberately capped well below
-the primary's raw NVMe throughput (§2: ~9 MB/sec average WAL rate against hardware capable
+the primary's raw NVMe throughput (§2: ~6 MB/sec average WAL rate against hardware capable
 of far more) specifically so that live checkout traffic never has to compete with the
 migration for disk bandwidth. Capacity planning here is about *leaving margin*, not about
 maximizing backfill speed — the whole design accepts a multi-week timeline in exchange for
 that margin.
 
-**Calendar time**, carried forward from §2: roughly 19 days for the backfill alone at the
-assumed steady-state throttle, plus the two-week Phase 4 bake period from §8, for a total
-migration program on the order of five to six weeks end to end — consistent in
-order-of-magnitude with GitLab's cited months-scale examples for tables of comparable
-size (§6), and meaningfully longer than Buildkite's smaller 8.5 TB table would need at the
-same conservative throttle.
+**Calendar time**, carried forward from §2: roughly 11 days for the parent backfill at the
+assumed steady-state throttle, the six child-column backfills (§4.7) run one after another
+under the same lag controller, and the two-week Phase 4 bake period from §8, for a total
+migration program on the order of four to six weeks end to end. The parent cutover and every
+child column must finish inside the 48 days of id headroom; the bake period does not count
+against that deadline. That is the same order of magnitude as Buildkite's 8.5 TB migration
+and GitLab's months-scale examples (§6).
 
 **Post-cleanup physical reclaim.** Dropping `id_int_old` in Phase 4 does not shrink the
 table file — the same VACUUM mechanic covered in
 [`postgresql_internals`](../../postgresql_internals/postgresql_internals.md). If the
-freed ~40 GB (the old `int4` column's share of the row width) needs to be physically
+freed ~8 GB (the old `int4` column's 4 bytes per row) needs to be physically
 returned to the OS, that is a separate, optional `pg_repack` job scheduled independently
 of this migration's own timeline, using the legitimate bloat-reclaim use case §4.3 draws
 the line around.
@@ -790,6 +808,7 @@ the line around.
 
 **Q: Why is `ALTER TABLE ... ALTER COLUMN TYPE` the wrong first move on a 10 TB table, and
 what determines whether a given DDL statement rewrites the table at all?**
+**Short:** Changing integer to bigint is not binary-coercible, so PostgreSQL rewrites the whole table and its indexes under an ACCESS EXCLUSIVE lock for hours.
 Because `integer -> bigint` is not binary-coercible, PostgreSQL rewrites the entire table
 and its indexes under `ACCESS EXCLUSIVE` — on 10 TB, hours to a day of total outage. What
 determines rewrite-or-not is documented precisely in §4.2: it depends on whether the new
@@ -799,6 +818,7 @@ integer widening is not, even though both look like one-line `ALTER` statements.
 
 **Q: Why doesn't `pg_repack` solve this migration, given that it does the exact
 shadow-table-plus-trigger-plus-swap dance this case study needs?**
+**Short:** pg_repack copies a table into a table with the same schema to remove bloat, so it cannot add a column or change a column type.
 Because `pg_repack` copies a table into a table of the *same* schema — it exists to remove
 bloat and restore clustered order, not to add a column or change a type. It is a real,
 useful tool for this migration's optional Phase 4 physical-space reclaim, but the
@@ -808,6 +828,7 @@ change the way gh-ost does for MySQL.
 
 **Q: Why is a shadow column enough here, when other online-schema-change tools build an
 entire shadow table?**
+**Short:** PostgreSQL adds a column with no default as a metadata-only change, so one new column replaces the full table copy that MySQL tools need.
 Because `ADD COLUMN` with no default is metadata-only in PostgreSQL (§4.2) — the tools
 that build a full shadow table (pt-online-schema-change, gh-ost) are working around MySQL
 not having that same cheap path, so they pay for a full second copy of the table to get an
@@ -817,6 +838,7 @@ storage engine entirely — still would.
 
 **Q: What determines the backfill's batch size, and why is a fixed sleep between batches
 not good enough here?**
+**Short:** A control loop on replica replay_lag shrinks batches fast when lag passes 5 seconds and grows them slowly, which a fixed sleep cannot do.
 A control loop reading the replica's `replay_lag` (§4.4): batch size shrinks
 multiplicatively when lag exceeds the 5-second budget and grows cautiously once lag has
 sustained margin. A fixed `pg_sleep` throttle, which is a perfectly fine default when
@@ -825,11 +847,12 @@ lets lag spike unbounded the moment write traffic surges — which is exactly th
 mode a reporting replica and a fraud-detection consumer, both with real lag budgets in
 this scenario, cannot tolerate.
 
-**Q: Walk through what happens, mechanically, when a team runs the backfill as one giant
-`UPDATE` instead of chunking it.**
+**Q: What happens, mechanically, when a team runs the backfill as one giant `UPDATE`
+instead of chunking it?**
+**Short:** One transaction blocks autovacuum for hours, nearly doubles the heap, writes terabytes of WAL in one burst and loses all its work if killed.
 One transaction stays open for hours, so none of the dead tuples it produces can be
 reclaimed until it commits — autovacuum is blocked on this table for the same reason
-(§4.6). The table can nearly double in size from 8.2 billion new row versions landing
+(§4.6). The heap can nearly double in size from 1.9 billion new row versions landing
 before the old ones are eligible for cleanup. WAL is produced as one multi-terabyte burst
 rather than a steady trickle, which overruns `max_wal_size` and detaches the replica. And
 because it is one transaction, killing it at any point — including hour 9 of an estimated
@@ -837,6 +860,7 @@ because it is one transaction, killing it at any point — including hour 9 of a
 
 **Q: What is the actual point of no return in this migration, and why is it not the final
 cleanup step?**
+**Short:** It is the cutover commit plus live app code that reads a 64-bit id, because after that a revert needs a second migration and deploy.
 It is the moment the Phase 3 cutover transaction commits *and* application code reading
 `id` as a 64-bit value is live in production — after that, reverting requires a second
 coordinated migration and deploy, not a database rollback. Phase 4's cleanup, dropping the
@@ -846,6 +870,7 @@ the actual risk was already retired days earlier.
 
 **Q: Why is matching row counts on both sides of the backfill not sufficient
 verification?**
+**Short:** Matching counts prove every row got a value, not the right value, so a random checksum sample must compare id_bigint with id before cutover.
 A row count proves completeness — every row got *a* value — not correctness. A trigger
 bug affecting a narrow window (a bad deploy, a race during Phase 1's rollout) can write a
 wrong value into a subset of rows without changing how many rows have a value at all. The
@@ -855,6 +880,7 @@ before Phase 3.
 
 **Q: How is this migration different from the CDC-based approach in the polyglot
 migration case study, and when would you reach for each?**
+**Short:** This migration stays in one PostgreSQL table and uses a same-transaction trigger, while CDC and an outbox move data between two engines.
 This one stays inside a single PostgreSQL instance and uses a same-transaction trigger for
 dual-write, because the source of truth and the target are the same table in the same
 database — there is no second engine's write path to keep in sync, and no CDC pipeline
@@ -866,6 +892,7 @@ silently diverge — a problem a same-instance trigger never has.
 
 **Q: The parent column is `bigint` and the cutover committed. Which two objects can still
 make inserts fail at row 2,147,483,648?**
+**Short:** The sequence, which serial created as integer, and the six child foreign-key columns, which are still integer and fail with integer out of range.
 The sequence and the child foreign-key columns (§4.7). `serial` created `orders_id_seq` as
 `AS integer`, so its `MAXVALUE` stays at 2,147,483,647 until `ALTER SEQUENCE ... AS bigint`
 runs. The six referencing columns such as `order_items.order_id` are also `integer`, and the
@@ -876,6 +903,7 @@ as a Phase 3 gate.
 
 **Q: Why must the cutover drop and re-add the foreign keys by name instead of using
 `DROP CONSTRAINT orders_pkey CASCADE`?**
+**Short:** CASCADE silently drops all six dependent foreign keys, while dropping and re-adding each one as NOT VALID keeps every new write checked.
 `CASCADE` succeeds and silently drops all six foreign keys that depend on the old primary
 key's index, and nothing re-adds them. Dropping each key by name and re-adding it as
 `NOT VALID` in the same transaction keeps the constraint active for every new write, because
@@ -886,6 +914,7 @@ let reads and writes continue.
 
 **Q: What would you have to change about this design for a table that does not have a
 single, uncontended primary key to batch on?**
+**Short:** The keyset cursor needs an ordered, indexed column, so you first add a synthetic ordering column or batch by ctid ranges and lose clean resume.
 The keyset cursor in §4.4 depends on an ordered, indexed column to seek through
 efficiently; a table without one (or with a composite key with poor cardinality on its
 leading column) needs either a synthetic ordering column added first (itself a smaller,
@@ -895,6 +924,7 @@ stable keyset cursor gives for free.
 
 **Q: How would you estimate how long this migration will actually take before starting
 it in production?**
+**Short:** Rehearse the real backfill on a production-sized clone under the same throttle, and use the back-of-envelope figure only to check the order of magnitude.
 Run the real backfill against a production-sized staging clone or a recent restore-tested
 backup, and measure actual throughput under the same lag-adaptive throttle planned for
 production, rather than trusting a back-of-envelope estimate like §2's — that estimate
@@ -903,6 +933,7 @@ like GitLab's and Buildkite's public numbers (§6), not to substitute for a rehe
 
 **Q: What is the single biggest signal that this migration is going wrong while it is in
 progress, and where do you look for it first?**
+**Short:** Replica replay_lag that climbs and does not recover, checked first in pg_stat_replication, because almost every failure here shows up as lag.
 Replica `replay_lag` climbing without recovering, checked first in `pg_stat_replication`
 on the primary and cross-checked against `pg_stat_activity` for any single long-running
 transaction on `orders` — nearly every failure mode in this case study, from the unbatched

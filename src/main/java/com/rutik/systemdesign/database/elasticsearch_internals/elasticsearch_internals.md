@@ -2,13 +2,13 @@
 
 ## 1. Concept Overview
 
-> **Version anchor (2026-10-19).** **Elasticsearch 9.5** (9.5.0 on 4 Aug 2026, latest patch
-> 9.5.5) is current and ships **Apache Lucene 10.5**. The maintained lines are **9.5**, **9.4**
-> (latest 9.4.8, series GA May 2026), **9.3** (series GA February 2026) and **8.19** (GA July 2025,
-> supported to July 2027). 9.2 went end-of-support in May 2026, 9.1 in February 2026, 9.0 in
-> October 2025 — Elastic maintains a major for the longer of 30 months after its own GA or 18
-> months after the next major's GA. **OpenSearch 3.9.0** (29 September 2026) is the fork's current
-> release; it forked from Elasticsearch **7.10.2** in January 2021 and now runs its own Lucene
+> **Version anchor (2026-12-07).** **Elasticsearch 9.5** (9.5.0 on 4 Aug 2026, latest patch
+> 9.5.7) is current and ships **Apache Lucene 10.5** (10.5.2 since 9.5.6). The lines still
+> receiving patch releases are **9.5**, **9.4** (latest 9.4.10, series GA May 2026) and **8.19**
+> (GA July 2025, supported to July 2027); 9.3 and the earlier 9.x minors no longer get patches.
+> Elastic maintains a major for the longer of 30 months after its own GA or 18 months after the
+> next major's GA. **OpenSearch 3.10** (3.10.0 on 18 November 2026, patch 3.10.1 on 24 November) is
+> the fork's current release; it forked from Elasticsearch **7.10.2** in January 2021 and now runs its own Lucene
 > 10 line. Behaviour that arrived in a specific release is tagged inline as `[9.5]`, `[9.1]`,
 > `[8.17]`, `[7.0]`, `[Lucene 10.3]`, `[OpenSearch 2.7]` — nothing here is called "current"
 > without naming where it landed.
@@ -70,7 +70,7 @@ timeline
     Aug 2024  : Elastic adds AGPLv3 as a third licence option : Elasticsearch is OSI-open again
     Sep 2024  : OpenSearch moves to the Linux Foundation as the OpenSearch Software Foundation
     May 2025  : OpenSearch 3.0 on Lucene 10 : Elasticsearch 9.0 on Lucene 10
-    2026      : Elasticsearch 9.5 on Lucene 10.5 : OpenSearch 3.9
+    2026      : Elasticsearch 9.5 on Lucene 10.5 : OpenSearch 3.10
 ```
 
 **The honest reading.** AGPLv3 is OSI-approved, so Elasticsearch 9 *is* open source by the standard
@@ -83,7 +83,7 @@ And the fork did not fold when the licence changed back. Four years of independe
 not a rounding error. **The two engines share the Lucene core, the shard/replica model and most of
 the query DSL; they have genuinely diverged everywhere above that.**
 
-| Area | Elasticsearch 9.5 | OpenSearch 3.9 |
+| Area | Elasticsearch 9.5 | OpenSearch 3.10 |
 |---|---|---|
 | Licence | AGPLv3 / SSPL / Elastic License 2.0 (pick one) | Apache 2.0, Linux Foundation |
 | Fork point | — | Elasticsearch 7.10.2, Jan 2021 |
@@ -812,9 +812,9 @@ What `request` does **not** buy you:
   independent operations, and 3 of them can fail with the other 497 succeeding.
 - It says nothing about *visibility*. A durable document is still invisible until refresh.
 
-Sizing: `index.translog.flush_threshold_size` (default `512mb`) triggers a Lucene commit when the
-translog for a shard grows past it. On a shard taking 2,000 docs/s at 1 KB each, that is a flush
-about every four minutes. Recovery time after an unclean shutdown is bounded by translog replay, so
+Sizing: `index.translog.flush_threshold_size` (default `10gb`) triggers a Lucene commit when the
+translog for a shard grows past it. On a shard taking 2,000 docs/s at 1 KB each (2 MB/s), that is a flush
+about every 85 minutes. Recovery time after an unclean shutdown is bounded by translog replay, so
 a larger threshold trades faster steady-state indexing for slower restarts.
 
 **When `async` is the right answer:** log and metric ingestion where the source can replay (Kafka
@@ -1698,8 +1698,11 @@ performance cliff. Below ~10 GB the fixed per-shard overhead dominates; above ~5
 recovery of that shard takes an uncomfortably long time at 40 MB/s and merges get chunky. Time-series
 data is routinely pushed to the top of the band or past it because it is rarely relocated.
 
-**Shards per node: aim for 20 or fewer per GB of heap; hard limit 1,000
-(`cluster.max_shards_per_node`).** *Condition:* the 20-per-GB figure assumes ordinary shards. A
+**Shards per node: hard limit 1,000 non-frozen shards (`cluster.max_shards_per_node`); no fixed
+shards-per-GB-of-heap ratio.** *Condition:* the old "20 shards or fewer per GB of heap" rule was
+retired in `[8.3]` when per-shard heap overhead dropped. What remains is heap per mapped field per
+index on each data node, and on master nodes Elastic's rule of thumb is fewer than 3,000 indices
+per GB of heap. Keep each shard under about 200 million documents as well. A
 30 GB-heap node is fine with 600 ordinary shards and will struggle with 600 shards each carrying a
 large nested-parent bitset or eager global ordinals. Frozen shards are much cheaper and get their
 own limit (`cluster.max_shards_per_node.frozen`, default 3,000).
@@ -1721,7 +1724,7 @@ An index averaging 40 nested objects per document hits it at ~52 million user-vi
 
   Nodes at 64 GB RAM / 30 GB heap / 6 TB NVMe:
     by disk      54 TB / (6 TB x 0.80 usable)   =  12 nodes
-    by shards    1,080 / (30 GB x 20 per GB)    =   2 nodes   <- not the constraint
+    by shards    1,080 / 1,000 per node         =   2 nodes   <- not the constraint
     by ingest    900 GB/day = 10.4 MB/s sustained, x3 for
                  bursts and merge = ~32 MB/s write per node   <- comfortable
     choose       12 data nodes + 3 dedicated masters
@@ -2152,13 +2155,13 @@ structural insight is that one logical field can occupy four of those independen
 doc values and stored fields — and each answers a different question, which is why turning one off
 breaks a feature you did not realise depended on it.
 
-**Q: Explain the difference between refresh, flush and merge.**
+**Q: What is the difference between refresh, flush and merge?**
 **Short:** Refresh makes data visible, flush makes it committed and truncates the translog, merge makes it cheap.
 
 Refresh writes the in-memory buffer to a new segment and opens a reader — one second by default, no
 fsync, no durability change. Flush is a Lucene commit: fsync the segments, write a new `segments_N`,
 and truncate the translog, triggered when the translog passes
-`index.translog.flush_threshold_size` (512mb). Merge rewrites groups of segments into fewer larger
+`index.translog.flush_threshold_size` (10gb by default). Merge rewrites groups of segments into fewer larger
 ones, reclaiming deleted documents and reducing per-segment query overhead. They are triggered by
 different thresholds and cost different resources, and conflating them is the root of most
 Elasticsearch misconceptions.
@@ -2249,7 +2252,7 @@ fourth thing that can fail and a fourth vote to collect. Odd numbers, and three 
 specific reason. In any cluster above a handful of nodes those three should be dedicated, because a
 long GC pause on a busy data node makes the master look like it left the cluster.
 
-**Q: Walk through how a search request executes across the cluster.**
+**Q: How does a search request execute across the cluster?**
 **Short:** An optional can_match pre-filter, then a query phase collecting top from+size doc ids per shard, then a fetch phase retrieving only the survivors.
 
 The coordinating node resolves aliases and picks one copy of each shard. When more than
@@ -2423,8 +2426,8 @@ index wants.
 The 10–50 GB guideline is about recovery time and merge cost, not a performance cliff: below 10 GB
 the fixed per-shard overhead dominates, and above 50 GB a file-based recovery at roughly 40 MB/s
 becomes uncomfortable and the shard is hard to relocate during a rolling restart. Size for maturity
-rather than for launch, because you are choosing a divisor. Check the two ceilings as well — aim for
-20 or fewer shards per GB of heap, and stay well under `cluster.max_shards_per_node` (1000), which
+rather than for launch, because you are choosing a divisor. Check the ceilings as well — keep each
+shard under about 200 million documents, and stay well under `cluster.max_shards_per_node` (1000), which
 rejects index creation outright and therefore stops rollover and ingestion when you hit it. Set
 `index.number_of_routing_shards` deliberately so `_split` remains an option when the estimate is
 wrong.

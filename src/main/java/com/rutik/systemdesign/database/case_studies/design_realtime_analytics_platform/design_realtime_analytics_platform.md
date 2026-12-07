@@ -106,8 +106,8 @@ Daily compressed (÷7):   384 GB / 7                        ≈ 55 GB/day (hot t
 3-year:                  55 GB/day x 1,095                 ≈ 60 TB
 5-year (full retention): 55 GB/day x 1,825                 ≈ 100 TB
 
-With RF=2 replication for HA, double every figure above:
-90-day hot tier at RF=2: ≈ 9.9 TB actually stored
+With RF=3 (3 replicas per shard, §10), triple every figure above:
+90-day hot tier at RF=3: ≈ 14.9 TB actually stored
 ```
 
 Sparse-index and mark overhead is negligible: at `index_granularity = 8192`, 1B rows/day produces only ~122,000 index entries/day, a few MB — call it +5% on top of the compressed data for marks and metadata combined.
@@ -128,7 +128,7 @@ A 365-day dashboard query touches ~7,300 rows out of a billion raw events a day 
 
 ### Node count
 
-Hot tier needs ~9.9 TB at RF=2 (above). A ClickHouse node class with several TB of attached NVMe (sized concretely in §10) needs on the order of **3 shards x 3 replicas = 9 nodes** to hold that comfortably with headroom for merges and growth — the full sizing table with instance classes, cost, and the scaling trigger for adding a 4th shard is in §10.
+Hot tier needs ~14.9 TB at RF=3 (above). A ClickHouse node class with several TB of attached NVMe (sized concretely in §10) needs on the order of **3 shards x 3 replicas = 9 nodes** to hold that comfortably with headroom for merges and growth. The full sizing table with instance classes, cost, and the scaling trigger for adding a 4th shard is in §10.
 
 ---
 
@@ -263,8 +263,9 @@ Event schema (Avro + Schema Registry):
 Producer SDK pattern:
   1. Validate event (required fields, size < 64KB)
   2. Add server-side timestamp, org_id (from API key)
-  3. Produce to Kafka (async, fire-and-forget from client's perspective)
-  4. Return 202 Accepted immediately (no wait for Kafka ack)
+  3. Produce one record per event to Kafka with acks=all
+  4. Return 202 Accepted when the brokers acknowledge (a few ms), so an
+     accepted event is already on 3 replicas
 ```
 
 ### 4.2 ClickHouse: the MergeTree lifecycle, the sparse index, and a broken insert pattern
@@ -308,18 +309,20 @@ Every `INSERT` creates a new part, so this creates parts at the *event* rate, no
 
 ```sql
 -- FIXED: the Kafka Engine + materialized view pattern already in this design
--- (see the events_kafka table below) batches automatically: ClickHouse's Kafka
--- consumer flushes at most kafka_max_block_size rows (default 65536) or its poll
--- interval, whichever comes first — never one row at a time.
+-- (see the events_kafka table below) batches automatically. The Kafka table writes
+-- one block when it reaches kafka_max_block_size rows (default max_insert_block_size,
+-- about 1M) or kafka_flush_interval_ms passes (default 7,500 ms), whichever is first.
 ```
 
-For direct application writes that bypass Kafka (e.g., a backfill script), the fix is `async_insert = 1` with `wait_for_async_insert = 0`, which buffers rows for up to `async_insert_busy_timeout_ms` (default ~200ms) and flushes one part per buffer window instead of one part per call.
+For direct application writes that bypass Kafka (e.g., a backfill script), the fix is `async_insert = 1` with `wait_for_async_insert = 1`. The server buffers rows for up to `async_insert_busy_timeout_ms` (about 200 ms at most) and writes one part per buffer window instead of one part per call. With `wait_for_async_insert = 1` the client gets its acknowledgment only after the buffer is on disk, so a server crash cannot drop rows the client thinks it wrote.
 
 ```
-At 11,500 events/s through Kafka's own 65,536-row flush size:
-  11,500 / 65,536 ≈ 0.18 flushes/sec needed just to keep pace per consumer thread
-  with kafka_num_consumers = 16, that is at most ~16 parts every few seconds —
-  orders of magnitude under the 3,000-part throw threshold, even at the 100K/s peak.
+At 11,500 events/s, the 7.5 s flush interval fires long before the ~1M-row limit:
+  11,500 x 7.5 s ≈ 86,000 rows per flush, cluster-wide
+  the 16 consumers of one Kafka table share one block per flush (the default
+  kafka_thread_per_consumer = 0), so each consuming node writes 1 part per 7.5 s.
+  Even at the 100K/s peak (750,000 rows per interval) that is still interval-bound:
+  orders of magnitude under the 3,000-part throw threshold.
 ```
 
 **Main events table:**
@@ -336,10 +339,11 @@ CREATE TABLE events (
     properties      Map(String, String),      -- flexible key-value properties
     date            Date MATERIALIZED toDate(timestamp)  -- computed column for partitioning
 )
-ENGINE = ReplacingMergeTree(timestamp)  -- deduplicates rows sharing the ORDER BY key
+ENGINE = ReplacingMergeTree  -- deduplicates rows sharing the ORDER BY key
 PARTITION BY toYYYYMM(date)  -- month only; see the note below on why NOT org_id
 ORDER BY (org_id, event_type, timestamp, user_id)  -- primary index = clustered sort
-SETTINGS index_granularity = 8192;    -- one sparse index entry per 8192 rows
+SETTINGS index_granularity = 8192,    -- one sparse index entry per 8192 rows
+         storage_policy = 'hot_cold'; -- holds the local NVMe disk and cold_disk
 
 -- Do NOT add org_id to the partition key. With 10,000 orgs and a 90-day hot
 -- window that is 30,000 live partitions, and any INSERT block spanning more than
@@ -353,7 +357,7 @@ SETTINGS index_granularity = 8192;    -- one sparse index entry per 8192 rows
 
 -- TTL: automatically move data between storage tiers
 ALTER TABLE events MODIFY TTL
-    date + INTERVAL 90 DAY TO DISK 'cold_disk',    -- after 90 days: move to cold SSD
+    date + INTERVAL 90 DAY TO DISK 'cold_disk',    -- after 90 days: move to S3-backed disk
     date + INTERVAL 1825 DAY DELETE;               -- after 5 years: delete
 
 -- Kafka Engine table: reads directly from Kafka.
@@ -373,7 +377,8 @@ SETTINGS
     kafka_broker_list = 'kafka:9092',
     kafka_topic_list = 'events',
     kafka_group_name = 'clickhouse-consumer',
-    kafka_format = 'Avro',
+    kafka_format = 'AvroConfluent',  -- Confluent wire format: schema ID, then datum
+    format_avro_schema_registry_url = 'http://schema-registry:8081',
     kafka_num_consumers = 16;   -- 16 threads consuming 100 partitions
 
 -- Materialized view: move from Kafka engine to main table.
@@ -404,20 +409,24 @@ stateDiagram-v2
 ```
 *The `MODIFY TTL` clause above drives every row through the same lifecycle automatically — 90 days on primary SSD for sub-second dashboards, then `cold_disk` until the 5-year (1825-day) mark, then deletion, with no manual archival job required.*
 
-**`ReplacingMergeTree` and why `FINAL` is expensive.** `ReplacingMergeTree(timestamp)` deduplicates rows sharing the `ORDER BY` key, keeping the one with the highest `timestamp` — but only when the parts holding those rows actually get merged, which happens asynchronously and is never guaranteed to have happened by the time a query runs (a replayed Kafka offset can insert the same logical row twice, and both copies are visible until a merge reconciles them). `SELECT ... FROM events FINAL` forces ClickHouse to merge every part touching the query's key range *at query time*, guaranteeing dedup — but that turns work that would otherwise be amortized once across many future queries into foreground work paid by every single query. On a 30-day dashboard query that can mean merging tens of millions of rows synchronously, costing seconds instead of milliseconds. The cheaper alternative is query-time dedup with `argMax`, which needs no merge at all:
+**`ReplacingMergeTree` and why `FINAL` is expensive.** `ReplacingMergeTree` with no version column deduplicates rows sharing the `ORDER BY` key and keeps the last one inserted. A replayed Kafka message carries the same `org_id`, `event_type`, `timestamp` and `user_id`, so it collapses into the original. The cost of this key: two real events of the same type from one user in the same millisecond also collapse, which a double-click can do. The dedup happens only when the parts holding those rows actually get merged, which happens asynchronously and is never guaranteed to have happened by the time a query runs (a replayed Kafka offset can insert the same logical row twice, and both copies are visible until a merge reconciles them). `SELECT ... FROM events FINAL` forces ClickHouse to merge every part touching the query's key range *at query time*, guaranteeing dedup, but that turns work that would otherwise be amortized once across many future queries into foreground work paid by every single query. On a wide raw-event query that can mean merging tens of millions of rows synchronously, costing seconds instead of milliseconds. The cheaper alternative is query-time dedup on the same key, which needs no merge at all:
 
 ```sql
--- Read-time dedup without FINAL: argMax picks the row with the highest version
--- (timestamp) per group, which is exactly what FINAL would have produced —
--- without forcing a merge of every part in the scanned range.
-SELECT
-    org_id,
-    event_name,
-    argMax(properties, timestamp) AS latest_properties
-FROM events
-WHERE org_id = 'customer-uuid'
-GROUP BY org_id, event_name;
+-- Read-time dedup without FINAL: keep one row per full ORDER BY key, the same
+-- rows FINAL would return, then aggregate. Count the deduplicated rows.
+SELECT event_name, count() AS events
+FROM
+(
+    SELECT event_name
+    FROM events
+    WHERE org_id = 'customer-uuid'
+      AND timestamp >= now() - INTERVAL 1 HOUR
+    LIMIT 1 BY org_id, event_type, timestamp, user_id
+)
+GROUP BY event_name;
 ```
+
+The rollups in §4.3 do not get this protection. A materialized view runs on each insert block, so a replayed block is counted again in `events_hourly` and `events_daily`, and no later merge removes it. Keep replays rare and short, and re-derive an affected hour from `events` with the query above when an exact number matters.
 
 ### 4.3 Pre-aggregated materialized views for dashboard speed
 
@@ -430,7 +439,7 @@ An insert-time rollup is the continuous-aggregate pattern from [Time-Series Data
 -- right for a count and WRONG for a distinct count: one user seen in three
 -- separate insert blocks yields three partial rows of unique_users = 1, and the
 -- merge sums them to 3. AggregatingMergeTree stores the sketch itself, so
--- uniqMerge() unions the three partials back to the true 1.
+-- uniqCombinedMerge() unions the three partials back to the true 1.
 CREATE MATERIALIZED VIEW events_hourly
 ENGINE = AggregatingMergeTree()
 PARTITION BY toYYYYMM(hour)
@@ -440,9 +449,9 @@ AS SELECT
     event_type,
     event_name,
     toStartOfHour(timestamp) AS hour,
-    countState()             AS event_count,
-    uniqState(user_id)       AS unique_users,
-    uniqState(session_id)    AS unique_sessions
+    countState()                     AS event_count,
+    uniqCombinedState(user_id)       AS unique_users,
+    uniqCombinedState(session_id)    AS unique_sessions
 FROM events
 GROUP BY org_id, event_type, event_name, hour;
 
@@ -451,7 +460,7 @@ SELECT
     hour,
     event_name,
     countMerge(event_count) AS events,
-    uniqMerge(unique_users) AS users
+    uniqCombinedMerge(unique_users) AS users
 FROM events_hourly
 WHERE org_id = 'customer-uuid'
   AND hour >= now() - INTERVAL 24 HOUR
@@ -470,8 +479,8 @@ AS SELECT
     event_type,
     event_name,
     toDate(timestamp)  AS day,
-    countState()       AS event_count,
-    uniqState(user_id) AS unique_users
+    countState()               AS event_count,
+    uniqCombinedState(user_id) AS unique_users
 FROM events
 GROUP BY org_id, event_type, event_name, day;
 
@@ -539,13 +548,18 @@ Real-Time Top Events (last 5 minutes):
 -- QueryAPI validates that org_id in JWT matches org_id in query
 -- No query executes without a bound org_id parameter
 
--- Row-level: ClickHouse does not have RLS natively
--- Application layer enforces: every query builder prepends WHERE org_id = ?
+-- Row-level: ClickHouse has row policies (CREATE ROW POLICY ... USING org_id = ...
+-- TO <user>), but a policy binds to a ClickHouse user or role, so it would need
+-- 10,000 tenant users. The Query API runs as one service user, so the application
+-- layer enforces it: every query builder prepends WHERE org_id = ?
 -- Regular security audit: scan query logs for queries missing org_id filter
 
--- Quota enforcement: per-org query limits
--- Redis key: query_quota:{org_id}:{date} with daily limits
--- Rate limit by: max_queries_per_hour, max_rows_scanned_per_day
+-- Quota enforcement: one quota object, tracked separately per org.
+-- The Query API sends quota_key = <org_id> with every query.
+CREATE QUOTA tenant_quota
+    KEYED BY client_key
+    FOR INTERVAL 1 HOUR MAX queries = 1000, read_rows = 10000000000
+    TO query_api;
 ```
 
 ### 4.6 Hourly export to customer-managed S3
@@ -556,7 +570,8 @@ The export requirement is the one place tenant data leaves the platform, and doi
 -- One hour, one org, one Parquet object, written by ClickHouse itself.
 INSERT INTO FUNCTION s3(
     'https://{customer_bucket}.s3.amazonaws.com/events/dt={date}/hour={hh}/part.parquet',
-    '{scoped_access_key}', '{scoped_secret}', 'Parquet')
+    '{access_key}', '{secret}', '{session_token}',  -- temporary AssumeRole credentials
+    'Parquet')
 SELECT org_id, event_type, event_name, user_id, session_id, timestamp, properties
 FROM events
 WHERE org_id   = {org_id:UUID}
@@ -584,8 +599,8 @@ public class EventIngestController {
 
     @PostMapping("/batch")
     @ResponseStatus(HttpStatus.ACCEPTED)  // 202: accepted, not yet processed
-    public void ingestBatch(@RequestHeader("X-API-Key") String apiKey,
-                            @RequestBody List<EventDto> events) {
+    public CompletableFuture<Void> ingestBatch(@RequestHeader("X-API-Key") String apiKey,
+                                               @RequestBody List<EventDto> events) {
         // Validate API key → get org_id (cached in Redis, 60s TTL)
         String orgId = apiKeyService.getOrgId(apiKey);
 
@@ -604,9 +619,12 @@ public class EventIngestController {
                 .build())
             .collect(toList());
 
-        // Async Kafka produce (fire-and-forget; client gets 202 immediately)
-        kafkaProducer.send(new ProducerRecord<>("events", orgId, enriched));
-        // Returns immediately — no wait for Kafka acknowledgment
+        // One record per event: the ClickHouse Kafka table reads one row per message.
+        // The 202 goes out only after every send is acknowledged (acks=all).
+        CompletableFuture<?>[] sends = enriched.stream()
+            .map(event -> kafkaTemplate.send("events", orgId, event))
+            .toArray(CompletableFuture[]::new);
+        return CompletableFuture.allOf(sends);
     }
 }
 ```
@@ -621,16 +639,18 @@ public class DashboardQueryService {
         // Validate org_id from JWT matches request
         String orgId = securityContext.getOrgId();
 
-        // Build ClickHouse query (parameterized — no SQL injection)
+        // Build ClickHouse query; org_id is a server-side parameter, never SQL text
         String sql = buildQuery(req, orgId);
+        Map<String, Object> params = new HashMap<>(req.getParams());
+        params.put("org_id", orgId);
 
         // Check query cache (Redis, 30s TTL for dashboards)
-        String cacheKey = "dashboard:" + orgId + ":" + hashQuery(sql, req.getParams());
+        String cacheKey = "dashboard:" + orgId + ":" + hashQuery(sql, params);
         DashboardResult cached = redis.opsForValue().get(cacheKey);
         if (cached != null) return cached;
 
         // Execute against ClickHouse
-        DashboardResult result = clickhouseClient.query(sql, req.getParams());
+        DashboardResult result = clickhouseClient.query(sql, params);
 
         // Cache for 30 seconds (dashboards refresh every 30s)
         redis.opsForValue().set(cacheKey, result, Duration.ofSeconds(30));
@@ -649,7 +669,7 @@ public class DashboardQueryService {
         return """
             SELECT {dimensions}, {metrics}
             FROM {table}
-            WHERE org_id = {orgId}
+            WHERE org_id = {org_id:UUID}
               AND {time_filter}
               AND {custom_filters}
             GROUP BY {dimensions}
@@ -719,7 +739,7 @@ public class AnomalyDetector extends ProcessWindowFunction<EventCount, Alert, St
 | Real-time counters | Redis HyperLogLog | Exact COUNT DISTINCT | HLL holds any cardinality in a fixed 12 KB with a 0.81% standard error; an exact count would have to store every user_id seen in the window |
 | Pre-aggregation | Materialized views | Ad-hoc on raw | Raw queries on 1B events/day are too slow for dashboards; pre-aggregation provides sub-second latency |
 | Cold storage tier | ClickHouse TTL → cold disk | S3 Parquet | ClickHouse can query cold disk transparently; S3 requires Athena or separate read path |
-| Tenant isolation | org_id first in the ORDER BY key + mandatory `WHERE org_id` | RLS, or partition by org_id | ClickHouse has no RLS, and partitioning by org_id would create ~30,000 live partitions and trip `max_partitions_per_insert_block`; the sorting key prunes per tenant at no such cost |
+| Tenant isolation | org_id first in the ORDER BY key + mandatory `WHERE org_id` | Row policy per org, or partition by org_id | A ClickHouse row policy binds to a user or role, so it needs 10,000 tenant users; partitioning by org_id would create ~30,000 live partitions and trip `max_partitions_per_insert_block`; the sorting key prunes per tenant at no such cost |
 
 Each of these is a rejected-alternative argument, not just a pick:
 
@@ -746,11 +766,11 @@ Each of these is a rejected-alternative argument, not just a pick:
 | Tool | Role in this design | Why over the alternative | Operational cost it adds |
 |---|---|---|---|
 | ClickHouse | Analytics engine — durable storage, pre-aggregation, ad-hoc queries | 10-100x faster than row stores for aggregation at this scan volume; no per-byte metering unlike BigQuery/Snowflake | Cluster operations, merge/part monitoring, async mutations, ZooKeeper/Keeper for replication coordination |
-| Kafka | Ingest buffer, replay window, fan-out to three consumers | Absorbs burst traffic; decouples ingest availability from every downstream system | Broker operations, partition rebalancing, Schema Registry governance |
+| Apache Kafka | Ingest buffer, replay window, fan-out to three consumers | Absorbs burst traffic; decouples ingest availability from every downstream system | Broker operations, partition rebalancing, Schema Registry governance |
 | Redis | Real-time counters (HLL), dashboard result cache | Sub-millisecond reads; HLL bounds memory regardless of cardinality | Memory sizing, persistence/eviction tuning, cluster failover |
-| Flink | Stream processing for HLL population and anomaly detection | Exactly-once state semantics and windowing that Kafka Streams/Spark Streaming make more awkward at this scale | JVM operations, checkpoint storage, state-backend sizing |
-| S3 | Cold archive target, customer-facing hourly export destination | No cheaper or more universally integrable durable object store exists for customer-managed delivery | Per-request and storage cost, cross-account IAM (`AssumeRole`) complexity |
-| Avro + Schema Registry | Event wire format and schema governance | Compact binary encoding vs JSON; enforces backward-compatible evolution before it reaches Kafka | Schema Registry availability becomes a producer-path dependency; evolution review overhead |
+| Apache Flink | Stream processing for HLL population and anomaly detection | Exactly-once state semantics and windowing that Kafka Streams/Spark Streaming make more awkward at this scale | JVM operations, checkpoint storage, state-backend sizing |
+| Amazon S3 | Cold archive target, customer-facing hourly export destination | No cheaper or more universally integrable durable object store exists for customer-managed delivery | Per-request and storage cost, cross-account IAM (`AssumeRole`) complexity |
+| Apache Avro / Confluent Schema Registry | Event wire format and schema governance | Compact binary encoding vs JSON; enforces backward-compatible evolution before it reaches Kafka | Schema Registry availability becomes a producer-path dependency; evolution review overhead |
 
 ---
 
@@ -810,7 +830,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 
 ### Resource limits
 
-- `max_memory_usage = 10GB` per query by default, tightened lower in per-tenant quota profiles to prevent one query from starving node memory (§9's OOM war story is what this setting exists to prevent).
+- `max_memory_usage = 10GB` per query in the default settings profile, tightened lower in per-tenant quota profiles to prevent one query from starving node memory (§9's OOM war story is what this setting exists to prevent).
 - `max_execution_time = 30s` on the dashboard query profile, matching the 365-day dashboard SLA exactly; a separate, higher-limit profile is used for the hourly export jobs, which are batch work, not user-facing latency.
 - `max_rows_to_read` set per query profile so a single runaway query cannot consume an entire tenant's hourly quota in one shot (§4.5's `CREATE QUOTA` caps the hour; this caps the query).
 
@@ -822,7 +842,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 
 **`GROUP BY` on a high-cardinality column OOMing a node.** *Symptom:* a query dies with `Memory limit (for query) exceeded`, and other tenants' concurrent dashboard queries on the same node slow down at the same time. *Root cause:* an analyst ran `GROUP BY user_id` across 90 days with no `LIMIT`, forcing ClickHouse to hold a hash-table entry per distinct `user_id` — tens of millions of partial aggregates — in memory at once. *Fix:* cap `max_memory_usage` per query profile, and redirect this query shape to `uniqCombined`-based approximation or a `SAMPLE` clause instead of an exact `GROUP BY`. *Impact:* one query consumed 28GB against a 64GB node budget, evicted OS page cache, and dropped concurrent-tenant query p99 on that node from 200ms to 4.8s for the following 12 minutes.
 
-**A `JOIN` broadcasting the right-hand table to every shard.** *Symptom:* a dashboard query joining `events` against a 50M-row `dim_customers` table took 40 seconds instead of the expected ~2. *Root cause:* distributed ClickHouse's default `JOIN` behavior broadcasts the entire right-hand table to every shard unless that table is small enough to be a `Dictionary`. *Fix:* load `dim_customers` as a ClickHouse `Dictionary`, turning the join into an in-memory `dictGet` lookup on each node instead of a distributed shuffle (the broadcast versus repartition choice is covered in [Query Execution & Join Algorithms](../../query_execution_and_join_algorithms/query_execution_and_join_algorithms.md)). *Impact:* query time dropped from 40s to 1.8s, and per-query cross-shard network transfer fell from roughly 2GB to near zero.
+**A `JOIN` broadcasting the right-hand table to every shard.** *Symptom:* a dashboard query joining `events` against a 50M-row `dim_customers` table took 40 seconds instead of the expected ~2. *Root cause:* the query used `GLOBAL JOIN` against the distributed `dim_customers`, so the initiator read all 50M rows and shipped the whole right-hand table to every shard. *Fix:* load `dim_customers` as a ClickHouse `Dictionary`, turning the join into an in-memory `dictGet` lookup on each node instead of a distributed shuffle (the broadcast versus repartition choice is covered in [Query Execution & Join Algorithms](../../query_execution_and_join_algorithms/query_execution_and_join_algorithms.md)). *Impact:* query time dropped from 40s to 1.8s, and per-query cross-shard network transfer fell from roughly 2GB to near zero.
 
 **Partitioning by day at 3-year retention.** *Symptom:* after roughly a year in production, insert latency crept upward and background merge I/O stayed pinned high. *Root cause:* an earlier schema partitioned `events` by day (`PARTITION BY toDate(timestamp)`) rather than month; parts never merge across partition boundaries, so a 3-year retention window under daily partitioning accumulates 1,000+ live partitions, each carrying its own part-merge overhead. *Fix:* repartition to month (`PARTITION BY toYYYYMM(date)`, as used in §4.2), cutting partition count roughly 30x for the same time span. *Impact:* partition count fell from 1,140 to 38 across the 3-year window, and the sustained merge backlog dropped from ~4,000 pending parts to under 400.
 
@@ -836,7 +856,7 @@ Each of these is a rejected-alternative argument, not just a pick:
 
 | Tier | Instance class | Count | RAM (ea) | Disk (ea) | Notes |
 |---|---|---|---|---|---|
-| ClickHouse (hot) | i4i.4xlarge-class (16 vCPU, NVMe) | 9 (3 shards x 3 replicas) | 128 GB | 3.75 TB NVMe | 9 x 3.75TB = 33.75TB raw against ~9.9TB needed at RF=2 (§2) — deliberate headroom |
+| ClickHouse (hot) | i4i.4xlarge-class (16 vCPU, NVMe) | 9 (3 shards x 3 replicas) | 128 GB | 3.75 TB NVMe | 9 x 3.75TB = 33.75TB raw against ~14.9TB needed at RF=3 (§2), deliberate headroom |
 | ClickHouse (cold) | S3-backed `cold_disk` | — | — | effectively unbounded | No added node count; cost is S3 storage pricing, not compute |
 | Kafka | i3en.xlarge-class (4 vCPU, NVMe) | 6 | 32 GB | 2.5 TB NVMe | 6 x 2.5TB = 15TB against ~4.41TB needed at RF3/7-day retention (§2) |
 | Redis | r6g.xlarge-class | 3 (1 primary + 2 replica) | 32 GB | — | Working set is small: 60KB/org x 10,000 orgs ≈ 600MB for counters, plus dashboard cache |
@@ -845,20 +865,20 @@ Each of these is a rejected-alternative argument, not just a pick:
 ### Monthly cost estimate (rough, on-demand list-price arithmetic — reserved/spot pricing would be materially lower)
 
 ```
-ClickHouse: 9 x $1.15/hr x 730 hr/mo  ≈ $7,555/mo
-Kafka:      6 x $0.34/hr x 730 hr/mo  ≈ $1,489/mo
+ClickHouse: 9 x $1.373/hr x 730 hr/mo ≈ $9,021/mo
+Kafka:      6 x $0.452/hr x 730 hr/mo ≈ $1,980/mo
 Redis:      3 x $0.25/hr x 730 hr/mo  ≈   $548/mo
 Flink:      4 x $0.19/hr x 730 hr/mo  ≈   $555/mo
 S3 cold (year-1, ~20TB @ ~$0.0125/GB-mo Standard-IA) ≈ $256/mo, growing toward
 S3 cold (year-3, ~60TB)                              ≈ $768/mo
 
-Year-1 rough total: ≈ $10,400/mo
-Year-3 rough total: ≈ $10,900/mo (S3 growth is the only line that meaningfully climbs)
+Year-1 rough total: ≈ $12,400/mo
+Year-3 rough total: ≈ $12,900/mo (S3 growth is the only line that meaningfully climbs)
 ```
 
 ### Growth headroom and scaling triggers
 
-Provisioned hot-tier disk (33.75TB) against actual need (~9.9TB at RF=2) gives roughly **3x headroom** — enough to grow from 10,000 to ~30,000 orgs at the same per-org event rate, or extend hot retention well past 90 days, before a 4th shard is required.
+Provisioned hot-tier disk (33.75TB) against actual need (~14.9TB at RF=3) gives roughly **2.3x headroom**. The 70% disk trigger below fires at ~23.6TB, so the cluster can grow from 10,000 to about 16,000 orgs at the same per-org event rate, or keep about 140 days hot, before a 4th shard is required.
 
 | Tier | Scaling trigger |
 |---|---|
@@ -871,11 +891,17 @@ Provisioned hot-tier disk (33.75TB) against actual need (~9.9TB at RF=2) gives r
 
 ## 11. Interview Discussion Points
 
-**Q: How does ClickHouse achieve sub-second query performance on billions of events?** ClickHouse uses a columnar storage format where each column is stored separately on disk. For a query aggregating `event_count` by `event_name` over 30 days, ClickHouse reads only the `event_name`, `timestamp`, and `org_id` columns — skipping all other columns entirely. This reduces I/O by 90%+ compared to row storage. Additionally: (1) Sparse primary index (one entry per 8192 rows) allows instant range skipping, as walked in §4.2's granule-math example. (2) Data is sorted by the ORDER BY key, so range queries on `timestamp` are sequential reads (no random I/O). (3) Vectorized execution: rows move through the pipeline in blocks of tens of thousands (`max_block_size` defaults to 65,409), so the per-column inner loops are tight enough for the compiler to emit SIMD instructions and the per-row interpreter overhead of a row engine disappears. (4) Pre-aggregated materialized views collapse the working set: 10,000 orgs x roughly 20 distinct event names x 24 hours is about 5M hourly rows per day, against 1B raw events.
+**Q: How does ClickHouse achieve sub-second query performance on billions of events?**
+**Short:** Columnar reads, a sparse index that skips granules, vectorized execution and pre-aggregated views together keep queries over billions of events sub-second.
+ClickHouse uses a columnar storage format where each column is stored separately on disk. For a query aggregating `event_count` by `event_name` over 30 days, ClickHouse reads only the `event_name`, `timestamp`, and `org_id` columns — skipping all other columns entirely. This reduces I/O by 90%+ compared to row storage. Additionally: (1) Sparse primary index (one entry per 8192 rows) allows instant range skipping, as walked in §4.2's granule-math example. (2) Data is sorted by the ORDER BY key, so range queries on `timestamp` are sequential reads (no random I/O). (3) Vectorized execution: rows move through the pipeline in blocks of tens of thousands (`max_block_size` defaults to 65,409), so the per-column inner loops are tight enough for the compiler to emit SIMD instructions and the per-row interpreter overhead of a row engine disappears. (4) Pre-aggregated materialized views collapse the working set: 10,000 orgs x roughly 20 distinct event names x 24 hours is about 5M hourly rows per day, against 1B raw events.
 
-**Q: Why use Kafka as an intermediate layer instead of writing directly to ClickHouse?** Direct ClickHouse writes from 100K events/second across thousands of SDK clients would create: (1) Connection overhead (ClickHouse connection per SDK is expensive). (2) Write amplification (small inserts trigger merges frequently — ClickHouse prefers large batches, and §4.2 shows exactly how badly this fails). (3) No replay capability — if ClickHouse is down or the schema needs changing, events are lost. Kafka provides: (1) A write buffer that absorbs burst traffic up to 7-day retention. (2) Consumer groups for multiple downstream systems (ClickHouse + Redis + S3). (3) Replay capability for re-processing events when the ClickHouse schema changes. (4) Decoupling: SDK clients return 202 Accepted immediately; Kafka absorbs the writes asynchronously.
+**Q: Why use Kafka as an intermediate layer instead of writing directly to ClickHouse?**
+**Short:** Kafka buffers bursts, batches writes so ClickHouse is not flooded with tiny parts, fans out to several consumers and keeps a 7-day replay window.
+Direct ClickHouse writes from 100K events/second across thousands of SDK clients would create: (1) Connection overhead (ClickHouse connection per SDK is expensive). (2) Write amplification (small inserts trigger merges frequently — ClickHouse prefers large batches, and §4.2 shows exactly how badly this fails). (3) No replay capability — if ClickHouse is down or the schema needs changing, events are lost. Kafka provides: (1) A write buffer that absorbs burst traffic up to 7-day retention. (2) Consumer groups for multiple downstream systems (ClickHouse + Redis + S3). (3) Replay capability for re-processing events when the ClickHouse schema changes. (4) Decoupling: SDK clients return 202 Accepted immediately; Kafka absorbs the writes asynchronously.
 
-**Q: How do you handle schema evolution as new event properties are added?** ClickHouse's `Map(String, String)` column for properties allows flexible key-value pairs without schema changes. New properties appear as new keys in the map — no ALTER TABLE needed. For properties that need to be filterable as first-class dimensions (high-cardinality attributes added later), add materialized columns:
+**Q: How do you handle schema evolution as new event properties are added?**
+**Short:** New properties go into the Map column with no ALTER, and frequently filtered keys become materialized columns.
+ClickHouse's `Map(String, String)` column for properties allows flexible key-value pairs without schema changes. New properties appear as new keys in the map — no ALTER TABLE needed. For properties that need to be filterable as first-class dimensions (frequently filtered attributes added later), add materialized columns:
 
 ```sql
 ALTER TABLE events
@@ -885,24 +911,46 @@ MATERIALIZED properties['country'];
 
 `properties` is a `Map(String, String)`, so it is subscripted, not parsed. Reaching for `JSONExtractString(properties, 'country')` here is a trap worth knowing: the `ALTER` is accepted, and the failure only surfaces on the next `SELECT` that touches the column, as `ILLEGAL_TYPE_OF_ARGUMENT ... illegal type: Map(String, String)`. A missing key yields `''`, not NULL, so filter on `country != ''` rather than `isNotNull(country)`.
 
-The materialized column is computed from the existing properties map for new rows and can be backfilled — as an asynchronous mutation, per §8's schema-change procedure. For the Avro schema registry: backward-compatible additions (new optional fields with defaults) allow old consumers to continue processing new events.
+The materialized column is computed from the existing properties map for new rows and can be backfilled — as an asynchronous mutation, per §8's schema-change procedure. For the Avro schema registry: adding an optional field with a default is a FULL-compatible change. New consumers read old events (backward), and old consumers skip the new field (forward).
 
-**Q: How do you prevent one tenant's heavy queries from impacting others?** ClickHouse resource quotas: `CREATE QUOTA tenant_{org_id} FOR INTERVAL 1 HOUR MAX queries = 1000, read_rows = 10000000000 TO tenant_role`. Each tenant's queries are assigned to their quota profile. When a tenant exceeds their quota, ClickHouse returns an error to their API requests rather than degrading service for others. Additionally: (1) Query complexity limits: the quota above already caps a tenant at 10B rows read per hour, so add a per-query `max_rows_to_read` (§8) so one runaway query cannot burn the whole hourly budget in a single shot. (2) Materialized views ensure most dashboard queries hit pre-aggregated data, not raw events. (3) Query caching (Redis): repeated identical queries serve from cache without hitting ClickHouse again.
+**Q: How do you prevent one tenant's heavy queries from impacting others?**
+**Short:** A ClickHouse quota keyed by org, per-query row limits, rollup tables and a Redis result cache stop one tenant from starving others.
+ClickHouse resource quotas: `CREATE QUOTA tenant_quota KEYED BY client_key FOR INTERVAL 1 HOUR MAX queries = 1000, read_rows = 10000000000 TO query_api` (§4.5). The Query API sends `quota_key = <org_id>` with each query, so ClickHouse tracks a separate budget per org under one quota object. When a tenant exceeds their quota, ClickHouse returns an error to their API requests rather than degrading service for others. Additionally: (1) Query complexity limits: the quota above already caps a tenant at 10B rows read per hour, so add a per-query `max_rows_to_read` (§8) so one runaway query cannot burn the whole hourly budget in a single shot. (2) Materialized views ensure most dashboard queries hit pre-aggregated data, not raw events. (3) Query caching (Redis): repeated identical queries serve from cache without hitting ClickHouse again.
 
-**Q: When does columnar storage lose to row storage?** Columnar wins when a query touches few columns across many rows (exactly this platform's dashboard workload); row storage wins when a query needs most or all columns of a small number of specific rows, such as "fetch this one event by its ID to show in a support ticket." A `SELECT *` for a single event by primary key on a columnar store means opening and seeking into every column file separately — more I/O operations than a row store's single sequential read of one row. This platform sidesteps the problem by never exposing single-event lookups as a first-class query pattern; the raw archive (Kafka's 7-day window, then S3) is the fallback for the rare "find this exact event" support request, not ClickHouse.
+**Q: When does columnar storage lose to row storage?**
+**Short:** Row storage wins when a query needs most columns of a few specific rows, such as fetching one event by its ID.
+Columnar wins when a query touches few columns across many rows (exactly this platform's dashboard workload); row storage wins when a query needs most or all columns of a small number of specific rows, such as "fetch this one event by its ID to show in a support ticket." A `SELECT *` for a single event by primary key on a columnar store means opening and seeking into every column file separately — more I/O operations than a row store's single sequential read of one row. This platform sidesteps the problem by never exposing single-event lookups as a first-class query pattern; the raw archive (Kafka's 7-day window, then S3) is the fallback for the rare "find this exact event" support request, not ClickHouse.
 
-**Q: Why ClickHouse over Druid, Pinot, or Snowflake for this workload — and when would that answer flip?** ClickHouse fits best here because the query shape is broad, ad-hoc aggregation over customer-defined dimensions, and the team wants to self-host rather than pay per query. Druid and Pinot both trade some of that generality for lower, more predictable latency under very high query *concurrency* from many simultaneous end users hitting a narrower set of known dashboard shapes — Uber's Pinot usage and LinkedIn's origin case for it (§6) are exactly that shape, and if this platform's query pattern shifted from "10,000 analysts occasionally querying" to "10 million end users hitting a fixed set of dashboards constantly," Pinot or Druid would become the stronger fit. Snowflake or BigQuery flip the answer the other direction: if query volume were low and unpredictable relative to data volume, paying per scanned byte beats operating a cluster sized for peak load that sits idle most of the time.
+**Q: Why ClickHouse over Druid, Pinot, or Snowflake for this workload — and when would that answer flip?**
+**Short:** ClickHouse fits broad ad-hoc aggregation on self-hosted hardware; Pinot or Druid win at very high dashboard concurrency, and warehouses win at low, spiky volume.
+ClickHouse fits best here because the query shape is broad, ad-hoc aggregation over customer-defined dimensions, and the team wants to self-host rather than pay per query. Druid and Pinot both trade some of that generality for lower, more predictable latency under very high query *concurrency* from many simultaneous end users hitting a narrower set of known dashboard shapes — Uber's Pinot usage and LinkedIn's origin case for it (§6) are exactly that shape, and if this platform's query pattern shifted from "10,000 analysts occasionally querying" to "10 million end users hitting a fixed set of dashboards constantly," Pinot or Druid would become the stronger fit. Snowflake or BigQuery flip the answer the other direction: if query volume were low and unpredictable relative to data volume, paying per scanned byte beats operating a cluster sized for peak load that sits idle most of the time.
 
-**Q: Exactly-once or at-least-once ingestion — and how do you dedup?** This design accepts at-least-once delivery end-to-end rather than building exactly-once, because a Kafka consumer offset replay (after a rebalance or crash) can reprocess events that already landed. Deduplication happens at the storage layer instead: `ReplacingMergeTree(timestamp)` (§4.2) collapses rows sharing the `ORDER BY` key on merge, and query-time `argMax` gives the same guarantee without waiting for a merge or paying for `FINAL`. The tradeoff is that a query run between the duplicate insert and the eventual merge can transiently overcount unless it explicitly dedups — acceptable here because dashboards refresh every 30 seconds and a few seconds of transient overcounting self-heals, which would not be acceptable for, say, a billing pipeline built on the same events.
+**Q: Exactly-once or at-least-once ingestion — and how do you dedup?**
+**Short:** The design accepts at-least-once delivery, dedups raw events with ReplacingMergeTree or LIMIT 1 BY, and accepts a bounded overcount in rollups.
+This design accepts at-least-once delivery end-to-end rather than building exactly-once, because a Kafka consumer offset replay (after a rebalance or crash) can reprocess events that already landed. Deduplication happens at the storage layer instead: `ReplacingMergeTree` (§4.2) collapses rows sharing the `ORDER BY` key on merge, and a query-time `LIMIT 1 BY` on that key gives the same result without waiting for a merge or paying for `FINAL`. Raw-event queries that skip the dedup overcount only until the merge. The rollups are different: a materialized view aggregates each insert block, so a replayed block stays counted in `events_hourly` and `events_daily` until you re-derive that hour from `events`. That bounded overcount is acceptable for dashboards and would not be acceptable for, say, a billing pipeline built on the same events.
 
-**Q: How is ClickHouse's sparse index different from a B-tree index?** A B-tree indexes every row (or close to it), trading index size for the ability to seek to any single row directly; ClickHouse's sparse primary index stores one entry per 8,192-row granule (§4.2), trading per-row precision for an index small enough to fit fully in memory even over billions of rows. The consequence is that ClickHouse cannot answer "does this exact row exist" cheaply — it can only narrow a scan down to the granule that would contain it, then decompress and scan that whole granule. This is the right trade for an analytics workload that always aggregates ranges of rows and never fetches a single row by exact key; it is the wrong trade for an OLTP workload doing point lookups, which is what B-tree-indexed stores like PostgreSQL are built for.
+**Q: How is ClickHouse's sparse index different from a B-tree index?**
+**Short:** A B-tree indexes every row; ClickHouse keeps one entry per 8,192-row granule, so the index fits in memory but cannot find a single row cheaply.
+A B-tree indexes every row (or close to it), trading index size for the ability to seek to any single row directly; ClickHouse's sparse primary index stores one entry per 8,192-row granule (§4.2), trading per-row precision for an index small enough to fit fully in memory even over billions of rows. The consequence is that ClickHouse cannot answer "does this exact row exist" cheaply — it can only narrow a scan down to the granule that would contain it, then decompress and scan that whole granule. This is the right trade for an analytics workload that always aggregates ranges of rows and never fetches a single row by exact key; it is the wrong trade for an OLTP workload doing point lookups, which is what B-tree-indexed stores like PostgreSQL are built for.
 
-**Q: Materialized views or query-time aggregation — how do you decide which dashboards get one?** A materialized view pays its aggregation cost once per insert and is read cheaply forever after; query-time aggregation pays the cost on every read. The decision is about query shape stability: `events_hourly` and `events_daily` exist because "events by hour" and "events by day" are fixed, high-frequency query shapes hit by every tenant's dashboard. A one-off ad-hoc query with a customer-chosen filter combination that will likely never repeat is not worth a dedicated materialized view — it runs against raw `events` (restricted to the sub-24-hour window in §4.7's `buildQuery`) or the closest existing rollup, accepting the slower path because pre-building a view for every possible filter combination is combinatorially impossible.
+**Q: Materialized views or query-time aggregation — how do you decide which dashboards get one?**
+**Short:** Build a materialized view for stable, high-frequency query shapes, and leave one-off ad-hoc queries to raw events or the nearest rollup.
+A materialized view pays its aggregation cost once per insert and is read cheaply forever after; query-time aggregation pays the cost on every read. The decision is about query shape stability: `events_hourly` and `events_daily` exist because "events by hour" and "events by day" are fixed, high-frequency query shapes hit by every tenant's dashboard. A one-off ad-hoc query with a customer-chosen filter combination that will likely never repeat is not worth a dedicated materialized view — it runs against raw `events` (restricted to the sub-24-hour window in §4.7's `buildQuery`) or the closest existing rollup, accepting the slower path because pre-building a view for every possible filter combination is combinatorially impossible.
 
-**Q: How does tenant isolation actually work in a shared cluster, and what are its limits?** Isolation here is logical, not physical: every org's rows live in the same parts on the same disks, and separation is enforced by the `org_id`-leading sort key (which bounds what a correct query can even read) plus application-layer enforcement that no query executes without a validated `org_id` filter (§4.5). The limit is that this is a query-shape guarantee, not a storage-level boundary — a bug in the query builder that omits the `org_id` predicate, or a raw ad-hoc query run by an internal operator, could technically scan another tenant's granules, which is why the design also includes a query-log audit (§4.5) as a second line of defense rather than trusting the sort key alone. A regulatory or contractual requirement for true physical isolation would instead need per-tenant (or per-tenant-tier) clusters, at proportionally higher operational cost.
+**Q: How does tenant isolation actually work in a shared cluster, and what are its limits?**
+**Short:** Isolation is logical: the org_id-leading sort key plus a mandatory org_id filter in the query builder, backed by a query-log audit.
+Isolation here is logical, not physical: every org's rows live in the same parts on the same disks, and separation is enforced by the `org_id`-leading sort key (which bounds what a correct query can even read) plus application-layer enforcement that no query executes without a validated `org_id` filter (§4.5). The limit is that this is a query-shape guarantee, not a storage-level boundary — a bug in the query builder that omits the `org_id` predicate, or a raw ad-hoc query run by an internal operator, could technically scan another tenant's granules, which is why the design also includes a query-log audit (§4.5) as a second line of defense rather than trusting the sort key alone. A regulatory or contractual requirement for true physical isolation would instead need per-tenant (or per-tenant-tier) clusters, at proportionally higher operational cost.
 
-**Q: What error does HyperLogLog introduce, and why is it acceptable for an active-users counter?** Redis's `PFCOUNT`/`PFADD` HyperLogLog implementation carries a standard error of 0.81% regardless of the true cardinality, because the sketch's size (12KB dense) and error bound are fixed by its register count, not by how many distinct elements were added. For "active users in the last 5 minutes," a viewer does not need the exact count to the person — a dashboard reading 10,081 instead of 10,000 users is indistinguishable from correct at a glance, and the error is bounded and known rather than an unbounded approximation. ClickHouse's `uniqCombined` uses the same category of sketch (HyperLogLog++ with small-cardinality correction) for exact-feeling distinct counts inside the materialized views, with a similarly small, bounded error — the same trade made twice in this design, once in Redis and once in ClickHouse, for the same reason.
+**Q: What error does HyperLogLog introduce, and why is it acceptable for an active-users counter?**
+**Short:** Redis HyperLogLog has a fixed 0.81% standard error in 12 KB, which is fine for a live active-users count that no one reads to the person.
+Redis's `PFCOUNT`/`PFADD` HyperLogLog implementation carries a standard error of 0.81% regardless of the true cardinality, because the sketch's size (12KB dense) and error bound are fixed by its register count, not by how many distinct elements were added. For "active users in the last 5 minutes," a viewer does not need the exact count to the person — a dashboard reading 10,081 instead of 10,000 users is indistinguishable from correct at a glance, and the error is bounded and known rather than an unbounded approximation. ClickHouse's `uniqCombined` uses the same category of sketch inside the materialized views (an exact array and hash table for small sets, then HyperLogLog with an error-correction table), with a similarly small, bounded error: the same trade made twice in this design, once in Redis and once in ClickHouse, for the same reason.
 
-**Q: How do you handle events that arrive late relative to their own timestamp?** An event timestamped 13:59 can physically arrive at 14:02 because of client-side buffering, network retries, or clock skew on the SDK's device. The hourly export job (§4.6) handles this by never exporting an hour until H+1 plus a watermark delay, so late arrivals within that window are captured before the file is written. The real-time counters (§4.4) accept a looser tradeoff: a `PFADD` into the correct minute bucket works as long as the bucket's 10-minute `EXPIRE` has not yet passed, but an event arriving after that window is silently dropped from the real-time count — acceptable because the SLA on that feature is "roughly now," not "eventually consistent." The materialized views (§4.3) self-correct on their own schedule since they simply reflect whatever is currently in `events` when queried; a late arrival just shows up in a later read, no special handling required.
+**Q: How do you handle events that arrive late relative to their own timestamp?**
+**Short:** Exports wait for a watermark after each hour, real-time buckets accept events until they expire, and rollups add late events when they land.
+An event the ingest API stamped at 13:59 can reach ClickHouse at 14:02 because of Kafka consumer lag, a retried insert block, or a slow flush. The hourly export job (§4.6) handles this by never exporting an hour until H+1 plus a watermark delay, so late arrivals within that window are captured before the file is written. The real-time counters (§4.4) accept a looser tradeoff: a `PFADD` into the correct minute bucket works as long as the bucket's 10-minute `EXPIRE` has not yet passed, but an event arriving after that window is silently dropped from the real-time count — acceptable because the SLA on that feature is "roughly now," not "eventually consistent." The materialized views (§4.3) need no special handling: they run on each insert block, so a late event is added to its own hour's row when it lands, and the next read includes it.
 
-**Q: When is a Postgres materialized view still the right answer instead of all of this?** When event volume is low enough that a nightly or hourly `REFRESH MATERIALIZED VIEW` over a Postgres table comfortably finishes inside its refresh window, and the dashboard SLA does not require sub-second freshness on billions of rows a day — a startup at 10,000 events/day, not 1 billion, gets none of the benefit of a Kafka-plus-ClickHouse pipeline and pays real operational cost for it: a second database system to run, a stream processor, a schema registry. The architecture in this case study earns its complexity specifically at the event volume, tenant count, and latency SLA given in §1; the same requirements at three orders of magnitude lower scale point straight back to a single Postgres instance with a well-chosen materialized view refreshed on a cron.
+**Q: When is a Postgres materialized view still the right answer instead of all of this?**
+**Short:** At low event volume, a Postgres materialized view refreshed on a schedule beats running Kafka, Flink and ClickHouse.
+When event volume is low enough that a nightly or hourly `REFRESH MATERIALIZED VIEW` over a Postgres table comfortably finishes inside its refresh window, and the dashboard SLA does not require sub-second freshness on billions of rows a day — a startup at 10,000 events/day, not 1 billion, gets none of the benefit of a Kafka-plus-ClickHouse pipeline and pays real operational cost for it: a second database system to run, a stream processor, a schema registry. The architecture in this case study earns its complexity specifically at the event volume, tenant count, and latency SLA given in §1; the same requirements at three orders of magnitude lower scale point straight back to a single Postgres instance with a well-chosen materialized view refreshed on a cron.
+
+---

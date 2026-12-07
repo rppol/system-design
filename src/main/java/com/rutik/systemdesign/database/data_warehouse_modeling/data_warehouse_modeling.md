@@ -1,13 +1,13 @@
 # Data Warehouse Modeling
 
-> **Version anchor (November 2026).** Methodology sources: Kimball Group's "Dimensional
+> **Version anchor (December 2026).** Methodology sources: Kimball Group's "Dimensional
 > Modeling Techniques" (drawn from *The Data Warehouse Toolkit, Third Edition*), which names
 > slowly changing dimension types 0 through 7; Dan Linstedt's data vault (first published
 > 2000; Data Vault 2.0 is the current open specification); Databricks' medallion architecture
-> page (updated 19 Nov 2026). Tooling: **dbt Core 1.12.7** (12 Nov 2026; YAML snapshot
+> page (updated 19 Nov 2026). Tooling: **dbt Core 1.12.8** (2 Dec 2026; YAML snapshot
 > configuration and `hard_deletes` since 1.9; `data_tests:` is the current key, `tests:` an
 > alias); **Open Data Contract Standard v3.2.0** (Bitol, `apiVersion: v3.2.0`,
-> `kind: DataContract`); **PostgreSQL 18** for the runnable SQL. Cross-links: the engines
+> `kind: DataContract`); **PostgreSQL 19** for the runnable SQL. Cross-links: the engines
 > that run these models live in
 > [Analytical Databases and OLAP](../analytical_databases_and_olap/analytical_databases_and_olap.md);
 > the table formats under the lake layers live in
@@ -369,7 +369,7 @@ current on day D" so marts do not repeat that range logic.*
 
 ## 6. How It Works — Detailed Mechanics
 
-The SQL below runs on PostgreSQL 18 in file order. The same patterns translate to Snowflake,
+The SQL below runs on PostgreSQL 19 in file order. The same patterns translate to Snowflake,
 BigQuery and Databricks SQL with dialect changes.
 
 ### 6.1 Dimension and fact DDL
@@ -1040,7 +1040,7 @@ fact.
 
 | Tool | Role in modeling | Notes |
 |---|---|---|
-| dbt Core | SQL transformation framework: models, snapshots (SCD2), incremental models, model contracts, data tests, unit tests | 1.12.7 (12 Nov 2026); snapshots configured in YAML since 1.9 |
+| dbt Core | SQL transformation framework: models, snapshots (SCD2), incremental models, model contracts, data tests, unit tests | 1.12.8 (2 Dec 2026); snapshots configured in YAML since 1.9 |
 | Snowflake | cloud warehouse | Time Travel 1 day default, up to 90 days on Enterprise for permanent tables |
 | Google BigQuery | serverless warehouse | time travel 7 days default, configurable 2 to 7 |
 | Databricks | lakehouse platform | names the medallion architecture |
@@ -1051,7 +1051,7 @@ fact.
 | Great Expectations | data quality assertions in Python | expectation suites and checkpoints |
 | Soda Core | data quality checks in YAML | checks for freshness, volume, schema |
 | Open Data Contract Standard | YAML data contract format | v3.2.0, `kind: DataContract` |
-| PostgreSQL | small marts, and the reference SQL on this page | 18 |
+| PostgreSQL | small marts, and the reference SQL on this page | 19 |
 
 ---
 
@@ -1149,7 +1149,7 @@ changing sources with full audit. With two or three sources, go straight to stag
 plus stars. With many sources, regulated audit and frequent change, put a vault underneath
 and keep stars as the consumption layer.
 
-**Q: Explain hubs, links and satellites in a data vault.**
+**Q: What are hubs, links and satellites in a data vault?**
 **Short:** Hubs hold unique business keys, links hold relationships between hubs, and satellites hold time-versioned descriptive attributes, each row stamped with load time and record source.
 
 Separating keys, relationships and attributes means a new source adds a satellite without

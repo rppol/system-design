@@ -212,7 +212,7 @@ Section 2 calls the planner a cost estimator rather than a mind reader.
 | `1 / max(...)` | Join selectivity — the fraction of all possible pairs that actually match |
 | `SET STATISTICS n` | Histogram buckets, default 100. More buckets = better `n_distinct` and MCVs |
 
-**Walk one example.** Reproduce the `rows=200000` on the `Hash Left Join` node above:
+**Walk one example.** Reproduce the `rows=200000` on the `Hash Right Join` node above:
 
 ```
   rows(users after filter) = 40,000       n_distinct(users.id)       = 40,000  (unique)
@@ -419,7 +419,7 @@ List<Order> findByCustomerId(Long customerId);
 private Product product;
 ```
 
-Detection: enable `spring.jpa.show-sql=true` or use DataDog APM with N+1 detection. Look for the same query repeated N times with different ID parameters.
+Detection: enable `spring.jpa.show-sql=true` or use Datadog APM with N+1 detection. Look for the same query repeated N times with different ID parameters.
 
 **What it means.** N+1 is a latency problem, not a database problem. Total time is
 `(1 + N) x round_trip`, and `round_trip` is dominated by network and statement overhead, not by
@@ -529,7 +529,7 @@ ps.executeBatch();
 
 ## 7. Real-World Examples
 
-- **Keyset pagination**: Twitter's timeline API — cursor is the tweet ID of the last seen tweet. O(log n) regardless of how far back you scroll.
+- **Keyset pagination**: The X (formerly Twitter) API v2 pages timelines with `until_id` and `since_id`, the post ID of the last post seen, plus an opaque `pagination_token`. O(log n) regardless of how far back you scroll.
 - **N+1 in production**: A Python/Django app making 500 queries per request — 1 for the order list + 499 for related data. Query time: 2.5s. After `select_related()`: 1 query, 50ms.
 - **Statistics failure**: A SaaS app bulk-imported 50M new rows. Planner still thought the table had 500K rows (stats from before load). After ANALYZE: query plan changed from seq scan to index scan, latency dropped 10x.
 - **work_mem too low**: A hash join query was spilling to disk (HashJoin node showing "Batches: 8"). Setting `SET work_mem = '512MB'` for the session: Batches dropped to 1, query time from 45s to 3s.
@@ -687,6 +687,9 @@ Raise the target on columns whose distinct count exceeds the MCV slots and whose
 are uneven. Do not raise it on a column that is one value 99% of the time — there is nothing
 there for the extra slots to learn, and every `ANALYZE` pays for them.
 
+**Pitfall 5: Forgetting EXPLAIN ANALYZE uses real data**
+EXPLAIN without ANALYZE shows estimated costs only. EXPLAIN ANALYZE actually executes the query. For slow queries: always use `EXPLAIN (ANALYZE, BUFFERS)`. Check: if `actual rows` >> `rows` estimate by >10x, statistics are stale.
+
 **Pitfall 6: The same query, same data, two different plans — generic vs custom plans**
 This is the plan flip that survives every check the other pitfalls suggest. Statistics are
 fresh, the data has not changed, `EXPLAIN` in psql shows a perfect index scan — and the
@@ -723,9 +726,6 @@ per execution is trivial next to the wrong plan it prevents. Reach for it only f
 skewed query; forcing custom plans globally gives up plan caching for every statement that was
 benefiting from it.
 
-**Pitfall 5: Forgetting EXPLAIN ANALYZE uses real data**
-EXPLAIN without ANALYZE shows estimated costs only. EXPLAIN ANALYZE actually executes the query. For slow queries: always use `EXPLAIN (ANALYZE, BUFFERS)`. Check: if `actual rows` >> `rows` estimate by >10x, statistics are stale.
-
 ---
 
 ## 11. Technologies & Tools
@@ -740,7 +740,7 @@ EXPLAIN without ANALYZE shows estimated costs only. EXPLAIN ANALYZE actually exe
 | `hypopg` | PostgreSQL: test hypothetical indexes without building |
 | MySQL `pt-query-digest` | Analyze MySQL slow query log |
 | MySQL `sys.statement_analysis` | Top queries by exec time |
-| `DataDog APM` | Trace N+1 patterns in production |
+| Datadog APM | Trace N+1 patterns in production |
 | `New Relic` | Database query tracing and analysis |
 
 ---
@@ -760,7 +760,7 @@ OFFSET N requires the database to fetch and discard N rows before returning the 
 **Q: What is the N+1 problem and how do you detect it in production ORM code?**
 **Short:** N+1 means one query per parent row instead of a single batched join, spotted via repeated identical queries.
 
-The N+1 problem: loading N parent records, then executing one query per parent to load associated child records. Example: fetching 100 orders then loading the product for each → 1 + 100 = 101 queries. Detection: (1) Enable SQL logging — look for the same query repeated N times with different IDs. (2) Database-side: `pg_stat_statements` — queries with 1000+ calls and identical normalized form. (3) APM tools (DataDog, New Relic) — N+1 detection alerts. (4) In tests: assert that only N queries fired for an operation. Fix: use JOIN FETCH (JPA), select_related/prefetch_related (Django), includes (ActiveRecord), or DataLoader pattern (GraphQL). The DataLoader batches N individual loads into one batch query per tick.
+The N+1 problem: loading N parent records, then executing one query per parent to load associated child records. Example: fetching 100 orders then loading the product for each → 1 + 100 = 101 queries. Detection: (1) Enable SQL logging — look for the same query repeated N times with different IDs. (2) Database-side: `pg_stat_statements` — queries with 1000+ calls and identical normalized form. (3) APM tools (Datadog, New Relic) — N+1 detection alerts. (4) In tests: assert that only N queries fired for an operation. Fix: use JOIN FETCH (JPA), select_related/prefetch_related (Django), includes (ActiveRecord), or DataLoader pattern (GraphQL). The DataLoader batches N individual loads into one batch query per tick.
 
 **Q: What are window functions and when do they replace subqueries?**
 **Short:** Window functions compute per-row aggregates in one pass, replacing repeated correlated subquery scans.
@@ -808,7 +808,7 @@ High `shared read` in EXPLAIN BUFFERS means pages were fetched from disk (not fr
 **Q: What is the purpose of ANALYZE and when should you run it manually?**
 **Short:** ANALYZE refreshes the planner's column-distribution statistics and should run manually after bulk loads or upgrades.
 
-ANALYZE collects statistics about column distributions and stores them in `pg_statistic`. The planner uses these to estimate result sizes and choose optimal plans. Run manually: (1) After bulk loads (`COPY`, large INSERT) — autovacuum won't fire quickly enough. (2) After `pg_upgrade` — statistics are not transferred. (3) After changing `default_statistics_target` or per-column statistics. (4) When EXPLAIN shows estimate vs actual rows differ by >10x. In production, autovacuum handles ANALYZE automatically when `n_mod_since_analyze` > `autovacuum_analyze_threshold + autovacuum_analyze_scale_factor × reltuples`. Do not disable autovacuum for ANALYZE.
+ANALYZE collects statistics about column distributions and stores them in `pg_statistic`. The planner uses these to estimate result sizes and choose optimal plans. Run manually: (1) After bulk loads (`COPY`, large INSERT) — autovacuum won't fire quickly enough. (2) After `pg_upgrade` — upgrading to PG18 or later carries most planner statistics over, but not everything (extended statistics from an older source are missing), so run `vacuumdb --all --analyze-in-stages --missing-stats-only` afterwards. (3) After changing `default_statistics_target` or per-column statistics. (4) When EXPLAIN shows estimate vs actual rows differ by >10x. In production, autovacuum handles ANALYZE automatically when `n_mod_since_analyze` > `autovacuum_analyze_threshold + autovacuum_analyze_scale_factor × reltuples`. Do not disable autovacuum for ANALYZE.
 
 **Q: How do you optimize a GROUP BY query that runs too slowly?**
 **Short:** Speed up a slow GROUP BY with a supporting index, more work_mem, or a pre-aggregated materialized view.
@@ -818,12 +818,12 @@ Analysis steps: (1) Check if there's an index on the GROUP BY + WHERE columns. I
 **Q: What is the difference between seq_page_cost and random_page_cost in PostgreSQL?**
 **Short:** random_page_cost models random I/O against sequential I/O and should be lowered for SSD storage.
 
-`seq_page_cost` (default 1.0) and `random_page_cost` (default 4.0) are cost model constants in arbitrary units. They represent the planner's estimate of I/O cost: sequential I/O (reading pages in order) vs random I/O (seeking to a random page). The ratio random/sequential = 4.0 reflects HDD seek time. For SSD storage, random I/O is much cheaper (10-50x faster than HDD random I/O). Set `random_page_cost = 1.1` for SSDs, `1.5` for NVMe RAID. Impact: with `random_page_cost=4`, the planner prefers sequential scans for queries touching > ~25% of rows. With `random_page_cost=1.1`, it prefers index scans for much lower selectivities — the right choice whenever the working set is already resident in `shared_buffers` or the OS page cache, since a "random" page then costs no seek at all.
+`seq_page_cost` (default 1.0) and `random_page_cost` (default 4.0) are cost model constants in arbitrary units. They represent the planner's estimate of I/O cost: sequential I/O (reading pages in order) vs random I/O (seeking to a random page). The ratio random/sequential = 4.0 reflects HDD seek time. For SSD storage, random I/O is much cheaper (10-50x faster than HDD random I/O). Set `random_page_cost = 1.1` for SSD or NVMe storage. Impact: with `random_page_cost=4`, the planner prefers sequential scans for queries touching > ~25% of rows. With `random_page_cost=1.1`, it prefers index scans for much lower selectivities — the right choice whenever the working set is already resident in `shared_buffers` or the OS page cache, since a "random" page then costs no seek at all.
 
 **Q: What is partial aggregate and how does it enable parallel query?**
-**Short:** Parallel workers each compute a partial aggregate, which the leader process merges into the final result.
+**Short:** Parallel workers each compute a partial aggregate, and a Finalize Aggregate node in the leader combines them into the result.
 
-Parallel query: PostgreSQL spawns N worker processes to scan table partitions in parallel. Each worker computes a partial aggregate over its data (e.g., partial SUM, partial COUNT). The gather node in the leader process merges partial aggregates into the final result (e.g., SUM all partial SUMs). This enables linear speedup for aggregation queries proportional to the number of workers (`max_parallel_workers_per_gather`). Partial aggregate is only useful if the aggregate function is associative and commutative (SUM, COUNT, MIN, MAX are; user-defined aggregates may not be). `EXPLAIN` shows `Partial Aggregate` and `Gather` nodes.
+Parallel query: PostgreSQL starts N worker processes that each scan a share of the table's blocks (Parallel Seq Scan hands out block ranges). Each worker computes a partial aggregate over its data (e.g., partial SUM, partial COUNT). `Gather` collects the partial states in the leader, and a `Finalize Aggregate` node above it combines them into the final result (e.g., SUM all partial SUMs). This enables near-linear speedup for aggregation queries, up to the number of workers (`max_parallel_workers_per_gather`, default 2). Partial aggregation works only for aggregates that define a combine function and are marked `PARALLEL SAFE` (SUM, COUNT, MIN, MAX and AVG are; a user-defined aggregate needs `COMBINEFUNC`). `EXPLAIN` shows `Partial Aggregate`, `Gather` and `Finalize Aggregate` nodes.
 
 **Q: Why can a query be fast in psql but slow from the application with identical data and fresh statistics?**
 **Short:** A prepared statement can silently switch to a generic plan sized for average selectivity, unlike psql's custom plan.
@@ -912,7 +912,7 @@ GROUP BY customer_id;
 CREATE UNIQUE INDEX ON customer_spend_30d (customer_id);
 CREATE INDEX ON customer_spend_30d (spend_30d DESC);
 
--- Refresh every 5 minutes (concurrently = no lock):
+-- Refresh every 5 minutes (CONCURRENTLY lets readers keep reading; needs the unique index):
 REFRESH MATERIALIZED VIEW CONCURRENTLY customer_spend_30d;
 
 -- API query:

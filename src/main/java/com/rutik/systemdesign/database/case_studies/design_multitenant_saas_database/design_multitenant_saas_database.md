@@ -153,8 +153,8 @@ constraint on that tier is never disk, it is connections and CPU (see below).
 
 ### QPS: Average and Peak
 
-Assume 20 CRUD operations per active user per 8-hour workday (≈ 0.0056 ops/sec/user
-sustained), with a 3x peak factor for the start-of-business-day surge:
+Assume 20 CRUD operations per active user per hour across an 8-hour workday (≈ 0.0056
+ops/sec/user sustained), with a 3x peak factor for the start-of-business-day surge:
 
 | Tier | Avg users/tenant | Total users | Avg QPS (tier) | Peak QPS (tier, 3x) |
 |------|-------------------|-------------|------------------|------------------------|
@@ -220,7 +220,7 @@ flowchart LR
     cdc --> kafka
     kafka@{ icon: "logos:kafka", form: "square", label: "Kafka", pos: "b", h: 44 }
     kafka --> ch
-    ch@{ icon: "simple-icons:clickhouse", form: "square", label: "ClickHouse<br/>org_id partitioned", pos: "b", h: 44 }
+    ch@{ icon: "simple-icons:clickhouse", form: "square", label: "ClickHouse<br/>sorted by org_id", pos: "b", h: 44 }
     ch --> op(["Platform Operators"])
 
     class client,op io
@@ -232,7 +232,7 @@ flowchart LR
 Three isolation tiers sit behind one Redis-cached tenant router: 7,000 SMB tenants share one
 RLS-protected cluster, 2,500 mid-market tenants get schema-per-tenant across 5 clusters, and
 500 enterprise tenants get dedicated Patroni-HA instances. A separate Debezium -> Kafka ->
-ClickHouse pipeline mirrors writes into an operator-only, org_id-partitioned analytics store
+ClickHouse pipeline mirrors writes into an operator-only analytics store sorted by `org_id`
 tenants cannot query. Every request resolves its tenant's tier and location exactly once, at
 the router, from a routing table cached in Redis with a 5-minute TTL.
 
@@ -247,7 +247,7 @@ customization depth — the full cost model is in §5. The mechanics of each fol
 
 ```sql
 -- Shared schema: all SMB tenants in one PostgreSQL database
--- Every table has tenant_id column; RLS enforces isolation
+-- Every table has an org_id column; RLS enforces isolation
 
 CREATE TABLE organizations (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -307,12 +307,13 @@ so any index that does not lead with `org_id` is invisible to that predicate:
 
 ```sql
 -- USELESS under RLS: org_id is not the leading column
-CREATE INDEX idx_contacts_email_only ON contacts (email);
--- The planner cannot use this index to satisfy `WHERE org_id = $1 AND email = $2`
--- efficiently — email is not selective enough on its own to prune the scan the way
--- a leading org_id would, so this degrades to a per-partition sequential scan
--- filtered afterward. On a 900K-row SMB hash partition that is 40-60ms instead
--- of the sub-1ms an org_id-leading index gives (see the war story in §9).
+CREATE INDEX idx_contacts_last_name_only ON contacts (last_name);
+-- For `WHERE org_id = $1 AND last_name = 'Smith'` the planner can match only
+-- last_name. It reads every tenant's Smiths in the partition, then drops the rows
+-- that fail the RLS org_id filter. A common surname matches thousands of rows from
+-- other tenants, so on a 900K-row SMB hash partition the lookup takes 40-60ms, not
+-- the sub-1ms an org_id-leading index gives (see the war story in §9). Non-leakproof
+-- predicates such as ILIKE are worse: RLS evaluates them after its own filter.
 
 -- USEFUL: org_id first, then the lookup column
 CREATE INDEX idx_contacts_org_email ON contacts (org_id, email);
@@ -460,10 +461,10 @@ ALTER TABLE tenant_abc123.contacts
     ADD COLUMN account_manager_id UUID;
 
 -- No RLS needed: the schema itself is the isolation boundary
--- Application connects to specific schema: SET search_path = tenant_abc123
-
 -- Connection string per tenant:
 -- jdbc:postgresql://mid-cluster-1:5432/crm_db?currentSchema=tenant_abc123
+-- Safe under transaction pooling only on PgBouncer 1.26+ with PostgreSQL 18+, which
+-- track search_path per client. Otherwise run SET LOCAL search_path in each transaction.
 ```
 
 ### 4.7 Database-per-Tenant (Enterprise Tier)
@@ -508,8 +509,9 @@ SMB tier (shared cluster):
       transaction-mode pooling, but shipped it OFF by default
       (max_prepared_statements = 0). PgBouncer 1.24 (Jan 2025) turned it on
       by default with max_prepared_statements = 200. On anything at or after
-      1.24 this is automatic; on a 1.21-1.23 install it must be configured
-      explicitly, or prepared statements silently fall back to unsupported.
+      1.24 this is automatic. On a 1.21-1.23 install, set it explicitly, or a
+      named statement fails with "prepared statement does not exist" when the
+      next transaction lands on a different backend.
 
   Configuration (per PgBouncer instance):
     max_client_conn = 10000        # client sockets this instance accepts
@@ -523,16 +525,17 @@ SMB tier (shared cluster):
   8 x 50 = 400 worst case, both under the 500 the server allows.
 
 Mid-market tier (5 clusters):
-  2,500 tenants x 500 users avg = 1,250,000 potential connections
-  Per cluster: 500 tenants, 250,000 potential
-  PgBouncer: 50,000 client -> 200 server connections per cluster
-  Each schema connection carries schema context in the connection string
+  2,500 tenants x 120 users avg = 300,000 potential connections
+  Per cluster: 500 tenants, 60,000 potential
+  PgBouncer: 60,000 client -> 200 server connections per cluster
+  Schema context: currentSchema in the connection string (PgBouncer 1.26+ tracks
+  search_path on PostgreSQL 18+), see 4.6
 
 Enterprise tier (500 dedicated):
-  500 enterprises x 50,000 users = 25M potential
+  500 enterprises x 8,000 users avg = 4M potential (the p99 tenant alone: 50,000)
   Each enterprise has dedicated PgBouncer (sized to their usage)
   SLA-based: enterprise contracts specify max connections
-  e.g., a large enterprise: PgBouncer max_client=5000, server_pool=50
+  e.g., a large enterprise: max_client_conn = 5000, default_pool_size = 50
 ```
 
 See [`connection_pool_management`](../../connection_pool_management/connection_pool_management.md)
@@ -546,7 +549,7 @@ stateDiagram-v2
     state "Dual-Write" as DualWrite
     Expand --> DualWrite: nullable column added<br/>CREATE INDEX CONCURRENTLY
     DualWrite --> Contract: existing rows backfilled<br/>app writes old + new
-    Contract --> Validate: CHECK ... NOT VALID added<br/>no scan, no lock
+    Contract --> Validate: NOT NULL ... NOT VALID added<br/>no scan, brief lock
     Validate --> [*]: VALIDATE CONSTRAINT<br/>scans table under SHARE UPDATE EXCLUSIVE
 ```
 
@@ -560,7 +563,8 @@ reads and writes both keep running; what it does block is another concurrent DDL
 -- Migration for shared schema (affects all SMB tenants simultaneously)
 -- Must use expand-contract pattern for breaking changes
 
--- Phase 1 (EXPAND): Add nullable column (no lock on large table)
+-- Phase 1 (EXPAND): Add nullable column: catalog-only, no table rewrite
+SET lock_timeout = '2s';  -- ADD COLUMN still needs a brief ACCESS EXCLUSIVE lock
 ALTER TABLE contacts ADD COLUMN company_size INT;  -- nullable, no default
 
 -- CREATE INDEX CONCURRENTLY is rejected on a partitioned table
@@ -575,14 +579,15 @@ CREATE INDEX idx_contacts_company_size ON contacts (org_id, company_size)
 
 -- Phase 2: Application writes both old and new (dual-write)
 
--- Phase 3 (CONTRACT): non-enforced check constraint, no table scan
+-- Phase 3 (CONTRACT): not-null constraint that new rows obey, no table scan
+-- (NOT NULL ... NOT VALID needs PostgreSQL 18+; older versions use a CHECK)
 ALTER TABLE contacts ADD CONSTRAINT company_size_not_null
-    CHECK (company_size IS NOT NULL) NOT VALID;
+    NOT NULL company_size NOT VALID;
 
 -- Phase 4: Validate constraint (in a low-traffic window)
 ALTER TABLE contacts VALIDATE CONSTRAINT company_size_not_null;
 -- Scans the table under SHARE UPDATE EXCLUSIVE: reads and writes both continue,
--- only concurrent DDL and VACUUM wait
+-- only concurrent DDL and VACUUM wait. Once valid, the column is NOT NULL.
 
 -- Mid-market/Enterprise: use Flyway per-schema migration
 -- Each tenant schema has its own flyway_schema_history table
@@ -806,12 +811,12 @@ shared-schema and schema-per-tenant became conventional wisdom.
 
 | Tool | Role in this design | Why this over the alternative | Operational cost it adds |
 |------|----------------------|-------------------------------|----------------------------|
-| PostgreSQL (RLS + `FORCE ROW LEVEL SECURITY`) | Database-enforced tenant isolation on the shared tier | Isolation lives in the database, not trusted to every application code path | Every query pays the RLS predicate cost; policies must be audited alongside schema changes |
-| PgBouncer (transaction mode) | Multiplexes ~100K potential client connections onto ~100 backends | Session mode cannot survive the tenant count; transaction mode is the only pool mode that scales here | Introduces the `SET` vs `SET LOCAL` correctness trap in §4.4; requires `is_local`-aware application code |
+| PostgreSQL | Database-enforced tenant isolation on the shared tier (RLS plus `FORCE ROW LEVEL SECURITY`) | Isolation lives in the database, not trusted to every application code path | Every query pays the RLS predicate cost; policies must be audited alongside schema changes |
+| PgBouncer | Transaction-mode pooling: multiplexes ~70K potential SMB client connections onto ~100 backends | Session mode cannot survive the tenant count; transaction mode is the only pool mode that scales here | Introduces the `SET` vs `SET LOCAL` correctness trap in §4.4; requires `is_local`-aware application code |
 | Redis | Tenant routing table cache (5 min TTL) | Routing lookups happen on every request; a control-plane DB round trip per request is too slow | Cache invalidation on tier promotion must be explicit (`redis.delete` in provisioning code) |
 | Patroni | HA orchestration for enterprise dedicated instances | Automates leader election/failover per tenant without a shared control plane across tenants | One more component per enterprise instance to monitor and upgrade |
-| Debezium + Kafka | CDC pipeline from all three tiers into the operator-only analytics store | Change-data-capture avoids dual-write bugs between the OLTP tables and analytics | WAL-level replication slot management on every source database; consumer lag becomes a metric to watch |
-| ClickHouse | Operator-only, `org_id`-partitioned cross-tenant analytics store | Columnar storage and partition pruning make cross-tenant aggregate queries fast at billions of rows | A second query engine and its own capacity planning, isolated from tenant traffic |
+| Debezium / Apache Kafka | CDC pipeline from all three tiers into the operator-only analytics store | Change-data-capture avoids dual-write bugs between the OLTP tables and analytics | WAL-level replication slot management on every source database; consumer lag becomes a metric to watch |
+| ClickHouse | Operator-only cross-tenant analytics store, sorted by `org_id` | Columnar storage and sort-key pruning make cross-tenant aggregate queries fast at billions of rows | A second query engine and its own capacity planning, isolated from tenant traffic |
 | Flyway | Per-schema/per-database migration versioning (mid-market, enterprise) | Each tenant schema/database needs its own migration history table and independent apply order | Migration fan-out across thousands of schemas becomes an orchestration problem — see §9 |
 
 ---
@@ -864,9 +869,11 @@ application-layer histogram:
 3. **Enterprise (database-per-tenant)**: terminate the instance, delete its EBS/storage
    volume, delete its S3 backup prefix. Also atomic relative to the tenant's data, plus
    infrastructure teardown.
-4. **Historical data in ClickHouse** (all tiers): bulk `ALTER TABLE ... DELETE WHERE org_id
-   = ?` is expensive in a columnar merge-tree engine — prefer a TTL keyed to the erasure
-   date, or mark the tenant's partition for deletion and let the next merge cycle drop it.
+4. **Historical data in ClickHouse** (all tiers): run a lightweight `DELETE FROM events
+   WHERE org_id = ?`. It masks the rows at once, and later merges remove them from disk.
+   Avoid `ALTER TABLE ... DELETE`, a mutation that rewrites every affected part. The
+   tables are partitioned by month, not by `org_id`, because 10,000 tenant partitions
+   would multiply the part count past what MergeTree handles well.
 5. Document completion: erasure is effective immediately in live data; backup data is
    erased within the documented retention window, verified and signed off by compliance.
 
@@ -878,9 +885,10 @@ application-layer histogram:
 - **Restoring ONE tenant from a shared-table backup is the hard case**: a WAL-G physical
   restore brings back the entire cluster, all 7,000 tenants, to a point in time — there is
   no way to selectively replay one tenant's WAL records. The procedure: restore the base
-  backup + WAL to a *scratch* instance, `pg_dump --table=contacts --where="org_id = '...'"`
-  (and every other tenant table) from the scratch instance, then `pg_restore` just those
-  rows into production. Budget 45-90 minutes, dominated by the scratch restore.
+  backup + WAL to a *scratch* instance, export the tenant's rows from it with
+  `COPY (SELECT * FROM contacts WHERE org_id = '...') TO STDOUT` (and the same for every
+  other tenant table; `pg_dump` has no row filter), then `COPY ... FROM STDIN` those rows
+  into production. Budget 45-90 minutes, dominated by the scratch restore.
 - **Mid-market**: `pg_dump --schema=tenant_abc123` targets exactly one tenant directly — no
   scratch restore needed, RTO ≈ 5-15 minutes.
 - **Enterprise**: point-in-time restore of that tenant's own dedicated instance — no other
@@ -909,11 +917,11 @@ ticket caught it (there is no built-in alert for "wrong tenant's rows returned")
 postmortem estimated roughly 40 accounts could have seen another tenant's contacts.
 
 **Missing tenant_id-first index causes a full-partition scan.** Symptom: p99 latency for
-contact-by-email lookups jumped from 8ms to 640ms on one SMB partition. Root cause: an index
-was created as `(email)` instead of `(org_id, email)` (§4.3) during a rushed hotfix, so RLS's
-implicit `org_id` predicate could not be satisfied by the index and lookups degraded to a
-per-partition scan. Fix: `CREATE INDEX CONCURRENTLY` the corrected `(org_id, email)` index,
-drop the old one. Quantified impact: p99 at 640ms for roughly 6 hours before a latency-SLO
+contact search by last name jumped from 8ms to 640ms on one SMB partition. Root cause: a
+rushed hotfix replaced `(org_id, last_name, first_name)` with `(last_name)` (§4.3), so RLS's
+implicit `org_id` predicate could not use the index. Each search read every tenant's
+matching surnames in the partition and filtered them afterward. Fix: `CREATE INDEX
+CONCURRENTLY` the composite index again, then drop the old one. Quantified impact: p99 at 640ms for roughly 6 hours before a latency-SLO
 alert fired, affecting an estimated 400 SMB tenants concurrently active during the window.
 
 **A single tenant's bulk import saturated the shared pool.** Symptom: p99 latency across the
@@ -941,9 +949,9 @@ Quantified impact: `pg_attribute` bloat grew to 3.1x its expected size before th
 
 | Tier | Instance class | Count | RAM | Disk | IOPS | Notes |
 |------|------------------|-------|-----|------|------|-------|
-| SMB shared cluster | db.r6g.2xlarge (8 vCPU, 64 GB) | 1 primary + 2 read replicas | 64 GB | 200 GB gp3 (4.2 GB used today, headroom for growth + WAL) | 6,000 provisioned | 8 PgBouncer instances co-located or sidecar |
-| Mid-market clusters | db.r6g.xlarge (4 vCPU, 32 GB) | 5 clusters x (1 primary + 1 replica) = 10 | 32 GB each | 100 GB gp3 each (~22.5 GB used) | 3,000 provisioned each | Patroni for primary/replica failover |
-| Enterprise instances | db.r6g.large to db.r6g.4xlarge (sized per contract) | 500 (1 Patroni cluster each, 3 nodes) = 1,500 nodes | 16-128 GB per tenant | 20 GB-40 GB+ per tenant (p99 tenant ~30 GB) | Per-contract SLA | Largest single tenant justifies its own 4xlarge |
+| SMB shared cluster | EC2 r6g.2xlarge (8 vCPU, 64 GB) | 1 primary + 2 read replicas | 64 GB | 200 GB gp3 (4.2 GB used today, headroom for growth + WAL) | 6,000 provisioned | 8 PgBouncer instances co-located or sidecar |
+| Mid-market clusters | EC2 r6g.xlarge (4 vCPU, 32 GB) | 5 clusters x (1 primary + 1 replica) = 10 | 32 GB each | 100 GB gp3 each (~22.5 GB used) | 3,000 provisioned each | Patroni for primary/replica failover |
+| Enterprise instances | EC2 r6g.large to r6g.4xlarge (sized per contract) | 500 (1 Patroni cluster each, 3 nodes) = 1,500 nodes | 16-128 GB per tenant | 20 GB-40 GB+ per tenant (p99 tenant ~30 GB) | Per-contract SLA | Largest single tenant justifies its own 4xlarge |
 | Analytics pipeline | Kafka (3 brokers) + ClickHouse (3 shards x 2 replicas) | 9 nodes | 32 GB each | 2 TB each (compressed columnar) | 10,000 provisioned | Operator-only, isolated network segment |
 
 ### Monthly Cost Estimate (illustrative, on-demand list pricing order of magnitude)
@@ -967,20 +975,22 @@ cost of the isolation guarantee enterprise contracts require.
 
 | Tier | Current headroom | Next scaling trigger | Action at trigger |
 |------|---------------------|--------------------------|------------------------|
-| SMB shared cluster | Disk: >40x (4.2 GB used of ~200 GB); connections: near steady-state (96 of 500 backends) | Sustained `pgbouncer_pool_server_active` > 425 (85% of max_connections) | Add a second shared cluster, split tenants by hash of `org_id` |
-| Mid-market clusters | Each cluster at ~350 of 500 provisioned schema slots | A cluster crosses 500 schemas (§9's catalog-bloat ceiling) | Provision cluster 6, route new tenants there |
+| SMB shared cluster | Disk: >40x (4.2 GB used of ~200 GB); connections: near steady-state (96 of 500 backends) | Sustained `pgbouncer_pool_server_active` > 340 across the 8 instances (85% of the 400-backend `max_db_connections` cap) | Add a second shared cluster, split tenants by hash of `org_id` |
+| Mid-market clusters | None: 2,500 tenants on 5 clusters is 500 schemas each, the §9 cap | The next mid-market signup or SMB promotion | Provision cluster 6 ahead of demand, route new tenants there |
 | Enterprise instances | Per-tenant, sized to contract | Tenant's own p99 latency SLO breached, or record count approaches the class's practical ceiling | Vertical resize (instance class step-up) before considering a split |
 | Analytics pipeline | ClickHouse at ~30% of provisioned IOPS | Kafka consumer lag > 5 minutes sustained | Add a ClickHouse shard, rebalance by `org_id` |
 
-At the assumed 25%/year growth rate (§2), SMB and mid-market have 2-3 years of headroom
-before the next reshard; enterprise scales linearly with new enterprise logo count, a
-sales-driven number, not a technical one.
+At the assumed 25%/year growth rate (§2), SMB has 2-3 years of headroom before the next
+reshard. Mid-market is already at its schema cap, so it grows by one cluster per ~500 new
+tenants, a little over one cluster a year at 25% growth. Enterprise scales linearly with
+new enterprise logo count, a sales-driven number, not a technical one.
 
 ---
 
 ## 11. Interview Discussion Points
 
 **Q: How do you choose between shared schema, schema-per-tenant, and database-per-tenant?**
+**Short:** Pick the tier by tenant size, isolation need and cost: shared schema with RLS for small tenants, a schema for mid-size, a database for regulated ones.
 Tenant size, isolation requirements, and operational cost decide it, not a single "best"
 answer. Shared schema + RLS for small tenants: minimal overhead, database-enforced
 isolation, JSONB-only customization. Schema-per-tenant for medium tenants: real `ALTER
@@ -991,6 +1001,7 @@ extensions, at 10-1000x the marginal cost of the other tiers (§5). Production S
 platforms commonly auto-promote a tenant between tiers as it grows (§4.11).
 
 **Q: How do you handle connection pooling for 10,000 tenants?**
+**Short:** PgBouncer in transaction mode multiplexes about 70,000 potential SMB client connections onto roughly 96 PostgreSQL backends.
 PgBouncer in transaction mode is essential: 7,000 SMB tenants x 10 users avg is 70,000
 potential client connections against a `max_connections` of 500, and PgBouncer multiplexes
 that down to roughly 96 steady-state backends because a server connection is released and
@@ -1000,8 +1011,8 @@ statements in transaction mode but shipped them off by default, and only 1.24 (2
 them on by default (`max_prepared_statements = 200`) — on an older 1.21.x this must be
 configured explicitly.
 
-**Q: Why is `SET app.current_org_id = ...` unsafe with PgBouncer transaction-mode pooling,
-and what is the fix?**
+**Q: Why is `SET app.current_org_id = ...` unsafe with PgBouncer transaction-mode pooling, and what is the fix?**
+**Short:** A plain SET sticks to the pooled backend, so the next tenant inherits it; use SET LOCAL or set_config with is_local true inside a transaction.
 `SET` (without `LOCAL`) attaches its value to the session, and under transaction pooling
 the "session" is the pooled backend — not the client — so the very next unrelated client's
 transaction on that backend inherits the previous tenant's setting and RLS silently returns
@@ -1012,16 +1023,18 @@ client. It produces no error, so it must be caught by code review or a linter, n
 monitoring alert (§9).
 
 **Q: How do you index a table shared by thousands of tenants under RLS?**
+**Short:** Every index on a shared multi-tenant table must lead with org_id, or RLS lookups read other tenants' rows and filter them afterward.
 Every index used to satisfy a tenant-scoped query must lead with the tenant column
 (`org_id`), because RLS adds an implicit `org_id = current_setting(...)` predicate to every
 query and the planner can only use an index's leading column(s) to prune a scan. An index
-like `(email)` alone is invisible to that predicate and degrades to a per-partition scan
-filtered afterward — measured at 40-60ms instead of sub-1ms on a 900K-row partition. The
+like `(last_name)` alone ignores that predicate: it reads every tenant's matching rows in
+the partition and filters them afterward, measured at 40-60ms instead of sub-1ms on a
+900K-row partition. The
 composite form `(org_id, email)` is the rule for every index on a shared multi-tenant table,
 no exceptions.
 
-**Q: What causes noisy-neighbour problems in a shared multi-tenant table, and how do you
-detect and contain them?**
+**Q: What causes noisy-neighbour problems in a shared multi-tenant table, and how do you detect and contain them?**
+**Short:** One tenant's heavy workload can take a large share of a shared pool; detect it with pool alerts and contain it with rate limits and timeouts.
 A tenant with a disproportionately large *workload*, not necessarily a large amount of
 *data*, consumes a share of the connection pool or CPU wildly out of proportion to its data
 footprint — 0.07% of a table's rows can consume 40%+ of a tier's query capacity via a bulk
@@ -1031,15 +1044,18 @@ at the gateway; containment is a per-tenant `statement_timeout`/`work_mem` cap p
 bulk operations through a separate, lower-priority pool.
 
 **Q: How do you back up and restore a single tenant out of a shared multi-tenant database?**
+**Short:** Schema and database tiers restore one tenant directly; the shared tier needs a scratch cluster restore and a filtered COPY of that tenant's rows.
 It depends entirely on the isolation tier. Schema-per-tenant: `pg_dump --schema=tenant_x`
 targets exactly that tenant, minutes, no other tenant touched. Database-per-tenant:
 point-in-time restore of that tenant's own instance, equally clean. Shared-schema RLS has
 no native per-tenant restore — a physical backup restores the whole cluster, so recovering
-one tenant means restoring the cluster to a scratch instance, `pg_dump`-ing just that
-tenant's rows with `WHERE org_id = ?`, then restoring those rows into production, a
-45-90 minute procedure dominated by the scratch restore.
+one tenant means restoring the cluster to a scratch instance, exporting just that
+tenant's rows with `COPY (SELECT ... WHERE org_id = ?) TO STDOUT` (`pg_dump` has no row
+filter), then loading those rows into production with `COPY ... FROM`, a 45-90 minute
+procedure dominated by the scratch restore.
 
 **Q: How do you handle GDPR right-to-erasure across three different isolation tiers?**
+**Short:** Shared tenants need a DELETE on every table, schema tenants get DROP SCHEMA CASCADE, and database tenants get instance and backup deletion.
 Shared-schema tenants require a real `DELETE FROM <table> WHERE org_id = ?` on every
 tenant-scoped table — a scan-and-filter operation, not instant. Schema-per-tenant tenants
 get `DROP SCHEMA tenant_x CASCADE` — one atomic statement removing every object in
@@ -1048,16 +1064,17 @@ regulated personal data. Database-per-tenant tenants get instance termination pl
 and backup-prefix deletion. All three still owe a retention answer: erasure is immediate in
 live data, and backups purge within a documented, compliance-verified window.
 
-**Q: How do you run cross-tenant analytics for the platform operator without exposing
-tenant data to tenants?**
+**Q: How do you run cross-tenant analytics for the platform operator without exposing tenant data to tenants?**
+**Short:** Debezium streams changes from all tiers through Kafka into an operator-only ClickHouse store that no tenant can reach.
 A CDC pipeline: Debezium tails the WAL of all three tiers and publishes change events to
 Kafka, keyed by `org_id`; a ClickHouse consumer aggregates them into a separate,
-operator-only store partitioned by `org_id`. Tenant users have no credentials or network
+operator-only store sorted by `org_id` and partitioned by month. Tenant users have no credentials or network
 path to that ClickHouse instance, and it holds only aggregated usage metrics, not raw
 customer records — so operators can query across every `org_id` while no tenant can query
 past its own (§3, §7).
 
 **Q: How many schemas can a single PostgreSQL cluster actually hold?**
+**Short:** PostgreSQL has no hard schema limit, but backup time and catalog autovacuum set a practical ceiling of hundreds to low thousands per cluster.
 There is no hard limit in PostgreSQL itself, but a practical operational ceiling arrives
 well before any hard one — usually hundreds to low thousands of schemas per cluster, driven
 by `pg_dump`/backup time (grows with catalog object count, not data volume) and by
@@ -1065,7 +1082,8 @@ autovacuum worker contention on shared system catalogs (`pg_class`, `pg_attribut
 fixed worker pool services every schema's tables. This design caps mid-market clusters at
 500 tenant schemas and adds a new cluster past that point (§9).
 
-**Q: Walk through migrating a tenant from the shared schema to its own dedicated schema.**
+**Q: How do you migrate a tenant from the shared schema to its own dedicated schema?**
+**Short:** Create the schema, bulk copy, replicate the delta with CDC, verify, flip routing with a pause under one second, then clean up the old rows.
 Six steps, writable through five of them: (1) create the target schema from the template on
 the least-loaded cluster; (2) bulk-copy the tenant's rows in batches with no source lock;
 (3) start CDC/outbox delta replication to catch changes during the copy; (4) verify
@@ -1074,24 +1092,24 @@ writes are briefly rejected, under one second; (6) asynchronously clean up the s
 the shared schema. Enterprise promotion is the same six steps with a longer step 1 (minutes,
 not seconds, to provision a whole instance).
 
-**Q: How do you run a schema migration across thousands of tenant schemas without an
-outage?**
+**Q: How do you run a schema migration across thousands of tenant schemas without an outage?**
+**Short:** Run Flyway per schema as a batch job with a few workers per cluster, and use expand-contract on the one shared table.
 Treat it as a batch job, not a single deployment: Flyway applies independently per schema,
 tracked in that schema's own migration-history table, so schemas migrate out of lockstep
 with each other. Sequentially across 2,500 schemas at roughly 2 seconds/schema takes about
-83 minutes; parallelizing to 10 workers per cluster brings that to roughly 9 minutes,
+83 minutes; parallelizing to 2 workers per cluster, 10 in total, brings that to about 8 minutes,
 provided the worker count stays within each cluster's pool headroom so live p99 does not
 regress. The shared-schema tier uses expand-contract (§4.9) instead, since there is only one
 physical table to change.
 
-**Q: When did database-per-tenant become affordable enough to be a real option, and what
-changed?**
+**Q: When did database-per-tenant become affordable enough to be a real option, and what changed?**
+**Short:** Storage and compute separation with scale-to-zero, as in Neon, cut the cost of an idle dedicated database by about an order of magnitude.
 Historically, a dedicated Postgres instance per tenant meant paying for a full-size,
 always-on footprint regardless of how lightly that tenant used it, so database-per-tenant
 stayed reserved for the largest, highest-paying tenants. What changed is storage/compute
 separation combined with copy-on-write branching and scale-to-zero, popularized by products
 like Neon: a dedicated database can suspend to near-zero cost when idle and resume in
-milliseconds, and provisioning a new one is a metadata operation on shared storage rather
+a few hundred milliseconds, and provisioning a new one is a metadata operation on shared storage rather
 than allocating new disk. That shifts the marginal cost down by roughly an order of
 magnitude — why a platform built on that infrastructure today could reasonably ask whether
 this case study's middle, schema-per-tenant tier needs to exist at all (§6).

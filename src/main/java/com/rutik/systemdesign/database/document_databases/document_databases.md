@@ -39,7 +39,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    P(["Primary"]) --> WT["WiredTiger engine<br/>B+tree + LSM-tree hybrid"]
+    P(["Primary"]) --> WT["WiredTiger engine<br/>B-tree storage"]
     WT --> J["Journaling WAL<br/>durability"]
     WT --> C["Cache<br/>50% of RAM-1GB"]
     WT --> DL["Doc limit<br/>16MB"]
@@ -298,9 +298,10 @@ MongoDB change streams provide real-time notifications of data changes:
 
 ```javascript
 // Watch a collection for changes (CDC):
-const changeStream = db.orders.watch([
-  { $match: { "operationType": { $in: ["insert", "update"] } } }
-]);
+const changeStream = db.orders.watch(
+  [{ $match: { "operationType": { $in: ["insert", "update"] } } }],
+  { fullDocument: "updateLookup" }   // update events carry only the delta without this
+);
 
 changeStream.on("change", (change) => {
   console.log("Change:", change.operationType, change.fullDocument);
@@ -308,7 +309,7 @@ changeStream.on("change", (change) => {
 });
 
 // Change streams are built on oplog tailing
-// Resumable: store change.id (resume token) and resume from that point after reconnect
+// Resumable: store change._id (the resume token) and pass it as resumeAfter on reconnect
 // Requires replica set or sharded cluster (not standalone)
 ```
 
@@ -331,6 +332,7 @@ try {
   await session.commitTransaction();
 } catch (e) {
   await session.abortTransaction();
+  throw e;
 } finally {
   await session.endSession();
 }
@@ -454,7 +456,7 @@ failover could still roll back.
 | `available` | Same, and on a sharded cluster skips the orphan-document filter | Fastest sharded read; not usable in transactions or causal sessions |
 | `majority` | Only data acknowledged by a majority — durable, never rolled back | Waits for the majority commit point |
 | `linearizable` | Reflects every majority-acknowledged write that finished before the read began | Primary only; barred from transactions and causal sessions; always pair with `maxTimeMS` |
-| `snapshot` | Majority-committed data as of one consistent point in time, across shards | Transactions and causally consistent sessions |
+| `snapshot` | Majority-committed data as of one consistent point in time, across shards | Multi-document transactions; since 5.0 also `find`, `aggregate` and `distinct` outside one |
 
 The pairing that matters in an interview: **`w: "majority"` plus `readConcern: "local"` is
 still a read-your-writes hazard**, because a durable write can be read from a secondary
@@ -603,7 +605,7 @@ A sharded collection's shard key must be indexed (required). Additionally, all q
 The implicit default is `w: "majority"`, which also implies journaling because `writeConcernMajorityJournalDefault` is true — so a fresh deployment is durable out of the box. Teams then override it to `w: 1` chasing write latency, and `w: 1` acknowledges as soon as the primary has the write in memory, not once it is journaled or replicated. If the primary crashes immediately after the ack, that write is rolled back on failover. Keep `w: "majority"` for anything financial; the one replica-set shape where MongoDB itself falls back to `w: 1` is a set with arbiters where the data-bearing voting members do not form a majority.
 
 **Pitfall 5: Not monitoring oplog size and replication lag**
-The oplog is a capped collection. If a secondary falls too far behind (e.g., slow network, heavy write burst), it may fall off the oplog — it can no longer replicate. Fix: monitor replication lag (`rs.printReplicationInfo()`). Set `oplogSizeMB` large enough to cover at least 24 hours of operations. Alert when lag > 30 seconds.
+The oplog is a capped collection. If a secondary falls too far behind (e.g., slow network, heavy write burst), it may fall off the oplog — it can no longer replicate. Fix: monitor replication lag with `rs.printSecondaryReplicationInfo()` and the oplog window with `rs.printReplicationInfo()`. Set `oplogSizeMB` large enough to cover at least 24 hours of operations. Alert when lag > 30 seconds.
 
 **Pitfall 6: An 8.x aggregation fails after the 9.0 upgrade**
 On 8.x only blocking stages had a memory limit (100 MB each), so a report pipeline whose `$lookup` pulls large joined arrays and whose `$project` builds per-document arrays could use several GB without an error. On 9.0 on a 4 GB host the per-operation limit is 1 GB, and the same pipeline fails with `ExceededMemoryLimit`. `allowDiskUse: true` does not fix this, because it only lets spillable stages such as `$group` and `$sort` write to disk; it helps only when the error is `QueryExceededMemoryLimitNoDiskUseAllowed`. Fix: filter with `$match` before `$lookup`, narrow the joined fields with a `$lookup` sub-pipeline, and run the pipeline on a 9.0 staging node while watching `metrics.query.operationsFailedDueToMemoryLimit` before the production upgrade `[9.0]`.
@@ -640,7 +642,7 @@ A good shard key has high cardinality, spreads writes evenly across shards, and 
 **Q: When should you embed documents vs reference them in MongoDB?**
 **Short:** Embed one-to-few data that is always read with its parent; reference one-to-many or independently-changing data to avoid document bloat.
 
-Embed when: the data has a one-to-few relationship (user has 2-5 addresses), the embedded data is always accessed with the parent (user profile always needs address), and the total document size stays well under 16MB. Reference when: the data has a one-to-many or many-to-many relationship (post has thousands of comments), the child data changes frequently and independently (updating one comment shouldn't rewrite the entire post), or the child data is large enough to risk document size limits. General rule: start with embedding, switch to referencing when documents exceed 2MB consistently or when update patterns become problematic.
+Embed when: the data has a one-to-few relationship (user has 2-5 addresses), the embedded data is always accessed with the parent (user profile always needs address), and the total document size stays well under 16MB. Reference when: the data has a one-to-many or many-to-many relationship (post has thousands of comments), the child data changes frequently and independently (updating one comment shouldn't rewrite the entire post), or the child data is large enough to risk document size limits. General rule: start with embedding, switch to referencing when documents exceed 1MB consistently or when update patterns become problematic.
 
 **Q: How do MongoDB transactions compare to PostgreSQL in terms of overhead?**
 **Short:** MongoDB multi-document transactions cost several times a single-document write, while PostgreSQL keeps per-operation transaction overhead lower.
@@ -653,14 +655,14 @@ MongoDB multi-document transactions use WiredTiger's MVCC to provide snapshot is
 Change streams use MongoDB's oplog as the source of truth. The oplog records all write operations to replica set members. Change streams expose this as a subscribable stream with filtering, resumability, and full document pre/post images. Use cases: (1) CDC to sync MongoDB data to Elasticsearch, Redis, or data warehouses. (2) Real-time notifications (user gets notified when their order status changes). (3) Cache invalidation (when a product document changes, invalidate Redis cache). (4) Audit logging (every change recorded). Resumability: the change stream returns a `resumeToken` with each event. On reconnect, pass the token to resume exactly from where it left off — no events missed. Requires: replica set or sharded cluster (change streams read the oplog).
 
 **Q: What is the WiredTiger cache and how does it differ from PostgreSQL's buffer pool?**
-**Short:** WiredTiger's cache defaults to about half of RAM minus 1GB, compresses pages, and is per-process unlike PostgreSQL's shared buffer pool.
+**Short:** WiredTiger's cache defaults to half of (RAM minus 1GB), holds pages uncompressed while disk pages stay compressed, and relies on the OS page cache as a second layer.
 
-WiredTiger cache (default: the larger of 50% of (RAM - 1GB) and 256MB — so a 64GB host gets 31.5GB, not 32GB): stores recently accessed pages from data files, including B+tree nodes for indexes and document pages. Similar to PostgreSQL's `shared_buffers`. Key differences: (1) WiredTiger uses a CLOCK eviction algorithm instead of PostgreSQL's clock-sweep. (2) WiredTiger compresses pages both in cache and on disk (Snappy compression by default). (3) WiredTiger cache is per-process (the mongod process), while PostgreSQL's shared_buffers is shared across all connections. (4) On Linux, the OS page cache also caches MongoDB data files — double-buffering similar to PostgreSQL. Set `storage.wiredTiger.engineConfig.cacheSizeGB` to tune.
+WiredTiger cache (default: the larger of 50% of (RAM - 1GB) and 256MB — so a 64GB host gets 31.5GB, not 32GB): stores recently accessed pages from data files, including B+tree nodes for indexes and document pages. Similar to PostgreSQL's `shared_buffers`. Key differences: (1) WiredTiger evicts with background eviction threads that walk the B-trees and pick pages by read generation, an approximation of LRU. They start at 80% cache use or 5% dirty, and application threads must help evict at 95% use or 20% dirty, which shows up as latency spikes. PostgreSQL uses a clock-sweep over a fixed array of 8KB buffers. (2) WiredTiger compresses collection data on disk (Snappy by default) but holds it uncompressed in the cache, and index prefix compression stays in memory too. PostgreSQL pages are the same 8KB in memory and on disk. (3) `mongod` is one multithreaded process, so its cache is shared by all connections, like `shared_buffers` across PostgreSQL's per-connection processes. (4) On Linux, the OS page cache also caches MongoDB data files — double-buffering similar to PostgreSQL. Set `storage.wiredTiger.engineConfig.cacheSizeGB` to tune.
 
 **Q: How does MongoDB replication differ from PostgreSQL streaming replication?**
 **Short:** MongoDB replication re-executes logical oplog operations on secondaries, while PostgreSQL streams physical WAL byte changes.
 
-MongoDB replication: each write is recorded in the oplog (a capped collection of logical operations). Secondaries tail the oplog and re-execute operations. Replication is logical (re-execute operations), not physical (copy byte changes). This allows filtering, selective replication, and cross-version compatibility. Failover: Raft-like election (majority of nodes must agree on new primary). PostgreSQL streaming replication: physical WAL stream (byte-level page changes). Faster replication (no re-execution overhead), but requires same major version. Logical replication (PostgreSQL) is the equivalent of MongoDB's oplog for cross-version compatibility. Both support multi-region, but PostgreSQL's physical replication is typically lower-latency for identical hardware/version.
+MongoDB replication: each write is recorded in the oplog (a capped collection of logical operations). Secondaries tail the oplog and re-execute operations. Replication is logical (re-execute operations), not physical (copy byte changes). This lets a replica set mix adjacent versions during a rolling upgrade. Failover: Raft-like election (majority of nodes must agree on new primary). PostgreSQL streaming replication: physical WAL stream (byte-level page changes). Faster replication (no re-execution overhead), but requires same major version. Logical replication (PostgreSQL) is the equivalent of MongoDB's oplog for cross-version compatibility. Both support multi-region, but PostgreSQL's physical replication is typically lower-latency for identical hardware/version.
 
 **Q: What are TTL indexes in MongoDB and when do you use them?**
 **Short:** A TTL index automatically deletes documents whose date field has aged past a configured number of seconds, ideal for sessions and caches.
@@ -723,9 +725,9 @@ MongoDB Search (built on Lucene) provides full-text search with relevance scorin
 With CSFLE (4.2+) the only queryable mode is deterministic encryption, where equal plaintexts give equal ciphertexts, so the server can match them but an attacker with the data can count frequencies. Queryable Encryption (7.0+) encrypts each value randomly and stores encrypted tokens in metadata collections (`enxcol_.<coll>.esc` and `.ecoc`) that let the server answer equality queries (GA 7.0) and range queries (GA 8.0) on ciphertext, plus prefix, suffix and substring queries on strings (preview in 8.2, GA in 9.0). Neither the database server, its backups nor a DBA ever sees plaintext, because keys are wrapped by a customer master key in a KMS. The costs are extra metadata writes per insert, larger storage, periodic metadata compaction, redacted fields in diagnostics, no `moveCollection`, and automatic encryption only on Atlas or Enterprise (Community gets explicit encryption). Use it for regulated fields (SSN, salary, card data) that must stay searchable.
 
 **Q: When would you use MongoDB's $lookup instead of embedding and what are the limitations?**
-**Short:** $lookup performs a left outer join across collections but cannot use sharding to colocate data, making it expensive on sharded sources.
+**Short:** $lookup performs a left outer join across collections, and it fans out to every shard unless the join field is the foreign collection's shard key.
 
-`$lookup` performs a left outer join between collections in an aggregation pipeline. Use when: referencing is the right data model (one-to-many relationship where child data is large or changes independently), but you need to fetch related data in one query. Limitations: (1) `$lookup` cannot use sharding to colocate data — if the "from" collection is sharded, every lookup requires scatter-gather to all shards (expensive). (2) `$lookup` returns an array of matching documents — must use `$unwind` to join cardinality. (3) The equality-match form does use an index on `foreignField`, and MongoDB's docs warn that without one performance "will likely be poor" — but the correlated-subquery form with `$expr` only uses an index when the `let` operand resolves to a constant, and never uses a multikey, partial or sparse index. (4) Performance degrades significantly at scale vs an embedded approach or pre-computed joins. Use embedding when: performance is critical and data fits in document size limits.
+`$lookup` performs a left outer join between collections in an aggregation pipeline. Use when: referencing is the right data model (one-to-many relationship where child data is large or changes independently), but you need to fetch related data in one query. Limitations: (1) A sharded "from" collection (allowed since 5.1) is cheap only when `foreignField` is its shard key, so each lookup targets one shard; otherwise every lookup fans out to all shards. (2) `$lookup` returns an array of matching documents — must use `$unwind` to join cardinality. (3) The equality-match form does use an index on `foreignField`, and MongoDB's docs warn that without one performance "will likely be poor" — but the correlated-subquery form with `$expr` only uses an index when the `let` operand resolves to a constant, and never uses a multikey, partial or sparse index. (4) Performance degrades significantly at scale vs an embedded approach or pre-computed joins. Use embedding when: performance is critical and data fits in document size limits.
 
 **Q: What is the write concern in MongoDB and when should you use w: majority?**
 **Short:** w: 'majority' guarantees a write survives failover by requiring replica-set majority acknowledgment, at the cost of one replication round trip.
@@ -735,7 +737,7 @@ Write concern specifies how many replica set members must acknowledge a write be
 **Q: Why is `w: "majority"` alone not enough for read-your-writes, and what read concern fixes it?**
 **Short:** Write concern controls durability while read concern controls staleness, so majority-durable writes can still be read from a stale secondary.
 
-Write concern controls when a write is acknowledged; read concern controls what a read may see, and the default read concern is `local`. So a write can be majority-durable while a subsequent read is served by a secondary that has not applied it yet — the write is safe, the read is stale, and no write concern setting changes that. MongoDB offers five read concerns: `local` (default, may be rolled back), `available` (same, plus it skips the orphan filter on sharded reads, and is unusable inside transactions or causal sessions), `majority` (only majority-acknowledged, therefore never rolled back), `linearizable` (reflects every majority-acknowledged write that completed before the read started, primary only, always pair with `maxTimeMS`), and `snapshot` (a single consistent point in time across shards, for transactions and causally consistent sessions). The two supported fixes are a causally consistent session, where the driver carries a cluster time and the server refuses to answer from a node behind that write, or `readConcern: "majority"` on the read path. Reach for `linearizable` only when you must also exclude a stale answer from a primary that has already been deposed — that guarantee is exactly why it costs a round trip to confirm primacy.
+Write concern controls when a write is acknowledged; read concern controls what a read may see, and the default read concern is `local`. So a write can be majority-durable while a subsequent read is served by a secondary that has not applied it yet — the write is safe, the read is stale, and no write concern setting changes that. MongoDB offers five read concerns: `local` (default, may be rolled back), `available` (same, plus it skips the orphan filter on sharded reads, and is unusable inside transactions or causal sessions), `majority` (only majority-acknowledged, therefore never rolled back), `linearizable` (reflects every majority-acknowledged write that completed before the read started, primary only, always pair with `maxTimeMS`), and `snapshot` (a single consistent point in time across shards, for transactions and, since 5.0, some reads outside them). The two supported fixes are a causally consistent session, where the driver carries a cluster time and the server refuses to answer from a node behind that write, or `readConcern: "majority"` on the read path. Reach for `linearizable` only when you must also exclude a stale answer from a primary that has already been deposed — that guarantee is exactly why it costs a round trip to confirm primacy.
 
 **Q: What happens when you embed an unbounded array in a MongoDB document, like comments on a post?**
 **Short:** An unbounded embedded array eventually exceeds MongoDB's 16MB document limit and makes every small update rewrite the whole document.

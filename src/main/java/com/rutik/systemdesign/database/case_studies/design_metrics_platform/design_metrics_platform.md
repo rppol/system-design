@@ -706,8 +706,9 @@ deletion marks, so readers never `LIST` a bucket that holds tens of thousands of
 
 Three ingesters hold each recent series. A querier asks the replicas, merges per series, and
 deduplicates identical timestamps. Mimir describes the classic read quorum: with RF=3, "a read
-request succeeds if each series is successfully read from at least two ingesters". Mimir's newer
-ingest-storage architecture puts Kafka partitions in front of the ingesters, so writes succeed
+request succeeds if each series is successfully read from at least two ingesters". Mimir's
+ingest-storage architecture, stable and the preferred architecture since Mimir 3.0, puts Kafka
+partitions in front of the ingesters, so writes succeed
 once committed to Kafka and each ingester catches up from its partition after a restart; that
 allows a read quorum of one per partition. This design keeps the classic write path and discusses
 the alternative in §5. Consistency vocabulary for these quorums is in
@@ -811,8 +812,9 @@ Three of these deserve the argument, not only the pick.
   quorum writes, blocks uploaded every two hours, vertical then horizontal compaction,
   split-and-merge for large tenants at one shard per 8M active series, soft deletes with a
   deletion delay, a distributor HA tracker, per-distributor local rate limits, and a 24-hour
-  default query split interval. Mimir also documents the ingest-storage architecture with Kafka
-  partitions in front of the ingesters.
+  default query split interval. Since Mimir 3.0 the ingest-storage architecture, with Kafka
+  partitions in front of the ingesters, is the preferred deployment, and the classic quorum path
+  this design uses is still supported.
 - **Thanos.** A sidecar-and-bucket design for Prometheus long-term storage, and the reference for
   the downsampling schedule in §4.5.
 

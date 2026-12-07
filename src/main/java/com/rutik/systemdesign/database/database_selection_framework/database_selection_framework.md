@@ -85,7 +85,7 @@ CockroachDB              Strong       Horiz     SQL         Yes/Self  Distribute
 TiDB                     Strong       Horiz     MySQL SQL   Yes/Self  HTAP (TiKV+TiFlash)
 Cassandra                Tunable      Horiz     CQL         Self      Write-heavy time-series
 DynamoDB                 Tunable      Horiz     Key-value   Yes       AWS-native; ops-free
-MongoDB                  Eventual     Horiz     Doc queries Yes/Self  Flexible schema
+MongoDB                  Tunable      Horiz     Doc queries Yes/Self  Primary reads + w:majority
 Elasticsearch            Eventual     Horiz     Full-text   Yes/Self  Search + analytics
 Redis                    Eventual     Horiz     Data struct Yes/Self  Cache + leaderboard
 ClickHouse               Eventual     Horiz     OLAP SQL    Yes/Self  Analytics, 10-100x compr
@@ -115,8 +115,8 @@ flowchart LR
 
     cq{"Consistency<br/>requirement?"}
     cq -->|"Strong ACID<br/>payments, inventory, auth"| strong(["PostgreSQL, MySQL,<br/>CockroachDB, TiDB, Spanner"])
-    cq -->|"Eventual BASE<br/>feeds, counts, search"| eventual(["Cassandra, DynamoDB,<br/>MongoDB, Elasticsearch, Redis"])
-    cq -->|"Read-your-writes<br/>profile updates"| ryw(["PG primary read<br/>DynamoDB strong read<br/>Cassandra CL=QUORUM"])
+    cq -->|"Eventual BASE<br/>feeds, counts, search"| eventual(["Cassandra, DynamoDB,<br/>Elasticsearch, Redis"])
+    cq -->|"Read-your-writes<br/>profile updates"| ryw(["PG primary read<br/>DynamoDB strong read<br/>Cassandra CL=QUORUM<br/>MongoDB primary read"])
 
     class cq mathOp
     class strong,eventual,ryw base
@@ -565,7 +565,7 @@ Fraud detection requires: (1) Real-time transaction lookup (< 5ms) to check if a
 **Q: When is it worth the operational complexity of CockroachDB over PostgreSQL with read replicas?**
 **Short:** CockroachDB earns its complexity only once writes exceed a benchmarked PostgreSQL primary's ceiling or true multi-region write consistency is required.
 
-PostgreSQL with read replicas is sufficient for: single-region deployments up to roughly 50K sustained durable writes/sec, where team has SQL expertise and wants full extension ecosystem. CockroachDB becomes worth the complexity when: (1) Writes must be horizontally scaled beyond what a single benchmarked PostgreSQL primary sustains (> 50K TPS durable). (2) Multi-region active-active writes with strong consistency are required — PostgreSQL cannot provide this (Postgres primary is single-region). (3) Auto-sharding eliminates the manual sharding complexity of Citus/Vitess. The costs to accept: ~2× higher infrastructure cost, no PostgreSQL extension ecosystem (CockroachDB ships native vector indexing, but there is no PostGIS or TimescaleDB and no way to install an arbitrary extension), required distributed systems expertise for operation, ~2ms minimum write latency (Raft coordination floor). If any of these costs are unacceptable, optimize PostgreSQL further before switching.
+PostgreSQL with read replicas is sufficient for: single-region deployments up to roughly 50K sustained durable writes/sec, where team has SQL expertise and wants full extension ecosystem. CockroachDB becomes worth the complexity when: (1) Writes must be horizontally scaled beyond what a single benchmarked PostgreSQL primary sustains (> 50K TPS durable). (2) Multi-region active-active writes with strong consistency are required — PostgreSQL cannot provide this (Postgres primary is single-region). (3) Auto-sharding eliminates the manual sharding complexity of Citus/Vitess. The costs to accept: ~2× higher infrastructure cost, no PostgreSQL extension ecosystem (CockroachDB ships native vector indexing and built-in spatial types, but there is no PostGIS extension, no TimescaleDB and no way to install an arbitrary extension), required distributed systems expertise for operation, ~2ms minimum write latency (Raft coordination floor). If any of these costs are unacceptable, optimize PostgreSQL further before switching.
 
 **Q: How do you evaluate a database for a high-traffic e-commerce product?**
 **Short:** A high-traffic e-commerce product is evaluated component by component, pairing PostgreSQL with Elasticsearch and ClickHouse only where proven necessary.
@@ -595,12 +595,12 @@ Use the strangler fig pattern: (1) Keep PostgreSQL as the source of truth. (2) A
 **Q: When would you use DynamoDB over PostgreSQL?**
 **Short:** DynamoDB fits access purely by key at throughput beyond a single PostgreSQL node, but loses to PostgreSQL once complex queries or joins are needed.
 
-DynamoDB is appropriate when: (1) Access is exclusively by primary key or GSI (no complex SQL queries). (2) Sustained durable write throughput exceeds what one benchmarked PostgreSQL node handles (> 50K TPS). (3) AWS native managed service is required (no operational overhead). (4) Serverless architecture (Lambda) requires a database that can scale to 0 and back instantly. (5) Multi-region active-active with automatic conflict resolution (DynamoDB Global Tables). DynamoDB is inappropriate when: complex queries, joins, or transactions spanning multiple items are needed; full SQL expressiveness is required; team expertise is SQL-based; cost is a concern (DynamoDB pricing is high for read-heavy workloads with ConsistentRead=true).
+DynamoDB is appropriate when: (1) Access is exclusively by primary key or GSI (no complex SQL queries). (2) Sustained durable write throughput exceeds what one benchmarked PostgreSQL node handles (> 50K TPS). (3) AWS native managed service is required (no operational overhead). (4) Serverless architecture (Lambda) requires a database that can scale to 0 and back instantly. (5) Multi-region active-active through DynamoDB Global Tables, either last-writer-wins replication (MREC) or multi-Region strong consistency (MRSC). DynamoDB is inappropriate when: complex queries, joins, or transactions larger than the 100-item `TransactWriteItems` limit are needed; full SQL expressiveness is required; team expertise is SQL-based; cost is a concern (DynamoDB pricing is high for read-heavy workloads with ConsistentRead=true).
 
 **Q: How do you select a time-series database?**
 **Short:** Selecting a time-series database comes down to write rate, query style, and retention, defaulting to TimescaleDB when the team knows SQL.
 
-Start with requirements: (1) Write rate: thousands/second (InfluxDB handles well), millions/second (ClickHouse or TimescaleDB). (2) Query types: operational monitoring with PromQL (Prometheus), device telemetry with SQL (TimescaleDB), business analytics with SQL (ClickHouse). (3) Retention: short (weeks) → InfluxDB; long-term with downsampling → TimescaleDB continuous aggregates or ClickHouse TTL + materialized views. (4) Team expertise: SQL → TimescaleDB (PostgreSQL extension) or ClickHouse; DevOps tooling → Prometheus/InfluxDB; (5) Scale: < 1M series → InfluxDB; 1M-1B series → TimescaleDB or ClickHouse. Default: TimescaleDB if team knows SQL and dataset is on PostgreSQL already. ClickHouse if aggregation over billions of events with high compression is the primary workload.
+Start with requirements: (1) Write rate: thousands/second (InfluxDB handles well), millions/second (ClickHouse, TimescaleDB, or InfluxDB 3 clusters). (2) Query types: operational monitoring with PromQL (Prometheus), device telemetry with SQL (TimescaleDB), business analytics with SQL (ClickHouse). (3) Retention: short (weeks) → InfluxDB; long-term with downsampling → TimescaleDB continuous aggregates or ClickHouse TTL + materialized views. (4) Team expertise: SQL → TimescaleDB (PostgreSQL extension) or ClickHouse; DevOps tooling → Prometheus/InfluxDB; (5) Scale: series cardinality was the ceiling of InfluxDB 1.x and 2.x; InfluxDB 3 stores data as Parquet and queries it with Apache DataFusion (SQL and InfluxQL), which removes that ceiling, so at hundreds of millions of series the choice is InfluxDB 3, TimescaleDB, or ClickHouse on query language and operations rather than on cardinality. Default: TimescaleDB if team knows SQL and dataset is on PostgreSQL already. ClickHouse if aggregation over billions of events with high compression is the primary workload.
 
 **Q: What are the database selection criteria for a global B2C application serving 100M users?**
 **Short:** A 100M-user global application splits data by type across PostgreSQL, Redis, Cassandra, and Elasticsearch rather than one database for everything.
@@ -615,7 +615,7 @@ Methodology: (1) Generate representative data: production-sized dataset with rea
 **Q: What is the right database for a high-frequency trading system?**
 **Short:** A high-frequency trading system keeps the execution path fully in-memory with async disk writes, since disk latency breaks the sub-1ms requirement.
 
-HFT requires: P99 latency < 1ms for trade execution reads/writes; strict ACID for position management; no complex analytics on the hot path. Selection: VoltDB or an in-memory RDBMS (H-Store family) for the execution engine — stored procedures avoid network overhead, serializable isolation without lock overhead (partitioned execution). For the audit log: append-only Cassandra or ClickHouse (high write throughput, never reads in hot path). For risk calculations: Redis or in-memory compute (Apache Ignite). Key principle: the hot execution path must be in-memory with no disk I/O; all disk writes are async (command log in VoltDB, AOF in Redis).
+HFT requires: P99 latency < 1ms for trade execution reads/writes; strict ACID for position management; no complex analytics on the hot path. Selection: Volt Active Data (formerly VoltDB) or another in-memory RDBMS of the H-Store family for the execution engine — stored procedures avoid network overhead, serializable isolation without lock overhead (partitioned execution). For the audit log: append-only Cassandra or ClickHouse (high write throughput, never reads in hot path). For risk calculations: Redis or in-memory compute (Apache Ignite). Key principle: the hot execution path must be in-memory with no disk I/O; all disk writes are async (command log in Volt Active Data, AOF in Redis).
 
 **Q: How do you choose between self-hosted and managed database?**
 **Short:** Self-hosting only wins once the managed price premium on your fleet exceeds a loaded DBA's salary, which rarely holds at small scale.

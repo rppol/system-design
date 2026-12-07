@@ -34,7 +34,7 @@ Intent locks (IS, IX) are placed on parent objects (table, page)
 to prevent conflicting locks on children without scanning all child locks.
 ```
 
-**What this actually says.** "Any number of readers may share a row, but a writer needs it to itself — so the only 'Yes' in the whole matrix is the one where nobody intends to modify anything."
+**What this actually says.** "Any number of readers may share a row, but a writer needs it to itself."
 
 The matrix looks like nine independent facts, but it collapses to a single rule: `S` conflicts only with `X`; `X` conflicts with everything. Everything else in the table is bookkeeping that lets the engine reach that answer without walking every child lock.
 
@@ -71,14 +71,14 @@ The matrix looks like nine independent facts, but it collapses to a single rule:
 
 ```
 Transaction T1 starts: snapshot = {min_xid=100, max_xid=105, active=[102,103]}
-Visible row version: xmin committed AND xmin < max_xid AND xmax not committed or xmax > max_xid
+Visible row version: xmin committed AND xmin < max_xid AND (xmax not committed or xmax >= max_xid)
 
 Row versions:
 +--------+------+-------+------+
 | xmin   | xmax | data  | ctid |
 +--------+------+-------+------+
-|  99    |  0   | Alice | ...  |  ← visible (xmin=99 committed before snapshot, xmax=0 means not deleted)
-|  102   |  0   | Bob   | ...  |  ← NOT visible (xmin=102 is in active list = not committed when snapshot taken)
+|  99    |  0   | Alice | ...  |  ← visible (99 committed before snapshot, xmax=0: not deleted)
+|  102   |  0   | Bob   | ...  |  ← NOT visible (102 is in the active list: not committed yet)
 |  104   |  0   | Carol | ...  |  ← visible (104 < max_xid=105, not in active list, and committed)
 +--------+------+-------+------+
 ```
@@ -432,9 +432,10 @@ The number of slots is the limit. Once a transaction holds more weak locks than 
     lock table  [#]                                                                1
 
   PostgreSQL 18, max_locks_per_transaction = 128 -> 128 slots: all 65 on the fast path
+  PostgreSQL 19, max_locks_per_transaction = 128 (default) -> 128 slots: all 65 on the fast path
 ```
 
-Before PostgreSQL 18 the slot count was a compile-time 16. PostgreSQL 18 sizes it from `max_locks_per_transaction`: slots come in groups of 16, the group count is the next power of two of `max_locks_per_transaction` divided by 16, capped at 1,024 groups (16,384 slots). The default of 64 gives 4 groups, 64 slots. The cost is a little shared memory per backend; the setting needs a restart.
+Before PostgreSQL 18 the slot count was a compile-time 16. PostgreSQL 18 sizes it from `max_locks_per_transaction`: slots come in groups of 16, the group count is the next power of two of `max_locks_per_transaction` divided by 16, capped at 1,024 groups (16,384 slots). The default of 64 gives 4 groups, 64 slots. PostgreSQL 19 raises the default to 128, which gives 8 groups, 128 slots, so the 65-lock query above stays on the fast path with no tuning. The cost is a little shared memory per backend; the setting needs a restart.
 
 Finding it and fixing it:
 
@@ -451,7 +452,7 @@ GROUP BY pid ORDER BY slow DESC LIMIT 10;
 
 1. **Prune at plan time.** A literal partition key (`WHERE created_at >= '2026-10-01'`) lets the planner drop partitions before locking them. A generic prepared plan with `$1` locks every partition before run-time pruning, so set `plan_cache_mode = force_custom_plan` for those statements.
 2. **Drop unused indexes.** Each index is one more lock per query; `pg_stat_user_indexes.idx_scan = 0` finds candidates.
-3. **On PostgreSQL 18, raise `max_locks_per_transaction`** to cover the widest common query (128 or 256), so its locks stay on the fast path.
+3. **On PostgreSQL 18 or 19, raise `max_locks_per_transaction`** to cover the widest common query (19's default of 128 covers 128 relations; use 256 for wider ones), so its locks stay on the fast path.
 4. **Keep partition counts modest.** Thousands of partitions touched per query defeat any slot count.
 
 ### MVCC in PostgreSQL: Transaction Snapshot
@@ -661,7 +662,7 @@ Hibernate/JPA batched updates in arbitrary entity ordering. Two transactions upd
 
 Pessimistic: acquire locks before reading/writing to prevent conflicts. Optimistic: read without locks, validate at commit that no conflicts occurred, retry if conflict detected. Pessimistic wins when: conflict rate is high (many transactions compete for the same rows), retry cost is high (external side effects), transaction duration is long. Optimistic wins when: conflict rate is low (most transactions touch different rows), reads greatly outnumber writes, retry cost is low (pure DB operations). MVCC databases (PostgreSQL, InnoDB) implement optimistic concurrency for reads and pessimistic only when explicitly requested (SELECT FOR UPDATE).
 
-**Q: Explain the MVCC xmin/xmax visibility mechanism in PostgreSQL.**
+**Q: How does the MVCC xmin/xmax visibility mechanism work in PostgreSQL?**
 **Short:** The xmin/xmax stamps on each row version let a reader's snapshot see a consistent state without ever blocking on writers.
 
 Every row version has xmin (ID of the transaction that inserted it) and xmax (ID of the transaction that deleted/updated it, or 0 if still current). A reading transaction takes a snapshot at start: it sees rows where xmin is committed before the snapshot AND xmax is either 0 or not committed yet in the snapshot. This means: reads never block on writes (reader sees old version while writer creates new version). Dead tuples (with committed xmax) accumulate until VACUUM reclaims them. The overhead: storage for multiple versions and background VACUUM process.
@@ -681,7 +682,7 @@ PostgreSQL runs a deadlock detector when a lock wait exceeds `deadlock_timeout` 
 
 Write skew: two concurrent transactions each read a set of rows, make decisions based on the total state, and write changes that are individually consistent but together violate an invariant. Example: two concurrent doctor go-offline requests each see "2 doctors on call" and both proceed — result is 0 doctors on call. Prevention: (1) SERIALIZABLE isolation — PostgreSQL's Serializable Snapshot Isolation (SSI) tracks rw-antidependencies and aborts one of the conflicting transactions with "ERROR: could not serialize access due to read/write dependencies among transactions" (SQLSTATE 40001). Application must retry. The similar-looking "could not serialize access due to concurrent update" is a different error: it is what REPEATABLE READ raises when a transaction tries to write a row someone else already changed. (2) SELECT FOR UPDATE on the rows that represent the shared state — both transactions contend for the same lock, serializing execution.
 
-**Q: Explain gap locks in InnoDB and when they cause problems.**
+**Q: What are gap locks in InnoDB and when do they cause problems?**
 **Short:** InnoDB gap locks block inserts into an index range at REPEATABLE READ, which can stall unrelated inserts under a long FOR UPDATE query.
 
 Gap locks in InnoDB (at REPEATABLE READ) lock the gap between index entries, preventing phantom inserts. Example: `SELECT * FROM t WHERE id BETWEEN 10 AND 20 FOR UPDATE` locks the gap before 10, each gap between rows 10-20, and the gap after 20 — preventing any INSERT into this range until the transaction commits. Problem: a long-running OLAP query with FOR UPDATE (accidentally or intentionally) holding gap locks across large ranges blocks all new inserts for that range. Fix: (1) Use READ COMMITTED isolation for reporting — no gap locks. (2) Remove unintended FOR UPDATE from read queries. (3) Reduce transaction duration.
@@ -689,7 +690,7 @@ Gap locks in InnoDB (at REPEATABLE READ) lock the gap between index entries, pre
 **Q: What are advisory locks and how would you use them to prevent duplicate cron job execution?**
 **Short:** PostgreSQL advisory locks are application-defined integer locks that let only one server instance run a given job at a time.
 
-Advisory locks are application-defined integer locks (not tied to table rows) managed by PostgreSQL. `pg_advisory_lock(key)` acquires a session-level lock — blocks if another session holds it. `pg_try_advisory_lock(key)` is non-blocking. Pattern for cron job exclusion: `SELECT pg_try_advisory_lock(hashtext('generate_daily_report'))`. If returns true: this instance got the lock, proceed with job, lock auto-releases when session ends. If returns false: another instance is running, exit. This is safe: the lock is held for the duration of the database session (or until explicitly released), preventing concurrent execution even across multiple application servers.
+Advisory locks are application-defined integer locks (not tied to table rows) managed by PostgreSQL. `pg_advisory_lock(key)` acquires a session-level lock — blocks if another session holds it. `pg_try_advisory_lock(key)` is non-blocking. Pattern for cron job exclusion: `SELECT pg_try_advisory_lock(hashtext('generate_daily_report'))`. If returns true: this instance got the lock, proceed with job, lock auto-releases when session ends. If returns false: another instance is running, exit. This is safe: the lock is held for the duration of the database session (or until explicitly released), preventing concurrent execution even across multiple application servers. The trap is a connection pool: the pooled session outlives the job, so the lock never auto-releases. Call `pg_advisory_unlock` in a `finally` block, or use `pg_try_advisory_xact_lock` inside a transaction. Behind PgBouncer in transaction mode, a session-level advisory lock stays on a server connection that other clients then reuse.
 
 **Q: How does InnoDB's next-key lock differ from a record lock?**
 **Short:** A next-key lock combines a record lock with a gap lock before it, which InnoDB uses at REPEATABLE READ to block phantom reads.
@@ -704,9 +705,9 @@ Lost update: T1 and T2 both read a value (V=10), both compute new value (T1: V-1
 **Q: What happens to MVCC row versions when a long-running transaction holds an old snapshot?**
 **Short:** A long-running transaction's old snapshot blocks VACUUM from reclaiming dead tuples, causing table bloat until it finishes.
 
-Old row versions (dead tuples) cannot be cleaned up by VACUUM while any active transaction's snapshot is older than the xmin of those rows. The oldest active transaction ID (xmin horizon) determines how far back VACUUM can clean. A 4-hour reporting transaction that started at xid=1000 prevents VACUUM from cleaning any dead tuples from transactions 1000+. During those 4 hours, all UPDATE/DELETE operations accumulate dead tuples. Table size grows. Eventually, the table bloats to 2-5x its normal size. Fix: set `idle_in_transaction_session_timeout = '5min'` to abort stale transactions. Use read replicas for long-running reports (they have their own xmin, not affecting primary).
+Old row versions (dead tuples) cannot be cleaned up by VACUUM while any active transaction's snapshot is older than the xmin of those rows. The oldest active transaction ID (xmin horizon) determines how far back VACUUM can clean. A 4-hour reporting transaction that started at xid=1000 prevents VACUUM from cleaning any dead tuples from transactions 1000+. During those 4 hours, all UPDATE/DELETE operations accumulate dead tuples. Table size grows. Eventually, the table bloats to 2-5x its normal size. Fix: set `idle_in_transaction_session_timeout = '5min'` to abort stale transactions. Use read replicas for long-running reports (they have their own xmin, not affecting primary), unless `hot_standby_feedback = on`: then the replica sends its xmin back and the primary bloats just the same.
 
-**Q: Explain the difference between row-level, page-level, and table-level locking.**
+**Q: What is the difference between row-level, page-level, and table-level locking?**
 **Short:** Row-level locks give the finest granularity and highest concurrency, while table-level locks trade concurrency for use in DDL.
 
 Row-level locks: finest granularity, maximum concurrency. Lock only the specific rows being accessed. PostgreSQL keeps no per-row lock state in shared memory at all — the lock is written into the tuple header (`xmax` plus infomask bits), so there is no limit on the number of rows locked at one time, though locking a row does dirty its page and cause a disk write. Table-level locks: entire table blocked. Used for DDL (ALTER TABLE takes ACCESS EXCLUSIVE), explicit LOCK TABLE, or bulk operations; these DO live in the shared lock table sized by `max_locks_per_transaction` x `max_connections`. Page-level locks: intermediate. PostgreSQL has page-level share/exclusive latches on buffer-pool pages, but they are released as soon as a row is fetched or updated and are not a user-visible granularity; SQL Server escalates row → page → table at 5,000 locks on a single table reference in a statement. InnoDB: row locks plus table-level intent locks (IS/IX). PostgreSQL's ROW SHARE / ROW EXCLUSIVE table modes fill the same intent role.
@@ -744,12 +745,12 @@ SELECT pg_terminate_backend(blocking_pid);
 **Q: Why can simple SELECTs on a partitioned table pile up on the `LWLock:LockManager` wait event when no lock ever conflicts?**
 **Short:** Each query locks every table, partition and index it may touch; past the backend's fast-path slots those locks go to a shared lock table guarded by 16 LWLocks, and identical queries queue on them.
 
-PostgreSQL records weak relation locks (`AccessShareLock`, `RowShareLock`, `RowExclusiveLock`) in per-backend fast-path slots that no other backend touches. Through PostgreSQL 17 there were only 16 slots. A `SELECT` on a table with 12 unpruned partitions and 4 indexes each takes about 65 relation locks, so 49 spill into the shared lock table, a hash split into 16 partitions each guarded by a `LockManager` LWLock. Thousands of backends running that query hash the same OIDs to the same partitions and wait on the LWLock, not on any lock conflict, so `pg_locks` shows nothing blocked while `pg_stat_activity` shows `LWLock:LockManager` everywhere. Count `pg_locks` rows with `fastpath = false` per backend to confirm it, then cut the lock count: prune partitions at plan time (`plan_cache_mode = force_custom_plan` for generic plans), drop unused indexes, and on PostgreSQL 18 raise `max_locks_per_transaction`.
+PostgreSQL records weak relation locks (`AccessShareLock`, `RowShareLock`, `RowExclusiveLock`) in per-backend fast-path slots that no other backend touches. Through PostgreSQL 17 there were only 16 slots. A `SELECT` on a table with 12 unpruned partitions and 4 indexes each takes about 65 relation locks, so 49 spill into the shared lock table, a hash split into 16 partitions each guarded by a `LockManager` LWLock. Thousands of backends running that query hash the same OIDs to the same partitions and wait on the LWLock, not on any lock conflict, so `pg_locks` shows nothing blocked while `pg_stat_activity` shows `LWLock:LockManager` everywhere. Count `pg_locks` rows with `fastpath = false` per backend to confirm it, then cut the lock count: prune partitions at plan time (`plan_cache_mode = force_custom_plan` for generic plans), drop unused indexes, and on PostgreSQL 18 or 19 raise `max_locks_per_transaction` above the query's lock count.
 
 **Q: How does PostgreSQL 18 change the number of fast-path lock slots per backend?**
-**Short:** PostgreSQL 18 sizes fast-path slots from max_locks_per_transaction in groups of 16 (64 slots at the default of 64, up to 16,384) instead of the fixed 16 slots of earlier versions.
+**Short:** PostgreSQL 18 sizes fast-path slots from max_locks_per_transaction in groups of 16 (64 slots at 18's default of 64, 128 at 19's default of 128) instead of a fixed 16 slots.
 
-Before 18, `FP_LOCK_SLOTS_PER_BACKEND` was a compile-time 16. PostgreSQL 18 computes the group count at startup as the next power of two of `max_locks_per_transaction` divided by 16, at least 1 and at most 1,024 groups, and each group holds 16 slots. The default `max_locks_per_transaction = 64` therefore gives 64 slots, four times the old limit, and 256 gives 256 slots, at the price of a little shared memory per backend and a restart. That moves the spill point from 16 relations to a number you choose, so set `max_locks_per_transaction` above the lock count of your widest hot query (tables plus partitions plus indexes) and verify with `pg_locks.fastpath`. It does not help a query that touches thousands of partitions; fix pruning first.
+Before 18, `FP_LOCK_SLOTS_PER_BACKEND` was a compile-time 16. PostgreSQL 18 computes the group count at startup as the next power of two of `max_locks_per_transaction` divided by 16, at least 1 and at most 1,024 groups, and each group holds 16 slots. The default `max_locks_per_transaction = 64` therefore gives 64 slots, four times the old limit, and 256 gives 256 slots, at the price of a little shared memory per backend and a restart. PostgreSQL 19 raises the default to 128, so a stock 19 server has 8 groups and 128 slots. That moves the spill point from 16 relations to a number you choose, so set `max_locks_per_transaction` above the lock count of your widest hot query (tables plus partitions plus indexes) and verify with `pg_locks.fastpath`. It does not help a query that touches thousands of partitions; fix pruning first.
 
 **Q: What is two-phase locking (2PL) and how does it guarantee serializability?**
 **Short:** Two-phase locking guarantees serializability by never acquiring a new lock once a transaction has released any lock.
@@ -757,9 +758,9 @@ Before 18, `FP_LOCK_SLOTS_PER_BACKEND` was a compile-time 16. PostgreSQL 18 comp
 2PL: a transaction acquires locks as needed (growing phase) and, once it releases its first lock, may never acquire another (shrinking phase). Basic 2PL permits releasing locks before commit as long as no new one is taken afterwards; strict 2PL, which is what real engines implement, holds every lock until commit or abort. This guarantees serializability: if two transactions conflict, one must wait for the other to complete before acquiring the conflicting lock, creating a serial order. Strict 2PL (used by most databases): all locks held until commit/abort, preventing cascading aborts. Downside: high lock contention, possible deadlocks, reduced concurrency vs MVCC for read-heavy workloads.
 
 **Q: How does SELECT FOR UPDATE interact with MVCC in PostgreSQL?**
-**Short:** SELECT FOR UPDATE locks the current committed row version rather than the transaction's original MVCC snapshot.
+**Short:** SELECT FOR UPDATE locks the newest committed row version; READ COMMITTED re-checks the WHERE clause on it, while REPEATABLE READ raises a serialization error.
 
-Under MVCC, a SELECT normally reads a snapshot without acquiring any locks. SELECT FOR UPDATE adds an explicit exclusive row lock on the current (latest committed) version of each selected row — regardless of the snapshot. This means: even in REPEATABLE READ, SELECT FOR UPDATE sees the current committed state of the rows being locked (not the snapshot state), preventing a lock on a stale version that another transaction has already updated. If the locked row has been updated by a concurrent transaction that committed after your snapshot, PostgreSQL re-evaluates the query on the new version and either locks it or applies the filter predicates to the new version.
+Under MVCC, a SELECT normally reads a snapshot without acquiring any locks. SELECT FOR UPDATE adds an explicit exclusive row lock on the current (latest committed) version of each selected row — regardless of the snapshot. This means it never locks a stale version that another transaction has already updated. What happens next depends on the isolation level. At READ COMMITTED, if a concurrent transaction updated the row and committed after the statement's snapshot, PostgreSQL waits for it, then re-checks the WHERE clause against the new version (EvalPlanQual) and locks the row only if it still matches. At REPEATABLE READ and SERIALIZABLE, the same case raises "ERROR: could not serialize access due to concurrent update" (SQLSTATE 40001), and the application must retry the whole transaction.
 
 **Q: Why does inserting a child row lock the parent row in PostgreSQL, and which row lock mode is involved?**
 **Short:** Inserting a child row takes a FOR KEY SHARE lock on the parent, the weakest mode, so concurrent child inserts never block each other.
@@ -783,7 +784,7 @@ The foreign-key check takes a `FOR KEY SHARE` lock on the referenced parent row,
 6. Keep transactions short — the longer a transaction, the more lock contention it causes.
 7. Use read replicas for long-running reports to avoid blocking VACUUM on the primary.
 8. Monitor `pg_stat_activity WHERE wait_event_type = 'Lock'` in production alerting.
-9. Test concurrency-related bugs with `pgbench` or jMeter with concurrent workers before release.
+9. Test concurrency-related bugs with `pgbench` or JMeter with concurrent workers before release.
 10. For MVCC dead tuple management: ensure autovacuum cost settings allow it to keep pace with write load.
 
 ---
@@ -824,8 +825,8 @@ COMMIT;
 
 2. Batch the updates (process 1000 rows at a time, commit after each batch):
 ```sql
--- Application processes in chunks of 1000 rows
-FOR chunk IN SELECT id FROM inventory ORDER BY id LIMIT 1000 OFFSET :offset:
+-- Application processes in chunks of 1000 rows (keyset, not OFFSET: OFFSET rescans skipped rows)
+FOR chunk IN SELECT id FROM inventory WHERE id > :last_id ORDER BY id LIMIT 1000:
     BEGIN;
     UPDATE inventory SET reconciled_at = now() WHERE id = ANY(:chunk);
     COMMIT;

@@ -274,16 +274,17 @@ over the whole graph:**
 xychart-beta
     title "Distance computations vs. filter selectivity (N = 10M, ef = 200)"
     x-axis "Selectivity kept by filter (%)" [0.01, 0.1, 0.45, 1, 5, 20, 100]
-    y-axis "Distance computations (log scale, thousands)" 0 --> 10000
-    line "Brute-force over filtered subset (s x N)" [1, 10, 45, 100, 500, 2000, 10000]
-    line "Post-filter ANN walk (ef / s)" [2000000, 200000, 44444, 20000, 4000, 1000, 200]
+    y-axis "log10 of distance computations" 2 --> 7
+    line "Brute-force over filtered subset (s x N)" [3, 4, 4.65, 5, 5.7, 6.3, 7]
+    line "Post-filter ANN walk (ef / s)" [6.3, 5.3, 4.65, 4.3, 3.6, 3, 2.3]
 ```
 
-Read the two lines' shapes, not their exact crossing pixel: brute-force cost falls in a straight
+Read the two lines' shapes, not their exact crossing pixel. The y-axis is log10, so 7 means 10M
+distance computations and 3 means 1,000. Brute-force cost falls in a straight
 line as the filter gets more selective (fewer rows to scan), while post-filter ANN cost *rises*
 as the filter gets more selective (the graph walk must pull proportionally more candidates to
 find enough survivors) — the two curves cross once, and that crossing point is derived exactly in
-§6.4.
+§6.5.
 
 **Multi-tenant: filtering versus partitioning as two different answers to the same query shape:**
 
@@ -341,9 +342,9 @@ concrete, ordinary cloud instance, to see how much the model choice alone moves 
     54,975,581,389 / 12,416 = 4,428,873 vectors  ~= 4.4M vectors
 
   Compare to the parent's 1536-dim, 1M-vector example on the SAME instance class:
-    at 1536 dims the same 64 GiB holds roughly 8.8M vectors -- exactly 2x, because
-    halving the dimension count halves the per-vector byte cost and nothing else
-    in the arithmetic changed.
+    at 1536 dims (6,272 bytes/vector) the same 64 GiB holds roughly 8.8M vectors,
+    about 2x (1.98x): halving the dimensions halves the raw vector bytes, and
+    the fixed 128-byte edge list keeps the ratio just under 2.
 ```
 
 **The number that matters is not "4.4M vectors," it is the ratio.** Choosing the 3,072-dimension
@@ -694,7 +695,7 @@ page faults.
 A one-bit-per-dimension code discards magnitude entirely, so distances computed against it are a
 rough approximation good enough to narrow a huge candidate pool down to a short list, not good
 enough to be the final answer. In a disk-resident design this shows up explicitly as the two-tier
-layout in §6.1: the compressed (often binary or PQ) copy stays in RAM purely to pick which
+layout in §4.1: the compressed (often binary or PQ) copy stays in RAM purely to pick which
 candidates are worth an SSD read, and the SSD read against the full-precision vector is what
 actually decides the final ranking — skip that read and the binary-quantized ranking ships as the
 answer, at whatever recall loss the compression alone produces.
@@ -889,9 +890,11 @@ maintenance window. Filtering uses StreamingDiskANN's native label support (§4.
 `license_type` values (a small, known, stable set) are indexed as the `smallint[]` label column,
 so licensing filters are answered by in-filter traversal built into the graph itself rather than
 post-filtered — a deliberate choice, because §6.5's crossover math at this corpus size makes any
-selective post-filter path a near-certain overfiltering failure (`s* = sqrt(200/800,000,000) ≈
-0.016%`, meaning almost any license-type filter that isn't the majority category sits well above
-the point where post-filtering would be safe). `in_stock`, which changes far more often than
+selective post-filter path a near-certain overfiltering failure. The cost model alone does not
+show this: `s* = sqrt(200/800,000,000) = 0.05%`, so by raw distance count a post-filter is
+cheaper for almost every license type. Recall is the problem. §6.4 measured recall near 0.1% for
+a plain post-filtered walk at 1% selectivity, and a license type that holds 1% of this catalog
+is 8M images that such a walk would mostly miss. `in_stock`, which changes far more often than
 `license_type` and is closer to boolean, is left as a cheap post-filter with a generous
 oversampling factor rather than baked into the graph, since re-labeling it constantly would defeat
 the purpose of an index-time filter.

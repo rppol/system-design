@@ -139,7 +139,7 @@ Linearizability:
   - About single-object operations (reads/writes to one key/register)
   - Real-time ordering: if op A completes before op B starts, A appears before B
   - No concept of transactions
-  - Used in distributed systems (Zookeeper, etcd, Spanner reads)
+  - Used in distributed systems (ZooKeeper writes, etcd, Spanner reads)
 
 Serializability:
   - About multi-object transactions
@@ -149,7 +149,8 @@ Serializability:
 
 Strict Serializability (= Linearizable + Serializable):
   - Transactions are serializable AND the serial order matches real time
-  - The gold standard; what Spanner and CockroachDB provide
+  - The gold standard; what Spanner provides. CockroachDB stops short: serializable
+    transactions plus linearizable single-key operations, no stale reads
   - Expensive: requires distributed coordination for every transaction
 ```
 
@@ -362,7 +363,8 @@ Value = sum(P) - sum(N)
 ```
 Each write carries a timestamp (Lamport or wall clock)
 On conflict: the write with the higher timestamp wins
-Risk: relies on clock synchronization; Cassandra uses server-side microsecond timestamps
+Risk: relies on clock synchronization; Cassandra uses microsecond write timestamps,
+  set by the client driver by default or by the coordinator
 ```
 
 **OR-Set (Observed-Remove Set)**:
@@ -501,7 +503,7 @@ nodetool repair manually triggers this Merkle-tree comparison; comparing root ha
 
 ## 7. Real-World Examples
 
-**etcd (Raft)**: The most widely deployed Raft implementation. Used by Kubernetes, Patroni, and CockroachDB's range metadata; Consul runs its own Raft implementation rather than embedding etcd. etcd reads are linearizable by default: the leader takes a ReadIndex — its current commit index — confirms with a heartbeat round that it is still leader, then serves the read once its state machine has applied up to that index. Setting the request's `serializable` flag skips that round trip and reads local state from any member, which is fast but may be stale.
+**etcd (Raft)**: The most widely deployed Raft implementation. Used by Kubernetes and Patroni, and its raft library (`etcd-io/raft`) runs inside CockroachDB and TiKV; Consul runs its own Raft implementation rather than embedding etcd. etcd reads are linearizable by default: the leader takes a ReadIndex — its current commit index — confirms with a heartbeat round that it is still leader, then serves the read once its state machine has applied up to that index. Setting the request's `serializable` flag skips that round trip and reads local state from any member, which is fast but may be stale.
 
 **Google Spanner (Paxos)**: Uses Paxos for per-shard replication, with TrueTime enabling external consistency (strict serializability) across shards.
 
@@ -557,7 +559,7 @@ Plotting the Latency/Complexity ratings from the table above onto coordination c
 
 **Assuming distributed caches are linearizable**: A team assumes their Redis replica read is up-to-date. Redis replication is asynchronous — the primary acknowledges the client before the replica has the write — so the replica lag is sub-millisecond on an idle LAN, tens of milliseconds under load, and unbounded when the replica is saturated or resyncing. If they check a rate limit counter on the replica, the counter may be under-reported, allowing rate limit bypass. Fix: for rate limiting, always read from the Redis primary.
 
-**Clock skew invalidating LWW**: Cassandra uses server-side timestamps for LWW conflict resolution. Two servers with a 500ms clock skew can cause "future" writes to be overwritten by "past" writes. NTP is not precise enough for microsecond timestamp ordering. Fix: use Cassandra's lightweight transactions for true linearizable updates when correctness is critical.
+**Clock skew invalidating LWW**: Cassandra resolves conflicts by per-cell write timestamps, which current drivers set on the client by default (the coordinator sets them otherwise). Two machines with a 500ms clock skew can cause "future" writes to be overwritten by "past" writes. NTP is not precise enough for microsecond timestamp ordering. Fix: use Cassandra's lightweight transactions for true linearizable updates when correctness is critical.
 
 **Raft split-vote delaying election**: In a 5-node Raft cluster, all nodes have the same election timeout (bad configuration). All 5 become candidates simultaneously. None gets a majority. Election repeats. System is unavailable for seconds. Fix: randomize election timeouts (Raft's design assumes randomization, e.g., 150–300ms random range). Production: etcd uses 1000–2000ms randomized range.
 
@@ -618,10 +620,10 @@ Row 2 versus row 4 is the reason etcd widened the range beyond the paper's sugge
 | etcd         | Raft         | Linearizable reads (ReadIndex)|
 | ZooKeeper    | Zab          | Sequential consistency        |
 | Consul       | Raft         | `default`: strong except a brief window at leader change; `consistent` for guaranteed linearizable |
-| CockroachDB  | Raft         | Strict serializability        |
+| CockroachDB  | Raft         | Serializable, linearizable single-key ops (not strict serializability) |
 | Spanner      | Paxos+TrueTime| Strict serializability       |
 | Cassandra    | None/Paxos(LWT)| Eventual (tunable with CL)  |
-| DynamoDB     | Quorum-based | Eventual (ConsistentRead=false) or Strong |
+| DynamoDB     | Multi-Paxos per partition | Eventual (ConsistentRead=false) or Strong |
 | Redis        | None (async) | Eventual (replica reads)     |
 | Cassandra (6.0, alpha) | Accord (leaderless) | Strict serializable transactions |
 
@@ -632,9 +634,9 @@ Row 2 versus row 4 is the reason etcd widened the range beyond the paper's sugge
 **Q: What is the difference between linearizability and serializability?**
 **Short:** Linearizability orders single-object operations by real time, while serializability only requires a valid serial order for transactions.
 
-Linearizability orders single-object operations in real time; serializability orders multi-object transactions in any equivalent serial order. Linearizability is a consistency model for single-object operations: once a write completes, all subsequent reads (from any node) must return that value or a later one, and the ordering of all operations must be consistent with real-world time. Serializability is an isolation level for multi-object transactions: concurrent transactions must produce a result equivalent to some serial execution order, but that order need not match wall-clock time. Strict serializability combines both: transactions are serializable AND the serial order is consistent with real time. Spanner and CockroachDB provide strict serializability.
+Linearizability orders single-object operations in real time; serializability orders multi-object transactions in any equivalent serial order. Linearizability is a consistency model for single-object operations: once a write completes, all subsequent reads (from any node) must return that value or a later one, and the ordering of all operations must be consistent with real-world time. Serializability is an isolation level for multi-object transactions: concurrent transactions must produce a result equivalent to some serial execution order, but that order need not match wall-clock time. Strict serializability combines both: transactions are serializable AND the serial order is consistent with real time. Spanner provides strict serializability; CockroachDB provides serializability with linearizable single-key operations, which is weaker.
 
-**Q: Explain how Raft achieves consensus and what happens when the leader fails.**
+**Q: How does Raft achieve consensus and what happens when the leader fails?**
 **Short:** Raft commits log entries once a quorum acknowledges them, and a new leader is elected within one randomized election timeout after a failure.
 
 Raft maintains a replicated log. The leader receives all writes, appends them to its log, and sends AppendEntries RPCs to followers. An entry is committed once a quorum (N/2+1) acknowledges it. When the leader fails: followers stop receiving heartbeats, their election timeouts expire (randomized 150–300ms), and one becomes a candidate. The candidate increments its term and sends RequestVote RPCs. Other nodes grant votes only if the candidate's log is at least as up-to-date as theirs. The candidate with the most up-to-date log wins, ensuring no committed entries are lost. A new leader is elected within one election timeout period (150–300ms + network RTT).
@@ -664,7 +666,7 @@ CRDTs are data structures whose merge is commutative, associative and idempotent
 
 Causal consistency guarantees that causally related operations are seen in the same order by all nodes. If Alice posts a comment and Bob replies, every node must see Alice's comment before Bob's reply. Causally concurrent operations (no happens-before relationship) may be seen in different orders on different nodes. Vector clocks implement causality tracking: each node maintains a vector of logical timestamps (one per node). When sending a message, a node increments its own counter and attaches the vector. The receiver updates its vector (element-wise max) and processes the message only if all causally preceding messages have been received (the sender's vector ≤ receiver's current vector).
 
-**Q: Explain the difference between read-your-writes and monotonic reads consistency.**
+**Q: What is the difference between read-your-writes and monotonic reads consistency?**
 **Short:** Read-your-writes guarantees seeing your own prior writes, while monotonic reads guarantees reads never move backward in time.
 
 Read-your-writes guarantees that a client always sees the effects of its own prior writes. If you update your profile, you will see the updated profile on your next read, even if it was replicated asynchronously. Monotonic reads guarantee that a client's reads never go backward: if you see a write at time T, you will never subsequently see a state from before T. Read-your-writes and monotonic reads are orthogonal: a system can provide one without the other. Sticky sessions (always reading from the same replica) provide monotonic reads; routing post-write reads to the primary provides read-your-writes.
@@ -684,10 +686,10 @@ Cassandra uses a tunable consistency model. Each write goes to the Snitch-determ
 
 PACELC extends CAP by noting that the latency-consistency tradeoff exists even in the absence of partitions. CAP only addresses the partition scenario. PACELC says: during a Partition (P), choose between Availability (A) and Consistency (C); Else (E, no partition), choose between Latency (L) and Consistency (C). Example: Cassandra is PA/EL — during partitions it chooses availability; in normal operation it sacrifices consistency for low latency. CockroachDB is PC/EC — during partitions it chooses consistency (rejects writes without quorum); in normal operation it sacrifices latency (Raft coordination) for consistency.
 
-**Q: Explain Paxos phases and how it differs from Raft.**
+**Q: What are the Paxos phases and how does Paxos differ from Raft?**
 **Short:** Classic Paxos needs two negotiation phases per decision, while Raft's fixed leader collapses this to one round per log entry.
 
-Classic Paxos runs two phases per decision (Prepare/Promise, then Accept/Accepted), while Raft fixes a single leader and needs only one round per entry. Phase 1 (Prepare/Promise) — the proposer sends a Prepare(n) with a ballot number n to acceptors; acceptors promise not to accept ballots < n and return the highest accepted value they know. Phase 2 (Accept/Accepted) — if a quorum promises, the proposer sends Accept(n, value) with the highest-valued promised value; acceptors accept if no higher ballot was promised. Multi-Paxos adds a leader who runs Phase 1 once and uses Phase 2 for subsequent decisions, reducing to 1 RTT per decision (same as Raft). Raft is more prescriptive: one leader, strict log ordering (no gaps), and a well-defined leader election algorithm — Raft is easier to implement correctly.
+Classic Paxos runs two phases per decision (Prepare/Promise, then Accept/Accepted), while Raft fixes a single leader and needs only one round per entry. Phase 1 (Prepare/Promise) — the proposer sends a Prepare(n) with a ballot number n to acceptors; acceptors promise not to accept ballots < n and return the highest accepted value they know. Phase 2 (Accept/Accepted) — if a quorum promises, the proposer sends Accept(n, value), where value is the one from the highest-numbered proposal any acceptor reported as accepted, or its own value if none did; acceptors accept if no higher ballot was promised. Multi-Paxos adds a leader who runs Phase 1 once and uses Phase 2 for subsequent decisions, reducing to 1 RTT per decision (same as Raft). Raft is more prescriptive: one leader, strict log ordering (no gaps), and a well-defined leader election algorithm — Raft is easier to implement correctly.
 
 **Q: What is the split-brain problem in consensus systems and how is it prevented?**
 **Short:** Raft prevents split-brain because only the partition holding a true quorum of nodes can ever elect a leader.
@@ -717,7 +719,7 @@ Lamport timestamps are a single monotonically increasing counter per node. They 
 **Q: What is the Zab protocol and how does it relate to Paxos?**
 **Short:** Zab is ZooKeeper's Paxos-like protocol, but its prefix-ordering property lets a new leader recover history without Paxos's log gaps.
 
-Zab (ZooKeeper Atomic Broadcast) is the consensus protocol underlying ZooKeeper. It is similar to Multi-Paxos but optimized for primary-backup replication: a single leader (primary) handles all writes, broadcasts them to followers, and waits for a quorum to acknowledge before committing. Zab has two phases: leader election (similar to Paxos Phase 1) and active messaging (similar to Multi-Paxos Phase 2 with the leader established). Key difference from classic Paxos: Paxos agrees on each log slot independently, so a leader can end up with gaps that must be filled with no-ops, whereas Zab has a **prefix ordering** property — a new leader recovers an entire history, not one instance at a time, and a prefix of every primary's state changes is delivered in order. Raft reaches the same gap-free property by a different route (append-only log plus the election restriction), which is why Zab and Raft resemble each other more than either resembles classic Paxos; Zab pays for it with an extra synchronization phase during recovery. ZooKeeper's consistency guarantee is sequential consistency (not linearizable by default, though linearizable reads can be achieved with `sync()` before read).
+Zab (ZooKeeper Atomic Broadcast) is the consensus protocol underlying ZooKeeper. It is similar to Multi-Paxos but optimized for primary-backup replication: a single leader (primary) handles all writes, broadcasts them to followers, and waits for a quorum to acknowledge before committing. Zab has two phases: leader election (similar to Paxos Phase 1) and active messaging (similar to Multi-Paxos Phase 2 with the leader established). Key difference from classic Paxos: Paxos agrees on each log slot independently, so a leader can end up with gaps that must be filled with no-ops, whereas Zab has a **prefix ordering** property — a new leader recovers an entire history, not one instance at a time, and a prefix of every primary's state changes is delivered in order. Raft reaches the same gap-free property by a different route (append-only log plus the election restriction), which is why Zab and Raft resemble each other more than either resembles classic Paxos; Zab pays for it with an extra synchronization phase during recovery. ZooKeeper's consistency guarantee is linearizable writes and sequentially consistent reads (reads are not linearizable by default, though linearizable reads can be achieved with `sync()` before read).
 
 **Q: How does DynamoDB implement tunable consistency?**
 **Short:** ConsistentRead chooses between reading from the partition leader for strong consistency or any replica for cheaper eventual consistency.

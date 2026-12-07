@@ -350,7 +350,7 @@ The current version has `valid_to = infinity`.
 
 The full SCD catalogue (types 0 to 7) is taught in
 [Data Warehouse Modeling](../../data_warehouse_modeling/data_warehouse_modeling.md) §4.3; this design
-uses four of them:
+uses five of them:
 
 | Type | Kimball name | Behaviour | Used here for |
 |---|---|---|---|
@@ -955,7 +955,7 @@ with `AT TIME ZONE`, and add `order_date_local` per region as a separate dimensi
 | `fct_payment` | 3.0B | 110 GB |
 | `fct_refund_line` | 0.3B | 12 GB |
 | `fct_inventory_daily` (3M SKUs x 1,825 days) | 5.5B | 160 GB |
-| `dim_customer` (with mini-dimension) | ~190M | 15 GB |
+| `dim_customer` (with mini-dimension; 25M + 25K x 1,825 days) | ~71M | 6 GB |
 | `dim_product` | ~25M | 3 GB |
 | Raw layer (Iceberg, 90 days of CDC) | n/a | 4 TB |
 | **Total** | | **~4.5 TB** |

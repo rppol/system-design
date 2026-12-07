@@ -14,10 +14,11 @@ number. The only variable a designer controls is **how many rows have to pay it*
 
 That reframes the whole problem. The question is never "how do we make global writes fast" —
 it is "**which rows are global, and which rows are local?**" A user's shopping cart is only
-ever written from one continent, so it should live in a quorum that never leaves that
-continent and commit in single-digit milliseconds. A product's global inventory counter is
-written from everywhere, so it must pay the cross-region round trip, and the design's job is to
-make sure the cart write does not pay it too.
+ever written from one continent, so it should live in a quorum that stays near that continent
+and commit in the time it takes to reach one nearby region. A product's stock is drawn down
+from everywhere, and the naive answer, one global counter, forces every order through an
+ocean-crossing commit. The design instead gives each region its own share of the stock to spend
+locally, and moves stock between regions in the background (§4.4).
 
 The second insight is that **reads have an escape hatch writes do not**. A follower replica in
 your own region already holds the data; what it lacks is certainty that it is current. If the
@@ -65,12 +66,15 @@ will — the read is served locally at 2 ms instead of crossing an ocean at 70 m
 
 ### Assumptions, stated because the design depends on them
 
-- Three primary serving regions: **`us-east-1`, `eu-west-1`, `ap-southeast-1`**. Additional
-  witness/tiebreaker capacity is available in `us-west-2` and `eu-central-1`.
+- Three primary serving regions: **`us-east-1`, `eu-west-1`, `ap-southeast-1`**. Partner
+  regions for region survival are available in `us-east-2`, `eu-central-1`, `eu-west-3` and
+  `ap-northeast-1`.
 - Users are **geographically sticky**: writes originate from one region more than 99% of the
   time. This is what makes `REGIONAL BY ROW` viable, and it is worth confirming out loud.
-- Inventory is **not** partitionable by region — a single SKU's stock is drawn down worldwide.
-  If it were, most of the hard part of this design would disappear (§11).
+- Inventory is **not** physically partitioned by region: one stock pool backs every region's
+  sales. The design partitions it logically, as per-region allocations (§4.4), and pays for that
+  with a rebalancer. If stock were physical per region, most of the hard part would disappear
+  (§11).
 - "Strictly consistent" for inventory means **linearizable**: once a decrement commits, no
   subsequent read anywhere can observe the pre-decrement value.
 
@@ -97,6 +101,7 @@ Theoretical RTT (fibre only, no routing, no switching):
   us-east-1 <-> ap-southeast-1   31,000 km x 4.9 us/km = 152 ms
 
 Measured AWS inter-region RTT (typical observed, mid-2026):
+  us-east-1 <-> us-east-2        ~ 12 ms
   us-east-1 <-> us-west-2        ~ 61 ms
   us-east-1 <-> eu-west-1        ~ 68-70 ms
   us-east-1 <-> ap-southeast-1   ~ 220 ms
@@ -120,13 +125,19 @@ Leader in us-east-1, replicas in us-east-1, eu-west-1, ap-southeast-1
 Leader in us-east-1, replicas in us-east-1, us-west-2, eu-west-1
   nearest peer = us-west-2 at ~61 ms  ->  write floor ~61 ms
 
+Leader in us-east-1, 5 voters: 2 in us-east-1, 2 in us-east-2, 1 elsewhere
+  quorum = 3 of 5 => leader + local peer + nearest remote peer
+  nearest remote peer = us-east-2 at ~12 ms  ->  write floor ~12 ms
+
 Leader in us-east-1, replicas all in us-east-1 AZs
   nearest peer = another AZ at ~0.5-1 ms  ->  write floor ~1-2 ms
 ```
 
-**This is the entire argument for regional tables.** The same write, on the same engine, is
-either 2 ms or 69 ms depending only on where its replicas are — a design that puts every table
-in a global quorum has chosen 69 ms for the shopping cart, for nothing.
+**This is the entire argument for regional tables.** The same write, on the same engine, costs
+1-2 ms, ~12 ms or ~69 ms depending only on where its replicas are. RPO = 0 on a region loss
+rules out the 1-2 ms case, because a committed write must already sit in a second region, so
+the design pays for the nearest second region and nothing more. A design that puts every table
+in a global quorum has chosen 69 ms or worse for the shopping cart, for nothing.
 
 ### Throughput and footprint
 
@@ -154,16 +165,19 @@ Reads:
 
 ### Storage
 
-| Table | Rows | Bytes/row | Logical | With RF=3 |
+| Table | Rows | Bytes/row | Logical | With RF=5 |
 |---|---|---|---|---|
-| `users` | 200 M | 400 | 80 GB | 240 GB |
-| `products` | 50 M | 1,200 | 60 GB | 180 GB |
-| `inventory` | 50 M | 80 | 4 GB | 12 GB |
-| `orders` (3 yr) | 13 B | 200 | 2.6 TB | 7.8 TB |
-| `order_lines` (3 yr) | 31 B | 120 | 3.7 TB | 11.1 TB |
-| `payment_auth` (3 yr) | 13 B | 150 | 1.95 TB | 5.85 TB |
-| `idempotency_keys` (24 h) | 3.5 B | 90 | 315 GB | 945 GB |
-| **Total** | | | **~8.7 TB** | **~26 TB** |
+| `users` | 200 M | 400 | 80 GB | 400 GB |
+| `products` | 50 M | 1,200 | 60 GB | 300 GB |
+| `inventory` | 50 M | 80 | 4 GB | 20 GB |
+| `orders` (3 yr) | 13 B | 200 | 2.6 TB | 13 TB |
+| `order_lines` (3 yr) | 31 B | 120 | 3.7 TB | 18.5 TB |
+| `payment_auth` (3 yr) | 13 B | 150 | 1.95 TB | 9.75 TB |
+| `idempotency_keys` (24 h) | 3.5 B | 90 | 315 GB | 1.6 TB |
+| **Total** | | | **~8.7 TB** | **~43.5 TB** |
+
+`SURVIVE REGION FAILURE` (§4.7) raises the replication factor from 3 to 5. `GLOBAL` tables also
+add a non-voting replica in each region that holds no voter, which the table leaves out.
 
 ```
 Treat 40,000/s as a sustained global peak and work backwards:
@@ -235,7 +249,7 @@ flowchart LR
     NodeEU@{ icon: "logos:cockroachdb-icon", form: "square", label: "DB nodes<br/>eu-west-1", pos: "b", h: 44 }
     NodeAP@{ icon: "logos:cockroachdb-icon", form: "square", label: "DB nodes<br/>ap-southeast-1", pos: "b", h: 44 }
 
-    NodeNA <-->|"Raft: ~61ms<br/>to nearest quorum"| NodeEU
+    NodeNA <-->|"Raft: GLOBAL tables<br/>and stock moves"| NodeEU
     NodeEU <-->|"Raft"| NodeAP
     NodeNA <-->|"Raft"| NodeAP
 
@@ -252,24 +266,27 @@ flowchart LR
 ```
 
 *Every user reaches the app tier in their own region. Whether that DB access stays local or
-crosses an ocean is decided per table by its locality setting (§4.1), not by the topology.*
+crosses an ocean is decided per table by its locality setting (§4.1), not by the topology. The
+partner regions (`us-east-2`, `eu-central-1`, `eu-west-3`, `ap-northeast-1`) hold each row's
+second-region voters and are left out of the picture.*
 
 ### The table-locality map — the actual design
 
 | Table | Locality | Why | Write latency |
 |---|---|---|---|
-| `users` | `REGIONAL BY ROW`, home region = residency region | User writes originate in one region; EU rows are legally pinned to EU | ~2-5 ms in home region |
-| `sessions` | `REGIONAL BY ROW` | Same, and extremely write-heavy | ~2-5 ms |
-| `orders`, `order_lines` | `REGIONAL BY ROW`, home = buyer's region | Written once from the buyer's region, read from anywhere | ~2-5 ms |
-| `payment_auth` | `REGIONAL BY ROW`, home = buyer's region | Write-once, region-local | ~2-5 ms |
-| `idempotency_keys` | `REGIONAL BY ROW` | Only ever read by the region that wrote it | ~2-5 ms |
-| `inventory` | **`GLOBAL`** | Decremented from every region; must be linearizable everywhere | **~61-70 ms writes**, ~1 ms reads |
-| `products` | **`GLOBAL`** | Read constantly everywhere, written rarely by one seller | ~61-70 ms writes, ~1 ms reads |
-| `currencies`, `tax_rates`, `regions` | **`GLOBAL`** | Reference data; read on every order, written monthly | ~61-70 ms writes, ~1 ms reads |
+| `users` | `REGIONAL BY ROW`, home region = residency region | User writes originate in one region; EU rows stay in the EU super region (§4.2) | one RTT to the nearest partner region: ~12-25 ms, ~70 ms in APAC |
+| `sessions` | `REGIONAL BY ROW` | Same, and extremely write-heavy | same |
+| `orders`, `order_lines` | `REGIONAL BY ROW`, home = buyer's region | Written once from the buyer's region, read from anywhere | same |
+| `payment_auth` | `REGIONAL BY ROW`, home = buyer's region | Write-once, region-local | same |
+| `idempotency_keys` | `REGIONAL BY ROW` | Only ever read by the region that wrote it | same |
+| `inventory` | `REGIONAL BY ROW`, one row per (SKU, region) | Each region spends its own allocation of a SKU's stock; each row is linearizable and never goes below zero | same, plus a rare cross-region borrow (§4.4) |
+| `products` | **`GLOBAL`** | Read constantly everywhere, written rarely by one seller | **several hundred ms writes** (commit wait), ~1 ms reads |
+| `currencies`, `tax_rates`, `regions` | **`GLOBAL`** | Reference data; read on every order, written monthly | several hundred ms writes, ~1 ms reads |
 
-**That table is the answer to the interview question.** Six of eight tables never pay a
-cross-region round trip; the two that do genuinely must, and one of them (`products`) pays it on
-a write path that runs a few thousand times a day, not a second.
+**That table is the answer to the interview question.** Every table on the order path is
+`REGIONAL BY ROW`, so an order commits against its home region plus one nearby partner and
+never crosses an ocean. Only the `GLOBAL` tables pay commit wait, and sellers and admins write
+them a few thousand times a day, never on the order path.
 
 ### Request flow — placing an order
 
@@ -278,27 +295,27 @@ sequenceDiagram
     participant U as User (EU)
     participant A as App tier (eu-west-1)
     participant R as Redis (eu-west-1)
-    participant D as DB leaseholder (eu-west-1)
-    participant G as GLOBAL range leaseholder
+    participant D as DB leaseholders (eu-west-1)
+    participant P as Partner voters (EU super region)
 
     U->>A: POST /orders (Idempotency-Key)
-    A->>R: SETNX idem:key
-    R-->>A: acquired
+    A->>R: SET idem:key NX EX 86400
+    R-->>A: OK, acquired
     A->>D: BEGIN
-    A->>D: INSERT orders, order_lines (REGIONAL BY ROW, eu-west-1)
-    Note over D: local Raft quorum inside eu-west-1 AZs, ~2 ms
-    A->>G: UPDATE inventory SET qty = qty - n WHERE sku = ? AND qty >= n
-    Note over G: GLOBAL range. Non-voting replicas everywhere,<br/>voting quorum pays one cross-region RTT
-    G-->>A: 1 row updated
+    A->>D: INSERT orders, order_lines (home eu-west-1)
+    A->>D: UPDATE inventory SET available = available - n<br/>WHERE sku = ? AND home_region = 'eu-west-1' AND available >= n
+    D-->>A: 1 row updated
     A->>D: INSERT payment_auth
     A->>D: COMMIT
+    D->>P: Raft append to the nearest partner voter
+    P-->>D: quorum acked, ~15-25 ms
     D-->>A: committed
-    A->>R: SET idem:key = order_id, EX 86400
+    A->>R: SET idem:key order_id XX EX 86400
     A-->>U: 201 Created
 ```
 
-*The order rows commit at regional speed; only the inventory decrement pays the global price,
-and once per order regardless of basket size.*
+*Every row the order touches is homed in `eu-west-1`, so the commit needs one round trip to the
+nearest EU partner region and never crosses an ocean.*
 
 ---
 
@@ -310,18 +327,19 @@ and once per order regardless of basket size.*
 -- Database-level: which regions exist, and what we survive.
 CREATE DATABASE marketplace
   PRIMARY REGION "eu-west-1"
-  REGIONS "us-east-1", "ap-southeast-1"
+  REGIONS "eu-central-1", "eu-west-3", "us-east-1", "us-east-2",
+          "ap-southeast-1", "ap-northeast-1"
   SURVIVE REGION FAILURE;
 
--- REGIONAL BY ROW: each row names its own home region in a hidden column.
+-- REGIONAL BY ROW AS <col>: <col> must use the database's region enum type.
 CREATE TABLE users (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email         STRING NOT NULL,
   full_name     STRING NOT NULL,
   address_line  STRING,
-  residency     STRING NOT NULL,           -- 'eu-west-1' | 'us-east-1' | 'ap-southeast-1'
+  residency     crdb_internal_region NOT NULL,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE INDEX users_email_idx (email)
+  UNIQUE INDEX users_email_idx (email)   -- checked in every region on INSERT: signup only
 ) LOCALITY REGIONAL BY ROW AS residency;
 
 CREATE TABLE orders (
@@ -330,20 +348,22 @@ CREATE TABLE orders (
   status        STRING NOT NULL,
   total_minor   INT8 NOT NULL,
   currency      STRING NOT NULL,
-  home_region   STRING NOT NULL,
+  home_region   crdb_internal_region NOT NULL,
   placed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   INDEX orders_user_idx (user_id, placed_at DESC)
 ) LOCALITY REGIONAL BY ROW AS home_region;
 
--- GLOBAL: fast reads everywhere, writes pay the cross-region round trip.
+-- One row per (SKU, region): each region spends its own allocation locally.
 CREATE TABLE inventory (
-  sku           STRING PRIMARY KEY,
+  sku           STRING NOT NULL,
+  home_region   crdb_internal_region NOT NULL,
   available     INT8 NOT NULL CHECK (available >= 0),
   reserved      INT8 NOT NULL DEFAULT 0,
-  version       INT8 NOT NULL DEFAULT 0,
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
-) LOCALITY GLOBAL;
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (sku, home_region)
+) LOCALITY REGIONAL BY ROW AS home_region;
 
+-- GLOBAL: fast reads everywhere, writes wait out commit wait.
 CREATE TABLE products (
   sku           STRING PRIMARY KEY,
   seller_id     UUID NOT NULL,
@@ -359,40 +379,42 @@ range's leaseholder publishes a *closed timestamp* slightly in the future and ev
 agrees not to accept a write with a timestamp below it. Any replica can therefore serve a read
 at or below that closed timestamp **locally and linearizably**, because it knows no write can
 retroactively appear before it. The cost is paid on the write side: a write must wait out that
-future-dated window before it commits, which is why `GLOBAL` tables have slow writes and
+future-dated window before it commits. The window grows with `--max-offset`, so at the default
+500 ms a `GLOBAL` write takes on the order of 800 ms, and several hundred ms after lowering it
+to 250 ms. That is why `GLOBAL` tables have slow writes and
 non-negotiably fast reads. It is a deliberate inversion of the usual replication tradeoff and it
 is exactly right for reference data.
 
 **What `REGIONAL BY ROW` actually does.** It adds a hidden `crdb_region` column (here backed by
 the explicit `residency`/`home_region` column), partitions every index by it, and pins each
-partition's voting replicas to its home region. A row's Raft quorum is then three AZs inside
-one region — a ~1-2 ms round trip. The rows are still readable from everywhere; only the *write
-quorum* is regional.
+partition's leaseholder to its home region. Voter placement follows the survival goal. Under
+`SURVIVE ZONE FAILURE` all three voters sit in the home region and a commit takes ~1-2 ms. Under
+`SURVIVE REGION FAILURE` two of five voters sit at home and three in other regions, so a commit
+needs one round trip to the nearest of them (§4.7). Reads stay local either way, and the rows
+are still readable from everywhere.
 
 ### 4.2 The residency constraint, enforced rather than documented
 
-`REGIONAL BY ROW` ([NewSQL & Distributed SQL](../../newsql_and_distributed_sql/newsql_and_distributed_sql.md)) places the leaseholder and voting replicas in the home region, but a
-`SURVIVE REGION FAILURE` database needs voters in other regions to survive one — which means EU
-personal data has replicas outside the EU. That is not acceptable for the residency
-requirement, so the two constraints must be reconciled explicitly:
+`REGIONAL BY ROW` ([NewSQL & Distributed SQL](../../newsql_and_distributed_sql/newsql_and_distributed_sql.md)) places the leaseholder and two voters in the home region, but a
+`SURVIVE REGION FAILURE` database puts the other three voters in other regions. With no further
+rule, EU personal data then has replicas outside the EU. That is not acceptable for the
+residency requirement, so the two constraints must be reconciled explicitly:
 
 ```sql
--- Split the survival goal by table, not by database.
--- EU personal data: survive AZ failure only, never leaves the EU.
-ALTER DATABASE marketplace SET SECONDARY REGION "eu-central-1";
-
-ALTER TABLE users CONFIGURE ZONE USING
-  num_replicas = 5,
-  constraints = '{"+region=eu-west-1": 3, "+region=eu-central-1": 2}',
-  lease_preferences = '[[+region=eu-west-1]]';
+-- Every replica of a row homed in a member region stays inside the super region.
+-- A super region with REGION survival needs at least three member regions.
+ALTER DATABASE marketplace ADD SUPER REGION "eu"
+  VALUES "eu-west-1", "eu-central-1", "eu-west-3";
 ```
 
-The reconciliation is a **second EU region as the survival partner**. `users` rows homed in the
-EU now survive the loss of `eu-west-1` by failing over to `eu-central-1`, without a single byte
-leaving the EU. The same pattern applies per residency group: NA rows replicate across
-`us-east-1` and `us-west-2`, APAC across `ap-southeast-1` and `ap-northeast-1`.
+The reconciliation is a **super region of three EU regions**. A row homed in an EU region keeps
+all five replicas inside those three (2+2+1), so it survives the loss of `eu-west-1` with a
+quorum left and without a single byte leaving the EU. Two EU regions are not enough: with only
+two, one of them must hold three of the five voters, and losing that region loses the quorum.
+NA and APAC rows have no residency rule, so each home region needs only a nearby partner:
+`us-east-2` for `us-east-1`, `ap-northeast-1` for `ap-southeast-1`.
 
-This costs six serving regions instead of three (Pitfall 7 in §9). GDPR controls beyond replica
+This costs seven serving regions instead of three (Pitfall 7 in §9). GDPR controls beyond replica
 placement are in [Database Security & Compliance](../../database_security_and_compliance/database_security_and_compliance.md).
 
 ### 4.3 Follower and stale reads — the read escape hatch
@@ -431,8 +453,8 @@ The read-routing rule the application enforces:
 | Read | Consistency | Mechanism | Latency |
 |---|---|---|---|
 | Product page | 10 s stale acceptable | `with_max_staleness('10s')` on a `GLOBAL` table | ~1 ms |
-| Inventory shown on the page | 10 s stale acceptable | same — the *display* is advisory | ~1 ms |
-| Inventory at checkout | **linearizable** | strong read inside the order transaction | ~61-70 ms |
+| Inventory shown on the page | 4.2 s stale acceptable | `follower_read_timestamp()` sum over every region's allocation, the *display* is advisory | ~2 ms |
+| Inventory at checkout | **linearizable** | strong read of the home-region allocation inside the order transaction | ~2 ms read, commits with the order |
 | Session lookup | strong, own region | `REGIONAL BY ROW`, local leaseholder | ~2 ms |
 | Order history | 4.2 s stale acceptable | `follower_read_timestamp()` | ~2 ms |
 | Order just placed by this user | **read-your-writes** | strong read, or route to home region | ~2 ms (own region) |
@@ -444,21 +466,22 @@ pay 70 ms on every page view for a guarantee the page does not need.
 
 ### 4.4 The hot-row problem, and the fix
 
-The flash sale is the real engineering problem: 40,000 orders/second against a handful of SKUs.
-Every one of those orders wants to write the same `inventory` row, which is a `GLOBAL` range
-with a ~61-70 ms commit. Serialized, that row supports **about 15 writes per second**. The
-requirement is 40,000.
+The flash sale is the real engineering problem: 40,000 orders/second in one region against a
+handful of SKUs. Every one of those orders wants to write the same `inventory` allocation row,
+and its commit needs one round trip to the nearest partner region, ~12 ms from `us-east-1` to
+`us-east-2`. Serialized, that row supports **about 80 writes per second**. The requirement is
+40,000.
 
 **Broken — the obvious implementation:**
 
 ```python
-# BROKEN. Correct, and capable of ~15 orders/second on a hot SKU.
-def place_order(conn, user_id, sku, qty, idem_key):
+# BROKEN. Correct, and capable of ~80 orders/second on a hot SKU.
+def place_order(conn, user_id, sku, qty, idem_key, region):
     with conn.transaction():
         cur = conn.execute(
-            "UPDATE inventory SET available = available - %s, version = version + 1 "
-            "WHERE sku = %s AND available >= %s RETURNING available",
-            (qty, sku, qty))
+            "UPDATE inventory SET available = available - %s "
+            "WHERE sku = %s AND home_region = %s AND available >= %s RETURNING available",
+            (qty, sku, region, qty))
         if cur.rowcount == 0:
             raise OutOfStock(sku)
         order_id = conn.execute(
@@ -466,10 +489,11 @@ def place_order(conn, user_id, sku, qty, idem_key):
             "VALUES (%s,'PLACED',%s,%s,%s) RETURNING id",
             (user_id, total, currency, region)).fetchone()[0]
         ...
-# Every concurrent order contends on ONE row in a GLOBAL range.
-# CockroachDB detects the conflict and one transaction restarts.
-# At 40,000/s the restart rate approaches 100%: livelock.
-# Symptom: TransactionRetryWithProtoRefreshError storm, throughput near zero,
+# Every concurrent order contends on ONE row. CockroachDB queues writers on
+# the row lock, and waiters that time out or hit a serialization conflict
+# restart. At 40,000/s the queue grows without bound, client timeouts fire,
+# and their retries add load: goodput falls toward zero, like a livelock.
+# Symptom: lock waits plus a TransactionRetryWithProtoRefreshError storm,
 # p99 in the tens of seconds. The database is not slow; it is doing exactly
 # what you asked, 40,000 times, for one row.
 ```
@@ -477,18 +501,18 @@ def place_order(conn, user_id, sku, qty, idem_key):
 **Fixed — shard the counter, and reserve regionally.**
 
 ```sql
--- Split each SKU's stock into N shards. Contention drops by a factor of N.
+-- Split a region's allocation of a SKU into N shards. Contention drops by a factor of N.
 CREATE TABLE inventory_shard (
-  sku        STRING NOT NULL,
-  shard_id   INT2   NOT NULL,       -- 0..63
-  available  INT8   NOT NULL CHECK (available >= 0),
-  PRIMARY KEY (sku, shard_id)
-) LOCALITY GLOBAL;
+  sku         STRING NOT NULL,
+  home_region crdb_internal_region NOT NULL,
+  shard_id    INT2   NOT NULL,       -- 0..63
+  available   INT8   NOT NULL CHECK (available >= 0),
+  PRIMARY KEY (sku, home_region, shard_id)
+) LOCALITY REGIONAL BY ROW AS home_region;
 
--- For a flash-sale SKU, allocate the stock across shards, weighted by
--- expected regional demand so a region drains its own shards first.
-INSERT INTO inventory_shard (sku, shard_id, available)
-SELECT 'SKU-9001', s, 10000 / 64 FROM generate_series(0, 63) AS s;
+-- For a flash-sale SKU, spread the region's allocation across the shards.
+INSERT INTO inventory_shard (sku, home_region, shard_id, available)
+SELECT 'SKU-9001', 'us-east-1', s, 10000 / 64 FROM generate_series(0, 63) AS s;
 ```
 
 ```python
@@ -499,7 +523,7 @@ import random
 SHARDS = 64
 MAX_SHARD_ATTEMPTS = 6
 
-def reserve(conn, sku, qty):
+def reserve(conn, sku, qty, region):
     tried = set()
     for _ in range(MAX_SHARD_ATTEMPTS):
         shard = random.randrange(SHARDS)
@@ -508,23 +532,24 @@ def reserve(conn, sku, qty):
         tried.add(shard)
         cur = conn.execute(
             "UPDATE inventory_shard SET available = available - %s "
-            "WHERE sku = %s AND shard_id = %s AND available >= %s "
+            "WHERE sku = %s AND home_region = %s AND shard_id = %s AND available >= %s "
             "RETURNING available",
-            (qty, sku, shard, qty))
+            (qty, sku, region, shard, qty))
         if cur.rowcount == 1:
             return shard
-    # Every shard we sampled was empty. Confirm globally before saying no --
+    # Every shard we sampled was empty. Check the whole region before saying no --
     # a stale "sold out" on a SKU that still has stock is a lost sale.
     total = conn.execute(
-        "SELECT coalesce(sum(available),0) FROM inventory_shard WHERE sku = %s",
-        (sku,)).fetchone()[0]
+        "SELECT coalesce(sum(available),0) FROM inventory_shard "
+        "WHERE sku = %s AND home_region = %s",
+        (sku, region)).fetchone()[0]
     if total >= qty:
         raise ShardStarvation(sku)      # retryable: rebalance shards, retry
-    raise OutOfStock(sku)
+    raise RegionDrained(sku)            # borrow from another region, then retry
 
 def place_order(conn, user_id, sku, qty, idem_key, region):
     with conn.transaction():
-        shard = reserve(conn, sku, qty)
+        shard = reserve(conn, sku, qty, region)
         order_id = conn.execute(
             "INSERT INTO orders (user_id, status, total_minor, currency, home_region) "
             "VALUES (%s,'PLACED',%s,%s,%s) RETURNING id",
@@ -536,31 +561,37 @@ def place_order(conn, user_id, sku, qty, idem_key, region):
 ```
 
 ```
-Contention math:
-  1 row,  ~61 ms serialized commit   ->  ~16 writes/s
-  64 shards, each ~61 ms             ->  ~1,050 writes/s
+Contention math (home us-east-1, nearest partner us-east-2 at ~12 ms):
+  1 row,  ~12 ms serialized commit   ->  ~80 writes/s
+  64 shards, each ~12 ms             ->  ~5,300 writes/s
 
 Still short of 40,000/s. The second lever is admission control:
   a regional token bucket in Redis grants 40,000/s of ATTEMPTS but the
-  database only ever sees the ~1,050/s that can actually succeed;
+  database only ever sees the ~5,000/s that can actually succeed;
   the rest get a fast 429 or a queue position, which is the correct
   product behaviour for a flash sale anyway.
 
-Third lever, if the SKU is truly global-scale: pre-allocate regional
-BLOCKS. Each region leases 10,000 units into a REGIONAL BY ROW table
-(~2 ms writes -> ~50,000/s per region), and returns the unsold remainder
-to the GLOBAL table when the sale ends. The GLOBAL row is then written
-6 times, not 40,000 times.
+Third lever, for a sale that spans regions: pre-position the stock.
+Before the sale the rebalancer moves each region's expected share into
+that region's allocation, so no order waits on a cross-region borrow
+mid-sale. The unsold remainder flows back when the sale ends.
 ```
+
+**Cross-region borrow.** When a region's allocation cannot cover an order, the app runs one
+transaction that decrements another region's row and increments its own. That transaction
+writes rows homed in two regions, so it pays the round trip to the donor region (~70-220 ms).
+It stays rare because a background rebalancer tops up each region from the demand forecast
+every few minutes. Both rows change in one serializable transaction, so the global total never
+changes and no unit can be sold twice.
 
 **The general principle:** a hot row in a global quorum is a **serialization point**, not a
 throughput problem you scale out of. Split it, batch in front of it, or move it somewhere with a
-cheaper commit — sharding plus regional blocks applies all three.
+cheaper commit. Sharding, admission control and regional allocation apply all three.
 
 ### 4.5 Idempotency across regions
 
 Retries are guaranteed here (flaky mobile networks, an app-tier timeout at 150 ms against a
-70 ms floor, load-balancer retries), and without idempotency a user gets charged twice. The general pattern is in [Distributed Transactions](../../distributed_transactions/distributed_transactions.md).
+commit floor of 12-70 ms, load-balancer retries), and without idempotency a user gets charged twice. The general pattern is in [Distributed Transactions](../../distributed_transactions/distributed_transactions.md).
 
 ```sql
 CREATE TABLE idempotency_keys (
@@ -585,7 +616,8 @@ the state is `COMPLETED`, and reject with a 409 if another request is `IN_FLIGHT
 `REGIONAL BY ROW`, homed where the request arrived. If a retry lands in a *different* region —
 a GeoDNS flap, a client roaming — the read of that key crosses regions and costs 70 ms, but it
 is **correct**, which is the property that matters. Making it `GLOBAL` for uniform latency would
-put every order's first write on the 70 ms path, which is exactly backwards. Accept the rare
+put every order's first write behind commit wait, several hundred ms, which is exactly
+backwards. Accept the rare
 slow retry.
 
 ### 4.6 Clock uncertainty — the failure mode nobody expects
@@ -607,7 +639,8 @@ Uncertain: read at t=100, value written at t=350,
 Three operational consequences that belong in the design:
 
 1. **Lower `--max-offset` to 250 ms in a well-synchronized multi-region cluster.** It halves the
-   uncertainty window and therefore the restart rate. It is safe only if clock synchronization
+   uncertainty window and therefore the restart rate, and it cuts `GLOBAL` table write latency,
+   which waits out that window. It is safe only if clock synchronization
    is genuinely good; the cost of getting it wrong is a correctness violation, not slowness.
 2. **NTP drift monitoring is a correctness alarm, not a hygiene metric.** A node whose clock
    drifts past `max-offset` will **self-terminate** rather than serve possibly-incorrect reads.
@@ -633,21 +666,24 @@ SURVIVE ZONE FAILURE, REGIONAL BY ROW table:
   3 voting replicas, all in the home region, different AZs
   write quorum = 2 of 3, all local        -> ~2 ms writes
   lose an AZ    -> fine
-  lose a REGION -> those rows are UNAVAILABLE until the region returns
+  lose a REGION -> those rows are UNAVAILABLE until the region returns,
+                   and lost for good if the region's disks are
 
 SURVIVE REGION FAILURE, REGIONAL BY ROW table:
-  5 voting replicas: 3 in the home region, 1 each in two others
-  write quorum = 3 of 5 -> can be satisfied entirely within the home region
-                           in the healthy case                  -> still ~2 ms
-  lose the home region -> 2 surviving replicas + others elect a new leaseholder,
-                          quorum now spans regions              -> ~70 ms writes,
+  5 voting replicas: 2 in the home region, 3 in other regions (2+2+1)
+  write quorum = 3 of 5 -> leaseholder + local voter + nearest remote voter
+                                                    -> one RTT to the nearest
+                                                       partner, ~12-25 ms
+  lose the home region -> 3 surviving voters elect a new leaseholder,
+                          writes now come from another region -> ~70 ms+,
                           degraded but AVAILABLE, RPO = 0
 ```
 
-**The property worth naming in an interview:** with 5 replicas and 3 at home, region survival
-costs *nothing* in the healthy case — the local three already form a quorum, and you pay
-cross-region latency only during an actual failure. That is why `SURVIVE REGION FAILURE` is the
-right default for order data even though it sounds expensive.
+**The property worth naming in an interview:** region survival charges every write exactly one
+round trip to the nearest partner region, never more, because the quorum needs only one remote
+voter. RPO = 0 on a region loss is impossible without that round trip: a write acknowledged
+only inside one region dies with it. So the partner must be close, `us-east-2` at ~12 ms rather
+than `us-west-2` at ~61 ms, and the price stays a small fixed cost on each write.
 
 ---
 
@@ -662,7 +698,7 @@ right default for order data even though it sounds expensive.
 | Cross-shard transactions | native | application-level 2PC or sagas |
 | Rebalancing | automatic | operator-run, painful |
 | Read latency, local | 1-2 ms | 1-2 ms |
-| Write latency, local | 2-5 ms | 1-2 ms |
+| Write latency, local | 12-25 ms (one partner-region RTT) | 1-2 ms |
 | Maturity of the ecosystem | good, narrower | enormous |
 | Cost | higher | lower |
 
@@ -675,11 +711,12 @@ replication is the only mechanism that provides them. The async and semi-sync fa
 ### 5.2 `REGIONAL BY ROW` over separate per-region databases
 
 Running three independent regional databases and routing users to theirs is simpler and gives
-the same 2 ms local writes. It fails on three counts: a travelling user cannot read their own
+the same region-local writes. It fails on three counts: a travelling user cannot read their own
 order history, `inventory` has no home so it needs a separate coordination mechanism invented
 from scratch, and cross-region reporting needs a fourth system to union three schemas. The
-decisive point is atomicity — `REGIONAL BY ROW` plus `GLOBAL` lets one transaction insert the
-order row locally *and* decrement global inventory, which the split design cannot do without
+decisive point is atomicity: `REGIONAL BY ROW` lets one transaction insert the order row
+locally *and*, when a region runs short, move stock out of another region's allocation, which
+the split design cannot do without
 sagas or 2PC of its own: strictly more machinery for strictly weaker guarantees.
 
 ### 5.3 Engine choice — Spanner, CockroachDB, Aurora DSQL, YugabyteDB
@@ -789,7 +826,7 @@ quietly.
 |---|---|---|---|
 | Transaction restart rate, by reason | `crdb_internal.node_txn_stats` | restarts/s | The leading indicator for hot-row livelock (§4.4). Latency rises only after this does |
 | `ReadWithinUncertaintyIntervalError` rate | txn stats | errors/s | Rising means clock sync is degrading before any clock alarm fires |
-| p99 commit latency, split by table locality | app-side, tagged | ms | A regional table's p99 crossing 20 ms means its leaseholder moved out of region |
+| p99 commit latency, split by table locality | app-side, tagged | ms | A regional table's p99 crossing ~40 ms means its leaseholder moved out of region |
 | Leaseholder distribution per region | `crdb_internal.ranges` | count | The single most common silent regression: leases drifting away from their home region |
 | Clock offset per node | node metrics | ms | Approaching `max-offset` means imminent self-termination |
 | Raft log commit latency, cross-region | node metrics | ms | Detects a degraded inter-region link before users notice |
@@ -833,8 +870,8 @@ quietly.
    seconds. **No human action should be required for the database to stay available** — if one
    is, the survival goal was misconfigured and that is the incident.
 3. Shift traffic: GeoDNS routes the failed region's users to the next nearest app region. Their
-   `REGIONAL BY ROW` rows are now written cross-region, so p99 rises from ~5 ms to ~70 ms —
-   degraded-but-correct, and the status page should say so.
+   `REGIONAL BY ROW` rows are now written cross-region, so p99 rises from ~25 ms to ~70 ms or
+   more. That is degraded-but-correct, and the status page should say so.
 4. Watch the restart rate: redirected load contends across a wider quorum, so the hot-key ceiling
    drops. Tighten admission control proactively rather than after the storm.
 5. On recovery, do **not** shift back until under-replicated ranges reach zero and leases have
@@ -850,14 +887,16 @@ quietly.
 3. Check whether the query now touches a `GLOBAL` table it did not before — a new join to
    `products` or `tax_rates` is cheap to add and expensive at p99 if it is on the write path.
 
+---
+
 ## 9. Common Pitfalls & War Stories
 
 **Pitfall 1 — making every table `GLOBAL` "for consistency".** *War story shape:* a team
 launched with every table `GLOBAL` because it read as the safe default. Order placement p99 was
 **780 ms** against a 150 ms target, and the first three weeks of investigation went into
 connection pooling, app-tier CPU and query plans — all healthy. The cause was that seven of
-eight tables were paying a 61-70 ms cross-region commit for data that was only ever written from
-one region. Converting `orders`, `order_lines`, `payment_auth`, `users`, `sessions` and
+eight tables were paying `GLOBAL` commit wait, several hundred milliseconds per write, for data
+that was only ever written from one region. Converting `orders`, `order_lines`, `payment_auth`, `users`, `sessions` and
 `idempotency_keys` to `REGIONAL BY ROW` moved p99 to **94 ms**, an **8.3x improvement from a
 schema attribute**, with no code change and no new hardware. **`GLOBAL` is not the safe default;
 it is the expensive one.**
@@ -884,7 +923,7 @@ circulates in older material — because product decisions get made against it.
 (node restarts, rebalancing, a rolling upgrade). If `lease_preferences` are not set, they may
 not move back, and a region's users start paying cross-region latency for their own rows with no
 error anywhere. *Quantified:* a rolling upgrade left 31% of `eu-west-1` leases in `us-east-1`;
-EU p99 rose from 5 ms to 68 ms and stayed there for nine days before anyone connected the
+EU read p99 rose from 5 ms to 68 ms and stayed there for nine days before anyone connected the
 regional dashboards to the upgrade. **Alert on leaseholder locality, not just on latency.**
 
 **Pitfall 5 — clock drift treated as a hygiene metric.** A node whose clock exceeds
@@ -905,7 +944,7 @@ mechanism exists. Put expiry on the same dashboard as certificate expiry.
 **Pitfall 7 — designing residency and region-survival independently.** `SURVIVE REGION FAILURE`
 places voting replicas outside the home region; strict EU residency forbids that. Discovering the
 contradiction after launch means an availability downgrade or a compliance incident. §4.2's
-second in-jurisdiction region resolves it, and its cost belongs in the design from the start.
+three-region EU super region resolves it, and its cost belongs in the design from the start.
 
 ---
 
@@ -917,25 +956,27 @@ second in-jurisdiction region resolves it, and its cost belongs in the design fr
 Working set that must stay in memory:
   users (80 GB) + inventory (4 GB) + products (60 GB) + hot orders (30 days)
   hot orders: 12e6/day x 30 x 200 B x 3.4 rows/order = 245 GB
-  -> ~390 GB logical hot set, x3 replication = 1.17 TB across the cluster
+  -> ~390 GB logical hot set, x5 replication = 1.95 TB across the cluster
 
-Per-region share (NA 45%): ~525 GB, plus GLOBAL tables replicated in full (64 GB)
-  -> ~590 GB resident per region
+Home-region share (NA 45%): 2 of each row's 5 replicas live at home
+  390 GB x 45% x 2 = ~350 GB, plus GLOBAL tables replicated in full (60 GB)
+  -> ~410 GB resident in us-east-1; the other 3 replicas land in partner regions
 
 Node choice: 16 vCPU / 128 GB memory-optimized, NVMe local storage
   usable cache per node ~ 90 GB (leaving headroom for the process and OS)
-  590 GB / 90 GB = 7 nodes minimum for the hot set in us-east-1
-  Round up for AZ balance and headroom: 9 nodes (3 per AZ)
+  410 GB / 90 GB = 5 nodes minimum for the hot set in us-east-1
+  Round up for AZ balance and leaseholder read load: 9 nodes (3 per AZ)
 
 Regions:
   us-east-1        9 nodes    (45% of traffic)
-  us-west-2        5 nodes    (NA survival partner + read capacity)
+  us-east-2        5 nodes    (NA survival partner + read capacity)
   eu-west-1        7 nodes    (35%)
-  eu-central-1     4 nodes    (EU survival partner, residency-constrained)
+  eu-central-1     4 nodes    (EU super region member)
+  eu-west-3        3 nodes    (EU super region third member)
   ap-southeast-1   5 nodes    (20%)
   ap-northeast-1   3 nodes    (APAC survival partner)
   ------------------------------------------------
-  Total           33 nodes
+  Total           36 nodes
 ```
 
 ### Throughput headroom
@@ -944,10 +985,10 @@ Regions:
 Steady state:  139 orders/s x 7.8 row writes = 1,084 row writes/s globally.
                Trivial. Sizing is driven by the HOT SET and by FLASH SALES.
 
-Flash sale:    64 shards x ~16 writes/s = ~1,050 reserve attempts/s.
-               Regional block allocation lifts this to ~50,000/s per region and
-               writes the GLOBAL row 6 times instead of 40,000, meeting the
-               requirement; sharding is the fallback for unregistered SKUs.
+Flash sale:    64 shards x ~80 writes/s = ~5,300 reserve attempts/s in the
+               home region. Admission control holds the database at that rate
+               and turns the rest of the 40,000/s into fast 429s or queue
+               positions; pre-positioned stock keeps borrows off the sale path.
 
 Reads:         1,017,000/s globally, ~90% served locally as follower or GLOBAL
                reads at 1-2 ms. At ~50,000 point reads/s per 16-vCPU node that is
@@ -958,12 +999,11 @@ Reads:         1,017,000/s globally, ~90% served locally as follower or GLOBAL
 ### Storage growth
 
 ```
-Year 1:  26 TB replicated (from §2)
+3-year footprint: ~43.5 TB replicated (§2 table, RF=5, 3 years of orders)
 Growth:  12e6 orders/day x 470 B/order (order + lines + auth) = 5.6 GB/day logical
-         x 3 replication = 16.9 GB/day  =  6.2 TB/year replicated
+         x 5 replication = 28 GB/day  =  ~10 TB/year replicated
 
-Year 3:  26 + 12.4 = ~38 TB replicated
-Per node at 33 nodes: ~1.2 TB. Comfortable on 4 TB NVMe.
+Per node at 36 nodes: ~1.2 TB at year 3. Comfortable on 4 TB NVMe.
 
 Retention lever: orders older than 3 years move to Iceberg on object
 storage, dropping the hot cluster's growth to near zero for cold data.
@@ -971,14 +1011,14 @@ storage, dropping the hot cluster's growth to near zero for cold data.
 
 ### Cost shape
 
-The dominant number is **6 regions instead of 3**, forced by §4.2's residency-plus-survival
+The dominant number is **7 regions instead of 3**, forced by §4.2's residency-plus-survival
 reconciliation:
 
 ```
-33 nodes vs the 21 that traffic-based sizing alone would give
-  -> ~57% more compute, bought entirely by the residency requirement
+36 nodes vs the 21 that traffic-based sizing alone would give
+  -> ~71% more compute, bought by region survival and the residency requirement
 
-Egress: 16.9 GB/day of replication is small. The significant cross-region
+Egress: 28 GB/day of replication is small. The significant cross-region
 egress is READ traffic when leases drift -- so leaseholder locality is a
 COST metric, not only a latency one.
 
@@ -990,7 +1030,10 @@ from strong-cross-region to local-follower removes 70 ms AND a billed byte.
 
 ## 11. Interview Discussion Points
 
-**Q: What sets the floor on multi-region write latency, and can any database beat it?** The
+**Q: What sets the floor on multi-region write latency, and can any database beat it?**
+**Short:** One round trip from the leaseholder to the nearest majority of replicas sets the floor, and no database beats physics; it can only cut how many writes pay it.
+
+The
 floor is one network round trip from the leaseholder to the nearest *quorum* of replicas —
 nearest majority, not nearest region and not all regions. For three replicas spread across
 `us-east-1`, `us-west-2` and `eu-west-1`, the leader in `us-east-1` needs one acknowledgement,
@@ -999,17 +1042,23 @@ fibre propagation plus routing, and measured AWS RTTs run 25-45% above the great
 calculation (§2). What a database *can* do is change how many writes pay it — per-row locality
 — and what a *read* pays, which is what follower reads are for.
 
-**Q: Explain `REGIONAL BY ROW` versus `GLOBAL` and how you decide.** `REGIONAL BY ROW` pins each
-row's voting replicas to a home region recorded in a column, so its Raft quorum is three
-availability zones inside one region and commits in about 2 ms; the row is still readable from
-everywhere, just written locally. `GLOBAL` inverts the tradeoff via a future-dated closed
-timestamp: *any* replica serves a linearizable read locally at about 1 ms, while writes wait out
-that window and cost 61-70 ms. The decision rule is one question per table: is this row written
-from one region or from every region? Carts, sessions, orders and identity are written from one;
-inventory, catalog and tax rates from anywhere. Getting this wrong in the `GLOBAL` direction is
-the single most expensive mistake available in a multi-region schema.
+**Q: How do `REGIONAL BY ROW` and `GLOBAL` differ, and how do you decide between them?**
+**Short:** REGIONAL BY ROW homes each row in one region for local reads and one partner-region write RTT, while GLOBAL gives 1 ms reads everywhere but slow commit-wait writes.
+
+`REGIONAL BY ROW` gives each row a home region recorded in a column. Its leaseholder and two
+voters sit there, so reads are local at about 2 ms, and under region survival a write needs one
+round trip to the nearest partner region, about 12-25 ms. The row is still readable from
+everywhere. `GLOBAL` inverts the tradeoff via a future-dated closed timestamp: *any* replica
+serves a linearizable read locally at about 1 ms, while every write waits out that window,
+several hundred milliseconds at default clock settings. The decision rule is one question per
+table: is it written often, and from where? Carts, sessions, orders, identity and per-region
+stock allocations are written often from one region; catalog and tax rates are written rarely
+and read everywhere. Getting this wrong in the `GLOBAL` direction is the single most expensive
+mistake available in a multi-region schema.
 
 **Q: How do follower reads work, what is the exact staleness, and where must you not use them?**
+**Short:** Closed timestamps let a local follower serve reads about 4.2 seconds stale at ~2 ms, which suits history and browsing but never read-your-own-writes.
+
 A follower replica already holds the data; what it lacks is proof that it is current. The
 closed-timestamp mechanism gives it that proof for any past timestamp, so `AS OF SYSTEM TIME
 follower_read_timestamp()` reads the local replica at a timestamp guaranteed safe. The current
@@ -1020,8 +1069,10 @@ read-your-own-writes: the classic bug is a confirmation page showing "order not 
 the order committed 300 ms ago. Bounded staleness (`with_max_staleness('10s')`) is the middle
 setting.
 
-**Q: Compare Spanner's TrueTime with CockroachDB's uncertainty interval with Aurora DSQL's
-approach.** All three answer "clocks disagree, and we need to order events across machines".
+**Q: How do Spanner's TrueTime, CockroachDB's uncertainty interval and Aurora DSQL's clock approach compare?**
+**Short:** Spanner bounds clock error with TrueTime, CockroachDB uses NTP plus a 500 ms uncertainty interval with restarts, and Aurora DSQL uses microsecond-accurate AWS hardware clocks with OCC.
+
+All three answer "clocks disagree, and we need to order events across machines".
 Spanner uses **TrueTime**, backed by GPS receivers and atomic clocks, returning an *interval*
 rather than a timestamp; a read-write transaction picks a commit timestamp and waits until it is
 certainly past before releasing locks. The framing worth knowing is that Google documents this
@@ -1034,7 +1085,10 @@ Aurora DSQL uses the **Amazon Time Sync Service with EC2 hardware reference cloc
 microsecond accuracy — Spanner's bet made with cloud infrastructure — paired with optimistic
 concurrency control rather than locking.
 
-**Q: What is Aurora DSQL's isolation level, and why does that matter?** **Repeatable read /
+**Q: What is Aurora DSQL's isolation level, and why does that matter?**
+**Short:** Aurora DSQL runs repeatable read (snapshot isolation), not serializable, so write skew is possible and the application must guard cross-row invariants itself.
+
+**Repeatable read /
 snapshot isolation — not serializable**, a distinction candidates get wrong because DSQL's
 marketing emphasises strong consistency, and strong consistency is about *recency* while
 isolation is about *concurrency anomalies*. Snapshot isolation permits write skew: two
@@ -1045,28 +1099,36 @@ write, and each commit, leaving it violated — canonically, two on-call enginee
 materialized conflict row both transactions write. If your correctness argument depends on
 serializability, that is an engine-selection input.
 
-**Q: How would you handle a hot inventory row during a flash sale?** Start by naming it
-correctly: it is a serialization point, not a throughput problem, so scaling out makes it worse
-by adding contenders. One row in a `GLOBAL` range with a ~61 ms commit supports roughly 16
-writes a second; the requirement is 40,000. Three levers together. Shard the counter — 64 rows
-picked at random, with a bounded retry across other shards and a global sum before saying no,
-because a false "sold out" is a lost sale. Add admission control — a regional Redis token bucket
-admitting only what the database can absorb, which is the correct product behaviour for a sale
-anyway. And for pre-registered SKUs, allocate regional blocks: each region leases 10,000 units
-into a `REGIONAL BY ROW` table at 2 ms writes, so the `GLOBAL` row is written six times instead
-of forty thousand.
+**Q: How would you handle a hot inventory row during a flash sale?**
+**Short:** Treat it as a serialization point: shard the region's allocation, put a Redis admission bucket in front, and pre-position regional stock before the sale.
 
-**Q: You must survive a region failure with RPO=0 and also keep EU data in the EU. How?** Those
-two requirements conflict under a naive configuration: region survival needs voting replicas
-outside the home region, and residency forbids EU personal data from having them. The
-reconciliation is a **second in-jurisdiction region** — EU rows across `eu-west-1` and
-`eu-central-1` with five voters, three at home, lease preferences on the primary; NA across
-`us-east-1`/`us-west-2`, APAC across `ap-southeast-1`/`ap-northeast-1`. That gives region
-survival with RPO=0 inside each jurisdiction at six serving regions instead of three, roughly
-57% more compute. The property worth adding: with three of five voters at home the local three
-already form a quorum, so region survival costs **nothing** in the healthy case.
+Start by naming it correctly: it is a serialization point, not a throughput problem, so scaling
+out makes it worse by adding contenders. One allocation row whose commit needs a ~12 ms round
+trip to the partner region supports roughly 80 writes a second; the requirement is 40,000. Three
+levers together. Shard the region's allocation: 64 rows picked at random, with a bounded retry
+across other shards and a region-wide sum before saying no, because a false "sold out" is a lost
+sale. Add admission control: a regional Redis token bucket admitting only the ~5,000/s the
+database can absorb, which is the correct product behaviour for a sale anyway. And pre-position
+the stock: before the sale the rebalancer moves each region's expected share into its
+allocation, so no order waits on a cross-region borrow mid-sale.
 
-**Q: When is active-active with conflict resolution the right answer, and why not here?** It is
+**Q: How do you survive a region failure with RPO=0 and also keep EU data in the EU?**
+**Short:** Group three EU regions into a super region so EU rows keep all five replicas inside the EU, and give NA and APAC each a nearby partner region.
+
+Those two requirements conflict under a naive configuration: region survival puts three of a
+row's five voters outside its home region, and residency forbids EU personal data from leaving
+the EU. The reconciliation is a **super region**: `eu-west-1`, `eu-central-1` and `eu-west-3`
+grouped so every replica of an EU-homed row stays inside them. It needs at least three members,
+because 2+2+1 voters is the smallest layout where losing any one region still leaves a quorum.
+NA and APAC have no residency rule, so each needs only a nearby partner region. That gives
+region survival with RPO=0 inside each jurisdiction at seven serving regions instead of three,
+roughly 71% more compute. The property worth adding: region survival charges every write one
+round trip to the nearest partner, so place partners close (~12-25 ms), never across an ocean.
+
+**Q: When is active-active with conflict resolution the right answer, and why not here?**
+**Short:** Use it only when a merge has a business-correct result, like an add-wins cart; a non-negative stock count cannot be merged, so inventory needs consensus.
+
+It is
 right when the data type is genuinely mergeable and the business meaning of a merge is
 acceptable — a cart as an add-wins set, a document as a sequence CRDT, "last seen" as a max
 register. In those, two concurrent updates produce a result everyone is happy with and no
@@ -1076,10 +1138,13 @@ the last unit produce two orders, and a CRDT counter merges to `-1` — arithmet
 commercially a refund and an apology. The test is whether a conflict has a *business*-correct
 resolution or only a *mathematically*-defined one; where only the latter, you need consensus.
 
-**Q: How would you validate this design before launch?** Three exercises, in order. **Latency
+**Q: How would you validate this design before launch?**
+**Short:** Attribute latency by table locality, kill a region in a game day with zero human action, and load-test a flash sale with the protections switched off.
+
+Three exercises, in order. **Latency
 attribution:** tag every transaction with the locality of every table it touches and confirm the
-p99 breakdown matches the design — a supposedly regional transaction showing a 60 ms floor has a
-`GLOBAL` table in it that nobody noticed. **Game-day region kill:** actually terminate a region
+p99 breakdown matches the design. A supposedly regional transaction with a floor of several
+hundred milliseconds has a `GLOBAL` table in it that nobody noticed. **Game-day region kill:** actually terminate a region
 in a production-shaped environment and measure whether the database stays available with zero
 human action, leases re-elect in the expected seconds, and the redirected load's restart rate
 stays survivable. If any step needs a human, the 99.999% target is fiction. **Contention load
@@ -1087,13 +1152,15 @@ test:** drive a synthetic flash sale at 40,000/s against one SKU with sharding a
 control *disabled*, so the team sees the livelock signature before they see it at 2am. What that
 produces is not a number but the reflex to look at the restart rate first.
 
-**Q: What would you change if the strict-inventory requirement were relaxed?** Almost
-everything, and that is the point: the entire cost of this design comes from `inventory` being
-both globally written and hard-constrained. Relax it to "oversell by up to 0.1% and reconcile
-with a refund" and inventory becomes a per-region counter with periodic rebalancing — no
-`GLOBAL` table, no hot-row problem, no admission control, every write a 2 ms regional write.
-Relax it instead to "stock physically sits in regional warehouses" and the same thing happens for
-a different reason. That is why §1 flags the non-partitionable assumption explicitly: it is the
-single assumption doing the most work, and a candidate who identifies it has understood the
-problem better than one who optimizes the solution to it.
+**Q: What would you change if the strict-inventory requirement were relaxed?**
+**Short:** Most of the inventory machinery goes away, because the shared stock pool with a hard zero floor is the assumption that creates the borrow and rebalance paths.
 
+Almost everything about the inventory path, and that is the point: its whole cost comes from one
+stock pool shared worldwide with a hard floor at zero. Relax it to "oversell by up to 0.1% and
+reconcile with a refund" and the allocations need no borrow path and no pre-sale rebalance: each
+region decrements its own counter, a small negative balance is allowed, and a periodic job
+settles the totals. Relax it instead to "stock physically sits in regional warehouses" and the
+allocations become the real stock, with no rebalancer at all. That is why §1 flags the
+shared-pool assumption explicitly: it is the single assumption doing the most work, and a
+candidate who identifies it has understood the problem better than one who optimizes the
+solution to it.
