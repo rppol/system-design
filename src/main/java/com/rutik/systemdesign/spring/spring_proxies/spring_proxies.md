@@ -23,7 +23,7 @@ Think of a proxy like a personal assistant standing in front of a celebrity. Whe
 1. **JDK proxy requires an interface:** Creates a proxy implementing all interfaces of the target bean. Cannot proxy classes without interfaces.
 2. **CGLIB creates a subclass:** Generates a subclass of the target class at runtime. Fails on `final` classes and `final` methods (cannot subclass or override them).
 3. **Spring chooses automatically:** Has interface and `proxyTargetClass=false` (default) → JDK proxy. No interface → CGLIB always. `proxyTargetClass=true` → CGLIB always.
-4. **Spring Boot forces CGLIB by default:** `@SpringBootApplication` enables `proxyBeanMethods=true` and `proxyTargetClass=true`, so CGLIB is used everywhere.
+4. **Spring Boot forces CGLIB by default:** `AopAutoConfiguration` reads `spring.aop.proxy-target-class`, which defaults to `true`, so CGLIB is used everywhere. Since Framework 7.0 that global default also applies to every proxy processor, `@Async` included.
 5. **Proxies only intercept external calls:** A method call within the same class object (`this.method()`) calls the real object directly, bypassing the proxy.
 
 ---
@@ -50,15 +50,15 @@ Think of a proxy like a personal assistant standing in front of a celebrity. Whe
 ### Proxy Selection Logic
 
 ```mermaid
-flowchart TD
+flowchart LR
     classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef base  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A{"Bean's class implements an interface?"} -->|"yes"| B{"proxyTargetClass = true?"}
-    A -->|"no"| C["Always CGLIB\n(subclass proxy)"]
-    B -->|"no (default)"| D["JDK dynamic proxy\n(implements interfaces)"]
-    B -->|"yes"| E["CGLIB proxy\n(subclasses target)"]
+    A{"Implements an<br/>interface?"} -->|"yes"| B{"proxyTargetClass<br/>= true?"}
+    A -->|"no"| C("Always CGLIB<br/>(subclass proxy)")
+    B -->|"no (core default)"| D("JDK dynamic proxy<br/>(implements interfaces)")
+    B -->|"yes (Boot default)"| E("CGLIB proxy<br/>(subclasses target)")
 
     class A,B req
     class C,E train
@@ -252,8 +252,8 @@ public class OrderService {
 // FIX 2: Inject self (works but code smell)
 @Service
 public class OrderService {
-    @Autowired
-    private OrderService self;  // Spring injects the proxy!
+    @Autowired @Lazy            // @Lazy is required: Boot rejects circular references by default
+    private OrderService self;  // a lazy handle that resolves to the proxy on first call
 
     @Transactional
     public void placeOrder(Order order) {
@@ -299,7 +299,8 @@ public class UserService {
 public class UserService {
     @Transactional
     public final User findById(Long id) { ... }  // final method — CGLIB cannot override
-    // @Transactional SILENTLY IGNORED — no error, just no transaction
+    // No transaction. The call runs on the proxy instance, whose fields are null,
+    // so repo.findById() throws NPE. Framework 7 logs a WARN at startup, nothing more.
 }
 ```
 
@@ -389,8 +390,9 @@ bean2 instanceof UserService  // depends on whether UserService is interface or 
 |--------|-----------|-------------|
 | Interface requirement | Required | Not required |
 | `final` class support | N/A (interface) | No |
-| `final` method support | N/A (interface) | No (silently skipped) |
-| Performance | Slightly faster | Slightly slower (bytecode gen) |
+| `final` method support | N/A (interface) | No (runs on the proxy instance without advice; Framework 7 logs a WARN for a public one) |
+| Proxy creation cost | Low | Higher (generates a subclass at startup) |
+| Per-call cost | Similar to CGLIB on modern JVMs | Similar to JDK proxy on modern JVMs |
 | Constructor required | No | No (Objenesis handles it) |
 | Casting to class type | Fails | Works |
 | Spring Boot default | Not default (overridden) | Default (`proxyTargetClass=true`) |
@@ -481,8 +483,8 @@ public class ReportService {
 // FIXED: inject self or extract to separate service
 @Service
 public class ReportService {
-    @Autowired
-    private ReportService self;  // proxy injected
+    @Autowired @Lazy
+    private ReportService self;  // without @Lazy: BeanCurrentlyInCreationException on startup
 
     public void generateAllReports(List<String> ids) {
         for (String id : ids) {
@@ -519,12 +521,12 @@ JDK dynamic proxy (uses `java.lang.reflect.Proxy`) is used when the target bean 
 **Q: Why does self-invocation break @Transactional?**
 **Short:** Self-invocation calls this directly on the raw bean, bypassing the proxy that implements @Transactional.
 
-When you call `this.method()` inside a Spring bean, `this` refers to the raw bean object, not the proxy. The proxy wrapping the bean is only involved when the method is called from outside the bean. Since `@Transactional` is implemented as a proxy interceptor, internal calls bypass it entirely. The fix is to restructure code so transactional operations are called from a different Spring bean (which goes through its proxy), or as a last resort, inject the bean into itself (`@Autowired private MyService self`).
+When you call `this.method()` inside a Spring bean, `this` refers to the raw bean object, not the proxy. The proxy wrapping the bean is only involved when the method is called from outside the bean. Since `@Transactional` is implemented as a proxy interceptor, internal calls bypass it entirely. The fix is to restructure code so transactional operations are called from a different Spring bean (which goes through its proxy), or as a last resort, inject the bean into itself (`@Autowired @Lazy private MyService self`).
 
 **Q: What happens when you make a method final in a Spring service that uses @Transactional?**
-**Short:** CGLIB cannot override a final method, so @Transactional on one is silently skipped with no error at all.
+**Short:** CGLIB cannot override a final method, so no transaction starts and the call runs on the proxy instance, whose injected fields are null.
 
-CGLIB cannot override `final` methods. If `@Transactional` is on a `final` method, the advice is silently skipped — no transaction is started, no exception is thrown, the method simply runs without Spring's transaction management. This is extremely dangerous because there is no indication anything is wrong at startup. Similarly, `@Cacheable` and `@Async` on `final` methods are silently ignored. Always run your tests to verify transactional behavior.
+CGLIB cannot override `final` methods. If `@Transactional` is on a `final` method, the advice is skipped: no transaction is started and the call does not reach the target bean. It runs on the CGLIB proxy instance itself, which Objenesis created without a constructor, so its injected fields are `null` and any `repo.save()` inside throws `NullPointerException`. Spring Framework 7 logs one WARN at startup ("Public final method ... cannot get proxied via CGLIB"), which is easy to miss in a busy log. Similarly, `@Cacheable` and `@Async` on `final` methods never apply. Always run your tests to verify transactional behavior.
 
 **Q: What is the difference between AOP proxy behavior with JDK vs CGLIB?**
 **Short:** JDK proxies can only be cast to their interfaces, while CGLIB proxies can be cast to the concrete class.
@@ -562,19 +564,19 @@ CGLIB works by generating a subclass of the target class at runtime using byteco
 Objenesis is a library that creates Java objects without calling their constructors, using JVM internals (e.g., `sun.reflect.ReflectionFactory`). Spring uses it when creating CGLIB proxy subclasses — the proxy subclass does not need to match the target class's constructor signature. Without Objenesis, CGLIB would require the target class to have a no-arg constructor (or matching constructor parameters). With Objenesis (bundled in Spring since 4.0), any class can be CGLIB-proxied regardless of constructor shape.
 
 **Q: How does the self-injection trick work for avoiding self-invocation?**
-**Short:** Self-injection makes a bean call itself through its own proxy, since the injected self field holds the proxy, not this.
+**Short:** The injected self field holds the bean's proxy, not this, so calls through it get advice, and in Boot the field needs @Lazy because circular references are rejected.
 
-When a bean injects itself via `@Autowired private MyService self`, Spring injects the proxy bean (from the context), not `this`. When application code calls `self.method()`, it goes through the proxy (which applies AOP advice) rather than directly calling the method on `this`. The reason Spring can inject the bean's own proxy is that the proxy is already in the singleton registry when field injection runs (phase 2 of lifecycle). This is a valid workaround but is considered a code smell — restructuring to separate services is preferred.
+When a bean injects itself via `@Autowired @Lazy private MyService self`, Spring injects a reference that resolves to the proxy bean from the context, not `this`. When application code calls `self.method()`, it goes through the proxy (which applies AOP advice) rather than directly calling the method on `this`. The proxy is not yet in the singleton registry when field injection runs, because the auto-proxy creator wraps the bean only after initialization. Without `@Lazy`, Spring must hand out an early reference to a bean still in creation, and Spring Boot sets `spring.main.allow-circular-references=false` by default, so startup fails with `BeanCurrentlyInCreationException`. `@Lazy` injects a lazy-resolution handle that looks up the finished proxy on first call. This is a valid workaround but is considered a code smell — restructuring to separate services is preferred.
 
 **Q: What is the difference between `proxyTargetClass=true` and `proxyTargetClass=false`, and when does Spring choose each automatically?**
 **Short:** proxyTargetClass=false yields interface-only JDK proxies; Spring Boot instead defaults proxyTargetClass=true for CGLIB everywhere.
 
-`proxyTargetClass=false` (default): Spring creates a JDK dynamic proxy that implements the same interfaces as the target bean. The proxy is injected anywhere the interface type is expected. If you try to inject by concrete class, `NoSuchBeanDefinitionException` or a `ClassCastException` occurs. `proxyTargetClass=true`: Spring creates a CGLIB subclass proxy that extends the concrete class. Injection by both interface and concrete type works. Spring Boot sets `spring.aop.proxy-target-class=true` by default (Boot 2.0+), meaning CGLIB is used everywhere unless the bean implements an interface and `proxy-target-class` is explicitly set to `false`. The implication: in Spring Boot, beans can always be injected by concrete type safely.
+`proxyTargetClass=false` (default): Spring creates a JDK dynamic proxy that implements the same interfaces as the target bean. The proxy is injected anywhere the interface type is expected. If you try to inject by concrete class, injection fails: `NoSuchBeanDefinitionException` when matched by type, `BeanNotOfRequiredTypeException` when matched by name. `proxyTargetClass=true`: Spring creates a CGLIB subclass proxy that extends the concrete class. Injection by both interface and concrete type works. Spring Boot sets `spring.aop.proxy-target-class=true` by default (Boot 2.0+), meaning CGLIB is used everywhere unless the bean implements an interface and `proxy-target-class` is explicitly set to `false`. The implication: in Spring Boot, beans can always be injected by concrete type safely.
 
 **Q: How does Spring's proxy mechanism interact with `@Transactional` on a final method?**
-**Short:** A final method's @Transactional silently does nothing, since CGLIB cannot intercept a method it cannot override.
+**Short:** A final method's @Transactional does nothing, since CGLIB cannot intercept a method it cannot override, and the call runs on the proxy instance.
 
-CGLIB subclasses cannot override `final` methods — they are not intercepted by the proxy. A `@Transactional` annotation on a `final` method is silently ignored: the method is called directly on the target object without any transaction management. Spring does not log a warning by default. Diagnosis: add `logging.level.org.springframework.aop=DEBUG` — Spring logs when it cannot proxy a method. Fix: remove `final` from the method (or use `@Transactional` on the class and ensure no methods are final). The same applies to any AOP advice on `final` methods — `@Cacheable`, `@Async`, `@Secured` all fail silently on `final` methods.
+CGLIB subclasses cannot override `final` methods — they are not intercepted by the proxy. A `@Transactional` annotation on a `final` method is ignored: the method runs on the proxy instance, not on the target object, without any transaction management. The proxy instance's fields were never injected, so the method sees `null` dependencies. Spring Framework 7 logs a WARN at startup for a public `final` method; for a protected or package-visible one it logs only at DEBUG. Diagnosis: add `logging.level.org.springframework.aop=DEBUG` — `CglibAopProxy` then logs "Calls to this method will NOT be routed to the target instance and might lead to NPEs against uninitialized fields in the proxy instance." Fix: remove `final` from the method (or use `@Transactional` on the class and ensure no methods are final). The same applies to any AOP advice on `final` methods — `@Cacheable`, `@Async`, `@Secured` never apply to them.
 
 **Q: What happens to a Spring-managed bean's CGLIB proxy when the target class has a `@Bean` method with `@Scope("prototype")`?**
 **Short:** A prototype-scoped @Bean method still returns a fresh instance even when called from another @Bean method in full mode.
@@ -597,9 +599,9 @@ Both are `BeanPostProcessor` implementations that create AOP proxies. `Infrastru
 No: CGLIB proxies subclass the target and override methods, and neither static methods (resolved at compile time) nor private methods (invisible to a subclass) can be overridden this way. This is a distinct limitation from `final` methods — a `final` method exists on the instance and could in principle be dispatched dynamically, but the JVM specifically forbids overriding it, whereas `static`/`private` methods are excluded by Java's dispatch rules regardless of any modifier. `protected` and package-visible methods ARE overridable and, since Spring Framework 6.0, are advised by class-based proxies by default. Any `@Transactional`, `@Cacheable`, or `@Async` on a `static` or `private` method is silently ignored, with no warning at startup.
 
 **Q: How does a CGLIB proxy affect `equals()`/`hashCode()`, and why can that break `HashSet`/`HashMap` lookups?**
-**Short:** A CGLIB-proxied bean and a plain instance of the same class are never equal by default, breaking HashSet/HashMap lookups.
+**Short:** Spring's CGLIB proxy intercepts equals() and hashCode() itself, so a proxy never equals a plain instance with the same fields and HashSet or HashMap lookups miss.
 
-A CGLIB-proxied bean and a plain instance of the same class are never `equal()` by default, because the proxy's runtime class differs from the original class. Unless the target overrides `equals()`/`hashCode()` based on business fields, comparisons fall back to identity semantics inherited through the generated subclass, so storing a proxied bean in a `HashSet`/`HashMap` and later probing it with a manually constructed instance silently misses. The fix is to compare by a stable identifier field or unwrap the proxy first with `AopUtils.getTargetClass()` / `AopTestUtils.getTargetObject()`, rather than relying on default object equality across proxied and non-proxied instances.
+A CGLIB-proxied bean and a plain instance of the same class are never `equal()`, even when the class overrides `equals()`/`hashCode()` on business fields. `CglibAopProxy` always routes `equals()` to its own `EqualsInterceptor`, which returns `true` only for the same proxy or another proxy with an equal configuration, and it always computes `hashCode()` from the proxy class and the target source, not from your fields. In the other direction, `plain.equals(proxy)` runs your own `equals()`: a `getClass() != o.getClass()` check fails on the generated subclass `MyService$$SpringCGLIB$$0`, and a direct field read such as `other.id` reads the proxy instance's own fields, which are `null`. Either way, storing a proxied bean in a `HashSet`/`HashMap` and later probing it with a manually constructed instance silently misses. The fix is to compare by a stable identifier field or unwrap the proxy first with `AopUtils.getTargetClass()` / `AopTestUtils.getTargetObject()`, rather than relying on default object equality across proxied and non-proxied instances.
 
 **Q: What does `@Proxyable` do in Spring Framework 7, and how does it differ from setting `proxyTargetClass`?**
 **Short:** @Proxyable overrides the proxy type for one bean, while proxyTargetClass sets it context-wide for every advised bean.
@@ -611,7 +613,7 @@ A CGLIB-proxied bean and a plain instance of the same class are never `equal()` 
 ## 13. Best Practices
 
 1. **Never make Spring-managed beans `final`** — CGLIB cannot proxy them.
-2. **Never put AOP-advised annotations (@Transactional, @Cacheable, @Async) on private or final methods** — they are silently ignored.
+2. **Never put AOP-advised annotations (@Transactional, @Cacheable, @Async) on private or final methods** — they are never applied, and Spring logs a WARN only for a public final method.
 3. **Extract transactional logic into separate service beans** to avoid self-invocation issues.
 4. **Use `AopUtils.isAopProxy(bean)`** in integration tests to verify proxy creation when behavior depends on it.
 5. **Use interface types for injection points** when writing testable code — easier to mock.
@@ -627,7 +629,7 @@ A CGLIB-proxied bean and a plain instance of the same class are never `equal()` 
 
 ### Scenario: OrderService with @Transactional and @Cacheable Both via CGLIB
 
-An order service (Spring Boot 4.1 / Java 25) annotates a read method with `@Cacheable` and a write method with `@Transactional`. Spring Boot creates a CGLIB proxy (subclass) for the bean. Scale and symptoms:
+An order service (Spring Boot 4.2 / Java 25) annotates a read method with `@Cacheable` and a write method with `@Transactional`. Spring Boot creates a CGLIB proxy (subclass) for the bean. Scale and symptoms:
 
 - 22,000 read req/sec on `getOrder`, backed by a Redis cache (expected ~95% hit rate)
 - The team observed a near-0% cache hit rate and missing transactions, despite correct annotations
@@ -815,7 +817,7 @@ session.setAttribute("orderId", order.getId());        // plain data, replicates
 
 **When does Spring use a CGLIB proxy versus a JDK dynamic proxy?** A JDK dynamic proxy is used when the bean implements at least one interface and `proxyTargetClass=false`; it implements the same interfaces and only intercepts interface methods. CGLIB generates a runtime subclass and is used when there is no interface or when `proxyTargetClass=true` — which is the Spring Boot default, so most beans are CGLIB-proxied.
 
-**Why can't CGLIB proxy `final` classes or `final` methods?** CGLIB works by subclassing the target and overriding methods to insert advice. A `final` class cannot be subclassed and a `final` (or `private`/`static`) method cannot be overridden, so those members are not intercepted — `final` classes fail proxy creation outright, and `final` methods are silently un-advised.
+**Why can't CGLIB proxy `final` classes or `final` methods?** CGLIB works by subclassing the target and overriding methods to insert advice. A `final` class cannot be subclassed and a `final` (or `private`/`static`) method cannot be overridden, so those members are not intercepted — `final` classes fail proxy creation outright, and `final` methods are un-advised (Framework 7 logs a WARN at startup for a public one).
 
 **What is `proxyTargetClass` and why is `true` the Boot default?** It forces CGLIB (subclass) proxies even when interfaces exist. Spring Boot defaults it to `true` to avoid the common `ClassCastException` from casting an interface-only JDK proxy to a concrete type and to ensure non-interface methods can be advised, at the cost of requiring non-final classes.
 

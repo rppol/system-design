@@ -865,6 +865,12 @@ artifacts rather than the aggregate, or the jar and the cold start both balloon.
 **Lang:** java
 **Roles:** apis-frameworks/rpc-graphql-and-streaming @1, data-access/orm-and-data-mapping @3
 
+### Binder
+**Short:** Spring Boot API that binds configuration property sources to typed objects with relaxed names; the engine behind @ConfigurationProperties.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/dependency-injection-and-config @1
+
 ### BlackSheep
 **Short:** Cython-optimized ASGI web framework with built-in dependency injection and OpenAPI.
 **Kind:** tech
@@ -4243,12 +4249,6 @@ The contrast with Swagger UI is what decides it: Swagger UI centres on an intera
 **Lang:** java
 **Roles:** apis-frameworks/aop-middleware-and-scheduling @1, runtime-systems/runtime-internals-and-types @2
 
-### RelaxedPropertyResolver
-**Short:** Spring Boot internal doing relaxed binding, matching my-prop, my_prop, myProp and MY_PROP to one key.
-**Kind:** api
-**Lang:** java
-**Roles:** apis-frameworks/dependency-injection-and-config @1
-
 ### Relay
 **Short:** Meta's compiler-driven GraphQL client for React: components declare fragments and a build step composes one query per route.
 **Kind:** tech
@@ -4345,6 +4345,12 @@ identical API with an async client, or `aiohttp`.
 **Lang:** *
 **Roles:** apis-frameworks/communication-apis @1
 **Link:** https://resend.com/
+
+### ResourceBasedMessageSourceConfigurer
+**Short:** Spring Boot bean that applies the spring.messages.* properties to a MessageSource you define yourself.
+**Kind:** api
+**Lang:** java
+**Roles:** apis-frameworks/dependency-injection-and-config @1, apis-frameworks/web-framework-and-http-client @2
 
 ### ResourceBundleMessageSource
 **Short:** Spring MessageSource resolving i18n messages from classpath resource bundles, cached for the JVM's lifetime.
@@ -5440,14 +5446,6 @@ request, which is the behaviour you want. The costs to know are that the context
 build, so a test that constructs a distinct one per class is the usual reason a suite is slow
 — Spring's context caching depends on the configuration being identical — and that
 `@Scheduled` and `@Async` are proxy-based, so a self-invocation silently runs inline.
-
-### spring-context-indexer
-**Short:** Spring annotation processor that writes a compile-time component index, removing classpath scanning at startup.
-**Kind:** tech
-**Lang:** java
-**Roles:** apis-frameworks/dependency-injection-and-config @1, devtools/compiler-toolchain-and-codegen @2, observability/profiling-and-performance @3
-
-Add it as an annotation processor and it writes a `META-INF/spring.components` index at compile time listing every class in that module carrying a stereotype annotation; at startup Spring reads the index instead of scanning the classpath for candidates. The saving is proportional to the scanning avoided -- a large application with wide component-scan base packages and many jars benefits, a small one barely notices -- and it only covers modules compiled with the processor, so a dependency without it is still scanned normally. Its limitation is that it indexes annotated components only: custom scan filters and other classpath-scanning mechanisms are unaffected. Reach for it when startup time matters and profiling actually points at scanning; on a modern Spring Boot application, AOT processing and native images address the same cost far more thoroughly.
 
 ### spring-core jar
 **Short:** Spring's foundation module: Resource loading, the type conversion service and shared utility classes.

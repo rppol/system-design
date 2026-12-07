@@ -4,7 +4,7 @@
 > native executable: ahead-of-time (AOT) processing, reachability metadata
 > (reflection/resource/proxy hints), build-time vs runtime initialization, and the
 > startup/memory-vs-peak-throughput tradeoff that decides when native is worth it.
-> Spring Boot 4.1.x / Spring Framework 7.0.8 / GraalVM for JDK 25 / Java 25 LTS.
+> Spring Boot 4.2.x / Spring Framework 7.1.0 / GraalVM 25 / Java 25 LTS.
 > Spring Boot 4 requires GraalVM native-image **25 or later**; always note the version.
 
 ---

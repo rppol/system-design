@@ -485,11 +485,11 @@ const STUDY_ORDER = {
   spring: [
     "spring/ioc_container","spring/bean_lifecycle","spring/dependency_injection","spring/spring_configuration",
     "spring/spring_proxies","spring/spring_aop",
-    "spring/spring_boot_autoconfiguration","spring/spring_boot_configuration","spring/spring_boot_actuator","spring/spring_modulith",
-    "spring/spring_mvc_architecture","spring/request_handling","spring/filters_and_interceptors","spring/spring_webflux","spring/spring_graphql","spring/spring_hateoas_rest_maturity","spring/spring_http_clients","spring/spring_grpc","spring/validation_and_error_handling",
+    "spring/spring_boot_autoconfiguration","spring/spring_boot_configuration","spring/spring_boot_actuator",
+    "spring/spring_mvc_architecture","spring/request_handling","spring/validation_and_error_handling","spring/filters_and_interceptors","spring/spring_webflux","spring/spring_http_clients","spring/spring_hateoas_rest_maturity","spring/spring_graphql","spring/spring_grpc",
     "spring/spring_data_jpa","spring/spring_data_nosql","spring/database_migrations","spring/spring_transactions","spring/spring_caching",
     "spring/spring_security_architecture","spring/spring_security_jwt_oauth","spring/spring_session",
-    "spring/spring_cloud_config","spring/spring_cloud_patterns","spring/spring_messaging","spring/spring_websocket_stomp","spring/spring_batch","spring/spring_events_and_scheduling","spring/spring_ai","spring/spring_integration",
+    "spring/spring_events_and_scheduling","spring/spring_cloud_config","spring/spring_cloud_patterns","spring/spring_messaging","spring/spring_websocket_stomp","spring/spring_batch","spring/spring_integration","spring/spring_modulith","spring/spring_ai",
     "spring/spring_testing","spring/spring_performance","spring/observability_and_tracing","spring/spring_native_graalvm","spring/spring_boot_4_migration",
   ],
   technologies: [

@@ -14,7 +14,7 @@ Spring Boot's test infrastructure provides:
 - Test slices (@WebMvcTest, @DataJpaTest, @WebFluxTest, @RestClientTest, @JsonTest) for narrow context loading
 - @MockitoBean / @MockitoSpyBean for context-level mocking
 - MockMvc for HTTP layer testing without a real server
-- TestRestTemplate and WebTestClient for end-to-end HTTP testing
+- RestTestClient (servlet) and WebTestClient (reactive) for end-to-end HTTP testing
 - Testcontainers integration for real external dependencies
 - @Sql for test data management
 - Context caching for performance optimization
@@ -54,7 +54,7 @@ Key insight: @MockitoBean is the single biggest performance enemy in test suites
 | webEnvironment | Description | Use When |
 |---------------|-------------|---------|
 | MOCK (default) | Loads WebApplicationContext with MockServletEnvironment; no real server | Controller + full context integration |
-| RANDOM_PORT | Starts real embedded server on random port; use TestRestTemplate | End-to-end HTTP tests |
+| RANDOM_PORT | Starts real embedded server on random port; use RestTestClient | End-to-end HTTP tests |
 | DEFINED_PORT | Starts real embedded server on server.port (8080) | Specific port required |
 | NONE | Loads ApplicationContext without web environment | Service/repository integration, no HTTP |
 
@@ -65,8 +65,8 @@ Key insight: @MockitoBean is the single biggest performance enemy in test suites
 | @WebMvcTest | MVC layer (controllers, filters, converters, security) | Controller unit/integration |
 | @DataJpaTest | JPA (entities, repositories, H2 or configured DB) | Repository queries |
 | @WebFluxTest | WebFlux layer | Reactive controllers |
-| @RestClientTest | RestTemplate + MessageConverter + MockRestServiceServer | HTTP client beans |
-| @JsonTest | Jackson ObjectMapper, @JsonComponent | JSON serialization/deserialization |
+| @RestClientTest | Beans built from RestClient.Builder or RestTemplateBuilder, plus MockRestServiceServer | HTTP client beans |
+| @JsonTest | Jackson JsonMapper, @JacksonComponent, JacksonModule beans | JSON serialization/deserialization |
 | @DataMongoTest | MongoDB repositories | Mongo repositories |
 | @DataRedisTest | Redis repositories | Redis repositories |
 
@@ -77,7 +77,7 @@ Key insight: @MockitoBean is the single biggest performance enemy in test suites
 - **@MockitoBean**: Creates a Mockito mock AND registers it in the Spring ApplicationContext, replacing any existing bean of that type.
 - **@MockitoSpyBean**: Creates a Mockito spy wrapping the REAL bean. Real methods execute unless stubbed.
 - **@TestBean** (Framework 6.2+): Replaces a bean with the object returned by a static factory method in the test class. Pure Spring, no Mockito; use it for a hand-written fake (an in-memory gateway, a fixed `Clock`).
-- **MockRestServiceServer**: Mocks RestTemplate calls at the HTTP client level, without a real server.
+- **MockRestServiceServer**: Mocks RestClient and RestTemplate calls at the HTTP client level, without a real server.
 - **WireMock**: Starts a real HTTP mock server. Use when testing HTTP client behavior including retries, timeouts.
 
 ---
@@ -348,8 +348,8 @@ class OrderControllerTest {
 
 ```java
 @DataJpaTest
-// By default uses H2 in-memory. Override with @AutoConfigureTestDatabase(replace = NONE)
-// to use the configured DataSource (e.g., a Testcontainers PostgreSQL)
+// Default Replace.NON_TEST swaps a property-configured DataSource for embedded H2.
+// Replace.NONE keeps it, for example a shared PostgreSQL test instance.
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class OrderRepositoryTest {
 
@@ -442,35 +442,31 @@ does not run on it: no `@Transactional`, `@Cacheable`, `@Retryable`, or method-s
 proxy wraps a `@TestBean` or `@MockitoBean` replacement. `@MockitoSpyBean` wraps the original
 bean before proxy creation, so its spy still sits behind the AOP proxy.
 
-### TestRestTemplate — RANDOM_PORT End-to-End
+### RestTestClient with RANDOM_PORT, end to end
 
 ```java
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@AutoConfigureTestRestTemplate   // Boot 4: @SpringBootTest alone no longer provides it
+@AutoConfigureRestTestClient   // Boot 4: @SpringBootTest alone no longer provides a client
 class OrderApiE2ETest {
 
     @Autowired
-    private TestRestTemplate restTemplate; // follows redirects, includes error handling
-
-    @LocalServerPort
-    private int port;
+    private RestTestClient client; // bound to the random port, real HTTP over TCP
 
     @Test
     void fullOrderFlow_createsAndRetrieves() {
-        // Create
         CreateOrderRequest request = new CreateOrderRequest("item-1", 2);
-        ResponseEntity<OrderResponse> createResponse =
-            restTemplate.postForEntity("/orders", request, OrderResponse.class);
+        OrderResponse created = client.post().uri("/orders")
+            .body(request)
+            .exchange()
+            .expectStatus().isCreated()
+            .expectBody(OrderResponse.class)
+            .returnResult().getResponseBody();
 
-        assertThat(createResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        Long orderId = createResponse.getBody().getOrderId();
-
-        // Retrieve
-        ResponseEntity<OrderResponse> getResponse =
-            restTemplate.getForEntity("/orders/" + orderId, OrderResponse.class);
-
-        assertThat(getResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(getResponse.getBody().getStatus()).isEqualTo("CONFIRMED");
+        client.get().uri("/orders/{id}", created.getOrderId())
+            .exchange()
+            .expectStatus().isOk()
+            .expectBody(OrderResponse.class)
+            .value(order -> assertThat(order.getStatus()).isEqualTo("CONFIRMED"));
     }
 }
 ```
@@ -525,7 +521,7 @@ class OrderRepositoryContainerTest {
 
     @Container
     @ServiceConnection                       // Boot derives every connection property
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:19-alpine");
 
     @Autowired
     private OrderRepository orderRepository;
@@ -545,7 +541,7 @@ config the test silently keeps using the old value.
 class OrderRepositoryDynamicPropsTest {
 
     @Container
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine")
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:19-alpine")
         .withDatabaseName("orders_test")
         .withUsername("test")
         .withPassword("test");
@@ -600,14 +596,14 @@ class DevContainers {
     @ServiceConnection
     @RestartScope                                // DevTools restart keeps the container and its data
     KafkaContainer kafka() {
-        return new KafkaContainer("apache/kafka-native:4.2.0");
+        return new KafkaContainer("apache/kafka-native:4.4.0");
     }
 }
 
 interface SharedContainers {
     @Container
     @ServiceConnection
-    PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
+    PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:19-alpine");
 }
 ```
 
@@ -687,7 +683,7 @@ class OrderResponseJsonTest {
 
 **Controller validation testing**: @WebMvcTest loads only the controller layer. Tests verify that @Valid constraints on request bodies return 400 with structured error responses, and that valid requests are delegated to a @MockitoBean service. No database or service initialization needed — tests run in under 100ms each.
 
-**JPA repository query testing with Testcontainers**: A reporting query uses PostgreSQL window functions and jsonb operators that do not work on H2. @DataJpaTest with @AutoConfigureTestDatabase(replace=NONE) combined with a static PostgreSQLContainer in a base test class gives all repository tests a real PostgreSQL instance. Flyway migrations run automatically, matching production schema exactly.
+**JPA repository query testing with Testcontainers**: A reporting query uses PostgreSQL window functions and jsonb operators that do not work on H2. @DataJpaTest combined with a static `@ServiceConnection` PostgreSQLContainer in a base test class gives all repository tests a real PostgreSQL instance. Flyway migrations run automatically, matching production schema exactly.
 
 **Kafka integration test**: @SpringBootTest + @EmbeddedKafka starts an in-process Kafka broker. Tests publish messages via KafkaTemplate and assert on database state (after giving the consumer time to process) or use a CountDownLatch in the listener to synchronize. KafkaContainer from Testcontainers is preferred when real broker behavior (e.g., exactly-once, schema registry) must be tested.
 
@@ -833,12 +829,11 @@ class OrderRepositoryTest {
 // FIXED: replace H2 with a real PostgreSQL via Testcontainers
 
 @DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 class OrderRepositoryTest {
 
     @Container
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:19-alpine");
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
@@ -991,7 +986,7 @@ class OrderServiceTest {
 
 | Tool | Purpose | Notes |
 |------|---------|-------|
-| spring-boot-test | Core Boot test support | @SpringBootTest, test slices, TestRestTemplate |
+| spring-boot-test | Core Boot test support | @SpringBootTest, test slices, RestTestClient auto-configuration |
 | `RestTestClient` | Fluent HTTP test client for the servlet stack | Framework 7's non-reactive `WebTestClient`; no reactive dependency needed |
 | `@AutoConfigureMockMvc` | Adds MockMvc to a `@SpringBootTest` | **Required** in Boot 4 — `@SpringBootTest` alone no longer provides MockMvc |
 | `@ServiceConnection` | Wires a Testcontainer's connection details into the context | Replaces hand-maintained `@DynamicPropertySource` for supported containers |
@@ -1031,19 +1026,19 @@ Create `src/test/java/.../TestMyApplication` whose `main` calls `SpringApplicati
 
 **Q: How does Spring Boot test context caching work, and what breaks it?**
 **Short:** Spring caches ApplicationContext instances keyed by config; identical keys let test classes reuse one context.
-Spring caches ApplicationContext instances keyed by the set of configuration parameters: @SpringBootTest properties, @ActiveProfiles, @MockitoBean types, @MockitoSpyBean types, the test class's location in the source tree, and any @ContextConfiguration overrides. If two test classes have identical configuration keys, the second class reuses the first class's context — no new Spring startup. What breaks the cache: @DirtiesContext (explicitly invalidates the cached context), different @MockitoBean combinations (different key = different context), @ActiveProfiles differences, and adding @SpringBootTest(properties="...") with different values. In a large test suite, monitoring unique context counts (visible in test logs as "Creating shared instance of singleton bean") is a key performance optimization task.
+Spring caches ApplicationContext instances keyed by the set of configuration parameters: @SpringBootTest properties, @ActiveProfiles, @MockitoBean and @MockitoSpyBean overrides, @DynamicPropertySource methods, the configuration classes or locations, and any @ContextConfiguration overrides. The test class's own name and package are not part of the key. If two test classes have identical configuration keys, the second class reuses the first class's context — no new Spring startup. What breaks the cache: @DirtiesContext (explicitly invalidates the cached context), different @MockitoBean combinations (different key = different context), @ActiveProfiles differences, and adding @SpringBootTest(properties="...") with different values. In a large test suite, counting unique contexts is a key performance task: set `logging.level.org.springframework.test.context.cache=DEBUG` and the cache logs its size, hit count and miss count. Each miss is one more context startup. The cache holds 32 contexts by default (`spring.test.context.cache.maxSize`).
 
 **Q: Explain the difference between @SpringBootTest(webEnvironment=MOCK) and RANDOM_PORT.**
 **Short:** MOCK loads a mock servlet environment with no real socket; RANDOM_PORT starts a real embedded Tomcat.
-MOCK (the default) loads the full WebApplicationContext but creates a MockServletEnvironment rather than starting a real embedded Tomcat server. No TCP socket is opened. MockMvc operates directly against the DispatcherServlet in memory — no real HTTP is involved. This is faster and simpler. RANDOM_PORT starts a real embedded Tomcat on a randomly selected available port (accessible via @LocalServerPort). HTTP requests go through real TCP sockets, through real Tomcat thread pools, through real HTTP parsing. Use MOCK for most integration tests. Use RANDOM_PORT when testing HTTP-level concerns (redirect handling, HTTPS, actual HTTP headers, WebSocket upgrades, TestRestTemplate).
+MOCK (the default) loads the full WebApplicationContext but creates a MockServletEnvironment rather than starting a real embedded Tomcat server. No TCP socket is opened. MockMvc operates directly against the DispatcherServlet in memory — no real HTTP is involved. This is faster and simpler. RANDOM_PORT starts a real embedded Tomcat on a randomly selected available port (accessible via @LocalServerPort). HTTP requests go through real TCP sockets, through real Tomcat thread pools, through real HTTP parsing. Use MOCK for most integration tests. Use RANDOM_PORT when testing HTTP-level concerns (redirect handling, HTTPS, actual HTTP headers, WebSocket upgrades, RestTestClient calls).
 
 **Q: What is the purpose of @WebMvcTest and what does it NOT load?**
 **Short:** @WebMvcTest loads only the MVC layer and Security, leaving services, repositories, and unrelated auto-config unloaded.
-@WebMvcTest loads the Spring MVC layer: @Controller, @ControllerAdvice, @JsonComponent, Converter, Filter, and WebMvcConfigurer beans. It also loads Spring Security if present. It does NOT load @Service, @Repository, @Component beans, or auto-configuration unrelated to MVC (DataSource, JPA, Kafka, etc.). This makes @WebMvcTest contexts fast to initialize — typically under 2 seconds. Because services and repositories are not loaded, all dependencies of the controller must be provided as @MockitoBean. @WebMvcTest is the primary tool for testing controller routing, request validation, exception handler responses, and Spring Security rules at the HTTP layer.
+@WebMvcTest loads the Spring MVC layer: @Controller, @ControllerAdvice, @JacksonComponent, Converter, Filter, and WebMvcConfigurer beans. It also loads Spring Security if present. It does NOT load @Service, @Repository, @Component beans, or auto-configuration unrelated to MVC (DataSource, JPA, Kafka, etc.). This makes @WebMvcTest contexts fast to initialize — typically under 2 seconds. Because services and repositories are not loaded, all dependencies of the controller must be provided as @MockitoBean. @WebMvcTest is the primary tool for testing controller routing, request validation, exception handler responses, and Spring Security rules at the HTTP layer.
 
 **Q: How does @DataJpaTest configure the database, and when should you override it?**
 **Short:** @DataJpaTest auto-configures an embedded H2 database and rolls back each test's transaction for isolation.
-@DataJpaTest auto-configures an embedded H2 in-memory database by default. It loads JPA auto-configuration, @Entity classes, and Spring Data JPA repositories. It does NOT load @Service or web-layer beans. Each test method is wrapped in a transaction that is rolled back at the end, ensuring isolation. Override the default database with @AutoConfigureTestDatabase(replace=NONE) when your queries use PostgreSQL-specific features (jsonb, window functions, pg_trgm, array operators) that H2 does not support. In this case, combine with Testcontainers to run a real PostgreSQL container, or configure a shared PostgreSQL test instance via DynamicPropertySource.
+@DataJpaTest auto-configures an embedded H2 in-memory database by default. It loads JPA auto-configuration, @Entity classes, and Spring Data JPA repositories. It does NOT load @Service or web-layer beans. Each test method is wrapped in a transaction that is rolled back at the end, ensuring isolation. Use a real database when your queries use PostgreSQL-specific features (jsonb, window functions, pg_trgm, array operators) that H2 does not support. Since Boot 3.4 the default, Replace.NON_TEST, keeps a DataSource from a Testcontainers @ServiceConnection or @DynamicPropertySource, so no override is needed. Add @AutoConfigureTestDatabase(replace=NONE) only for a shared PostgreSQL instance set through plain properties.
 
 **Q: What is @MockitoSpyBean and when should you use it instead of @MockitoBean?**
 **Short:** @MockitoSpyBean wraps a real bean so only stubbed methods are intercepted while the rest delegate to the original.
@@ -1075,15 +1070,15 @@ jsonPath() uses the Jayway JsonPath library (json-path), which applies XPath-lik
 
 **Q: How does @RestClientTest differ from @WebMvcTest?**
 **Short:** @WebMvcTest tests the server side of requests; @RestClientTest tests outbound calls via a MockRestServiceServer.
-@WebMvcTest tests the server side — it loads the DispatcherServlet and tests how your controllers respond to incoming requests. @RestClientTest tests the client side — it loads beans that make outgoing HTTP calls via RestTemplate or RestTemplateBuilder, and provides a MockRestServiceServer to stub and verify those outbound calls. Use @RestClientTest when testing service beans that call external REST APIs, verifying that they construct the correct HTTP requests, handle error responses correctly (404 -> NotFoundException, 503 -> retry), and deserialize responses properly. It does NOT load controllers, services unrelated to the HTTP client, or the JPA layer.
+@WebMvcTest tests the server side — it loads the DispatcherServlet and tests how your controllers respond to incoming requests. @RestClientTest tests the client side — it loads beans that make outgoing HTTP calls through RestClient.Builder or RestTemplateBuilder, and provides a MockRestServiceServer to stub and verify those outbound calls. Use @RestClientTest when testing service beans that call external REST APIs, verifying that they construct the correct HTTP requests, handle error responses correctly (404 -> NotFoundException, 503 -> retry), and deserialize responses properly. It does NOT load controllers, services unrelated to the HTTP client, or the JPA layer.
 
 **Q: Explain the difference between a static @Container field and an instance @Container field in Testcontainers.**
 **Short:** A static @Container field starts once per class and is shared; a non-static field restarts per test method.
-A static @Container field is started once before any test in the class runs and stopped after the last test completes (lifecycle: test class). All test methods in the class share the same container instance. A non-static @Container field is started before each test method and stopped after each — creating and destroying a container per test. Non-static containers are slower but provide complete isolation. In practice, use static containers for performance, and rely on @Transactional rollback or @Sql cleanup scripts for data isolation between tests. For container reuse across multiple test classes, use Ryuk-based singleton containers or a shared base class with a static @Container.
+A static @Container field is started once before any test in the class runs and stopped after the last test completes (lifecycle: test class). All test methods in the class share the same container instance. A non-static @Container field is started before each test method and stopped after each — creating and destroying a container per test. Non-static containers are slower but provide complete isolation. In practice, use static containers for performance, and rely on @Transactional rollback or @Sql cleanup scripts for data isolation between tests. For one container across multiple test classes, start it in a static initializer of a shared base class (the singleton container pattern) and let Ryuk remove it when the JVM exits.
 
 **Q: What is @JsonTest and what does it actually configure?**
-**Short:** @JsonTest loads only Jackson (or Gson/Jsonb) auto-configuration and @JsonComponent beans for JSON assertions.
-@JsonTest loads a minimal Spring ApplicationContext containing only Jackson (or Gson, or Jsonb) auto-configuration and any @JsonComponent beans you have defined. It does NOT load controllers, services, repositories, or any other infrastructure. It provides JacksonTester<T>, GsonTester<T>, etc. for fluent assertion on serialized and deserialized JSON. Use @JsonTest to verify custom serializers, custom deserializers, Jackson module configuration (e.g., JavaTimeModule, custom mixins), and @JsonProperty mappings. This is far faster than loading a full context to test JSON behavior and catches serialization regressions early.
+**Short:** @JsonTest loads only Jackson (or Gson/Jsonb) auto-configuration and @JacksonComponent beans for JSON assertions.
+@JsonTest loads a minimal Spring ApplicationContext containing only Jackson (or Gson, or Jsonb) auto-configuration and any @JacksonComponent beans and JacksonModule beans you have defined. It does NOT load controllers, services, repositories, or any other infrastructure. It provides JacksonTester<T>, GsonTester<T>, etc. for fluent assertion on serialized and deserialized JSON. Use @JsonTest to verify custom serializers, custom deserializers, Jackson module configuration (e.g., a custom JacksonModule, mixins), and @JsonProperty mappings. This is far faster than loading a full context to test JSON behavior and catches serialization regressions early.
 
 **Q: How do you use @WithMockUser and @WithSecurityContext in security tests?**
 **Short:** @WithMockUser injects a preset authenticated principal; @WithSecurityContext builds a custom SecurityContext.
@@ -1092,12 +1087,12 @@ A static @Container field is started once before any test in the class runs and 
 **Q: Why does an existing `@SpringBootTest` suddenly fail to inject MockMvc on Spring Boot 4?**
 **Short:** Boot 4 stopped auto-providing MockMvc from @SpringBootTest; you must add @AutoConfigureMockMvc explicitly.
 
-Because `@SpringBootTest` no longer provides any MockMvc support on its own — the migration guide is explicit about it — so a test class that was injecting `MockMvc` on Boot 3 gets a context that has no such bean. The fix is one annotation: add `@AutoConfigureMockMvc` alongside `@SpringBootTest`. The reason it is worth calling out rather than filing as a papercut is the failure's shape: it is an injection failure across potentially hundreds of test classes at once, arriving in the same upgrade as JSpecify compile errors and package relocations, so it reads as part of a much larger breakage than it is. The sibling change is that `@SpringBootTest` also no longer hands you a `TestRestTemplate` implicitly, and the same one-annotation logic applies. Test slices such as `@WebMvcTest` are unaffected — they always configured MockMvc deliberately, which is exactly the explicitness Boot 4 is generalising.
+Because `@SpringBootTest` no longer provides any MockMvc support on its own — the migration guide is explicit about it — so a test class that was injecting `MockMvc` on Boot 3 gets a context that has no such bean. The fix is one annotation: add `@AutoConfigureMockMvc` alongside `@SpringBootTest`. The reason it is worth calling out rather than filing as a papercut is the failure's shape: it is an injection failure across potentially hundreds of test classes at once, arriving in the same upgrade as JSpecify compile errors and package relocations, so it reads as part of a much larger breakage than it is. The sibling change is that `@SpringBootTest` also no longer hands you an HTTP test client implicitly: add `@AutoConfigureRestTestClient` to inject a `RestTestClient`, the same one-annotation logic. Test slices such as `@WebMvcTest` are unaffected — they always configured MockMvc deliberately, which is exactly the explicitness Boot 4 is generalising.
 
 **Q: What is `RestTestClient` and when would you use it over `WebTestClient` or `TestRestTemplate`?**
 **Short:** RestTestClient is Framework 7's non-reactive WebTestClient — the same fluent API for a servlet app without dragging in a reactive dependency.
 
-`RestTestClient` gives the servlet stack `WebTestClient`'s fluent, chained assertion style without the reactive machinery underneath. Before it existed, testing a Spring MVC endpoint over real HTTP meant either `TestRestTemplate`, whose API is the older imperative one and whose assertions read as a pile of `assertThat` calls on a `ResponseEntity`, or pulling `WebTestClient` and therefore Reactor into a project with no other reactive code just to get the nicer API. `RestTestClient` removes that trade. Keep `WebTestClient` for genuinely reactive applications, where it also tests the reactive pipeline; keep `TestRestTemplate` only where an existing suite already uses it and there is no reason to churn. For new servlet-stack HTTP tests on Framework 7, `RestTestClient` is the default. It sits alongside `MockMvc` rather than replacing it — `MockMvc` still tests the dispatcher without a server, `RestTestClient` tests over a real port.
+`RestTestClient` gives the servlet stack `WebTestClient`'s fluent, chained assertion style without the reactive machinery underneath. Before it existed, testing a Spring MVC endpoint over real HTTP meant either `TestRestTemplate`, whose API is the older imperative one and whose assertions read as a pile of `assertThat` calls on a `ResponseEntity`, or pulling `WebTestClient` and therefore Reactor into a project with no other reactive code just to get the nicer API. `RestTestClient` removes that trade. Keep `WebTestClient` for genuinely reactive applications, where it also tests the reactive pipeline; move `TestRestTemplate` suites to `RestTestClient`, because Boot 4.2 deprecates `TestRestTemplate` for removal in 4.4. For new servlet-stack HTTP tests on Framework 7, `RestTestClient` is the default. It sits alongside `MockMvc` rather than replacing it — `MockMvc` still tests the dispatcher without a server, `RestTestClient` tests over a real port.
 
 **Q: When should `@ServiceConnection` replace `@DynamicPropertySource`, and when can it not?**
 **Short:** Use @ServiceConnection for any supported container — it derives every connection property, where @DynamicPropertySource is a hand-maintained list that silently drifts.
@@ -1110,9 +1105,9 @@ Use `@ServiceConnection` whenever the container supports it, which covers the co
 
 **Follow the test pyramid**: Write many unit tests (no Spring context, fast), fewer slice tests (@WebMvcTest, @DataJpaTest, medium speed), and even fewer full @SpringBootTest integration tests. The majority of test runtime should be at the unit level.
 
-**Maximize context cache hits**: Design test base classes with a canonical set of @MockitoBeans so that all integration tests sharing the same set reuse one context. Audit test suite startup logs for "Creating shared instance" entries to count unique context loads.
+**Maximize context cache hits**: Design test base classes with a canonical set of @MockitoBeans so that all integration tests sharing the same set reuse one context. Set `logging.level.org.springframework.test.context.cache=DEBUG` and read the miss count to count unique context loads.
 
-**Never use H2 for PostgreSQL-specific features**: Discover query compatibility issues in tests, not production. Use @AutoConfigureTestDatabase(replace=NONE) with Testcontainers whenever queries use database-specific syntax.
+**Never use H2 for PostgreSQL-specific features**: Discover query compatibility issues in tests, not production. Use a Testcontainers @ServiceConnection database whenever queries use database-specific syntax. Since Boot 3.4 @DataJpaTest keeps it without @AutoConfigureTestDatabase(replace=NONE).
 
 **Use Awaitility for async assertions**: Replace Thread.sleep() with Awaitility's await().atMost(10, SECONDS).until(() -> assertion). This avoids test timing fragility and documents the expected completion window explicitly.
 
@@ -1205,11 +1200,10 @@ public abstract class BaseIntegrationTest {
 ```java
 // Single shared PostgreSQL container via base class
 @DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 public abstract class BaseRepositoryTest {
     @Container
     static final PostgreSQLContainer POSTGRES =
-        new PostgreSQLContainer("postgres:18-alpine").withReuse(true); // Testcontainers reuse
+        new PostgreSQLContainer("postgres:19-alpine").withReuse(true); // Testcontainers reuse
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
@@ -1269,7 +1263,7 @@ flowchart TD
 
     E2E["E2E / Contract tests (5)\nTestcontainers (Postgres+Kafka full)\n~45s each, run nightly"]
     INT["Integration tests (120)\n@WebMvcTest, @DataJpaTest\nMockMvc + Testcontainers (single DB)\n~3s each"]
-    UNIT["Unit tests (350)\nPlain JUnit 5 + Mockito\nno Spring context, ~20ms each"]
+    UNIT["Unit tests (350)\nPlain JUnit 6 + Mockito\nno Spring context, ~20ms each"]
 
     E2E --> INT --> UNIT
 
@@ -1325,6 +1319,9 @@ class OrderControllerTest {
     @Autowired
     MockMvc mockMvc;
 
+    @Autowired
+    ObjectMapper objectMapper;
+
     @MockitoBean
     OrderService orderService;
 
@@ -1362,13 +1359,12 @@ class OrderControllerTest {
 
 ```java
 @DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 class OrderRepositoryTest {
 
     @Container
     static PostgreSQLContainer postgres =
-        new PostgreSQLContainer("postgres:18")
+        new PostgreSQLContainer("postgres:19")
             .withDatabaseName("oms_test");
 
     @DynamicPropertySource
@@ -1497,7 +1493,7 @@ class OrderServiceIntegrationTest {
 
 **What is the ApplicationContext cache in Spring tests and how do you maximize reuse?** Spring caches `ApplicationContext` instances keyed by: the set of configuration classes, active profiles, context customizers, and the set of `@MockitoBean`/`@MockitoSpyBean` declarations. Any difference in this key starts a new context. Declaring one canonical `@MockitoBean(types = {...})` set on a shared abstract base test class — bean overrides are not honoured on `@Configuration` classes — and using the same profile everywhere maximizes cache hits.
 
-**When should you use @WebMvcTest instead of @SpringBootTest for controller tests?** `@WebMvcTest` loads only the web layer: controllers, filters, `@ControllerAdvice`, message converters. It skips JPA, Kafka, scheduling, and security configuration (or lets you partial-mock it). Tests start in ~1s vs 45s for full context. Use `@WebMvcTest` whenever you're testing request mapping, serialization, validation, or authentication; use `@SpringBootTest` only when you need the full wiring.
+**When should you use @WebMvcTest instead of @SpringBootTest for controller tests?** `@WebMvcTest` loads only the web layer: controllers, filters, `@ControllerAdvice`, message converters. It skips JPA, Kafka, and scheduling, and it keeps the Spring Security filter chain, so security rules apply. Tests start in ~1s vs 45s for full context. Use `@WebMvcTest` whenever you're testing request mapping, serialization, validation, or authentication; use `@SpringBootTest` only when you need the full wiring.
 
 **How do you test a @KafkaListener without a real Kafka broker?** Use `@EmbeddedKafka` from `spring-kafka-test`. It starts an in-process Kafka broker, overrides `spring.kafka.bootstrap-servers` via `@TestPropertySource`, and runs at full speed. Alternatively use Testcontainers with a real Kafka image for higher fidelity (catches version-specific behavior). Always set `auto.offset.reset=earliest` in tests so the consumer sees messages published before it started.
 

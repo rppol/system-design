@@ -99,35 +99,38 @@ makes the outage worse.
 ```mermaid
 flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    sigterm(["SIGTERM received"]) --> s1["1. Kubernetes removes pod from Service endpoint\ntraffic stops coming"]
-    s1 -->|"2s grace period for endpoint removal to propagate"| s2["2. Spring Boot sets readiness probe to REFUSING (HTTP 503)"]
-    s2 --> s3["3. Spring Boot waits for in-flight requests\nspring.lifecycle.timeout-per-shutdown-phase"]
-    s3 --> s4["4. Spring Boot closes Kafka consumers\ncommits outstanding offsets"]
-    s4 --> s5["5. Spring Boot closes DB connection pool\nHikariCP drains"]
-    s5 --> s6["6. Spring context closes (beans destroyed)"]
-    s6 --> s7(["7. JVM exits (exit code 0)\nKubernetes marks pod as succeeded"])
+    term(["Pod marked Terminating"]) --> ep(["Endpoint removal starts<br/>kube-proxy and load balancers update"])
+    term --> pre(["preStop sleep 5s<br/>pod still serves traffic"])
+    pre --> sig(["SIGTERM to the JVM"])
+    sig --> s2(["Readiness set to REFUSING_TRAFFIC"])
+    s2 --> s3(["Web server stops accepting<br/>and drains in-flight requests<br/>timeout-per-shutdown-phase"])
+    s3 --> s4(["Other SmartLifecycle phases stop<br/>Kafka listener containers<br/>commit offsets and close"])
+    s4 --> s5(["Beans destroyed<br/>HikariCP closes the pool"])
+    s5 --> s7(["JVM exits with code 0"])
 
-    class sigterm,s7 io
-    class s1,s2,s3,s4,s5,s6 mathOp
+    class term,s7 io
+    class ep req
+    class pre,sig,s2,s3,s4,s5 mathOp
 ```
 
 ---
 
-## 4. Configuration
+## 4. Types / Architectures / Strategies
+
+Four mechanisms combine for a zero-downtime release: graceful shutdown and probes in Spring Boot
+(§4.1), probe and termination settings in the pod spec (§4.2), backward-compatible Flyway
+migrations (§4.3), and runtime configuration refresh (§4.4). The rollout strategy itself
+(rolling, blue-green or canary) is compared in §8.
 
 ### 4.1 Spring Boot graceful shutdown + readiness probe configuration
 
 ```yaml
 server:
-  shutdown: graceful                        # the DEFAULT since Boot 4.0 (was 'immediate'
-                                            # through 3.x, so 3.x configs had to set it)
+  shutdown: graceful                        # the DEFAULT since Boot 3.4 (was 'immediate'
+                                            # before that, so older configs had to set it)
 spring:
   lifecycle:
     timeout-per-shutdown-phase: 30s         # the drain budget. NOTE: there is no
@@ -138,7 +141,7 @@ management:
   endpoint:
     health:
       probes:
-        enabled: true                       # enables /actuator/health/liveness and /actuator/health/readiness
+        enabled: true                       # default true: /actuator/health/liveness and /readiness
       show-details: when-authorized
   health:
     livenessstate:
@@ -173,6 +176,10 @@ spec:
         preStop:
           exec:
             command: ["sleep", "5"]        # wait 5s for endpoint removal to propagate BEFORE SIGTERM
+          # Kubernetes 1.30+ also accepts a built-in action that needs no sleep binary in the image:
+          # preStop:
+          #   sleep:
+          #     seconds: 5
 ```
 
 The `preStop: sleep 5` is the most commonly missed ZDD detail: Kubernetes sends SIGTERM and
@@ -247,8 +254,9 @@ ALTER TABLE orders DROP COLUMN status;
 ### 4.4 `@RefreshScope` for runtime configuration changes
 
 ```java
-// Config bean updated without restart via Spring Cloud Config + /actuator/refresh
-@RefreshScope          // bean is re-created when /actuator/refresh is called
+// Config bean updated without restart via Spring Cloud Config + /actuator/refresh.
+// No @RefreshScope: ConfigurationPropertiesRebinder rebinds @ConfigurationProperties beans
+// in place on every refresh.
 @ConfigurationProperties("payment")
 public class PaymentConfig {
     private int maxRetries = 3;
@@ -258,7 +266,8 @@ public class PaymentConfig {
 }
 
 // Spring Cloud Bus: broadcasts refresh to all instances via Kafka/RabbitMQ
-// POST /actuator/busrefresh → all instances receive message → @RefreshScope beans recreated
+// POST /actuator/busrefresh → all instances receive message → properties rebound,
+// @RefreshScope beans recreated
 ```
 
 **`@RefreshScope` pitfalls:**
@@ -266,8 +275,8 @@ public class PaymentConfig {
   Any cached state in a `@RefreshScope` bean is lost on refresh.
 - `@Scheduled` methods in a `@RefreshScope` bean are not re-scheduled after refresh — the
   scheduler holds a reference to the old bean.
-- Use `@RefreshScope` only for truly dynamic configuration (feature flags, rate limit values,
-  API keys); use `@Value` with `@ConfigurationProperties` for static config.
+- Use `@RefreshScope` for a bean that reads `@Value` fields or builds an object from config in
+  its constructor; a `@ConfigurationProperties` bean is rebound on refresh without it.
 
 ---
 
@@ -308,7 +317,7 @@ t+1 day: Phase 3 migration — DROP status column (separate deployment)
 ### Graceful shutdown timeline
 
 ```
-t=0s    SIGTERM received + preStop hook starts
+t=0s    Pod marked Terminating; endpoint removal and preStop hook start
 t=0s    preStop: sleep 5s                      ← wait for endpoint propagation
 t=5s    preStop completes; SIGTERM delivered to JVM
 t=5s    Spring sets readiness = REFUSING (503)
@@ -361,18 +370,28 @@ Deployment C (v2.1 cleanup, after v2.0 fully deployed):
 
 A plain `HealthIndicator` lands in the *default* health group, not the readiness group — so on
 its own the class below has no effect whatsoever on the readiness probe. It must be named in
-`management.endpoint.health.group.readiness.include`, alongside the built-in `readinessState`
-(the id is the bean name minus the `HealthIndicator` suffix, i.e. `orderServiceReadiness`).
-Omit that one line and the probe keeps returning UP while the database is unreachable.
+`management.endpoint.health.group.readiness.include`, alongside the built-in `readinessState`.
+The id is the bean name minus the `HealthIndicator` suffix, so the class below, bean
+`orderServiceReadinessHealthIndicator`, has the id `orderServiceReadiness`. Omit that one line
+and the probe keeps returning UP while the database is unreachable.
+
+```yaml
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,orderServiceReadiness
+```
 
 ```java
 @Component
-public class OrderServiceReadinessIndicator implements HealthIndicator {
+public class OrderServiceReadinessHealthIndicator implements HealthIndicator {
 
     private final DataSource dataSource;
     private final KafkaAdmin kafkaAdmin;
 
-    public OrderServiceReadinessIndicator(DataSource dataSource, KafkaAdmin kafkaAdmin) {
+    public OrderServiceReadinessHealthIndicator(DataSource dataSource, KafkaAdmin kafkaAdmin) {
         this.dataSource = dataSource;
         this.kafkaAdmin = kafkaAdmin;
     }
@@ -406,22 +425,24 @@ public class OrderServiceReadinessIndicator implements HealthIndicator {
 }
 ```
 
-**Separate liveness indicator (must not check external dependencies):**
+**Liveness (must not check external dependencies):** do not write a liveness
+`HealthIndicator`. The liveness group contains only `livenessState`, so a new indicator would
+not reach the probe anyway. Change the state Spring Boot already tracks:
+
 ```java
 @Component
-public class OrderServiceLivenessIndicator implements HealthIndicator {
+public class DeadlockWatchdog {
 
-    private final AtomicBoolean isAlive = new AtomicBoolean(true);
+    private final ApplicationEventPublisher events;
 
-    // Called by watchdog thread if a deadlock or unrecoverable error is detected
-    public void markUnhealthy() { isAlive.set(false); }
+    public DeadlockWatchdog(ApplicationEventPublisher events) {
+        this.events = events;
+    }
 
-    @Override
-    public Health health() {
-        if (!isAlive.get()) {
-            return Health.down().withDetail("reason", "unrecoverable error detected").build();
-        }
-        return Health.up().build();
+    // Called when a deadlock or unrecoverable error is detected
+    public void markBroken() {
+        AvailabilityChangeEvent.publish(events, this, LivenessState.BROKEN);
+        // /actuator/health/liveness now returns 503 and Kubernetes restarts the pod
     }
 }
 ```
@@ -457,8 +478,8 @@ only when canary metrics are within 5% of stable.
 ### 6.4 Blue-green deployment with feature flags
 
 ```java
-// Feature flag: controlled via Spring Cloud Config without restart
-@RefreshScope
+// Feature flag: controlled via Spring Cloud Config without restart.
+// Rebound in place on refresh; @RefreshScope is not needed on @ConfigurationProperties.
 @ConfigurationProperties("features")
 public class FeatureFlags {
     private boolean newCheckoutFlow = false;  // default off
@@ -489,7 +510,7 @@ public class CheckoutService {
 # Set features.new-checkout-flow=true in config repo
 # Trigger Spring Cloud Bus refresh:
 curl -X POST http://config-server/actuator/busrefresh
-# All instances with @RefreshScope re-read the config; new checkout flow enabled
+# All instances rebind features.* from the config server; new checkout flow enabled
 ```
 
 ---
@@ -503,10 +524,13 @@ class FlywayMigrationTest {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 
     @Autowired
     private Flyway flyway;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void allMigrations_shouldApplyCleanly() {
@@ -530,54 +554,58 @@ class FlywayMigrationTest {
 
 ## 7. Real-World Examples
 
-### GitHub — Expand-Contract for GitHub Issues rename migration
+### Stripe — "Online migrations at scale" (2017)
 
-GitHub migrated the `issues` table's `state` column from a VARCHAR to an ENUM in 2017 — a
-potentially dangerous migration on a multi-billion-row table. They used a 3-phase Expand-Contract:
-Phase 1: add `state_new` ENUM column, nullable. Phase 2: dual-write to both columns; backfill
-`state_new` from `state` in a background job over 2 weeks. Phase 3: drop `state`, rename
-`state_new` to `state`. Zero downtime; the backfill used `WHERE state_new IS NULL LIMIT 1000`
-to process 1,000 rows per transaction, avoiding table locks. Reference: GitHub Engineering
-blog, "Online migrations at scale" (2017).
+Stripe's engineering blog post "Online migrations at scale" (2017) describes moving subscription
+data out of its customer objects into a separate table while the API stayed live. The pattern is
+four steps, each deployed and verified on its own: dual-write to the old and new stores, change
+every read path to the new store, change every write path to write only the new store, then
+remove the old data. Each step is reversible until the last one, which is what makes it the
+expand-contract pattern applied to a data model, not only to a column.
 
-### Shopify — preStop hook eliminates deployment-time 502s
+### GitHub gh-ost — online schema change for MySQL
 
-Shopify discovered in 2019 that rolling deployments caused ~0.1% of requests to fail with
-connection-refused errors. Root cause: Kubernetes removed pods from the Endpoints list and
-sent SIGTERM simultaneously, but `kube-proxy` took 2–3s to update iptables rules on all nodes.
-Requests routing to dying pods received connection-refused during this 2–3s window. Fix:
-`preStop: exec: sleep 5` delays the pod shutdown for 5 seconds, giving `kube-proxy` time to
-remove the pod from all routing tables before the pod stops accepting connections. This
-eliminated deployment-time 502s completely. Reference: Shopify Engineering blog (2020).
+GitHub released `gh-ost` in 2016 to run MySQL `ALTER TABLE` on large production tables without
+locking them. It creates an empty "ghost" table with the new schema, copies rows across in small
+chunks, and applies ongoing changes by reading the binary log, not by adding triggers. Because
+no triggers fire on the original table, the copy can be throttled or paused when replicas lag.
+The final cut-over is an atomic table rename that takes a short lock. The PostgreSQL equivalent
+of the same idea is the expand-contract sequence in §4.3: add, backfill in batches, switch.
 
-### LinkedIn — Zero-downtime schema migration on 1.5B row table
+### Kubernetes endpoint propagation — why the preStop sleep exists
 
-LinkedIn migrated a 1.5-billion-row `member_profile` table to add a `verified_skills` JSON
-column in 2021. Direct `ALTER TABLE ADD COLUMN` would lock the table for 40+ minutes (unacceptable
-for a global production system). Solution: (1) `ALTER TABLE ADD COLUMN verified_skills JSONB` —
-PostgreSQL adds nullable column with no table lock (<1s, metadata-only change on modern PostgreSQL).
-(2) Background job backfills 10,000 rows at a time using `FOR UPDATE SKIP LOCKED` to avoid
-contention. (3) New code reads `verified_skills` with `COALESCE(verified_skills, '[]'::jsonb)`.
-(4) After 100% backfill: `ALTER TABLE ALTER COLUMN verified_skills SET DEFAULT '[]'`. Backfill
-job ran for 6 hours with no production impact. Reference: LinkedIn Engineering blog (2022).
+When a pod is deleted, the kubelet starts the termination and the endpoints controller removes
+the pod from the Service at the same time. The removal then has to reach `kube-proxy` on every
+node, plus any external load balancer or ingress controller, and that takes from under a second
+to several seconds. A pod that gets SIGTERM and closes its listener at once refuses the requests
+still routed to it during that window. The `preStop` sleep keeps the pod serving until the
+routing has caught up, and graceful shutdown then drains what is in flight.
 
-### Netflix — Spring Cloud Config + Bus for A/B testing
+### PostgreSQL 11 — `ADD COLUMN` with a constant `DEFAULT` became metadata-only
 
-Netflix uses Spring Cloud Config backed by a Git repository to manage per-service feature flags.
-When a new recommendation algorithm is deployed, it is initially behind a `features.recommendation.v2=false`
-flag. After initial validation (circuit breaker, error rate), the flag is set to `true` in the
-Config Server Git repo and `POST /actuator/busrefresh` is called via a release tool — updating
-all 1,000+ instances via Kafka-backed Spring Cloud Bus in under 10 seconds without any pod
-restart. Reference: Netflix Engineering blog (2021).
+Before PostgreSQL 11, `ALTER TABLE ... ADD COLUMN x INT DEFAULT 0` rewrote every row under an
+`ACCESS EXCLUSIVE` lock, so on a large table it was an outage. Since PostgreSQL 11, a non-volatile
+default is stored in the catalog and returned for old rows on read, so the statement only needs a
+brief lock and no rewrite. A volatile default such as `DEFAULT clock_timestamp()` still rewrites
+the table. Know which version production runs before you plan the expand phase.
 
-### Amazon — Deployment automation with health checks gating progression
+### Netflix Archaius — dynamic properties without restart
 
-Amazon's deployment pipeline (Spinnaker + CodeDeploy) gates each rolling step on health checks.
-Deployment rule: advance to the next pod batch only if: (a) readiness probe returns 200 for 60
-consecutive seconds, (b) error rate (4xx + 5xx) is within 2% of baseline, (c) P99 latency is
-within 20% of baseline. If any gate fails, the deployment pauses and pages on-call. This
-automation means that a bad migration or config change is caught after ~10% rollout (1–2 pods),
-not after 100%. Reference: Amazon Builder's Library, "Automating safe, hands-off deployments" (2019).
+Netflix built Archaius so that services read configuration as dynamic properties: the library
+polls its configuration sources and updates property values in a running JVM, and code reads the
+current value on each use. Spring Cloud Config with refresh applies the same idea to Spring
+beans, with one difference that matters: a Spring bean that copied a value at construction time
+keeps the old value until it is rebound or recreated, which is why §4.4 separates
+`@ConfigurationProperties` rebinding from `@RefreshScope`.
+
+### Amazon — "Automating safe, hands-off deployments"
+
+The Amazon Builders' Library article "Automating safe, hands-off deployments" describes how
+Amazon pipelines release to production. A change goes first to one box, then to one Availability
+Zone, then to waves of increasing size across Regions. Each stage has a bake time, and alarms on
+the service's own metrics roll the change back automatically if they fire. The point for a
+Spring service is that readiness probes are only the first gate: the rollout tool must also
+watch error rate and latency after the pods are ready (see the Argo Rollouts answer in §12).
 
 ---
 
@@ -696,12 +724,15 @@ the `@RefreshScope` config via a non-proxied accessor method.
 
 ### Pitfall 6 — Flyway migration locks table during peak traffic
 
-`ALTER TABLE` operations like `ADD CONSTRAINT NOT NULL` on large tables acquire `ACCESS EXCLUSIVE`
-lock — blocking all reads and writes for the migration duration. On a 10M-row table, this can
-take 30–60 seconds, causing a 500-error spike. Fix: (1) Add column as nullable first (no lock);
-(2) backfill in small batches at off-peak hours; (3) add the NOT NULL constraint with PostgreSQL
-15's `NOT VALID` + `VALIDATE CONSTRAINT` pattern (NOT VALID takes no lock; VALIDATE acquires
-a weaker share lock).
+`ALTER TABLE ... ALTER COLUMN ... SET NOT NULL` on a large table takes an `ACCESS EXCLUSIVE`
+lock and scans every row while holding it, blocking all reads and writes for the migration
+duration. On a 10M-row table, this can take 30–60 seconds, causing a 500-error spike. Fix:
+(1) add the column as nullable first (a brief lock, no scan); (2) backfill in small batches at
+off-peak hours; (3) add `CHECK (col IS NOT NULL) NOT VALID`, which needs only a brief
+`ACCESS EXCLUSIVE` lock and no scan; (4) `VALIDATE CONSTRAINT`, which scans under a
+`SHARE UPDATE EXCLUSIVE` lock, so reads and writes continue; (5) on PostgreSQL 12+,
+`SET NOT NULL` then uses the valid CHECK and skips the scan. Set `lock_timeout` on each DDL step
+so a queued lock cannot stall traffic behind it.
 
 ---
 
@@ -715,16 +746,18 @@ a weaker share lock).
 | Spring Cloud Bus | Broadcast refresh to all instances | Kafka or RabbitMQ backed |
 | Kubernetes `rollingUpdate` strategy | Rolling deploy | `maxUnavailable: 0, maxSurge: 1` for zero-downtime |
 | Spinnaker | Advanced deploy pipelines (canary, blue-green) | Netflix OSS; integrates with GKE, EKS |
-| ArgoRollouts | Progressive delivery (canary, blue-green) | Kubernetes-native; analysis + promotion |
+| Argo Rollouts | Progressive delivery (canary, blue-green) | Kubernetes-native; analysis + promotion |
 | Spring Cloud Gateway `WeightRoutePredicateFactory` | Canary routing | Weighted traffic split to canary pods |
 | Testcontainers Flyway test | Verify migration backward compatibility | See [testcontainers_and_test_strategy.md](./testcontainers_and_test_strategy.md) |
-| `pg_repack` (PostgreSQL) | Table rebuild without lock | Allows `ADD CONSTRAINT` on large tables without `ACCESS EXCLUSIVE` |
+| `pg_repack` (PostgreSQL) | Online table and index rebuild | Removes bloat while reads and writes continue; takes `ACCESS EXCLUSIVE` only briefly at the start and end. Does not add constraints |
 
 ---
 
 ## 12. Interview Questions with Answers
 
-**Q1. What is a zero-downtime deployment and what are the key requirements to achieve it in Spring Boot?**
+**Q: What is a zero-downtime deployment and what are the key requirements to achieve it in Spring Boot?**
+**Short:** A deployment that drops no requests, which needs graceful shutdown, readiness probes, a preStop sleep and backward-compatible schema changes.
+
 A zero-downtime deployment is a rolling replacement of running instances where no requests
 are dropped or return errors during the transition. In Spring Boot + Kubernetes, four requirements
 must be met: (1) Graceful shutdown — `server.shutdown=graceful` ensures in-flight requests
@@ -735,7 +768,9 @@ Kubernetes time to remove the pod from load balancer routing before SIGTERM is d
 (4) Backward-compatible DB migrations — since old and new pods coexist for 1–5 minutes, all
 schema changes must be readable by both versions simultaneously.
 
-**Q2. Explain the Expand-Contract pattern for database schema migrations.**
+**Q: What is the Expand-Contract pattern for database schema migrations?**
+**Short:** Add the new structure beside the old, migrate code and data while both work, and remove the old structure only after every instance has moved.
+
 Expand-Contract (also called Parallel Change) is a three-phase approach to making
 non-backward-compatible schema changes without downtime. Phase 1 (Expand): add the new
 structure alongside the old one — add nullable columns, new tables, new indexes. Deploy code
@@ -746,29 +781,38 @@ drop the old column, add NOT NULL constraints, remove the compatibility code. Th
 is that each phase is a separate deployment, separated by time: Phase 1 must complete on all
 instances before Phase 2 is deployed, and Phase 2 must run everywhere before Phase 3.
 
-**Q3. Why must liveness and readiness probes use separate implementations?**
+**Q: Why must liveness and readiness probes use separate implementations?**
+**Short:** A failed liveness probe restarts the pod, so it must check only internal state, while readiness only removes the pod from traffic and can check dependencies.
+
 A readiness probe answers "am I ready to receive traffic?" and should check that all
 dependencies (DB, Kafka, cache) are healthy. If Redis is down, returning `503` from readiness
 is correct — the pod should stop receiving traffic. A liveness probe answers "am I alive?"
 and should check only internal JVM state (no external calls). If a liveness probe checks DB
 health and the DB is slow, Kubernetes kills and restarts the pod — creating a cascade of
 restarts that makes the outage worse: all pods restart simultaneously, none are ready, 100%
-downtime. Spring Boot 2.3+ provides `/actuator/health/liveness` (internal state only) and
-`/actuator/health/readiness` (external deps) as separate endpoints. Always use the appropriate
-endpoint for each probe type.
+downtime. Spring Boot 2.3+ provides `/actuator/health/liveness` and
+`/actuator/health/readiness` as separate endpoints. By default the readiness group contains only
+`readinessState`, so a dependency check reaches the readiness probe only when you add it with
+`management.endpoint.health.group.readiness.include`. Always use the appropriate endpoint for
+each probe type.
 
-**Q4. What does `server.shutdown=graceful` do and what are the related configuration values to set?**
-`server.shutdown=graceful` (Spring Boot 2.3+) configures Tomcat/Netty to stop accepting new
+**Q: What does `server.shutdown=graceful` do and what are the related configuration values to set?**
+**Short:** It stops new requests and lets in-flight ones finish, bounded by timeout-per-shutdown-phase, and the pod grace period must cover preStop plus that timeout.
+
+`server.shutdown=graceful` (Spring Boot 2.3+, and the default since 3.4) configures Tomcat/Jetty/Netty to stop accepting new
 requests immediately on shutdown but allow in-flight requests to complete before the server
 shuts down. This is controlled by `spring.lifecycle.timeout-per-shutdown-phase` (default 30s):
-Spring waits up to this duration for each shutdown phase (Tomcat drain, Kafka consumer close,
-HikariCP drain). If requests don't complete within the timeout, they are forcibly terminated.
+Spring waits up to this duration for each `SmartLifecycle` shutdown phase (the web server
+drain first, then later phases such as Kafka listener containers); beans such as the HikariCP
+pool are destroyed after the phases end. If requests don't complete within the timeout, they are forcibly terminated.
 Related settings: `terminationGracePeriodSeconds` in the Kubernetes pod spec must be set to
 at least `preStop sleep time + spring.lifecycle.timeout-per-shutdown-phase + 10s buffer`.
 With `preStop sleep 5s` and `timeout 30s`, set `terminationGracePeriodSeconds: 60` minimum.
 Without this coordination, Kubernetes sends SIGKILL before Spring finishes graceful shutdown.
 
-**Q5. How do you handle configuration changes that must propagate to all instances without a restart?**
+**Q: How do you handle configuration changes that must propagate to all instances without a restart?**
+**Short:** Use Spring Cloud Config with Spring Cloud Bus, which tells every instance to refresh, rebinding properties and recreating @RefreshScope beans.
+
 Use Spring Cloud Config (Git-backed) + `@RefreshScope` + Spring Cloud Bus. Configuration values
 stored in a Config Server Git repository are fetched by all instances on startup. When a value
 changes, `POST /actuator/busrefresh` (or the Bus trigger from a Git webhook) broadcasts a
@@ -780,17 +824,23 @@ beans lose their internal state on refresh (caches, counters); (2) `@Scheduled` 
 NOT be `@RefreshScope` — changing them at runtime requires careful connection pool lifecycle
 management.
 
-**Q6. How do you perform a `preStop` hook in Kubernetes to achieve zero-downtime rolling deploys?**
+**Q: How do you use a `preStop` hook in Kubernetes to achieve zero-downtime rolling deploys?**
+**Short:** Add a preStop sleep of about 5 seconds so the pod keeps serving while endpoint removal reaches every node, before SIGTERM starts the shutdown.
+
 The `preStop` hook runs before Kubernetes sends SIGTERM to the container. The standard ZDD
 pattern is `preStop: exec: command: ["sleep", "5"]` — this delays SIGTERM by 5 seconds.
-Why: Kubernetes removes the pod from the `Service` endpoints list at the same time it delivers
-SIGTERM, but the endpoint removal must propagate through `kube-proxy` and iptables on all
+Why: Kubernetes removes the pod from the `Service` endpoints list at the same time it starts
+terminating the pod, but the endpoint removal must propagate through `kube-proxy` and iptables on all
 nodes (typically 1–3 seconds). During this propagation window, some nodes still route new
 connections to the terminating pod. The `preStop` sleep ensures the pod continues accepting
 connections for 5 seconds while the endpoint removal propagates, then gracefully shuts down
-after SIGTERM. Without this, 0.1–1% of requests during rolling deploys receive ECONNREFUSED.
+after SIGTERM. Without this, requests that arrive in that window get ECONNREFUSED. Kubernetes
+1.30+ also offers a built-in `preStop: sleep: seconds: 5` action, which works in a distroless
+image that has no `sleep` binary.
 
-**Q7. What are the risks of using `@RefreshScope` on beans that maintain state?**
+**Q: What are the risks of using `@RefreshScope` on beans that maintain state?**
+**Short:** A refresh recreates the bean, so in-memory state is lost, scheduled methods can stop, and proxy cycles can cause trouble.
+
 `@RefreshScope` proxies the annotated bean; on `/actuator/refresh`, the proxy is cleared and
 the bean is re-instantiated. Risks: (1) State loss — any in-memory state (rate limiter counters,
 warm caches, circuit breaker state) is reset to initial values. A rate limiter that was tracking
@@ -803,7 +853,9 @@ bean A gets a proxy reference; calling B's methods always delegates to the curre
 version, which is correct. But if B injects A, the cycle can cause issues with Spring's proxy
 creation. Mitigate by keeping `@RefreshScope` on config-only beans, not service beans.
 
-**Q8. What is the difference between a canary deploy and a blue-green deploy?**
+**Q: What is the difference between a canary deploy and a blue-green deploy?**
+**Short:** Blue-green switches all traffic between two full environments at once, while canary sends a small share of traffic to the new version and grows it.
+
 Blue-green maintains two complete identical production environments (blue = current, green = new);
 traffic is switched all-at-once from blue to green at deploy time via a load balancer update.
 Rollback is instant: switch back to blue. Cost: 2× infrastructure during the deploy window.
@@ -815,19 +867,25 @@ radius. Use blue-green when: instant rollback is required, or the deploy involve
 data plane changes. Use canary when: validating algorithmic changes (recommendation, pricing)
 with real user behaviour, or when 2× infrastructure cost is not justified.
 
-**Q9. How do you add a NOT NULL constraint to a large existing table without downtime?**
-On PostgreSQL 15+, use the `NOT VALID` + `VALIDATE CONSTRAINT` pattern: (1) `ALTER TABLE orders
+**Q: How do you add a NOT NULL constraint to a large existing table without downtime?**
+**Short:** Add a NOT VALID check constraint, backfill, validate it under a weak lock, then SET NOT NULL, which skips the scan on PostgreSQL 12+.
+
+On PostgreSQL 12+, use the `NOT VALID` + `VALIDATE CONSTRAINT` pattern: (1) `ALTER TABLE orders
 ADD CONSTRAINT orders_status_not_null CHECK (status IS NOT NULL) NOT VALID` — this adds the
-constraint immediately without checking existing rows (metadata-only, no lock). (2) Run a
+constraint without checking existing rows: a brief `ACCESS EXCLUSIVE` lock and no scan, and new
+writes are checked from then on. (2) Run a
 background backfill: `UPDATE orders SET status = 'PENDING' WHERE status IS NULL` in small batches.
-(3) `ALTER TABLE orders VALIDATE CONSTRAINT orders_status_not_null` — this acquires a ShareLock
-(weaker than AccessExclusive) and validates all rows. Reads are not blocked; only DDL operations
-are blocked. (4) After validation, use `ALTER TABLE orders ALTER COLUMN status SET NOT NULL` —
-on PostgreSQL 12+, this detects the CHECK constraint and completes without a table rewrite.
+(3) `ALTER TABLE orders VALIDATE CONSTRAINT orders_status_not_null` — this acquires a
+`SHARE UPDATE EXCLUSIVE` lock and validates all rows. Reads and writes continue; only other DDL
+and VACUUM on the table are blocked. (4) After validation, use `ALTER TABLE orders ALTER COLUMN
+status SET NOT NULL` — on PostgreSQL 12+, this detects the valid CHECK constraint and skips the
+full-table scan, then drop the now-redundant CHECK. Set `lock_timeout` before each DDL step.
 For very large tables (>100M rows), Flyway can execute steps 2–3 in a separate migration with
 a loop, committing every 10,000 rows.
 
-**Q10. How do you test that your Flyway migrations are backward compatible in CI?**
+**Q: How do you test that your Flyway migrations are backward compatible in CI?**
+**Short:** Apply the new migration in a Testcontainers database and run the old version's queries and inserts against it, plus a full startup test.
+
 Run three test scenarios using Testcontainers in CI: (1) Forward compatibility: apply all
 migrations up to version N-1, then run the new migration V_N, then execute SQL queries from
 the OLD application code against the migrated schema — verify no errors. (2) Application
@@ -839,28 +897,36 @@ adds a NOT NULL column that the old entity doesn't know about — the old `INSER
 Automate these tests in a CI stage that runs between the "build new version" and "deploy to
 staging" steps. Reference: [testcontainers_and_test_strategy.md](./testcontainers_and_test_strategy.md).
 
-**Q11. Describe how Spring Cloud Config integrates with Vault for secret rotation without restart.**
+**Q: How does Spring Cloud Config with Vault support secret rotation without a restart?**
+**Short:** Instances refresh secrets from Vault, but a HikariDataSource is never refreshed, so set the new password through Hikari's MXBean and keep the old one valid.
+
 Spring Cloud Config supports a Vault backend (`spring.cloud.config.server.vault.host`). Application
 instances fetch secrets (DB passwords, API keys) from Vault via the Config Server at startup.
-When a secret is rotated: (1) The new secret is written to Vault under a new version. (2) The
-Config Server's `/actuator/refresh` (or Bus broadcast) causes all instances to re-fetch from
-Vault. (3) Each instance with a `@RefreshScope` `DataSourceProperties` bean re-instantiates the
-bean with the new password. (4) HikariCP detects that the DataSource config changed and validates
-new connections with the new password; old connections are drained as they complete. For DB
-password rotation specifically, use HikariCP's `allowPoolSuspension=true` and suspend the pool
-during the brief window when old and new passwords coexist (Vault dynamic secrets transition period).
-This achieves zero-downtime credential rotation without pod restart.
+When a secret is rotated: (1) The new secret is written to Vault under a new version. (2) A
+refresh (`/actuator/refresh`, or a Bus broadcast) makes each instance re-fetch from Vault and
+rebind its properties. (3) The `DataSource` does not follow: `com.zaxxer.hikari.HikariDataSource`
+is the default value of `spring.cloud.refresh.never-refreshable`, so Spring Cloud never refreshes
+or rebinds it. Push the new password into the running pool instead, from a listener on
+`EnvironmentChangeEvent`: `dataSource.getHikariConfigMXBean().setPassword(newPassword)`, then
+`dataSource.getHikariPoolMXBean().softEvictConnections()` so idle connections are replaced and
+busy ones are closed when returned. (4) Keep the old credential valid for at least the pool's
+`maxLifetime` (30 minutes by default), because a connection opened with it can live that long.
+With Vault dynamic database secrets, the lease overlap gives this window. This achieves
+zero-downtime credential rotation without pod restart.
 
-**Q12. What is ArgoRollouts and how does it implement canary deployments differently from a rolling update?**
-ArgoRollouts is a Kubernetes-native progressive delivery controller that replaces `Deployment`
+**Q: What is Argo Rollouts and how does it implement canary deployments differently from a rolling update?**
+**Short:** Argo Rollouts replaces a Deployment with a Rollout that shifts traffic in steps and promotes or aborts based on metric analysis.
+
+Argo Rollouts is a Kubernetes-native progressive delivery controller that replaces `Deployment`
 with a `Rollout` resource supporting canary and blue-green strategies. Unlike a Kubernetes
-rolling update (which gradually replaces all pods), ArgoRollouts gives fine-grained control:
+rolling update (which gradually replaces all pods), Argo Rollouts gives fine-grained control:
 route exactly 5% of traffic to canary, wait 30 minutes, check Prometheus `AnalysisTemplate`
 metrics (error rate, P99 latency), automatically abort and rollback if metrics fail the gates.
-Integration with Spring Boot: annotate the `Rollout` with the readiness probe path (`/actuator/health/readiness`);
-ArgoRollouts only advances the canary when the required number of canary pods pass the readiness
-probe. The `AnalysisTemplate` queries Prometheus for Spring Boot's
-`http_server_requests_seconds_bucket` (P99) and `http_server_requests_errors_total`; if either
+Integration with Spring Boot: the `Rollout`'s pod template carries the usual `readinessProbe`
+on `/actuator/health/readiness`; Argo Rollouts only advances the canary when the required number
+of canary pods pass that probe. The `AnalysisTemplate` queries Prometheus for Spring Boot's
+`http_server_requests_seconds_bucket` (P99) and the error ratio from
+`http_server_requests_seconds_count{outcome="SERVER_ERROR"}`; if either
 exceeds the configured threshold during the canary window, the rollout is automatically aborted
 and old pods restored.
 
@@ -919,7 +985,8 @@ public CustomerOutput process(Customer input) {
 ```sql
 -- SAFE: all rows now have tier_version set by Phase 2 batch runs
 UPDATE customers SET tier_version = 1 WHERE tier_version IS NULL;  -- backfill
-ALTER TABLE customers ALTER COLUMN tier_version SET DEFAULT 1 NOT NULL;
+ALTER TABLE customers ALTER COLUMN tier_version SET DEFAULT 1,
+                      ALTER COLUMN tier_version SET NOT NULL;
 ```
 
 **Key result:** The batch job continued processing during the entire 3-phase migration with no

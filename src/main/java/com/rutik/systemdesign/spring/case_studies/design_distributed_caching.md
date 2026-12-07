@@ -59,7 +59,7 @@ Redis comes back.
 - Database survives L2 Redis outage (L1 must absorb hot keys during ~30s failover).
 - Cross-instance staleness after write: < 10ms (Pub/Sub propagation bound).
 
-**Constraints:** Spring Boot 4.1 (Spring Framework 7, Jackson 3), Redis 8, Caffeine 3.2, 5 microservice instances.
+**Constraints:** Spring Boot 4.2 (Spring Framework 7.1, Jackson 3), Redis 8, Caffeine 3.3, 5 microservice instances.
 
 **Out of scope:** Redis Cluster migration (single instance now, cluster-ready design), read-your-own-writes consistency across instances, write-behind pattern for financial data.
 
@@ -791,7 +791,7 @@ L1 serves (hot 50%):   10,000 req/sec  (<0.1ms, no network)
 L2 Redis serves (35%):  7,000 req/sec  (~1ms, Lettuce pipeline)
 DB serves (cold 15%):   3,000 req/sec  (~5ms, HikariCP pool)
 
-Redis ops budget:       7,000 GET + 100 SET + 100 EVAL (pub/sub) = ~7,200 ops/sec
+Redis ops budget:       7,000 GET + 100 SET + 100 PUBLISH (invalidation) = ~7,200 ops/sec
                         Redis single-thread: ~100,000 simple ops/sec -> 7.2% utilization
 
 DB connection budget:   3,000 × 5ms = 15 concurrent connections for reads
@@ -848,65 +848,81 @@ Fleet-wide L1 footprint:   100 MB x 5 instances = 500 MB total, each instance's 
 ## 11. Interview Discussion Points
 
 **Q: What happens to the L1 cache if the Redis Pub/Sub connection drops?**
+**Short:** Invalidations stop arriving, so L1 serves stale entries until their expireAfterWrite TTL ends, while Lettuce reconnects and resubscribes.
 
 A: Instances stop receiving invalidation messages. L1 caches serve stale data until Caffeine's `expireAfterWrite` TTL (5 minutes) expires naturally. Mitigations: (1) the TTL bounds staleness to 5 minutes regardless; (2) Lettuce auto-reconnects and resubscribes when the Redis connection recovers; (3) monitor `pubsub numsub cache-invalidation` — if count < number of instances, a subscriber is disconnected. Alert on it.
 
 **Q: How does `sync=true` prevent cache stampede for Redis-backed caches?**
+**Short:** It does not: sync=true only serializes loads inside one JVM, so a cross-instance stampede on Redis needs a distributed lock or early refresh.
 
 A: It does not — `sync=true` is a per-JVM guarantee, and only Caffeine actually delivers it here. Caffeine's `get(key, loader)` computes under the entry's lock, so of 500 threads in one instance exactly one calls the loader and the other 499 wait on it. `RedisCacheManager` builds a lock-free `RedisCacheWriter` by default; opting into `RedisCacheWriter.lockingRedisCacheWriter(cf)` does not fix this either, because that lock is held at *cache* granularity to make `putIfAbsent`/`clean` non-overlapping, not at key granularity to elect one loader. So with 5 instances you get 5 concurrent DB loads, not 500 — usually acceptable. When it is not, wrap the loader in an explicit per-key distributed lock (Redisson `RLock`, or `SET key token NX PX 30000` with a token-checking release), which is the same election memcached performs with leases.
 
 **Q: How do you handle cache penetration — requests for keys that do not exist in the database?**
+**Short:** Cache a sentinel for missing keys with a short TTL, and put a Bloom filter in front so IDs that never existed are rejected at once.
 
 A: Cache penetration occurs when requests flood for non-existent keys (e.g., random IDs), bypassing cache on every request. Mitigations: (1) cache null values with a short TTL (30s) — store a sentinel null for DB misses so subsequent requests return the cached null without hitting the DB; (2) Bloom filter — check a Redis Bloom filter (`BF.EXISTS`) before the cache lookup; keys definitely absent are rejected in O(1). For `RedisCacheConfiguration`, remove `.disableCachingNullValues()` to enable null caching.
 
 **Q: How do you handle the case where a cached object's class changes between deployments?**
+**Short:** With Jackson 3, added and removed fields are tolerated, but a renamed field needs @JsonProperty with the old name or a versioned cache name.
 
 A: With `GenericJacksonJsonRedisSerializer`, adding fields is safe — existing cached entries lack the new field and Jackson uses the Java default value. Removing a field is also safe on Jackson 3, whose `FAIL_ON_UNKNOWN_PROPERTIES` defaults to **false**, so the now-unmapped JSON property is ignored rather than throwing (Jackson 2 defaulted the opposite way and would throw `UnrecognizedPropertyException`; Spring Boot always disabled it for you, which is why the difference rarely bit anyone). Renaming a field is a compatibility break either way. Resolution: use `@JsonProperty` to maintain the old JSON name, or rename the cache (`products:v2`) and let the old cache TTL expire naturally. As a nuclear option, `@CacheEvict(allEntries=true)` as part of the deployment procedure.
 
 **Q: How do you implement cache-aside with a fallback when Redis is completely down?**
+**Short:** Treat a Redis failure as a cache miss so the method loads from the database, and wrap Redis calls in a circuit breaker with a fallback metric.
 
 A: Catch `RedisConnectionFailureException` in the `TwoLevelCache.get()` method and return `null` (cache miss) instead of propagating the exception. Spring's `@Cacheable` treats `null` return as a miss and calls the actual service method. Wrap the Redis operations in a Resilience4j circuit breaker that opens after 10 consecutive failures and probes for recovery after 30 seconds. Instrument with a `cache.redis.fallback.count` counter and alert when it fires — the DB is now receiving full read traffic and may need temporary scaling.
 
 **Q: Why can losing the Redis cache cause a full outage, not just slower responses?**
+**Short:** The database is sized for cache-miss traffic only, so losing the cache multiplies its load, and an in-process L1 absorbs the hot keys meanwhile.
 
 A: Because the database is provisioned for cache-hit traffic, not cache-miss traffic. If the cache absorbs 80% of reads, the DB is sized for ~20% of total QPS. When Redis fails, the DB suddenly faces 5× its provisioned load — a thundering herd that can collapse it. The mitigation is a two-level cache: L1 Caffeine (in-process, always available) absorbs the hot keys during the ~30s Redis failover, limiting the DB blast radius to the long-tail misses rather than the full read volume.
 
 **Q: How do you prevent cache key collisions across services on a shared Redis cluster?**
+**Short:** Give every service its own cache names, which RedisCacheManager uses as key prefixes, so keys from different services never overlap.
 
 A: Namespace every key: `service:entity:{id}`. Spring's `RedisCacheManager` prefixes keys with the cache name by default (`cacheName::key`), so naming caches `user-service:profile` and `order-service:user-summary` enforces namespace isolation automatically. Never use bare entity types (`user:{id}`) across services sharing a cluster — the collision is silent (Jackson ignores unknown fields) and only manifests as corrupted data, not as an exception.
 
 **Q: How do you size a Redis cluster for 500,000 objects of 2 KB each?**
+**Short:** Start from the 1 GB raw working set, add about 50% for overhead and fragmentation, then leave headroom per shard with maxmemory and an LRU policy.
 
 A: Raw working set: 500,000 × 2 KB = 1 GB. Add 1.5× for key overhead (~50–100 bytes/key), expiry metadata, and jemalloc fragmentation → 1.5 GB effective. A 3-shard cluster at 2 GB per shard = 6 GB total at 25% utilization. Set `maxmemory` to 75% of instance RAM and `maxmemory-policy allkeys-lru` so the cache evicts cold entries under pressure rather than OOM-ing or rejecting writes. Add per-key TTL jitter (±10%) to avoid synchronized mass expiry.
 
 **Q: What is the difference between write-through and write-behind, and when is each safe?**
+**Short:** Write-through writes cache and database together for consistency, while write-behind flushes later and can lose writes, so use it only for loss-tolerant data.
 
 A: Write-through writes to cache and database synchronously in sequence — strong consistency, but write latency = cache + DB. Write-behind writes to cache and asynchronously flushes to DB — lowest write latency, highest throughput, but a cache crash before flushing loses buffered writes. Write-behind is only safe for loss-tolerant data (view counters, last-seen timestamps). For orders, payments, or any financial data, always use cache-aside (DB is source of truth) or write-through. Never write-behind for correctness-critical data.
 
 **Q: How do cache invalidations work across regions?**
+**Short:** Keep caches region-local and send invalidation events across regions, for example on a Kafka topic, so staleness is bounded by event delay.
 
 A: Keep caches region-local (synchronous cross-region Redis replication adds 80–150ms per write and risks split-brain). Propagate invalidations explicitly: when one region writes and evicts a key, publish an event (Redis Pub/Sub to the same region's subscribers, or a Kafka topic read by all regions) that other regions consume to evict stale entries from their local caches. This bounds cross-region staleness to the event propagation lag (typically seconds). Accept this bounded staleness for most data; only near-globally-consistent requirements warrant write-through plus cross-region invalidation at the cost of higher write latency.
 
 **Q: Why does throwing an exception inside a `@Cacheable` method defeat caching, and how do you fix it without changing the method's public contract?**
+**Short:** Only return values are cached, so a not-found exception reloads every time; cache a sentinel inside and translate it back to the exception outside.
 
 A: Spring's cache abstraction only caches a *return value* — an exception propagates straight past the caching interceptor, so a method that signals "not found" by throwing (§4.3's `getProduct`, via `orElseThrow`) never populates the cache for that key, and every repeated request for the same missing ID re-executes the full loader, DB query included. The fix (§4.8) is to make the cached method return a sentinel value instead of throwing, and add a thin uncached wrapper that unwraps the sentinel and throws at the boundary — callers see the exact same contract, but the cache now actually does its job for the miss case.
 
 **Q: Beyond caching nulls, how do you defend against cache penetration from an enumerable ID space?**
+**Short:** Check a Bloom filter of real IDs before the cache, which rejects IDs that never existed with no cache or database access.
 
 A: A Bloom filter (§4.9) sitting in front of the cache lookup entirely. Unlike sentinel caching, which still costs one L1/L2 round-trip per repeated miss, a Bloom filter answers "definitely absent" in O(1) with no cache or DB access at all, at the cost of a small, tunable false-positive rate (§10: ~600 KB for 500,000 products at 1% false-positive rate) and zero false negatives — a real product is never incorrectly filtered out. Populate it once from the full catalog at startup and update it on every product creation; it only helps when the ID space is guessable or sequential, since a Bloom filter checked against random UUIDs offers no protection a scraper would actually trigger.
 
 **Q: When would you choose Caffeine's `maximumWeight` over `maximumSize`, and what changes?**
+**Short:** Use maximumWeight when entry sizes vary widely, so the cache is bounded by memory cost through a weigher instead of by entry count.
 
 A: `maximumSize` assumes every entry costs about the same to hold, which is true here because product records are a fairly uniform ~2 KB (§2). `maximumWeight` is for a cache whose entries vary widely in cost — a mix of small pricing records and large serialized category trees, for instance — where capping by entry *count* either wastes memory (many small entries fit) or overflows it (a few large entries dominate). Switching requires a `Weigher<K, V>` that returns an entry's cost (e.g., serialized byte size) and a `maximumWeight` instead of `maximumSize`; W-TinyLFU's admission logic works the same way underneath, just accounting in weight units instead of entry counts.
 
 **Q: How does Netflix's EVCache approach cache resilience differently from this design's L1/L2 split, and would you ever want both?**
+**Short:** EVCache replicates entries across availability zones for L2 redundancy, while this design relies on an in-process L1; the two cover different failures.
 
 A: EVCache replicates the same Memcached entry across multiple AWS availability zones and reads from the nearest healthy replica, so an AZ failure costs latency, not a miss storm — resilience bought at the L2 tier through redundancy. This design instead buys resilience with an in-process L1 that needs no network at all, surviving even a total L2 outage, not just one AZ of it. The two solve different failure radii and are not mutually exclusive: a cross-AZ-replicated Redis Cluster as L2, fronted by a Caffeine L1, tolerates both an AZ-scoped Redis failure (masked by cross-AZ replication) and a full Redis outage (masked by L1) — the added cost is running and paying for the cross-AZ replication on top of the two-level design already here.
 
 **Q: §1 scopes Redis Cluster migration out — what would actually change in this design moving from a single Redis instance to a cluster?**
+**Short:** Multi-key operations need hash tags, Pub/Sub fans out to every node, and the client must follow slot redirects, but cache annotations do not change.
 
 A: Three things change, none of them at the application's `@Cacheable` call sites. First, keys must hash to the same slot for any multi-key Redis operation to work — not an issue here since every cache operation in §4 is single-key, but it rules out a future `MGET` across arbitrary product IDs without hash tags (`{tenant}:product:id`). Second, Pub/Sub (§4.4) broadcasts to every node in a cluster by default, so the invalidation channel keeps working unmodified, but `pubsub numsub` in Runbook 3 now needs summing across nodes, not read from one. Third, and most operationally relevant: `RedisCacheManager`'s connection factory needs `RedisClusterConfiguration` instead of `RedisStandaloneConfiguration`, and Lettuce's cluster client handles `MOVED`/`ASK` redirects transparently — but a resharding event mid-migration can transiently increase p99 latency as keys relocate, which is worth a maintenance window rather than a live cutover.
 
 **Q: What happens if two application instances race to write different values for the same key at nearly the same time?**
+**Short:** The last @CachePut to arrive wins, which may not be the latest database write, so concurrent updates need optimistic locking in the database.
 
 A: Whichever `@CachePut` completes last wins in both L1 and L2 — there is no ordering guarantee across instances, so a genuine race produces a correctness gap: the loser's write is silently lost from the cache even though it may have been the more recent one from the caller's perspective (clock skew and network jitter mean "last to arrive at Redis" is not the same as "last committed at the DB"). For most catalog and pricing data this is acceptable because the database remains the source of truth and the cache is eventually consistent with it. Where it is not acceptable — concurrent updates to the same entity from two instances that must not silently clobber each other — the fix belongs at the database layer (optimistic locking with a version column, §5's write-pattern table) rather than in the cache: reject the losing DB write with an `OptimisticLockException`, and only then does `@CachePut` run, on the write that actually succeeded.

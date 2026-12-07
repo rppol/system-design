@@ -147,9 +147,11 @@ public class AuthorizationServerConfig {
     @Bean
     @Order(1)
     public SecurityFilterChain authorizationServerFilterChain(HttpSecurity http) throws Exception {
-        OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
-        http.getConfigurer(OAuth2AuthorizationServerConfigurer.class)
-            .oidc(Customizer.withDefaults());  // Enable OIDC 1.0
+        http.oauth2AuthorizationServer(authorizationServer -> {
+                http.securityMatcher(authorizationServer.getEndpointsMatcher());
+                authorizationServer.oidc(Customizer.withDefaults());  // Enable OIDC 1.0
+            })
+            .authorizeHttpRequests(auth -> auth.anyRequest().authenticated());
 
         http.exceptionHandling(ex -> ex
             .defaultAuthenticationEntryPointFor(
@@ -214,6 +216,7 @@ Add custom claims (user roles, tenant ID) to issued access tokens:
 @Bean
 public OAuth2TokenCustomizer<JwtEncodingContext> tokenCustomizer(UserDetailsService userDetailsService) {
     return context -> {
+        context.getJwsHeader().keyId(ACTIVE_KID);  // two RS256 keys need an explicit kid (§4.3)
         if (context.getTokenType().equals(OAuth2TokenType.ACCESS_TOKEN)) {
             Authentication principal = context.getPrincipal();
             if (principal instanceof UsernamePasswordAuthenticationToken) {
@@ -233,18 +236,19 @@ public OAuth2TokenCustomizer<JwtEncodingContext> tokenCustomizer(UserDetailsServ
 ### 4.3 JWKS Key Rotation Without Token Invalidation
 
 ```java
+static final String ACTIVE_KID = "key-2026-12";
+
 @Bean
 public JWKSource<SecurityContext> jwkSource() {
-    // Generate two keys: one for signing new tokens, one kept for verifying in-flight tokens
-    RSAKey activeKey  = generateRsaKey("key-2024-06");    // kid = "key-2024-06"
-    RSAKey previousKey = generateRsaKey("key-2024-03");   // kid = "key-2024-03"
+    // Both public keys are served at /oauth2/jwks; only ACTIVE_KID signs new tokens
+    RSAKey activeKey   = generateRsaKey(ACTIVE_KID);
+    RSAKey previousKey = generateRsaKey("key-2026-09");
     JWKSet jwkSet = new JWKSet(List.of(activeKey, previousKey));
     return new ImmutableJWKSet<>(jwkSet);
 }
 
-// Resource servers call /oauth2/jwks, get both public keys, and verify by kid claim
-// Active tokens use "key-2024-06"; tokens issued before rotation use "key-2024-03"
-// Remove "key-2024-03" after its tokens' max TTL (15 min) has elapsed
+// Resource servers fetch /oauth2/jwks, get both public keys, and pick one by the kid header
+// Remove "key-2026-09" after its tokens' max TTL (15 min) has elapsed
 
 private static RSAKey generateRsaKey(String keyId) {
     try {
@@ -260,6 +264,13 @@ private static RSAKey generateRsaKey(String keyId) {
     }
 }
 ```
+
+Two traps hide in this bean. First, `NimbusJwtEncoder` finds two RS256 keys that match the
+JWS header and refuses to sign ("Found multiple JWK signing keys"), so the §4.2 customizer
+sets `kid` to `ACTIVE_KID` on every token. Second, `generateRsaKey()` at startup is a demo
+shortcut: with 2 pods, each pod makes a different key under the same `kid`, and a token
+signed on pod-1 fails against a JWKS fetched from pod-2. In production, load the key pairs
+from Vault or a keystore that every pod reads.
 
 ### 4.4 Broken Pattern: Storing Authorization Codes In-Memory
 
@@ -280,7 +291,7 @@ which is load-balanced to pod-2. Pod-2 has no record of the code — returns `in
 = 2 MB/hour; after one week of leakage = 336 MB OOM crash.
 
 **Fix:** Use Spring Authorization Server's `JdbcOAuth2AuthorizationService` backed by PostgreSQL
-or `RedisOAuth2AuthorizationService` (community extension). Authorization codes are stored centrally
+or a Redis-backed service adapted from the project's Redis how-to guide (§4.5). Authorization codes are stored centrally
 with TTL enforcement.
 
 ### 4.5 Redis-Backed Authorization Service
@@ -349,15 +360,20 @@ Client-side, the proof is a short-lived JWT signed by the client's own key, buil
 same Nimbus primitives Spring Authorization Server already depends on:
 
 ```java
-public String createDpopProof(String htm, String htu, ECKey clientKey) throws JOSEException {
+public String createDpopProof(String htm, String htu, String accessToken, ECKey clientKey)
+        throws NoSuchAlgorithmException {
     JwsHeader header = JwsHeader.with(SignatureAlgorithm.ES256)
         .type("dpop+jwt")
-        .jwk(clientKey.toPublicJWK())
+        .jwk(clientKey.toPublicJWK().toJSONObject())
         .build();
+
+    byte[] tokenHash = MessageDigest.getInstance("SHA-256")
+        .digest(accessToken.getBytes(StandardCharsets.US_ASCII));
 
     JwtClaimsSet claims = JwtClaimsSet.builder()
         .claim("htm", htm)                        // HTTP method, e.g. "POST"
         .claim("htu", htu)                         // HTTP URI, no query string
+        .claim("ath", Base64URL.encode(tokenHash).toString())  // binds proof to this token
         .issuedAt(Instant.now())
         .id(UUID.randomUUID().toString())          // jti -- proof replay protection
         .build();
@@ -368,10 +384,11 @@ public String createDpopProof(String htm, String htu, ECKey clientKey) throws JO
 ```
 
 The client sends this as a `DPoP` request header alongside `Authorization: DPoP <token>` (note:
-`DPoP`, not `Bearer`). The resource server verifies three things independently: the proof's
-signature against the embedded `jwk`, the proof's `htm`/`htu` against the actual request, and
-the proof key's thumbprint against the `cnf.jkt` claim baked into the access token at
-issuance. An attacker who steals only the access token — without also stealing the client's
+`DPoP`, not `Bearer`). The resource server verifies four things independently: the proof's
+signature against the embedded `jwk`, the proof's `htm`/`htu` against the actual request, the
+`ath` claim against the SHA-256 hash of the presented access token, and the proof key's
+thumbprint against the `cnf.jkt` claim baked into the access token at issuance. A proof for the
+token endpoint has no access token yet, so it leaves `ath` out. An attacker who steals only the access token — without also stealing the client's
 private key — cannot produce a valid proof, and the request is rejected.
 
 **Where this earns its complexity:** DPoP is a real cost — every request needs a fresh proof,
@@ -402,7 +419,9 @@ the leaked code itself is already a disclosure the client did not intend.
 requires **exact string matching** against the registered redirect URI — no prefix, wildcard,
 or pattern matching. Register every redirect URI a client legitimately uses, including each
 environment (`https://app.example.com/callback`, `https://staging.example.com/callback` as
-two separate registrations), rather than trying to express them with a pattern.
+two separate registrations), rather than trying to express them with a pattern. Spring
+Authorization Server makes one exception: for a loopback redirect URI (`http://127.0.0.1/...`)
+it lets the port vary, because RFC 8252 native apps bind a random local port.
 
 ---
 
@@ -425,8 +444,9 @@ mitigates the revocation gap — a stolen token expires quickly.
 
 With rotation disabled, a stolen refresh token can be reused indefinitely. With rotation enabled,
 each refresh creates a new refresh token and invalidates the old. If the old token is presented
-after rotation, the authorization server detects a "refresh token reuse" attack (two valid tokens
-for the same session) and revokes the entire token family.
+after rotation, OAuth 2.1 recommends that the server treats it as a "refresh token reuse" attack
+and revokes the entire token family. Spring Authorization Server only rejects the old token with
+`invalid_grant`; family revocation is code you add (§8 Runbook 2).
 
 **Decision:** `reuseRefreshTokens(false)`. The cost is that single-use refresh tokens require
 both old-token deletion and new-token issuance to be atomic — Spring Authorization Server handles
@@ -435,8 +455,10 @@ this transactionally when using `JdbcOAuth2AuthorizationService`.
 ### Decision 3: PKCE vs Client Secret for Confidential Clients
 
 PKCE is mandatory for public clients (SPA, mobile). For confidential clients (server-side web apps),
-PKCE adds a defense-in-depth layer against authorization code interception. OAuth 2.1 (draft) makes
-PKCE mandatory for all clients. Spring Authorization Server's `requireProofKey(true)` enforces this.
+PKCE adds a defense-in-depth layer against authorization code injection. OAuth 2.1 (still an IETF
+draft, revision 17 in October 2026) requires PKCE for every client, with one narrow exception: a
+confidential OpenID Connect client that validates `nonce`. Spring Authorization Server's
+`requireProofKey(true)` enforces PKCE per client.
 
 ### Decision 4: InMemory vs JDBC vs Redis Token Store
 
@@ -456,8 +478,8 @@ tokens (7-day lifetime; need durability; survive Redis restart).
 | RSA-2048 | 256 bytes | ~0.5 ms | ~0.05 ms | ~600 bytes |
 | EC P-256 | 64 bytes | ~0.1 ms | ~0.1 ms | ~400 bytes |
 
-EC P-256 (ES256) produces smaller tokens and signs 5× faster. Modern clients and Java (since 11)
-support ES256. Use EC P-256 for new deployments; keep RSA-2048 for compatibility with legacy clients.
+EC P-256 (ES256) produces smaller tokens and signs 5× faster. Every current JWT library and the
+JDK's built-in SunEC provider support ES256. Use EC P-256 for new deployments; keep RSA-2048 for compatibility with legacy clients.
 
 ---
 
@@ -471,8 +493,8 @@ max-age on that endpoint rather than hard-coding a refresh interval — the fix 
 at the hard way.
 
 **Spring Authorization Server:** the official successor to the long-retired Spring Security OAuth2
-project, now versioned in lockstep with Spring Security (7.1 alongside Spring Security 7.1 and
-Spring Boot 4.1). Worth knowing what it deliberately is *not*: it is an authorization server
+project, now a module of Spring Security itself and versioned with it (7.2, shipped with
+Spring Boot 4.2). Worth knowing what it deliberately is *not*: it is an authorization server
 library, not an identity provider. There is no user store, no admin UI, no MFA and no user
 federation in the box — §1 puts all of that out of scope precisely because the framework does too.
 If you want those, you want Keycloak, and the comparison below is really "library you embed" versus
@@ -505,9 +527,9 @@ redirect URIs. Building to it today is not early adoption; it is what §4.1's
 
 | Technology | Role | Notes |
 |------------|------|-------|
-| Spring Authorization Server 7.1 | OAuth2 / OIDC server | `org.springframework.security:spring-security-oauth2-authorization-server`, versioned in lockstep with Spring Security 7.1 / Spring Boot 4.1 since the standalone project folded into Spring Security at 7.0; successor to the retired Spring Security OAuth2 |
+| Spring Authorization Server 7.2 | OAuth2 / OIDC server | `org.springframework.security:spring-security-oauth2-authorization-server`, versioned with Spring Security 7.2 / Spring Boot 4.2 since the standalone project folded into Spring Security at 7.0; configured with `HttpSecurity.oauth2AuthorizationServer()`; successor to the retired Spring Security OAuth2 |
 | Nimbus JOSE+JWT | JWT encoding / JWKS | Bundled with Spring Authorization Server; handles RS256, ES256, PS256 |
-| Spring Security 7.1 | Resource server filter chain | `oauth2ResourceServer()` DSL; JWKS auto-fetch + 5-min cache |
+| Spring Security 7.2 | Resource server filter chain | `oauth2ResourceServer()` DSL; JWKS auto-fetch + 5-min cache |
 | Redis (Lettuce) | Authorization code + consent store | Hand-written `OAuth2AuthorizationService`, adapted from the project's Redis sample |
 | PostgreSQL | Refresh token + client registration store | `JdbcOAuth2AuthorizationService`; survives Redis restart |
 | `spring-security-oauth2-jose` | JWT validation at resource server | Bundled; `NimbusJwtDecoder` with JWKS cache |
@@ -521,14 +543,16 @@ redirect URIs. Building to it today is not early adoption; it is what §4.1's
 **Trigger:** Scheduled quarterly or on key compromise detection.
 
 **Steps:**
-1. Generate new key with new `kid` (e.g., `key-2024-09`).
-2. Add new key to `jwkSource()` alongside current key — resource servers cache JWKS for 5 minutes.
-3. Deploy auth server with both keys: new key is the default signer; old key retained in JWKS for verification.
-4. Wait 15 minutes (access token TTL) — all outstanding tokens signed by old key expire.
-5. Remove old key from `jwkSource()` and redeploy.
+1. Generate a new key with a new `kid` (for example `key-2027-03`) and store it in Vault, where every pod loads it.
+2. Add the new key to `jwkSource()` as a verification-only key and deploy. Wait at least one JWKS cache TTL (5 minutes), so every resource server has it.
+3. Set `ACTIVE_KID` to the new key and deploy. New tokens carry the new `kid`.
+4. Wait 15 minutes (access token TTL). All outstanding tokens signed by the old key expire.
+5. Remove the old key from `jwkSource()` and redeploy.
 
-**Pitfall:** Removing the old key before its tokens expire causes `invalid_signature` errors at resource
-servers for up to 15 minutes. Always wait at least one full access token TTL after switching the
+**Pitfall:** Removing the old key before its tokens expire causes 401 `invalid_token` responses
+("no matching key(s) found") at resource servers for up to 15 minutes. Signing with a key before
+it is published is the opposite failure: every resource server must re-fetch the JWKS on the
+unknown `kid`, and Nimbus allows that only once per 30 s. Always wait at least one full access token TTL after switching the
 active key before removing the old key.
 
 ---
@@ -537,8 +561,9 @@ active key before removing the old key.
 
 **Symptom:** the token endpoint returns `400` with `error=invalid_grant` — Spring Authorization
 Server's response for a refresh token that is no longer active, which is what a rotated-away token
-becomes. Note that SAS invalidates the tokens of that authorization; it does not implement
-family-wide revocation across a user's other sessions, so that is a policy you add.
+becomes. SAS stores only the current refresh token value, so it cannot tell a replayed old token
+from a random string, and it does not revoke the new token. Reuse detection and family revocation
+are code you add, for example a table of rotated-away token hashes keyed by authorization id.
 
 **Diagnosis:**
 1. Check auth server logs for `principal_name` and `client_id` of the attacked session.
@@ -586,7 +611,9 @@ pods receive traffic.
 3. Rotate env vars in all deployments using the affected client.
 
 **Resolution:** Store client secrets in Vault or K8s Secrets; never in `application.yml`.
-Use `@ConfigurationProperties` bound to `SPRING_SECURITY_OAUTH2_CLIENT_*` environment variables.
+In the client app, set Boot's `spring.security.oauth2.client.registration.<id>.client-secret`
+from an environment variable (`SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_<ID>_CLIENT_SECRET`)
+that the secret store fills.
 
 ---
 
@@ -599,8 +626,8 @@ handler) crosses the 50 ms budget from §1 and keeps climbing; `http.server.requ
 **Diagnosis:**
 1. Check the authorization service backend first — it is on the hot path for every grant.
    `JdbcOAuth2AuthorizationService` writes: query `pg_stat_statements` for the
-   `oauth2_authorization` table; a missing index on `state` or `authorization_code_value`
-   turns every lookup into a sequential scan once the table passes a few hundred thousand rows.
+   `oauth2_authorization` table; the shipped schema indexes only `id`, so a missing index on
+   `state`, `authorization_code_value` or `refresh_token_value` turns every lookup into a sequential scan once the table passes a few hundred thousand rows.
 2. Check signing throughput: `jvm.threads.states{state="runnable"}` pinned near core count
    during token issuance suggests CPU-bound signing, not I/O — unlikely at 139 req/s (§10) but
    worth ruling out after a client migrates to RSA-2048 from EC P-256 without warning.
@@ -611,7 +638,7 @@ handler) crosses the 50 ms budget from §1 and keeps climbing; `http.server.requ
 enough to filter transient GC blips); warn on `> 75ms for 10m`.
 
 **Mitigation:** Scale the authorization-server pod count (stateless for signing; state lives in
-Redis/JDBC per §4.5-4.6) or raise the HikariCP pool (`maximum-pool-size`, default 10) if
+Redis/JDBC per §4.5 and §5 Decision 4) or raise the HikariCP pool (`maximum-pool-size`, default 10) if
 `hikaricp.connections.pending` is the signal. Add the missing index if `pg_stat_statements`
 points at a sequential scan.
 
@@ -630,8 +657,8 @@ and `nbf`, and allows a **60-second** default skew in both directions (`DEFAULT_
 It never looks at `iat`, so a token that appears to have been *issued* in the future is not
 rejected by Spring, and a skew of a few tens of seconds is silently absorbed.
 
-What actually broke: a VM whose clock had drifted **four minutes** behind after NTP stopped, well
-past the 60-second allowance. Every token the auth server issued looked not-yet-valid, and the
+What actually broke: a resource-server VM whose clock had drifted **four minutes** behind after
+NTP stopped, well past the 60-second allowance. Every token the auth server issued looked not-yet-valid, and the
 resource server returned 401 with `Jwt used before <nbf>` — the literal message from the validator,
 which is what to grep for. Fix: NTP is the fix. Widening the skew with
 `new JwtTimestampValidator(Duration.ofSeconds(90))` buys headroom but also extends the life of
@@ -655,7 +682,8 @@ return the cached new token instead of revoking.
 The JWKS endpoint (`/oauth2/jwks`) was served through a CDN with a misconfigured 24-hour cache-control.
 After a key rotation, resource servers continued verifying with the old JWKS from CDN cache for
 24 hours. New tokens signed with the new key failed verification. Fix: set `Cache-Control: max-age=3600`
-on the JWKS endpoint; configure CDN to respect `Cache-Control` headers.
+on the JWKS endpoint, configure the CDN to respect `Cache-Control` headers, and publish each new key
+at least one max-age (1 hour) before it starts to sign.
 
 ---
 
@@ -688,7 +716,7 @@ broken pattern in §4.8, found nearly verbatim in the codebase). The registered 
 starts with the registered string — and redirected a live authorization code to a server they
 controlled. PKCE was enabled, so the code alone was not redeemable, but the disclosure was
 still reportable and the fix was still urgent: a future client without PKCE enforced would have
-been fully exploitable. Fix: replace the custom repository with `RegisteredClient.builder()
+been fully exploitable. Fix: replace the custom repository with `RegisteredClient.withId(...)
 .redirectUri(...)` — Spring Authorization Server validates the registered set with exact
 string equality, no override needed.
 
@@ -725,14 +753,14 @@ Cores needed (EC): 139 / 10,000 = 0.014 core; 2 pods × 2 cores = 40,000 sig/s =
 Active codes:     139 new codes/s × 60 s TTL = 8,340 concurrent codes in Redis
 Redis reads:      139 HGET/s (code lookups)
 Redis writes:     139 HSET/s (code storage) + 139 DEL/s (code redemption) = 278 writes/s
-Total Redis ops:  ~417 ops/s (negligible for a single r6g.small)
+Total Redis ops:  ~417 ops/s (negligible for a single cache.t4g.small node)
 ```
 
 ### PostgreSQL Load (Refresh Tokens)
 ```
 Active refresh tokens: 300,000 (100k users × 3 sessions)
 Refreshes:             1,200,000/day / 1,440 min = 833/min = 13.9/s at steady state
-Each rotation:         1 read + 1 delete + 1 insert = ~42 ops/s
+Each rotation:         2 SELECTs (by token, then by id in save()) + 1 UPDATE = ~42 ops/s
 Postgres IOPS:         well under 100 — the refresh-token store is never the bottleneck
 ```
 
@@ -753,8 +781,8 @@ At 139 req/s peak, even fully DPoP-protected traffic needs 139 x 0.2ms = 28ms of
 Formula (HikariCP's own sizing guidance): pool_size = Tn x (Cm - 1) + 1
   where Tn = threads that can concurrently need a connection,
         Cm = average connections used per transaction
-Token issuance holds one connection for one transaction (read authorization,
-  delete/rotate, insert) -> Cm = 1
+Token issuance holds one connection at a time (find the authorization, then
+  update its row) -> Cm = 1
 At 139 req/s and a ~5 ms average DB round-trip, concurrent in-flight requests
   ~= 139 x 0.005 = 0.7 -- rounds up to a handful of threads under load bursts
 Pool size 10 (Spring Boot's default) covers this with more than 10x headroom;
@@ -785,8 +813,8 @@ next refresh detects the invalidated token and triggers session revocation.
 
 **Q: How do resource servers verify JWT tokens without calling the authorization server on every request?**
 Resource servers fetch the JWKS (JSON Web Key Set) from the authorization server's `/oauth2/jwks`
-endpoint at startup and cache it locally. To verify a JWT, the resource server reads the `kid`
-(key ID) claim from the JWT header, finds the matching public key in the cached JWKS, and verifies
+endpoint on first use and cache it locally. To verify a JWT, the resource server reads the `kid`
+(key ID) header parameter, finds the matching public key in the cached JWKS, and verifies
 the JWT signature cryptographically. No network call is needed per request. If the `kid` is not
 in the cache (e.g., after a key rotation), the resource server re-fetches JWKS once to handle the
 rotation. The Nimbus default behind `NimbusJwtDecoder` is a 5-minute cache TTL with a refresh 30 s ahead
@@ -805,10 +833,10 @@ attacker a week-long access window.
 Maintain at least two keys in the JWKS endpoint simultaneously: the new active key (used for
 signing new tokens) and the previous key (retained for verifying existing tokens). Resource
 servers cache the full JWKS with both keys. Tokens signed by the old key include the old `kid`
-in their header; resource servers verify against the matching key. Wait for two things before
-removing the old key: one full access-token TTL (15 minutes), so every token it signed has expired,
-plus one JWKS cache TTL (5 minutes), so no resource server is still serving the old key set from
-cache. Removing it earlier produces 401s for up to that window.
+in their header; resource servers verify against the matching key. The JWKS cache TTL (5 minutes)
+matters at the start: publish the new key for one cache TTL before it signs, so no resource server
+meets an unknown `kid`. The access-token TTL (15 minutes) matters at the end: keep the old key until
+every token it signed has expired. Removing it earlier produces 401s for up to that window.
 
 **Q: What is the difference between `OAuth2AuthorizationService` backed by Redis vs JDBC?**
 Redis: stores authorization codes, access tokens, and refresh tokens as hash values with TTL-based
@@ -821,8 +849,10 @@ long-lived refresh tokens where durability matters.
 **Q: How do you prevent the authorization server from becoming a single point of failure?**
 Run at least 2 pods behind a load balancer. The authorization server is mostly stateless for
 JWT verification (keys loaded from config). State (codes, tokens) must be centralized in Redis
-or JDBC — not in-memory. For multi-region HA: deploy an authorization server per region with
-a shared token store (ElastiCache Global Datastore or Aurora Global Database). Resource servers
+or JDBC — not in-memory. For multi-region HA, run an authorization server per region with the
+same signing keys. Keep the 60-second code store regional, because a client redeems a code in the
+region that issued it. Replicate the refresh-token store with Aurora Global Database; its secondary
+regions are read-only, so turn on write forwarding or promote a secondary in a regional outage. Resource servers
 cache the JWKS for 5 minutes, so an auth-server outage shorter than that is invisible to already-
 issued tokens — a real but much smaller cushion than an hour, and worth widening deliberately with
 `NimbusJwtDecoder.withJwkSetUri(uri).cache(cache)` if you want a longer grace period.
@@ -885,7 +915,8 @@ introspection asks the authorization server "is this token still valid right now
 request. It trades the latency and availability cost of a network call (§5 Decision 1) for
 immediate revocation. For this design's JWT access tokens, introspection is unnecessary
 overhead; the 15-minute TTL is the accepted revocation-latency tradeoff instead. Introspection
-still matters for the refresh token endpoint and for any opaque-token client integration.
+still matters for opaque-token clients and for a resource server that must see a revocation
+before the 15-minute expiry.
 
 **Q: How would you rate-limit the token endpoint to prevent credential-stuffing or brute-force attacks against `client_credentials`?**
 Rate limit per `client_id` (or per source IP for unauthenticated attempts) ahead of the

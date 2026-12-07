@@ -597,23 +597,6 @@ Reach for it while designing or learning a schema and for reproducing a query a 
 **Roles:** workbench/version-control-and-code-hosting @1
 **Link:** https://graphite.dev/
 
-### GraphQL Playground
-**Short:** Browser IDE for GraphQL: schema docs, autocomplete and an interactive query console.
-**Kind:** tech
-**Lang:** *
-**Roles:** workbench/api-client-and-http-debugging @1, apis-frameworks/rpc-graphql-and-streaming @2
-
-It was the fork of GraphiQL that most GraphQL servers embedded for a while, adding tabs, a
-persisted history, editable HTTP headers and a dark theme, all driven by an introspection
-query against the endpoint. It is no longer maintained: the project was retired and its
-improvements were folded back into GraphiQL 2, with Apollo Sandbox as the other successor.
-
-Treat it as a legacy dependency to remove rather than something to add. If you find it wired
-into a server, the replacement is GraphiQL or Apollo Sandbox, both of which do the same job
-with current dependencies. The reason to care beyond tidiness is that any embedded IDE
-requires introspection to be enabled on the endpoint it points at, which is not something you
-want left switched on in production.
-
 ### Graphviz
 **Short:** Graph drawing tool that go tool pprof needs to render its graph view.
 **Kind:** tech

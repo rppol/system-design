@@ -333,7 +333,7 @@ public class AopConfig { }
 
 **Metrics collection:** A `@Around("serviceLayer()")` advice wraps every service method with a Micrometer `Timer`, recording method name, outcome (success/exception), and duration. One aspect, applied to 200 service methods, with zero code changes to business logic.
 
-**Spring Retry (`@Retryable`):** `@Retryable` from `spring-retry` is an AOP aspect that retries annotated methods on specific exceptions. Internally identical to the custom `RetryAspect` shown above.
+**Spring Framework 7 `@Retryable`:** the core `@Retryable` (`org.springframework.resilience.annotation`, switched on with `@EnableResilientMethods`) is applied through a proxy that retries annotated methods on specific exceptions. Internally it follows the same shape as the custom `RetryAspect` shown above, so it shares the same self-invocation limit.
 
 ---
 
@@ -455,7 +455,8 @@ public class LoggingAspect { ... }  // never invoked
 @Configuration
 @EnableAspectJAutoProxy
 public class AppConfig { }
-// OR: just use Spring Boot (AopAutoConfiguration enables it automatically)
+// OR: Spring Boot with spring-boot-starter-aspectj. AopAutoConfiguration turns on @Aspect
+// support only when aspectjweaver is on the classpath; plain spring-aop gives no @Aspect proxies
 ```
 
 ---
@@ -470,9 +471,9 @@ public class AppConfig { }
 | `ProceedingJoinPoint` | Passed to `@Around` advice; call `.proceed()` to invoke target |
 | `JoinPoint` | Passed to non-Around advice; access target, args, signature |
 | `AspectJExpressionPointcut` | Programmatic pointcut creation |
-| `spring-retry` | `@Retryable` / `@Recover` AOP-based retry |
+| `@Retryable` | Spring Framework 7 core retry (`org.springframework.resilience.annotation`), applied by a proxy |
 | `spring-aspects` | AspectJ-based weaving for `@Configurable` and domain objects |
-| `aspectjweaver` | AspectJ weaver (required for load-time weaving) |
+| `aspectjweaver` | AspectJ weaver: needed for `@Aspect` parsing in Spring AOP and for load-time weaving; Boot pulls it in with `spring-boot-starter-aspectj` |
 
 ---
 
@@ -556,7 +557,7 @@ Use AspectJ when: (1) you need to advise non-Spring objects (domain objects, val
 **Q: What is the @EnableAspectJAutoProxy annotation and what does it do?**
 **Short:** It registers the AnnotationAwareAspectJAutoProxyCreator post-processor that builds aspect proxies.
 
-`@EnableAspectJAutoProxy` registers `AnnotationAwareAspectJAutoProxyCreator` as a `BeanPostProcessor`. This post-processor inspects every bean during initialization and, if any declared `@Aspect` matches the bean via a pointcut, creates a proxy (CGLIB or JDK) for that bean. Without this annotation, `@Aspect` classes are created as regular beans but their advice is never applied. Spring Boot's `AopAutoConfiguration` auto-configures this when `spring-aop` is on the classpath and `spring.aop.auto=true` (the default), so explicit `@EnableAspectJAutoProxy` is rarely needed in Boot applications.
+`@EnableAspectJAutoProxy` registers `AnnotationAwareAspectJAutoProxyCreator` as a `BeanPostProcessor`. This post-processor inspects every bean during initialization and, if any declared `@Aspect` matches the bean via a pointcut, creates a proxy (CGLIB or JDK) for that bean. Without this annotation, `@Aspect` classes are created as regular beans but their advice is never applied. Spring Boot's `AopAutoConfiguration` auto-configures this when `aspectjweaver` is on the classpath (Boot 4's `spring-boot-starter-aspectj` brings it) and `spring.aop.auto=true` (the default), so explicit `@EnableAspectJAutoProxy` is rarely needed in Boot applications. With only `spring-aop` on the classpath, Boot registers a proxy creator for infrastructure advisors such as `@Transactional`, but `@Aspect` classes are never applied.
 
 **Q: Why does self-invocation bypass AOP advice, and how do you fix it?**
 **Short:** Self-invocation bypasses AOP because internal calls run through the raw target, not the proxy.

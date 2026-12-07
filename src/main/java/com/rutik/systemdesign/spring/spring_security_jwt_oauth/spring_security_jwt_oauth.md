@@ -68,8 +68,8 @@ string. If your service already follows the table above, it is OAuth 2.1-shaped
 whether or not anyone has said the words.
 
 One caveat worth being precise about in an interview: **OAuth 2.1 is still an IETF
-draft, not an RFC.** As of October 2026 it is `draft-ietf-oauth-v2-1-16`, last updated
-2026-09-02, with an IESG state of "I-D Exists" and no assigned RFC number. It is
+draft, not an RFC.** The latest revision is `draft-ietf-oauth-v2-1-17`, dated
+2026-10-31, with an IESG state of "I-D Exists" and no assigned RFC number. It is
 widely treated as the de-facto target because its content is drawn from already-
 published BCPs such as RFC 9700, but "we are OAuth 2.1 compliant" is a statement about
 following a draft's guidance, not about conforming to a ratified standard.
@@ -191,11 +191,24 @@ Rotation turns a stolen refresh token into a detectable event rather than a sile
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
 </dependency>
-<!-- For issuing JWTs (auth server role) -->
+<!-- For issuing JWTs with JJWT (the JwtService below); the resource server
+     starter already brings Nimbus JOSE + JWT for validation -->
 <dependency>
-    <groupId>com.nimbusds</groupId>
-    <artifactId>nimbus-jose-jwt</artifactId>
-    <version>10.9.1</version>
+    <groupId>io.jsonwebtoken</groupId>
+    <artifactId>jjwt-api</artifactId>
+    <version>0.13.0</version>
+</dependency>
+<dependency>
+    <groupId>io.jsonwebtoken</groupId>
+    <artifactId>jjwt-impl</artifactId>
+    <version>0.13.0</version>
+    <scope>runtime</scope>
+</dependency>
+<dependency>
+    <groupId>io.jsonwebtoken</groupId>
+    <artifactId>jjwt-jackson</artifactId>
+    <version>0.13.0</version>
+    <scope>runtime</scope>
 </dependency>
 ```
 
@@ -402,8 +415,8 @@ public class TenantJwtDecoderResolver implements AuthenticationManagerResolver<H
 
 ### Social Login Configuration
 
-```java
-// application.yml
+```yaml
+# application.yml
 spring:
   security:
     oauth2:
@@ -583,7 +596,7 @@ lifecycle you have to run.
 
 **Short-lived tokens in high-security fintech:** Access tokens expire in 5 minutes. Refresh tokens expire in 8 hours (business day scope). Every refresh rotates the refresh token. The refresh token is stored in a Redis cluster for fast invalidation; on logout, the token entry is deleted.
 
-**Microservice-to-microservice with client credentials:** Service A calls Service B using the OAuth2 Client Credentials grant. Spring Security's `WebClient` with `ServerOAuth2AuthorizedClientExchangeFilterFunction` handles token acquisition and caching automatically.
+**Microservice-to-microservice with client credentials:** Service A calls Service B using the OAuth2 Client Credentials grant. On a servlet stack, Spring Security's `OAuth2ClientHttpRequestInterceptor` on a `RestClient` handles token acquisition and caching automatically; a reactive `WebClient` uses `ServerOAuth2AuthorizedClientExchangeFilterFunction` for the same job.
 
 ---
 
@@ -694,8 +707,8 @@ JwtParser parser = Jwts.parser()
 // FIXED: always specify expected algorithm explicitly; modern JJWT and Nimbus reject alg:none by default
 JwtDecoder decoder = NimbusJwtDecoder
     .withJwkSetUri(jwksUri)
-    // NimbusJwtDecoder only accepts RS256/RS384/RS512/ES256 etc. by default
-    // Never use JwtDecoders.fromIssuerLocation() without validating the issuer in code
+    // NimbusJwtDecoder never accepts alg:none; withJwkSetUri defaults to RS256 only,
+    // so pin each algorithm you expect, or call discoverJwsAlgorithms()
     .jwsAlgorithm(SignatureAlgorithm.RS256)
     .build();
 ```
@@ -811,7 +824,7 @@ that error rate.
 | Keycloak | Open-source Authorization Server | Self-hosted; supports OIDC, SAML |
 | Auth0 / Okta | Managed Authorization Server | SaaS; Actions for custom claims |
 | Redis | Refresh token store, blacklist | Sub-millisecond revocation lookup |
-| Spring Authorization Server | Spring-native Authorization Server | Ships inside Spring Security since 7.0 as `org.springframework.security:spring-security-oauth2-authorization-server:7.1.x`; 1.5.x was the last standalone generation. The default consent page is XSS-vulnerable before 7.1.1 / 7.0.7 (CVE-2026-47877); upgrade or set `authorizationEndpoint(c -> c.consentPage("/oauth2/consent"))` |
+| Spring Authorization Server | Spring-native Authorization Server | Ships inside Spring Security since 7.0 as `org.springframework.security:spring-security-oauth2-authorization-server`, versioned with Spring Security (7.2.x with Boot 4.2); 1.5.x was the last standalone generation. The default consent page is XSS-vulnerable before 7.1.1 / 7.0.7 (CVE-2026-47877); upgrade or set `authorizationEndpoint(c -> c.consentPage("/oauth2/consent"))` |
 | DPoP (RFC 9449) | Sender-constrained access tokens | Key thumbprint in `cnf.jkt`; proof JWT carries `htm`/`htu`/`ath`/`jti` |
 | `NimbusJwtEncoder` | Signing a DPoP proof client-side | Encodes the proof JWT from a `JwsHeader` and a `JwtClaimsSet` |
 | `JwsHeader` | DPoP proof header | `type("dpop+jwt")` plus the public `jwk` |
@@ -847,7 +860,7 @@ A JWT is self-contained and stateless. The Resource Server validates it locally 
 
 **Q: What is refresh token rotation and why does it improve security?**
 **Short:** Each use of a refresh token invalidates it and issues a new one, exposing stolen-token reuse.
-Refresh token rotation means each use of a refresh token invalidates that token and issues a new one. If an attacker steals a refresh token and attempts to use it after the legitimate client has already used it, the server detects the reuse (the token has already been rotated) and can revoke the entire token family — invalidating all active sessions for that user. Without rotation, a stolen refresh token is valid until its expiry date (often days or weeks).
+Refresh token rotation means each use of a refresh token invalidates that token and issues a new one. If an attacker steals a refresh token and attempts to use it after the legitimate client has already used it, the server detects the reuse (the token has already been rotated) and can revoke the entire token family — invalidating all active sessions for that user. Without rotation, a stolen refresh token is valid until its expiry date (often days or weeks). Spring Authorization Server does not rotate by default (`TokenSettings.reuseRefreshTokens` is `true`). With `reuseRefreshTokens(false)` it rejects a reused refresh token with `invalid_grant`, but it does not revoke the token family, so family-wide revocation is logic you add yourself.
 
 **Q: How would you implement JWT revocation without a blacklist lookup on every request?**
 **Short:** Keep access tokens short-lived and rely on refresh token rotation with a compact blacklist instead.
@@ -883,7 +896,7 @@ Use `AuthenticationManagerResolver<HttpServletRequest>`. Each issuer gets its ow
 
 **Q: How does NimbusJwtDecoder handle JWKS key rotation without downtime?**
 **Short:** It re-fetches the JWKS automatically when a token's kid is missing from its cached key set.
-NimbusJwtDecoder fetches the JWKS from the configured URI and caches the keys. When a JWT arrives with a `kid` (key ID) claim not found in the cache, Nimbus automatically re-fetches the JWKS to pick up new keys. Authorization Servers that rotate keys publish the new key alongside the old key for a grace period (typically 24–48 hours), so tokens signed with the old key continue to validate while clients refresh their JWKS cache. This is why JWKS endpoints should never remove old keys the moment a new key is published.
+NimbusJwtDecoder fetches the JWKS from the configured URI and caches the keys. When a JWT arrives with a `kid` (key ID) header parameter not found in the cache, Nimbus automatically re-fetches the JWKS to pick up new keys. Authorization Servers that rotate keys publish the new key alongside the old key for a grace period (typically 24–48 hours), so tokens signed with the old key continue to validate while clients refresh their JWKS cache. This is why JWKS endpoints should never remove old keys the moment a new key is published.
 
 **Q: What is the difference between an access token and a refresh token, and why does rotating the refresh token matter more?**
 **Short:** Access tokens are short-lived and authorize calls directly; refresh tokens are long-lived and far more valuable if stolen.
@@ -910,7 +923,7 @@ When the key is as stealable as the token it protects. DPoP costs a signature on
 **Q: Is OAuth 2.1 a published standard, and what does it actually change?**
 **Short:** It is still an IETF draft, not an RFC; it removes implicit and ROPC, mandates PKCE, and requires exact-match redirect URIs.
 
-It is a draft (`draft-ietf-oauth-v2-1-16`, 2026-09-02, as of October 2026, IESG state "I-D Exists", with no assigned RFC number), so "OAuth 2.1 compliant" means following a draft's guidance, not conforming to a ratified standard. That precision matters in an interview because the substance is nonetheless real: OAuth 2.1 consolidates OAuth 2.0 with the security best-current-practice work that followed it, and almost every clause is already published elsewhere, notably in RFC 9700. The concrete changes are the **removal of the implicit grant** and of **resource owner password credentials**, **PKCE required** for authorization-code clients rather than merely recommended for public ones, **exact string matching of redirect URIs** with no wildcards or prefix matching, and a prohibition on carrying bearer tokens in query strings. The practical test is simple: if your grant table lists only authorization code (with PKCE), client credentials, refresh token and device code, and your redirect-URI comparison is a string equality check, you are already there.
+It is a draft (`draft-ietf-oauth-v2-1-17`, 2026-10-31, IESG state "I-D Exists", with no assigned RFC number), so "OAuth 2.1 compliant" means following a draft's guidance, not conforming to a ratified standard. That precision matters in an interview because the substance is nonetheless real: OAuth 2.1 consolidates OAuth 2.0 with the security best-current-practice work that followed it, and almost every clause is already published elsewhere, notably in RFC 9700. The concrete changes are the **removal of the implicit grant** and of **resource owner password credentials**, **PKCE required** for authorization-code clients rather than merely recommended for public ones, **exact string matching of redirect URIs** with no wildcards or prefix matching, and a prohibition on carrying bearer tokens in query strings. The practical test is simple: if your grant table lists only authorization code (with PKCE), client credentials, refresh token and device code, and your redirect-URI comparison is a string equality check, you are already there.
 
 ---
 
@@ -925,7 +938,7 @@ It is a draft (`draft-ietf-oauth-v2-1-16`, 2026-09-02, as of October 2026, IESG 
 7. Include a `jti` (JWT ID) claim for audit logging and optional revocation via a compact blacklist (store only jti, not the full token).
 8. Configure clock skew tolerance (60 seconds is a reasonable value) to prevent false rejections from minor time drift between servers.
 9. Use Spring Authorization Server for new Authorization Server implementations, or delegate to a managed provider (Keycloak, Auth0, Okta) and run only resource servers yourself. Run Spring Security 7.1.1+ (or 7.0.7+), or replace the default consent page with your own via `authorizationEndpoint(c -> c.consentPage(...))`: the default page renders request values without HTML encoding before those versions (CVE-2026-47877).
-10. Rotate JWKS keys periodically (every 90 days). Use the `kid` claim in the JWT header so JWKS consumers can identify which key to use.
+10. Rotate JWKS keys periodically (every 90 days). Use the `kid` header parameter in the JWT header so JWKS consumers can identify which key to use.
 11. Monitor token introspection / JWKS fetch latency. A slow auth server is a denial-of-service vector on your authentication pipeline.
 12. For the client credentials flow in internal services, cache the access token and reuse it until it is close to expiry. Do not request a new token for every API call.
 

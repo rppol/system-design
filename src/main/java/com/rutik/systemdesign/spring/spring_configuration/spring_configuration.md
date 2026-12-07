@@ -225,6 +225,8 @@ public class MetricsConfig {
         return new PrometheusExporter("docker-host:9090");
     }
 
+    // Works only because it sits in the SAME class, after the bean it checks: Spring reads
+    // @Bean methods in source order. Across user classes the order is undefined (Pitfall 2).
     @Bean
     @ConditionalOnMissingBean(MetricsExporter.class)  // fallback if not in Docker
     public MetricsExporter noOpExporter() {
@@ -482,7 +484,7 @@ public class RegionConfig {
 | `@PropertySource` | Adds property file to Spring Environment |
 | `@ConfigurationProperties` | Type-safe property binding |
 | `@Import` | Explicitly imports configuration classes |
-| `spring-context-indexer` | Compile-time component index (faster scanning) |
+| Spring AOT | Build-time processing that precomputes bean definitions, so startup does no classpath scan |
 | `@EnableAutoConfiguration` | Triggers Spring Boot auto-configuration |
 
 ---
@@ -530,9 +532,9 @@ Relaxed binding lets one Java field accept a property name written in any casing
 Two ways: the `exclude` attribute of `@SpringBootApplication`, or the `spring.autoconfigure.exclude` property. The annotation form takes a `Class<?>` — `@SpringBootApplication(exclude = {DataSourceAutoConfiguration.class})`; the property form takes a fully-qualified name — `spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration`. The annotation approach is compile-time safe (catches typos); the property approach is useful when you need runtime control or the class may not be on the classpath. Exclusion is necessary when you define your own DataSource bean but the auto-configuration would still try to create one.
 
 **Q: What is @Order and when does it matter for @Configuration classes?**
-**Short:** @Order on @Configuration classes controls processing order, which affects @ConditionalOnMissingBean and BeanPostProcessor sequencing.
+**Short:** @Order sorts BeanPostProcessors, listeners and injected lists; on user @Configuration classes it gives no reliable processing order.
 
-`@Order(n)` on `@Configuration` classes controls the order in which they are processed. Lower values are processed first. This affects which `@ConditionalOnMissingBean` evaluations see existing beans. More importantly, `@Order` on `BeanPostProcessor` beans controls the order they are applied to each bean. For `ApplicationListener` beans, it controls which listener handles events first. For `@Configuration` classes in user code, order matters when multiple classes provide the same bean type and conditional logic depends on processing order.
+`@Order(n)` matters for the beans that Spring sorts: `BeanPostProcessor`s (applied lowest value first), `ApplicationListener`s and `@EventListener` methods, `Filter` registrations, and the elements of an injected `List<T>`. On a `@Configuration` class its effect is narrow. `ConfigurationClassPostProcessor` sorts only the top-level configuration candidates that are already in the registry; classes found by component scanning or pulled in by `@Import` are parsed in discovery order. So do not use `@Order` to make a `@ConditionalOnMissingBean` in one user config see a bean from another. Express that choice with a profile or a property, or move it into an `@AutoConfiguration` class and order it with `after`/`before` or `@AutoConfigureOrder`. `@Order` also does not control singleton creation order; dependencies and `@DependsOn` do.
 
 **Q: What is proxyBeanMethods=false and when should you use it?**
 **Short:** proxyBeanMethods=false skips the CGLIB proxy for a configuration class, improving startup when @Bean methods never call each other.
@@ -547,12 +549,12 @@ Write an `@AutoConfiguration` class, guard it with conditions, list it in the im
 **Q: What is the difference between @PropertySource and spring.config.import?**
 **Short:** spring.config.import supports YAML and full config priority ordering, unlike the older @PropertySource annotation.
 
-`@PropertySource` is a Java annotation that loads a `.properties` file into the Environment during the configuration class processing phase. It does not work with YAML files and processes at a fixed point in the config loading lifecycle. `spring.config.import` (Spring Boot 2.4+) is a property that loads additional config files or config tree directories, supports YAML, and participates fully in the config priority ordering. `spring.config.import=configserver:` is how Spring Cloud Config Server is imported in Boot 3.x, replacing the bootstrap context approach.
+`@PropertySource` is a Java annotation that loads a `.properties` file into the Environment during the configuration class processing phase. It does not work with YAML files and processes at a fixed point in the config loading lifecycle. `spring.config.import` (Spring Boot 2.4+) is a property that loads additional config files or config tree directories, supports YAML, and participates fully in the config priority ordering. `spring.config.import=configserver:` is how a Spring Cloud Config Server is imported in Boot 4.x (and since 2.4), replacing the bootstrap context approach.
 
 **Q: What is @ImportBeanDefinitionRegistrar?**
 **Short:** ImportBeanDefinitionRegistrar registers BeanDefinition objects programmatically, unlike ImportSelector which only returns class names.
 
-`ImportBeanDefinitionRegistrar` is an interface that allows programmatic registration of `BeanDefinition` objects during configuration processing. Unlike `ImportSelector` (which returns class names), the registrar directly calls `registry.registerBeanDefinition()`. It receives the annotation metadata of the `@Import` annotation's declaring class, enabling dynamic bean registration based on annotation attributes. Spring Data JPA uses this internally to register repository proxy bean definitions for each `@Repository` interface found during component scanning.
+`ImportBeanDefinitionRegistrar` is an interface that allows programmatic registration of `BeanDefinition` objects during configuration processing. Unlike `ImportSelector` (which returns class names), the registrar directly calls `registry.registerBeanDefinition()`. It receives the annotation metadata of the `@Import` annotation's declaring class, enabling dynamic bean registration based on annotation attributes. Spring Data JPA uses this internally: `@EnableJpaRepositories` (applied for you by Boot's auto-configuration) imports `JpaRepositoriesRegistrar`, which runs its own scan for interfaces that extend `Repository` and registers one repository factory bean definition for each. Normal component scanning does not find these interfaces, and they need no `@Repository` annotation.
 
 **Q: What is the difference between `@Configuration` full mode and lite mode, and when does it matter?**
 **Short:** Lite-mode @Bean methods calling each other create separate object instances instead of returning the container's singleton.
@@ -589,7 +591,7 @@ In lite mode, `dataSource()` creates a second `HikariDataSource` outside the con
 3. **Use `@ConditionalOnMissingBean` in library code** to allow user customization without exclusion.
 4. **Keep `@ComponentScan` narrow** — scan only the packages containing your application classes; broad scanning significantly slows startup.
 5. **Use `@Profile` for environment-specific beans** — avoid `if` statements checking environment in bean code.
-6. **Add `spring-context-indexer`** to compile-time dependencies for large codebases — it writes `META-INF/spring.components` at build time so `@ComponentScan` reads a list instead of walking the classpath. It only covers stereotype-annotated types in modules that were compiled with the processor; scanning still happens for any package the index does not cover, so a partially-indexed build gets partial benefit, not zero scanning.
+6. **Use Spring AOT to remove scan cost in large codebases** — the `process-aot` build goal (Maven `spring-boot:process-aot`, Gradle `processAot`) evaluates the configuration at build time and generates the bean definitions as Java code, so a run with `-Dspring.aot.enabled=true` does no classpath scan. The older `spring-context-indexer` is deprecated for removal since Framework 6.1 in favor of AOT. AOT fixes the conditions at build time, so a `@Profile` or `@ConditionalOnProperty` that changes per environment needs the same values at build time.
 7. **Use `proxyBeanMethods=false`** on `@Configuration` classes where all `@Bean` methods are independent — reduces startup overhead.
 8. **Validate `@ConfigurationProperties` with `@Validated`** — catch misconfiguration at startup rather than during the first use of the property.
 9. **Use `@AutoConfigureAfter`/`@AutoConfigureBefore`** in auto-configuration to express ordering dependencies.

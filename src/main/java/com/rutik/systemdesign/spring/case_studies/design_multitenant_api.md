@@ -3,7 +3,7 @@
 
 > Think of schema-per-tenant as giving every customer their own walled garden inside one greenhouse. The greenhouse (PostgreSQL server) is shared, but each garden's soil, plants, and layout are completely separate — a bug in garden A cannot accidentally pull up plants in garden B.
 
-**Key insight**: multi-tenancy has three isolation boundaries in descending order of strength: separate databases (full isolation, terrible connection scalability), separate schemas (strong isolation, shared connection pool), and row-level security (cheapest, but a single missing WHERE clause leaks data across all tenants). Schema-per-tenant is the production sweet spot for 10–500 tenants on PostgreSQL: the `search_path` switch routes every unqualified table name to the correct tenant namespace, so cross-tenant data access requires a deliberate schema-qualified SQL query — much harder to do by accident.
+**Key insight**: multi-tenancy has three isolation boundaries in descending order of strength: separate databases (full isolation, terrible connection scalability), separate schemas (strong isolation, shared connection pool), and shared tables keyed by `tenant_id` (cheapest; with app-side filtering a single missing WHERE clause leaks data across all tenants, and PostgreSQL row-level security closes that gap only if every table has a policy the application role cannot bypass). Schema-per-tenant is the production sweet spot for 10–500 tenants on PostgreSQL: the `search_path` switch routes every unqualified table name to the correct tenant namespace, so cross-tenant data access requires a deliberate schema-qualified SQL query — much harder to do by accident.
 
 The Spring implementation wires this together through five collaboration points: a filter that extracts tenant ID from the subdomain, a ThreadLocal that carries it through the request, Hibernate SPIs that set `search_path` on every connection, per-tenant `AuthenticationManager`s for security isolation, and a `TaskDecorator` that propagates the context across `@Async` boundaries.
 
@@ -66,7 +66,7 @@ Schema-per-tenant, single shared pool:
 | Free | 30 | 1 shared pool of 5 | 5 |
 | **Total** | 100 | — | **265** |
 
-265 connections fits behind PgBouncer in transaction mode (maps thousands of logical → ~50 server connections). Rule of thumb: `pool_size = (DB_cores × 2) + spindle_count`. For an 8-core DB: ~17 active connections saturate throughput.
+265 connections fits behind PgBouncer in transaction mode (maps thousands of logical → ~50 server connections). One catch for this design: a session-level `SET search_path` does not survive transaction pooling, because the next transaction can land on a different server connection while the setting stays behind for whoever gets that one. Behind transaction mode, set the schema per transaction (`SET LOCAL search_path` inside it) or run this pool in session mode. Rule of thumb: `pool_size = (DB_cores × 2) + spindle_count`. For an 8-core DB: ~17 active connections saturate throughput.
 
 ### App instance memory
 
@@ -96,8 +96,9 @@ sessions on the database.
 Two things follow, and both are easy to get wrong. First, the excess tasks do not wait
 indefinitely — they park in `getConnection()` and, after HikariCP's default `connectionTimeout`
 of 30000 ms, fail with `SQLTransientConnectionException`. Against HikariCP's default
-`maximumPoolSize` of 10, a 32-way fork runs 10 migrations and puts 22 tasks on a 30-second fuse,
-so the run aborts at 30 s rather than completing slowly. Second — the one that causes an
+`maximumPoolSize` of 10, a 32-way fork runs 10 migrations at a time. With 200 ms checks the queue
+drains in time, but once real DDL holds each connection for minutes, the tasks still parked at
+30 s fail and the run aborts rather than completing slowly. Second — the one that causes an
 incident — if the migration borrows the pool the application serves traffic from, every live
 request queues behind the DDL and inherits the same 30-second timeout. Broken:
 `Flyway.configure().dataSource(dataSource)` against the shared application pool (§4.6). Fixed:
@@ -125,9 +126,9 @@ flowchart TD
     subgraph APP["Spring Boot App"]
         direction TD
         TRF["TenantResolutionFilter\nextracts tenant from subdomain/header"] --> TC["TenantContext\nThreadLocal store, cleared in finally"]
-        TC --> TVI["TenantValidationInterceptor\nvalidates tenant active"]
-        TVI --> SEC["Spring Security\nper-tenant AuthenticationManagerResolver"]
-        SEC --> SVC["Service Layer"]
+        TC --> SEC["Spring Security\nper-tenant AuthenticationManagerResolver"]
+        SEC --> TVI["TenantValidationInterceptor\nvalidates tenant active"]
+        TVI --> SVC["Service Layer"]
         SVC --> ORM["Hibernate ORM"]
         ORM --> SCP["SchemaMultiTenantConnProv\nSET search_path per connection"]
     end
@@ -160,19 +161,19 @@ sequenceDiagram
     participant HIB as Hibernate EntityManager
     participant DB as PostgreSQL
 
-    C->>TRF: HTTP request (order=1, before Security)
+    C->>TRF: HTTP request (order -101, before Security at -100)
     TRF->>TRF: extract tenant ID from X-Tenant-ID header or subdomain
     TRF->>TC: setTenantId(id)
-    TRF->>TVI: filterChain.doFilter()
+    TRF->>SEC: filterChain.doFilter()
+    SEC->>SEC: extract JWT, verify against tenant's signing key (per-tenant KMS key)
+    SEC->>SEC: TenantAuthenticationManagerResolver.resolve() -> per-tenant AuthMgr
+    SEC->>TVI: DispatcherServlet, preHandle()
     TVI->>TC: getTenantId()
     TVI->>TVI: validate tenant exists and is active in registry
     alt tenant missing/unknown/suspended
         TVI-->>C: 400 / 404 / 403
     else tenant active
-        TVI->>SEC: continue chain
-        SEC->>SEC: extract JWT, verify against tenant's signing key (per-tenant KMS key)
-        SEC->>SEC: TenantAuthenticationManagerResolver.resolve() -> per-tenant AuthMgr
-        SEC->>APP: Controller -> Service -> Repository
+        TVI->>APP: Controller -> Service -> Repository
         APP->>HIB: EntityManager operation
         HIB->>TC: CurrentTenantIdentifierResolver reads TenantContext
         HIB->>DB: SchemaMultiTenantConnectionProvider sets search_path, unqualified table refs resolve to tenant schema
@@ -191,7 +192,7 @@ sequenceDiagram
 
 ```java
 public final class TenantContext {
-    private static final ThreadLocal<String> CURRENT_TENANT = new InheritableThreadLocal<>();
+    private static final ThreadLocal<String> CURRENT_TENANT = new ThreadLocal<>();
     private TenantContext() {}
 
     public static void setTenantId(String tenantId) {
@@ -204,13 +205,13 @@ public final class TenantContext {
 }
 ```
 
-`InheritableThreadLocal` propagates the tenant context to threads spawned by `Thread.start()` but NOT to thread-pool reuse — that requires the `TaskDecorator` (§4.7).
+A plain `ThreadLocal`, not an `InheritableThreadLocal`: an inheritable one copies the tenant into any pool thread that happens to be created during a request, and that thread keeps it for life. Propagation to worker threads is explicit, through the `TaskDecorator` (§4.7).
 
 ### 4.2 TenantResolutionFilter — before Spring Security
 
 ```java
 @Component
-@Order(1)
+@Order(SecurityProperties.DEFAULT_FILTER_ORDER - 1)   // -101: Boot registers Security at -100
 public class TenantResolutionFilter extends OncePerRequestFilter {
     private static final String TENANT_HEADER = "X-Tenant-ID";
 
@@ -261,7 +262,7 @@ public class TenantValidationInterceptor implements HandlerInterceptor {
 }
 ```
 
-Filter vs interceptor placement: `TenantResolutionFilter` runs before Spring Security (filter order 1); `TenantValidationInterceptor` runs after Security, allowing Spring beans like `TenantProperties` to be injected.
+Filter vs interceptor placement: `TenantResolutionFilter` runs before Spring Security, which Boot registers at filter order -100 (`SecurityProperties.DEFAULT_FILTER_ORDER`), so the filter needs an order below that; `@Order(1)` would run it after Security. `TenantValidationInterceptor` runs after Security, inside the `DispatcherServlet`.
 
 ### 4.4 Hibernate Multi-Tenant SPIs
 
@@ -397,15 +398,19 @@ public class TenantMigrationService implements ApplicationRunner {
     private final DataSource dataSource;
     private final TenantProperties tenantProperties;
 
+    private final DataSourceProperties dataSourceProperties;
+
     @Override
     public void run(ApplicationArguments args) {
-        // Parallel migration on virtual threads. awaitAllSuccessfulOrThrow cancels the
-        // whole scope the moment any tenant's migration fails, and join() rethrows it.
-        try (var scope = StructuredTaskScope.open(
+        // Own pool, sized for migration and closed when done: borrowing the application
+        // pool would queue live requests behind DDL (§2). awaitAllSuccessfulOrThrow cancels
+        // the whole scope the moment any tenant's migration fails, and join() rethrows it.
+        try (HikariDataSource pool = migrationPool(20);
+             var scope = StructuredTaskScope.open(
                 StructuredTaskScope.Joiner.<Void>awaitAllSuccessfulOrThrow())) {
             tenantProperties.tenants().forEach((tenantId, config) -> {
                 if (config.active())
-                    scope.fork(() -> { migrateSchema(tenantId, config.schemaName()); return null; });
+                    scope.fork(() -> { migrate(pool, config.schemaName()); return null; });
             });
             scope.join();
         } catch (Exception e) {
@@ -413,9 +418,24 @@ public class TenantMigrationService implements ApplicationRunner {
         }
     }
 
+    /** One tenant, on demand (onboarding, runbooks). */
     public void migrateSchema(String tenantId, String schemaName) {
+        try (HikariDataSource pool = migrationPool(1)) {
+            migrate(pool, schemaName);
+        }
+    }
+
+    private HikariDataSource migrationPool(int size) {
+        HikariDataSource pool = dataSourceProperties.initializeDataSourceBuilder()
+                .type(HikariDataSource.class).build();
+        pool.setPoolName("tenant-migration");
+        pool.setMaximumPoolSize(size);
+        return pool;
+    }
+
+    private void migrate(DataSource pool, String schemaName) {
         Flyway.configure()
-            .dataSource(dataSource)
+            .dataSource(pool)
             .locations("classpath:db/migration/tenant", "classpath:db/migration/common")
             .schemas(schemaName)
             .defaultSchema(schemaName)
@@ -466,7 +486,7 @@ public class AsyncConfig {
 |----------|-----------|--------------------------|----------------------|
 | Database-per-tenant | Highest | Poor — pool per DB | Very high |
 | **Schema-per-tenant (chosen)** | **High — DDL boundary** | **Good — shared pool** | **Medium** |
-| Row-level security (RLS) | Medium — single missing WHERE leaks | Excellent | Low |
+| Row-level security (RLS) | Medium — leaks if a table lacks a policy, or the app role owns the tables or has `BYPASSRLS` | Excellent | Low |
 | Table prefix per tenant | Low — easy mistakes | Excellent | Low |
 
 Schema-per-tenant was chosen because: 500 tenants on one PostgreSQL server is operationally manageable; the schema boundary means a missing WHERE clause cannot cross tenants (it would need schema-qualified SQL); and connection pooling is shared — the database sees ~20 connections regardless of tenant count.
@@ -570,7 +590,7 @@ Symptom: `db.connection.acquire p99 > 5s` for multiple tenants; HTTP 503s across
 Diagnosis:
 1. Check Grafana — which tenant tier is saturated? (check `pool.active / pool.max` per tier)
 2. Look at slow query log — which `tenant_id` is running the long-running queries?
-3. `SELECT pid, query, wait_event, state FROM pg_stat_activity ORDER BY duration DESC` in PostgreSQL.
+3. `SELECT pid, now() - query_start AS duration, wait_event, state, query FROM pg_stat_activity WHERE state <> 'idle' ORDER BY duration DESC` in PostgreSQL.
 
 Mitigation:
 1. Short-term: `SELECT pg_cancel_backend(pid)` for the offending PID.
@@ -586,13 +606,13 @@ Resolution: deploy per-tier `AbstractRoutingDataSource` configuration.
 
 Symptom: `TenantMigrationService` throws at startup; some tenants on schema version N, others on N-1.
 
-Diagnosis: check `SELECT * FROM tenant_{id}.flyway_schema_history WHERE success=false`.
+Diagnosis: compare `SELECT max(version) FROM tenant_{id}.flyway_schema_history WHERE success` across tenant schemas. On PostgreSQL a failed migration rolls back inside its transaction and leaves no `success=false` row, so the failed tenant simply shows version N-1.
 
 Mitigation:
 1. Do NOT deploy application code requiring the new column until all tenants report version N.
-2. Fix the migration script (it must be idempotent).
+2. Do not edit the script if it already succeeded on other tenants: their stored checksums would stop matching and every one of them would fail validation on the next start. Fix the cause in the failing tenant (usually its data); if the script itself must change, ship the correction as a new version.
 3. Re-run `TenantMigrationService.migrateSchema(tenantId, schemaName)` for the failed tenant.
-4. Flyway skips already-applied versions (by checksum); only the failed migration re-runs.
+4. Flyway skips already-applied versions (by version number, validating their checksums); only the failed migration re-runs.
 
 See [Zero-Downtime Deploys & Config](cross_cutting/zero_downtime_deploys_and_config.md) for the Expand/Contract migration pattern.
 
@@ -602,7 +622,7 @@ See [Zero-Downtime Deploys & Config](cross_cutting/zero_downtime_deploys_and_con
 
 Symptom: a request returns data from a different tenant; `tenant_id` in response does not match `X-Tenant-ID` header.
 
-Diagnosis: check `TenantContext.getTenantId()` in the `@Async` path — is the `TaskDecorator` configured on the executor in use? Check whether a new `@Async` executor was added without attaching the `tenantContextDecorator`.
+Diagnosis: check `TenantContext.getTenantId()` in the `@Async` path — is the `TaskDecorator` configured on the executor in use? Check whether a new `@Async` executor was added without attaching the `tenantTaskDecorator`.
 
 Mitigation: add assertions in integration tests: assert that `TenantContext.getTenantId()` equals the request tenant ID at the repository layer. Deploy hotfix with the decorator applied to the unconfigured executor.
 
@@ -775,7 +795,7 @@ Exactly 20 — regardless of tenant count. The `SET search_path` switch is a ses
 The `search_path` is a mutable session-level setting on the JDBC connection — it must be set before any query runs on that connection. There is no "read" path that bypasses tenant identity in a multi-tenant system; even a `GET /orders` reads data that is tenant-scoped. The filter must always set the context. The distinction is between filter (identity extraction, runs before security) and interceptor (validation, runs after security can inject dependencies).
 
 **Q: How does the per-tenant JWT signing key prevent a token for tenant A being accepted by tenant B?**
-Each tenant's JWT header contains a `kid` (Key ID) claim pointing to that tenant's KMS key alias. The JWT filter reads `kid`, fetches the tenant's public key from KMS, and verifies the signature. Tenant A's token is signed with tenant A's private key; tenant B's verification step uses tenant B's public key — the signature check fails. Even if the `tenant_id` claim in the payload is modified, the signature no longer matches, so the token is rejected.
+Each tenant's JWT header contains a `kid` (Key ID) header parameter pointing to that tenant's KMS key alias. The JWT filter reads `kid`, fetches the tenant's public key from KMS, and verifies the signature. Tenant A's token is signed with tenant A's private key; tenant B's verification step uses tenant B's public key — the signature check fails. Even if the `tenant_id` claim in the payload is modified, the signature no longer matches, so the token is rejected.
 
 **Q: How do you run a cross-tenant billing report without leaking data between tenants?**
 Use a separate admin `DataSource` that bypasses `SchemaMultiTenantConnectionProvider` — it connects directly with a privileged role that can access all schemas. The billing service sets `TenantContext` explicitly in a loop (tenant A, collect revenue, clear; tenant B, collect revenue, clear) or uses schema-qualified SQL (`SELECT SUM(amount) FROM tenant_acme.orders UNION ALL SELECT SUM(amount) FROM tenant_globex.orders`). This path is gated behind `@Profile("admin")` and is never reachable from the tenant API surface.
@@ -787,13 +807,13 @@ The `TenantRegistrationController` endpoint: (1) inserts the tenant record into 
 Three layers: (1) Per-tier `AbstractRoutingDataSource` — a runaway query in the free tier exhausts only the free-tier pool (5 connections), not the enterprise tier pool; (2) per-tenant `statement_timeout` via `SET statement_timeout = '5s'` in `getConnection()` — the runaway query self-aborts after 5 seconds, releasing the connection; (3) per-tenant slow query logging via MDC-tagged logs and `pg_stat_activity` to identify the offending tenant. With these three, noisy-neighbor blast radius is contained automatically in ~5 seconds with no operator action.
 
 **Q: How do you handle a schema migration that fails halfway through on one of 500 tenants?**
-Flyway tracks migration status per schema in `tenant_{id}.flyway_schema_history`. A failed migration marks the row `success=false`. Recovery: fix the migration script (it must be idempotent — use `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`), then re-run `TenantMigrationService.migrateSchema(failedTenantId, schemaName)`. Flyway replays only the failed migration; successfully applied migrations are skipped by checksum. The critical rule: do not deploy application code requiring the new schema version until all tenants report the new version. Use the Expand/Contract pattern: add the new column as nullable first, backfill, then add the NOT NULL constraint in a separate migration.
+Flyway tracks migration status per schema in `tenant_{id}.flyway_schema_history`. On PostgreSQL the failed migration rolls back inside its transaction, so that tenant stays on the previous version with no `success=false` row (databases without transactional DDL record one). Recovery: fix the cause in that tenant, usually its data, and re-run the unchanged script with `TenantMigrationService.migrateSchema(failedTenantId, schemaName)`. Do not edit a script that already succeeded on the other 499 tenants: their stored checksums would stop matching and every one would fail validation. If the script itself is wrong, ship the correction as a new version. Flyway replays only the failed migration; applied versions are skipped by version number and their checksums validated. The critical rule: do not deploy application code requiring the new schema version until all tenants report the new version. Use the Expand/Contract pattern: add the new column as nullable first, backfill, then add the NOT NULL constraint in a separate migration.
 
 **Q: What changes are needed to support multi-region data residency (GDPR)?**
 Three additions: (1) store `home_region` per tenant in the registry; (2) the gateway reads the JWT `tenant_id`, looks up `home_region`, and 307-redirects requests landing in the wrong region — data is never served cross-region, just redirected; (3) JWT signing keys are scoped to each region's KMS so a token issued in EU cannot be accepted by the US cluster's KMS. Cross-region admin aggregation runs as an offline ETL with explicit data-processing agreements, not via live cross-region queries. Tenant region migration is a deliberate, audited transfer operation (export → import → update registry), not an automatic failover.
 
 **Q: Why is row-level security (RLS) riskier than schema-per-tenant for strict isolation?**
-RLS operates at the query layer: a missing or incorrect `WHERE tenant_id = current_setting('app.tenant_id')` policy silently returns rows from other tenants. Schema-per-tenant operates at the namespace layer: a query without schema qualification simply addresses the current `search_path` schema — there is no way to accidentally query another tenant's table without explicitly writing `schema_name.table_name`. Schema isolation fails at the connection level (DDL boundary), which is a much harder barrier to accidentally cross than a missing predicate.
+RLS policies are applied by PostgreSQL, so a missing `WHERE` in application code is covered; the leaks come from elsewhere. A new table created without `ENABLE` and `FORCE ROW LEVEL SECURITY` has no protection, an application role that owns the tables (owners bypass RLS unless `FORCE` is set) or holds `BYPASSRLS` skips every policy, and an `app.tenant_id` setting left on a pooled connection makes a correct policy filter for the wrong tenant. Schema-per-tenant operates at the namespace layer: a query without schema qualification simply addresses the current `search_path` schema — there is no way to accidentally query another tenant's table without explicitly writing `schema_name.table_name`. Schema isolation fails at the connection level (DDL boundary), which is a much harder barrier to accidentally cross than a missing predicate.
 
 **Q: How do you test that tenant isolation is correct end-to-end?**
 Use Testcontainers (see [Testcontainers & Test Strategy](cross_cutting/testcontainers_and_test_strategy.md)): spin up a real PostgreSQL container, provision two tenant schemas with Flyway, make authenticated requests as tenant A and tenant B, and assert that tenant A can never read tenant B's rows. Include a negative test: temporarily remove the `search_path` reset in `releaseConnection()` and verify the assertion fires — this validates that your test actually checks isolation. Add a separate test that confirms `TenantContext` is clear after each request to prevent the thread-reuse leak.

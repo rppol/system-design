@@ -14,7 +14,7 @@ The core architectural pillars are:
 - **`HttpSessionIdResolver`** — decides where the session id travels: `CookieHttpSessionIdResolver` (cookie `SESSION`) or `HeaderHttpSessionIdResolver` (header `X-Auth-Token`)
 - **`FindByIndexNameSessionRepository`** — optional index for "all sessions for principal X", enabling concurrent-session control and logout-everywhere
 
-Spring Session 4.1 ships with Spring Boot 4.1 / Spring Framework 7.0 on the Jakarta EE 11 baseline. Boot auto-configures exactly two stores now: Redis and JDBC. Spring Boot 4.0 removed its direct support for Spring Session Hazelcast and MongoDB, and those modules are led by their respective teams outside the Boot release train — plan a store migration before upgrading if you run either. The Redis default is `RedisSessionRepository` (one key per session, pure TTL); `RedisIndexedSessionRepository` is the opt-in for principal indexing.
+Spring Session 4.2 ships with Spring Boot 4.2 / Spring Framework 7.1 on the Jakarta EE 11 baseline. Boot auto-configures exactly two stores now: Redis and JDBC. Spring Boot 4.0 removed its direct support for Spring Session Hazelcast and MongoDB, and those modules are led by their respective teams outside the Boot release train — plan a store migration before upgrading if you run either. The Redis default is `RedisSessionRepository` (one key per session, pure TTL); `RedisIndexedSessionRepository` is the opt-in for principal indexing.
 
 ---
 
@@ -282,7 +282,7 @@ redis-cli config set notify-keyspace-events Egx
 # E = keyevent notifications, g = generic (DEL/EXPIRE), x = expired
 ```
 
-Without this, sessions still expire (TTL removes the data) but your `@EventListener` for `SessionExpiredEvent` never fires. The 5-minute buffer on the main key ensures the session data is still retrievable when the expiration event arrives so the listener can inspect the expiring principal. `RedisSessionRepository` (the non-indexed default) sidesteps all of this — it relies purely on TTL and publishes no expiration events.
+The indexed repository runs this `CONFIG SET` itself at startup by default (`spring.session.data.redis.configure-action=notify-keyspace-events`). Managed services such as Amazon ElastiCache block the `CONFIG` command, so there you set `configure-action=none` and enable notifications in the provider's parameter group. A `CONFIG SET` is not persisted either: after a restart or a Sentinel failover, notifications are off again unless `redis.conf` carries them. Without them, sessions still expire (TTL removes the data) but your `@EventListener` for `SessionExpiredEvent` never fires. The 5-minute buffer on the main key ensures the session data is still retrievable when the expiration event arrives so the listener can inspect the expiring principal. `RedisSessionRepository` (the non-indexed default) sidesteps all of this — it relies purely on TTL and publishes no expiration events.
 
 ### Session-fixation protection
 
@@ -552,7 +552,9 @@ class SessionAuditor {
     }
 }
 // Root cause: RedisIndexedSessionRepository publishes this event from Redis keyspace
-// notifications, which are OFF by default (notify-keyspace-events = "").
+// notifications. Redis ships with notify-keyspace-events = "". The indexed repository sets
+// it at startup, but managed Redis blocks CONFIG (configure-action=none) and a failover to a
+// replica loses a CONFIG SET that was never written to redis.conf.
 ```
 
 ```bash
@@ -583,7 +585,11 @@ public class CartV2 implements Serializable { private List<Long> items; private 
 // auto-generate serialVersionUID.
 @Bean
 public RedisSerializer<Object> springSessionDefaultRedisSerializer() {
-    return new GenericJacksonJsonRedisSerializer();   // field-additive, language-neutral
+    // SecurityJacksonModules: without them the stored SecurityContext cannot be read back
+    JsonMapper mapper = JsonMapper.builder()
+        .addModules(SecurityJacksonModules.getModules(getClass().getClassLoader()))
+        .build();
+    return new GenericJacksonJsonRedisSerializer(mapper);   // field-additive, language-neutral
 }
 // If you keep JDK serialization, pin serialVersionUID and only make backward-compatible changes.
 ```
@@ -653,7 +659,7 @@ session store need 7.1.1 (Boot 4.1.1) or 7.0.7 (Boot 4.0.8).
 | `FindByIndexNameSessionRepository` | Principal index | Powers max-sessions and logout-everywhere |
 | `SpringSessionBackedSessionRegistry` | Cluster-wide `SessionRegistry` | Replaces per-JVM `SessionRegistryImpl` |
 | `GenericJacksonJsonRedisSerializer` | JSON serialization | Safer cross-deploy than JDK serialization |
-| Spring Security 7.1 | Auth integration | Reads `SecurityContext` from the shared session |
+| Spring Security 7.x | Auth integration | Reads `SecurityContext` from the shared session; JSON session serialization needs `SecurityJacksonModules` |
 
 ---
 
@@ -676,8 +682,8 @@ Sticky sessions pin a user to one node, so they "work" until that node fails or 
 Spring Session's `CookieHttpSessionIdResolver` uses a cookie named `SESSION` holding a Base64-encoded id, not the container's `JSESSIONID`. The rename makes explicit that the container is no longer managing the session and avoids confusion with any residual container cookie. The default max inactive interval is 1800 seconds (30 minutes). You can switch the id to a header (`X-Auth-Token`) for non-browser clients.
 
 **Q: Why might a `SessionExpiredEvent` never fire even though sessions do expire?**
-**Short:** RedisIndexedSessionRepository's expiration events depend on Redis keyspace notifications, disabled by default.
-Because `RedisIndexedSessionRepository` publishes expiration events from Redis keyspace notifications, which are disabled by default (`notify-keyspace-events` is empty). The session data still expires via TTL, but no event reaches your `@EventListener`. Enable notifications with `notify-keyspace-events Egx` and use the indexed repository (`repository-type=indexed`); the plain `RedisSessionRepository` publishes no events at all. Also note Redis delivers expired notifications lazily, so never rely on them for precise real-time timing.
+**Short:** Only the indexed repository publishes them, and it needs Redis keyspace notifications, which managed Redis or a failover can leave switched off.
+Because `RedisIndexedSessionRepository` publishes expiration events from Redis keyspace notifications, and Redis ships with them disabled (`notify-keyspace-events` is empty). The indexed repository runs `CONFIG SET notify-keyspace-events Egx` at startup by default, but managed services such as ElastiCache block `CONFIG`, so teams set `spring.session.data.redis.configure-action=none` and must enable notifications in the provider's parameter group. A `CONFIG SET` is also lost on a restart or a Sentinel failover unless `redis.conf` carries it. The session data still expires via TTL, but no event reaches your `@EventListener`. Use the indexed repository (`repository-type=indexed`); the plain `RedisSessionRepository` publishes no events at all. Also note Redis delivers expired notifications lazily, so never rely on them for precise real-time timing.
 
 **Q: What is the difference between `RedisSessionRepository` and `RedisIndexedSessionRepository`?**
 **Short:** RedisSessionRepository relies on plain TTL; RedisIndexedSessionRepository adds indexing and expiration events.
@@ -741,7 +747,7 @@ Yes — apps pointing at the same Redis with the same namespace (default `spring
 
 3. **Use the plain `RedisSessionRepository` unless you need indexed features.** Only switch to `indexed` when you actually require expiration events, concurrent-session control, or logout-everywhere — it costs extra keys and a cleanup task.
 
-4. **Enable Redis keyspace notifications when you use the indexed repository.** Set `notify-keyspace-events Egx` (persist it in `redis.conf`) or `SessionExpiredEvent` / `SessionDeletedEvent` will silently never fire.
+4. **Enable Redis keyspace notifications when you use the indexed repository.** Set `notify-keyspace-events Egx` in `redis.conf` on every node, or in the parameter group on managed Redis where `CONFIG` is blocked, or `SessionExpiredEvent` / `SessionDeletedEvent` will silently never fire after a restart or failover.
 
 5. **Prefer JSON serialization for session attributes.** `GenericJacksonJsonRedisSerializer` tolerates additive field changes across deploys; JDK serialization can `InvalidClassException` existing users on a class change.
 
@@ -757,7 +763,7 @@ Yes — apps pointing at the same Redis with the same namespace (default `spring
 
 11. **Tune `flush-mode` deliberately.** Keep `ON_SAVE` for efficiency; move to `IMMEDIATE` only when a mid-request attribute write must not be lost on a crash.
 
-12. **Pin Spring Session to your Boot line and check your store is still auto-configured.** Spring Session 4.1 ships with Boot 4.1; Boot 4.0 dropped its Hazelcast and MongoDB session support, so a Boot 3.x app on either store must migrate to Redis or JDBC (or hand-wire the repository) as part of the upgrade.
+12. **Pin Spring Session to your Boot line and check your store is still auto-configured.** Spring Session 4.2 ships with Boot 4.2; Boot 4.0 dropped its Hazelcast and MongoDB session support, so a Boot 3.x app on either store must migrate to Redis or JDBC (or hand-wire the repository) as part of the upgrade.
 
 ---
 
@@ -852,7 +858,10 @@ public class SessionConfig {
     // does not InvalidClassException already-logged-in shoppers.
     @Bean
     public RedisSerializer<Object> springSessionDefaultRedisSerializer() {
-        return new GenericJacksonJsonRedisSerializer();
+        JsonMapper mapper = JsonMapper.builder()
+            .addModules(SecurityJacksonModules.getModules(getClass().getClassLoader()))
+            .build();                                    // reads back the SecurityContext
+        return new GenericJacksonJsonRedisSerializer(mapper);
     }
 
     // Cluster-wide session limit + logout-everywhere via the principal index.
@@ -899,7 +908,12 @@ public class AccountSecurityService {
 
 ```bash
 # Redis Sentinel + keyspace notifications so expiration/deletion events fire.
-redis-cli -h redis-primary config set notify-keyspace-events Egx
+# Set it on EVERY node and persist it: a replica promoted by Sentinel does not inherit
+# a CONFIG SET made on the old primary.
+for h in redis-primary redis-replica; do
+  redis-cli -h "$h" config set notify-keyspace-events Egx
+  redis-cli -h "$h" config rewrite
+done
 # spring.data.redis.sentinel.master / .nodes configure Lettuce for automatic failover.
 ```
 

@@ -33,7 +33,7 @@ All configuration is expressed as `SecurityFilterChain` beans built with the lam
 1. **Separation of authentication and authorization.** Authentication determines identity (produces an `Authentication` object). Authorization determines permissions (reads the `Authentication` object). They are completely decoupled.
 2. **Filter chain is the integration point.** Spring Security does not require Spring MVC. It integrates at the servlet filter level, making it applicable to any servlet-based application.
 3. **SecurityContextHolder is thread-bound.** The authenticated user's identity is stored in a `ThreadLocal` and is automatically available to any code running on the same thread within a request.
-4. **Fail-closed by default.** If no `SecurityFilterChain` matches, or if authorization fails, Spring Security denies access. You explicitly open routes rather than explicitly close them.
+4. **Fail-closed by default.** If authorization fails, or a request matches no rule inside `authorizeHttpRequests`, Spring Security denies access. You explicitly open routes rather than explicitly close them. The exception is a request that matches no `SecurityFilterChain` at all: `FilterChainProxy` passes it through with no security filters, so keep one catch-all chain last.
 5. **Defense in depth.** Multiple layers (filter chain, method security, URL pattern matching) enforce security independently, so a misconfigured URL pattern cannot bypass method-level checks.
 6. **Composable architecture.** Each `AuthenticationProvider` handles one credential type (password, OAuth2 token, SAML assertion). `ProviderManager` composes them; the first successful provider wins.
 
@@ -47,7 +47,7 @@ All configuration is expressed as `SecurityFilterChain` beans built with the lam
 |---|---|---|
 | Username/Password (form login) | `UsernamePasswordAuthenticationFilter` | `DaoAuthenticationProvider` |
 | HTTP Basic | `BasicAuthenticationFilter` | `DaoAuthenticationProvider` |
-| Bearer token (JWT) | Custom `OncePerRequestFilter` | Custom `AuthenticationProvider` |
+| Bearer token (JWT) | `BearerTokenAuthenticationFilter` (`http.oauth2ResourceServer(...)`) | `JwtAuthenticationProvider` |
 | OAuth2 login (social) | `OAuth2LoginAuthenticationFilter` | `OidcAuthorizationCodeAuthenticationProvider` |
 | SAML 2.0 | `Saml2WebSsoAuthenticationFilter` | `OpenSaml5AuthenticationProvider` |
 | Remember-Me | `RememberMeAuthenticationFilter` | `RememberMeAuthenticationProvider` |
@@ -531,8 +531,8 @@ public CorsConfigurationSource corsConfigurationSource() {
 
 // Wire into security config:
 http.cors(cors -> cors.configurationSource(corsConfigurationSource()));
-// IMPORTANT: cors() must be configured before any authorizeHttpRequests()
-// Spring Security handles CORS via CorsFilter, which runs before authentication filters
+// The position of cors() in the DSL does not matter: CorsFilter has a fixed slot ahead of
+// the authentication filters, so a pre-flight OPTIONS (no credentials) gets its CORS answer
 ```
 
 ### SecurityContext with @Async
@@ -541,9 +541,6 @@ http.cors(cors -> cors.configurationSource(corsConfigurationSource()));
 @Configuration
 @EnableAsync
 public class AsyncConfig implements AsyncConfigurer {
-
-    @Autowired
-    private SecurityContextHolderStrategy securityContextHolderStrategy;
 
     @Override
     public Executor getAsyncExecutor() {
@@ -560,17 +557,18 @@ public class AsyncConfig implements AsyncConfigurer {
 // Without DelegatingSecurityContextAsyncTaskExecutor:
 // @Async methods run on a different thread; SecurityContextHolder.getContext()
 // returns an empty context (MODE_THREADLOCAL is thread-bound, not inherited).
-// @PreAuthorize on async methods will throw AccessDeniedException.
+// @PreAuthorize on async methods throws AuthenticationCredentialsNotFoundException.
 ```
 
 ### DelegatingPasswordEncoder for Migration
 
 ```java
 // During migration from plain MD5 to BCrypt:
-// Existing stored passwords: "md5:{hash}", new passwords: "{bcrypt}{hash}"
-// DelegatingPasswordEncoder handles both transparently
+// Existing stored passwords: "{MD5}hash", new passwords: "{bcrypt}hash"
+// DelegatingPasswordEncoder handles both, as long as every stored prefix has an encoder
 
 Map<String, PasswordEncoder> encoders = new HashMap<>();
+encoders.put("MD5", new MessageDigestPasswordEncoder("MD5"));  // legacy: verify only, never default
 encoders.put("bcrypt", new BCryptPasswordEncoder(12));  // cost factor 12 = ~300ms
 encoders.put("argon2", new Argon2PasswordEncoder(16, 32, 1, 65536, 10));
 encoders.put("pbkdf2", new Pbkdf2PasswordEncoder("secret", 16, 185000, SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256));
@@ -600,7 +598,7 @@ Each microservice configures `http.oauth2ResourceServer(oauth2 -> oauth2.jwt(...
 
 ### Legacy Application Password Migration
 
-10 million users have SHA-1 hashed passwords. `DelegatingPasswordEncoder` stores `{sha1}{hash}` for existing users. On successful login, Spring Security re-encodes the verified raw password with BCrypt and updates the stored hash transparently. After 6 months, force-reset remaining SHA-1 accounts.
+10 million users have SHA-1 hashed passwords. `DelegatingPasswordEncoder` stores `{sha1}{hash}` for existing users. On successful login, `DaoAuthenticationProvider` re-encodes the verified raw password with BCrypt and updates the stored hash, but only when the application provides a `UserDetailsPasswordService` bean that writes the new hash back. After 6 months, force-reset remaining SHA-1 accounts.
 
 ---
 
@@ -702,33 +700,28 @@ Argon2id is the current OWASP recommendation for new systems, offering memory-ha
 ### Pitfall 1: CORS Filter Must Run Before Spring Security Filters
 
 ```java
-// BROKEN: registering CORS configuration without wiring it into Spring Security
-// The browser sends an OPTIONS pre-flight; Spring Security rejects it with 401
-// before the CORS headers are set, so the browser never sees the CORS response
+// BROKEN: CORS configured only in Spring MVC, never wired into Spring Security.
+// MVC applies CORS inside DispatcherServlet, which runs AFTER FilterChainProxy.
+// The browser's OPTIONS pre-flight carries no credentials, so Spring Security rejects
+// it with 401 before MVC can add the CORS headers, and the browser blocks the call.
 
-@Bean
-public FilterRegistrationBean<CorsFilter> corsFilterBean() {
-    CorsConfiguration config = new CorsConfiguration();
-    config.addAllowedOrigin("https://app.example.com");
-    // ...
-    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-    source.registerCorsConfiguration("/**", config);
-    FilterRegistrationBean<CorsFilter> bean = new FilterRegistrationBean<>(new CorsFilter(source));
-    bean.setOrder(Ordered.HIGHEST_PRECEDENCE);  // registered in servlet container
-    return bean;
-    // Problem: Spring Security's FilterChainProxy is also registered; ordering between
-    // FilterRegistrationBean and FilterChainProxy is not guaranteed this way
+@Configuration
+public class WebConfig implements WebMvcConfigurer {
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/**").allowedOrigins("https://app.example.com");
+    }
 }
 ```
 
 ```java
-// FIX: configure CORS directly through HttpSecurity.cors()
-// This ensures CorsFilter runs as the FIRST filter in Spring Security's own chain
+// FIX: configure CORS through HttpSecurity.cors()
+// This adds CorsFilter to Spring Security's own chain, ahead of the authentication filters
 
 @Bean
 public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http
-        .cors(cors -> cors.configurationSource(corsConfigurationSource()))  // must be first
+        .cors(cors -> cors.configurationSource(corsConfigurationSource()))  // DSL position does not matter
         .csrf(csrf -> csrf.disable())
         .authorizeHttpRequests(auth -> auth.anyRequest().authenticated());
     return http.build();
@@ -951,7 +944,7 @@ http.authorizeHttpRequests(auth -> auth
 | Technology | Role | Notes |
 |---|---|---|
 | `spring-boot-starter-security` | Auto-configures Spring Security with sensible defaults | Enables HTTP Basic, generates random password on startup if no config |
-| Spring Security 7.x | Core framework | Ships with Spring Boot 4.x; Java 17 minimum; floor is 7.1.1 (Boot 4.1.1) or 7.0.7 (Boot 4.0.8) for the August 2026 WebAuthn, DPoP and `AesBytesEncryptor` fixes |
+| Spring Security 7.x | Core framework | Ships with Spring Boot 4.x (7.2 with Boot 4.2); Java 17 minimum; floor is 7.1.1 (Boot 4.1.1) or 7.0.7 (Boot 4.0.8) for the August 2026 WebAuthn, DPoP and `AesBytesEncryptor` fixes |
 | `spring-security-oauth2-resource-server` | JWT/opaque token validation for APIs | `http.oauth2ResourceServer(...)` |
 | `spring-security-oauth2-client` | OAuth2 login (social login, SSO) | Handles authorization code flow |
 | `spring-security-test` | `@WithMockUser`, `@WithUserDetails`, `MockMvc` security testing | `SecurityMockMvcRequestPostProcessors.csrf()` |
@@ -993,7 +986,7 @@ The request hits `UsernamePasswordAuthenticationFilter`, which extracts credenti
 **Q: How do you make `ROLE_ADMIN` automatically imply `ROLE_USER` across the whole application?**
 **Short:** Publish a `RoleHierarchy` bean built with `RoleHierarchyImpl` so higher roles automatically imply lower ones.
 
-Publish a `RoleHierarchy` bean built with `RoleHierarchyImpl.withDefaultRolePrefix()`. The builder reads as `.role("ADMIN").implies("STAFF").role("STAFF").implies("USER").build()`, and `RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_STAFF")` accepts the same graph as a single string. A published `RoleHierarchy` bean is picked up automatically by `authorizeHttpRequests`; for method security you must also expose a `DefaultMethodSecurityExpressionHandler` with `setRoleHierarchy(...)`, and both beans should be declared `static` so they are instantiated before the security infrastructure that consumes them.
+Publish a `RoleHierarchy` bean built with `RoleHierarchyImpl.withDefaultRolePrefix()`. The builder reads as `.role("ADMIN").implies("STAFF").role("STAFF").implies("USER").build()`, and `RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_STAFF")` accepts the same graph as a single string. A published `RoleHierarchy` bean is picked up automatically by both `authorizeHttpRequests` and `@EnableMethodSecurity` (its expression handler autowires the bean), so no custom `DefaultMethodSecurityExpressionHandler` is needed. Declare the `@Bean` method `static` so the bean is instantiated before the security infrastructure that consumes it.
 
 **Q: How does `ProviderManager` work when multiple `AuthenticationProvider`s are registered?**
 **Short:** `ProviderManager` tries each supporting provider in turn and returns the first fully authenticated token it gets back.
@@ -1003,7 +996,7 @@ Publish a `RoleHierarchy` bean built with `RoleHierarchyImpl.withDefaultRolePref
 **Q: How does Spring Security protect against CSRF attacks?**
 **Short:** `CsrfFilter` compares a session-stored token against the one submitted with each state-changing request and rejects a mismatch.
 
-By default, Spring Security generates a CSRF token per session stored in `HttpSession` and expects it in subsequent state-changing requests (POST, PUT, DELETE, PATCH) as either a form field or request header `X-CSRF-Token`. On each request, `CsrfFilter` compares the submitted token with the session-stored token; mismatch results in 403. For REST APIs using stateless JWT (no session, no cookies), CSRF is not a risk and `csrf.disable()` is appropriate. `SameSite=Strict` cookies are an alternative protection that prevents cross-origin form submissions.
+By default, Spring Security generates a CSRF token per session stored in `HttpSession` and expects it in subsequent state-changing requests (POST, PUT, DELETE, PATCH) as either the `_csrf` form field or the `X-CSRF-TOKEN` request header. On each request, `CsrfFilter` compares the submitted token with the session-stored token; mismatch results in 403. For REST APIs using stateless JWT (no session, no cookies), CSRF is not a risk and `csrf.disable()` is appropriate. `SameSite=Strict` cookies are an alternative protection that prevents cross-origin form submissions.
 
 **Q: What is session fixation and how does Spring Security prevent it?**
 **Short:** Session fixation reuses a known session ID after login; Spring Security defends by migrating to a new ID on authentication.
@@ -1028,7 +1021,7 @@ Session fixation is an attack where an attacker establishes a known session ID (
 **Q: How does `@PostAuthorize` differ from `@PreAuthorize` in terms of execution timing and use case?**
 **Short:** `@PreAuthorize` checks before the method runs; `@PostAuthorize` checks after, with access to the returned object.
 
-`@PreAuthorize` evaluates its SpEL expression before the method executes; if the expression returns false, `AccessDeniedException` is thrown immediately and the method body never runs. `@PostAuthorize` evaluates after the method returns, with access to `returnObject` via `#result`; this allows authorizing based on the returned data (e.g., verifying the fetched document belongs to the current user). The method always executes for `@PostAuthorize`; the side effect (e.g., a database read) already occurred even if access is subsequently denied.
+`@PreAuthorize` evaluates its SpEL expression before the method executes; if the expression returns false, `AccessDeniedException` is thrown immediately and the method body never runs. `@PostAuthorize` evaluates after the method returns, with access to the return value as `returnObject`; this allows authorizing based on the returned data (e.g., verifying the fetched document belongs to the current user). The method always executes for `@PostAuthorize`; the side effect (e.g., a database read) already occurred even if access is subsequently denied.
 
 **Q: How do you implement multiple SecurityFilterChain instances for different URL prefixes?**
 **Short:** Give each `SecurityFilterChain` bean an `@Order` and a `securityMatcher()`, and the first matching chain handles the request.
@@ -1170,9 +1163,9 @@ Because delivery is the one part of the flow that is entirely your infrastructur
 
 8. **Use `@WithMockUser` and `@WithUserDetails` in tests.** Never test security by manually populating `SecurityContextHolder` — use the test support to ensure your `UserDetailsService` integration is also tested.
 
-9. **Propagate `SecurityContext` explicitly in async code.** Register `DelegatingSecurityContextAsyncTaskExecutor` as the default async executor in any application using `@Async` or reactive pipelines.
+9. **Propagate `SecurityContext` explicitly in async code.** Register `DelegatingSecurityContextAsyncTaskExecutor` as the default async executor in any application using `@Async`. Reactive pipelines do not use `ThreadLocal` at all: WebFlux carries the context in the Reactor `Context` through `ReactiveSecurityContextHolder`.
 
-10. **Log authentication events, not credentials.** Use `ApplicationEventPublisher` to listen for `AuthenticationSuccessEvent`, `AbstractAuthenticationFailureEvent`, and `AuthorizationDeniedEvent` for audit trails. Never log raw passwords or full JWT tokens.
+10. **Log authentication events, not credentials.** Use `@EventListener` methods for `AuthenticationSuccessEvent`, `AbstractAuthenticationFailureEvent`, and `AuthorizationDeniedEvent` for audit trails. Authorization events are published only when you declare an `AuthorizationEventPublisher` bean (for example `SpringAuthorizationEventPublisher`). Never log raw passwords or full JWT tokens.
 
 11. **Review `requestMatchers` order carefully.** Rules are evaluated in declaration order; the first match wins. Place more specific rules (exact paths, specific HTTP methods) before more general rules (`anyRequest()`).
 

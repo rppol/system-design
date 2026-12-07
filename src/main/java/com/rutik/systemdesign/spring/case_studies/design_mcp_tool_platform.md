@@ -1,4 +1,4 @@
-# Design: Internal MCP Tool Platform (Spring AI 2.0)
+# Design: Internal MCP Tool Platform (Spring AI 2.1)
 
 > **"A tool catalogue is an API whose only client is a language model — and the model reads
 > the whole menu before it orders."**
@@ -182,7 +182,7 @@ flowchart LR
     lb["Ingress<br/>TLS + rate limit"]:::edge
     lb --> rs
 
-    subgraph server ["MCP server (Spring Boot 4.1 / Spring AI 2.0)"]
+    subgraph server ["MCP server (Spring Boot 4.2 / Spring AI 2.1)"]
         direction LR
         rs["Resource server<br/>JWT decode + aud check"]:::authz
         rs --> disc["tools/list<br/>scope-filtered"]:::core
@@ -263,7 +263,7 @@ spring:
       server:
         name: platform-tools
         type: SYNC              # SYNC (McpSyncServer, default) or ASYNC (McpAsyncServer)
-        protocol: STATELESS     # STREAMABLE | STATELESS | SSE (deprecated since 2.0.0)
+        protocol: STATELESS     # STREAMABLE | STATELESS | MODERN | SSE (deprecated since 2.0.0)
 ```
 
 ```java
@@ -306,24 +306,27 @@ across servers." Prefix deliberately.
 
 ### 4.2 Transport Choice: Why `STATELESS`
 
-`spring.ai.mcp.server.protocol` takes `STREAMABLE`, `STATELESS` or `SSE`, and
-`spring.ai.mcp.server.stdio=true` selects the local-subprocess transport instead.
+`spring.ai.mcp.server.protocol` takes `STREAMABLE`, `STATELESS`, `SSE` or, since Spring AI 2.1,
+`MODERN`, and `spring.ai.mcp.server.stdio=true` selects the local-subprocess transport instead.
 
 | Mode | What it gives you | Cost |
 |---|---|---|
 | `STATELESS` | Plain request/response over HTTP; any pod answers any request | No server-initiated notifications |
 | `STREAMABLE` | Streamable HTTP with an optional SSE channel back to the client | Per-connection affinity for the stream |
+| `MODERN` | The 2026-07-28 protocol revision: no `initialize`, no session, `server/discover`, protocol version in each request's `_meta` | Needs MCP Java SDK 2.2.0+; advertises only the revisions in `supported-versions` (default `2026-07-28`); multi-round-trip state needs a shared `request-state-secret` on every replica |
 | `SSE` | Compatibility with pre-Streamable hosts | **Deprecated since Spring AI 2.0.0**; the security module does not support it on the server side |
 | stdio | A local tool the host spawns as a child process | No network surface, and no authorization story — credentials come from the environment |
 
-We pick `STATELESS`. The design has no server-pushed notifications, and statelessness is what
+We pick `STATELESS`. `MODERN` is the stateless shape the specification moved to, but it serves
+only hosts that speak the 2026-07-28 revision, and our three hosts do not all do so yet; move once
+they do. The design has no server-pushed notifications, and statelessness is what
 lets three replicas sit behind a plain round-robin ingress with no sticky sessions. If you
 later need `notifications/tools/list_changed`, you move to `STREAMABLE` and accept that a
 client holds an open stream to one pod — a real availability change, since a rolling deploy
 now drops every open stream.
 
 The `SSE` row is the one to say out loud in an interview. It is **deprecated, not removed** —
-a Boot 4.1 service with `protocol: SSE` still starts and still serves, which is precisely why
+a Boot 4.2 service with `protocol: SSE` still starts and still serves, which is precisely why
 it survives in estates until the security module turns out not to support it (§9).
 
 ### 4.3 Broken → Fixed: The Unbounded Tool Catalogue
@@ -772,15 +775,15 @@ realistic rather than aspirational, and why §4.3's catalogue cost lands on some
 
 | Technology | Role | Note |
 |---|---|---|
-| Spring Boot 4.1.x | Application platform | GA 2026-06-10; Framework 7.0.8, Java 17–26 |
-| Spring AI 2.0.0 | MCP server + client, ChatClient | GA 2026-06-12; requires Boot 4.0/4.1 on Framework 7.0 |
+| Spring Boot 4.2.x | Application platform | 4.2.0 GA 2026-11-19; Framework 7.1, Java 17 baseline |
+| Spring AI 2.1.0 | MCP server + client, ChatClient | GA 2026-11-20; built on Boot 4.2 (2.0.3 carries the same fixes for Boot 4.0/4.1) |
 | `spring-ai-starter-mcp-server-webmvc` | Streamable/stateless HTTP MCP server | `spring-ai-starter-mcp-server` for stdio; `-webflux` for reactive |
-| MCP Java SDK 2.0.0 | Protocol implementation | Bundled by Spring AI 2.0; targets the 2025-11-25 spec revision |
+| MCP Java SDK 2.2.0 | Protocol implementation | Used by Spring AI 2.1; adds the 2026-07-28 revision (`MODERN`) beside the 2025-11-25 transports |
 | `org.springframework.ai.mcp.annotation` | `@McpTool`, `@McpToolParam`, `@McpResource`, `@McpPrompt`, `@McpComplete` | Relocated into core from the community `org.springaicommunity.mcp.*` packages in 2.0 |
-| Spring Security 7.1 | Resource server, JWT decode, audience validation | `oauth2ResourceServer` — MCP endpoints are ordinary HTTP endpoints |
+| Spring Security 7.2 | Resource server, JWT decode, audience validation | `oauth2ResourceServer` — MCP endpoints are ordinary HTTP endpoints |
 | `org.springaicommunity:mcp-server-security` | MCP-specific OAuth2/API-key helpers | 0.1.x, community-driven, **not officially endorsed**; no SSE, no opaque tokens, WebFlux limited to origin validation |
 | Spring Authorization Server 7.1 | Token issuance + RFC 8693 exchange | See [OAuth2 Authorization Server](design_oauth2_authorization_server.md) |
-| Micrometer 1.17 / Tracing 1.7 | `mcp.tool.call` observations, OTLP export | `spring-boot-starter-opentelemetry` |
+| Micrometer 1.18 / Tracing 1.8 | `mcp.tool.call` observations, OTLP export | `spring-boot-starter-opentelemetry` |
 | Caffeine | Exchanged-token cache | TTL = token `exp` minus 30 s |
 | PostgreSQL 17 | Audit store | Encrypted argument column; 400-day retention ≈ 15 GB |
 | Testcontainers | Integration tests against a real Postgres and a real authorization server | [Testcontainers and Test Strategy](cross_cutting/testcontainers_and_test_strategy.md) |
@@ -960,7 +963,7 @@ Distinct (audience, caller) pairs per 5-min token TTL:
   Steady-state cache hit rate >99%                    ->  ~0.13 exchanges/s observed
   Authorization-server headroom: 3 orders of magnitude. Not a bottleneck.
 
-Audit (§2 sizing): batched inserts, 200 rows/batch, ~2.3 batches/s at peak
+Audit (§2 sizing): batched inserts, 200 rows/batch, ~0.2 batches/s at the 40 rps peak
   Index (subject, occurred_at DESC) and (tool_name, occurred_at DESC); monthly partitions
 ```
 
@@ -1056,12 +1059,13 @@ an audit trail. The spec puts the human-in-the-loop obligation on the client, bu
 audit a client you do not ship, so put the confirmation in the tool's own contract.
 
 **Q: What is the version story here, and where does it bite?**
-Three independent version lines at once. Spring AI 2.0.0 (GA 2026-06-12) requires Spring Boot
-4.0 or 4.1 on Framework 7.0. It bundles MCP Java SDK 2.0.0, which targets the **2025-11-25**
-protocol revision — while the spec's current revision is **2026-07-28**, which replaced the
-initialization handshake with a per-request protocol version in `_meta` plus a mandatory
-`server/discover` RPC. So the SDK is one revision behind, deliberately and with a documented
-backward-compatibility path. And MCP-specific security lives in
+Three independent version lines at once. Spring AI 2.1.0 (GA 2026-11-20) is built on Spring
+Boot 4.2; teams still on Boot 4.0 or 4.1 stay on the 2.0.x line. It uses MCP Java SDK 2.2.0,
+which adds the spec's **2026-07-28** revision as `protocol: MODERN` beside the **2025-11-25**
+transports. That revision replaced the initialization handshake with a per-request protocol
+version in `_meta` plus a `server/discover` RPC, and dropped ping and in-call sampling and
+elicitation. So moving to `MODERN` is a protocol migration that every host must make too, not
+a config flip. And MCP-specific security lives in
 `org.springaicommunity:mcp-server-security` at 0.1.x, community-driven and explicitly not
 endorsed — which is why this design's authorization layer is plain Spring Security instead.
 

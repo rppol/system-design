@@ -800,8 +800,8 @@ public void sendNotifications(List<String> userIds) {
 @GetMapping("/profile")
 public Mono<Profile> getProfile() {
     return Mono.fromCallable(() -> {
-        // BUG: if this runs on a different thread than the one that set SecurityContext,
-        // SecurityContextHolder returns null
+        // BUG: WebFlux security never fills the ThreadLocal SecurityContextHolder,
+        // so getAuthentication() returns null on any thread
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         return profileService.get(auth.getName());  // NullPointerException
     }).subscribeOn(Schedulers.boundedElastic());
@@ -828,7 +828,8 @@ public Mono<Profile> getProfile() {
 public Mono<Order> createOrder(OrderRequest request) {
     return orderRepository.save(request)
         .doOnSuccess(order -> {
-            // BUG: subscribe() with no error handler — errors are swallowed silently
+            // BUG: subscribe() with no error handler: the error goes only to Reactor's
+            // default onErrorDropped hook: one ERROR log line with no order context, no retry
             auditService.log(order).subscribe();
         });
 }
@@ -867,7 +868,7 @@ public Mono<Order> createOrder(OrderRequest request) {
 | `reactor-test` | Testing utilities: `StepVerifier`, `TestPublisher` |
 | `ReactorDebugAgent` | Java agent that captures assembly-time stack traces for better debugging |
 | `Hooks.onOperatorDebug()` | Enable assembly-time tracing (expensive — dev/test only) |
-| Micrometer + `reactor-addons` | Metrics instrumentation for reactive pipelines |
+| Micrometer + `reactor-core-micrometer` | Metrics and observations for named sequences, through `tap(Micrometer.metrics(registry))` |
 | Spring Security Reactive | `ReactiveSecurityContextHolder`, `SecurityWebFilterChain` |
 | `WebTestClient` | Testing reactive web endpoints end-to-end |
 
@@ -910,6 +911,11 @@ Calling `block()` suspends the current thread until the inner publisher complete
 
 Reactor `Context` is an immutable, read-only key-value store that propagates upstream through the reactive chain (against the data flow direction). It replaces `ThreadLocal` for per-request state (trace IDs, security context, locale) in reactive pipelines where operators can execute on different threads and `ThreadLocal` values are therefore unreliable. You write to the context with `.contextWrite(Context.of(key, value))` and read it with `Mono.deferContextual(ctx -> ...)`. Spring Security Reactive uses this to propagate `Authentication` through reactive chains via `ReactiveSecurityContextHolder`.
 
+**Q: Why do MDC trace IDs disappear from WebFlux log lines, and how do you get them back?**
+**Short:** MDC is a ThreadLocal that operator thread hops lose; spring.reactor.context-propagation=auto makes Reactor restore the trace context, and with it the MDC fields, on each thread.
+
+MDC keeps its fields in a `ThreadLocal`, and a reactive chain can run each operator on a different thread, so a value set on the event loop is gone after `publishOn` or inside a `WebClient` response callback. Micrometer Tracing keeps the current observation in Reactor `Context` instead, and `Context` travels with the subscription. With `spring.reactor.context-propagation=auto` (Spring Boot 3.2+), Boot calls `Hooks.enableAutomaticContextPropagation()`. Reactor then uses the context-propagation library to restore the current observation around each operator, and the tracing bridge writes `traceId` and `spanId` into MDC when it does. The restore covers only values that have a registered `ThreadLocalAccessor`, and it adds a small cost to every signal. Do not copy MDC by hand in `doOnEach`; set the property and keep request state in `Context`.
+
 **Q: When should you use Spring WebFlux instead of Spring MVC?**
 **Short:** WebFlux pays off for I/O-bound services with high connection concurrency, like gateways, aggregators, and streaming endpoints.
 
@@ -928,7 +934,7 @@ JDBC is fundamentally blocking, which is incompatible with WebFlux's non-blockin
 **Q: What is the WebClient alternative to RestTemplate, and why must RestTemplate never be used inside WebFlux?**
 **Short:** `WebClient` is the non-blocking client; `RestTemplate` blocks the event-loop thread, which stalls every request sharing that loop.
 
-`WebClient` is the non-blocking HTTP client for reactive applications. `RestTemplate` is synchronous — it blocks the calling thread for the duration of the HTTP call. Inside a WebFlux application, using `RestTemplate` blocks the event-loop thread, serializing I/O that should be concurrent. `WebClient` returns `Mono<T>` or `Flux<T>`, integrating natively with reactive chains. Be precise about `RestTemplate`'s status if asked: it is in maintenance mode and carries no `@Deprecated` annotation today, with `@Deprecated` scheduled for Spring Framework 7.1 and removal for 8.0. Its successor for plain synchronous code is `RestClient`, not `WebClient` — reach for `WebClient` when you actually want reactive or streaming semantics, and for `RestClient` when you just want a blocking call with a modern API.
+`WebClient` is the non-blocking HTTP client for reactive applications. `RestTemplate` is synchronous — it blocks the calling thread for the duration of the HTTP call. Inside a WebFlux application, using `RestTemplate` blocks the event-loop thread, serializing I/O that should be concurrent. `WebClient` returns `Mono<T>` or `Flux<T>`, integrating natively with reactive chains. Be precise about `RestTemplate`'s status if asked: Spring Framework 7.1 (Spring Boot 4.2) marks it `@Deprecated(forRemoval = true)`, so new code must not use it on either stack. Its successor for plain synchronous code is `RestClient`, not `WebClient` — reach for `WebClient` when you actually want reactive or streaming semantics, and for `RestClient` when you just want a blocking call with a modern API.
 
 **Q: How does WebFlux's annotated controller model differ from Spring MVC's?**
 **Short:** The annotations match Spring MVC, but WebFlux handler methods return `Mono<T>` or `Flux<T>` instead of a plain value.
@@ -997,7 +1003,7 @@ Virtual threads dissolved the *thread-count* argument for WebFlux but none of th
 
 **Set timeouts on all external calls.** Reactive code is not inherently resilient. An unresponsive downstream service will hold open subscriptions indefinitely without a `.timeout()`. Add timeout + retry with exponential backoff and circuit breaking (Resilience4j has reactive adapters) on every WebClient call.
 
-**Propagate trace IDs through Reactor Context.** Instrument a `WebFilter` to extract or generate a trace ID and write it to the request context. Read it with `deferContextual` in any operator that needs it. This replaces MDC-based tracing which is thread-local and breaks across thread switches.
+**Propagate trace IDs through Reactor Context.** Let Micrometer Tracing do it. Spring Boot instruments WebFlux server requests and the auto-configured `WebClient.Builder` with the Observation API, and the current observation travels in Reactor `Context`, not in a `ThreadLocal`. Set `spring.reactor.context-propagation=auto` so Reactor restores `ThreadLocal` values such as the MDC trace fields on each operator thread. Then log lines carry the trace ID after a thread switch. Write a custom `WebFilter` only for an ID that Micrometer does not own, and read it with `deferContextual`.
 
 **Avoid stateful operator chains.** Operators that accumulate state (`scan`, `reduce`, `collect`) are fine. Sharing mutable objects (lists, maps) across parallel operator executions without synchronization causes data races. Use Reactor's built-in collectors instead.
 
@@ -1188,7 +1194,7 @@ public Mono<Vehicle> getVehicle(@PathVariable String id) {
 
 **Additional interview Q&As:**
 
-**How does Project Reactor handle error signals differently from exceptions?** In a reactive pipeline, exceptions thrown inside operators are caught and converted to `onError` signals propagated downstream. Use `onErrorReturn(fallback)` for a static fallback, `onErrorResume(fn)` for a dynamic fallback `Mono`/`Flux`, and `onErrorMap(fn)` to rethrow as a different exception type. Uncaught errors that reach `subscribe()` are delivered to the subscriber's error handler; if none is provided, the exception is re-thrown on the subscription thread — often silently swallowed in Netty's event loop.
+**How does Project Reactor handle error signals differently from exceptions?** In a reactive pipeline, exceptions thrown inside operators are caught and converted to `onError` signals propagated downstream. Use `onErrorReturn(fallback)` for a static fallback, `onErrorResume(fn)` for a dynamic fallback `Mono`/`Flux`, and `onErrorMap(fn)` to rethrow as a different exception type. Uncaught errors that reach `subscribe()` are delivered to the subscriber's error handler; if none is provided, Reactor wraps the error in `ErrorCallbackNotImplemented` and passes it to the `onErrorDropped` hook, which by default logs it at ERROR and does not rethrow, so the caller never sees it.
 
 **What is the difference between flatMap and concatMap in Reactor?** `flatMap` subscribes to inner publishers eagerly and merges results in arrival order — fast but unordered. `concatMap` subscribes to inner publishers sequentially — slower but preserves ordering. Use `flatMap` for independent I/O calls (enrichment API calls), `concatMap` when order matters (ordered event processing, sequential DB writes).
 

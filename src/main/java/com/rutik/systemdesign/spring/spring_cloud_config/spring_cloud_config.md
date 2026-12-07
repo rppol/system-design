@@ -2,11 +2,11 @@
 
 > Centralized, versioned externalized configuration for a distributed system, served
 > over HTTP and refreshed live via `@RefreshScope` and Spring Cloud Bus. Baseline:
-> Spring Boot 4.1.x on the 2025.1 ("Oakwood") Spring Cloud train, which supports Boot
-> 4.0.x and 4.1.x from 2025.1.2 onward. **Watch the BOM order:** each train patch is
-> built against one Boot patch (2025.1.3 is based on 4.0.8), so import
-> `spring-boot-dependencies` before `spring-cloud-dependencies` or you silently run
-> 4.0.8 (see §4).
+> Spring Boot 4.2.x on the 2026.0 ("Paddington") Spring Cloud train (2026.0.0 GA
+> 2026-11-20; Config Server 5.1). Boot 4.0.x and 4.1.x stay on 2025.1 ("Oakwood").
+> **Watch the BOM order:** each train patch is built against one Boot patch (2025.1.3 is
+> based on 4.0.8), so import `spring-boot-dependencies` before `spring-cloud-dependencies`
+> or you silently run the train's Boot patch (see §4).
 
 ---
 
@@ -64,24 +64,26 @@ Key insight: Config Server trades deployment simplicity for operational complexi
 | Approach | Boot Version | Configuration |
 |----------|-------------|---------------|
 | `bootstrap.yml` / bootstrap context | Boot 2.x (legacy) | `spring.cloud.config.uri` in bootstrap.yml; loads before ApplicationContext |
-| `spring.config.import` | Boot 3.0+ (current baseline: Boot 4.1.x) | `spring.config.import=configserver:http://config-server:8888` in application.yml |
+| `spring.config.import` | Boot 3.0+ (current baseline: Boot 4.2.x) | `spring.config.import=configserver:http://config-server:8888` in application.yml |
 
 **Baseline caveat — BOM order, not the train, decides which Boot version actually
 runs.** A Config Server or Client pulls its Spring Cloud coordinates from a **release
-train** via `spring-cloud-dependencies`. The current train, **2025.1 ("Oakwood")**,
-supports Spring Boot **4.0.x and 4.1.x**, the latter from **2025.1.2** onward, which
-"is compatible with Spring Boot 4.0.7 and introduces compatibility for Spring Boot
-4.1.0" — so Config Server on Boot 4.1 is a supported combination. What is easy to miss
-is that each patch is *built against* one Boot patch: **2025.1.3** (2026-08-20) "is
-based on Spring Boot `4.0.8`", and that is the version its BOM manages. Because Maven
-resolves a managed version from the **first** BOM that declares it, a project importing
-`spring-cloud-dependencies` ahead of `spring-boot-dependencies` runs 4.0.8 no matter
-what Boot version it thinks it asked for. Declare the Boot BOM first to get 4.1.x.
+train** via `spring-cloud-dependencies`, and each train covers a range of Boot
+generations. **2026.0 ("Paddington")**, GA on 2026-11-20, is the train for Boot 4.2.
+**2025.1 ("Oakwood")** supports Boot **4.0.x and 4.1.x**, the latter from **2025.1.2**
+onward, which "is compatible with Spring Boot 4.0.7 and introduces compatibility for
+Spring Boot 4.1.0". What is easy to miss is that each patch is *built against* one Boot
+patch: **2025.1.3** (2026-08-20) "is based on Spring Boot `4.0.8`", and that is the
+version its BOM manages. Because Maven resolves a managed version from the **first** BOM
+that declares it, a project importing `spring-cloud-dependencies` ahead of
+`spring-boot-dependencies` runs the train's Boot patch no matter what Boot version it
+thinks it asked for. Declare the Boot BOM first.
 Stepping outside the train's supported generations entirely is the genuinely unsupported
 move, and it never fails at compile time — it surfaces as a runtime
 `NoSuchMethodError`/`NoClassDefFoundError`. One more trap: the `spring-cloud-release`
-wiki's supported-versions table still lists Oakwood against 4.0.x alone and is stale;
-the compatibility matrix on the project page is the current one.
+wiki's supported-versions table listed Oakwood against 4.0.x alone long after 2025.1.2
+shipped. Prefer the compatibility matrix on the project page and the release
+announcement, and confirm with an integration test.
 
 ### Refresh Strategies
 
@@ -200,12 +202,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     vault@{ icon: "logos:vault", form: "square", label: "Vault", pos: "b", h: 44 }
-    cs["Config Server\n(spring-cloud-vault-config)"]
-    ds["DataSource\nusername / password\n(TTL 1h)"]
+    cs["Config Client<br/>(Spring Cloud Vault)"]
+    ds["DataSource<br/>username / password<br/>(TTL 1h)"]
 
-    vault -->|"renew lease"| cs
-    cs -->|"dynamic creds"| ds
-    ds -.->|"lease renewal before expiry"| vault
+    vault -->|"dynamic creds + lease"| cs
+    cs -->|"spring.datasource.*"| ds
+    cs -.->|"renew lease before expiry"| vault
 
     class cs base
     class ds io
@@ -261,7 +263,7 @@ spring:
       password: ${CONFIG_SERVER_PASSWORD}
 ```
 
-### Config Client — spring.config.import (Boot 3.0+, current baseline: Boot 4.1.x)
+### Config Client — spring.config.import (Boot 3.0+, current baseline: Boot 4.2.x)
 
 ```xml
 <!-- pom.xml -->
@@ -276,7 +278,7 @@ spring:
 ```
 
 ```yaml
-# application.yml in the microservice (Boot 4.1.x)
+# application.yml in the microservice (Boot 4.2.x)
 spring:
   application:
     name: order-service              # maps to order-service.yml in Config repo
@@ -426,19 +428,24 @@ spring:
           scheme: https
           authentication: TOKEN
           token: ${VAULT_TOKEN}
-          kv-version: 2
-          default-key-value-path: secret/data/{application}/{profile}
+          kv-version: 2                          # adds the data/ segment itself
+          backend: secret                        # KV mount; reads secret/{application},{profile}
+          default-key: application               # secrets shared by every application
 ```
 
 ```yaml
-# For dynamic database credentials (Vault database secret engine)
-# Vault path: database/creds/order-service-role
-# Config Server fetches lease-based credentials; they auto-expire and rotate
+# Dynamic database credentials come from Spring Cloud Vault on the CLIENT.
+# The Config Server's Vault backend reads KV secrets only; it holds no leases.
 spring:
+  config:
+    import: vault://
+  cloud:
+    vault:
+      database:
+        enabled: true
+        role: order-service-role   # Vault path database/creds/order-service-role
   datasource:
-    url: jdbc:postgresql://db:5432/orders
-    username: '${database.username}'    # populated dynamically from Vault
-    password: '${database.password}'
+    url: jdbc:postgresql://db:5432/orders   # username/password set by Spring Cloud Vault
 ```
 
 ### Config Server API Endpoints
@@ -462,7 +469,7 @@ GET  /actuator/health -- Config Server health (includes Git connectivity)
 
 **Feature flags across 200 services.** A large e-commerce platform stores feature flags in the Config Server Git repository. Product managers commit changes to `feature-flags.yml`. A webhook triggers `/actuator/busrefresh` on the Spring Cloud Bus Kafka topic. Within 3 seconds, all 200 service instances pick up the new flag values via `@RefreshScope` beans. No deployment required.
 
-**Database password rotation in PCI-compliant environment.** A fintech uses HashiCorp Vault with the database secret engine. The Config Server fetches short-lived (1-hour TTL) PostgreSQL credentials from Vault. Before expiry, Vault renews the lease automatically. HikariCP's connection pool uses a custom DataSource wrapper that observes credential changes and invalidates the pool. Zero-downtime password rotation happens every hour without operator intervention.
+**Database password rotation in PCI-compliant environment.** A fintech uses HashiCorp Vault with the database secret engine. Spring Cloud Vault in each service fetches short-lived (1-hour TTL) PostgreSQL credentials from Vault and renews the lease before expiry. HikariCP's connection pool uses a custom DataSource wrapper that observes credential changes and invalidates the pool. Zero-downtime password rotation happens every hour without operator intervention.
 
 **Multi-environment configuration.** A startup manages five environments (local, dev, staging, perf, prod) using Git branches. The Config Server maps branches to Spring profiles. A developer creates a pull request for the `staging` branch; a tech lead reviews the config change; merge triggers automatic deployment to staging services.
 
@@ -484,7 +491,7 @@ GET  /actuator/health -- Config Server health (includes Git connectivity)
 
 ### Bootstrap Context vs spring.config.import
 
-| Dimension | Bootstrap (Boot 2.x) | spring.config.import (Boot 3.0+, current baseline: Boot 4.1.x) |
+| Dimension | Bootstrap (Boot 2.x) | spring.config.import (Boot 3.0+, current baseline: Boot 4.2.x) |
 |-----------|---------------------|--------------------------------|
 | Phase | Before ApplicationContext | During ApplicationContext startup |
 | Configuration | Separate bootstrap.yml | Single application.yml |
@@ -545,7 +552,7 @@ public DataSource dataSource() {
 ### Pitfall 2: bootstrap.yml vs spring.config.import confusion after migrating off Boot 2.x
 
 ```yaml
-# BROKEN from Boot 3.0 onward (including today's Boot 4.1.x): bootstrap.yml is
+# BROKEN from Boot 3.0 onward (Boot 4.x included): bootstrap.yml is
 # ignored without the bootstrap starter.
 # Developer migrates off Boot 2.x but keeps bootstrap.yml.
 # Config Server URL is never read; service starts with empty/default config.
@@ -557,7 +564,7 @@ spring:
 ```
 
 ```yaml
-# FIXED: use spring.config.import in application.yml (Boot 3.0+, current: Boot 4.1.x)
+# FIXED: use spring.config.import in application.yml (Boot 3.0 and later)
 # application.yml:
 spring:
   application:
@@ -671,7 +678,7 @@ spring:
 |------|------|-------|
 | spring-cloud-config-server | Serves configuration over HTTP | Requires `@EnableConfigServer` |
 | spring-cloud-starter-config | Config Client auto-configuration | Fetches config on startup |
-| spring-cloud-starter-bus-kafka | Bus event transport (Kafka) | Enables broadcast refresh |
+| spring-cloud-starter-bus-kafka | Bus event transport (Kafka) | Enables broadcast refresh. From 2026.0 the Bus code lives in the Spring Cloud Stream project; the starter coordinates did not change |
 | spring-cloud-starter-bus-amqp | Bus event transport (RabbitMQ) | Alternative to Kafka for smaller deployments |
 | spring-cloud-vault-config | Vault backend for Config Server | Supports KV v1/v2, dynamic secrets |
 | Spring Boot Actuator | Exposes /refresh, /busrefresh | Required for runtime refresh |
@@ -689,11 +696,11 @@ Spring Cloud Config Server is a centralized configuration service that externali
 
 **Q: How does a Config Client fetch configuration in Spring Boot 4.x?**
 **Short:** The client declares spring.config.import=configserver:... so ConfigDataLocationResolver fetches remote properties.
-The client declares `spring.config.import=configserver:http://config-server:8888` in `application.yml` — the mechanism introduced in Boot 3.0 and unchanged through today's Boot 4.1.x baseline. During the `ApplicationContext` startup, Spring's `ConfigDataLocationResolver` sees the `configserver:` import, connects to the Config Server, and fetches properties for the current `spring.application.name` and active profiles. These remote properties are merged into the `Environment` with higher priority than local `application.yml`. In Boot 2.x, this was done via a separate `bootstrap.yml` loaded in a bootstrap context before the main context — that legacy path still exists but requires an explicit extra dependency.
+The client declares `spring.config.import=configserver:http://config-server:8888` in `application.yml` — the mechanism introduced in Boot 3.0 and unchanged through today's Boot 4.2.x baseline. During the `ApplicationContext` startup, Spring's `ConfigDataLocationResolver` sees the `configserver:` import, connects to the Config Server, and fetches properties for the current `spring.application.name` and active profiles. These remote properties are merged into the `Environment` with higher priority than local `application.yml`, but below OS environment variables, system properties and command-line arguments. In Boot 2.x, this was done via a separate `bootstrap.yml` loaded in a bootstrap context before the main context — that legacy path still exists but requires an explicit extra dependency.
 
 **Q: What is the difference between bootstrap context and spring.config.import?**
-**Short:** Bootstrap context was a separate pre-main phase in Boot 2.x; spring.config.import folds that into one phase, unchanged through Boot 4.1.x.
-Bootstrap context (Boot 2.x) is a parent `ApplicationContext` that loads before the main context, specifically to resolve configuration from external sources. It requires a separate `bootstrap.yml` and the `spring-cloud-starter-bootstrap` dependency. `spring.config.import` — introduced in Boot 3.0 and still the mechanism in today's Boot 4.1.x — achieves the same goal in a single phase without a separate context: Spring's `ConfigData` infrastructure processes import declarations during the main context startup. The new approach is simpler (one config file), but the behavior on failure differs — `optional:configserver:` continues without the remote config, while the required form (default) fails the startup.
+**Short:** Bootstrap context was a separate pre-main phase in Boot 2.x; spring.config.import folds that into one phase, unchanged through Boot 4.2.x.
+Bootstrap context (Boot 2.x) is a parent `ApplicationContext` that loads before the main context, specifically to resolve configuration from external sources. It requires a separate `bootstrap.yml` and the `spring-cloud-starter-bootstrap` dependency. `spring.config.import` — introduced in Boot 3.0 and still the mechanism in today's Boot 4.2.x — achieves the same goal in a single phase without a separate context: Spring's `ConfigData` infrastructure processes import declarations during the main context startup. The new approach is simpler (one config file), but the behavior on failure differs — `optional:configserver:` continues without the remote config, while the required form (default) fails the startup.
 
 **Q: How does @RefreshScope work and what beans should NOT use it?**
 **Short:** @RefreshScope proxies a bean so it is destroyed and re-created on refresh; never apply it to a DataSource.
@@ -708,12 +715,12 @@ Spring Cloud Bus connects all service instances to a shared message broker topic
 The Config Server supports symmetric (AES) and asymmetric (RSA) encryption. Configure `encrypt.key` for symmetric or a JKS keystore for asymmetric. Call `POST /encrypt` with the plaintext value; the server returns the ciphertext. Store it in the config repo as `'{cipher}<ciphertext>'`. When a Config Client requests properties, the server (or client, depending on configuration) decrypts `{cipher}` prefixed values before delivery. The private key never leaves the Config Server. For production, RSA asymmetric encryption is preferred: the public key can be distributed to Config Clients for client-side decryption.
 
 **Q: What is the priority order of configuration sources in a Spring Cloud Config client?**
-**Short:** Config Server remote properties take highest priority, overriding OS env vars and local application.yml files.
-From highest to lowest: (1) Config Server remote properties, (2) OS environment variables, (3) JVM system properties / command-line args, (4) `application-{profile}.yml` local to the JAR, (5) `application.yml` local to the JAR, (6) `@PropertySource` annotations, (7) default values. The Config Server properties intentionally override local files, which is the mechanism for enforcing environment-specific values centrally.
+**Short:** With spring.config.import, Config Server properties override local application files but lose to env vars, system properties and command-line args.
+From highest to lowest with `spring.config.import=configserver:`: (1) command-line args, (2) JVM system properties, (3) OS environment variables, (4) Config Server remote properties, (5) `application-{profile}.yml` local to the JAR, (6) `application.yml` local to the JAR, (7) `@PropertySource` annotations, (8) default values. Remote properties are imported config data, and imported data overrides the file that imports it, which is how the server enforces environment-specific values over packaged files. Config data never outranks the environment, so a stray `SPRING_DATASOURCE_URL` on a pod beats the server. The legacy bootstrap context behaved differently: remote sources won over everything local unless the server set `spring.cloud.config.allow-override=true`.
 
 **Q: How does Vault integration work with Config Server for dynamic secrets?**
-**Short:** Config Server fetches short-lived credentials from Vault and renews the lease before it expires.
-When the Vault backend is configured, Config Server connects to Vault using an authentication token (or AppRole, Kubernetes auth, etc.) and fetches secrets from the configured paths. For dynamic secrets (e.g., database credentials via Vault's database secret engine), Vault issues short-lived credentials with a lease TTL. Config Server holds a lease and renews it before expiry. When credentials are rotated (lease expires and a new lease is created), the Config Server can trigger a refresh event to push new credentials to clients. This creates a fully automated password rotation pipeline without any manual steps.
+**Short:** The Config Server's Vault backend serves KV secrets; dynamic, leased credentials come from Spring Cloud Vault in each client, which renews the lease.
+When the Vault backend is configured, Config Server connects to Vault using an authentication token (or AppRole, Kubernetes auth, etc.) and reads KV secrets from `{backend}/{application},{profile}` and the shared `{backend}/{default-key}` path, merging them with the Git properties it serves. It does not manage leases. For dynamic secrets (e.g., database credentials via Vault's database secret engine), Vault issues short-lived credentials with a lease TTL, and the component that holds and renews that lease is Spring Cloud Vault in the client: with `spring.cloud.vault.database.enabled=true` and a `role`, it writes `spring.datasource.username` and `spring.datasource.password` and renews the lease before expiry. When the lease cannot be renewed, a new credential pair must reach the connection pool, so plan pool-level credential rotation rather than a `@RefreshScope` on the `DataSource`. Use the Config Server path for static secrets and the client-side path for leased ones.
 
 **Q: What happens if the Config Server is unavailable when a microservice starts?**
 **Short:** With fail-fast=true the service throws at startup and retries with backoff instead of running misconfigured.
@@ -806,9 +813,7 @@ flowchart TD
 ### Bootstrap and Refresh Setup
 
 ```yaml
-# application.yml on each service (Spring Boot 4.1.x uses spring.config.import, not
-# bootstrap.yml; note this fleet's spring-cloud-dependencies train still runs Boot 4.0.8
-# under the covers per the §4 caveat)
+# application.yml on each service (Boot 4.x uses spring.config.import, not bootstrap.yml)
 spring:
   application:
     name: payment-service
@@ -862,7 +867,7 @@ sequenceDiagram
 
 - Flag-flip propagation: **~3s** to all 200 services (was a 20-minute rolling restart).
 - Config Server startup with local Git clone fallback: serves config in **<2s** even during a Git provider outage.
-- Vault lease renewal handled by Config Server; services see refreshed secrets on the next bus refresh, **zero direct Vault calls** from 200 services.
+- Vault KV secrets are read by the Config Server; services see rotated values on the next bus refresh, **zero direct Vault calls** from 200 services.
 
 ### Pitfalls
 
@@ -923,7 +928,7 @@ public class RateLimiter {
 
 ### Interview Q&A
 
-**Why proxy Vault through the Config Server instead of having each service call Vault?** Centralizing Vault access means 200 services do not each need Vault tokens, network policy, or client libraries. The Config Server holds one Vault role, applies leasing/renewal once, and exposes secrets merged with Git config through a single `/{app}/{profile}` contract.
+**Why proxy Vault through the Config Server instead of having each service call Vault?** Centralizing Vault access means 200 services do not each need Vault tokens, network policy, or client libraries. The Config Server holds one Vault role, reads the KV secrets, and exposes them merged with Git config through a single `/{app}/{profile}` contract. Leased dynamic credentials are the exception: those need Spring Cloud Vault in the service that uses them.
 
 **What does Spring Cloud Bus add on top of `/actuator/refresh`?** `/actuator/refresh` refreshes one instance. Bus broadcasts a `RefreshRemoteApplicationEvent` over a shared broker (Kafka here) so a single `/actuator/busrefresh` triggers every subscribed instance, turning a per-pod operation into a fleet-wide fan-out.
 

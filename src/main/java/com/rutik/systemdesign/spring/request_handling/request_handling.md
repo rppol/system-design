@@ -596,7 +596,7 @@ The `ApiVersionStrategy` checks the version in order. If the resolver finds none
 
 **Q: What is the difference between @Valid and @Validated?**
 **Short:** @Valid checks all Bean Validation constraints; @Validated adds support for restricting checks to specific groups.
-`@Valid` is a JSR-303 standard annotation that triggers full Bean Validation on the annotated parameter — all constraints on the object's fields are checked. `@Validated` is Spring's extension that adds support for validation groups — only constraints belonging to the specified group(s) are checked. This enables different validation rules for create vs update scenarios. `@Validated` is also required (instead of `@Valid`) to enable method-level validation via `MethodValidationPostProcessor`.
+`@Valid` is the Jakarta Bean Validation annotation (`jakarta.validation.Valid`) that triggers full Bean Validation on the annotated parameter — all constraints on the object's fields are checked. `@Validated` is Spring's extension that adds support for validation groups — only constraints belonging to the specified group(s) are checked. This enables different validation rules for create vs update scenarios. `@Validated` is also required (instead of `@Valid`) to enable method-level validation via `MethodValidationPostProcessor`.
 
 **Q: How do you return a 404 response in Spring MVC?**
 **Short:** Return a 404 via ResponseStatusException, a @ResponseStatus-annotated exception, or a ControllerAdvice handler.

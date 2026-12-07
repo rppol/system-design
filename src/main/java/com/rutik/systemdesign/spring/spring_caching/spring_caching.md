@@ -142,7 +142,7 @@ flowchart LR
     C --> D["StringRedisSerializer (key):\ncacheName::key = products::1"]
     D --> E
 
-    E@{ icon: "logos:redis", form: "square", label: "Redis SETEX<br/>products::1 600", pos: "b", h: 44 }
+    E@{ icon: "logos:redis", form: "square", label: "Redis SET PX<br/>products::1 600000", pos: "b", h: 44 }
 
     class A io
     class B,D mathOp
@@ -257,7 +257,11 @@ public class RedisCacheConfig {
                     .fromSerializer(new StringRedisSerializer()))
             .serializeValuesWith(
                 RedisSerializationContext.SerializationPair
-                    .fromSerializer(new GenericJacksonJsonRedisSerializer()))
+                    .fromSerializer(GenericJacksonJsonRedisSerializer.builder()
+                        // writes the @class type hint; allow only your own packages
+                        .enableDefaultTyping(BasicPolymorphicTypeValidator.builder()
+                            .allowIfSubType("com.example.").build())
+                        .build()))
             .disableCachingNullValues();  // prevents caching null; pairs with unless="#result==null"
 
         // Per-cache TTL overrides
@@ -645,7 +649,7 @@ Spring caching uses AOP proxies. When a method calls `this.method()`, it bypasse
 **Q: How do you test `@Cacheable` behavior in a Spring Boot integration test?**
 **Short:** Testing @Cacheable means calling the method twice and asserting the mocked repository was invoked only once.
 
-Annotate the test with `@SpringBootTest` to load the full context. Inject the service under test and call the method twice. Verify the underlying dependency (repository mock) was called exactly once using `Mockito.verify(repository, times(1)).findById(anyLong())`. Alternatively, use `@CacheConfig` on the test configuration with a `ConcurrentMapCacheManager` to avoid Redis dependency in unit tests. Use `CacheManager.getCache("products").clear()` in `@BeforeEach` to reset state between tests.
+Annotate the test with `@SpringBootTest` to load the full context and replace the repository with `@MockitoBean`. Inject the service under test and call the method twice. Verify the underlying dependency (repository mock) was called exactly once using `Mockito.verify(repository, times(1)).findById(anyLong())`. To avoid a Redis dependency, set `spring.cache.type=simple` for the test (Boot then backs every cache with a `ConcurrentMapCacheManager`), or declare that manager in a `@TestConfiguration`. Use `CacheManager.getCache("products").clear()` in `@BeforeEach` to reset state between tests.
 
 **Q: What is cache stampede (thundering herd) and how does Spring's `@Cacheable` expose your system to it — and how do you mitigate it?**
 **Short:** Cache stampede is when a key's expiry causes many concurrent threads to hit the source at once; a lock on miss is the most robust fix.
@@ -669,7 +673,10 @@ RedisCacheManager cacheManager(RedisConnectionFactory cf) {
         .entryTtl(Duration.ofMinutes(30))
         .serializeValuesWith(
             RedisSerializationContext.SerializationPair
-                .fromSerializer(new GenericJacksonJsonRedisSerializer()));
+                .fromSerializer(GenericJacksonJsonRedisSerializer.builder()
+                    .enableDefaultTyping(BasicPolymorphicTypeValidator.builder()
+                        .allowIfSubType("com.example.").build())
+                    .build()));
     Map<String, RedisCacheConfiguration> perCacheConfig = Map.of(
         "products",    defaults.entryTtl(Duration.ofHours(2)),
         "sessions",    defaults.entryTtl(Duration.ofMinutes(10)),
@@ -763,7 +770,10 @@ public class CacheConfig {
     RedisCacheManager cacheManager(RedisConnectionFactory cf) {
         RedisCacheConfiguration base = RedisCacheConfiguration.defaultCacheConfig()
             .serializeValuesWith(SerializationPair.fromSerializer(
-                new GenericJacksonJsonRedisSerializer()));
+                GenericJacksonJsonRedisSerializer.builder()
+                    .enableDefaultTyping(BasicPolymorphicTypeValidator.builder()
+                        .allowIfSubType("com.example.catalog.").build())
+                    .build()));
         Map<String, RedisCacheConfiguration> perCache = Map.of(
             "catalog", base.entryTtl(Duration.ofHours(1)),
             "pricing", base.entryTtl(Duration.ofMinutes(5)));

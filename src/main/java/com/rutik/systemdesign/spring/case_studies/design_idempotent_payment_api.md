@@ -450,7 +450,7 @@ per endpoint, not globally — this is exactly the choice Stripe and Shopify mad
 | Approach | Overhead | Requires | Lock scope |
 |----------|----------|----------|-----------|
 | `pg_advisory_xact_lock` (chosen) | ~0.1 ms | Same DB connection | Released at TX end |
-| Redis SETNX (Redisson) | ~0.5 ms | Redis + retry logic | Manual release; TTL needed |
+| Redis lock (Redisson `RLock`) | ~0.5 ms | Redis + retry logic | Manual release; lease time needed |
 | DB unique constraint + upsert | ~0.2 ms | Nothing extra | Constraint enforced by DB |
 
 **Decision:** Advisory lock within the same transaction. The payment already requires a DB
@@ -459,8 +459,9 @@ or rollback. No additional infrastructure needed.
 
 ### Decision 2: Outbox vs Direct Kafka Publish in @Transactional
 
-Dual write (DB commit + Kafka publish in the same transaction) is not atomically possible without
-XA/2PC, which is slow and not supported by modern Kafka clients. Options:
+Dual write (DB commit + Kafka publish in the same transaction) is not atomic without a
+distributed-transaction coordinator spanning both systems, which adds latency and a recovery
+protocol you would have to operate yourself. Options:
 - **Direct publish inside @Transactional**: Kafka publish could succeed but DB rollback follows, or
   vice versa — guaranteed inconsistency.
 - **Outbox pattern** (chosen): Write to outbox inside the DB transaction. A separate poller publishes
@@ -568,7 +569,7 @@ is called before the `findExisting()` check.
 `Failed to publish outbox event` in a loop.
 
 **Diagnosis:**
-1. `kafka-topics.sh --describe --topic payments.paymentprocessed` — check broker availability.
+1. `kafka-topics.sh --bootstrap-server <host>:9092 --describe --topic payments.paymentprocessed` — check broker availability.
 2. Check Kafka connect: `kafka-broker-api-versions.sh --bootstrap-server <host>:9092`.
 
 **Mitigation:** Payments continue to be accepted (outbox pattern decouples Kafka from the hot path).
@@ -717,9 +718,13 @@ arithmetic before deciding whether this matters: for 10,000 live keys under one 
 1.2% chance that *any* two of them collide at all. It takes ~77,000 concurrent keys per client
 to reach even odds. So this is a latency curiosity, not a correctness bug — a collision costs
 one request a wait, never a double charge, because the lock is only ever too coarse and never
-too fine. Fix if you care: derive the lock id from a 64-bit hash of the concatenated pair
-(`Hashing.murmur3_128().hashString(clientId + '\0' + key).asLong()`), which pushes even odds out
-past five billion keys.
+too fine. The unmasked expression has a worse flaw than the birthday odds: `key.hashCode()` is
+sign-extended to `long` before the OR, so every key with a negative hash (half of them) sets all
+32 high bits and erases the client half. Those keys from every client share one 2^32 space.
+§4.3 masks with `& 0xFFFFFFFFL` for this reason. Fix if you care: derive the lock id from a
+64-bit hash of the concatenated pair
+(`Hashing.murmur3_128().hashString(clientId + '\0' + key, StandardCharsets.UTF_8).asLong()`),
+which pushes even odds out past five billion keys.
 
 ---
 
@@ -872,9 +877,10 @@ the second payment silently returns the first payment's result — a correctness
 Partition the `idempotency_keys` table by `client_id % N` (horizontal sharding) across N Postgres
 instances. Route each request to the correct shard deterministically by `client_id`. Advisory
 locks only need to be cross-pod within the same shard (same DB). Alternatively, use Redis with
-a `SETNX` lock: `SET rl:{clientId}:{key} IN_PROGRESS NX EX 86400`. The first caller wins the
-SETNX; retries read the stored value. Redis TTL replaces table partitions. Downside: Redis data
-loss on restart requires Redis persistence (`AOF+fsync`) or Redis Cluster with replicas.
+an atomic set-if-absent: `SET rl:{clientId}:{key} IN_PROGRESS NX EX 86400`. The first caller wins
+the `SET ... NX`; retries read the stored value. Redis TTL replaces table partitions. Downside:
+surviving a restart needs persistence (AOF with `appendfsync always`), and replication is
+asynchronous, so a failover can still lose a key written just before it.
 
 **Q: What monitoring metrics are essential for an idempotency + outbox system?**
 Critical metrics: (a) `idempotency.cache.hit_rate` — percentage of requests that are retries
@@ -889,7 +895,7 @@ A: Provider-side idempotency (Stripe's `Idempotency-Key` header) prevents double
 
 **Q: How would you test concurrent duplicate payment submissions in a Spring integration test?**
 
-A: Use `Testcontainers` with `PostgreSQLContainer` (real advisory lock) and fire two `CompletableFuture.runAsync()` calls with the same idempotency key simultaneously. Assert that exactly one `payment` row exists in the database after both complete, and that the second call returned the same response body as the first. This is the only reliable way to verify the advisory lock works — mocking the database would not test the actual lock acquisition. Use `@Transactional(propagation=NOT_SUPPORTED)` on the test method to avoid wrapping both threads in the same outer transaction, which would defeat the lock test.
+A: Use `Testcontainers` with `PostgreSQLContainer` (real advisory lock) and fire two `CompletableFuture.runAsync()` calls with the same idempotency key simultaneously. Assert that exactly one `payment` row exists in the database after both complete, and that the second call returned the same response body as the first. This is the only reliable way to verify the advisory lock works — mocking the database would not test the actual lock acquisition. Turn off the test-managed transaction (`@Transactional(propagation=NOT_SUPPORTED)` on the test method, or no `@Transactional` at all). Transactions are thread-bound, so the two async calls never join it and commit for real, while the test thread's own open transaction would read a stale snapshot and its rollback would not clean up their rows; clean the tables in `@AfterEach` instead.
 
 **Q: Why is the advisory lock acquired inside the same database transaction as the check, instead of as a separate distributed lock (Redis, Zookeeper)?**
 
@@ -905,7 +911,7 @@ A: READ COMMITTED (Postgres's default) is sufficient, not because the isolation 
 
 **Q: How would you evolve the `idempotency_keys` table's schema (e.g., add a column) without downtime, given it takes a write on every new payment?**
 
-A: Postgres can add a nullable column or one with a constant default without rewriting the table (`ADD COLUMN ... DEFAULT NULL` is metadata-only since Postgres 11), so that half is safe at full traffic. What actually risks downtime is adding a `NOT NULL` constraint or a new index on a hot table — both take a lock that can queue behind in-flight writes. The safe sequence: add the column nullable, backfill it in batches with `WHERE column IS NULL LIMIT n` (never a single unbounded `UPDATE`), then add the `NOT NULL` constraint with `NOT VALID` followed by `VALIDATE CONSTRAINT` (Postgres validates without holding the write-blocking lock for the whole scan). Building the index with `CREATE INDEX CONCURRENTLY` follows the same principle — slower, but it never blocks the writes this table depends on for correctness.
+A: Postgres can add a nullable column or one with a constant default without rewriting the table (a nullable column with no default was always metadata-only, and a constant default is too since Postgres 11), so that half is safe at full traffic. What actually risks downtime is adding a `NOT NULL` constraint or a new index on a hot table — both take a lock that can queue behind in-flight writes. The safe sequence: add the column nullable, backfill it in batches with `WHERE column IS NULL LIMIT n` (never a single unbounded `UPDATE`), then add `CHECK (column IS NOT NULL) NOT VALID`, run `VALIDATE CONSTRAINT` (Postgres validates without holding the write-blocking lock for the whole scan), and finally `SET NOT NULL`, which Postgres 12+ completes without a scan because the valid check already proves it. Building the index with `CREATE INDEX CONCURRENTLY` follows the same principle — slower, but it never blocks the writes this table depends on for correctness.
 
 **Q: This design uses a stale-timeout (5 minutes) to reclaim orphaned IN_PROGRESS records after a crash (§9 Pitfall 1). What's the risk of setting that timeout too short, and how would you choose it?**
 

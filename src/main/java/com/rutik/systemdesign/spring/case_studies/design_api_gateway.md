@@ -59,7 +59,7 @@ outage has made the wrong trade every time.
 - Route changes without restart (`RefreshRoutesEvent`).
 - Sub-30s recovery from Redis rate-limiter outage (fail-open).
 
-**Constraints:** Spring Cloud Gateway 5.x on Spring Boot 4.1 (reactive, WebFlux/Netty —
+**Constraints:** Spring Cloud Gateway 5.1 (Spring Cloud 2026.0) on Spring Boot 4.2 (reactive, WebFlux/Netty —
 the `spring-cloud-starter-gateway-server-webflux` artifact), Redis 8 for rate limiting,
 Resilience4j 2.3 circuit breakers, Java 25 (virtual threads inapplicable — fully reactive
 model).
@@ -94,8 +94,9 @@ Unique active users/sec: ~10,000 (20% of 50k req/sec are unique user windows)
 Redis ops/sec for rate limiter: ~10,000 EVAL (Lua script) ops/sec
 Redis single-thread throughput: ~100,000 ops/sec -> comfortable headroom
 
-Key size: "rate_limit:{userId}:{windowMs}" ~60 bytes + counter (8 bytes) + expiry
-Total Redis memory for limiter: 10,000 users × ~200 bytes = ~2 MB (negligible)
+Keys per user: request_rate_limiter.{userId}.tokens and request_rate_limiter.{userId}.timestamp
+  (~60 bytes each + value + expiry; the {} hash tag keeps both in one Redis Cluster slot)
+Total Redis memory for limiter: 10,000 users × ~250 bytes = ~2.5 MB (negligible)
 ```
 
 **Connection pool sizing:**
@@ -339,16 +340,23 @@ public class RateLimiterKeyResolver implements KeyResolver {
 
 ### 4.5 BROKEN/FIX — Rate Limiter Fail-Closed
 
+`RedisRateLimiter` already fails open: its own `onErrorResume` returns "allowed" with
+`X-RateLimit-Remaining: -1`. The defect is what that built-in path does not do.
+
 ```java
-// BROKEN: Redis failure propagates and 503s ALL traffic (fail-closed)
+// BROKEN: relying on the built-in fail-open as the whole design.
+// (1) It only logs at ERROR: no metric, so nobody is paged while limits are off.
+// (2) A hung Redis (packets dropped, no RST) errors only after the Lettuce command
+//     timeout, 60s by default, so every rate-limited request waits up to 60s first.
 @Bean
 public RedisRateLimiter redisRateLimiter() {
-    return new RedisRateLimiter(100, 200); // throws if Redis down -> 503 for every request
+    return new RedisRateLimiter(100, 200);
 }
 ```
 
 ```java
-// FIX: wrap limiter so Redis failure degrades to allow + alert (fail-open)
+// FIX: bound the Redis wait, count every fail-open, then allow.
+// Point the route at it: rate-limiter: "#{@resilientRateLimiter}"
 @Bean
 public RateLimiter<RedisRateLimiter.Config> resilientRateLimiter(
         RedisRateLimiter delegate, MeterRegistry meters) {
@@ -356,9 +364,15 @@ public RateLimiter<RedisRateLimiter.Config> resilientRateLimiter(
         @Override
         public Mono<Response> isAllowed(String routeId, String id) {
             return delegate.isAllowed(routeId, id)
+                .timeout(Duration.ofMillis(50))   // a hung Redis costs 50 ms, not 60 s
+                .doOnNext(r -> {
+                    // the delegate's own fail-open path reports remaining = -1
+                    if ("-1".equals(r.getHeaders().get(RedisRateLimiter.REMAINING_HEADER))) {
+                        meters.counter("gateway.ratelimit.failopen").increment();
+                    }
+                })
                 .onErrorResume(ex -> {
                     meters.counter("gateway.ratelimit.failopen").increment();
-                    log.warn("Rate limiter Redis unavailable, failing open", ex);
                     return Mono.just(new Response(true, Map.of()));
                 });
         }
@@ -366,6 +380,9 @@ public RateLimiter<RedisRateLimiter.Config> resilientRateLimiter(
     };
 }
 ```
+
+Also lower `spring.data.redis.timeout` for the limiter's connection, so the Lettuce command
+itself gives up quickly and does not hold a pending command for 60s after the 50ms timeout.
 
 ### 4.6 Circuit Breaker Configuration and Fallback
 
@@ -566,14 +583,14 @@ Component-scan picks it up automatically; no manual registration needed.
 
 ### Operational reality: the train supports a range; the BOM manages one version
 
-The 2025.1 "Oakwood" train supports Spring Boot **4.0.x and 4.1.x**, the latter from
-2025.1.2 onward, so a Gateway on Boot 4.1 GA (2026-06-10) is a supported combination.
-What each patch is *built against* is a single Boot patch — 2025.1.3 (2026-08-20) is
-based on Boot 4.0.8 — and that is what `spring-cloud-dependencies` manages, so BOM
-import order decides which Boot version you actually run. Two official sources currently
-disagree here: the `spring-cloud-release` wiki lists Oakwood against 4.0.x alone, while
-the project page's compatibility matrix lists both; the wiki is stale. See §8(d) for the
-operational check this forces before any Boot version bump.
+Spring Cloud 2026.0.0 (November 2026) supports Spring Boot **4.2.x** and ships Gateway
+5.1.0, which is the pairing this design uses. The previous train, 2025.1 "Oakwood", supports
+Boot **4.0.x and 4.1.x** (4.1 from 2025.1.2 onward), so moving a gateway from Boot 4.1 to 4.2
+means moving the train as well. What each patch is *built against* is a single Boot patch —
+2025.1.5 is built on Boot 4.0.10 and 2026.0.0 on Boot 4.2.0 — and that is what
+`spring-cloud-dependencies` manages, so BOM import order decides which Boot version you
+actually run. The compatibility matrix on the Spring Cloud project page is the source to check.
+See §8(d) for the operational check this forces before any Boot version bump.
 
 ---
 
@@ -599,11 +616,11 @@ operational check this forces before any Boot version bump.
 |---|---|---|---|---|
 | Routing model | Reactive (Reactor/Netty) | Nginx-based | Nginx event loop | Go goroutines |
 | Auth plugin | Custom `GlobalFilter` | Built-in JWT plugin | lua-resty-jwt | Forward Auth middleware |
-| Rate limiting | Redis Lua via `RedisRateLimiter` | Redis + Lua | lua-resty-limit-traffic | Redis-based traefik plugin |
-| Circuit breaker | Resilience4j integration | None built-in | None built-in | None built-in |
+| Rate limiting | Redis Lua via `RedisRateLimiter` | Redis + Lua | lua-resty-limit-traffic | RateLimit middleware |
+| Circuit breaker | Resilience4j integration | Passive health checks eject failing targets | `max_fails` / `fail_timeout` passive checks | CircuitBreaker middleware |
 | Service discovery | Eureka/Consul `lb://` | DNS / Consul | Upstream DNS | Docker/K8s labels |
-| Config hot-reload | `RefreshRoutesEvent` | Admin API | `nginx -s reload` (process restart) | K8s Ingress controller |
-| Observability | Micrometer native | Kong Vitals plugin | Nginx logs + Prometheus | Micrometer |
+| Config hot-reload | `RefreshRoutesEvent` | Admin API | `nginx -s reload` (graceful: new workers start, old ones drain) | Dynamic providers (Kubernetes, Docker, file) update routes live |
+| Observability | Micrometer native | Prometheus plugin | Nginx logs + Prometheus exporter | Prometheus / OpenTelemetry metrics and tracing |
 
 ---
 
@@ -627,7 +644,7 @@ and confirm every span has a downstream child span in the target service.
 **Runbook 1: Redis rate limiter degraded (failopen counter rising)**
 - Symptom: `gateway.ratelimit.failopen` counter nonzero; all clients getting through regardless of configured limits
 - Diagnose: `redis-cli ping` against rate-limit Redis; check `gateway.ratelimit.failopen` counter trend; check Redis Sentinel logs for leader election
-- Mitigate: traffic is flowing (fail-open); downstream circuit breakers protect backends; notify Redis oncall; do NOT restart gateway (would lose existing token bucket state)
+- Mitigate: traffic is flowing (fail-open); downstream circuit breakers protect backends; notify Redis oncall; do not restart the gateway: the token buckets live in Redis, so a restart fixes nothing and only drops in-flight connections
 - Resolve: once Redis primary is healthy, verify limiter counter stops incrementing; spot-check 429 responses by triggering threshold with curl
 
 **Runbook 2: Circuit breaker in OPEN state for critical route**
@@ -726,14 +743,16 @@ public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
 ```
 
 ```java
-// FIX: only buffer small bodies; stream large ones untouched
-public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-    long contentLength = exchange.getRequest().getHeaders().getContentLength();
-    if (contentLength < 0 || contentLength > 8_192) {
-        return chain.filter(exchange); // do not buffer — stream through
+// FIX: decide inside writeWith, from the RESPONSE's Content-Length (the request's says
+// nothing about the response size); stream unknown or large bodies untouched
+@Override
+public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+    long length = getHeaders().getContentLength();
+    if (length < 0 || length > 8_192) {
+        return super.writeWith(body);   // chunked or large: never buffer
     }
-    // ... bounded buffering only for small bodies with DataBufferUtils.release()
-    return chain.filter(exchange);
+    return DataBufferUtils.join(Flux.from(body))
+        .flatMap(buf -> { logBody(buf); return super.writeWith(Mono.just(buf)); });
 }
 ```
 
@@ -840,69 +859,86 @@ Set explicitly: -XX:MaxDirectMemorySize=512m and alert on `netty.direct.memory.u
 ## 11. Interview Discussion Points
 
 **Q: How does the Redis rate limiter handle a Redis cluster failure?**
+**Short:** RedisRateLimiter already allows requests when Redis errors, but it only logs and can wait 60s on a hung Redis, so wrap it with a short timeout and a fail-open counter.
 
-A: By default `RedisRateLimiter` throws and propagates the error as a 503. The fix is to wrap it with `onErrorResume` that returns an allow-response on Redis failure (fail-open), increment a `gateway.ratelimit.failopen` counter, and alert on it. Rate limiting is a protective measure, not a correctness requirement — a brief lapse is far less harmful than rejecting all traffic. Downstream circuit breakers and connection limits still protect services during the window.
+A: `RedisRateLimiter` already fails open: its own `onErrorResume` allows the request and reports `X-RateLimit-Remaining: -1`, but it only logs at ERROR, and a hung Redis fails only after the Lettuce command timeout (60s by default), so requests stall first. The fix is a wrapper (§4.5) that adds `.timeout(Duration.ofMillis(50))`, returns an allow-response on any error, increments a `gateway.ratelimit.failopen` counter (also when the delegate reports remaining `-1`), and alerts on it. Rate limiting is a protective measure, not a correctness requirement — a brief lapse is far less harmful than rejecting all traffic. Downstream circuit breakers and connection limits still protect services during the window.
 
 **Q: How do you prevent circuit breakers from tripping on client errors (4xx)?**
+**Short:** Nothing records a 4xx because it is not an exception; the real gap is 5xx, which needs statusCodes on the Gateway CircuitBreaker filter.
 
 A: You get this for free — Resilience4j counts only *exceptions* (network errors, timeouts) as failures, and a 4xx response is a perfectly successful HTTP exchange, so nothing records it. The trap is the reverse: 5xx responses are *also* not exceptions, so by default a backend returning 500 to every request never opens the breaker. The knob is on Gateway's filter, not on Resilience4j: `.circuitBreaker(c -> c.setName("order-service-cb").addStatusCode("500").addStatusCode("503"))` (`statusCodes` in YAML) makes the filter raise an exception for those statuses so the breaker sees them. On the Resilience4j side the properties are `record-exceptions`, `ignore-exceptions` and `record-failure-predicate` — there is no HTTP-status property, because Resilience4j has no idea it is wrapping HTTP.
 
 **Q: Why does filter latency arithmetic understate the real risk in a reactive gateway?**
+**Short:** One blocking call holds an event-loop thread for its whole I/O time, and with only max(cores, 4) threads the gateway stalls on every route.
 
-A: Spring Cloud Gateway runs on Netty's event loop with `2 × cores` threads. Summing per-filter CPU time (5 × 0.1ms = 0.5ms) ignores the failure mode: a single blocking call occupies an event-loop thread for the full I/O duration, and at 50k req/sec the small thread pool saturates instantly, stalling all routes. The correct rule: every filter must be strictly non-blocking; unavoidable blocking work goes on `Schedulers.boundedElastic()`.
+A: Spring Cloud Gateway runs on Netty's event loop with `max(cores, 4)` threads. Summing per-filter CPU time (5 × 0.1ms = 0.5ms) ignores the failure mode: a single blocking call occupies an event-loop thread for the full I/O duration, and at 50k req/sec the small thread pool saturates instantly, stalling all routes. The correct rule: every filter must be strictly non-blocking; unavoidable blocking work goes on `Schedulers.boundedElastic()`.
 
 **Q: Why does route ordering matter, and how do you prevent ordering bugs?**
+**Short:** The first matching route wins, so declare routes from most to least specific and test that critical paths reach the intended route.
 
 A: Route predicates are evaluated in declaration order; the first match wins. A broad wildcard (`/api/**`) declared before a specific path (`/api/health`) will match health checks and apply auth filters, returning 401 and causing the load balancer to drain the fleet. Always declare routes from most-specific to least-specific, and add an integration test asserting critical paths (`/actuator/health`) resolve to the intended route without auth.
 
 **Q: How do you implement route discovery — loading routes from a database at runtime?**
+**Short:** Implement a database-backed RouteDefinitionRepository and publish a RefreshRoutesEvent after each change, so routes reload without a restart.
 
 A: Implement `RouteDefinitionRepository` backed by a database and call `context.publishEvent(new RefreshRoutesEvent(this))` after a route change. Spring Cloud Gateway reloads all routes from the repository without a restart. The `/actuator/gateway/refresh` endpoint triggers this from outside. Combined with `/actuator/gateway/routes` (lists all current routes) and `/actuator/gateway/routefilters` (available filter factories), this makes route changes a database update + HTTP call rather than a deployment.
 
 **Q: How do you handle WebSocket upgrades through the gateway?**
+**Short:** Route a ws:// URI and the WebsocketRoutingFilter proxies the upgrade, with auth and rate limiting applied to the initial handshake.
 
 A: Spring Cloud Gateway supports WebSocket proxying natively via `WebsocketRoutingFilter`. A route with a `ws://` URI handles the HTTP upgrade handshake. JWT validation in `JwtAuthenticationFilter` applies to the initial HTTP upgrade — the authenticated session is maintained for the WebSocket connection lifetime. Rate limiting applies to connection establishment, not individual frames.
 
 **Q: How do you size the upstream connection pool?**
+**Short:** Use Little's Law for in-flight connections, add headroom, and set pool.type=fixed, because the default elastic pool ignores max-connections.
 
 A: Use Little's Law: `in-flight = throughput × latency`. For 50,000 req/sec with 20ms downstream P99, in-flight is 50,000 × 0.020 = 1,000 connections. Add 50% headroom → `max-connections=1500`. The catch is that Gateway's pool defaults to `type: elastic`, where `max-connections` is ignored entirely — the pool just grows, so a slow backend converts into unbounded connection growth against it rather than backpressure at the gateway. Set `pool.type=fixed` with an `acquire-timeout` to get a bounded pool that fails fast. Monitor `reactor.netty.connection.provider.pending.connections`; a rising pending count means either the pool is exhausted or backends have slowed.
 
 **Q: How does the architecture change for multi-region deployment?**
+**Short:** Put a global anycast layer in front of independent regional gateways, each with local Redis, local services and a replicated JWKS.
 
 A: Front regional gateway fleets with a global anycast layer (AWS Global Accelerator) that routes clients to the nearest healthy region and fails over in tens of seconds. Each region runs an independent gateway with region-local rate-limiter Redis (no cross-region calls on the hot path), resolves `lb://` to region-local services only, and uses a globally replicated JWKS so JWT validation needs no cross-region traffic. Route configuration is GitOps-managed and identical per region. A failed region is drained at the global accelerator; clients reconverge on the next-nearest region.
 
 **Q: Should the gateway strip the JWT before forwarding to backends, or keep it?**
+**Short:** It depends on trust: stripping it and forwarding user headers is simpler, while forwarding the JWT lets every backend validate it in a zero-trust model.
 
 A: It depends on the trust model. In a gateway-only auth model, the gateway validates and strips the JWT, forwarding only `X-User-ID` and `X-User-Roles` headers — backends trust these headers implicitly and skip their own JWT validation. This is simpler but creates a trust boundary: any service that can make internal network calls can forge `X-User-ID`. In a zero-trust model, the gateway forwards the original JWT and backends validate independently — more secure but every backend needs JWT validation logic. The design here uses gateway-only auth (strips JWT, adds headers) which is appropriate when internal network access is already controlled.
 
 **Q: How do you debug why a specific request is being routed incorrectly?**
+**Short:** Turn on TRACE logging for the gateway package, log the matched route ID in a global filter, and inspect the actuator gateway endpoints.
 
 A: Enable `logging.level.org.springframework.cloud.gateway=TRACE` to log every predicate evaluation and route match decision. In production where TRACE is too verbose, add a `GlobalFilter` that logs the matched route ID (`exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR)`) at INFO level. Hit `/actuator/gateway/routes` to inspect all configured routes and their predicates. Hit `/actuator/gateway/globalfilters` to see all active global filters and their execution order.
 
 **Q: Why does Gateway's retry filter default to GET-only, and when is it safe to widen it?**
+**Short:** A retried write can repeat a side effect that already happened, so widen retries only when the backend deduplicates with an idempotency key.
 
 A: Because a retried write can duplicate a side effect the backend already applied — a `BAD_GATEWAY` can mean the response was lost after the write succeeded, not that the write never happened. `RetryGatewayFilterFactory.RetryConfig` defaults `methods` to `{GET}` for this reason; widening it to include POST/PUT/DELETE is only safe when the backend can deduplicate, typically via a client-supplied `Idempotency-Key` that the backend stores and checks before processing (§4.7). Without that, a widened retry filter is a "why did the customer get charged twice" incident waiting to happen (War Story 5).
 
 **Q: Why is the httpclient connection pool's default `type` dangerous at scale, and how would you catch it in review?**
+**Short:** The default elastic pool ignores max-connections and grows without bound, so require an explicit pool.type=fixed in review.
 
 A: `pool.type` defaults to `elastic`, under which `pool.max-connections` is silently ignored and the pool grows on demand instead of providing backpressure. A slow backend then converts into unbounded connection growth toward it rather than a bounded queue at the gateway, which is the precursor to the pending-connections symptom in §8's Runbook 5. Catch it by grepping route/property config for an explicit `pool.type=fixed` and failing review if it is absent — the property namespace is also easy to get wrong (`server.webflux.httpclient.pool.*`, not the old unnamespaced form, §2), so a config that "looks right" can still bind to nothing.
 
 **Q: What operational risk does upgrading Spring Boot independently of the Spring Cloud release train create?**
+**Short:** BOM order can silently run a different Boot patch, and a Boot outside the train's range compiles but fails at startup with NoSuchMethodError.
 
-A: A release train declares a *range* of supported Boot generations — 2025.1 "Oakwood" supports 4.0.x and 4.1.x from 2025.1.2 onward (§5) — while each of its patches is built against one specific Boot patch, 2025.1.3 against Boot 4.0.8. Two distinct risks follow. Inside the supported range the risk is silent: `spring-cloud-dependencies` manages the Boot version it was built against, and Maven honours the first BOM that declares an artifact, so importing it ahead of `spring-boot-dependencies` runs 4.0.8 while the project believes it is on 4.1. Outside the supported range the risk is real breakage, and it compiles cleanly — binary incompatibility is a runtime concern, not a compile-time one — then fails at startup with `NoSuchMethodError`/`NoClassDefFoundError` inside Gateway's autoconfiguration (War Story 4). The guard for both is a CI check that fails the build when the resolved Boot and Cloud BOM versions are not a documented-compatible pair (§8(d)), asserting on the *resolved* version rather than the declared one, since that is precisely what BOM ordering changes.
+A: A release train declares a *range* of supported Boot generations — 2025.1 "Oakwood" supports 4.0.x and 4.1.x, and 2026.0 supports 4.2.x (§5) — while each of its patches is built against one specific Boot patch, 2025.1.5 against Boot 4.0.10. Two distinct risks follow. Inside the supported range the risk is silent: `spring-cloud-dependencies` manages the Boot version it was built against, and Maven honours the first BOM that declares an artifact, so importing it ahead of `spring-boot-dependencies` runs 4.0.10 while the project believes it is on 4.1. Outside the supported range the risk is real breakage, and it compiles cleanly — binary incompatibility is a runtime concern, not a compile-time one — then fails at startup with `NoSuchMethodError`/`NoClassDefFoundError` inside Gateway's autoconfiguration (War Story 4). The guard for both is a CI check that fails the build when the resolved Boot and Cloud BOM versions are not a documented-compatible pair (§8(d)), asserting on the *resolved* version rather than the declared one, since that is precisely what BOM ordering changes.
 
 **Q: How do you test gateway route matching and filter behavior without standing up real backend services?**
+**Short:** Drive the gateway with WebTestClient against WireMock or MockWebServer stubs, and unit-test filters and key resolvers on a MockServerWebExchange.
 
 A: Bind `WebTestClient` to the running `RouteLocator`/application context (`@SpringBootTest(webEnvironment = RANDOM_PORT)`) and stub the backends with WireMock or `MockWebServer`, asserting on the resolved status code, forwarded headers, and rewritten path rather than on real service behavior. For filter logic in isolation — a `KeyResolver`, a custom `GatewayFilterFactory` like §4.9's — unit-test the class directly against a `MockServerWebExchange`, which needs no HTTP server at all and runs in milliseconds. Reserve a full Testcontainers-backed integration test for the handful of paths where the route DSL, a real Redis rate limiter, and a real circuit breaker all need to be exercised together.
 
 **Q: How would you change §4.4's `RateLimiterKeyResolver` to rate-limit per tenant instead of per user?**
+**Short:** Build the key from a tenant claim already in the JWT, and chain a tenant bucket and a user bucket when you need limits at both levels.
 
 A: Resolve the key from a tenant identifier instead of (or in addition to) the user ID — typically a claim already present in the JWT (`claims.get("tenantId")`) rather than a separate lookup, so the resolver stays a pure, non-blocking `Mono.just(...)` and does not reintroduce the blocking-call trap from §4.3. Compose the key as `tenant:{tenantId}` for a shared tenant-wide budget, or `tenant:{tenantId}:user:{userId}` for per-user limits within a tenant's overall envelope — the latter needs two `RedisRateLimiter` checks (tenant bucket and user bucket) chained in the filter, since Gateway's built-in filter only checks one bucket per route. The routing decision (which plan/tier a tenant is on) is a config lookup, not a code change, if the per-tenant limit values live in a database the `RateLimiterKeyResolver` can read from a cached, periodically-refreshed map rather than querying per request.
 
 **Q: Does rate limiting stay correct while the gateway fleet itself is scaling up or down during a rolling deploy?**
+**Short:** Yes, because the token bucket lives in Redis, so the limit holds no matter how many gateway instances are running.
 
 A: Yes, and this is precisely why §5 chose Redis over a per-JVM counter (War Story 3): the token bucket lives in Redis, not in any one gateway instance, so the configured limit (100 req/sec, burst 200) is enforced against the shared bucket regardless of whether 2 instances or 6 are currently serving traffic. A per-JVM counter would have made this worse during a rolling deploy, not just steady-state — each new pod starts with its own fresh counter, so a deploy would transiently multiply the effective limit by however many old-and-new instances briefly coexist. The one thing that *does* need attention during a rolling deploy is in-flight requests on terminating pods: configure a graceful shutdown period (`server.shutdown=graceful` with a `spring.lifecycle.timeout-per-shutdown-phase`) so Kubernetes stops routing new traffic to a pod before it stops accepting the requests already in its Netty accept queue.
 
 **Q: Why can't the fallback controller in §4.6 just return the same body shape for every route's failure?**
+**Short:** Each route's caller needs to know whether a retry is safe, how long to wait, and whether the operation may have partly succeeded.
 
 A: A generic `{"error": "SERVICE_UNAVAILABLE"}` loses information the caller needs to act correctly: whether a retry is safe (it usually is for a read-only order-status lookup, almost never for a payment charge), how long to back off (`retryAfterSeconds`, tuned per route to that backend's typical recovery time), and whether the operation might have partially succeeded (the payments fallback in §4.6 explicitly states the payment was NOT processed, because a generic message would leave the caller unsure whether to retry a checkout and risk a double charge). The fallback response is part of each route's contract with its caller, not boilerplate — it deserves the same route-specific thought as the route's rate limit or circuit-breaker threshold.

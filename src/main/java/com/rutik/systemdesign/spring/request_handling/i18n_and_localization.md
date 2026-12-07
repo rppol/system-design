@@ -88,7 +88,7 @@ uses a `LocaleContextResolver` and reads locale from the `ServerWebExchange`.
 
 ---
 
-## 4. The Collaborators
+## 4. Types / Architectures / Strategies
 
 ### MessageSource implementations
 
@@ -527,7 +527,7 @@ Use the immutable `java.time.DateTimeFormatter`.
 
 ---
 
-## 11. Technologies, Tools & Best Practices
+## 11. Technologies & Tools
 
 | Component | Role |
 |-----------|------|
@@ -541,23 +541,7 @@ Use the immutable `java.time.DateTimeFormatter`.
 | `@DateTimeFormat` / `@NumberFormat` | Locale-aware binding/rendering |
 | `java.time.DateTimeFormatter` / `NumberFormat` | Thread-safe locale formatting |
 | `MessageSourceAware` | Bean callback to receive the `MessageSource` |
-
-**Best practices:**
-1. **Never hardcode user-facing text** — controllers, exceptions, emails, and
-   validation all reference codes resolved via `MessageSource`.
-2. **Always ship a complete default `messages.properties`** so hierarchical fallback
-   never misses; layer `messages_xx.properties` on top.
-3. **Set UTF-8 encoding** on the bundles and files to avoid accent mojibake.
-4. **Double single quotes** in any bundle string that takes args (`MessageFormat`).
-5. **Use `java.time` formatters, never `SimpleDateFormat`** — thread-safe and
-   locale-aware.
-6. **Store instants in UTC, render in the user's timezone** via
-   `LocaleContextHolder.getTimeZone()` (MVC) or the exchange (WebFlux).
-7. **Pick a mutable resolver (Cookie/Session)** only when users must override
-   language; otherwise the stateless `AcceptHeaderLocaleResolver` default is best.
-8. **In WebFlux, read locale from the exchange**, not `LocaleContextHolder`.
-9. **Wire `LocalValidatorFactoryBean` to the `MessageSource`** so validation errors
-   are localized alongside everything else.
+| `ResourceBasedMessageSourceConfigurer` | Boot 4.2+: applies `spring.messages.*` to a `MessageSource` bean you define yourself |
 
 ---
 
@@ -601,7 +585,7 @@ It is a `HandlerInterceptor` whose `preHandle` reads a request parameter (defaul
 
 **Q: How does Spring Boot auto-configure the `MessageSource`?**
 **Short:** Boot's MessageSourceAutoConfiguration creates a ResourceBundleMessageSource from spring.messages.* properties.
-Boot's `MessageSourceAutoConfiguration` creates a `ResourceBundleMessageSource` unless you define your own `MessageSource` bean. It is configured from `spring.messages.*` — `basename` (default `messages`), `encoding` (UTF-8), `cache-duration`, and `fallback-to-system-locale`. So placing `messages.properties` and `messages_fr.properties` on the classpath is enough for i18n to work with no Java config. Define an explicit bean only to switch to the reloadable implementation or tune behaviors like use-code-as-default.
+Boot's `MessageSourceAutoConfiguration` creates a `ResourceBundleMessageSource` unless you define your own `MessageSource` bean. It is configured from `spring.messages.*` — `basename` (default `messages`), `encoding` (UTF-8), `cache-duration`, and `fallback-to-system-locale`. So placing `messages.properties` and `messages_fr.properties` on the classpath is enough for i18n to work with no Java config. Define an explicit bean only to switch to the reloadable implementation or tune behaviors like use-code-as-default. Since Boot 4.2, Boot also auto-configures a `ResourceBasedMessageSourceConfigurer` that applies `spring.messages.*` to a custom `AbstractResourceBasedMessageSource`, so a reloadable bean you define keeps the configured basenames, encoding, and cache duration.
 
 **Q: How do you make Bean Validation messages locale-aware?**
 **Short:** Wire a LocalValidatorFactoryBean with setValidationMessageSource so Bean Validation resolves via Spring's MessageSource.
@@ -630,3 +614,79 @@ By default the `MessageSource` throws `NoSuchMessageException` when no bundle in
 **Q: What is the fallback order when resolving a message for locale `fr_FR`?**
 **Short:** MessageSource tries the most specific bundle first, widening from messages_fr_FR to messages_fr to messages.
 The `MessageSource` tries the most specific bundle first and widens: `messages_fr_FR.properties`, then `messages_fr.properties`, then the default `messages.properties`. Within each, the code is looked up; the first hit wins. This is why a complete default bundle guarantees resolution even when a specific translation is missing a key, and why you only need to translate the deltas per locale.
+
+---
+
+## 13. Best Practices
+
+1. **Never hardcode user-facing text** — controllers, exceptions, emails, and
+   validation all reference codes resolved via `MessageSource`.
+2. **Always ship a complete default `messages.properties`** so hierarchical fallback
+   never misses; layer `messages_xx.properties` on top.
+3. **Set UTF-8 encoding** on the bundles and files to avoid accent mojibake.
+4. **Double single quotes** in any bundle string that takes args (`MessageFormat`).
+5. **Use `java.time` formatters, never `SimpleDateFormat`** — thread-safe and
+   locale-aware.
+6. **Store instants in UTC, render in the user's timezone** via
+   `LocaleContextHolder.getTimeZone()` (MVC) or the exchange (WebFlux).
+7. **Pick a mutable resolver (Cookie/Session)** only when users must override
+   language; otherwise the stateless `AcceptHeaderLocaleResolver` default is best.
+8. **In WebFlux, read locale from the exchange**, not `LocaleContextHolder`.
+9. **Wire `LocalValidatorFactoryBean` to the `MessageSource`** so validation errors
+   are localized alongside everything else.
+
+---
+
+## 14. Case Study
+
+**Scenario: a checkout API that answered French users in English**
+
+A retail API serves 9 locales from one Spring Boot 4 service at about 1,200 requests per
+second. The web client sends `?lang=fr` on the first page and `Accept-Language` on every
+call. After a release, support tickets from France rose from about 5 a week to about 140:
+validation errors on the checkout form came back in English, while page text was French.
+
+**Root cause.** Two defaults combined. The service used the default
+`AcceptHeaderLocaleResolver`, so `LocaleChangeInterceptor` could not store the `?lang=fr`
+choice and the locale fell back to each request's header. Many French users ran
+English-language browsers, so the header said `en-US`. Validation messages also came from
+Hibernate Validator's own `ValidationMessages.properties`, not from the application
+`MessageSource`, so even a correct locale gave the validator's default English text for
+custom constraints.
+
+```java
+// BROKEN: read-only resolver, validator not connected to the app's bundles
+@Bean
+LocaleResolver localeResolver() {
+    return new AcceptHeaderLocaleResolver();   // setLocale() throws, ?lang=fr is lost
+}
+```
+
+```java
+// FIXED: store the user's choice in a cookie, and route validation through MessageSource
+@Bean
+LocaleResolver localeResolver() {
+    CookieLocaleResolver resolver = new CookieLocaleResolver("LOCALE");
+    resolver.setDefaultLocale(Locale.ENGLISH);
+    resolver.setCookieMaxAge(Duration.ofDays(365));
+    return resolver;
+}
+
+@Bean
+LocalValidatorFactoryBean validator(MessageSource messageSource) {
+    LocalValidatorFactoryBean bean = new LocalValidatorFactoryBean();
+    bean.setValidationMessageSource(messageSource);   // {checkout.zip.invalid} now resolves per locale
+    return bean;
+}
+```
+
+**Result.** The cookie keeps the explicit choice across requests and pods with no server
+state, and the header is used only when no cookie exists. French tickets dropped back to
+about 5 a week within one release. The team added one MockMvc test per locale that posts an
+invalid form with `Accept-Language: en-US` plus the `LOCALE=fr` cookie and asserts a French
+`ProblemDetail.detail`, so a later resolver change fails the build and not production.
+
+**Lesson.** Locale has two sources, the user's stated choice and the browser header, and
+the default resolver honors only the header. Decide which one wins, store the choice in a
+mutable resolver, and connect every text producer (controllers, exceptions, validation) to
+the same `MessageSource`.

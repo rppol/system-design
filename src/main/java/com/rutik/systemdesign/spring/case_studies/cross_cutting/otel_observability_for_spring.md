@@ -71,10 +71,25 @@ entire distributed request into a single trace tree.
 An exemplar is a specific trace ID embedded in a metric data point. When Prometheus scrapes
 a histogram bucket that includes an exemplar, Grafana can show a button "View trace" next to
 any P99 spike — jumping directly from the aggregate metric anomaly to the specific slow request.
+Prometheus keeps exemplars in a fixed-size in-memory circular buffer, turned on with
+`--enable-feature=exemplar-storage` and sized by `storage.exemplars.max_exemplars` (default
+100000). It writes them to the WAL and replays them on restart, but never compacts them into
+blocks, so old exemplars drop out of the buffer while their metric samples stay.
 
 ---
 
-## 4. Dependencies and Configuration
+## 4. Types / Architectures / Strategies
+
+A Spring service can produce OpenTelemetry data in three ways:
+
+| Strategy | What creates the spans | Use it for |
+|----------|------------------------|------------|
+| Micrometer Observation (`spring-boot-starter-opentelemetry`) | Spring's own instrumentation plus `@Observed` and `Observation` calls, bridged to the OTel SDK | The default for a Spring Boot service |
+| OpenTelemetry Java agent (`-javaagent`) | Bytecode instrumentation of 100+ libraries, no code change | Services you cannot change, or broad library coverage |
+| Manual OTel SDK (`Tracer`, `TextMapPropagator`) | Your own code | Transports that no instrumentation covers |
+
+Do not combine the agent with the Micrometer bridge for the same calls (see §8). The rest of
+this section sets up the first strategy.
 
 ### 4.1 Maven dependencies (versions managed by the Spring Boot BOM)
 
@@ -117,10 +132,18 @@ management:
     sampling:
       probability: 0.1           # 10% sample rate in production; 1.0 in dev
   opentelemetry:
+    enabled: true                            # false when a -javaagent already owns instrumentation (§8)
     tracing:
+      sampler: parent-based-trace-id-ratio    # honours management.tracing.sampling.probability above
       export:
         otlp:
           endpoint: http://otel-collector:4318/v1/traces
+      limits:
+        max-attributes: 64
+        max-attribute-value-length: 256
+    logging:
+      limits:
+        max-attributes: 64
   otlp:
     metrics:
       export:
@@ -129,16 +152,9 @@ management:
     metrics:
       export:
         enabled: true             # /actuator/prometheus endpoint
-  opentelemetry:
-    enabled: true                            # false when a -javaagent already owns instrumentation (§8)
-    tracing:
-      sampler: parent-based-trace-id-ratio    # honours management.tracing.sampling.probability above
-      limits:
-        max-attributes: 64
-        max-attribute-value-length: 256
-    logging:
-      limits:
-        max-attributes: 64
+  observations:
+    annotations:
+      enabled: true               # auto-configures ObservedAspect for @Observed
   endpoints:
     web:
       exposure:
@@ -258,16 +274,9 @@ public class OrderService {
 }
 ```
 
-`@Observed` requires `ObservedAspect` bean:
-```java
-@Configuration
-public class ObservabilityConfig {
-    @Bean
-    public ObservedAspect observedAspect(ObservationRegistry registry) {
-        return new ObservedAspect(registry);
-    }
-}
-```
+`@Observed` needs an `ObservedAspect` bean and `spring-boot-starter-aspectj` on the classpath.
+Spring Boot creates the aspect when `management.observations.annotations.enabled=true` (§4.2).
+The property is `false` by default, and without it `@Observed` does nothing and logs no warning.
 
 ---
 
@@ -363,19 +372,36 @@ orphaned — the harder half of the bug to notice.
 
 ### 6.4 Propagating trace context through Kafka
 
+Spring for Apache Kafka has Micrometer observation built in, but it is off until you set two
+properties. With them set, `KafkaTemplate` writes `traceparent` into the record headers and each
+`@KafkaListener` call runs inside a child span, with no code:
+
+```yaml
+spring:
+  kafka:
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+```
+
+The manual form below is for a transport the observation does not cover, such as a raw
+`KafkaConsumer` poll loop. Inject the `OpenTelemetry` bean that Spring Boot configures. Do not
+use `GlobalOpenTelemetry`, which Spring Boot does not set.
+
 ```java
 // Producer: inject traceparent into Kafka message headers
 @Component
 public class OrderEventPublisher {
     private final KafkaTemplate<String, OrderEvent> kafkaTemplate;
-    private final Tracer tracer;
+    private final OpenTelemetry openTelemetry;
 
     public void publish(OrderEvent event) {
         ProducerRecord<String, OrderEvent> record =
             new ProducerRecord<>("order.events", event.orderId(), event);
 
         // Inject OTel context as W3C traceparent header
-        TextMapPropagator propagator = GlobalOpenTelemetry.getPropagators().getTextMapPropagator();
+        TextMapPropagator propagator = openTelemetry.getPropagators().getTextMapPropagator();
         propagator.inject(Context.current(), record.headers(),
             (headers, key, value) -> headers.add(key, value.getBytes(StandardCharsets.UTF_8)));
 
@@ -386,12 +412,13 @@ public class OrderEventPublisher {
 // Consumer: extract traceparent and create child span
 @Component
 public class OrderEventConsumer {
-    private final Tracer tracer;
+    private final OpenTelemetry openTelemetry;
+    private final Tracer tracer;   // openTelemetry.getTracer("order-consumer")
 
     @KafkaListener(topics = "order.events", groupId = "payment-service")
     public void consume(ConsumerRecord<String, OrderEvent> record) {
         // Extract OTel context from Kafka headers
-        TextMapPropagator propagator = GlobalOpenTelemetry.getPropagators().getTextMapPropagator();
+        TextMapPropagator propagator = openTelemetry.getPropagators().getTextMapPropagator();
         Context extractedContext = propagator.extract(Context.current(), record.headers(),
             (headers, key) -> {
                 Header header = headers.lastHeader(key);
@@ -417,8 +444,9 @@ public class OrderEventConsumer {
 }
 ```
 
-Spring Kafka 3.x with `io.micrometer:micrometer-tracing-bridge-otel` auto-instruments Kafka
-consumers — the above manual propagation is only needed for custom or legacy listener code.
+With the two `observation-enabled` properties set, Spring for Apache Kafka 4.x instruments
+`KafkaTemplate` and `@KafkaListener` through the same `ObservationRegistry`, so the manual code
+above is needed only for clients that Spring does not wrap.
 
 ---
 
@@ -430,16 +458,10 @@ public class MetricsConfig {
 
     @Bean
     public MeterRegistryCustomizer<PrometheusMeterRegistry> prometheusCustomizer() {
-        return registry -> {
-            registry.config()
-                .commonTags("service", "order-service", "region", "us-east-1")
-                // Enable exemplars (links metrics → traces in Grafana)
-                .onMeterAdded(meter -> {
-                    if (meter instanceof Timer timer) {
-                        timer.record(() -> {}); // warm up
-                    }
-                });
-        };
+        return registry -> registry.config()
+            .commonTags("service", "order-service", "region", "us-east-1");
+        // No exemplar switch here: with Micrometer Tracing on the classpath, Spring Boot gives
+        // the Prometheus registry a span-context supplier, and exemplars follow from that.
     }
 }
 
@@ -453,7 +475,7 @@ public class OrderMetrics {
             .description("Time to process an order end-to-end")
             .tag("service", "order")
             .publishPercentiles(0.5, 0.95, 0.99)
-            .publishPercentileHistogram()   // enables OTel histogram + Prometheus native histograms
+            .publishPercentileHistogram()   // classic _bucket series, which carry the exemplars
             .register(registry);
     }
 
@@ -464,6 +486,12 @@ public class OrderMetrics {
     }
 }
 ```
+
+Spring Boot attaches exemplars only for sampled traces by default
+(`management.tracing.exemplars.include=sampled-traces`). Prometheus reads them only when it
+scrapes the OpenMetrics format and runs with `--enable-feature=exemplar-storage`. It keeps them
+in a fixed-size in-memory circular buffer (`storage.exemplars.max_exemplars`, default 100000),
+writes them to the WAL for replay on restart, and never compacts them into blocks.
 
 In Grafana, a histogram panel with exemplars shows each data point as a dot; clicking the
 dot opens the associated trace in Tempo/Jaeger — navigating from "P99 spike at 14:32" directly
@@ -522,7 +550,7 @@ the same 32-char hex appears in all three backends.
 
 | Approach | Pros | Cons | When to use |
 |----------|------|------|-------------|
-| Micrometer Observation API | Single API for all signals; auto-exemplars; Spring native since Boot 3.0 | `ObservedAspect` bean must be registered by hand for `@Observed` | Default for new Spring Boot services |
+| Micrometer Observation API | Single API for all signals; auto-exemplars; Spring native since Boot 3.0 | `@Observed` does nothing until `management.observations.annotations.enabled=true` | Default for new Spring Boot services |
 | Manual OTel SDK | Full control; works with any framework | Verbose; requires SDK knowledge | Kafka consumers, non-Spring code |
 | OTel Java Agent | Zero code changes; auto-instruments 100+ libraries | Black-box; harder to debug instrumentation; must not run alongside the Micrometer bridge (double spans, possible `ClassCastException`) | Existing services, quick migration |
 | Zipkin/Brave bridge | Zipkin compatibility | No OTel native; cannot use OTLP directly | Services already committed to Zipkin |
@@ -550,7 +578,7 @@ and the bridge are not meant to both create spans for the same call.
 - Very high throughput (> 100k req/s) where even 1% sampling overhead is measurable
 
 ### Avoid OTel agent when:
-- The service uses security managers or restricted classloaders (agent can't attach)
+- The service is compiled to a GraalVM native image (a `-javaagent` cannot attach to it)
 - The service binary size is tightly constrained (edge/embedded)
 - You need precise control over span boundaries (agent's auto-spans may be coarser)
 
@@ -602,7 +630,9 @@ needs an explicit `ContextExecutorService.wrap()` call.
 100% sampling on a 10,000 req/s service generates 10,000 spans/s. At ~1 KB per span serialised
 to OTLP: 10 MB/s of trace data → 864 GB/day. Even at 10× compression: 86 GB/day of storage.
 At cloud storage costs, that's $2,500/month for traces alone. Use 1–10% head-based sampling in
-production; force-sample all error requests via `TraceStateBasedSampler`.
+production, and keep every error trace with a `status_code` policy in the OTel Collector's
+`tail_sampling` processor. A head sampler in the app cannot do this, because it decides before
+the request has failed.
 
 ---
 
@@ -646,15 +676,15 @@ bean in test configuration and assert that expected spans/metrics are emitted.
 | Tool | Role | Notes |
 |------|------|-------|
 | `spring-boot-starter-opentelemetry` | OTel starter | Bundles the Micrometer Tracing bridge, OTel SDK, and OTLP exporter |
-| Micrometer 1.17 | Metrics API + Observation API | Spring Boot 4.x auto-configures |
-| Micrometer Tracing 1.7 | Tracing abstraction (OTel or Brave) | `micrometer-tracing-bridge-otel` for OTel |
-| OpenTelemetry Java SDK 1.30+ | OTel SDK implementation | Auto-configured by Spring Boot with `opentelemetry-exporter-otlp` |
-| OTel Java Agent | Zero-code auto-instrumentation | `opentelemetry-javaagent.jar` on classpath; do not run alongside the bridge (§8) — set `management.opentelemetry.enabled=false` |
+| Micrometer | Metrics API + Observation API | Spring Boot 4.2 manages 1.18 and auto-configures it |
+| Micrometer Tracing | Tracing abstraction (OTel or Brave) | `micrometer-tracing-bridge-otel` for OTel; Boot 4.2 manages 1.8 |
+| OpenTelemetry Java SDK | OTel SDK implementation | Auto-configured by Spring Boot; Boot 4.2 manages 1.68 |
+| OpenTelemetry Java Agent | Zero-code auto-instrumentation | Attach with `-javaagent:opentelemetry-javaagent.jar`; do not run alongside the bridge (§8), set `management.opentelemetry.enabled=false` |
 | OTel Collector | Pipeline: receive → transform → export | Run as sidecar or centrally; supports tail-based sampling |
 | Prometheus | Metrics storage + alerting | `micrometer-registry-prometheus` exposes `/actuator/prometheus` |
 | Grafana Tempo | Distributed trace backend | OTLP-native; integrates with Prometheus exemplars |
 | Grafana Loki | Log aggregation | Correlates logs via `traceId` label |
-| Jaeger | Trace UI + storage | OTLP-native since Jaeger 1.35 |
+| Jaeger | Trace UI + storage | Jaeger v2 is built on the OTel Collector and takes OTLP natively |
 | logstash-logback-encoder | JSON log formatting with MDC | Includes `traceId`/`spanId` from Micrometer Tracing MDC |
 | Spring Boot Actuator | Health + metrics endpoints | Auto-configures `/actuator/prometheus`, `/actuator/health` |
 
@@ -662,17 +692,21 @@ bean in test configuration and assert that expected spans/metrics are emitted.
 
 ## 12. Interview Questions with Answers
 
-**Q1. What is OpenTelemetry and how does it relate to Micrometer in a Spring Boot application?**
+**Q: What is OpenTelemetry and how does it relate to Micrometer in a Spring Boot application?**
+**Short:** OpenTelemetry is the vendor-neutral standard and SDK; Micrometer is the API the Spring app calls, and its OTel bridge hands spans to the OTel SDK for export.
+
 OpenTelemetry is a vendor-neutral CNCF standard for observability that defines APIs, SDKs, and
 the OTLP protocol for metrics, traces, and logs. Micrometer is Spring's own abstraction for
-metrics (since Spring Boot 1.5) and tracing (since Spring Boot 3.0). In Spring Boot 3.x,
+metrics (since Spring Boot 1.5) and tracing (since Spring Boot 3.0). In Spring Boot 4.x,
 Micrometer acts as the application-level API, and its OTel bridge (`micrometer-tracing-bridge-otel`)
 delegates to the OTel Java SDK for actual span creation and OTLP export. Applications use
 Micrometer's `ObservationRegistry` or `@Observed` annotation; the OTel SDK handles propagation,
 sampling, and export. This separation means you can swap OTel for Brave (Zipkin) without
 changing application code.
 
-**Q2. Explain the W3C `traceparent` header format and how it enables distributed tracing.**
+**Q: How is the W3C `traceparent` header built, and how does it enable distributed tracing?**
+**Short:** traceparent carries version, a 128-bit trace-id, the caller's 64-bit span-id and flags, so every service joins its spans to one trace.
+
 The `traceparent` header is a standardised format for propagating trace context across HTTP
 service boundaries. It has the format `00-<trace-id>-<parent-span-id>-<flags>`, where
 `trace-id` is a 128-bit hex value identifying the entire distributed trace, `parent-span-id`
@@ -682,8 +716,10 @@ the sampling flag). Any service that receives this header creates a child span w
 downstream calls, Kafka messages, and log MDC — creating a queryable key that links all
 signals for a single user request across any number of services.
 
-**Q3. What is the Micrometer Observation API and what does it provide over using `Timer` directly?**
-The Observation API (Spring Boot 3.2+, Micrometer 1.12+) is a unified abstraction that
+**Q: What is the Micrometer Observation API and what does it provide over using `Timer` directly?**
+**Short:** One Observation call produces a timer, a span, MDC trace IDs and error details, where a Timer only records a duration.
+
+The Observation API (Spring Boot 3.0+, Micrometer 1.10+) is a unified abstraction that
 emits metrics (Timer), trace spans, and log events from a single `Observation.start()/stop()`
 call. Using `Timer` directly only records a duration metric. `Observation` additionally: starts
 and closes a span (inheriting the current trace context), populates MDC with `traceId`/`spanId`
@@ -692,7 +728,9 @@ applies both `ObservationHandler` and `ObservationFilter` pipelines for cross-cu
 like sampling and tag enrichment. Use `@Observed` for simple method-level instrumentation;
 use manual `Observation` when you need to add event markers or high-cardinality span attributes.
 
-**Q4. How do you propagate trace context through a `@Async` method in Spring?**
+**Q: How do you propagate trace context through a `@Async` method in Spring?**
+**Short:** Set spring.task.execution.propagate-context=true or a ContextPropagatingTaskDecorator, and wrap plain executors with ContextExecutorService.
+
 Turn propagation on, because it is off by default. For Spring Boot's auto-configured
 executor, set `spring.task.execution.propagate-context=true`, which applies
 `ContextPropagatingTaskDecorator`; for a `ThreadPoolTaskExecutor` bean you define, set that
@@ -704,7 +742,9 @@ ContextSnapshot.captureAll(registry))`, or `ContextSnapshot.captureAll(registry)
 for a single `CompletableFuture` stage built outside `@Async`. Without propagation on those
 unmanaged paths, their log lines have no `traceId`, breaking log correlation for that work.
 
-**Q5. What is the difference between low-cardinality and high-cardinality key values in Micrometer Observation?**
+**Q: What is the difference between low-cardinality and high-cardinality key values in Micrometer Observation?**
+**Short:** Low-cardinality values have a small bounded set and become metric labels; high-cardinality values such as order IDs go only on spans.
+
 Low-cardinality key values have a bounded, small set of possible values (e.g., HTTP method: GET/POST/DELETE,
 payment status: success/failure/timeout) and are safe to use as metric labels because they create
 a bounded number of time series in Prometheus. High-cardinality key values have unbounded value sets
@@ -715,18 +755,26 @@ in traces (where per-request values are expected) but are never added to metric 
 A practical rule: if a value can appear more than 100 distinct times per day, treat it as high
 cardinality.
 
-**Q6. How do exemplars link Prometheus metrics to distributed traces?**
+**Q: How do exemplars link Prometheus metrics to distributed traces?**
+**Short:** An exemplar attaches the active trace ID to a histogram bucket sample, so Grafana can open the exact trace behind a latency spike.
+
 An exemplar is a single trace ID (and optionally timestamp + value) embedded in a histogram
 bucket's data point when that observation is recorded while a span is active. When Prometheus
 scrapes the `/actuator/prometheus` endpoint and sees a histogram bucket with an exemplar,
-it stores the trace ID alongside the metric value. Grafana can then display exemplar dots on
+it stores the trace ID alongside the metric value, if it runs with
+`--enable-feature=exemplar-storage`. The store is a fixed-size in-memory circular buffer
+(`storage.exemplars.max_exemplars`, default 100000) that is written to the WAL and replayed on
+restart but never compacted into blocks, so exemplars are short-lived next to the samples. Grafana can then display exemplar dots on
 time-series panels; clicking a dot opens the trace in Tempo/Jaeger for that specific request.
 This creates a direct navigation path from "P99 latency spike at 14:32 UTC" to "the specific
 request that was slow." Micrometer Tracing automatically attaches exemplars to `Timer` and
-`DistributionSummary` recordings when a span is active — no additional code required if
-`micrometer-tracing-bridge-otel` is on the classpath.
+`DistributionSummary` recordings when a sampled span is active, with no additional code when
+`micrometer-tracing-bridge-otel` is on the classpath. Exemplars appear only on the classic
+`_bucket` series, so the timer needs `publishPercentileHistogram()`.
 
-**Q7. Describe a sampling strategy for a service handling 50,000 requests/minute.**
+**Q: What sampling strategy would you use for a service handling 50,000 requests/minute?**
+**Short:** Sample 5% at the head with ParentBased(TraceIdRatioBased), and keep errors, slow requests and flagged requests with tail sampling in the Collector.
+
 At 50,000 req/min, 100% sampling generates 50,000 spans/min ≈ 833 spans/sec. At ~1 KB/span,
 that's 50 MB/min of trace data — likely acceptable for a day or two but expensive long-term.
 A practical strategy: (1) Head-based sampling at 5% for normal requests: record 2,500 traces/min.
@@ -734,21 +782,32 @@ A practical strategy: (1) Head-based sampling at 5% for normal requests: record 
 (3) Force-sample all requests taking > P99 latency threshold (e.g., >500ms) using a dynamic
 sampler that examines response time. (4) Force-sample all requests with `tracestate: priority=1`
 (propagated from a client that wants its request traced — e.g., a support engineer reproducing
-a bug). Implementation: OTel `ParentBasedSampler` wrapping a `TraceIdRatioBasedSampler(0.05)`
-with a custom `SamplerCompositeRule` for the force-sample conditions.
+a bug). Implementation: in the app, a `ParentBased(TraceIdRatioBased(0.05))` sampler for the
+baseline, plus a small custom `Sampler` that returns `RECORD_AND_SAMPLE` when the incoming
+`tracestate` carries `priority=1`. Rules (2) and (3) depend on the outcome, so a head sampler
+cannot apply them: export every span to the OTel Collector and let its `tail_sampling` processor
+keep traces that match a `status_code` (ERROR) or `latency` (>500ms) policy. All spans of one
+trace must reach the same Collector instance, usually through a `loadbalancing` exporter keyed
+on trace ID.
 
-**Q8. How do you add observability to a Kafka consumer without losing trace context?**
+**Q: How do you add observability to a Kafka consumer without losing trace context?**
+**Short:** Turn on Spring Kafka observation so traceparent travels in record headers, or inject and extract it yourself with a TextMapPropagator.
+
 Kafka messages do not carry HTTP headers natively, but OTel supports `TextMapPropagator` over
 arbitrary carrier types. The producer injects `traceparent` and `tracestate` as Kafka record
 headers (byte arrays). The consumer extracts these headers via `TextMapPropagator.extract()`,
 reconstructs the parent `Context`, and starts a child span with `setParent(extractedContext)`.
-Spring Kafka 3.x with `micrometer-tracing-bridge-otel` auto-propagates OTel context through
-`@KafkaListener` methods when the bridge is on the classpath — manual propagation is needed
-only for custom `ConsumerFactory` wiring or pre-3.x Spring Kafka versions. Log MDC is populated
+Spring for Apache Kafka 4.x does this for you once `spring.kafka.template.observation-enabled`
+and `spring.kafka.listener.observation-enabled` are `true`: the template writes the headers and
+each `@KafkaListener` call runs in a child span. Both are `false` by default, which is the usual
+reason consumer traces come out disconnected. Manual propagation is needed only for clients
+Spring does not wrap, such as a raw `KafkaConsumer` poll loop. Log MDC is populated
 automatically once the child span is set as current, so all log statements inside the listener
 method carry the original HTTP request's `traceId`.
 
-**Q9. What are the risks of using the OTel Java Agent vs manual Micrometer instrumentation?**
+**Q: What are the risks of using the OTel Java Agent vs manual Micrometer instrumentation?**
+**Short:** The agent risks version clashes with app OTel jars, library-level span boundaries, startup cost and hidden instrumentation.
+
 The OTel Java Agent instruments via bytecode manipulation at startup, requiring no code changes
 and auto-covering 100+ libraries. Risks: (1) Version conflicts — the agent bundles its own OTel
 SDK version that may clash with explicit OTel dependencies in the app, causing
@@ -761,13 +820,25 @@ scanning; problematic for Lambda/FaaS. (4) Debugging difficulty — agent-inject
 appear in source, making span naming opaque. Use the agent for legacy services with many
 dependencies; use manual Micrometer for new services where explicit control is preferred.
 
-**Q10. How would you validate that observability instrumentation works in a test?**
-Use `@SpringBootTest` with a `TestObservationRegistry` (Micrometer 1.12+) that captures all
-observations and assert against them:
+**Q: How would you validate that observability instrumentation works in a test?**
+**Short:** Register a TestObservationRegistry bean and assert the expected observation, or capture spans with an InMemorySpanExporter.
+
+Use `@SpringBootTest` with a `TestObservationRegistry` (from `micrometer-observation-test`)
+that captures all observations, and assert against them. Spring Boot does not create one: declare
+it as a bean, and the auto-configured `ObservationRegistry` backs off.
 
 ```java
 @SpringBootTest
 class OrderServiceObservabilityTest {
+
+    @TestConfiguration
+    static class ObservationTestConfig {
+        @Bean
+        TestObservationRegistry observationRegistry() {
+            return TestObservationRegistry.create();
+        }
+    }
+
     @Autowired TestObservationRegistry observationRegistry;
     @Autowired OrderService orderService;
 

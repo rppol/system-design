@@ -59,24 +59,29 @@ mocks silently ignore.
 | `@SpringBootTest` | Full application context | All dependencies |
 
 Use slices for unit-style integration tests (fast: <5s); use `@SpringBootTest` for end-to-end
-scenario tests. Testcontainers containers should be shared across the test suite with
-`@Container` + `static` to avoid starting/stopping them per test class.
+scenario tests. Declare `@Container` fields `static` so a container starts once per test class
+rather than once per test method, and share one container across the whole suite with a
+singleton started in a static block (§10, Pitfall 4).
 
 ### 3.2 Container reuse strategies
 
 | Strategy | Container lifecycle | Startup cost per test run |
 |----------|-------------------|--------------------------|
-| Per-test-class static `@Container` | Starts once per JVM fork | Fast (reused in same JVM) |
-| `@Testcontainers` + `@Container` instance | Per test class | Medium |
-| Testcontainers `withReuse(true)` | Persists across test runs (daemon) | Very fast (0 startup) |
-| `GenericContainer` in `@BeforeEach` | Per test method | Slow |
+| Singleton started in a static block (base class) | Once per JVM fork, removed by Ryuk at exit | Fastest in CI (one start for the suite) |
+| `@Testcontainers` + `static @Container` | Once per test class | Medium |
+| `@Testcontainers` + instance `@Container` | Once per test method | Slow |
+| Testcontainers `withReuse(true)` | Persists across test runs | Very fast locally (0 startup) |
 
-Use per-test-class static containers as the default; enable reuse (`withReuse(true)`) for
-development-time feedback speed.
+Use static containers per class for small suites and a singleton for large ones; enable reuse
+(`withReuse(true)`) only for local feedback speed.
 
 ---
 
-## 4. Setup and Configuration
+## 4. Types / Architectures / Strategies
+
+Three ways to put a real dependency behind a Spring test: a slice test with one container
+(§4.3), a full `@SpringBootTest` with every container wired by `@ServiceConnection` (§4.2,
+§6.1), and a WireMock container for HTTP APIs that have no container of their own (§6.5).
 
 ### 4.1 Maven dependencies (versions managed by the Spring Boot BOM)
 
@@ -86,21 +91,30 @@ development-time feedback speed.
     <artifactId>spring-boot-testcontainers</artifactId>
     <scope>test</scope>
 </dependency>
+<!-- Testcontainers 2.0 (Boot 4.2 manages 2.0.5): module artifacts carry a testcontainers- prefix -->
 <dependency>
     <groupId>org.testcontainers</groupId>
-    <artifactId>postgresql</artifactId>
+    <artifactId>testcontainers-junit-jupiter</artifactId>
     <scope>test</scope>
 </dependency>
 <dependency>
     <groupId>org.testcontainers</groupId>
-    <artifactId>kafka</artifactId>
+    <artifactId>testcontainers-postgresql</artifactId>
+    <scope>test</scope>
+</dependency>
+<dependency>
+    <groupId>org.testcontainers</groupId>
+    <artifactId>testcontainers-kafka</artifactId>
     <scope>test</scope>
 </dependency>
 <!-- There is no org.testcontainers:redis artifact. Use a GenericContainer on the
      redis image (as below), or the community module com.redis:testcontainers-redis. -->
+<!-- Boot 4 ships slice annotations in per-technology test starters:
+     spring-boot-starter-data-jpa-test brings @DataJpaTest, spring-boot-starter-kafka-test
+     brings the Kafka test support, and each pulls in spring-boot-starter-test. -->
 <dependency>
     <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-test</artifactId>
+    <artifactId>spring-boot-starter-data-jpa-test</artifactId>
     <scope>test</scope>
 </dependency>
 ```
@@ -109,9 +123,10 @@ development-time feedback speed.
 
 ```java
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.containers.KafkaContainer;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest
@@ -122,16 +137,15 @@ class OrderServiceIntegrationTest {
     // auto-configures spring.datasource.url, username, password
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres =
-        new PostgreSQLContainer<>("postgres:18-alpine");
+    static PostgreSQLContainer postgres =
+        new PostgreSQLContainer("postgres:18-alpine");
 
     // Auto-configures spring.kafka.bootstrap-servers.
     // org.testcontainers.kafka.KafkaContainer runs the official apache/kafka image in
-    // KRaft mode. The old org.testcontainers.containers.KafkaContainer is deprecated;
-    // for the Confluent image use org.testcontainers.kafka.ConfluentKafkaContainer.
+    // KRaft mode; for the Confluent image use org.testcontainers.kafka.ConfluentKafkaContainer.
     @Container
     @ServiceConnection
-    static KafkaContainer kafka = new KafkaContainer("apache/kafka:4.0.0");
+    static KafkaContainer kafka = new KafkaContainer("apache/kafka:4.4.0");
 
     // Redis works with @ServiceConnection too -- spring-boot-data-redis ships a
     // RedisContainerConnectionDetailsFactory. A plain GenericContainer needs the name
@@ -159,15 +173,14 @@ class OrderServiceIntegrationTest {
 ### 4.3 `@DataJpaTest` with Testcontainers (replace H2 entirely)
 
 ```java
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)  // don't replace with H2!
+@DataJpaTest   // default Replace.NON_TEST keeps the @ServiceConnection DataSource
 @Testcontainers
 class OrderRepositoryTest {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres =
-        new PostgreSQLContainer<>("postgres:18-alpine")
+    static PostgreSQLContainer postgres =
+        new PostgreSQLContainer("postgres:18-alpine")
             .withInitScript("test-data.sql");  // seed reference data
 
     @Autowired
@@ -207,8 +220,11 @@ class OrderRepositoryTest {
 }
 ```
 
-The `Replace.NONE` flag is critical — without it, `@DataJpaTest` replaces the datasource
-with H2 even if a Testcontainer provides a real PostgreSQL.
+`@DataJpaTest` replaces the `DataSource` with an embedded database unless it is a test
+database. Since Boot 3.4 the default, `Replace.NON_TEST`, treats a `@ServiceConnection`
+container, a `@DynamicPropertySource` URL and a Testcontainers JDBC URL as test databases and
+keeps them, so the test above needs no `@AutoConfigureTestDatabase`. Pitfall 1 shows the case
+that still needs `Replace.NONE`.
 
 ---
 
@@ -245,19 +261,21 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    start(["JVM start (surefire fork)"]) --> pg@{ icon: "logos:postgresql", form: "square", label: "Postgres<br/>Static @Container<br/>runs once per JVM fork", pos: "b", h: 44 }
-    start --> kafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>Static @Container starts", pos: "b", h: 44 }
-    pg --> t1["Test class 1 methods run\n@Transactional rolls back after each test"]
+    start(["JVM start (surefire fork)"]) --> pg@{ icon: "logos:postgresql", form: "square", label: "Postgres<br/>singleton started<br/>in a static block", pos: "b", h: 44 }
+    start --> kafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>singleton started<br/>in a static block", pos: "b", h: 44 }
+    pg --> t1["Test class 1 methods run<br/>@Transactional rolls back after each test"]
     kafka --> t1
-    t1 --> t2["Test class 2 methods run\nsame containers reused"]
+    t1 --> t2["Test class 2 methods run<br/>same containers reused"]
     t2 --> exit(["JVM exits -> containers stopped automatically by Ryuk"])
 
     class start,exit io
     class t1,t2 train
 ```
 
-The Ryuk container (started automatically by Testcontainers) monitors JVM lifecycle and
-kills orphaned containers even if the JVM crashes.
+The containers are singletons (§10, Pitfall 4), so every test class in the fork reuses them. A
+`static @Container` field would instead start and stop them once per class. The Ryuk container
+(started automatically by Testcontainers) monitors JVM lifecycle and kills orphaned containers
+even if the JVM crashes.
 
 ---
 
@@ -267,25 +285,27 @@ kills orphaned containers even if the JVM crashes.
 
 ```java
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureRestTestClient
+@Import(TestKafkaConsumer.class)
 @Testcontainers
 class OrderSagaIntegrationTest {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 
     @Container
     @ServiceConnection
-    static KafkaContainer kafka = new KafkaContainer("apache/kafka:4.0.0");
+    static KafkaContainer kafka = new KafkaContainer("apache/kafka:4.4.0");
 
     @Autowired
-    private TestRestTemplate restTemplate;
+    private RestTestClient restClient;
 
     @Autowired
     private OrderRepository orderRepository;
 
     @Autowired
-    private TestKafkaConsumer testConsumer;   // the @TestConfiguration bean from §6.2
+    private TestKafkaConsumer testConsumer;   // §6.2, registered by @Import above
 
     @Test
     void createOrder_shouldPublishEvent_andConsumerProcessesPayment()
@@ -297,12 +317,15 @@ class OrderSagaIntegrationTest {
 
         // Act: create order via REST endpoint
         CreateOrderRequest request = new CreateOrderRequest("customer-123", List.of("item-1"));
-        ResponseEntity<OrderResponse> response =
-            restTemplate.postForEntity("/api/orders", request, OrderResponse.class);
+        OrderResponse response = restClient.post().uri("/api/orders")
+            .body(request)
+            .exchange()
+            .expectStatus().isCreated()                       // Assert: HTTP 201
+            .expectBody(OrderResponse.class)
+            .returnResult().getResponseBody();
 
-        // Assert: HTTP 201 + order persisted in DB
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        UUID orderId = response.getBody().orderId();
+        // Assert: order persisted in DB
+        UUID orderId = response.orderId();
         Order savedOrder = orderRepository.findById(orderId).orElseThrow();
         assertThat(savedOrder.status()).isEqualTo(OrderStatus.PENDING);
 
@@ -317,15 +340,19 @@ class OrderSagaIntegrationTest {
 
 ### 6.2 `TestKafkaConsumer` — robust Kafka test helper
 
+A plain class under `src/test/java`, registered only by the `@Import` in §6.1. A `@Component`
+here would be picked up by any test whose component scan reaches the test package.
+`auto.offset.reset=earliest` lets the listener see a record sent before its partitions were
+assigned.
+
 ```java
-@Component
-@Profile("test")
 public class TestKafkaConsumer {
 
     private final Map<String, List<String>> received = new ConcurrentHashMap<>();
 
     @KafkaListener(topics = {"order.created", "order.paid", "order.cancelled"},
-                   groupId = "test-consumer-group")
+                   groupId = "test-consumer-group",
+                   properties = "auto.offset.reset=earliest")
     public void consume(ConsumerRecord<String, String> record) {
         received.computeIfAbsent(record.topic(), k -> new CopyOnWriteArrayList<>())
             .add(record.value());
@@ -355,13 +382,12 @@ public class TestKafkaConsumer {
 ```java
 // This test ONLY works on real PostgreSQL (H2 does not enforce REPEATABLE READ correctly)
 @DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 class InventoryTransactionTest {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 
     @Autowired
     private DataSource dataSource;
@@ -405,7 +431,7 @@ class InventoryTransactionTest {
 @Testcontainers
 class OrderRepositoryTest_Broken {
     @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 
     @Test
     void test_A_insertsOrder() {
@@ -452,12 +478,12 @@ class PaymentServiceTest {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 
-    // WireMock as a Testcontainers GenericContainer
+    // WireMockContainer from org.wiremock.integrations.testcontainers:wiremock-testcontainers-module
     @Container
     static WireMockContainer wiremock =
-        new WireMockContainer("wiremock/wiremock:3.4.2")
+        new WireMockContainer("wiremock/wiremock:3.13.2")
             .withMappingFromResource("stripe-charge-success.json");
 
     @DynamicPropertySource
@@ -473,7 +499,9 @@ class PaymentServiceTest {
 
     @Test
     void charge_shouldReturnFailed_whenStripeReturns500() {
-        wiremock.stubFor(post("/v1/charges").willReturn(serverError()));
+        // The container has no stubFor(); register stubs through the WireMock client
+        new WireMock(wiremock.getHost(), wiremock.getPort())
+            .register(post("/v1/charges").willReturn(serverError()));
         assertThatThrownBy(() -> paymentService.charge(testRequest()))
             .isInstanceOf(PaymentGatewayException.class);
     }
@@ -562,26 +590,30 @@ assert one row: three lines that catch the whole class of at-least-once bugs des
 
 ## 10. Common Pitfalls
 
-### Pitfall 1 — Forgetting `Replace.NONE` in `@DataJpaTest`
+### Pitfall 1 — `@DataJpaTest` against a database that is not a container
 
 **Broken:**
 ```java
-@DataJpaTest  // Spring Boot replaces datasource with H2 by default!
-@Testcontainers
+// application-ci.yaml: spring.datasource.url=jdbc:postgresql://ci-db:5432/app
+@DataJpaTest            // default Replace.NON_TEST: a plain property URL is not a "test database"
+@ActiveProfiles("ci")
 class UserRepositoryTest {
-    @Container @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
-    // PROBLEM: Spring replaces the datasource with H2; postgres container is never used
+    // PROBLEM: Spring swaps the CI Postgres for H2 (H2 on the classpath), so the tests pass
+    // against the wrong engine. With no embedded database on the classpath, startup fails.
 }
 ```
 
 **Fixed:**
 ```java
 @DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)  // keep Postgres
-@Testcontainers
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)  // keep the CI Postgres
+@ActiveProfiles("ci")
 class UserRepositoryTest { /* ... */ }
 ```
+
+A `@ServiceConnection` container, a `@DynamicPropertySource` URL or a Testcontainers JDBC URL
+needs no annotation: since Boot 3.4, `Replace.NON_TEST` keeps all three. `Replace.NONE` is for a
+`DataSource` configured any other way, such as a plain property URL or a hand-written bean.
 
 ---
 
@@ -592,7 +624,7 @@ class UserRepositoryTest { /* ... */ }
 @Testcontainers
 class OrderTest {
     @Container  // instance field → container starts/stops for each test METHOD → very slow
-    PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
+    PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 }
 ```
 
@@ -601,7 +633,7 @@ class OrderTest {
 @Testcontainers
 class OrderTest {
     @Container  // static → container starts once per test CLASS
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 }
 ```
 
@@ -630,9 +662,9 @@ When each test class starts its own `PostgreSQLContainer`, CI with 50 test class
 ```java
 // SharedPostgresContainer.java
 public class SharedPostgresContainer {
-    public static final PostgreSQLContainer<?> INSTANCE;
+    public static final PostgreSQLContainer INSTANCE;
     static {
-        INSTANCE = new PostgreSQLContainer<>("postgres:18-alpine");
+        INSTANCE = new PostgreSQLContainer("postgres:18-alpine");
         INSTANCE.start();
     }
 }
@@ -668,8 +700,8 @@ bean-override support, not Boot's.
 
 | Tool | Role | Notes |
 |------|------|-------|
-| `org.testcontainers:postgresql` | PostgreSQL container | Pin to the production minor (`postgres:18-alpine`), never `latest` |
-| `org.testcontainers:kafka` | Kafka container | `org.testcontainers.kafka.KafkaContainer` on `apache/kafka` (KRaft, no ZooKeeper); `ConfluentKafkaContainer` for `cp-kafka`. The old `containers.KafkaContainer` is deprecated |
+| `org.testcontainers:testcontainers-postgresql` | PostgreSQL container | `org.testcontainers.postgresql.PostgreSQLContainer`; pin to the production minor (`postgres:18-alpine`), never `latest` |
+| `org.testcontainers:testcontainers-kafka` | Kafka container | `org.testcontainers.kafka.KafkaContainer` on `apache/kafka` (KRaft, no ZooKeeper); `ConfluentKafkaContainer` for `cp-kafka` |
 | Redis | Redis container | No official module — `GenericContainer` on `redis:8-alpine` with `@ServiceConnection(name = "redis")`, or `com.redis:testcontainers-redis` |
 | `spring-boot-testcontainers` | `@ServiceConnection` auto-wiring | Auto-configures datasource, Redis, Kafka, RabbitMQ, Mongo and more from the running container |
 | WireMock | HTTP mock server | `org.wiremock:wiremock-standalone`, or `org.wiremock.integrations.testcontainers:wiremock-testcontainers-module` for `WireMockContainer` |
@@ -683,19 +715,23 @@ bean-override support, not Boot's.
 
 ## 12. Interview Questions with Answers
 
-**Q1. Why use Testcontainers instead of H2 in-memory for Spring Boot integration tests?**
+**Q: Why use Testcontainers instead of H2 in-memory for Spring Boot integration tests?**
+**Short:** H2 has a different dialect, isolation and locking behaviour, so only a real PostgreSQL container tests the SQL and transactions that production runs.
+
 H2 is a different database engine from PostgreSQL — it has different SQL dialect, different
 transaction isolation behaviour, no support for JSON column operators, no `FOR UPDATE SKIP LOCKED`,
 and different index behaviour. A query that works in H2 tests may fail in production PostgreSQL
 due to a missing sequence, a PostgreSQL-specific feature, or a transaction isolation difference.
 Testcontainers starts a real PostgreSQL Docker container for tests, ensuring that test SQL,
 transaction boundaries, and query plans are identical to production. The startup cost (5–10s per
-JVM session with a static container) is a one-time overhead, not per-test overhead. The bug
+test class with a static container, or once per JVM with a singleton) is not a per-test overhead. The bug
 detection improvement — especially for transaction isolation and locking bugs — easily justifies
 the cost.
 
-**Q2. What does `@ServiceConnection` do and what problem does it solve?**
-`@ServiceConnection` (Spring Boot 3.1+) is a Testcontainers annotation that instructs Spring Boot
+**Q: What does `@ServiceConnection` do and what problem does it solve?**
+**Short:** @ServiceConnection is a Spring Boot annotation that reads a running container's host and port and wires the matching connection properties, replacing @DynamicPropertySource code.
+
+`@ServiceConnection` (Spring Boot 3.1+) is a Spring Boot annotation from `spring-boot-testcontainers` that instructs Spring Boot
 to read the Docker container's dynamic host and port after startup and automatically configure the
 corresponding Spring Boot properties. For a `PostgreSQLContainer`, it sets
 `spring.datasource.url`, `spring.datasource.username`, and `spring.datasource.password`.
@@ -705,17 +741,21 @@ container. `@ServiceConnection` reduces this to a single annotation, eliminates 
 errors in the URL format, and is updated by the Spring team when property names change between
 Boot versions.
 
-**Q3. What is `@AutoConfigureTestDatabase(replace = Replace.NONE)` and when is it required?**
-By default, `@DataJpaTest` replaces the application's configured `DataSource` with an H2
-in-memory database, regardless of what is declared in `application.yaml`. This is Spring Boot's
-"test slice" default for fast test execution without external dependencies. When using
-Testcontainers, this default causes the container to be started but ignored — the actual tests
-run against H2. `Replace.NONE` disables this replacement, allowing the `DataSource` configured
-by `@ServiceConnection` (from the Testcontainers PostgreSQL container) to be used. Always add
-`Replace.NONE` when using any non-H2 container with `@DataJpaTest`. This is the single most
-common Testcontainers setup mistake.
+**Q: What is `@AutoConfigureTestDatabase(replace = Replace.NONE)` and when is it required?**
+**Short:** Replace.NONE stops a slice test from swapping in an embedded database, and since Boot 3.4 it is needed only for a DataSource that is not a container or dynamic property.
 
-**Q4. How do you test a Kafka event-driven flow end-to-end with Testcontainers?**
+`@DataJpaTest` (and the other data slices) replaces the application's `DataSource` with an
+embedded in-memory database (H2, HSQLDB or Derby, whichever is on the classpath) unless it is a
+test database. Since Spring Boot 3.4 the default is `Replace.NON_TEST`, which keeps a
+`@ServiceConnection` container, a `@DynamicPropertySource` URL and a Testcontainers JDBC URL, so
+a container-backed slice test needs no annotation. `Replace.NONE` disables the replacement
+completely. It is still required when the `DataSource` comes from a plain property URL (a shared
+CI database in `application-ci.yaml`) or a hand-written bean: without it, the tests silently
+run against H2, or startup fails when no embedded database is on the classpath.
+
+**Q: How do you test a Kafka event-driven flow end-to-end with Testcontainers?**
+**Short:** Run a real Kafka container, capture records with a test-only listener bean, call the endpoint, and wait for the record with Awaitility.
+
 Use a `KafkaContainer` with `@ServiceConnection` to get a real Kafka broker; deploy a
 `@KafkaListener` in a `@TestConfiguration` bean that writes received messages to a
 `CopyOnWriteArrayList`; use `Awaitility.await().atMost(10, SECONDS).untilAsserted()` to wait for
@@ -725,7 +765,9 @@ consumer, (4) asserts the message content. Key pitfalls: reset the test consumer
 `@BeforeEach` to prevent cross-test message pollution; use a unique consumer group per test class
 to avoid offset reuse from previous test runs.
 
-**Q5. How do you handle test isolation when tests share a Testcontainers database?**
+**Q: How do you handle test isolation when tests share a Testcontainers database?**
+**Short:** Roll back with @Transactional, delete rows after each test with @Sql or @AfterEach, or give each test class its own schema.
+
 Three strategies: (1) `@Transactional` on the test class or method — Spring rolls back the
 transaction after each test; the DB returns to the pre-test state. Works for most
 `@DataJpaTest` and `@SpringBootTest` scenarios but not for Kafka (Kafka offsets are not
@@ -736,17 +778,23 @@ can create a unique DB name per test class; the trade-off is higher container ov
 shared Postgres with separate schemas. The `@Transactional` approach is simplest for pure DB
 tests; explicit cleanup is required for tests that verify Kafka events.
 
-**Q6. What is the startup performance impact of Testcontainers and how do you minimise it?**
+**Q: What is the startup performance impact of Testcontainers and how do you minimise it?**
+**Short:** A container takes seconds to start, so share it as a singleton per JVM, use reuse locally, pick small images, or offload to Testcontainers Cloud.
+
 A `PostgreSQLContainer` takes 5–10 seconds to start from a cold Docker pull, or 1–2 seconds
 from a cached image. Without optimisation, 50 test classes × 1.5s = 75s of container overhead.
-Minimise with: (1) `static @Container` fields — container starts once per JVM session (not per
-test method). (2) `withReuse(true)` in `~/.testcontainers.properties testcontainers.reuse.enable=true`
-— container persists between JVM runs; Docker Ryuk detects old containers; most useful in
-developer local loops (saves 5–10s per test run). (3) Alpine images — `postgres:18-alpine` is
+Minimise with: (1) a singleton container started in a static block of a base class — it starts
+once per JVM fork, where a `static @Container` field starts once per test class. (2) Reuse:
+call `.withReuse(true)` on the container and set `testcontainers.reuse.enable=true` in
+`~/.testcontainers.properties`. Testcontainers then finds the running container by a hash of
+its configuration and skips Ryuk cleanup, so the container outlives the JVM; use it in
+developer local loops (saves 5–10s per test run), not in CI. (3) Alpine images — `postgres:18-alpine` is
 ~100 MB vs the Debian-based `postgres:18` at ~450 MB; faster to pull and start. (4) Testcontainers Cloud — offloads
 container startup to a remote daemon; removes the Docker requirement from CI agents.
 
-**Q7. How do you test optimistic locking behaviour with Testcontainers?**
+**Q: How do you test optimistic locking behaviour with Testcontainers?**
+**Short:** Load the same versioned row in two transactions, commit one update, and assert the second save throws OptimisticLockException on real PostgreSQL.
+
 `@Version` field optimistic locking in JPA throws `OptimisticLockException` when two
 transactions both read an entity with version N and both try to save with version N (only
 the first `UPDATE` succeeds; the second sees 0 rows updated and throws). Testing this requires
@@ -757,18 +805,23 @@ but with different timing behaviour. Real PostgreSQL with `SERIALIZABLE` isolati
 different exception types. Testcontainers ensures the test runs on the exact PostgreSQL version
 and configuration of production.
 
-**Q8. How would you test a scheduled job (`@Scheduled`) in a Spring Boot integration test?**
-`@Scheduled` methods are managed by Spring's `TaskScheduler`. Options: (1) Use
-`@SpringBootTest` with the full context (which includes the scheduler); `@Autowired` the
-`Scheduler` or the component directly and call the scheduled method manually without waiting
-for the timer. (2) Use `TaskSchedulerTestUtils.triggerImmediately()` or Spring's
-`@SchedulerLock` integration for ShedLock tests. (3) For Testcontainers-backed tests: trigger
-the scheduled method directly via the service reference, then assert on the DB state in the
-Testcontainers PostgreSQL. Never rely on the actual timer firing in an integration test —
-timing-dependent tests are flaky. Disable the scheduler in test config
-(`spring.task.scheduling.pool.size=0`) and invoke the `@Scheduled` method directly.
+**Q: How would you test a scheduled job (`@Scheduled`) in a Spring Boot integration test?**
+**Short:** Turn scheduling off in the test context and call the job method directly, then assert on the database state.
 
-**Q9. What is the role of `Awaitility` in Testcontainers-based asynchronous tests?**
+`@Scheduled` methods are run by the `TaskScheduler` that `@EnableScheduling` registers.
+Spring has no test utility that fires a schedule on demand, so: (1) put `@EnableScheduling` on
+its own `@Configuration` class guarded by `@ConditionalOnProperty(name = "app.scheduling.enabled",
+matchIfMissing = true)`, and set `app.scheduling.enabled=false` in the test properties so no
+timer runs. Do not try `spring.task.scheduling.pool.size=0`: the pool size must be at least 1.
+(2) `@Autowired` the component and call the scheduled method directly, then assert on the DB
+state in the Testcontainers PostgreSQL. (3) For ShedLock, test the lock with two direct calls
+from two threads and assert that the job body ran once. Never rely on the actual timer firing in
+an integration test — timing-dependent tests are flaky. If the cron expression itself needs a
+test, assert `CronExpression.parse(cron).next(time)` in a plain unit test.
+
+**Q: What is the role of `Awaitility` in Testcontainers-based asynchronous tests?**
+**Short:** Awaitility polls an assertion until it passes or times out, so async tests finish as soon as the event arrives instead of sleeping a fixed time.
+
 Awaitility is a fluent DSL for polling-based assertions on async state changes:
 ```java
 await().atMost(10, SECONDS)
@@ -784,10 +837,12 @@ assertion succeeds, typically completing in 0.5–2s instead of sleeping 5s. For
 Kafka tests, Awaitility is the standard way to assert that a consumer received an expected
 message without introducing fixed-delay sleeps.
 
-**Q10. Describe a complete test strategy for a Spring Boot service with PostgreSQL, Kafka, and Redis.**
+**Q: What test strategy would you use for a Spring Boot service with PostgreSQL, Kafka, and Redis?**
+**Short:** Layer unit tests, slice tests on real containers, full-context tests with all containers, contract tests and resilience tests, sharing containers per JVM.
+
 Layer the tests: (1) Unit tests (`@ExtendWith(MockitoExtension.class)`) for pure service logic
 with mocked repositories and event publishers — fast, 100+ tests, <1s total. (2) Slice tests:
-`@DataJpaTest` + Testcontainers PostgreSQL + `Replace.NONE` for repository layer (N+1 detection,
+`@DataJpaTest` + Testcontainers PostgreSQL for repository layer (N+1 detection,
 locking, indexes); `@WebMvcTest` + MockMvc for controller layer (request mapping, validation,
 error handling). (3) Integration tests: `@SpringBootTest` + Testcontainers PostgreSQL + Kafka +
 Redis for end-to-end scenarios (create order → event published → payment service consumes →
@@ -802,8 +857,10 @@ fields in a base test class; each test class inherits them. Total test suite: <5
 
 - **Never use H2 for production-equivalent tests** — use Testcontainers PostgreSQL with the
   exact same major version as production.
-- **Always add `Replace.NONE`** when using `@DataJpaTest` with Testcontainers.
-- **Declare containers as `static @Container` fields** — prevents per-test-method restarts.
+- **Add `Replace.NONE` only for a non-container `DataSource`** — since Boot 3.4 the default
+  `Replace.NON_TEST` keeps a `@ServiceConnection` or `@DynamicPropertySource` database.
+- **Declare containers as `static @Container` fields, or as a JVM-wide singleton** — prevents
+  per-test-method restarts.
 - **Use `@ServiceConnection`** for all natively supported containers (Postgres, Kafka, MySQL,
   RabbitMQ, MongoDB, Elasticsearch) — eliminates `@DynamicPropertySource` boilerplate.
 - **Test idempotency explicitly** — publish the same Kafka event twice; assert the business
@@ -841,7 +898,7 @@ class TwoLevelCacheIntegrationTest {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
 
     @Container
     @ServiceConnection(name = "redis")

@@ -43,7 +43,7 @@ Key insight: Spring transactions work via AOP proxies. The proxy only intercepts
 3. **Declarative over programmatic**: prefer @Transactional for standard cases; use TransactionTemplate for programmatic control only when needed.
 4. **Explicit rollback rules**: the default commits on a checked exception. Since Framework 6.2, `@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)` makes every exception roll back app-wide; without that switch, declare `rollbackFor` on business-critical methods.
 5. **Shortest possible transaction**: hold transactions open for the minimum time necessary to reduce lock contention and connection pool pressure.
-6. **Read-only optimizations**: readOnly=true is a hint to the provider and the database — Hibernate skips dirty checking; databases may route to replicas.
+6. **Read-only optimizations**: readOnly=true is a hint to the provider and the database. Hibernate skips dirty checking, and a routing DataSource can send the transaction to a read replica.
 
 ---
 
@@ -235,7 +235,7 @@ public void transferFunds(Long fromId, Long toId, BigDecimal amount) throws Insu
     debit(fromId, amount);   // DB row updated
     credit(toId, amount);    // DB row updated
     auditService.log(fromId, toId, amount); // throws checked InsufficientFundsException
-    // Transaction COMMITS even though exception was thrown — money debited but not credited audit
+    // Transaction COMMITS although the method failed: debit and credit persist, the audit row does not
 }
 
 // FIX — explicitly include checked exception in rollbackFor
@@ -251,7 +251,7 @@ public void transferFunds(Long fromId, Long toId, BigDecimal amount) {
         debit(fromId, amount);
         credit(toId, amount);
     } catch (InsufficientFundsException e) {
-        throw new TransactionSystemException("Insufficient funds", e); // RuntimeException subclass
+        throw new TransferFailedException("Insufficient funds", e); // your own RuntimeException subclass
     }
 }
 
@@ -321,8 +321,11 @@ public void processOrder(Order order) {
 }
 
 // Requires savepoint support: DataSourceTransactionManager enables it by default;
-// with JpaTransactionManager you must call setNestedTransactionAllowed(true) yourself.
-@Transactional(propagation = Propagation.NESTED)
+// with JpaTransactionManager you must call setNestedTransactionAllowed(true) yourself,
+// and the savepoint rolls back JDBC state only, not the persistence context.
+// EmailException is checked, so rollbackFor is needed: without it the savepoint is
+// released, not rolled back, and the EmailRecord row commits with the order.
+@Transactional(propagation = Propagation.NESTED, rollbackFor = EmailException.class)
 public void sendEmail(Order order) throws EmailException {
     // if this throws, only this NESTED block rolls back to savepoint
     emailRepository.save(new EmailRecord(order));
@@ -337,7 +340,8 @@ public void sendEmail(Order order) throws EmailException {
 // 1. Hibernate: skip dirty checking on flush (significant CPU saving for large entity graphs)
 // 2. JpaTransactionManager: sets FlushMode.MANUAL — Hibernate won't auto-flush
 // 3. Some JDBC drivers and connection pools: mark connection read-only
-// 4. PostgreSQL/HAProxy/PgBouncer: routing hint to send to read replica
+// 4. Routing: LazyConnectionDataSourceProxy.setReadOnlyDataSource (6.1.2+) or an
+//    AbstractRoutingDataSource can send the transaction to a read replica
 
 @Transactional(readOnly = true)
 public Page<UserDTO> findActiveUsers(Pageable pageable) {
@@ -563,7 +567,7 @@ never subscribed opens no transaction and writes nothing.
 
 **Order processing with optional notification**: NESTED propagation in email notification step. Email SMTP failure should not prevent order creation. NESTED saves a savepoint, the email service rolls back to the savepoint on failure, and the outer order creation transaction still commits.
 
-**E-commerce inventory reservation**: READ_COMMITTED isolation prevents phantom reads in most cases. For flash-sale inventory decrement, pessimistic locking (SELECT FOR UPDATE) ensures only one transaction decrements the last unit.
+**E-commerce inventory reservation**: READ_COMMITTED isolation does not stop two transactions from reading the same last unit and both decrementing it. For flash-sale inventory decrement, pessimistic locking (SELECT FOR UPDATE) ensures only one transaction decrements the last unit.
 
 **Event-driven architecture with outbox pattern**: afterCommit callback publishes events to Kafka only after the DB transaction commits. Prevents the dual-write problem where the event fires but the DB rolls back (or vice versa).
 
@@ -588,8 +592,8 @@ never subscribed opens no transaction and writes nothing.
 |---|---|---|
 | READ_UNCOMMITTED | None | Highest throughput; dangerous |
 | READ_COMMITTED | Dirty reads | Minimal locks; most databases' default |
-| REPEATABLE_READ | Dirty + non-repeatable | Row-level shared locks held until commit |
-| SERIALIZABLE | All anomalies | Lowest throughput; deadlock-prone; range locks |
+| REPEATABLE_READ | Dirty + non-repeatable | Lock-based engines (SQL Server) hold shared row locks until commit; MVCC engines (PostgreSQL, InnoDB) read one snapshot and take no read locks |
+| SERIALIZABLE | All anomalies | Lowest throughput; lock-based engines take range locks, PostgreSQL SSI aborts conflicting transactions with SQLSTATE 40001, so callers must retry |
 
 ### Declarative vs Programmatic
 
@@ -712,7 +716,8 @@ public class OrderService {
 public class OrderService {
 
     @Transactional
-    public void createOrderInternal(Order order) {  // public — CGLIB can proxy
+    public void createOrderInternal(Order order) {  // call it from another bean: a call from
+                                                    // createOrder() is still self-invocation
         orderRepository.save(order);
         inventoryRepository.reserve(order);
     }
@@ -798,7 +803,8 @@ public void generateReport(Long reportId) {
         new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                processAsync(reportId); // launched only after outer tx commits
+                reportWorker.processAsync(reportId); // separate bean, so @Async and
+                                                     // @Transactional apply; runs after commit
             }
         }
     );
@@ -864,7 +870,7 @@ public class OrderService {
 
 ### Pitfall 7: Virtual Threads Move the Queue, They Do Not Remove It
 
-On a Boot 4.1 / Java 25 baseline, `spring.threads.virtual.enabled=true` is a one-line
+On a Boot 4.2 / Java 25 baseline, `spring.threads.virtual.enabled=true` is a one-line
 change with a large second-order effect on transactions. `@Transactional` binds the
 `EntityManager` and the JDBC `Connection` to the current thread through
 `TransactionSynchronizationManager`, which uses a `ThreadLocal`. That still works
@@ -990,7 +996,7 @@ readOnly=true acts on three layers. Hibernate: the session flush mode becomes `M
 **Q: By default, which exceptions trigger a rollback in @Transactional?**
 **Short:** Only RuntimeExceptions and Errors roll back by default; since Framework 6.2, @EnableTransactionManagement(rollbackOn = ALL_EXCEPTIONS) makes checked ones roll back too.
 
-By default, Spring rolls back for RuntimeException (and its subclasses) and java.lang.Error. Checked exceptions (those that extend Exception but not RuntimeException) do NOT trigger rollback by default. This default was inherited from EJB semantics and reflects the philosophy that checked exceptions represent expected business conditions, not unexpected failures. In practice, this default is dangerous for business operations. Since Framework 6.2 the default is configurable once per application: `@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)` rolls back on any exception, including checked ones from third-party libraries, while a method's explicit `rollbackFor`/`noRollbackFor` rules still override it for the exceptions they name. The Framework reference recommends that switch unless the code relies on business exceptions that commit, and especially for Kotlin. On older versions, declare `rollbackFor = Exception.class` on any service method that performs multiple DB writes.
+By default, Spring rolls back for RuntimeException (and its subclasses) and java.lang.Error. Checked exceptions (those that extend Exception but not RuntimeException) do NOT trigger rollback by default. This default was inherited from EJB semantics and reflects the philosophy that checked exceptions represent expected business conditions, not unexpected failures. In practice, this default is dangerous for business operations. Since Framework 6.2 the default is configurable once per application: `@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)` rolls back on any exception, including checked ones from third-party libraries, while a method's explicit `rollbackFor`/`noRollbackFor` rules still override it for the exceptions they name. The Framework reference recommends that switch unless the code relies on business exceptions that commit, and especially for Kotlin. Without that switch, declare `rollbackFor = Exception.class` on any service method that performs multiple DB writes.
 
 **Q: How does Spring determine which PlatformTransactionManager to use when multiple are configured?**
 **Short:** Spring auto-selects a sole transaction manager, or needs @Primary or an explicit named reference when several exist.
@@ -1010,7 +1016,7 @@ The exception propagates normally to the caller, but Spring does NOT roll back t
 **Q: How does Spring transaction management integrate with JPA's EntityManager?**
 **Short:** JpaTransactionManager binds an EntityManager to the current thread and flushes it during commit.
 
-JpaTransactionManager bridges Spring transactions and JPA. When a @Transactional method is entered, JpaTransactionManager calls EntityManagerFactory.createEntityManager(), binds it to the current thread via ThreadLocal in EntityManagerFactoryUtils, and begins a JDBC transaction on the underlying connection. Repository code that calls EntityManagerHolder.getEntityManager() receives this bound EntityManager. On commit, JpaTransactionManager calls EntityManager.flush() (runs dirty checking, sends SQL), then the JDBC commit, then closes the EntityManager. This means the EntityManager lifecycle is tied to the transaction — entity managed state is valid only within the transaction boundary.
+JpaTransactionManager bridges Spring transactions and JPA. When a @Transactional method is entered, JpaTransactionManager calls EntityManagerFactory.createEntityManager(), binds it to the current thread through TransactionSynchronizationManager (a ThreadLocal keyed by the EntityManagerFactory), and begins a JDBC transaction on the underlying connection. Repositories hold a shared EntityManager proxy that looks up this bound EntityManager through EntityManagerFactoryUtils on each call. On commit, JpaTransactionManager calls EntityManager.flush() (runs dirty checking, sends SQL), then the JDBC commit, then closes the EntityManager. This means the EntityManager lifecycle is tied to the transaction — entity managed state is valid only within the transaction boundary.
 
 **Q: What is TransactionSynchronizationManager and when would you use afterCommit?**
 **Short:** afterCommit fires only once the database transaction has durably committed, making it safe for publishing events.
@@ -1045,17 +1051,17 @@ Use @DataJpaTest or @SpringBootTest with a real database (Testcontainers). @Tran
 **Q: Explain a scenario where a deadlock can occur in Spring transactions and how to prevent it.**
 **Short:** Deadlocks arise from opposite lock-acquisition ordering across transactions; consistent ordering and timeouts prevent them.
 
-Classic deadlock scenario: Thread A holds a lock on Row 1 and waits for Row 2. Thread B holds a lock on Row 2 and waits for Row 1. Both wait forever. In Spring: if two concurrent REQUIRES_NEW transactions update the same rows in different order, a deadlock is possible. For example, TransferService.transfer(A→B) locks account A then B; simultaneously, TransferService.transfer(B→A) locks account B then A — deadlock. Prevention strategies: (A) consistent lock ordering — always acquire locks in the same order (e.g., by ascending account ID). (B) timeout: spring.jpa.properties.jakarta.persistence.lock.timeout=5000 (ms) — Hibernate throws LockTimeoutException instead of waiting indefinitely. (C) reduce lock scope: use optimistic locking with @Version to avoid DB locks entirely at low contention. (D) narrow the transaction: hold the pessimistic lock for the shortest time possible.
+Classic deadlock scenario: Thread A holds a lock on Row 1 and waits for Row 2. Thread B holds a lock on Row 2 and waits for Row 1. The database finds the cycle and aborts one of them: PostgreSQL checks after `deadlock_timeout` (1 s by default) and fails the victim with SQLSTATE 40P01, which Spring translates to a `PessimisticLockingFailureException` or one of its subclasses. In Spring: if two concurrent REQUIRES_NEW transactions update the same rows in different order, a deadlock is possible. For example, TransferService.transfer(A→B) locks account A then B; simultaneously, TransferService.transfer(B→A) locks account B then A — deadlock. Prevention strategies: (A) consistent lock ordering — always acquire locks in the same order (e.g., by ascending account ID). (B) timeout: spring.jpa.properties.jakarta.persistence.lock.timeout=5000 (ms) — Hibernate throws LockTimeoutException instead of waiting indefinitely. (C) reduce lock scope: use optimistic locking with @Version to avoid DB locks entirely at low contention. (D) narrow the transaction: hold the pessimistic lock for the shortest time possible.
 
 **Q: What is the difference between JDBC transaction management and JPA transaction management in Spring?**
-**Short:** JpaTransactionManager extends JDBC transaction management by also binding and flushing an EntityManager.
+**Short:** JpaTransactionManager does what DataSourceTransactionManager does for the JDBC connection and also binds and flushes an EntityManager.
 
-DataSourceTransactionManager manages raw JDBC transactions: it sets connection.setAutoCommit(false), binds the connection to the thread via TransactionSynchronizationManager, and calls connection.commit() or connection.rollback(). It knows nothing about entities or persistence contexts. JpaTransactionManager extends DataSourceTransactionManager and adds JPA lifecycle management: it creates and binds an EntityManager to the thread, integrates Hibernate session flushing into the commit phase, and manages the persistence context lifecycle. If you use Spring Data JPA repositories, JpaTransactionManager is required — repositories need a bound EntityManager. If you mix JDBC templates with JPA in the same transaction, JpaTransactionManager handles both by exposing the underlying connection to JdbcTemplate via DataSourceUtils.
+DataSourceTransactionManager manages raw JDBC transactions: it sets connection.setAutoCommit(false), binds the connection to the thread via TransactionSynchronizationManager, and calls connection.commit() or connection.rollback(). It knows nothing about entities or persistence contexts. JpaTransactionManager is a sibling, not a subclass: both extend AbstractPlatformTransactionManager, and JpaTransactionManager adds JPA lifecycle management: it creates and binds an EntityManager to the thread, integrates Hibernate session flushing into the commit phase, and manages the persistence context lifecycle. If you use Spring Data JPA repositories, JpaTransactionManager is required — repositories need a bound EntityManager. If you mix JDBC templates with JPA in the same transaction, JpaTransactionManager handles both by exposing the underlying connection to JdbcTemplate via DataSourceUtils.
 
 **Q: How does the Saga pattern differ from XA transactions and when should each be used?**
 **Short:** XA gives strong synchronous ACID consistency; Sagas trade that for eventual consistency with no coordinator single point of failure.
 
-XA (two-phase commit) provides ACID consistency across multiple resources within a single distributed transaction. The transaction coordinator (JtaTransactionManager) ensures all resources commit or all roll back. It is synchronous, strongly consistent, but has high latency (two round trips), requires XA-capable drivers (not all NoSQL/cloud DBs support XA), and the coordinator is a single point of failure. The Saga pattern decomposes a distributed business transaction into a sequence of local transactions, each publishing an event or message to trigger the next step. On failure, compensating transactions undo previous steps (e.g., release inventory reservation if payment fails). Sagas provide eventual consistency, not ACID. They have no coordinator SPoF and work with any data store. Use XA when ACID is non-negotiable and the resource set is small and XA-capable (e.g., DB + JMS in a monolith). Use Saga for microservices, high-scale systems, or when using non-XA data stores (Kafka, DynamoDB, MongoDB). Spring Modulith and Eventuate Tram provide Saga orchestration support on top of Spring. (See [../../java/microservices_patterns/](../../java/microservices_patterns/microservices_patterns.md) for the saga/outbox mechanics.)
+XA (two-phase commit) provides ACID consistency across multiple resources within a single distributed transaction. The transaction coordinator (JtaTransactionManager) ensures all resources commit or all roll back. It is synchronous, strongly consistent, but has high latency (two round trips), requires XA-capable drivers (not all NoSQL/cloud DBs support XA), and the coordinator is a single point of failure. The Saga pattern decomposes a distributed business transaction into a sequence of local transactions, each publishing an event or message to trigger the next step. On failure, compensating transactions undo previous steps (e.g., release inventory reservation if payment fails). Sagas provide eventual consistency, not ACID. They have no coordinator SPoF and work with any data store. Use XA when ACID is non-negotiable and the resource set is small and XA-capable (e.g., DB + JMS in a monolith). Use Saga for microservices, high-scale systems, or when using non-XA data stores (Kafka, DynamoDB, MongoDB). Eventuate Tram Sagas provides saga orchestration on Spring, and Spring Modulith's event publication registry gives the outbox half of the pattern. (See [../../java/microservices_patterns/](../../java/microservices_patterns/microservices_patterns.md) for the saga/outbox mechanics.)
 
 **Q: What happens to a transaction when an exception is caught inside a nested `REQUIRES_NEW` call, and what is the "marked rollback-only" trap?**
 **Short:** Catching an exception inside a shared REQUIRED transaction cannot clear its rollback-only mark, so commit later fails.
@@ -1328,8 +1334,10 @@ public void auditSettlement(Payment p) {
 }
 
 // FIX: audit after the outer tx commits using @TransactionalEventListener
-// Fired AFTER_COMMIT — guaranteed to see committed state
+// Fired AFTER_COMMIT, so it sees committed state. The committed tx is still bound to the
+// thread here: without REQUIRES_NEW the save joins it and is never committed.
 @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+@Transactional(propagation = Propagation.REQUIRES_NEW)
 public void onSettlementCommitted(SettlementCommittedEvent event) {
     auditRepository.save(new AuditEntry(event.paymentId(), Instant.now()));
 }
@@ -1391,7 +1399,7 @@ public SettlementResult settle(Payment p) { ... }
 
 **When should you use REQUIRES_NEW vs NESTED propagation?** `REQUIRES_NEW` suspends the current transaction and starts a completely independent one — fully isolated, commits and rolls back independently. Use for audit writes that must persist even if the outer tx rolls back. `NESTED` uses a savepoint within the current transaction — rolls back to the savepoint on failure but the outer tx can still commit. Use when you want partial rollback within one transaction (e.g., retry a sub-step without losing all prior work). Postgres supports savepoints, but the gate is the transaction manager: `DataSourceTransactionManager` allows nesting by default, `JpaTransactionManager` does not until you set `nestedTransactionAllowed=true`, and JTA never does.
 
-**What is the risk of REQUIRES_NEW with high transaction volume?** Each `REQUIRES_NEW` opens a new connection from the pool. If 80 settlement threads each fire a `REQUIRES_NEW` audit, that's 160 total connections — doubling HikariCP pool pressure. Size the pool accounting for nested transactions, or use `@TransactionalEventListener(AFTER_COMMIT)` which runs after the outer connection is released.
+**What is the risk of REQUIRES_NEW with high transaction volume?** Each `REQUIRES_NEW` opens a new connection from the pool. If 80 settlement threads each fire a `REQUIRES_NEW` audit, that's 160 total connections — doubling HikariCP pool pressure. Size the pool accounting for nested transactions. An `@TransactionalEventListener(AFTER_COMMIT)` does not fix this by itself: it runs before the outer connection goes back to the pool, so its `REQUIRES_NEW` write still needs a second connection unless the listener is also `@Async`.
 
 ---
 

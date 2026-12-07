@@ -60,7 +60,7 @@ Spring Boot 3.2+ ships with virtual thread integration: `spring.threads.virtual.
 |---|---|---|
 | Fixed delay | `@Scheduled(fixedDelay=5000)` | N ms after previous execution completes |
 | Fixed rate | `@Scheduled(fixedRate=5000)` | Every N ms regardless of completion (overlaps if slow) |
-| Cron | `@Scheduled(cron="0 0 2 * * *")` | Spring cron: `s m h d M weekday`; `?` not supported in Spring, use `*` |
+| Cron | `@Scheduled(cron="0 0 2 * * *")` | Spring cron: `s m h d M weekday` (6 fields, seconds first); `?` may replace `*` in the day fields; `L`, `W`, `#` and macros such as `@daily` work |
 | Initial delay | `@Scheduled(initialDelay=10000, fixedRate=5000)` | Wait 10s before first run |
 | Duration string | `@Scheduled(fixedDelayString="${batch.delay}")` | Property-driven; supports `PT5S` (ISO-8601) |
 
@@ -210,9 +210,8 @@ public class AuditListener {
 @EventListener
 public void sendEmail(OrderCreatedEvent event) {
     emailService.send(event.order().email(), "Your order was created");
-    // If createOrder() throws AFTER publishing, this may fire before rollback
-    // (actually Spring defers synchronous @EventListener to after listener registration
-    // but the semantics are complex — use @TransactionalEventListener for safety)
+    // Runs inline inside publishEvent(), BEFORE the commit. If createOrder() throws later,
+    // or the commit fails, the order rolls back but the email has already gone out.
 }
 
 // FIX: only fire after the transaction commits
@@ -316,8 +315,9 @@ public class ReportGenerationTask {
 public class ShedLockConfig {
     @Bean
     public LockProvider lockProvider(DataSource ds) {
-        return new JdbcTemplateLockProvider(ds,
+        return new JdbcTemplateLockProvider(
             JdbcTemplateLockProvider.Configuration.builder()
+                .withJdbcTemplate(new JdbcTemplate(ds))
                 .withTableName("shedlock")
                 .usingDbTime()  // use DB clock, not JVM clock (avoids clock skew)
                 .build());
@@ -374,10 +374,14 @@ public Executor asyncExecutor() {
 class SchedulingConfig { }
 // test: @TestPropertySource(properties = "app.scheduling.enabled=false")
 
-// Or: use a profile
+// Or: use a profile. @Profile works on the class (or a @Bean method), not on a plain
+// @Scheduled method, where it is ignored and the task still runs.
+@Component
 @Profile("!test")
-@Scheduled(cron = "...")
-public void productionOnlyTask() { ... }
+class ProductionOnlyTasks {
+    @Scheduled(cron = "...")
+    public void productionOnlyTask() { ... }
+}
 ```
 
 ### 6.8 Trace and MDC Propagation to @Async
@@ -524,7 +528,7 @@ public void handleEvent(MyEvent event) { ... }
 @Async
 @EventListener
 public void process(OrderEvent event) {
-    throw new RuntimeException("failed");  // silently logged only if UEH is configured
+    throw new RuntimeException("failed");  // default handler only logs it at ERROR
 }
 
 // FIX: configure AsyncUncaughtExceptionHandler
@@ -601,9 +605,9 @@ Micrometer stores the current `Observation` in a `ThreadLocal`, and Micrometer T
 `@TransactionalEventListener` requires an active transaction to bind to. If the event is published outside a transaction (from a test, a scheduler, or a non-`@Transactional` method), the event is silently discarded. Diagnosis: add `fallbackExecution = true` to the annotation — this makes it fire even without a surrounding transaction. Alternatively, ensure the publishing code is always called within a `@Transactional` method. The silent discard is a frequent source of "event listener not called" bugs in test environments where the service method is called without the transaction proxy active.
 
 **Q: What happens when an `@Async` listener throws an exception?**
-**Short:** By default it is logged at WARN and silently swallowed, so the publisher never learns the async side effect failed.
+**Short:** By default it is logged at ERROR and then swallowed, so the publisher never learns the async side effect failed.
 
-By default, async exceptions are logged by Spring's `SimpleAsyncUncaughtExceptionHandler` at `WARN` level and silently swallowed — the publisher's thread never sees them. This can cause data inconsistencies: the primary transaction committed, the async listener failed, and the side effect never happened. Fix: implement `AsyncConfigurer.getAsyncUncaughtExceptionHandler()` to return a handler that alerts on failure, retries, or writes to a DLQ. For critical side effects, consider using `@TransactionalEventListener` with a persistent message broker (Kafka, RabbitMQ) instead of `@Async`.
+By default, exceptions from a `void` `@Async` method are logged by Spring's `SimpleAsyncUncaughtExceptionHandler` at `ERROR` level and then swallowed — the publisher's thread never sees them. (A method that returns a `Future` or `CompletableFuture` carries the exception in that future instead.) This can cause data inconsistencies: the primary transaction committed, the async listener failed, and the side effect never happened. Fix: implement `AsyncConfigurer.getAsyncUncaughtExceptionHandler()` to return a handler that alerts on failure, retries, or writes to a DLQ. For critical side effects, consider using `@TransactionalEventListener` with a persistent message broker (Kafka, RabbitMQ) instead of `@Async`.
 
 **Q: How does ShedLock prevent multiple instances from running a scheduled task, and what are `lockAtLeastFor` and `lockAtMostFor`?**
 **Short:** ShedLock uses an atomic lock-row write so only one instance runs a task; `lockAtMostFor` frees the lock if that instance crashes.
@@ -618,7 +622,7 @@ Yes, but with important caveats. An `@Async` method runs on a different thread w
 **Q: What is the default scheduling thread pool size, and why does it matter?**
 **Short:** Spring defaults to a single scheduling thread, so every `@Scheduled` method runs sequentially and one slow task delays the rest.
 
-Spring's default scheduler uses a single thread (`ScheduledThreadPoolExecutor` with `corePoolSize=1`). This means all `@Scheduled` methods share one thread and execute sequentially. If one task is long-running or slow, it delays all other tasks. Configure a `ThreadPoolTaskScheduler` bean with `setPoolSize(N)` to allow N tasks to run concurrently. Choose N based on expected concurrent scheduled tasks — typically 5–20 for a service with a dozen scheduled jobs. Without explicit configuration, a slow nightly job can delay a critical 30-second health check.
+Spring's default scheduler uses a single thread (`ScheduledThreadPoolExecutor` with `corePoolSize=1`). This means all `@Scheduled` methods share one thread and execute sequentially. If one task is long-running or slow, it delays all other tasks. Configure a `ThreadPoolTaskScheduler` bean with `setPoolSize(N)`, or in Boot set `spring.task.scheduling.pool.size=N` on the auto-configured scheduler, to allow N tasks to run concurrently. Choose N based on expected concurrent scheduled tasks — typically 5–20 for a service with a dozen scheduled jobs. Without explicit configuration, a slow nightly job can delay a critical 30-second health check.
 
 **Q: What is `ApplicationReadyEvent` and why should it be preferred over `@PostConstruct` for post-startup work?**
 **Short:** It fires only after the full context is refreshed and the server accepts requests, unlike `@PostConstruct` which runs mid-refresh.
@@ -666,12 +670,12 @@ Use `@MockitoSpyBean` (not `@MockitoBean`) to wrap the real listener in a Mockit
 ```java
 @Bean
 public Executor asyncExecutor() {
-    return new DelegatingSecurityContextAsyncTaskExecutor(
-        new ThreadPoolTaskExecutor()  // your underlying executor
-    );
+    ThreadPoolTaskExecutor pool = new ThreadPoolTaskExecutor();  // your underlying executor
+    pool.initialize();  // not a bean itself, so Spring will not initialize it for you
+    return new DelegatingSecurityContextAsyncTaskExecutor(pool);
 }
 ```
-The `DelegatingSecurityContextAsyncTaskExecutor` captures the `SecurityContext` at submission time and sets it in the async thread before running the task, then clears it afterwards. Without this, async methods calling `SecurityContextHolder.getContext()` see `AnonymousAuthenticationToken`.
+The `DelegatingSecurityContextAsyncTaskExecutor` captures the `SecurityContext` at submission time and sets it in the async thread before running the task, then clears it afterwards. Without this, async methods calling `SecurityContextHolder.getContext()` get an empty context whose `getAuthentication()` returns `null`.
 
 **Q: What is the difference between publishing a Spring event and sending a message to Kafka/RabbitMQ?**
 **Short:** A Spring event is in-process and lost on crash, while Kafka or RabbitMQ messages are durable and survive across process failure.
@@ -681,7 +685,7 @@ Spring application events are in-process, in-memory, synchronous (or async via `
 **Q: How would you make a `@Scheduled` task conditional (e.g., only run in production)?**
 **Short:** Guard the scheduled bean with `@Profile` or `@ConditionalOnProperty` so it is never registered outside the intended environment.
 
-Three approaches: (1) `@Profile("!test")` on the class — scheduling is not registered in the `test` profile; (2) `@ConditionalOnProperty(name = "tasks.enabled", havingValue = "true")` on the bean — disable via property; (3) `SchedulingConfigurer` to programmatically register tasks with conditions. The simplest production pattern is a `@ConditionalOnProperty` guard combined with `spring.tasks.enabled=false` in `application-test.yaml`. For feature-flag-style control at runtime, use `ScheduledFuture` + manual reschedule, though this adds complexity. ShedLock inherently makes tasks conditional on lock acquisition — which handles the multi-instance case.
+Three approaches: (1) `@Profile("!test")` on the class — scheduling is not registered in the `test` profile; (2) `@ConditionalOnProperty(name = "tasks.enabled", havingValue = "true")` on the bean — disable via property; (3) `SchedulingConfigurer` to programmatically register tasks with conditions. The simplest production pattern is a `@ConditionalOnProperty` guard combined with `tasks.enabled=false` in `application-test.yaml`. For feature-flag-style control at runtime, use `ScheduledFuture` + manual reschedule, though this adds complexity. ShedLock inherently makes tasks conditional on lock acquisition — which handles the multi-instance case.
 
 **Q: What happens if a `@TransactionalEventListener` listener method opens a new transaction (`REQUIRES_NEW`) and that transaction fails?**
 **Short:** The original transaction stays committed while only the new `REQUIRES_NEW` transaction rolls back, leaving a partial final state.

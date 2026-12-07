@@ -3,7 +3,7 @@
 > How Spring for GraphQL maps a GraphQL schema onto Spring controllers, how
 > `DataLoader` defeats the N+1 problem that GraphQL makes worse, how subscriptions
 > stream over WebSocket/SSE, and how to do pagination and error handling the GraphQL
-> way. Spring for GraphQL 2.x (on graphql-java) / Spring Boot 4.1.
+> way. Spring for GraphQL 2.1 (on graphql-java) / Spring Boot 4.2.
 
 ---
 
@@ -310,19 +310,22 @@ Map<Book, Author> author(List<Book> books) {
 When you need caching/keying beyond `@BatchMapping`:
 
 ```java
-@Configuration
-class LoaderConfig {
-    @Bean
-    BatchLoaderRegistry.Spec authorLoader(BatchLoaderRegistry registry) {
-        return registry.forTypePair(String.class, Author.class)
-            .registerBatchLoader((authorIds, env) ->
-                Flux.fromIterable(authorRepo.findAllById(authorIds)));
+@Controller
+class BookController {
+    // registerXxx returns void, so register in the constructor, not as a @Bean.
+    // The mapped form returns Map<key, value>, so missing keys resolve to null and
+    // the result need not follow the key order.
+    BookController(BatchLoaderRegistry registry, AuthorRepository authorRepo) {
+        registry.forTypePair(String.class, Author.class)
+            .registerMappedBatchLoader((authorIds, env) -> Mono.fromCallable(() ->
+                authorRepo.findAllById(authorIds).stream()
+                    .collect(toMap(Author::id, a -> a))));
     }
-}
 
-@SchemaMapping
-CompletableFuture<Author> author(Book book, DataLoader<String, Author> loader) {
-    return loader.load(book.authorId());   // deferred + batched + cached per request
+    @SchemaMapping
+    CompletableFuture<Author> author(Book book, DataLoader<String, Author> loader) {
+        return loader.load(book.authorId());   // deferred + batched + cached per request
+    }
 }
 ```
 
@@ -544,7 +547,8 @@ requirement; REST wins when *simplicity and cacheability* dominate.
 
 4. **Forgetting caching is different.** Teams expect REST-style HTTP caching and find
    POST queries uncacheable. *Fix:* use persisted queries (GET + hash), field-level
-   caching, or a CDN that understands GraphQL — do not assume free HTTP caching.
+   caching, or a CDN that understands GraphQL — do not assume free HTTP caching. In Boot
+   4.2 the HTTP endpoint accepts only `POST` unless `spring.graphql.http.methods` adds `GET`.
 
 5. **Over-fetching at the source despite GraphQL.** Eagerly join-fetching the whole
    graph in the root resolver "to avoid N+1" loads data the client did not request,
@@ -756,7 +760,8 @@ documentation. The security consideration is that on a sensitive/internal API,
 introspection exposes your entire schema (every type and field) to anyone, which aids
 attackers in crafting expensive or probing queries; many teams disable introspection in
 production for non-public APIs or gate it behind auth, while keeping it on in
-development.
+development. In Spring Boot that is `spring.graphql.schema.introspection.enabled=false`
+in the production profile.
 
 **Q: How do you test a Spring for GraphQL API?**
 **Short:** GraphQlTester asserts on typed response paths, and @GraphQlTest loads only the GraphQL layer with mocked collaborators.

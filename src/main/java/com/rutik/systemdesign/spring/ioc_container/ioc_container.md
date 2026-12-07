@@ -85,7 +85,7 @@ flowchart TD
 
     Config(["Configuration Metadata\nXML / @Configuration / @Component"]) --> Reader["BeanDefinitionReader\nParses config, creates BeanDefinition objects"]
     Reader --> Registry["BeanDefinitionRegistry\nStores all BeanDefinitions\n(name to definition map)"]
-    Registry --> BFPP["BeanFactoryPostProcessor\nPropertySourcesPlaceholderConfigurer BPP, etc.\nModifies BeanDefinitions BEFORE any bean is created"]
+    Registry --> BFPP["BeanFactoryPostProcessor\nConfigurationClassPostProcessor, PSPC\nModifies BeanDefinitions BEFORE any bean is created"]
     BFPP --> BPPReg["BeanPostProcessor Registration\nRegisters post-processors for init hooks\n(@Autowired, @Value, @PostConstruct)"]
     BPPReg --> Singleton["Singleton Instantiation\nfinishBeanFactoryInitialization\nInstantiates all non-lazy singletons"]
     Singleton --> Finish["finishRefresh\nPublishes ContextRefreshedEvent; starts lifecycle beans"]
@@ -439,7 +439,7 @@ public class CacheWarmup {
 | `spring-beans` jar | BeanFactory, BeanDefinition, BeanPostProcessor |
 | `spring-core` jar | Resource loading, type conversion utilities |
 | `@SpringBootApplication` | Triggers auto-configuration + component scan |
-| `spring-context-indexer` | Compile-time component index for faster scanning |
+| Spring AOT | Build-time bean-definition generation (`process-aot`) so startup skips classpath scanning and configuration-class parsing |
 | `--debug` flag | Prints full ConditionEvaluationReport on startup |
 | `/actuator/beans` | Lists all beans and their dependencies at runtime |
 | Spring Initializr | Project scaffolding with correct Spring Boot starters |
@@ -457,6 +457,11 @@ public class CacheWarmup {
 **Short:** refresh() loads bean definitions, runs post-processors, instantiates all singletons, then publishes ContextRefreshedEvent.
 
 `refresh()` is the container's startup sequence: it reads BeanDefinitions from configuration metadata, runs `BeanFactoryPostProcessors` (resolving property placeholders), registers `BeanPostProcessors` (for `@Autowired`, `@PostConstruct`), instantiates all non-lazy singletons in dependency order, and publishes `ContextRefreshedEvent`. Any misconfiguration (missing required bean, circular constructor dependency) causes an exception here. This is the "fail-fast" behavior that makes Spring apps reliable.
+
+**Q: Which component turns `@Configuration`, `@ComponentScan`, and `@Import` into bean definitions, and when does it run?**
+**Short:** ConfigurationClassPostProcessor, a BeanDefinitionRegistryPostProcessor that runs first inside invokeBeanFactoryPostProcessors().
+
+`ConfigurationClassPostProcessor` is a `BeanDefinitionRegistryPostProcessor` with the highest priority, so it runs first in step 5 of `refresh()`. It parses each configuration class: it runs the component scan, processes `@Import` (including `ImportSelector`, `ImportBeanDefinitionRegistrar`, and `BeanRegistrar`), evaluates `@Conditional`, reads `@PropertySource`, and registers a `BeanDefinition` for each `@Bean` method. It also enhances full-mode `@Configuration` classes with a CGLIB subclass, so a call from one `@Bean` method to another returns the container's singleton and not a new object. Spring Boot auto-configuration enters through the same processor, because `@EnableAutoConfiguration` is an `@Import` of an `ImportSelector`. This is why a condition such as `@ConditionalOnMissingBean` sees only the definitions registered before it: the processor evaluates conditions during parsing, before any bean exists.
 
 **Q: What is a BeanDefinition and what does it contain?**
 **Short:** A BeanDefinition holds a bean's class, scope, init/destroy methods, constructor args, and property values.
@@ -487,6 +492,11 @@ Without a shutdown hook, JVM exit does not trigger `@PreDestroy` methods, `Dispo
 **Short:** BeanFactoryPostProcessor modifies bean definition metadata, while BeanPostProcessor modifies fully constructed bean instances.
 
 `BeanFactoryPostProcessor` operates on `BeanDefinition`s (metadata) before any bean is created. `BeanPostProcessor` operates on fully constructed bean instances, with hooks before and after initialization (`postProcessBeforeInitialization` / `postProcessAfterInitialization`). `BeanPostProcessor` is how `@Autowired`, `@Value`, `@PostConstruct`, and AOP proxying are implemented. `BeanFactoryPostProcessor` modifies the recipe; `BeanPostProcessor` modifies the cooked dish.
+
+**Q: Why must a `@Bean` method that returns a `BeanFactoryPostProcessor` be `static`?**
+**Short:** A non-static method forces its @Configuration class to be created before other post-processors run, so @Autowired and @Value in that class stay unprocessed.
+
+A BFPP must exist before any normal bean, so Spring calls its factory method during `invokeBeanFactoryPostProcessors()`. If the `@Bean` method is an instance method, Spring has to instantiate the enclosing `@Configuration` class first, at a point where `AutowiredAnnotationBeanPostProcessor` is not registered yet. The result: `@Autowired` and `@Value` fields in that configuration class stay `null`, and the log prints a warning that the `@Bean` method is non-static and returns a BFPP. Declaring it `public static PropertySourcesPlaceholderConfigurer pspc()` lets Spring call it without creating the configuration class. Apply the same rule to `BeanDefinitionRegistryPostProcessor` and to most `BeanPostProcessor` `@Bean` methods.
 
 **Q: How does Spring detect circular dependencies at startup?**
 **Short:** Spring tracks beans currently being created and throws BeanCurrentlyInCreationException when a constructor cycle is found.
@@ -536,7 +546,7 @@ The container publishes: `ContextRefreshedEvent` (refresh complete), `ContextSta
 2. **Register a shutdown hook** (`ctx.registerShutdownHook()`) for standalone apps; Spring Boot does this automatically.
 3. **Never call `getBean()` from application beans** — use constructor injection.
 4. **Minimize `@ComponentScan` scope** — scanning too many packages slows startup.
-5. **Use `spring-context-indexer`** (`spring-context-indexer` Maven dependency) to generate a compile-time component index, eliminating classpath scanning entirely.
+5. **Use Spring AOT processing** (`process-aot` in the Boot Maven or Gradle plugin) when startup time matters. It generates the bean definitions at build time, so the context skips classpath scanning and `@Configuration` parsing at startup.
 6. **Avoid circular dependencies** — they are a design smell. Restructure instead of working around them.
 7. **Use `@DependsOn` sparingly** — prefer direct injection to express dependencies.
 8. **Understand the startup sequence** — most Spring misconfiguration errors happen in phases 1-5 of `refresh()`. Read the exception stack trace from the top.

@@ -60,7 +60,8 @@ Key insight: the moment more than one version of your application can be live ag
 | Versioned | `V` | Exactly once, in strict version order | Table/column DDL, one-time data fixes |
 | Repeatable | `R` | Whenever its checksum changes, after all pending versioned migrations | Views, stored procedures, seed data |
 | Undo | `U` | On explicit `flyway undo` (Teams/Enterprise only) | Hand-written reverse of a `V` migration |
-| Baseline | `B` (auto-generated) | Once, as a synthetic marker row | Represents "everything before this point," not a real script |
+| Baseline row | none (history type `BASELINE`) | Once, as a synthetic marker row | Represents "everything before this point," not a real script |
+| Baseline migration | `B` | Teams/Enterprise only; replaces `V1..Vn` on a new empty database | A consolidated script of the schema at version n |
 
 Naming convention: `V<version>__<description>.sql` — version separators may use dots or underscores (`V2_1__` and `V2.1__` both resolve to version `2.1`), a double underscore separates version from description, and underscores in the description render as spaces in the recorded history.
 
@@ -174,13 +175,13 @@ stateDiagram-v2
 
 ```mermaid
 xychart-beta
-    title "Adding a NOT NULL column to an 80M-row table: lock time by approach"
-    x-axis ["Naive ALTER ADD NOT NULL", "CREATE INDEX (plain)", "CREATE INDEX CONCURRENTLY", "Expand-contract (add nullable)"]
-    y-axis "Table/row lock duration (seconds)" 0 --> 2600
-    bar [2520, 1980, 40, 0.05]
+    title "80M-row PostgreSQL table: write-blocking lock time by operation"
+    x-axis ["ADD COLUMN volatile DEFAULT", "CREATE INDEX (plain)", "SET NOT NULL (full scan)", "Expand: ADD nullable column"]
+    y-axis "Write-blocking lock duration (seconds)" 0 --> 2600
+    bar [2520, 1980, 95, 0.05]
 ```
 
-The first two bars are full-table operations that hold a blocking lock for the entire table rewrite or index build; `CONCURRENTLY` trades a longer build time for no write-blocking lock; expand-contract's first step (adding a nullable column) is a metadata-only change on PostgreSQL 11+ and finishes in milliseconds, deferring all the expensive work to a paced, lock-free backfill.
+The figures are illustrative. A volatile default such as `gen_random_uuid()` forces a full table rewrite under `ACCESS EXCLUSIVE`. A plain `CREATE INDEX` blocks writes for the whole build, and `CREATE INDEX CONCURRENTLY` removes that lock at the cost of a longer build. `SET NOT NULL` scans every row under `ACCESS EXCLUSIVE` unless a validated `CHECK (col IS NOT NULL)` already proves the column (Section 6.11). Adding a nullable column with no default is a metadata-only change on every supported PostgreSQL version (a constant default is too, since PostgreSQL 11), so expand-contract's first step finishes in milliseconds and the expensive work moves to a paced backfill.
 
 ### Expand-Contract Timeline (Visual Intuition)
 
@@ -199,7 +200,7 @@ Phase 2  BACKFILL          (batched, outside the migration transaction)
   columns:  customer_phone, customer_phone_e164 (fully populated)
   old pods: read/write customer_phone       new pods: write BOTH, read e164
 
-Phase 3  ENFORCE + CUTOVER (V22__enforce_phone_e164_not_null.sql)
+Phase 3  ENFORCE + CUTOVER (V22, V22.1, V22.2: CHECK NOT VALID, VALIDATE, SET NOT NULL)
   columns:  customer_phone (idle), customer_phone_e164 NOT NULL
   old pods: retired                         new pods: read/write e164 only
 
@@ -228,7 +229,7 @@ version | description             | script                             | checksu
 20      | add phone e164 nullable | V20__add_phone_e164_nullable.sql   | -841472345  | true
 ```
 
-`checksum` is a CRC32 hash of the migration file's content, computed fresh on every `migrate()`/`validate()` call and compared to the stored value — this is what makes editing an applied migration unsafe (Section 6.7). `success` is `false` for a migration that started but did not finish; Flyway refuses to proceed past a failed row until it is resolved (Section 6.7).
+`checksum` is a CRC32 hash of the migration file's content, computed fresh on every `migrate()`/`validate()` call and compared to the stored value — this is what makes editing an applied migration unsafe (Section 6.7). Flyway reads the file line by line and leaves line breaks out of the hash, so LF versus CRLF does not change it, but trailing spaces, tabs and character encoding do. `success` is `false` for a migration that started but did not finish on a database without transactional DDL (MySQL, Oracle); Flyway refuses to proceed past a failed row until it is resolved (Section 6.7). On PostgreSQL the failed migration rolls back and leaves no row.
 
 ### 6.2 Flyway Repeatable Migrations
 
@@ -321,9 +322,10 @@ Spring Boot's Flyway/Liquibase autoconfiguration registers a `BeanFactoryPostPro
 
 ```java
 // If you hand-roll a DataSource/EntityManagerFactory outside Boot's autoconfiguration
-// (a second, non-primary database, for example), wire the ordering yourself:
+// (a second, non-primary database, for example), wire the ordering yourself.
+// Depend on "flywayInitializer" (the bean that runs migrate()), not "flyway" (config only).
 @Bean
-@DependsOn("flyway")
+@DependsOn("flywayInitializer")
 public LocalContainerEntityManagerFactoryBean secondaryEntityManagerFactory(
         @Qualifier("secondaryDataSource") DataSource dataSource) {
     // ...
@@ -336,7 +338,7 @@ public LocalContainerEntityManagerFactoryBean secondaryEntityManagerFactory(
 spring.jpa.hibernate.ddl-auto=validate
 ```
 
-`validate` makes Hibernate compare your `@Entity` mappings against the actual schema at startup and fail fast on any mismatch — but it never mutates the schema itself. Flyway/Liquibase own every schema change; Hibernate's job is only to confirm the schema it is about to run against actually matches the object model. Boot's own default already reflects this split: embedded databases (H2, HSQL) default `ddl-auto` to `create-drop` for zero-config test convenience, but a real database (Postgres, MySQL) with no detected embedded driver defaults to `none` — production behavior is not "safe by accident," it is `none` until you explicitly add a migration tool and set `validate`.
+`validate` makes Hibernate compare your `@Entity` mappings against the actual schema at startup and fail fast on any mismatch — but it never mutates the schema itself. Flyway/Liquibase own every schema change; Hibernate's job is only to confirm the schema it is about to run against actually matches the object model. Boot's own default already reflects this split: embedded databases (H2, HSQL) default `ddl-auto` to `create-drop` for zero-config test convenience (and to `none` once Flyway or Liquibase is present), but a real database (Postgres, MySQL) with no detected embedded driver defaults to `none` — production behavior is not "safe by accident," it is `none` until you explicitly add a migration tool and set `validate`.
 
 ### 6.9 Liquibase Changesets — XML, YAML, and SQL for the Same Change
 
@@ -431,7 +433,7 @@ The instant this commits, every currently-running pod on the old application ver
 ```sql
 -- V20__add_phone_e164_nullable.sql  (Deploy 1 -- EXPAND)
 ALTER TABLE orders ADD COLUMN customer_phone_e164 VARCHAR(20);
--- nullable, no default -> metadata-only change on PostgreSQL 11+, old code completely unaffected
+-- nullable, no default -> metadata-only change on any supported PostgreSQL, old code unaffected
 ```
 
 ```java
@@ -512,10 +514,23 @@ prevent, and a long-running transaction that blocks vacuum on a hot table. Dropp
 100 gives 800,000 round trips, and per-statement overhead starts dominating the actual
 work. Ten thousand rows sits in the flat middle of that curve.
 
+A bare `SET NOT NULL` would scan all 80,000,000 rows under an `ACCESS EXCLUSIVE` lock, blocking reads and writes for the whole scan. Split it into three migrations so no step holds that lock for longer than a catalog update:
+
 ```sql
--- V22__enforce_phone_e164_not_null.sql  (Deploy 3 -- ENFORCE + CUTOVER)
+-- V22__enforce_phone_e164_not_null.sql  (Deploy 3 -- ENFORCE + CUTOVER, step 1)
 -- Run only after verifying: SELECT count(*) FROM orders WHERE customer_phone_e164 IS NULL -> 0
-ALTER TABLE orders ALTER COLUMN customer_phone_e164 SET NOT NULL;
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE orders ADD CONSTRAINT orders_phone_e164_not_null
+    CHECK (customer_phone_e164 IS NOT NULL) NOT VALID;      -- brief lock, no scan
+
+-- V22.1__validate_phone_e164_not_null.sql  (step 2, its own transaction)
+ALTER TABLE orders VALIDATE CONSTRAINT orders_phone_e164_not_null;
+-- scans under SHARE UPDATE EXCLUSIVE: reads and writes continue
+
+-- V22.2__set_phone_e164_not_null.sql  (step 3)
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE orders ALTER COLUMN customer_phone_e164 SET NOT NULL;  -- PG 12+: valid CHECK skips the scan
+ALTER TABLE orders DROP CONSTRAINT orders_phone_e164_not_null;
 ```
 
 ```java
@@ -531,7 +546,7 @@ public class Order {
 ALTER TABLE orders DROP COLUMN customer_phone;
 ```
 
-The deep, version-specific mechanics of *why* `ADD COLUMN` is instant on PostgreSQL 11+ but a full rewrite on 10 and below, and how `NOT VALID` + `VALIDATE CONSTRAINT` avoids a blocking scan when enforcing `NOT NULL`, live in [Database Migrations — Zero Downtime](../../database/database_migrations_zero_downtime/database_migrations_zero_downtime.md).
+The deep, version-specific mechanics of *why* `ADD COLUMN ... DEFAULT` is instant on PostgreSQL 11+ but a full rewrite on 10 and below, and how `NOT VALID` + `VALIDATE CONSTRAINT` avoids a blocking scan when enforcing `NOT NULL`, live in [Database Migrations — Zero Downtime](../../database/database_migrations_zero_downtime/database_migrations_zero_downtime.md).
 
 ### 6.12 CI Gating with Testcontainers
 
@@ -539,9 +554,9 @@ The deep, version-specific mechanics of *why* `ADD COLUMN` is instant on Postgre
 @Testcontainers
 class FlywayMigrationTest {
 
-    @Container
-    static PostgreSQLContainer<?> postgres =
-        new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("appdb");
+    @Container   // org.testcontainers.postgresql.PostgreSQLContainer (Testcontainers 2.x)
+    static PostgreSQLContainer postgres =
+        new PostgreSQLContainer("postgres:16-alpine").withDatabaseName("appdb");
 
     @Test
     void allMigrationsApplyCleanlyFromEmptySchema() {
@@ -609,7 +624,7 @@ Running this against the same database engine and major version as production �
 |---|---|---|---|
 | `none` | No | Yes | Default for non-embedded DBs; migrations own everything |
 | `validate` | No | Yes (recommended) | Fails fast on entity/schema mismatch; schema owned by Flyway/Liquibase |
-| `update` | Yes, additive-ish | No | Local prototyping only |
+| `update` | Yes, additive only (never alters a type, renames or drops) | No | Local prototyping only |
 | `create` | Yes, drops and recreates | No | Ephemeral test schemas only |
 | `create-drop` | Yes, drops on shutdown | No | `@DataJpaTest`/H2-backed unit tests only |
 
@@ -669,7 +684,7 @@ A payments team shipped `ALTER TABLE orders RENAME COLUMN customer_phone TO cust
 
 ### Pitfall 2: `ddl-auto=update` Silent Drift
 
-A staging environment ran `ddl-auto=update` "temporarily" during a hotfix. Hibernate widened a `NUMERIC(19,2)` money column to match one developer's locally modified entity; a second developer's branch still declared the old precision, and the next `update` run silently narrowed it back. With no migration history to diff against, nobody noticed until a monthly reconciliation report flagged 1,140 invoices with truncated cent values six weeks later, and root-causing it took two days precisely because there was no log of what had changed the schema, only the already-corrupted current state.
+A staging environment ran `ddl-auto=update` "temporarily" during a hotfix. A developer renamed the entity field `amount` to `totalAmount`. Hibernate's `update` never renames, alters or drops a column; it only adds what is missing, so it created an empty `total_amount` column next to `amount`, which kept every historical value. New code read `total_amount` and got `NULL` for every existing invoice. Nobody noticed until a monthly reconciliation report flagged 1,140 invoices with zero totals six weeks later, and root-causing it took two days because there was no log of what had changed the schema, only the current state with two columns.
 
 ### Pitfall 3: Checksum Mismatch Blocks a Release
 
@@ -681,11 +696,11 @@ A Liquibase-managed service had its migrating pod OOM-killed mid-`update()` duri
 
 ### Pitfall 5: `CREATE INDEX CONCURRENTLY` Inside a Transaction, Caught Only in Production
 
-A migration adding an index to a 40-million-row `events` table used `CREATE INDEX CONCURRENTLY` to avoid locking writes. It passed CI because the test suite ran migrations against H2, which does not enforce PostgreSQL's transaction restrictions on that statement. In production, Flyway's default transactional wrapping caused an immediate `ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block`, failing the deploy and leaving an `INVALID` index that had to be dropped and recreated after adding an `executeInTransaction=false` directive to the script — a direct argument for gating CI with a real database engine (Section 6.12), not H2.
+A migration on a 40-million-row `events` table added a column and, in the same file, built an index with `CREATE INDEX CONCURRENTLY` to avoid locking writes. It passed CI because the test profile ran on H2 with `ddl-auto=create-drop` and `spring.flyway.enabled=false`, so the migration file never ran before production. Flyway's PostgreSQL parser marks `CREATE INDEX CONCURRENTLY` as non-transactional; a file with only that statement runs outside a transaction automatically, but a file that mixes it with transactional DDL is rejected with `Detected both transactional and non-transactional statements within the same migration (even though mixed is false)`. The deploy failed at that check. The fix was to move the index into its own migration file — a direct argument for gating CI with a real database engine (Section 6.12), not H2.
 
-### Pitfall 6: Line-Ending Checksum Drift Across Operating Systems
+### Pitfall 6: A Repo-Wide Formatter Rewrites Applied Migrations
 
-A contributor's `git config core.autocrlf=true` silently rewrote every migration file's line endings from LF to CRLF on checkout. Flyway's checksum is sensitive to raw byte content, so the entire migration set showed as "changed" in CI even though no SQL logic differed, blocking merges team-wide until `.gitattributes` was added to force LF for `db/migration/**`.
+A team enabled an EditorConfig rule `trim_trailing_whitespace = true` and ran a one-off formatting commit across the repository. It also touched `db/migration/**`, stripping trailing spaces from 31 already-applied migrations. Flyway leaves line breaks out of its checksum, so a CRLF/LF difference is harmless, but trailing spaces are part of each line, so all 31 files failed validation on the next deploy to staging and blocked merges team-wide. The fix was to revert the migration files and exclude `db/migration/**` from every formatter and from EditorConfig whitespace rules.
 
 ### Pitfall 7: Migrations Silently Stop Running After Upgrading to Boot 4.0
 
@@ -697,13 +712,13 @@ A team upgraded from Spring Boot 3.5 to 4.0 by bumping the parent version and le
 
 | Tool | Role |
 |---|---|
-| Flyway Community 12.x / 13.x | SQL-first migrations, `flyway_schema_history`, callbacks; the paid Teams and Enterprise tiers add undo migrations, drift detection and dry-run scripting. Boot 4.1.1 manages 12.4.0; the upstream line is 13.x (13.0.0 on 2026-07-20, 13.10.3 on 2026-10-15) |
-| Liquibase Community 5.x | Declarative changesets, built-in rollback, preconditions; Functional Source License (FSL-1.1-ALv2: each release converts to Apache 2.0 two years after it ships); the CLI ships without extensions or drivers, installed with `liquibase lpm`; Boot 4.1.1 manages 5.0.3 |
+| Flyway Community 12.x / 13.x | SQL-first migrations, `flyway_schema_history`, callbacks; the paid Teams and Enterprise tiers add undo migrations, drift detection and dry-run scripting. Boot 4.2.0 manages 12.11.0; the upstream line is 13.x (13.0.0 on 2026-07-20, 13.13.0 latest on Maven Central) |
+| Liquibase Community 5.x | Declarative changesets, built-in rollback, preconditions; Functional Source License (FSL-1.1-ALv2: each release converts to Apache 2.0 two years after it ships); the CLI ships without extensions or drivers, installed with `liquibase lpm`; Boot 4.2.0 manages 5.0.4 |
 | Liquibase Secure | Commercial edition: quality/policy checks, structured drift reporting |
 | `spring-boot-starter-flyway` / `spring-boot-starter-liquibase` | Required on the classpath since Boot 4.0 — a bare `flyway-core`/`liquibase-core` dependency no longer triggers autoconfiguration (Section 10, Pitfall 7) |
 | Spring Boot `spring-boot-starter-data-jpa` | Auto-wires `EntityManagerFactory` as `@DependsOn` the migration bean |
-| Testcontainers 2.0.x | Real Postgres/MySQL in CI for migration-apply tests |
-| JUnit Jupiter 6.0.x | Test runner driving the migration CI gate |
+| Testcontainers 2.0.x | Real Postgres/MySQL in CI for migration-apply tests (Boot 4.2.0 manages 2.0.5) |
+| JUnit Jupiter | Test runner driving the migration CI gate (6.1.x; Boot 4.2.0 manages 6.1.3) |
 | pt-online-schema-change / gh-ost | Online DDL for large-table `ALTER`s outside expand-contract's scope |
 | Atlas (Ariga) | Schema-as-code alternative with diff-based migration generation |
 | DBeaver / DataGrip | Manual review of generated SQL/changelog diffs before merge |
@@ -763,7 +778,7 @@ A checksum mismatch means a migration file's content changed after Flyway alread
 **Q: Why is `spring.jpa.hibernate.ddl-auto=update` dangerous in production, and what should you use instead?**
 **Short:** `ddl-auto=update` lets Hibernate silently alter the live schema with no history or rollback; use `validate` in production.
 
-Setting `ddl-auto=update` lets Hibernate inspect your `@Entity` classes and silently ALTER the live schema to match them, with no history, no review, and no rollback path. Two developers running `update` against the same database can each apply conflicting, untracked changes, and Hibernate's diff is conservative about destructive changes, so drift accumulates invisibly until data is silently truncated or a later `validate` run catches it by surprise. In production, set `ddl-auto=validate`: Hibernate compares entity mappings against the actual schema at startup and fails fast on any mismatch, but never mutates the schema itself — Flyway or Liquibase owns every schema change.
+Setting `ddl-auto=update` lets Hibernate inspect your `@Entity` classes and silently ALTER the live schema to match them, with no history, no review, and no rollback path. Two developers running `update` against the same database can each apply conflicting, untracked changes. Hibernate's `update` only adds tables, columns and constraints; it never alters a type, renames or drops, so a renamed field becomes a new empty column beside the old one, and drift accumulates invisibly until a data bug or a later `validate` run catches it by surprise. In production, set `ddl-auto=validate`: Hibernate compares entity mappings against the actual schema at startup and fails fast on any mismatch, but never mutates the schema itself — Flyway or Liquibase owns every schema change.
 
 **Q: Why can't you edit a migration file after it has already been applied anywhere?**
 **Short:** Editing an applied migration breaks its fixed checksum everywhere it already ran, since migrations are an immutable log.
@@ -786,9 +801,9 @@ A migration's checksum is fixed the moment it first runs, so any later edit — 
 A single migration that adds a required column, or renames or drops one, breaks any old-code pod still running against that schema the instant it commits. During a rolling deployment, old-code pods keep running against the same database for the entire rollout window, so the schema must satisfy both versions at once. The fix is the expand-contract pattern: add the column as nullable first (old code unaffected), backfill it in batches, deploy code that writes both old and new columns, cut reads over once the backfill is verified complete, then enforce `NOT NULL` and drop the old column only after nothing references it. Never ship a schema change and a breaking code change as a single atomic step when more than one application version can be live at once.
 
 **Q: Why does `CREATE INDEX CONCURRENTLY` fail inside a Flyway migration, and how do you run it safely?**
-**Short:** PostgreSQL rejects `CREATE INDEX CONCURRENTLY` inside a transaction, but Flyway wraps migrations in one by default.
+**Short:** PostgreSQL rejects it inside a transaction; Flyway runs a file holding only that statement outside one, but rejects a file that mixes it with transactional DDL.
 
-PostgreSQL refuses to run `CREATE INDEX CONCURRENTLY` inside any transaction block, but Flyway wraps each SQL migration in a transaction by default. The statement fails immediately with a transaction-block error inside a normal versioned migration. The fix takes that specific migration out of Flyway's transaction wrapper: newer Flyway versions support a `-- flyway:executeInTransaction=false` directive as the first line of the script, or `spring.flyway.mixed=true` allows non-transactional statements alongside transactional ones in the same file. Because a non-transactional migration cannot be rolled back automatically on failure, test it against a production-sized clone first and be ready to `DROP INDEX CONCURRENTLY` and retry if it leaves an `INVALID` index behind.
+PostgreSQL refuses to run `CREATE INDEX CONCURRENTLY` inside any transaction block, and Flyway wraps each SQL migration in a transaction by default. Flyway's PostgreSQL parser knows this: it marks the statement non-transactional, so a migration that contains only that statement runs outside a transaction automatically. A migration that mixes it with transactional DDL fails with `Detected both transactional and non-transactional statements within the same migration (even though mixed is false)`. The fix is to put the index in its own migration file; the alternatives are a script config file next to the migration (`V7__idx.sql.conf` containing `executeInTransaction=false`), or `spring.flyway.mixed=true`, which runs the whole mixed migration without a transaction. On a busy database also set `spring.flyway.postgresql.transactional-lock=false`, because Flyway's default transactional advisory lock can make the concurrent build wait on Flyway's own lock-holding transaction. Because a non-transactional migration cannot be rolled back automatically on failure, test it against a production-sized clone first and be ready to `DROP INDEX CONCURRENTLY` and retry if it leaves an `INVALID` index behind.
 
 **Q: What is Flyway's `out-of-order` setting, and when do you actually need it?**
 **Short:** It lets Flyway apply a lower-numbered migration after a higher one has already run, needed when parallel branches merge late.
@@ -826,9 +841,9 @@ A precondition is a guard — `tableExists`, `columnExists`, `dbms`, or a custom
 The migration user needs DDL privileges — `CREATE`, `ALTER`, `DROP` — while the application should only ever need DML privileges to operate on data. Giving the runtime user DDL rights means a SQL-injection bug or a leaked credential can drop tables, not just read or corrupt rows. Spring Boot supports this directly: `spring.flyway.url`/`user`/`password` (or the Liquibase equivalents) can point the migration tool at a privileged connection while `spring.datasource.*` stays scoped to a low-privilege application user. Treat the migration credential like a deployment secret used only during the migration step, not something baked into every running pod's connection pool.
 
 **Q: What actually happens to a migration's history row when it fails halfway through?**
-**Short:** Flyway records the migration with `success=false` and refuses to run any later migration until that row is resolved.
+**Short:** On PostgreSQL the whole migration rolls back and leaves no row; on MySQL or Oracle, Flyway records success=false and stops until the row is repaired.
 
-Flyway inserts a `success=false` row for the failed migration and stops immediately, refusing to proceed to later migrations until that row is resolved. On databases with transactional DDL the failed statement's own changes roll back, but earlier statements already committed within the same script may remain, depending on how the script is structured; recovery means fixing the underlying issue and retrying after removing the failed row (or via `flyway repair`), or manually reverting the partial change and correcting the migration file. This is why migrations should stay small and single-purpose — a 200-line migration that fails on line 150 leaves a far messier partial state than five 40-line migrations would.
+It depends on whether the database has transactional DDL. On PostgreSQL and SQL Server the whole migration runs in one transaction, so a failure rolls back every statement in the script and Flyway records nothing; you fix the cause and run `migrate()` again. On MySQL, MariaDB and Oracle each DDL statement commits implicitly, so the statements before the failure stay applied and Flyway inserts a `success=false` row, then refuses to proceed to later migrations until that row is resolved: revert the partial change by hand, then run `flyway repair` to delete the failed row, and retry. This is why migrations should stay small and single-purpose — a 200-line migration that fails on line 150 leaves a far messier partial state than five 40-line migrations would.
 
 **Q: How do you keep a broken migration from ever reaching production?**
 **Short:** Run the full migration set against a real database engine via Testcontainers as a CI gate on every pull request.

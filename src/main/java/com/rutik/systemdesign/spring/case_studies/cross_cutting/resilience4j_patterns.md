@@ -11,8 +11,8 @@
 ## 1. Concept Overview
 
 Resilience4j is a lightweight fault-tolerance library for Java, designed specifically for
-functional programming and reactive/non-blocking styles. It replaces Netflix Hystrix (end-of-life
-since 2018) and integrates directly with Spring Boot Actuator for metrics and health indicators.
+functional programming and reactive/non-blocking styles. It replaces Netflix Hystrix (in maintenance
+mode since November 2018) and integrates directly with Spring Boot Actuator for metrics and health indicators.
 
 **The five core patterns:**
 1. **Circuit Breaker** — stops calling a failing dependency for a recovery window, then probes
@@ -67,6 +67,7 @@ stateDiagram-v2
     CLOSED --> OPEN: failure rate >= threshold
     OPEN --> HALF_OPEN: wait duration expires
     HALF_OPEN --> CLOSED: probe succeeds
+    HALF_OPEN --> OPEN: probe failure rate >= threshold
 ```
 
 - **CLOSED**: normal operation; failure rate tracked over sliding window
@@ -83,13 +84,20 @@ stateDiagram-v2
 Not all exceptions should count as failures:
 - `NetworkTimeoutException` → failure (circuit breaker should count it)
 - `InvalidInputException` → ignore (caller bug, not dependency health)
-- `NotFoundException` → record success (404 is a valid response, not a service failure)
+- `NotFoundException` → success (404 is a valid response, not a service failure)
 
 Use `recordExceptions` / `ignoreExceptions` / `recordException(Predicate<Throwable>)` to classify.
+An ignored exception counts as neither success nor failure. Once `recordExceptions` is set, every
+exception not on that list counts as a success, so leave `NotFoundException` off both lists to
+record it as a success.
 
 ---
 
-## 4. Configuration and Usage
+## 4. Types / Architectures / Strategies
+
+Resilience4j can be applied in three ways: Spring Boot YAML plus annotations (§4.1, §4.2), the
+programmatic `Decorators` API (§4.3), and the Spring Cloud Gateway `CircuitBreaker` filter for
+per-route protection at the edge (§14).
 
 ### 4.1 Spring Boot YAML configuration
 
@@ -114,13 +122,13 @@ resilience4j:
           - org.springframework.web.client.HttpServerErrorException
         ignoreExceptions:
           - com.example.InvalidInputException
-          - com.example.NotFoundException
+          # NotFoundException is on neither list, so it counts as a success
 
   retry:
     instances:
       payment-service:
         maxAttempts: 3
-        waitDuration: 500ms                 # 500ms fixed; use exponentialBackoff for production
+        waitDuration: 500ms                 # first delay; the backoff below doubles it per attempt
         enableExponentialBackoff: true
         exponentialBackoffMultiplier: 2.0
         exponentialMaxWaitDuration: 10s     # cap at 10s per retry delay
@@ -162,9 +170,10 @@ public class OrderService {
     @Autowired
     private PaymentClient paymentClient;
 
-    // CircuitBreaker name must match YAML instance name
-    @CircuitBreaker(name = "payment-service", fallbackMethod = "paymentFallback")
-    @Retry(name = "payment-service")
+    // Names must match the YAML instance names. The fallback goes on @Retry, the outermost
+    // aspect: a fallback on @CircuitBreaker would catch every failure before Retry saw it.
+    @CircuitBreaker(name = "payment-service")
+    @Retry(name = "payment-service", fallbackMethod = "paymentFallback")
     public PaymentResult chargeCustomer(Order order) {
         return paymentClient.charge(order.getPaymentDetails());
     }
@@ -186,7 +195,9 @@ public class OrderService {
 
 **Fallback method resolution:** Resilience4j uses the most specific exception type in the
 fallback signature. Define a fallback for `CallNotPermittedException` (CB open) separately
-from a general `Exception` fallback (retries exhausted). The annotation approach uses
+from a general `Exception` fallback (retries exhausted). Because `CallNotPermittedException` is
+in the retry's `ignoreExceptions` (§4.4), it passes through Retry at once and reaches the
+`@Retry` fallback with no extra attempts. The annotation approach uses
 Spring AOP — the same self-invocation trap applies: calling `chargeCustomer()` from within
 `OrderService` bypasses the proxy and the circuit breaker.
 
@@ -214,7 +225,7 @@ public class PaymentService {
     }
 
     public ChargeResult charge(PaymentRequest request) {
-        // Compose decorators (order: bulkhead → circuitBreaker → retry → actual call)
+        // The first with...() is innermost: Fallback( Retry( CircuitBreaker( Bulkhead( call ) ) ) )
         Supplier<ChargeResult> supplier = Decorators
             .ofSupplier(() -> stripeClient.charge(request))
             .withBulkhead(bulkhead)
@@ -280,25 +291,38 @@ breaker as a separate call, which is what keeps the breaker's failure-rate windo
 
 ### 4.5 Monitoring circuit breaker state
 
+Resilience4j events are not Spring `ApplicationEvent`s, so an `@EventListener` method never
+receives them. Subscribe through each breaker's event publisher. A `RegistryEventConsumer` bean
+is called for every breaker the registry creates, including ones created after startup:
+
 ```java
 @Configuration
 public class CircuitBreakerMonitoring {
 
-    @EventListener
-    public void onStateTransition(CircuitBreakerOnStateTransitionEvent event) {
-        log.warn("CircuitBreaker [{}] transitioned from {} to {}",
-            event.getCircuitBreakerName(),
-            event.getStateTransition().getFromState(),
-            event.getStateTransition().getToState());
-    }
+    @Bean
+    public RegistryEventConsumer<CircuitBreaker> circuitBreakerTransitionLogger() {
+        return new RegistryEventConsumer<>() {
+            @Override
+            public void onEntryAddedEvent(EntryAddedEvent<CircuitBreaker> added) {
+                added.getAddedEntry().getEventPublisher().onStateTransition(event ->
+                    log.warn("CircuitBreaker [{}] transitioned from {} to {}",
+                        event.getCircuitBreakerName(),
+                        event.getStateTransition().getFromState(),
+                        event.getStateTransition().getToState()));
+            }
 
-    @EventListener
-    public void onCallNotPermitted(CircuitBreakerOnCallNotPermittedEvent event) {
-        meterRegistry.counter("circuitbreaker.rejected.calls",
-            "name", event.getCircuitBreakerName()).increment();
+            @Override
+            public void onEntryRemovedEvent(EntryRemovedEvent<CircuitBreaker> removed) {}
+
+            @Override
+            public void onEntryReplacedEvent(EntryReplacedEvent<CircuitBreaker> replaced) {}
+        };
     }
 }
 ```
+
+No counter is needed for rejected calls: `resilience4j-micrometer` already publishes
+`resilience4j.circuitbreaker.not.permitted.calls` per breaker.
 
 With `registerHealthIndicator: true`, the circuit breaker state appears in
 `/actuator/health`:
@@ -323,27 +347,27 @@ With `registerHealthIndicator: true`, the circuit breaker state appears in
 ### Circuit breaker protecting a downstream call
 
 ```mermaid
-flowchart TD
+flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    order["OrderService"] --> cb{"CircuitBreaker: payment-service"}
-    cb -->|"CLOSED"| retry["Retry: payment-service"]
-    cb -->|"OPEN (or HALF_OPEN, probe fails)"| fallback["fallback: PaymentResult.pending\nno network call, instant return"]
-    retry --> tl["TimeLimiter: 3s"]
-    tl --> bh["Bulkhead: max 20 concurrent"]
-    bh --> http(["HTTP POST /payment/charge\nmay timeout, fail, or succeed"])
+    order(["OrderService"]) --> retry(["Retry<br/>payment-service"])
+    retry --> cb{"CircuitBreaker<br/>payment-service"}
+    cb -->|"CLOSED"| tl(["TimeLimiter<br/>3s"])
+    cb -->|"OPEN"| fallback(["Retry fallback<br/>PaymentResult.pending<br/>no network call"])
+    tl --> bh(["Bulkhead<br/>max 20 concurrent"])
+    bh --> http(["HTTP POST<br/>/payment/charge"])
 
     class order req
     class cb,retry,tl,bh mathOp
     class http io
     class fallback lossN
 ```
+
+Retry is the outermost aspect. An OPEN breaker throws `CallNotPermittedException`, which Retry
+ignores (§4.4), so the call goes straight to the fallback declared on `@Retry`.
 
 ### State transition with sliding window metrics
 
@@ -361,11 +385,14 @@ stateDiagram-v2
 
 ### Sliding window implementation
 
-Resilience4j uses a circular `BitSet` (COUNT_BASED) or a `SlidingTimeWindowMetrics` ring
-buffer (TIME_BASED) to track outcomes. No locks are needed because updates use `AtomicLong`
-CAS operations — the same pattern as [../../../java/case_studies/cross_cutting/concurrency_memory_visibility_primitives.md].
-This makes the circuit breaker itself near-zero overhead when CLOSED: a CAS on the atomic
-counter + ring buffer slot update at ~5 ns/op.
+COUNT_BASED keeps a circular array of N measurements, one per call. TIME_BASED keeps a circular
+array of N buckets, one per epoch second, and each bucket aggregates the calls in its second. A
+running total is updated as each new call enters and the oldest slot leaves, so reading the
+failure rate is O(1) and needs no scan. Recording a call and reading the snapshot are
+`synchronized` on the window, so under heavy contention on one breaker, threads queue on that
+monitor. That is one reason to use one breaker per operation, not one per service. For the
+memory-visibility rules behind this, see
+[concurrency_memory_visibility_primitives](../../../java/case_studies/cross_cutting/concurrency_memory_visibility_primitives.md).
 
 ### Rate limiter — `AtomicRateLimiter` token bucket
 
@@ -382,10 +409,11 @@ On each call:
     else: throw RequestNotPermitted
 ```
 
-The internal `AtomicRateLimiter` uses a single `AtomicLong` combining available permits and
-the cycle start time in one 64-bit value, enabling a single CAS to atomically check and
-decrement. Under high contention (many threads competing for permits), CAS retries grow —
-similar to the `AtomicLong` contention curve from [../../../java/case_studies/cross_cutting/benchmarking_with_jmh.md].
+The internal `AtomicRateLimiter` keeps an immutable `State` (active cycle, active permissions,
+nanos to wait) in an `AtomicReference<State>` and swaps it with `compareAndSet`. Each call
+computes the next state and retries the CAS if another thread won. Under high contention (many
+threads competing for permits), CAS retries grow, the same contention curve measured in
+[benchmarking_with_jmh](../../../java/case_studies/cross_cutting/benchmarking_with_jmh.md).
 
 ### Bulkhead variants
 
@@ -396,7 +424,7 @@ similar to the `AtomicLong` contention curve from [../../../java/case_studies/cr
 
 `SemaphoreBulkhead` with virtual threads (Java 21+) is preferred: virtual threads are cheap,
 so the overhead of a dedicated `ThreadPoolBulkhead` is rarely justified. See
-[../../../java/structured_concurrency_and_loom/structured_concurrency_and_loom.md] for virtual thread integration.
+[structured_concurrency_and_loom](../../../java/structured_concurrency_and_loom/structured_concurrency_and_loom.md) for virtual thread integration.
 
 ---
 
@@ -458,7 +486,7 @@ and open. Time limiter and slow-call detection are the pair that make slow failu
 
 | Pattern | Protects | Overhead | Risk if misconfigured |
 |---------|----------|---------|----------------------|
-| Circuit Breaker | Your service from cascading failure | ~5 ns/call (CLOSED state) | Too aggressive threshold → CB trips on normal error spikes; too conservative → never opens |
+| Circuit Breaker | Your service from cascading failure | One synchronized sliding-window update per call | Too aggressive threshold → CB trips on normal error spikes; too conservative → never opens |
 | Retry | Against transient failures (network blip) | N× the call overhead | Retrying non-idempotent writes causes duplicate orders/payments |
 | Rate Limiter | Downstream service from overload | ~50 ns/call | Too low limit → your service throttles itself unnecessarily |
 | Bulkhead | Your thread pool from one slow dependency | 50 ns (semaphore) to 5 µs (thread pool) | Too few concurrent calls → rejected requests; too many → no isolation |
@@ -488,7 +516,7 @@ and open. Time limiter and slow-call detection are the pair that make slow failu
 
 ### Do NOT use Rate Limiter as the primary backpressure mechanism for your own endpoints —
 use a gateway-level rate limiter (Redis token bucket in Spring Cloud Gateway) instead. See
-[../design_distributed_rate_limiter_spring.md] for the correct architecture.
+[design_distributed_rate_limiter_spring](../design_distributed_rate_limiter_spring.md) for the correct architecture.
 
 ---
 
@@ -519,7 +547,7 @@ public PaymentResult charge(Order order) {
 ```
 
 Always pass an idempotency key with payment/write retries. See
-[../design_idempotent_payment_api.md] for the full idempotency key pattern.
+[design_idempotent_payment_api](../design_idempotent_payment_api.md) for the full idempotency key pattern.
 
 ---
 
@@ -571,20 +599,22 @@ A single `payment-service` circuit breaker instance counts failures from ALL end
 
 | Tool | Role | Notes |
 |------|------|-------|
-| resilience4j-spring-boot3 | Spring Boot auto-configuration | Still the artifact name on Boot 4 (it targets Spring Framework 6+); includes all 5 patterns + Actuator integration |
+| resilience4j-spring-boot3 | Spring Boot auto-configuration | Still the artifact name at 2.3.0, the latest release; no `spring-boot4` artifact exists. Includes all 5 patterns + Actuator integration |
 | resilience4j-micrometer | Metrics integration | Publishes CB state, call metrics to Micrometer |
 | resilience4j-reactor | Reactive support | Decorates `Mono`/`Flux` with CB/Retry for WebFlux |
 | Spring Cloud Circuit Breaker | Vendor-neutral abstraction (Resilience4j is the reference implementation; the Hystrix binding was dropped) | `CircuitBreakerFactory` for portability |
 | Spring Cloud Gateway `CircuitBreaker` filter | Gateway-level CB | `SpringCloudCircuitBreakerResilience4JFilterFactory`; per-route breaker with `fallbackUri` |
 | `io.github.resilience4j:resilience4j-all` | Core library | Include all patterns; Spring Boot starter auto-configures them |
 | Chaos Monkey for Spring Boot | Test CB/Retry under failure | `chaos.monkey.enabled=true` injects latency/errors |
-| Testcontainers + WireMock | Integration tests for R4j patterns | Simulate downstream failures; verify CB state transitions |
+| Testcontainers / WireMock | Integration tests for R4j patterns | Simulate downstream failures; verify CB state transitions |
 
 ---
 
 ## 12. Interview Questions with Answers
 
-**Q1. What is the circuit breaker pattern and why is it needed in microservices?**
+**Q: What is the circuit breaker pattern and why is it needed in microservices?**
+**Short:** A circuit breaker stops calls to a failing dependency once its failure rate passes a threshold, so threads do not pile up and the failure does not cascade.
+
 A circuit breaker monitors calls to a downstream dependency and "trips" to an OPEN state
 when the failure rate exceeds a threshold. In the OPEN state, calls are rejected immediately
 without reaching the failing dependency, serving a fallback response instead. This prevents
@@ -594,7 +624,9 @@ too — propagating the failure upstream. The circuit breaker limits the blast r
 single dependency failure to a configurable degraded-mode fallback, while giving the failing
 service time to recover without being bombarded with requests that would prevent recovery.
 
-**Q2. Explain the three states of a Resilience4j circuit breaker and the transitions between them.**
+**Q: What are the three states of a Resilience4j circuit breaker, and how does it move between them?**
+**Short:** CLOSED tracks the failure rate, OPEN rejects calls at once, and HALF_OPEN admits a few probes that send it back to CLOSED or OPEN.
+
 The CLOSED state is normal operation: calls pass through, and a sliding window tracks the
 failure rate. When the failure rate (or slow-call rate) exceeds the configured threshold after
 `minimumNumberOfCalls` evaluations, the CB transitions to OPEN. In OPEN state, all calls fail
@@ -605,7 +637,9 @@ the CB returns to CLOSED. If probes still fail at the threshold rate, the CB ret
 This state machine prevents both perpetual failure (open never closes) and premature recovery
 (half-open is cautious about declaring recovery).
 
-**Q3. In what order does Resilience4j compose its aspects, and what breaks if you ignore it?**
+**Q: In what order does Resilience4j compose its aspects, and what breaks if you ignore it?**
+**Short:** The default is Retry outside CircuitBreaker, RateLimiter, TimeLimiter and Bulkhead, and Retry must ignore CallNotPermittedException or it retries an open breaker.
+
 Retry is the outermost aspect by default: `Retry( CircuitBreaker( RateLimiter( TimeLimiter(
 Bulkhead( Function ) ) ) ) )`. So each retry attempt makes a fresh trip through the circuit
 breaker rather than the breaker seeing one aggregate outcome — which is what keeps the breaker's
@@ -619,7 +653,9 @@ method does nothing at all — Spring AOP orders advice by each aspect's `Ordere
 Resilience4j exposes as `resilience4j.retry.retry-aspect-order` and its siblings, so that is the
 only knob that actually changes the nesting.
 
-**Q4. When should you use `SemaphoreBulkhead` vs `ThreadPoolBulkhead`?**
+**Q: When should you use `SemaphoreBulkhead` vs `ThreadPoolBulkhead`?**
+**Short:** Use SemaphoreBulkhead for synchronous or virtual-thread code, and ThreadPoolBulkhead when a slow dependency must run on its own isolated threads.
+
 `SemaphoreBulkhead` limits concurrent calls by blocking the calling thread in the semaphore
 if the bulkhead is full. It adds ~50 ns overhead and works well with synchronous and
 virtual-thread-based services. `ThreadPoolBulkhead` submits calls to a dedicated
@@ -631,40 +667,56 @@ you need the main thread pool to remain fully responsive. Use `SemaphoreBulkhead
 Java 21+ virtual threads (a blocked virtual thread is cheap) or when the dependency is fast
 and isolation overhead matters.
 
-**Q5. What is a time limiter and how does it differ from a connection timeout?**
-A `TimeLimiter` enforces a maximum duration for the *entire call*, including any retries and
-queuing time, by timing out a `CompletableFuture` after the configured duration. A connection
+**Q: What is a time limiter and how does it differ from a connection timeout?**
+**Short:** A TimeLimiter caps the total time of one attempt, while connect and read timeouts only bound the TCP connect and the gap between response bytes.
+
+A `TimeLimiter` enforces a maximum duration for *one attempt*, including bulkhead queuing time,
+by timing out a `CompletableFuture` after the configured duration. It sits inside Retry in the
+default order, so each retry attempt gets its own budget, and the total wall time can reach
+`maxAttempts` times the timeout plus the backoff waits. A connection
 timeout controls only the TCP connection establishment phase, and a read timeout controls
 only the time between receiving response bytes. A slow service that accepts the connection,
 sends HTTP 200, but then streams data slowly at 1 byte/second would not trigger connection
 or read timeouts — but would trigger a `TimeLimiter` after 3s. Use both: connection timeout +
 read timeout at the HTTP client level to handle network-layer issues, and `TimeLimiter` at
-the Resilience4j level to bound the total operation time. For Spring's `RestTemplate`, set
-`connectTimeout` and `readTimeout` in `SimpleClientHttpRequestFactory`; wrap the call in
-a Resilience4j `TimeLimiter` for end-to-end enforcement.
+the Resilience4j level to bound the time of each attempt. For Spring's `RestClient`, set
+`spring.http.clients.connect-timeout` and `spring.http.clients.read-timeout`, and wrap the call
+in a Resilience4j `TimeLimiter` for end-to-end enforcement.
 
-**Q6. How do you prevent the thundering herd problem when retrying after a circuit breaker opens?**
+**Q: How do you prevent the thundering herd problem when retrying after a circuit breaker opens?**
+**Short:** Admit only 3 to 5 half-open probes and use randomized exponential backoff, so retries from many callers spread out in time.
+
 When the CB transitions to HALF_OPEN, `permittedNumberOfCallsInHalfOpenState` probe calls
 are admitted. Set this to 3–5 calls, not 50 — a small probe sample is sufficient to determine
-if the service recovered. For retries, use exponential backoff with jitter: `fullJitter`
-strategy randomises each retry wait between 0 and `min(base × 2^attempt, maxBackoff)`.
+if the service recovered. For retries, use exponential backoff with jitter: set
+`enableExponentialBackoff=true` and `enableRandomizedWait=true`, which makes Resilience4j use
+`IntervalFunction.ofExponentialRandomBackoff`. Each wait is drawn from `interval ×
+(1 ± randomizedWaitFactor)`, and the factor defaults to 0.5. Full jitter, a wait drawn between 0
+and `min(base × 2^attempt, maxBackoff)`, needs a custom `IntervalFunction` bean.
 With 1,000 callers all retrying after a 30s outage, jitter spreads retries over the backoff
 window instead of creating a 1,000-call burst at the same instant. Full-jitter distributes
 load most evenly; decorrelated-jitter (AWS recommendation) prevents lock-step between
 multiple retriers.
 
-**Q7. How does Resilience4j integrate with Micrometer for observability?**
-With `resilience4j-micrometer` on the classpath and `registerHealthIndicator: true`, Resilience4j
-automatically publishes metrics to the `MeterRegistry`. Key metrics: `resilience4j.circuitbreaker.calls`
-(tagged by state: success/failure/not_permitted/timeout), `resilience4j.circuitbreaker.state`
-(gauge: 0=closed, 1=open, 2=half_open), `resilience4j.retry.calls` (success after retry,
-failed without retry, etc.), `resilience4j.bulkhead.available.concurrent.calls` (remaining
-permits). Wire a Grafana alert on `resilience4j.circuitbreaker.state = 1` (OPEN) sustained
-for >60s → page on-call. Combine with the OTel trace context from
+**Q: How does Resilience4j integrate with Micrometer for observability?**
+**Short:** resilience4j-micrometer publishes call counts, state gauges, retry outcomes and bulkhead permits per instance to the MeterRegistry.
+
+With `resilience4j-micrometer` on the classpath, the Spring Boot starter automatically
+publishes metrics to the `MeterRegistry`; the health indicator is a separate switch and is not
+needed for metrics. Key metrics: `resilience4j.circuitbreaker.calls` (tag `kind`:
+`successful`, `failed`, `ignored`), `resilience4j.circuitbreaker.not.permitted.calls`,
+`resilience4j.circuitbreaker.state` (one gauge per state, tag `state`: `closed`, `open`,
+`half_open`, `forced_open`, `disabled`, with value 1 for the active state and 0 for the others),
+`resilience4j.retry.calls` (tag `kind`: `successful_without_retry`, `successful_with_retry`,
+`failed_with_retry`, `failed_without_retry`), and
+`resilience4j.bulkhead.available.concurrent.calls` (remaining permits). Wire a Grafana alert on
+`resilience4j_circuitbreaker_state{state="open"} == 1` sustained for >60s → page on-call. Combine with the OTel trace context from
 [otel_observability_for_spring.md](./otel_observability_for_spring.md) to correlate CB trips
 with specific slow requests.
 
-**Q8. What happens when both the circuit breaker and the rate limiter are applied? Which fires first?**
+**Q: What happens when both the circuit breaker and the rate limiter are applied? Which fires first?**
+**Short:** The inner RateLimiter fires first, and its RequestNotPermitted counts as a breaker failure unless the breaker is told to ignore it.
+
 With the correct composition (CB outer, RateLimiter inner), the request reaches the RateLimiter
 first (innermost). If the rate limit is exceeded, `RequestNotPermitted` is thrown — the CB
 counts this as a failure (unless you configure `ignoreExceptions` to exclude it). If allowed
@@ -675,7 +727,9 @@ even though the dependency is healthy. Fix: either set `ignoreExceptions` on the
 `RequestNotPermitted`, or configure the RateLimiter to have a `timeoutDuration` long enough
 that callers queue and wait rather than fail immediately.
 
-**Q9. How would you test Resilience4j circuit breaker behaviour in a Spring Boot integration test?**
+**Q: How would you test Resilience4j circuit breaker behaviour in a Spring Boot integration test?**
+**Short:** Make WireMock return errors, call the service until the breaker opens, then assert the breaker state, the fallback and the metrics.
+
 Use Testcontainers + WireMock to simulate downstream failures:
 
 ```java
@@ -708,19 +762,21 @@ class CircuitBreakerTest {
 }
 ```
 
-Also assert on Micrometer metrics: `counter("resilience4j.circuitbreaker.not_permitted_calls")`.
+Also assert on Micrometer metrics: `meterRegistry.get("resilience4j.circuitbreaker.not.permitted.calls").tag("name", "payment-service").counter()`.
 
-**Q10. Describe the recommended Resilience4j configuration for a payment service integration.**
+**Q: What Resilience4j configuration would you use for a payment service integration?**
+**Short:** Use a 20-call window with a 50% threshold, one retry with an idempotency key, a 3s time limit and a 50-call semaphore bulkhead.
+
 For a payment service with 100ms typical response, 500ms P99, and 5,000 req/min throughput:
 - **CircuitBreaker**: `slidingWindowType=COUNT_BASED`, `slidingWindowSize=20`,
   `minimumNumberOfCalls=10`, `failureRateThreshold=50`, `slowCallRateThreshold=80`,
   `slowCallDurationThreshold=2s`, `waitDurationInOpenState=15s`,
   `permittedNumberOfCallsInHalfOpenState=3`. Record: `ConnectException`, `HttpServerErrorException`.
-  Ignore: `BadRequestException`, `NotFoundException`.
+  Ignore: `BadRequestException`. Leave `NotFoundException` off both lists, so it counts as a success.
 - **Retry**: `maxAttempts=2` (1 initial + 1 retry), `enableExponentialBackoff=true`,
   `exponentialBackoffMultiplier=2`, `exponentialMaxWaitDuration=1s`. Retry only on `ConnectException`
   and `HttpServerErrorException`. Add idempotency key to payment calls.
-- **TimeLimiter**: `timeoutDuration=3s` (6× typical response; 3× P99 to allow for spikes but
+- **TimeLimiter**: `timeoutDuration=3s` (30× the typical response and 6× P99, to allow for spikes but
   prevent zombie threads).
 - **SemaphoreBulkhead**: `maxConcurrentCalls=50` (at 100ms avg, 50 concurrent = 500 req/s),
   `maxWaitDuration=100ms`.
@@ -785,8 +841,10 @@ spring:
 **Production incident prevented (from §9 of that case study):**
 During a 2023 Black Friday load test, the payment service's database connection pool exhausted,
 causing P99 response time to rise to 45s (well above the 3s TimeLimiter threshold). Without the
-circuit breaker: 50k req/min × 45s wait = 37,500 requests in-flight simultaneously → 37,500
-gateway threads → OOM crash of the gateway. With the circuit breaker: after 10 calls failing
+circuit breaker: 50k req/min × 45s wait = 37,500 requests in-flight simultaneously. The gateway
+is non-blocking, so this is not 37,500 threads, but it is 37,500 open connections and pending
+exchanges, each holding buffers and a pooled connection to the payment service. Heap and
+connection pools run out, and the gateway crashes with an OOM. With the circuit breaker: after 10 calls failing
 due to 3s timeout, CB trips OPEN. All subsequent payment requests receive the fallback response
 (`PaymentResult.pending()`) within 5ms. The order service queues them for retry via the outbox
 pattern (see [../design_event_driven_microservice.md](../design_event_driven_microservice.md)).

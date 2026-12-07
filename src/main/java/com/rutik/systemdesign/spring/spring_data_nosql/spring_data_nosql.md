@@ -93,15 +93,31 @@ faking one out of plain Sets.
 ### Repository Hierarchy Across Stores
 
 ```mermaid
-flowchart TD
-    A["Repository&lt;T, ID&gt;\nmarker, no methods"] --> B["CrudRepository&lt;T, ID&gt;\nsave, findById, findAll, delete, count"]
-    B --> C["PagingAndSortingRepository&lt;T, ID&gt;\nfindAll(Pageable), findAll(Sort)"]
-    C --> D["MongoRepository&lt;T, ID&gt;\n+ insert(), + QueryByExampleExecutor"]
-    C --> E["Redis: CrudRepository directly\n(no store-specific interface;\nKeyValueRepository is an optional alias)"]
-    C --> F["ReactiveCrudRepository&lt;T, ID&gt;\nMono/Flux-returning"]
-    F --> G["ReactiveMongoRepository\n(native reactive Mongo driver)"]
-    F --> H["R2dbcRepository\n(Spring Data R2DBC, relational)"]
+flowchart LR
+    classDef base  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef io    fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef rx    fill:#c678dd,stroke:#9b59b6,color:#fff
+
+    A(["Repository&lt;T, ID&gt;<br/>marker, no methods"]) --> B("CrudRepository&lt;T, ID&gt;<br/>save, findById, delete, count")
+    A --> C("PagingAndSortingRepository&lt;T, ID&gt;<br/>findAll(Pageable), findAll(Sort)")
+    B --> D("MongoRepository&lt;T, ID&gt;<br/>+ insert(), + QueryByExampleExecutor")
+    C --> D
+    B --> E("Redis: CrudRepository directly<br/>no store-specific interface")
+    A --> F("ReactiveCrudRepository&lt;T, ID&gt;<br/>Mono/Flux-returning")
+    F --> G("ReactiveMongoRepository<br/>native reactive Mongo driver")
+    F --> H("R2dbcRepository<br/>Spring Data R2DBC, relational")
+
+    class A base
+    class B,C io
+    class D,E train
+    class F,G,H rx
 ```
+
+Since Spring Data 3.0 `PagingAndSortingRepository` extends `Repository`, not `CrudRepository`,
+so `MongoRepository` reaches both branches (through their `ListCrudRepository` and
+`ListPagingAndSortingRepository` variants, which return `List<T>`).
 
 ### Query Strategies by Store
 
@@ -232,13 +248,15 @@ public interface CrudRepository<T, ID> extends Repository<T, ID> {
     long count();
 }
 
-public interface PagingAndSortingRepository<T, ID> extends CrudRepository<T, ID> {
+// Since Spring Data 3.0: a separate branch, so a paging-only repository exposes no writes
+public interface PagingAndSortingRepository<T, ID> extends Repository<T, ID> {
     Iterable<T> findAll(Sort sort);
     Page<T> findAll(Pageable pageable);
 }
 
-// MongoDB adds a store-specific interface on top:
-public interface MongoRepository<T, ID> extends PagingAndSortingRepository<T, ID>,
+// MongoDB adds a store-specific interface on top of both branches (List* variants return List<T>):
+public interface MongoRepository<T, ID> extends ListCrudRepository<T, ID>,
+                                                 ListPagingAndSortingRepository<T, ID>,
                                                  QueryByExampleExecutor<T> {
     <S extends T> S insert(S entity);   // always inserts; never merges like save() can
 }
@@ -650,7 +668,7 @@ pipeline rolls up revenue per category.
 sessions in one `SMEMBERS` call instead of a scan.
 
 **Real-time leaderboard**: `RedisTemplate.opsForZSet()` backs a game leaderboard —
-`ZADD`/`ZREVRANGE` give O(log n) updates and O(log n + k) top-k reads regardless of player
+`ZADD`/`ZRANGE ... REV` give O(log n) updates and O(log n + k) top-k reads regardless of player
 count (see [Key-Value Stores](../../database/key_value_stores/key_value_stores.md) for the full
 skiplist mechanics).
 
@@ -859,8 +877,10 @@ public void transfer(String from, String to, BigDecimal amount) { /* two updates
 
 ```java
 // FIX — run Mongo as a (single-node, for local dev) replica set, wire a MongoTransactionManager,
-// and wrap the call in a retry loop that inspects the exception's error labels
-@Retryable(retryFor = TransientTransactionException.class, maxAttempts = 3)
+// and retry the WHOLE transaction on a transient failure. Spring Framework 7 core @Retryable
+// (enable with @EnableResilientMethods); maxRetries = 2 means at most three attempts.
+// The retry must wrap the transaction, so each attempt starts a new one.
+@Retryable(includes = TransientDataAccessException.class, maxRetries = 2, delay = 50)
 @Transactional
 public void transfer(String from, String to, BigDecimal amount) { /* two updates */ }
 ```
@@ -898,7 +918,7 @@ public void credit(String accountId, BigDecimal amount) {
 ```java
 // FIX — retry on conflict; remember MongoDB versions only the top-level document, so
 // concurrent updates to two different fields on the same document still conflict
-@Retryable(retryFor = OptimisticLockingFailureException.class, maxAttempts = 3)
+@Retryable(includes = OptimisticLockingFailureException.class, maxRetries = 2, delay = 20)
 public void credit(String accountId, BigDecimal amount) {
     Account a = accountRepository.findById(accountId).orElseThrow();
     a.setBalance(a.getBalance().add(amount));
@@ -912,7 +932,7 @@ public void credit(String accountId, BigDecimal amount) {
 
 | Tool | Role |
 |---|---|
-| Spring Data MongoDB | 5.x (5.0 with Boot 4.0, 5.1 with Boot 4.1): repository abstraction, `MongoTemplate`, aggregation, index management |
+| Spring Data MongoDB | 5.x (5.0 with Boot 4.0, 5.1 with Boot 4.1, 5.2 with Boot 4.2): repository abstraction, `MongoTemplate`, aggregation, index management |
 | Spring Data Redis | 4.x: `RedisTemplate`/`ReactiveRedisTemplate`, `@RedisHash` repositories, pub/sub |
 | MongoDB Java Driver (sync + reactive streams) | Wire-protocol client `MongoTemplate`/`ReactiveMongoTemplate` delegate to |
 | Lettuce | Default Redis client since Spring Boot 2.0 — Netty-based, thread-safe, reactive-native |
@@ -1071,7 +1091,7 @@ dashboards, chat presence); use Streams for anything a downstream consumer canno
 miss.
 
 **Q: Does `ReactiveMongoRepository` give you the same non-blocking guarantee as `ReactiveCrudRepository` over R2DBC?**
-**Short:** Yes for both, but MongoDB has a native async driver while R2DBC retrofits reactivity onto blocking JDBC.
+**Short:** Yes for both: MongoDB ships a native async driver, and R2DBC is a separate non-blocking driver spec that exists because JDBC blocks.
 Yes for both, but for different underlying reasons — MongoDB ships a native asynchronous
 driver, while R2DBC is a separate driver specification built because JDBC has no
 non-blocking equivalent at all. Both surface through the shared `ReactiveCrudRepository`
@@ -1236,10 +1256,10 @@ Category browse is indexed and paged, never materialized in full:
 
 ```java
 @Document("products")
+@CompoundIndex(def = "{'category': 1, 'brand': 1}")   // type-level annotation, not a field one
 public class Product {
     @Id private String id;
 
-    @CompoundIndex(def = "{'category': 1, 'brand': 1}")
     private String category;
     private String brand;
 

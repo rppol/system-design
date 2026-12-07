@@ -4,11 +4,11 @@
 
 ## 1. Concept Overview
 
-Spring has shipped four generations of HTTP client since 2009, and — unlike most "legacy vs. modern" stories — all four are in active production use today and none has fully retired the others. **`RestTemplate`** (Spring 3) is the original synchronous, template-method-style client; Spring 5 put it into **maintenance mode** the day `WebClient` shipped, meaning it still receives bug and security fixes but no new capability. **`WebClient`** (Spring 5 / WebFlux) is the reactive, non-blocking client backed by Project Reactor and, by default, Reactor Netty; it is usable in any Spring application — including a plain Spring MVC app — by pulling in `spring-webflux` and calling `.block()` at the very boundary of the reactive chain. **`RestClient`** (Spring 6.1, GA in Boot 3.2, November 2023) is the newest synchronous client: a fluent, `WebClient`-styled builder API that — this is the detail interviewers probe for — is **not** built on Reactor at all. It sits on exactly the same blocking transport infrastructure as `RestTemplate` (`ClientHttpRequestFactory`, `ClientHttpRequestInterceptor`), so it is best understood as *RestTemplate's plumbing wearing WebClient's clothes*. **`@HttpExchange`** (Spring 6.0) is a declarative alternative to all three: you write an interface, and `HttpServiceProxyFactory` generates a runtime proxy that dispatches through whichever of the three concrete clients you choose as its adapter.
+Spring has shipped four generations of HTTP client since 2009, and — unlike most "legacy vs. modern" stories — all four are in active production use today and none has fully retired the others. **`RestTemplate`** (Spring 3) is the original synchronous, template-method-style client; Spring 5 put it into **maintenance mode** the day `WebClient` shipped, and Spring Framework 7.1 marks the class `@Deprecated(since = "7.1", forRemoval = true)`, with removal planned for 8.0. **`WebClient`** (Spring 5 / WebFlux) is the reactive, non-blocking client backed by Project Reactor and, by default, Reactor Netty; it is usable in any Spring application — including a plain Spring MVC app — by pulling in `spring-webflux` and calling `.block()` at the very boundary of the reactive chain. **`RestClient`** (Spring 6.1, GA in Boot 3.2, November 2023) is the newest synchronous client: a fluent, `WebClient`-styled builder API that — this is the detail interviewers probe for — is **not** built on Reactor at all. It sits on exactly the same blocking transport infrastructure as `RestTemplate` (`ClientHttpRequestFactory`, `ClientHttpRequestInterceptor`), so it is best understood as *RestTemplate's plumbing wearing WebClient's clothes*. **`@HttpExchange`** (Spring 6.0) is a declarative alternative to all three: you write an interface, and `HttpServiceProxyFactory` generates a runtime proxy that dispatches through whichever of the three concrete clients you choose as its adapter.
 
 All four eventually delegate the actual socket work to one of a small number of shared transport implementations: `HttpComponentsClientHttpRequestFactory` (Apache HttpClient 5), `JdkClientHttpRequestFactory` (`java.net.http.HttpClient`), `SimpleClientHttpRequestFactory` (the JDK's original `HttpURLConnection`), or, for `WebClient`, `ReactorClientHttpConnector` (Reactor Netty) with Jetty and JDK reactive alternatives. This module is about that shared plumbing — pooling, timeouts, interceptors, error handling, retries, and testing — as much as it is about the four client APIs themselves, because the plumbing is where production incidents actually happen.
 
-**Where each one stands today, precisely.** `RestClient` is the recommendation for new blocking code and the client that gets new higher-level features (API versioning, HTTP service groups). `WebClient` is the recommendation whenever you genuinely need reactive composition or streaming. `RestTemplate` is still shipped and still un-annotated — it is *not* `@Deprecated` in the code you compile against today — but the published plan is explicit: `@Deprecated` lands in Spring Framework 7.1, removal in 8.0, leaving open-source support into 2029. That is a lifecycle policy worth reading the way you would read any vendor's: migrate on your own schedule during work you are already doing, not as a fire drill, and not by pretending the date will not arrive. Boot 4 makes the intent visible in packaging too, splitting `spring-boot-starter-restclient` and `spring-boot-starter-webclient` out so a dependency on an HTTP client no longer drags in a web server.
+**Where each one stands today, precisely.** `RestClient` is the recommendation for new blocking code and the client that gets new higher-level features (API versioning, HTTP service groups). `WebClient` is the recommendation whenever you genuinely need reactive composition or streaming. `RestTemplate` still ships and still gets bug and security fixes, but in Spring Framework 7.1 (the line Boot 4.2 manages) the class carries `@Deprecated(since = "7.1", forRemoval = true)`, so every build that uses it compiles with a removal warning. Removal is planned for 8.0, and the 7.x line keeps open-source support into 2029. That is a lifecycle policy worth reading the way you would read any vendor's: migrate on your own schedule during work you are already doing, not as a fire drill, and not by pretending the date will not arrive. Boot 4 makes the intent visible in packaging too, splitting `spring-boot-starter-restclient` and `spring-boot-starter-webclient` out so a dependency on an HTTP client no longer drags in a web server.
 
 ---
 
@@ -41,7 +41,7 @@ All four eventually delegate the actual socket work to one of a small number of 
 
 | Client | Style | Blocking? | Since | Status |
 |--------|-------|-----------|-------|--------|
-| `RestTemplate` | Template methods (`getForObject`, `postForEntity`, `exchange`) | Yes | Spring 3 (2009) | Maintenance mode — supported, no new features; `@Deprecated` scheduled for 7.1, removal for 8.0 |
+| `RestTemplate` | Template methods (`getForObject`, `postForEntity`, `exchange`) | Yes | Spring 3 (2009) | Deprecated for removal since 7.1 (`forRemoval = true`); bug and security fixes only; removal planned for 8.0 |
 | `WebClient` | Reactive fluent (`Mono`/`Flux`) | No (blockable via `.block()`) | Spring 5 / WebFlux (2017) | GA, actively developed |
 | `RestClient` | Synchronous fluent, WebClient-styled | Yes | Spring 6.1 / Boot 3.2 GA (Nov 2023) | GA, default recommendation for new blocking code |
 | `@HttpExchange` interface | Declarative (Feign-like) | Depends on adapter | Spring 6.0 (2022); sync adapters in 6.1 | GA |
@@ -117,6 +117,19 @@ flowchart TD
     CHRF --> JDKH
     CHRF --> SIMPLE
     CHC --> NETTY
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    class IFACE,HSPF io
+    class RCA,WCA,RTA mathOp
+    class RC,WC train
+    class RT lossN
+    class CHRF,CHC frozen
+    class APACHE,JDKH,SIMPLE,NETTY base
 ```
 
 `RestClient` and `RestTemplate` converge on the exact same `ClientHttpRequestFactory` box — that shared box, not the fluent API on top of it, is what this module is really about. `WebClient` alone branches off into the separate reactive `ClientHttpConnector` SPI.
@@ -520,7 +533,7 @@ mockServer.shutdown();
 | Apache HttpClient 5 `PoolingHttpClientConnectionManager` default | 25 max total connections, 5 max per route |
 | Reactor Netty default `ConnectionProvider` (WebClient's implicit default) | "fixed" pool, 500 max active channels per remote host, 1000 max pending acquisitions, 45s `pendingAcquireTimeout` |
 | `new RestTemplate()` factory selection | Always `SimpleClientHttpRequestFactory` — no classpath auto-detection at the Framework level |
-| `RestClient.create()` factory selection (Framework level) | Apache HttpClient 5 > Jetty > JDK `HttpClient` > Simple |
+| `RestClient.create()` factory selection (Framework level) | Apache HttpClient 5 > Jetty > Reactor Netty > JDK `HttpClient` > Simple |
 | Spring Boot unified auto-detection order (`ClientHttpRequestFactoryBuilder.detect()`) | `http-components` > `jetty` > `reactor` > `jdk` > `simple` |
 | Tomcat default worker thread pool | 200 |
 
@@ -546,7 +559,7 @@ mockServer.shutdown();
 |-----------|---------------|-------------|--------------|------------------|
 | Blocking | Yes | No (blockable) | Yes | Depends on adapter |
 | API style | Template methods | Reactive fluent | Sync fluent | Declarative interface |
-| New-project recommendation | No — maintenance mode | Only if reactive/streaming is needed | Yes, default for blocking code | Yes, for typed/testable contracts |
+| New-project recommendation | No — deprecated for removal since 7.1 | Only if reactive/streaming is needed | Yes, default for blocking code | Yes, for typed/testable contracts |
 | Learning curve | Low | High (Reactor operators) | Low (familiar to `WebClient` users) | Low, but limited to fixed method shapes |
 | Dependency footprint | `spring-web` only | `spring-webflux` (+ Reactor Netty) | `spring-web` only | Same as whichever adapter backs it |
 
@@ -576,7 +589,7 @@ mockServer.shutdown();
 - A dependency or house library only exposes a `RestTemplate`-based integration point.
 
 **Do NOT use `RestTemplate` when:**
-- Writing new code — use `RestClient`. `RestTemplate` receives no new capabilities and is scheduled for `@Deprecated` in Framework 7.1 and removal in 8.0.
+- Writing new code — use `RestClient`. `RestTemplate` receives no new capabilities, is `@Deprecated(forRemoval = true)` since Framework 7.1, and is planned for removal in 8.0.
 
 **Use `WebClient` when:**
 - The application is already on WebFlux, or the call site needs genuine reactive composition (concurrent fan-out via `Mono.zip`, backpressure, streaming).
@@ -763,7 +776,7 @@ class WebhookValidator {
 
 | Technology | Role |
 |------------|------|
-| `RestTemplate` | Synchronous template-style HTTP client; maintenance mode, `@Deprecated` scheduled for Framework 7.1 |
+| `RestTemplate` | Synchronous template-style HTTP client; deprecated for removal since Framework 7.1 |
 | `WebClient` | Reactive, non-blocking HTTP client (Reactor `Mono`/`Flux`) |
 | `RestClient` | Synchronous fluent HTTP client; the default for new blocking code |
 | `@HttpExchange` + `HttpServiceProxyFactory` | Declarative HTTP client interfaces |
@@ -803,11 +816,12 @@ They bound three separate waits inside a single HTTP call: time to lease a conne
 
 **Q: Does `new RestTemplate()` automatically start using Apache HttpClient 5 just because it is on the application's classpath?**
 **Short:** No, new RestTemplate() always builds a SimpleClientHttpRequestFactory regardless of the classpath.
-No — at the Spring Framework level, `new RestTemplate()` always constructs a `SimpleClientHttpRequestFactory` regardless of what HTTP client libraries are present on the classpath. Only Spring Boot's `RestTemplateBuilder` (and, unified since Boot 3.4, `ClientHttpRequestFactoryBuilder.detect()`) performs classpath auto-detection, preferring Apache HttpClient 5, then Jetty, then the JDK `HttpClient`, and falling back to `Simple` last. A team that assumes "Apache HttpClient 5 is a dependency, so pooling must already be happening" for a hand-constructed `RestTemplate` bean is walking straight into the infinite-timeout trap.
+No — at the Spring Framework level, `new RestTemplate()` always constructs a `SimpleClientHttpRequestFactory` regardless of what HTTP client libraries are present on the classpath. Only Spring Boot's `RestTemplateBuilder` (and, unified since Boot 3.4, `ClientHttpRequestFactoryBuilder.detect()`) performs classpath auto-detection, preferring Apache HttpClient 5, then Jetty, then Reactor Netty, then the JDK `HttpClient`, and falling back to `Simple` last. A team that assumes "Apache HttpClient 5 is a dependency, so pooling must already be happening" for a hand-constructed `RestTemplate` bean is walking straight into the infinite-timeout trap.
 
 **Q: `RestTemplate` is in "maintenance mode" — what does that actually mean, and is it deprecated?**
-**Short:** It receives bug and security fixes but no new capabilities, and is not yet annotated `@Deprecated`.
-It keeps receiving bug fixes and security patches while gaining no new capability at all. Features added to `RestClient`/`WebClient` either never reach it or arrive only as a compatibility shim, such as the `RestTemplateAdapter` bridge for `@HttpExchange`. Be precise about its status, because interviewers use this to separate people repeating blog headlines from people who checked: it carries **no** `@Deprecated` annotation in the version you compile against today, and the published plan is `@Deprecated` in Spring Framework 7.1, removal in 8.0, with open-source support running into 2029. That is a long, announced runway, not a deadline — the practical guidance is unchanged and one-directional: keep existing `RestTemplate` code running, migrate it during refactoring you are doing anyway, and write every new synchronous call site with `RestClient`.
+**Short:** It gets only bug and security fixes, and since Spring Framework 7.1 it is deprecated for removal, with removal planned for 8.0.
+
+It keeps receiving bug fixes and security patches while gaining no new capability at all. Features added to `RestClient`/`WebClient` either never reach it or arrive only as a compatibility shim, such as the `RestTemplateAdapter` bridge for `@HttpExchange`. Be precise about its status, because interviewers use this to separate people repeating blog headlines from people who checked: Spring Framework 7.1 annotates the class `@Deprecated(since = "7.1", forRemoval = true)`, removal is planned for 8.0, and open-source support for the 7.x line runs into 2029. A `forRemoval` deprecation makes `javac` print a removal warning at every use, and a build that runs with `-Werror` fails until those call sites move. That is a long, announced runway, not a fire drill. The practical guidance is unchanged and one-directional: keep existing `RestTemplate` code running, migrate it during refactoring you are doing anyway, and write every new synchronous call site with `RestClient`.
 
 **Q: Why is it safe to call `.block()` on a `WebClient` `Mono` from a Spring MVC controller but unsafe from a WebFlux controller?**
 **Short:** MVC blocks a disposable platform thread, while WebFlux can deadlock its own event-loop thread.
@@ -907,7 +921,7 @@ It does not implement real, application-managed pooling in the first place. Inst
 **Architecture:**
 
 ```mermaid
-flowchart TD
+flowchart LR
     CO["CheckoutController"]
     FRAUD["FraudCheckClient - @HttpExchange"]
     AUTH["CardAuthClient - @HttpExchange"]
@@ -922,6 +936,17 @@ flowchart TD
     CO --> FRAUD --> RC1 --> FRAUDSVC
     CO --> AUTH --> RC2 --> AUTHSVC
     CO --> LOY --> RC3 --> LOYSVC
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    class CO io
+    class FRAUD,AUTH,LOY mathOp
+    class RC1,RC2,RC3 train
+    class FRAUDSVC,AUTHSVC,LOYSVC base
 ```
 
 Each partner gets its own `PoolingHttpClientConnectionManager` and its own `RestClient` bean — a stuck authorization pool can no longer touch the fraud or loyalty pools' capacity at all.

@@ -261,8 +261,10 @@ public class RedisRateLimiter {
             long remaining    = result.get(1);
             long resetAt      = result.get(2);
             return new RateLimitResult(allowed, remaining, resetAt);
-        } catch (RedisConnectionFailureException e) {
-            // Fail-open: log and allow through; local fallback kicks in
+        } catch (RedisConnectionFailureException | QueryTimeoutException e) {
+            // Fail-open: log and allow through; local fallback kicks in.
+            // A Lettuce command timeout surfaces as QueryTimeoutException, not as a
+            // connection failure, so catching only the first misses a hung Redis.
             log.warn("Redis unreachable for rate limiting key={}", key, e);
             return RateLimitResult.allowed(capacity);
         }
@@ -339,11 +341,10 @@ public class RateLimitKeyResolver {
         if (principal != null) {
             return "user:" + principal.getName();
         }
-        // Respect X-Forwarded-For for clients behind a load balancer
-        String forwarded = request.getHeader("X-Forwarded-For");
-        String ip = (forwarded != null) ? forwarded.split(",")[0].trim()
-                                        : request.getRemoteAddr();
-        return "ip:" + ip;
+        // Never read X-Forwarded-For here: its leftmost entry is whatever the client sent
+        // (Pitfall 2). With server.forward-headers-strategy=native, Tomcat's RemoteIpValve
+        // trusts only the internal proxy addresses and puts the real client IP here.
+        return "ip:" + request.getRemoteAddr();
     }
 }
 ```
@@ -667,6 +668,8 @@ requests regardless, and 20 Redis connections is comfortably above anything it c
 ## 11. Interview Discussion Points
 
 **Q: Why use a Lua script instead of a WATCH/MULTI/EXEC transaction for atomic rate limiting?**
+**Short:** A Lua script runs as one atomic command with no retries, while WATCH/MULTI/EXEC aborts on conflict and makes hot keys retry.
+
 Lua scripts in Redis execute as a single atomic unit — no other Redis command runs between the
 script's first and last statement. WATCH/MULTI/EXEC uses optimistic locking: if another client
 modifies a watched key between WATCH and EXEC, the transaction aborts and the client must retry.
@@ -676,6 +679,8 @@ succeeds atomically. Additionally, WATCH cannot span multiple key slots in Redis
 a Lua script using only `KEYS[1]` is cluster-compatible.
 
 **Q: How does a token bucket differ from a leaky bucket?**
+**Short:** A token bucket lets a client spend saved tokens in a burst up to its capacity, while a leaky bucket drains requests at a fixed rate.
+
 A token bucket allows burst up to `capacity` tokens: if a client hasn't made requests in 60
 seconds and the rate is 1 req/s, they have 60 tokens accumulated (up to `capacity`) and can
 fire 60 requests immediately. A leaky bucket processes requests at a fixed output rate regardless
@@ -684,6 +689,8 @@ that batch requests; leaky bucket is preferable for backend services where smoot
 matters more than burst tolerance.
 
 **Q: What is the "boundary attack" on fixed-window rate limiters and how does token bucket prevent it?**
+**Short:** A client sends a full quota at the end of one window and again at the start of the next; a token bucket's capacity caps any burst.
+
 In a fixed window (e.g., 100 req/min), a client can send 100 requests at 00:59 and 100 at 01:00,
 getting 200 requests in 2 seconds while staying within both windows. Token bucket prevents this
 because the `capacity` parameter caps the maximum burst depth regardless of when the burst occurs.
@@ -691,6 +698,8 @@ A capacity of 100 with a refill of 1.67/s means no matter when the burst starts,
 requests can be issued before the bucket empties.
 
 **Q: How would you implement this for a reactive (WebFlux) stack?**
+**Short:** Use a WebFilter with ReactiveRedisTemplate so the Lua call returns a Mono and never blocks the Netty event loop.
+
 Replace `OncePerRequestFilter` with a `WebFilter` (reactive filter chain). Replace `StringRedisTemplate`
 with `ReactiveRedisTemplate<String, String>`. The Lua execution becomes `reactiveRedisTemplate.execute(script, keys, args)` returning `Mono<List<Long>>`. The filter returns `Mono<Void>` using
 `exchange.getResponse().setComplete()` for 429 responses. This avoids blocking the Netty event
@@ -698,14 +707,18 @@ loop — critical for reactive stacks since `OncePerRequestFilter` would park an
 waiting for a Redis response.
 
 **Q: How do you handle Redis unavailability without dropping all traffic?**
-The `try-catch RedisConnectionFailureException` in `RedisRateLimiter.tryAcquire()` catches
-connection failures and falls back to a local in-process rate limiter (e.g., Resilience4j
+**Short:** Catch Redis connection and timeout errors, fall back to a per-pod local limiter with the global limit divided by pod count, and add a circuit breaker.
+
+The `try-catch` for `RedisConnectionFailureException` and `QueryTimeoutException` in
+`RedisRateLimiter.tryAcquire()` catches connection failures and command timeouts and falls back to a local in-process rate limiter (e.g., Resilience4j
 `RateLimiter` or `ConcurrentHashMap` + `AtomicLong`). The local fallback uses a tighter per-pod
 limit (global limit / pod count). This gives approximate rate limiting during Redis outage without
 blocking all traffic. Wrap the Redis call with a Resilience4j circuit breaker so the system stops
 calling Redis on every request after N consecutive failures, reducing latency overhead.
 
 **Q: Why is the Redis key structure `rl:{clientType}:{clientId}:{normalizedPath}` rather than just `{apiKey}`?**
+**Short:** Per-endpoint keys allow different limits per resource, the client type prevents collisions, and the normalized path stops key explosion.
+
 A single key per client would apply the same bucket across all endpoints. Per-endpoint keys allow
 different limits for different resource types (e.g., 1 req/min for exports, 100 req/min for reads).
 Including the client type (`apikey` vs `user` vs `ip`) prevents cross-type collisions and enables
@@ -713,12 +726,16 @@ different rate-limit policies per authentication level. Normalizing the path (st
 strings) prevents an explosion of keys from unique query parameters.
 
 **Q: How does `DefaultRedisScript` avoid re-sending the Lua script on every call?**
+**Short:** It sends EVALSHA with the script's SHA1 digest and falls back to EVAL only when Redis answers NOSCRIPT.
+
 `DefaultRedisScript` computes the SHA1 hash of the script body once at creation time. Subsequent
 calls use `EVALSHA <sha1>` instead of `EVAL <script>`. If Redis doesn't have the script cached
 (e.g., after a Redis restart), it falls back to `EVAL` automatically. This reduces network
 bandwidth by ~500 bytes per call (the script body) at 50k req/s — saving 25 MB/s of Redis traffic.
 
 **Q: How would you test that the rate limiter correctly rejects the N+1st request?**
+**Short:** Run real Redis in Testcontainers, assert N requests pass and the next one is rejected, then wait one refill period and assert a token returns.
+
 Use Testcontainers with a `RedisContainer` (or `@ServiceConnection` with `GenericContainer<>("redis:8")`).
 Write a parameterized integration test: send N requests and assert `allowed=true` for all N;
 send the N+1st and assert `allowed=false` with `remaining=0`. Test the boundary exactly — this
@@ -726,15 +743,20 @@ is the most likely place for off-by-one bugs in the Lua refill math. Also test t
 `(1/tokensPerSecond) * 1000` milliseconds, one more token is available (refill verification).
 
 **Q: What changes if you need cross-region rate limiting (e.g., a global limit across US + EU)?**
-Cross-region requires either: (a) a single global Redis cluster with cross-region replication
-(Redis Enterprise Active-Active, whose CRDT counters converge rather than serialize), adding ~60-80 ms for cross-ocean RTT on every
-check — unacceptable for P99; or (b) approximate counters: each region enforces `global_limit / regions`
+**Short:** Either pay cross-region latency or accept over-admission, so most designs split the limit per region or reconcile counters in the background.
+
+Cross-region requires either: (a) one Redis primary for the whole world, so every check from the
+far region pays ~60-80 ms of cross-ocean RTT — unacceptable for P99 — or an active-active
+deployment (Redis Enterprise Active-Active), whose CRDT counters accept local writes and converge
+asynchronously, so each region can over-admit until replication catches up; or (b) approximate counters: each region enforces `global_limit / regions`
 locally, accepting ±N% over-admission; or (c) periodic global reconciliation — counters are local
 and a background job pushes deltas to a central store every second, letting the system tolerate
 burst above the global limit for up to 1 second. Option (b) or (c) is almost always chosen in
 practice; option (a) is only viable if cross-region RPCs are already on the critical path.
 
 **Q: How do you prevent the "thundering herd" when the rate limit resets?**
+**Short:** Add random jitter to Retry-After, or use per-key reset times, so waiting clients do not all retry in the same second.
+
 When a client reaches zero tokens and `Retry-After` tells all 1000 waiting callers to retry at
 exactly the same epoch second, they all retry simultaneously. Mitigations: (a) add a random jitter
 to `Retry-After` (± 0–30% of window duration); (b) use a sliding window log instead of fixed

@@ -5,11 +5,13 @@
 Spring AI is the Spring portfolio's framework for building AI/LLM-powered applications
 with the same idioms Spring developers already know: dependency injection, auto-configuration,
 starters, fluent builders, and portable abstractions over vendor APIs. The current line is
-**Spring AI 2.0**, GA on 2026-06-12, which supports **Spring Boot 4.0.x and 4.1.x** on Spring
-Framework 7.0, is built on Jackson 3, and is fully annotated with JSpecify. It provides a
-`ChatClient` fluent API, portable model abstractions, a `VectorStore` SPI for
-retrieval-augmented generation (RAG), embeddings, tool calling, structured output mapping, chat
-memory, MCP client and server support, and Micrometer observability.
+**Spring AI 2.1**, GA on 2026-11-20 and built against **Spring Boot 4.2.0** and Spring
+Framework 7.1. The 2.x generation (2.0 GA on 2026-06-12) is built on Jackson 3 and fully
+annotated with JSpecify. It provides a `ChatClient` fluent API, portable model abstractions, a
+`VectorStore` SPI for retrieval-augmented generation (RAG), embeddings, tool calling,
+structured output mapping, session memory, MCP client and server support, and Micrometer
+observability. 2.1 adds session memory: an event log per conversation with compaction, which
+replaces the `ChatMemory` API (deprecated for removal in 3.0).
 
 Two 2.0 changes reshape how you write against it. **The tool-execution loop left the models.**
 In 1.x every `ChatModel` implementation carried its own private loop that noticed a tool call,
@@ -90,7 +92,7 @@ conditional beans, and `@ConfigurationProperties` carries over.
 | `VectorStore` | `Repository` | Store + similarity-search embeddings |
 | `Advisor` | `HandlerInterceptor` / AOP advice | Wrap a `ChatClient` call |
 | `PromptTemplate` | `MessageSource` | Render parameterized prompts |
-| `ChatMemory` | `HttpSession` | Persist conversation turns |
+| Session (`SessionService` + `SessionAdvisors`) | `HttpSession` | Persist conversation turns as an event log, compact old ones |
 | `ToolCallingAdvisor` | The transaction interceptor | Owns the tool-call round trip, once, for every model |
 | MCP server / client | `@RestController` / `RestClient` | Expose beans as model-callable tools, or call someone else's |
 
@@ -98,7 +100,7 @@ conditional beans, and `@ConfigurationProperties` carries over.
 
 Spring AI 2.0 narrowed the core to a focused set of providers and pushed the rest out to
 their vendors. Everything below is `groupId` `org.springframework.ai`, versionless under the
-`spring-ai-bom` (2.0.1).
+`spring-ai-bom` (2.1.0).
 
 | Provider | Starter artifact | Notes |
 |---|---|---|
@@ -157,7 +159,7 @@ flowchart LR
     subgraph chain ["Advisor chain (ordered)"]
         direction LR
         safe --> qa["QuestionAnswerAdvisor\nRAG: retrieve top-k from VectorStore, augment prompt"]
-        qa --> mem["ChatMemoryAdvisor\ninject history"]
+        qa --> mem["SessionMemoryAdvisor\ninject history"]
     end
 
     mem --> model["ChatModel.call()"]
@@ -236,7 +238,7 @@ sequenceDiagram
 ```properties
 # application.properties — starter auto-configures the ChatModel + ChatClient.Builder
 spring.ai.openai.api-key=${OPENAI_API_KEY}
-spring.ai.openai.chat.options.model=gpt-4o
+spring.ai.openai.chat.options.model=gpt-5-mini
 spring.ai.openai.chat.options.temperature=0.2
 ```
 
@@ -294,14 +296,15 @@ List<MovieRecommendation> recs = chatClient.prompt()
 ```java
 // Ingestion (run once / on document change)
 List<Document> docs = new TikaDocumentReader(resource).get();
-List<Document> chunks = new TokenTextSplitter().apply(docs);
+List<Document> chunks = TokenTextSplitter.builder().build().apply(docs);   // 800-token chunks
 vectorStore.add(chunks);   // embeds + stores in PgVector
 
 // Query time — advisor retrieves top-k and augments the prompt automatically
 String answer = chatClient.prompt()
     .user(question)
-    .advisors(new QuestionAnswerAdvisor(vectorStore,
-              SearchRequest.builder().topK(4).similarityThreshold(0.7).build()))
+    .advisors(QuestionAnswerAdvisor.builder(vectorStore)
+              .searchRequest(SearchRequest.builder().topK(4).similarityThreshold(0.7).build())
+              .build())
     .call()
     .content();
 ```
@@ -310,7 +313,7 @@ String answer = chatClient.prompt()
 
 | Symbol | What it is |
 |--------|------------|
-| `TokenTextSplitter` | Chunker. Default target is a few hundred tokens per chunk (~800 in the Section 5 diagram) |
+| `TokenTextSplitter` | Chunker. Default target is 800 tokens per chunk with no overlap, the figure in the Section 5 diagram |
 | `topK(4)` | How many nearest chunks the vector search returns and the advisor injects |
 | `similarityThreshold(0.7)` | Cosine-similarity floor. Chunks below it are dropped, so you may get fewer than `topK` |
 | prompt tokens | System prompt + injected chunks + user question — what you are billed for on input |
@@ -453,7 +456,7 @@ build a chain containing two `ToolAdvisor`s.
 
 **Tool call limits (2.0.1 and later).** `DefaultToolCallingManager` caps tool calls by
 default: 40 calls per tool and 150 in total, counted per turn (from the last `UserMessage`
-onward), so a `ChatMemory` advisor that replays earlier turns into the prompt does not
+onward), so a memory advisor that replays earlier turns into the prompt does not
 inflate the count. Set them with `spring.ai.tools.limits.*` (`max-calls-per-tool-default`,
 `max-calls-per-tool.<name>`, `excluded-tools`, `max-total-tool-calls`; `-1` means
 unlimited) or on `DefaultToolCallingManager.Builder` (`maxCallsPerTool(n)`,
@@ -650,7 +653,7 @@ catalogue small enough that its schemas do not crowd out the user's actual quest
 | Vendor portability | High (swap starter) | None (locked in) | High |
 | Spring integration | Native (DI, Boot, Actuator) | Manual | Good |
 | Auto-configuration | Yes | No | Partial |
-| Maturity (vs Python LangChain) | 2.0 GA (June 2026), on the Boot 4 train; 1.x OSS support ended 2026-06-30 | Vendor-stable | Mature in JVM space |
+| Maturity (vs Python LangChain) | 2.1 GA (November 2026), on the Boot 4 train; 1.x OSS support ended 2026-06-30 | Vendor-stable | Mature in JVM space |
 | Advisor/RAG abstractions | Built-in | Hand-rolled | Built-in (chains) |
 | Learning curve for Spring devs | Low (familiar idioms) | Medium | Medium |
 | Cutting-edge model features | May lag vendor SDK | Immediate | Varies |
@@ -683,10 +686,11 @@ spring.ai.openai.api-key=sk-abc123...
 spring.ai.openai.api-key=${OPENAI_API_KEY}
 ```
 
-### Pitfall 2: Unbounded chat memory growing the prompt (and cost)
-Naively appending every turn to `ChatMemory` inflates the prompt until it exceeds the context
-window and costs balloon. Use a windowed/`MessageWindowChatMemory` that caps turns, and
-summarize older history.
+### Pitfall 2: Unbounded conversation history growing the prompt (and cost)
+Naively replaying every turn into the prompt inflates it until it exceeds the context window
+and costs balloon. Register `SessionAdvisors` with a compaction trigger and strategy, for
+example `new TurnCountTrigger(20)` with `WindowCompactionStrategy.builder().lastTurns(10).build()`,
+and add a `CompactionSummarizer` so the turns that leave the window survive as a summary.
 
 ### Pitfall 3: Structured-output parse failures unhandled
 `.entity(Record.class)` throws if the model returns non-conforming text. Wrap with a retry
@@ -711,10 +715,10 @@ out-of-band or guard with a content hash so only changed documents are re-embedd
 
 | Tool / Feature | Version | Purpose |
 |---|---|---|
-| Spring AI | 2.0 GA (2026-06-12) | Core framework, `ChatClient`, advisors, MCP |
+| Spring AI | 2.1 GA (2026-11-20) | Core framework, `ChatClient`, advisors, session memory, MCP |
 | Spring AI 1.0.x / 1.1.x | OSS support ended 2026-06-30 | Commercial support only: 1.0.x to 2027-06-30, 1.1.x to 2032-06-30 |
-| `spring-ai-bom` | 2.0.1 | Imports every artifact below without a version |
-| Spring Boot | 4.0.x / 4.1.x | Auto-configuration and starters baseline |
+| `spring-ai-bom` | 2.1.0 | Imports every artifact below without a version |
+| Spring Boot | 4.2.x | Auto-configuration and starters baseline |
 | `spring-ai-starter-model-openai` | 2.0 | OpenAI chat/embedding/image |
 | `spring-ai-starter-model-anthropic` | 2.0 | Anthropic Claude; rebuilt on the official `anthropic-java` SDK |
 | `spring-ai-starter-model-ollama` | 2.0 | Local models, no API key |
@@ -734,7 +738,7 @@ out-of-band or guard with a content hash so only changed documents are re-embedd
 | `spring-ai-starter-mcp-server-webmvc` | 2.0 | Streamable-HTTP MCP server; `-webflux` for reactive, plain for stdio |
 | `spring-ai-starter-mcp-client` | 2.0 | Consume an external MCP server |
 | `org.springaicommunity:mcp-server-security` | community | OAuth2 / API-key protection for MCP endpoints; not core, still evolving |
-| Micrometer Observation | Boot 4.1 (1.17) | Token/latency metrics; span `spring.ai.chat.client`, tool span `execute_tool <name>` |
+| Micrometer Observation | Boot 4.2 (1.18) | Token/latency metrics; span `spring.ai.chat.client`, tool span `execute_tool <name>` |
 | Testcontainers | current | Integration-test PgVector / Ollama |
 
 ---
@@ -754,7 +758,7 @@ Spring AI provides portable, auto-configured abstractions over LLM providers so 
 **Q: What is an Advisor in Spring AI and what is it analogous to in core Spring?**
 **Short:** An `Advisor` intercepts a `ChatClient` call around-style, the same model as Spring AOP advice or a `HandlerInterceptor`.
 
-An `Advisor` is an interceptor that wraps a `ChatClient` call, able to mutate the request on the way down and the response on the way back up — exactly the around-advice model of Spring AOP or the pre/post pattern of a `HandlerInterceptor`. Advisors compose cross-cutting prompt concerns: `QuestionAnswerAdvisor` injects retrieved RAG context, `MessageChatMemoryAdvisor` injects conversation history, `SafeGuardAdvisor` blocks unsafe content, and custom advisors add logging or token budgeting. They are ordered, so you control whether memory is injected before or after retrieval. This is the key abstraction that keeps RAG/memory/safety out of business code.
+An `Advisor` is an interceptor that wraps a `ChatClient` call, able to mutate the request on the way down and the response on the way back up — exactly the around-advice model of Spring AOP or the pre/post pattern of a `HandlerInterceptor`. Advisors compose cross-cutting prompt concerns: `QuestionAnswerAdvisor` injects retrieved RAG context, `SessionMemoryAdvisor` injects conversation history, `SafeGuardAdvisor` blocks unsafe content, and custom advisors add logging or token budgeting. They are ordered, so you control whether memory is injected before or after retrieval. This is the key abstraction that keeps RAG/memory/safety out of business code.
 
 **Q: How does RAG work in Spring AI, end to end?**
 **Short:** Documents are chunked and embedded into a `VectorStore` offline, then similar chunks are retrieved and injected into the prompt at query time.
@@ -792,9 +796,9 @@ Tool calling lets the *model* decide to invoke your code. You annotate a Spring 
 Program against the abstractions (`ChatClient`, `ChatModel`, `EmbeddingModel`, `VectorStore`), never a vendor's concrete SDK type, and supply the provider via a `spring-ai-starter-model-<vendor>` starter plus properties. Auto-configuration creates the right `ChatModel` bean from the classpath and config. For multi-model routing, define multiple `ChatClient` beans with `@Qualifier`s (e.g., a cheap "fast" model and a capable "smart" model) and select per request. Because everything is bean-wired, you can also mock the `ChatModel` in tests. The anti-pattern is `new OpenAiChatModel(...)` in application code, which re-introduces lock-in and untestability.
 
 **Q: How do you observe and control the cost of Spring AI calls?**
-**Short:** Spring AI emits Micrometer observations for latency and token usage, and cost is controlled by windowing memory and capping tokens.
+**Short:** Spring AI emits Micrometer observations for latency and token usage, and cost is controlled by compacting history and capping tokens.
 
-Spring AI emits Micrometer `Observation`s for model and vector-store calls, capturing latency and token usage (prompt/completion tokens), which surface through Actuator/Micrometer into Prometheus/Grafana like any other Boot metric. To control cost: cap context with a windowed `ChatMemory` (don't append unbounded history), set `topK`/chunk sizes deliberately in RAG, route easy queries to cheaper models, lower `max-tokens`, and cache deterministic responses. Token usage is the dominant cost driver, so the same observability you use for latency should alert on token spend.
+Spring AI emits Micrometer `Observation`s for model and vector-store calls, capturing latency and token usage (prompt/completion tokens), which surface through Actuator/Micrometer into Prometheus/Grafana like any other Boot metric. To control cost: cap context with session compaction (`TurnCountTrigger` or `TokenCountTrigger` plus `WindowCompactionStrategy`) and do not replay unbounded history, set `topK`/chunk sizes deliberately in RAG, route easy queries to cheaper models, lower `max-tokens`, and cache deterministic responses. Token usage is the dominant cost driver, so the same observability you use for latency should alert on token spend.
 
 **Q: How does Spring AI handle streaming, and what is the underlying mechanism?**
 **Short:** `.stream().content()` returns a Reactor `Flux<String>` of tokens as the model produces them, built on the same foundation as WebFlux.
@@ -812,9 +816,9 @@ The ETL pipeline is `DocumentReader` (extract: PDF/HTML/Markdown/Tika → `Docum
 Mock the `ChatModel`/`ChatClient` bean (with Mockito or a test configuration) to return canned responses for unit and slice tests, asserting that your advisors, prompt templates, and structured-output mapping behave correctly. For integration tests of RAG, use a `SimpleVectorStore` or a Testcontainers PgVector/Ollama instance so embeddings and similarity search run locally without external cost. Spring AI's portability is itself a testing asset: point the same code at a local Ollama model in CI. Avoid asserting on exact LLM text (non-deterministic); assert on structure, tool invocation, and that retrieval injected the expected context.
 
 **Q: What is chat memory and how do you keep it from blowing the context window?**
-**Short:** `ChatMemory` persists conversation turns per id, and a windowed memory retaining only the last N turns prevents unbounded growth.
+**Short:** Session memory stores each conversation as an event log, and a compaction trigger plus window strategy keeps only recent turns in the prompt.
 
-`ChatMemory` persists conversation turns so the model has context across requests — `MessageChatMemoryAdvisor` injects prior messages into each prompt, keyed by a conversation id (analogous to `HttpSession`). The risk is unbounded growth: appending every turn eventually exceeds the model's context window and inflates token cost linearly. The fix is a windowed memory (`MessageWindowChatMemory`) that retains only the last N turns, optionally with a summarization step that compresses older history into a short summary message. Persist memory in Redis/JDBC for multi-instance services rather than in-memory.
+Since Spring AI 2.1, session memory persists conversation turns so the model has context across requests. `SessionAdvisors` registers two advisors on the `ChatClient`: `SessionMemoryAdvisor` runs inside the tool-calling loop and injects the session's active view into each prompt, and `SessionTurnAdvisor` runs outside it and triggers compaction after the call returns. The session is keyed by an id passed per request with `SessionAdvisors.session(sessionId)` (analogous to `HttpSession`). The risk is unbounded growth: replaying every turn eventually exceeds the model's context window and inflates token cost linearly. The fix is compaction: a `CompactionTrigger` (`TurnCountTrigger`, `TokenCountTrigger`) decides when, and `WindowCompactionStrategy` keeps the last N turns or what fits a token budget, optionally with a `CompactionSummarizer` that turns the covered turns into a summary. Compaction appends a boundary event and never deletes the log. Persist sessions with the JDBC session repository for multi-instance services rather than in memory. The older `ChatMemory` and `MessageWindowChatMemory` API still runs in 2.1 but is deprecated for removal in 3.0.
 
 **Q: How does Spring AI's auto-configuration decide which model bean to create, and how do you override it?**
 **Short:** A `@ConditionalOnClass`/`@ConditionalOnMissingBean` autoconfiguration creates the model bean, so defining your own bean overrides it.
@@ -869,7 +873,7 @@ Because the model cannot tell the difference between context and instructions. W
 2. **Externalize API keys** via environment/Vault; never commit secrets to properties.
 3. **Compose cross-cutting concerns as advisors** (RAG, memory, safety, logging) — keep business beans clean.
 4. **Set a `similarityThreshold` in RAG** and handle the low-confidence case instead of forcing an answer.
-5. **Bound chat memory** with a window and summarize old turns to control context size and cost.
+5. **Bound session memory** with a compaction trigger and window, and summarize old turns to control context size and cost.
 6. **Wrap model calls in Resilience4j** (timeout, retry, circuit breaker) — treat the LLM as a flaky, expensive remote dependency.
 7. **Lower temperature for structured output** and wrap `.entity(...)` with retry to survive occasional malformed responses.
 8. **Instrument token usage** via Micrometer and alert on spend, not just latency.
@@ -909,15 +913,18 @@ hardcoded; no observability or resilience.
 ```java
 // Ingestion: out-of-band job, content-hash guarded
 void ingestChanged(List<Document> changed) {       // only changed docs (hash compare)
-    vectorStore.add(new TokenTextSplitter(800, 200, 5, 10000, true).apply(changed));
+    vectorStore.add(TokenTextSplitter.builder().withChunkSize(800).withMinChunkSizeChars(200)
+        .withMinChunkLengthToEmbed(5).withMaxNumChunks(10000).withKeepSeparator(true)
+        .build().apply(changed));
 }
 
 // Query: portable ChatClient + RAG advisor with threshold + resilience
 @Bean ChatClient docsClient(ChatClient.Builder b, VectorStore store) {
     return b.defaultSystem("Answer ONLY from the provided context. If the context is "
                          + "insufficient, say you don't know.")
-            .defaultAdvisors(new QuestionAnswerAdvisor(store,
-                 SearchRequest.builder().topK(5).similarityThreshold(0.75).build()))
+            .defaultAdvisors(QuestionAnswerAdvisor.builder(store)
+                 .searchRequest(SearchRequest.builder().topK(5).similarityThreshold(0.75).build())
+                 .build())
             .build();
 }
 

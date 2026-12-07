@@ -350,7 +350,7 @@ public class AppConfig {
     private Duration timeout;
 
     // List from comma-separated property
-    @Value("${allowed.hosts}")  // app.allowed.hosts=host1,host2,host3
+    @Value("${allowed.hosts}")  // allowed.hosts=host1,host2,host3
     private List<String> allowedHosts;
 }
 ```
@@ -500,7 +500,8 @@ public class AppConfig {
 // BROKEN: missing property causes startup failure with cryptic message
 @Value("${max.retries}")  // property not defined anywhere
 private int maxRetries;
-// IllegalArgumentException: Could not resolve placeholder 'max.retries'
+// PlaceholderResolutionException (an IllegalArgumentException, Framework 6.2+):
+//   Could not resolve placeholder 'max.retries'
 
 // FIX: provide a default value
 @Value("${max.retries:3}")  // defaults to 3 if not configured
@@ -583,7 +584,7 @@ Spring falls back to the no-argument constructor, and if there is no no-arg cons
 **Q: How does @Value injection work and what are its limitations?**
 **Short:** @Value resolves ${...} placeholders and #{...} SpEL but cannot inject complex bean graphs or reload at runtime.
 
-`@Value` is processed by `AutowiredAnnotationBeanPostProcessor` using `PropertySourcesPlaceholderConfigurer` (for `${...}` expressions) and `ExpressionEvaluator` (for `#{...}` SpEL expressions). Limitations: (1) cannot inject complex bean graphs (only primitives, Strings, and simple collections); (2) if a property is missing without a default, context fails to start; (3) type conversion happens automatically but fails with cryptic errors for malformed values; (4) `@Value` does not support reloading at runtime (use `@ConfigurationProperties` with `@RefreshScope` for that).
+`@Value` is processed by `AutowiredAnnotationBeanPostProcessor`: `${...}` placeholders go through the embedded value resolvers that `PropertySourcesPlaceholderConfigurer` registers, and `#{...}` SpEL expressions go through the bean factory's `StandardBeanExpressionResolver`. Limitations: (1) cannot inject complex bean graphs (only primitives, Strings, and simple collections); (2) if a property is missing without a default, context fails to start; (3) type conversion happens automatically but fails with cryptic errors for malformed values; (4) `@Value` does not support reloading at runtime (use `@ConfigurationProperties` with `@RefreshScope` for that).
 
 **Q: Can you inject a Spring bean into a non-Spring-managed object?**
 **Short:** Injecting Spring beans into a non-Spring object requires @Configurable weaving or having a Spring factory create the object.
@@ -598,22 +599,22 @@ Since Spring 4.3, `@Autowired` is implicit on a class with a single constructor.
 **Q: How does Spring handle circular dependencies with constructor injection?**
 **Short:** Constructor-injection circular dependencies throw BeanCurrentlyInCreationException immediately, with no automatic resolution.
 
-It throws `BeanCurrentlyInCreationException` immediately at startup. Spring tracks in-progress beans in `singletonsCurrentlyInCreation`. When bean A's constructor requires B, and B's constructor requires A, Spring detects the cycle and fails. There is no way to resolve constructor circular dependencies in Spring — the design must be changed. Common fixes: extract a third bean with shared logic, use events, or change one injection to setter/field injection (which Spring can resolve via early references, though this is still a design smell).
+It throws `BeanCurrentlyInCreationException` immediately at startup. Spring tracks in-progress beans in `singletonsCurrentlyInCreation`. When bean A's constructor requires B, and B's constructor requires A, Spring detects the cycle and fails. Spring cannot resolve a constructor cycle on its own, because neither object can exist before the other. Common fixes: extract a third bean with shared logic, use events, put `@Lazy` on one constructor parameter so Spring injects a proxy, or change one injection to setter/field injection (which Spring can resolve via early references, though this is still a design smell). In Spring Boot 2.6 and later the setter/field route also needs `spring.main.allow-circular-references=true`, because Boot rejects every cycle by default.
 
 **Q: What is the difference between @Autowired on a field vs @Autowired on a constructor when a dependency is null?**
 **Short:** Constructor injection fails fast on a missing dependency, while field injection can silently leave the field null.
 
-With field injection, if the bean is not available and `required=false`, the field stays `null` — your code must null-check everywhere. With constructor injection, there is no `required=false` (the parameter is either resolved or startup fails). This makes constructor injection safer: a missing required dependency causes an informative startup failure rather than a silent `null` that causes a `NullPointerException` during a production request at 2am.
+With field injection, if the bean is not available and `required=false`, the field stays `null` — your code must null-check everywhere. With constructor injection, a plain parameter is either resolved or startup fails; optionality must be declared in the parameter type (`Optional<T>`, `ObjectProvider<T>`, or a `@Nullable` annotation). This makes constructor injection safer: a missing required dependency causes an informative startup failure rather than a silent `null` that causes a `NullPointerException` during a production request at 2am.
 
 **Q: What is `ObjectProvider<T>` and when should you use it over `@Autowired(required=false)`?**
-**Short:** ObjectProvider exposes getIfAvailable, getIfUnique, and stream for optional, unique, and multiple-bean resolution scenarios.
+**Short:** Use ObjectProvider for optional, lazy, or multi-bean access, because getIfAvailable and ifAvailable make absence explicit instead of leaving a null field.
 
-`ObjectProvider<T>` (Spring 4.3) is an injection point that provides lazy, on-demand access to a bean with safe handling of optional and multiple-bean scenarios. Unlike `@Autowired(required=false)` which silently injects null when the bean is absent, `ObjectProvider` exposes `getIfAvailable()`, `getIfUnique()`, and `stream()`. Use cases: (1) **Optional dependency** — `provider.getIfAvailable()` returns null cleanly without `NullPointerException` surprises. (2) **Deferred resolution** — `provider.getObject()` resolves the bean lazily on first call, avoiding circular dependency issues. (3) **Multiple candidates** — `provider.stream()` iterates all matching beans, ordered by `@Order`. `ObjectProvider` is preferred over `@Autowired(required=false) Optional<T>` because it works for both single and multiple beans and gives the injection point a name that is visible in IDE warnings and Spring's actuator beans report.
+`ObjectProvider<T>` (Spring 4.3) is an injection point that provides lazy, on-demand access to a bean with safe handling of optional and multiple-bean scenarios. Unlike `@Autowired(required=false)` which silently injects null when the bean is absent, `ObjectProvider` exposes `getIfAvailable()`, `getIfUnique()`, and `stream()`. Use cases: (1) **Optional dependency** — `provider.getIfAvailable()` returns null cleanly without `NullPointerException` surprises. (2) **Deferred resolution** — `provider.getObject()` resolves the bean lazily on first call, avoiding circular dependency issues. (3) **Multiple candidates** — `provider.orderedStream()` iterates all matching beans in `@Order` order; plain `stream()` gives no ordering guarantee (in practice, registration order). `ObjectProvider` is preferred over `@Autowired(required=false)` and `Optional<T>` because it works for both single and multiple beans and resolves the bean at the call, not at injection time.
 
 **Q: What is `@Lazy` and how does it interact with circular dependencies?**
 **Short:** @Lazy injected as a proxy can break a constructor circular dependency by deferring the real bean until first access.
 
-`@Lazy` on a bean definition (class or `@Bean` method) defers instantiation until first access — the proxy is injected at wiring time, but the actual bean is created on first method call. On an injection point (`@Autowired @Lazy`), Spring injects a lazy-resolution proxy instead of the real bean. This can break circular dependency cycles: if A requires B (constructor) and B requires A (constructor), add `@Lazy` to one constructor parameter. Spring injects a proxy for A into B's constructor — B is fully created, then A's constructor completes using the real B, then the proxy for A in B's dependency resolves to the real A on first call. Caution: `@Lazy` on a class means it is not initialized during application startup, so startup-time validation (e.g., configuration binding errors) won't be caught until the first access. Use `@Lazy` only for genuinely expensive optional beans and circular dependency resolution of last resort.
+`@Lazy` on a bean definition (class or `@Bean` method) skips eager creation at startup, so the bean is created the first time something requests it; no proxy is involved, and an eager bean that injects it still triggers creation at startup. On an injection point (`@Autowired @Lazy`), Spring injects a lazy-resolution proxy instead of the real bean, and the target is resolved on the first method call. This can break circular dependency cycles: if A requires B (constructor) and B requires A (constructor), add `@Lazy` to one constructor parameter. Spring injects a proxy for A into B's constructor — B is fully created, then A's constructor completes using the real B, then the proxy for A in B's dependency resolves to the real A on first call. Caution: `@Lazy` on a class means it is not initialized during application startup, so startup-time validation (e.g., configuration binding errors) won't be caught until the first access. Use `@Lazy` only for genuinely expensive optional beans and circular dependency resolution of last resort.
 
 ---
 
@@ -768,8 +769,8 @@ void broadcast_hitsAllChannels() {
 // BROKEN: field injected dep may be null when a @Bean method runs during context bootstrap
 @Configuration
 public class AppConfig {
-    @Autowired private MeterRegistry registry;     // not guaranteed set when bean() is invoked
-    @Bean public Stats stats() { return new Stats(registry); }   // possible NPE
+    @Autowired private MeterRegistry registry;     // null if this config is created early,
+    @Bean public Stats stats() { return new Stats(registry); }   // e.g. it also declares a BPP
 }
 ```
 

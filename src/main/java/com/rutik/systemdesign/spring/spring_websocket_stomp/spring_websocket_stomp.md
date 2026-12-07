@@ -62,7 +62,7 @@ The throughline is that a WebSocket connection is **stateful and pinned to one s
 | Persistence / durability | None — a restart drops every subscription | Broker-dependent (RabbitMQ queues can be durable) |
 | Transactions, acks | Minimal — Spring's docs call it a "simple" broker deliberately | Full STOMP transaction/ack semantics via the real broker |
 | Operational cost | Zero — nothing extra to run | A RabbitMQ or ActiveMQ cluster to operate and monitor |
-| Extra infrastructure | None | Two TCP connections per instance to the broker (system + relay) |
+| Extra infrastructure | None | One shared "system" TCP connection per instance, plus one relay TCP connection per connected client |
 | When it's the right call | Local dev, a single-instance deployment, a prototype | Any deployment that runs, or will ever run, N > 1 instances |
 
 ### 4.3 SockJS transport fallback
@@ -114,6 +114,13 @@ The handshake is a single HTTP request/response pair; everything after `101 Swit
 
 ```mermaid
 flowchart LR
+    classDef io     fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef req    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef base   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+
     ws(["WebSocket / SockJS session"]) --> inbound["clientInboundChannel"]
     inbound --> ann["SimpAnnotationMethodMessageHandler\n@MessageMapping / @SubscribeMapping"]
     inbound --> userDest["UserDestinationMessageHandler\nresolves /user/** to a per-session queue"]
@@ -125,6 +132,12 @@ flowchart LR
     simple --> outbound["clientOutboundChannel"]
     relay --> outbound
     outbound --> ws2(["Every subscribed WebSocket / SockJS session"])
+
+    class ws,ws2 io
+    class inbound,broker,outbound req
+    class ann,userDest train
+    class pick mathOp
+    class simple,relay base
 ```
 
 Every `@MessageMapping`/`@SubscribeMapping` handler and every `SimpMessagingTemplate` call only ever talks to `brokerChannel`; the `pick` decision — simple broker or relay — is made once, in configuration, and is invisible to application code. This is exactly why swapping brokers to fix Pitfall 1 (below) requires no changes to any controller.
@@ -133,6 +146,13 @@ Every `@MessageMapping`/`@SubscribeMapping` handler and every `SimpMessagingTemp
 
 ```mermaid
 flowchart TD
+    classDef io     fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef req    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef base   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+
     subgraph Instance1["Instance 1 - SimpleBroker (local JVM memory)"]
         reg1["subscription registry: Bidder A -> /topic/auction.42"]
     end
@@ -143,12 +163,23 @@ flowchart TD
     bidderB(["Bidder B's browser\nSEND /app/auction.42.bid"]) --> Instance2
     Instance2 -- "convertAndSend checks ONLY its own registry - 0 matches" --> gone["broadcast silently goes nowhere"]
     Instance1 -. "never notified - no shared state between JVMs" .-> bidderA
+
+    class reg1,reg2 base
+    class bidderA,bidderB io
+    class gone lossN
 ```
 
 ### Fixed — external STOMP broker relay
 
 ```mermaid
 flowchart TD
+    classDef io     fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef req    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef base   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+
     subgraph Instance1["Instance 1"]
         relay1["StompBrokerRelay\nTCP client to broker:61613"]
     end
@@ -163,6 +194,9 @@ flowchart TD
     Instance2 -- "relay forwards the SEND frame" --> rmq
     rmq -- "fans out to every relay subscribed to auction.42" --> relay1
     relay1 -- "delivered over Bidder A's own open connection" --> bidderA
+
+    class relay1,relay2 train
+    class bidderA,bidderB io
 ```
 
 Nothing about `Instance2`'s controller code changed between the broken and fixed diagrams — only the `MessageBrokerRegistry` configuration (Section 6.4) did.
@@ -349,20 +383,25 @@ public class AuctionController {
 ### 6.4 External STOMP broker relay — RabbitMQ
 
 ```java
+@Value("${rabbitmq.stomp.password}")   // a "${...}" string literal is never resolved
+private String stompPassword;
+
 @Override
 public void configureMessageBroker(MessageBrokerRegistry registry) {
     registry.enableStompBrokerRelay("/topic", "/queue")
         .setRelayHost("rabbitmq.internal")
         .setRelayPort(61_613)                 // RabbitMQ STOMP plugin default port
         .setClientLogin("stomp-relay")         // per-client-session frames use this identity
-        .setClientPasscode("${rabbitmq.stomp.password}")
+        .setClientPasscode(stompPassword)
         .setSystemLogin("stomp-relay")         // the one "system" connection each instance keeps open
-        .setSystemPasscode("${rabbitmq.stomp.password}")
+        .setSystemPasscode(stompPassword)
         .setSystemHeartbeatSendInterval(10_000)
         .setSystemHeartbeatReceiveInterval(10_000)
-        .setVirtualHost("/production");
+        .setVirtualHost("/production")
+        .setUserDestinationBroadcast("/topic/unresolved-user-destination")
+        .setUserRegistryBroadcast("/topic/simp-user-registry");
     registry.setApplicationDestinationPrefixes("/app");
-    registry.setPreservePublishOrder(true);    // relay is otherwise not guaranteed FIFO per session
+    registry.setPreservePublishOrder(true);    // clientOutboundChannel is a thread pool, not FIFO
 }
 ```
 
@@ -374,7 +413,7 @@ rabbitmq-plugins enable rabbitmq_stomp
 #   /queue/outbid-alerts-user<session> -> a named, durable-capable RabbitMQ queue
 ```
 
-Each application instance keeps **two** TCP connections to the broker: one "system" connection (`setSystemLogin`/`setSystemPasscode`) used for frames that don't originate from any particular client session (server-pushed messages, administrative traffic), and one relay connection per active client session (`setClientLogin`/`setClientPasscode`) that forwards that specific client's frames. Never leave these on RabbitMQ's default `guest`/`guest` account in anything but localhost development — RabbitMQ rejects `guest` connections from any other host by default, which is usually how teams discover this the hard way during a first non-local deployment.
+Each application instance keeps **two kinds** of TCP connection to the broker: one shared "system" connection (`setSystemLogin`/`setSystemPasscode`) used for frames that don't originate from any particular client session (server-pushed messages, administrative traffic), and one relay connection per active client session (`setClientLogin`/`setClientPasscode`) that forwards that specific client's frames. Never leave these on RabbitMQ's default `guest`/`guest` account in anything but localhost development — RabbitMQ rejects `guest` connections from any other host by default, which is usually how teams discover this the hard way during a first non-local deployment.
 
 ### 6.5 Security — Origin validation, authenticating CONNECT, per-user destinations
 
@@ -432,13 +471,15 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
 @Override
 public void configureClientInboundChannel(ChannelRegistration registration) {
-    registration.interceptors(new StompAuthChannelInterceptor());
+    registration.interceptors(stompAuthChannelInterceptor);   // injected bean, so jwtService is set
 }
 ```
 
 Cross-site WebSocket hijacking is the reason Origin validation matters here specifically: a browser attaches cookies to the WebSocket handshake request exactly as it would to any same-site navigation, but the handshake itself is not subject to the same-origin restrictions that block a cross-origin `fetch`. `setAllowedOriginPatterns` at the handshake is the load-bearing check; Spring Security's CSRF token requirement on the CONNECT frame is a second, narrower layer that specifically protects SockJS's HTTP-based fallback transports (`xhr-streaming`, `xhr-polling`), because those transports are literal same-origin-policy-governed HTTP requests where ordinary CSRF applies the same way it would to any state-changing `POST` — the token travels as an `X-CSRF-Token` native STOMP header on CONNECT, sourced from the same `CsrfToken` Spring Security already issues for regular HTTP requests.
 
 Per-user destinations resolve through `UserDestinationMessageHandler` (visible in the Section 5 pipeline diagram): a `SEND` to `/user/{username}/queue/x` or a call to `convertAndSendToUser(username, "/queue/x", payload)` is rewritten, before it ever reaches the broker, into a physical destination unique to each of that user's currently-open sessions. This is why `/user/**` works correctly even when the same logged-in user has three browser tabs open — each tab's session gets its own physical queue, and Spring's registry ensures a single `convertAndSendToUser` call reaches all of them.
+
+That registry (`SimpUserRegistry`) is local to one instance. With N instances behind a load balancer, a `convertAndSendToUser` call on Instance 2 for a user whose sessions live on Instance 1 finds no session, and `UserDestinationMessageHandler` drops the message before it reaches the broker. Two relay settings fix this. `setUserDestinationBroadcast("/topic/unresolved-user-destination")` re-publishes an unresolved user message through the broker so the other instances can try it. `setUserRegistryBroadcast("/topic/simp-user-registry")` shares each instance's user registry, so `SimpUserRegistry` lists users connected anywhere in the cluster. Both are off by default.
 
 **Destination authorization with `@EnableWebSocketSecurity`.** Authenticating CONNECT
 proves who the session belongs to; it does not stop that user from sending to
@@ -597,7 +638,7 @@ unguarded.
 
 **Do NOT use the simple in-memory broker in any deployment that runs, or will ever run, more than one instance.** It is explicitly a development/prototyping tool; treat "add a second instance" as the trigger to switch to a broker relay before it ships, not after an incident.
 
-**Do NOT use WebSocket where SSE would suffice.** If the server is the only side that ever pushes data (live scores, notifications, dashboards), SSE gets you automatic reconnection and works over plain HTTP/2 with none of the sticky-session/broker-relay scaling burden described here — see [WebSockets & SSE](../../backend/websockets_and_sse/websockets_and_sse.md) for the full comparison.
+**Do NOT use WebSocket where SSE would suffice.** If the server is the only side that ever pushes data (live scores, notifications, dashboards), SSE gets you automatic reconnection and works over plain HTTP/2 with no SockJS fallback and no STOMP broker relay, though multi-instance fan-out still needs a shared pub/sub backend — see [WebSockets & SSE](../../backend/websockets_and_sse/websockets_and_sse.md) for the full comparison.
 
 **Do NOT skip Origin validation "because it's just an internal API."** Cross-site WebSocket hijacking does not require the attacker to be on your network — it only requires the victim's browser to have an open session cookie and to visit a malicious page.
 
@@ -628,8 +669,8 @@ public void configureMessageBroker(MessageBrokerRegistry registry) {
     registry.enableStompBrokerRelay("/topic", "/queue")
         .setRelayHost("rabbitmq.internal")
         .setRelayPort(61_613)
-        .setClientLogin("stomp-relay").setClientPasscode("${rabbitmq.stomp.password}")
-        .setSystemLogin("stomp-relay").setSystemPasscode("${rabbitmq.stomp.password}");
+        .setClientLogin("stomp-relay").setClientPasscode(stompPassword)   // @Value field, Section 6.4
+        .setSystemLogin("stomp-relay").setSystemPasscode(stompPassword);
     registry.setApplicationDestinationPrefixes("/app");
 }
 // Now Instance 2's SEND is relayed to RabbitMQ, which fans out to every instance's
@@ -752,7 +793,7 @@ public ErrorPayload handleBadBid(IllegalBidException ex) {
 | `spring-security-messaging` | `@EnableWebSocketSecurity`, `AuthorizationManager<Message<?>>`, `simpDestMatchers` | Per-destination authorization of SEND and SUBSCRIBE frames |
 | `wscat` | Command-line raw WebSocket client | Good for poking a low-level handler directly |
 | Browser devtools (Network > WS frames) | Inspect live STOMP frames | Frames appear as plain text - easy to read without extra tooling |
-| Micrometer | `simp.*` metrics for channels and sessions | Wire into [Observability & Tracing](../observability_and_tracing/observability_and_tracing.md) |
+| Micrometer | Gauges built from the `WebSocketMessageBrokerStats` bean (sessions, STOMP frames, relay TCP connections) | Boot registers no WebSocket meters itself, and the bean only logs every 30 min by default. Wire into [Observability & Tracing](../observability_and_tracing/observability_and_tracing.md) |
 | Testcontainers | Real RabbitMQ/ActiveMQ broker in integration tests | See [Testcontainers & Test Strategy](../case_studies/cross_cutting/testcontainers_and_test_strategy.md) |
 
 ---
@@ -802,19 +843,26 @@ An inbound STOMP frame lands on `clientInboundChannel` and is routed to a matchi
 **Q: How does `SimpMessagingTemplate.convertAndSendToUser` find the right WebSocket session for a given username?**
 **Short:** UserDestinationMessageHandler rewrites per-user destinations into session-specific ones before the broker sees them.
 
-`UserDestinationMessageHandler` rewrites the logical `/user/{username}/queue/x` destination into a physical, session-unique destination for each of that user's connected sessions. This happens before the message ever reaches the broker, so one call can reach several open browser tabs for the same logged-in user simultaneously. This resolution happens entirely on the Spring side; an external broker relay never sees `/user/**` at all, only the already-resolved physical destinations. This is why per-user destinations still work correctly even when you switch from the simple broker to a broker relay.
+`UserDestinationMessageHandler` rewrites the logical `/user/{username}/queue/x` destination into a physical, session-unique destination for each of that user's connected sessions. This happens before the message ever reaches the broker, so one call can reach several open browser tabs for the same logged-in user simultaneously. This resolution happens entirely on the Spring side; an external broker relay never sees `/user/**` at all, only the already-resolved physical destinations. The lookup reads the local `SimpUserRegistry`, so on one instance it is complete, and across several instances it needs the relay's user broadcast settings covered in the next question.
+
+**Q: With a broker relay and three instances, why do `convertAndSendToUser` alerts reach only some users?**
+**Short:** Each instance resolves user destinations from its own SimpUserRegistry, so users connected elsewhere are dropped unless userDestinationBroadcast is set.
+
+`UserDestinationMessageHandler` resolves `/user/{name}/queue/x` against the local `SimpUserRegistry`, which lists only the sessions that this instance accepted. If the user is connected to Instance 1 and the call runs on Instance 3, the lookup finds no session and the message is dropped before it reaches the broker, with no error. The broker relay alone does not help, because the message never gets to the relay. Set `setUserDestinationBroadcast("/topic/unresolved-user-destination")` on the `StompBrokerRelayRegistration`: an unresolved user message is then published to that topic, and every instance tries to resolve it against its own sessions. Add `setUserRegistryBroadcast("/topic/simp-user-registry")` so each instance shares its registry, which makes `SimpUserRegistry.getUser(name)` answer for the whole cluster. Both settings are off by default, so turn them on in the same change that moves to more than one instance.
 
 **Q: What does `enableStompBrokerRelay` actually change mechanically compared to `enableSimpleBroker`?**
 **Short:** The relay replaces the JVM-local registry with TCP connections to an external broker that owns subscription state.
 
-It replaces the JVM-local subscription registry with two TCP connections per instance to a real STOMP-speaking broker. One is a "system" connection for frames not tied to any client session, and the other is a relay connection per active client session that forwards that client's own frames. The broker itself — not any application instance — now owns the authoritative subscription state, which is what makes broadcasts correct across any number of instances. The tradeoff is an extra network hop per message and a broker cluster to operate.
+It replaces the JVM-local subscription registry with TCP connections to a real STOMP-speaking broker. Each instance keeps one shared "system" connection for frames not tied to any client session, plus one relay connection per active client session that forwards that client's own frames. The broker itself — not any application instance — now owns the authoritative subscription state, which is what makes broadcasts correct across any number of instances. The tradeoff is an extra network hop per message and a broker cluster to operate.
 
 **Q: With `@EnableWebSocketSecurity` and JWT auth on CONNECT, every SUBSCRIBE is denied even for valid users. What is wrong?**
 **Short:** The token ChannelInterceptor runs after Spring Security's interceptors, so authorization sees no Principal; order it first, e.g. @Order(HIGHEST_PRECEDENCE + 99).
+
 `@EnableWebSocketSecurity` adds its own interceptors to `clientInboundChannel`: one that loads the session's `Authentication` into the `SecurityContext`, a CSRF check on CONNECT, and one that calls the `AuthorizationManager<Message<?>>`. A custom `ChannelInterceptor` that validates the JWT on CONNECT and calls `accessor.setUser(...)` must run before them, otherwise the authorization manager evaluates an anonymous user and rules like `simpSubscribeDestMatchers("/topic/**").hasRole("USER")` deny the frame. Put `@Order(Ordered.HIGHEST_PRECEDENCE + 99)` on the `WebSocketMessageBrokerConfigurer` that registers the interceptor. A second cause is the CSRF requirement: `@EnableWebSocketSecurity` always demands a CSRF token on CONNECT, so a native or mobile STOMP client without one fails at CONNECT, and the fix is wiring the security interceptors by hand without the CSRF one.
 
 **Q: How do you stop an authenticated STOMP user from subscribing to or sending to destinations they should not reach?**
 **Short:** Publish an AuthorizationManager<Message<?>> bean under @EnableWebSocketSecurity with simpDestMatchers and simpSubscribeDestMatchers rules, ending in anyMessage().denyAll().
+
 Authenticating CONNECT only identifies the session. Per-destination rules come from `@EnableWebSocketSecurity` plus an `AuthorizationManager<Message<?>>` bean built from `MessageMatcherDelegatingAuthorizationManager.Builder`: `nullDestMatcher().authenticated()` for frames with no destination (CONNECT, DISCONNECT), `simpDestMatchers("/app/admin/**").hasRole("ADMIN")` for SEND and SUBSCRIBE, `simpSubscribeDestMatchers("/topic/auction.*").hasRole("USER")` for SUBSCRIBE only, `simpTypeMatchers(MESSAGE, SUBSCRIBE).denyAll()` for any other routed frame, and `anyMessage().denyAll()` last. Rules match top to bottom with first match winning. Spring Security 7 removed `AbstractSecurityWebSocketMessageBrokerConfigurer`, so this bean is the only Java configuration. For tenant-scoped topics, a custom `AuthorizationManager` can compare a destination variable with the user's tenant claim, because role matchers alone cannot express "only your own tenant".
 
 **Q: How does Spring Security protect the STOMP CONNECT frame, and why isn't ordinary CSRF protection enough?**
@@ -835,7 +883,7 @@ Spring treats that session as a slow consumer and closes it rather than letting 
 **Q: Why does Spring negotiate STOMP heartbeats instead of relying on TCP keep-alive or WebSocket ping/pong alone?**
 **Short:** STOMP heartbeats give an application-level liveness signal that TCP keep-alive and WebSocket ping/pong cannot reliably provide.
 
-TCP keep-alive operates on a timescale of minutes by default and is frequently disabled or unreachable through NATs and proxies. WebSocket ping/pong isn't even exposed to browser JavaScript, so neither mechanism reliably proves the application layer is still responsive. STOMP's `heart-beat:<send-ms>,<receive-ms>` header, negotiated during CONNECT, instead gives the framework an application-level, configurable-interval signal that both sides are actually alive, independent of what the network layer is doing. This is also why SockJS runs its own, separately-scheduled heartbeat — it's protecting a different layer (the HTTP transport) for a different reason (proxy idle timeouts).
+TCP keep-alive operates on a timescale of hours by default (Linux waits 7,200 s of idle before the first probe) and is frequently disabled or unreachable through NATs and proxies. WebSocket ping/pong isn't even exposed to browser JavaScript, so neither mechanism reliably proves the application layer is still responsive. STOMP's `heart-beat:<send-ms>,<receive-ms>` header, negotiated during CONNECT, instead gives the framework an application-level, configurable-interval signal that both sides are actually alive, independent of what the network layer is doing. This is also why SockJS runs its own, separately-scheduled heartbeat — it's protecting a different layer (the HTTP transport) for a different reason (proxy idle timeouts).
 
 **Q: Can you point `enableStompBrokerRelay` at Kafka the way `spring_messaging` uses Kafka for event streaming?**
 **Short:** No, the relay requires a broker that natively speaks STOMP, such as RabbitMQ or ActiveMQ, and Kafka does not.
@@ -845,7 +893,7 @@ No — the relay requires a broker that natively speaks the STOMP protocol, such
 **Q: How does WebFlux's reactive WebSocket support differ from the `WebSocketHandler` covered in this module?**
 **Short:** WebFlux's reactive handler runs on the Netty event loop with Flux streams, incompatible with the Servlet-stack handler.
 
-WebFlux ships its own `org.springframework.web.reactive.socket.WebSocketHandler`, built around `Flux<WebSocketMessage>` instead of imperative callback methods. It runs on the Netty/reactive-stack event loop rather than a Servlet thread per connection, and the two are not interchangeable — a Servlet-stack `@Controller` cannot use the reactive handler, and vice versa — though STOMP messaging itself is Servlet-stack-oriented in the mainstream Spring configuration shown here. See [Spring WebFlux](../spring_webflux/spring_webflux.md) for the reactive programming model this reactive handler is built on.
+WebFlux ships its own `org.springframework.web.reactive.socket.WebSocketHandler`, built around `Flux<WebSocketMessage>` instead of imperative callback methods. It runs on the Netty/reactive-stack event loop rather than a Servlet thread per connection, and the two are not interchangeable — a Servlet-stack `@Controller` cannot use the reactive handler, and vice versa — and Spring's STOMP broker support (`@EnableWebSocketMessageBroker`) exists only on the Servlet stack; WebFlux has no STOMP equivalent. See [Spring WebFlux](../spring_webflux/spring_webflux.md) for the reactive programming model this reactive handler is built on.
 
 **Q: When would you reach for the low-level `WebSocketHandler` instead of STOMP messaging for a new real-time feature?**
 **Short:** Use the low-level handler for one dedicated channel; reach for STOMP once multiple topics or per-user delivery are needed.
@@ -877,7 +925,7 @@ Start the application with a real embedded server and connect using a real STOMP
 
 **Never leave a broker relay on default credentials.** RabbitMQ's `guest`/`guest` account is restricted to localhost by default specifically to stop this mistake — create a dedicated, least-privilege user for the relay's system and client connections.
 
-**Set `setPreservePublishOrder(true)` on the broker relay if message ordering matters.** The relay is not guaranteed FIFO per session by default; this setting trades a small amount of throughput for guaranteed publish order, which most chat/bidding/collaborative-editing use cases need.
+**Call `setPreservePublishOrder(true)` on the `MessageBrokerRegistry` if message ordering matters.** `clientOutboundChannel` is backed by a thread pool, so with either broker the messages for one session can reach the client out of order. The flag publishes one message at a time per session, at a small throughput cost. For client-to-server order, `setPreserveReceiveOrder(true)` on the `StompEndpointRegistry` does the same for `clientInboundChannel`.
 
 **Prefer SSE over WebSocket whenever the server is the only side that pushes.** Every scaling concern in this module — sticky sessions, broker relays, per-instance connection limits — is either avoided or simplified by choosing the narrower tool for a one-directional feed.
 
@@ -893,14 +941,22 @@ Start the application with a real embedded server and connect using a real STOMP
 
 ```mermaid
 flowchart TD
-    lb["Load Balancer\nsticky session by cookie"] --> i1["Instance 1\nStompBrokerRelay"]
-    lb --> i2["Instance 2\nStompBrokerRelay"]
-    lb --> i3["Instance 3\nStompBrokerRelay"]
+    classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef base  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    lb("Load Balancer<br/>sticky session by cookie") --> i1("Instance 1<br/>StompBrokerRelay")
+    lb --> i2("Instance 2<br/>StompBrokerRelay")
+    lb --> i3("Instance 3<br/>StompBrokerRelay")
     rmq@{ icon: "logos:rabbitmq", form: "square", label: "RabbitMQ<br/>:61613, amq.topic", pos: "b", h: 44 }
     i1 <--> rmq
     i2 <--> rmq
     i3 <--> rmq
-    rmq -- "durable queue" --> dlq["outbid-alerts.dlq\nfor undeliverable per-user alerts"]
+    i2 -. "outbid user offline<br/>per SimpUserRegistry" .-> push("Push notification service<br/>offline outbid alerts")
+
+    class lb req
+    class i1,i2,i3 train
+    class push base
 ```
 
 ### Configuration and Controller
@@ -910,13 +966,22 @@ flowchart TD
 @EnableWebSocketMessageBroker
 public class AuctionWebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
+    private final StompAuthChannelInterceptor stompAuthChannelInterceptor;
+
+    @Value("${rabbitmq.stomp.password}")
+    private String stompPassword;
+
+    AuctionWebSocketConfig(StompAuthChannelInterceptor stompAuthChannelInterceptor) {
+        this.stompAuthChannelInterceptor = stompAuthChannelInterceptor;
+    }
+
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
             .setAllowedOriginPatterns("https://auctions.example.com")
             .withSockJS()
             .setHeartbeatTime(25_000);
-        registry.addEndpoint("/ws")
+        registry.addEndpoint("/ws-native")          // a second path: "/ws" is taken by SockJS
             .setAllowedOriginPatterns("https://auctions.example.com")
             .addInterceptors(new PrincipalHandshakeInterceptor());   // native clients, no SockJS
     }
@@ -925,9 +990,11 @@ public class AuctionWebSocketConfig implements WebSocketMessageBrokerConfigurer 
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         registry.enableStompBrokerRelay("/topic", "/queue")
             .setRelayHost("rabbitmq.internal").setRelayPort(61_613)
-            .setClientLogin("auction-relay").setClientPasscode("${rabbitmq.stomp.password}")
-            .setSystemLogin("auction-relay").setSystemPasscode("${rabbitmq.stomp.password}")
-            .setSystemHeartbeatSendInterval(10_000).setSystemHeartbeatReceiveInterval(10_000);
+            .setClientLogin("auction-relay").setClientPasscode(stompPassword)
+            .setSystemLogin("auction-relay").setSystemPasscode(stompPassword)
+            .setSystemHeartbeatSendInterval(10_000).setSystemHeartbeatReceiveInterval(10_000)
+            .setUserDestinationBroadcast("/topic/unresolved-user-destination")  // outbid alerts
+            .setUserRegistryBroadcast("/topic/simp-user-registry");            // cross-instance
         registry.setApplicationDestinationPrefixes("/app");
         registry.setPreservePublishOrder(true);   // bid order must match arrival order
     }
@@ -941,7 +1008,7 @@ public class AuctionWebSocketConfig implements WebSocketMessageBrokerConfigurer 
 
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(new StompAuthChannelInterceptor());
+        registration.interceptors(stompAuthChannelInterceptor);
     }
 }
 
@@ -950,16 +1017,22 @@ public class AuctionController {
 
     private final AuctionService auctionService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final SimpUserRegistry userRegistry;   // multi-server via setUserRegistryBroadcast
+    private final OutbidPushService pushService;
 
     @MessageMapping("/auction.{lotId}.bid")
     @SendTo("/topic/auction.{lotId}")
     public BidEvent placeBid(@DestinationVariable String lotId, @Payload BidRequest req,
                               Principal principal) {
         BidResult result = auctionService.placeBid(lotId, principal.getName(), req.amount());
-        if (result.previousBidder() != null) {
-            messagingTemplate.convertAndSendToUser(
-                result.previousBidder(), "/queue/outbid-alerts",
-                new OutbidAlert(lotId, result.amount()));
+        String outbid = result.previousBidder();
+        if (outbid != null) {
+            OutbidAlert alert = new OutbidAlert(lotId, result.amount());
+            if (userRegistry.getUser(outbid) != null) {          // cluster-wide view
+                messagingTemplate.convertAndSendToUser(outbid, "/queue/outbid-alerts", alert);
+            } else {
+                pushService.sendOutbidPush(outbid, alert);       // offline: mobile push
+            }
         }
         return new BidEvent(lotId, result.amount(), principal.getName());
     }
@@ -977,7 +1050,7 @@ public class AuctionController {
 - Broadcast fan-out latency (bid placed on one instance, delivered to a watcher on another) via the relay: p50 **28 ms**, p99 **85 ms**.
 - Cross-instance delivery success rate after the relay fix: **99.98%** (the remaining 0.02% attributable to clients disconnecting mid-delivery, not the broker).
 - Before the fix (simple broker, 3 instances): roughly **two-thirds of watchers** on any given lot never saw updates raised by a bid that landed on a different instance.
-- Outbid-alert delivery: durable RabbitMQ queue with a dead-letter queue for alerts that can't be delivered (bidder disconnected before the alert arrived) — reprocessed as a push notification instead.
+- Outbid-alert delivery: `setUserDestinationBroadcast` and `setUserRegistryBroadcast` make per-user alerts work across all 3 instances. When `SimpUserRegistry` shows the outbid bidder has no open session anywhere, the alert goes out as a mobile push notification.
 
 ### Pitfalls
 
@@ -995,31 +1068,39 @@ public class AuctionController {
 
 **Pitfall 2 — per-user alert lost because the bidder's session had already closed.**
 ```java
-// BROKEN: convertAndSendToUser assumes at least one open session for the target user;
-// if the outbid bidder closed their laptop between bidding and being outbid, the
-// alert has nowhere to go and is silently dropped by the broker
+// BROKEN: convertAndSendToUser needs at least one open session for the target user.
+// If the outbid bidder closed their laptop, UserDestinationMessageHandler finds no
+// session and drops the alert before it reaches RabbitMQ - no broker queue or DLQ
+// ever sees it, so broker-side durability cannot rescue it
 messagingTemplate.convertAndSendToUser(previousBidder, "/queue/outbid-alerts", alert);
 ```
 ```java
-// FIXED: back the per-user queue with durability and a DLQ, and fall back to a
-// push notification when the DLQ receives an alert (see Architecture diagram)
-// RabbitMQ queue declared durable=true with x-dead-letter-exchange configured;
-// a DLQ consumer triggers auctionNotificationService.sendPush(bidderId, alert)
+// FIXED: ask the cluster-wide SimpUserRegistry first (setUserRegistryBroadcast makes it
+// cluster-wide) and send a push notification when the bidder has no open session.
+// A session can still close between the check and the send, so the alert is also
+// stored and shown on the bidder's next page load
+if (userRegistry.getUser(previousBidder) != null) {
+    messagingTemplate.convertAndSendToUser(previousBidder, "/queue/outbid-alerts", alert);
+} else {
+    pushService.sendOutbidPush(previousBidder, alert);
+}
 ```
 
 **Pitfall 3 — bid order scrambled under load without `setPreservePublishOrder`.**
 ```java
-// BROKEN: two bids for the same lot, submitted 50ms apart, relayed out of order
-// under concurrent processing - watchers briefly see a lower bid AFTER a higher one
+// BROKEN: clientOutboundChannel is backed by a thread pool, so two bids for the same
+// lot, published 50ms apart, can be written to one session out of order - watchers
+// briefly see a lower bid AFTER a higher one
 registry.enableStompBrokerRelay("/topic", "/queue")
     .setRelayHost("rabbitmq.internal").setRelayPort(61_613);
 ```
 ```java
 // FIXED: preserve publish order per session at a small throughput cost - acceptable
-// here since correctness of bid ordering matters more than raw fan-out throughput
+// here since correctness of bid ordering matters more than raw fan-out throughput.
+// The flag lives on MessageBrokerRegistry, not on the relay registration
 registry.enableStompBrokerRelay("/topic", "/queue")
-    .setRelayHost("rabbitmq.internal").setRelayPort(61_613)
-    .setPreservePublishOrder(true);
+    .setRelayHost("rabbitmq.internal").setRelayPort(61_613);
+registry.setPreservePublishOrder(true);
 ```
 
 ### Interview Q&A
@@ -1028,7 +1109,7 @@ registry.enableStompBrokerRelay("/topic", "/queue")
 
 **Why is `setPreservePublishOrder(true)` worth its throughput cost here but might not be elsewhere?** Bid ordering directly determines who is currently winning, so a reordered pair of bids is a correctness bug, not just a cosmetic one. A feed where ordering doesn't affect correctness (e.g., independent chat messages in different rooms) would not need to pay this cost.
 
-**Why back the outbid-alert queue with durability and a dead-letter queue instead of just letting `convertAndSendToUser` fail silently?** An outbid alert has real business value (a bidder needs to know to re-bid before the auction closes) even if their WebSocket session happened to be closed at the exact moment it was sent. Durability plus a DLQ-triggered push notification turns a lost real-time message into a delayed but still-delivered one, rather than losing it entirely.
+**Why check `SimpUserRegistry` and fall back to a push notification instead of just letting `convertAndSendToUser` fail silently?** An outbid alert has real business value (a bidder needs to know to re-bid before the auction closes) even if their WebSocket session happened to be closed at the exact moment it was sent. A user destination with no open session is dropped inside Spring before the broker sees it, so a durable queue or DLQ on the broker cannot catch it. The registry check plus a push fallback turns a lost real-time message into a delayed but still-delivered one.
 
 **What would happen if this platform mistakenly pointed `enableStompBrokerRelay` at a Kafka cluster instead of RabbitMQ?** It wouldn't work at all — Kafka does not speak STOMP, and `StompBrokerRelayMessageHandler` requires a broker that understands STOMP `CONNECT`/`SEND`/`SUBSCRIBE` frames natively. RabbitMQ's STOMP plugin (or ActiveMQ/Artemis) is a hard requirement for this specific scaling pattern, independent of whatever else the platform might use Kafka for elsewhere.
 

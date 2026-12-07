@@ -512,7 +512,7 @@ Implement `HandlerMethodArgumentResolver` with `supportsParameter(MethodParamete
 
 **Q: What is the difference between DispatcherServlet and a Filter?**
 **Short:** A Filter runs in the servlet container before DispatcherServlet ever sees the request.
-`Filter` (javax/jakarta Servlet API) runs before the `DispatcherServlet` in the servlet container's filter chain — it sees the raw `HttpServletRequest`/`HttpServletResponse` before Spring MVC touches them. `DispatcherServlet` is a servlet, subject to filter wrapping. Spring's `HandlerInterceptor` runs inside the `DispatcherServlet` pipeline after handler mapping but before/after handler execution. Implication: Spring Security (`FilterChainProxy`) is a filter and runs before `DispatcherServlet` — it can block requests before they reach any controller.
+`Filter` (`jakarta.servlet` API) runs before the `DispatcherServlet` in the servlet container's filter chain — it sees the raw `HttpServletRequest`/`HttpServletResponse` before Spring MVC touches them. `DispatcherServlet` is a servlet, subject to filter wrapping. Spring's `HandlerInterceptor` runs inside the `DispatcherServlet` pipeline after handler mapping but before/after handler execution. Implication: Spring Security (`FilterChainProxy`) is a filter and runs before `DispatcherServlet` — it can block requests before they reach any controller.
 
 **Q: What happens when no HandlerMapping matches a request?**
 **Short:** DispatcherServlet raises NoHandlerFoundException, rendered as a 404 through the exception resolver chain.

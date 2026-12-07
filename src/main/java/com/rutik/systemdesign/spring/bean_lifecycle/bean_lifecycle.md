@@ -512,9 +512,9 @@ Instantiation (constructor) → populate properties (@Autowired injection) → B
 The prototype bean is injected exactly once at singleton initialization time. All subsequent calls use that same instance. This defeats the purpose of prototype scope. Fix options: `ObjectProvider<T>` for lazy per-call retrieval, `@Lookup` method injection (Spring overrides the method body), or scoped proxy with `@Scope(proxyMode = ScopedProxyMode.TARGET_CLASS)`. The proxy approach is most transparent for callers.
 
 **Q: What is the difference between @PostConstruct and InitializingBean.afterPropertiesSet()?**
-**Short:** @PostConstruct and afterPropertiesSet run at the same lifecycle phase, but @PostConstruct is the framework-independent standard.
+**Short:** Both run in the initialization phase, @PostConstruct first, but @PostConstruct is the framework-independent standard.
 
-Both execute at the same lifecycle phase, with `@PostConstruct` running first if both are present. `@PostConstruct` is preferred because it is a JSR-250 standard annotation that does not tie your code to the Spring API. `InitializingBean` requires your class to implement a Spring interface and allows checked exceptions. `@Bean(initMethod=...)` is the best choice for third-party classes you cannot annotate. For your own code, use `@PostConstruct`.
+Both execute in the initialization phase, with `@PostConstruct` running first if both are present. `@PostConstruct` is preferred because it is a JSR-250 standard annotation that does not tie your code to the Spring API. `InitializingBean` requires your class to implement a Spring interface and allows checked exceptions. `@Bean(initMethod=...)` is the best choice for third-party classes you cannot annotate. For your own code, use `@PostConstruct`.
 
 **Q: Does @PreDestroy get called for prototype beans?**
 **Short:** The container never calls @PreDestroy on a prototype bean, since it does not retain a reference after handing it out.
@@ -534,7 +534,7 @@ No — the container never invokes `@PreDestroy` or `destroy()` on a prototype b
 **Q: What is the difference between @Bean(initMethod=...) and @PostConstruct?**
 **Short:** @Bean(initMethod=...) is set in the configuration class, letting you add an init callback to a third-party class you cannot edit.
 
-`@PostConstruct` is declared on a method inside the bean class — requires access to modify the source. `@Bean(initMethod="methodName")` is declared in the `@Configuration` class — works for third-party classes you cannot modify. Both execute at the same lifecycle point (after `InitializingBean.afterPropertiesSet()`). For Spring libraries integrating external resources (HikariCP, Flyway), `initMethod` is the standard approach.
+`@PostConstruct` is declared on a method inside the bean class — requires access to modify the source. `@Bean(initMethod="methodName")` is declared in the `@Configuration` class — works for third-party classes you cannot modify. They do not run at the same point: `@PostConstruct` runs before `InitializingBean.afterPropertiesSet()`, and the `initMethod` runs after it. On the destroy side, `@Bean` infers `destroyMethod` from a public `close()` or `shutdown()` method, so a `HikariDataSource` bean closes its pool on context shutdown with no extra code.
 
 **Q: What is SmartLifecycle and how does phase ordering work?**
 **Short:** SmartLifecycle's getPhase() starts lower phases first and stops them last, ordering infrastructure around application beans.
@@ -542,14 +542,14 @@ No — the container never invokes `@PreDestroy` or `destroy()` on a prototype b
 `SmartLifecycle` extends `Lifecycle` with a `getPhase()` method. During `start()`, lower phase numbers start first. During `stop()`, higher phase numbers stop first (reverse order). This ensures that infrastructure beans (phase 0) start before application beans (phase MAX_VALUE) and stop after them. Spring Boot's embedded Tomcat uses a high phase so that it starts after all application beans are ready and stops before beans are destroyed — ensuring no requests are processed against a partially destroyed context.
 
 **Q: Can a @Configuration class be a BeanPostProcessor?**
-**Short:** A @Configuration class can be a BeanPostProcessor, but its early instantiation risks bypassing later BeanFactoryPostProcessor steps.
+**Short:** Yes, but the class and its dependencies are created early, before other post-processors exist, so they miss auto-proxying and similar processing.
 
-Yes, but with caveats. `BeanPostProcessor` beans are instantiated very early in the container lifecycle — before `BeanFactoryPostProcessors` run and before other singleton beans are ready. A `BeanPostProcessor` that `@Autowired` non-infrastructure beans may trigger those beans' premature instantiation, causing them to miss certain `BeanFactoryPostProcessor` processing (like property placeholder resolution). Spring logs a warning: "Bean X is not eligible for processing by all BeanPostProcessors". Prefer keeping `BeanPostProcessor` implementations simple with minimal dependencies.
+Yes, but with caveats. In `refresh()`, `invokeBeanFactoryPostProcessors` runs first, then `registerBeanPostProcessors` creates every `BeanPostProcessor` before the ordinary singletons. A `BeanPostProcessor` declared by a non-static `@Bean` method forces its `@Configuration` class to be created at that early point, and any bean the processor `@Autowired`s is created with it. Those early beans are not processed by the post-processors that register after them, so they can lose AOP proxies (`@Transactional`, `@Async`). Spring logs: "Bean X is not eligible for getting processed by all BeanPostProcessors". Declare `BeanPostProcessor` `@Bean` methods `static` and keep their dependencies minimal, or look them up lazily with `ObjectProvider`.
 
 **Q: What happens during context shutdown? What order do beans get destroyed?**
 **Short:** Beans are destroyed in reverse dependency order during context close, so a bean's dependents are destroyed before it is.
 
-During `AbstractApplicationContext.close()`, Spring calls `destroySingletons()` on the `BeanFactory`. Beans are destroyed in reverse dependency order: a bean that depends on others is destroyed first, then its dependencies. For explicit ordering, implement `SmartLifecycle` with phase values (higher phase = destroyed first) or use `@DependsOn`. `@PreDestroy` runs first, then `DisposableBean.destroy()`, then `destroy-method`. This orderly shutdown ensures connections are not closed while other beans are still using them.
+During `AbstractApplicationContext.close()`, Spring calls `destroySingletons()` on the `BeanFactory`. Beans are destroyed in reverse dependency order: a bean that depends on others is destroyed first, then its dependencies. For explicit ordering, implement `SmartLifecycle` with phase values (a higher phase is stopped first, and all `stop()` calls finish before any destroy callback runs) or use `@DependsOn`. `@PreDestroy` runs first, then `DisposableBean.destroy()`, then `destroy-method`. This orderly shutdown ensures connections are not closed while other beans are still using them.
 
 **Q: What is the difference between singleton scope and prototype scope?**
 **Short:** Singleton beans get one shared instance with full lifecycle management; prototype beans are recreated per request with no destroy callback.
@@ -559,7 +559,7 @@ Singleton: one instance per ApplicationContext, created eagerly at startup (unle
 **Q: How does Spring resolve the initialization order of singleton beans?**
 **Short:** Spring initializes singleton beans in dependency-first order, walking the injection graph depth-first from each root bean.
 
-Spring builds a dependency graph from injection relationships (`@Autowired` fields, constructor parameters, `@DependsOn` annotations). Beans are initialized in dependency-first order using a depth-first traversal. If bean A requires bean B and C, B and C are fully initialized before A. Cycles in constructor injection are detected immediately. Cycles in setter/field injection are resolved by exposing partially initialized beans via the early singleton object cache (`earlySingletonObjects`).
+Spring builds a dependency graph from injection relationships (`@Autowired` fields, constructor parameters, `@DependsOn` annotations). Beans are initialized in dependency-first order using a depth-first traversal. If bean A requires bean B and C, B and C are fully initialized before A. Cycles in constructor injection are detected immediately. Cycles in setter/field injection can be resolved by exposing partially initialized beans via the early singleton object cache (`earlySingletonObjects`), but Spring Boot 2.6 and later reject all circular references unless `spring.main.allow-circular-references=true`.
 
 **Q: What is the purpose of ObjectProvider<T>?**
 **Short:** ObjectProvider<T> gives lazy, optional, and multi-bean access to Spring beans without the boilerplate of Optional<T> wrapping.
@@ -569,7 +569,7 @@ Spring builds a dependency graph from injection relationships (`@Autowired` fiel
 **Q: What is the @Lazy annotation and when does it apply?**
 **Short:** @Lazy on an injection point installs a proxy immediately but defers the target bean's actual instantiation until first use.
 
-`@Lazy` on a `@Component` or `@Bean` delays instantiation until first requested. `@Lazy` on an `@Autowired` injection point creates a CGLIB proxy at injection time but delays actual bean instantiation until the proxy is first invoked. `spring.main.lazy-initialization=true` makes all beans lazy globally. Lazy init reduces startup time but moves initialization errors from startup to first-use, which is undesirable in production. Use selectively for beans with expensive initialization that may not be needed (e.g., rarely-used admin endpoints).
+`@Lazy` on a `@Component` or `@Bean` delays instantiation until first requested. `@Lazy` on an `@Autowired` injection point injects a lazy-resolution proxy (JDK proxy for an interface type, CGLIB for a class) at injection time but delays actual bean instantiation until the proxy is first invoked. `spring.main.lazy-initialization=true` makes all beans lazy globally. Lazy init reduces startup time but moves initialization errors from startup to first-use, which is undesirable in production. Use selectively for beans with expensive initialization that may not be needed (e.g., rarely-used admin endpoints).
 
 ---
 
@@ -592,7 +592,7 @@ Spring builds a dependency graph from injection relationships (`@Autowired` fiel
 
 ### Scenario: Managed Database Connection Pool Bean
 
-A trade-settlement service (Spring Boot 4.1 / Java 25) wraps its own `DatabaseConnectionPool` as a Spring-managed singleton. Operational requirements:
+A trade-settlement service (Spring Boot 4.2 / Java 25) wraps its own `DatabaseConnectionPool` as a Spring-managed singleton. Operational requirements:
 
 - Pool initializes 10 live connections at startup; the service must not accept traffic before the pool is ready
 - On shutdown (Kubernetes SIGTERM, ~30s grace), all in-flight work must finish and every connection must close cleanly — leaked sockets exhausted the database's connection limit in a prior incident

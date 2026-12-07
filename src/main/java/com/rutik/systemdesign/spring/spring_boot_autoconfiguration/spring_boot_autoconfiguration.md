@@ -125,10 +125,15 @@ public class AutoConfigurationImportSelector implements DeferredImportSelector {
         Set<String> exclusions = getExclusions(annotationMetadata);
         candidates.removeAll(exclusions);
 
-        // 4. Filter by conditions (the actual @Conditional evaluation happens later)
-        //    Here just returns all non-excluded candidates
+        // 4. Pre-filter with the AutoConfigurationImportFilter beans (OnClassCondition,
+        //    OnBeanCondition, OnWebApplicationCondition). They read
+        //    spring-autoconfigure-metadata.properties, so most candidates drop out
+        //    without their class ever being loaded
+        candidates = getConfigurationClassFilter().filter(candidates);
+
+        // 5. Full @Conditional evaluation of the survivors happens later, when
+        //    ConfigurationClassPostProcessor parses them as deferred imports
         return candidates.toArray(new String[0]);
-        // Actual @Conditional evaluation happens in BeanFactory processing
     }
 }
 ```
@@ -194,7 +199,7 @@ java -jar app.jar --debug
 # Negative matches:
 #    MongoAutoConfiguration:
 #       Did not match:
-#          - @ConditionalOnClass did not find required class 'com.mongodb.MongoClient'
+#          - @ConditionalOnClass did not find required class 'com.mongodb.client.MongoClient'
 
 # Method 2: Actuator conditions endpoint
 # GET /actuator/conditions
@@ -310,7 +315,7 @@ know you needed, which are the parts that require judgement.
 
 ## 7. Real-World Examples
 
-**HikariCP auto-configuration:** Adding `spring-boot-starter-jdbc` adds HikariCP to the classpath. `DataSourceAutoConfiguration` detects `DataSource.class` on classpath, no user-defined `DataSource` bean, and `spring.datasource.url` property defined, then auto-creates a `HikariDataSource` with pool size 10 and all HikariCP defaults. Zero `@Bean` methods needed.
+**HikariCP auto-configuration:** Adding `spring-boot-starter-jdbc` adds HikariCP to the classpath. `DataSourceAutoConfiguration` detects `DataSource.class` on the classpath, no user-defined `DataSource` bean, and a pool implementation (HikariCP) on the classpath, then auto-creates a `HikariDataSource` from `spring.datasource.*` with pool size 10 and all HikariCP defaults. A missing `spring.datasource.url` does not skip it; it fails at bean creation with "Failed to determine a suitable driver class" unless an embedded database is on the classpath. Zero `@Bean` methods needed.
 
 **Redis auto-configuration:** `spring-boot-starter-data-redis` triggers `DataRedisAutoConfiguration` (creates `RedisTemplate` and `StringRedisTemplate`) and `DataRedisRepositoriesAutoConfiguration` (creates Redis repository proxies). Override by providing your own `RedisConnectionFactory` bean — auto-configuration backs off.
 
@@ -417,7 +422,8 @@ public class MyStarterAutoConfiguration {
 | `@ConditionalOnMissingBean` | Condition: no bean of type already defined |
 | `@ConditionalOnProperty` | Condition: property has specific value |
 | `@AutoConfigureAfter/Before` | Ordering between auto-configurations |
-| `spring-boot-autoconfigure-processor` | Generates metadata for IDE autocompletion |
+| `spring-boot-autoconfigure-processor` | Generates `spring-autoconfigure-metadata.properties` so conditions pre-filter candidates without loading them |
+| `spring-boot-configuration-processor` | Generates `spring-configuration-metadata.json` for IDE autocompletion of properties |
 | `ConditionEvaluationReport` | Printable report of all condition outcomes |
 | `ApplicationContextRunner` | Test utility for testing auto-configuration |
 
@@ -508,7 +514,7 @@ Boot 4 split the monolithic starters into per-technology ones, each with a `-tes
 **Q: Which part of a Boot 3 to 4 migration is worth a human, and which should a tool do?**
 **Short:** Give the package relocations to OpenRewrite and property renames to spring-boot-properties-migrator; spend your attention on JSpecify errors and missing starters.
 
-Automate everything mechanical and unambiguous. The package relocations are a mass rename with a single correct answer, which is exactly what an OpenRewrite recipe is for, and the renamed configuration properties are what `spring-boot-properties-migrator` finds — you add it temporarily and it reports and temporarily migrates the keys at runtime, which is the only practical way to catch renames no compiler can see. What needs judgement is the rest: the **JSpecify nullability annotations** added throughout Boot 4 can fail an existing build outright under a strict null-checker, and every one of those errors is a real question about whether that value can be null; the **modular starters** you did not know you were getting transitively; the removals you have to design around, since Undertow and Spring Session's Hazelcast and MongoDB support are gone and GraalVM must be 25 or later; and the Jackson 3 move from `com.fasterxml.jackson` to `tools.jackson`, which renames `@JsonComponent` to `@JacksonComponent` and leaves `jackson-annotations` where it was. Target **4.1 rather than 4.0**, which restores Spock support on Spock 2.4. The one item no tool and no checklist will catch for you is `spring.jackson.read.*`: 4.1 reuses that prefix for format-agnostic features while the JSON-specific ones moved to `spring.jackson.json.read.*`, so an untouched config file parses cleanly and means something different. Run the tools first so the diff you actually read is the part that needed you.
+Automate everything mechanical and unambiguous. The package relocations are a mass rename with a single correct answer, which is exactly what an OpenRewrite recipe is for, and the renamed configuration properties are what `spring-boot-properties-migrator` finds — you add it temporarily and it reports and temporarily migrates the keys at runtime, which is the only practical way to catch renames no compiler can see. What needs judgement is the rest: the **JSpecify nullability annotations** added throughout Boot 4 can fail an existing build outright under a strict null-checker, and every one of those errors is a real question about whether that value can be null; the **modular starters** you did not know you were getting transitively; the removals you have to design around, since Undertow and Spring Session's Hazelcast and MongoDB support are gone and GraalVM must be 25 or later; and the Jackson 3 move from `com.fasterxml.jackson` to `tools.jackson`, which renames `@JsonComponent` to `@JacksonComponent` and leaves `jackson-annotations` where it was. Target the current minor (**4.2**) rather than 4.0; 4.1 restored Spock support on Spock 2.4. The one item no tool and no checklist will catch for you is `spring.jackson.read.*`: 4.1 reuses that prefix for format-agnostic features while the JSON-specific ones moved to `spring.jackson.json.read.*`, so an untouched config file parses cleanly and means something different. Run the tools first so the diff you actually read is the part that needed you.
 
 ---
 
@@ -666,8 +672,9 @@ public class TracingAutoConfiguration {
 **Pitfall 3 — using `@Configuration` instead of `@AutoConfiguration`.**
 
 ```java
-// BROKEN: @Configuration listed in imports is treated as a user config, losing
-// autoconfiguration ordering and @AutoConfigureBefore/After semantics
+// BROKEN: still imported as an auto-configuration, but @Configuration keeps
+// proxyBeanMethods = true (a CGLIB subclass for nothing) and has no before/after
+// attributes, so ordering needs extra @AutoConfigureAfter annotations
 @Configuration
 public class TracingAutoConfiguration { ... }
 ```

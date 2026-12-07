@@ -340,7 +340,7 @@ public class RequestBodyCachingFilter extends OncePerRequestFilter {
             HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         ContentCachingRequestWrapper wrappedRequest =
-            new ContentCachingRequestWrapper(request);
+            new ContentCachingRequestWrapper(request, 64 * 1024);  // cache at most 64 KB
         ContentCachingResponseWrapper wrappedResponse =
             new ContentCachingResponseWrapper(response);
 
@@ -362,7 +362,7 @@ public class RequestBodyCachingFilter extends OncePerRequestFilter {
 - Tomcat default thread pool: 200 max threads (`server.tomcat.threads.max=200`)
 - Tomcat default acceptCount: 100 (queue before rejecting)
 - Each filter in the chain adds one method call overhead — negligible, typically under 1 microsecond per filter for simple pass-through
-- `ContentCachingRequestWrapper` allocates a `FastByteArrayOutputStream` sized from `request.getContentLength()` — one block of exactly the body size when the client sends `Content-Length`, and 256-byte chained blocks when it does not. For a 10 KB JSON body that is a 10 KB cached copy on top of whatever the deserialized object graph costs
+- `ContentCachingRequestWrapper(request, cacheLimit)` allocates a `FastByteArrayOutputStream` sized from `request.getContentLength()`, capped at `cacheLimit` — one block of exactly the body size when the client sends `Content-Length`, and 256-byte chained blocks when it does not. Spring Framework 7 has only this two-argument constructor, and a limit of 0 or less means no cap. For a 10 KB JSON body that is a 10 KB cached copy on top of whatever the deserialized object graph costs; a 64 KB limit stops one 50 MB upload from putting a 50 MB copy on the heap
 - Spring Security's default `SecurityFilterChain` holds ~15 filters in a standard Spring Boot Security setup, ending with `AuthorizationFilter`
 
 **Stated plainly.** "On a blocking Servlet stack, a thread is occupied for the *entire* request including every filter, so your maximum throughput is simply the thread count divided by how long one request holds a thread." This is Little's Law applied to Tomcat, and it is why a few milliseconds of I/O inside a filter is not a rounding error — it is a direct multiplier on capacity.
@@ -645,7 +645,7 @@ public class BodyCachingFilter extends OncePerRequestFilter {
             HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         ContentCachingRequestWrapper wrappedRequest =
-            new ContentCachingRequestWrapper(request);
+            new ContentCachingRequestWrapper(request, 64 * 1024);  // cache at most 64 KB
         chain.doFilter(wrappedRequest, response);
         // Body is available AFTER chain completes because ContentCachingRequestWrapper
         // caches bytes as they are read by downstream (including Jackson/HttpMessageConverter)
@@ -788,7 +788,7 @@ Four mechanisms exist: (1) Implement `Ordered` or annotate the filter CLASS with
 **Q: How do you read the request body in a filter without breaking @RequestBody deserialization?**
 **Short:** Wrap the request in a `ContentCachingRequestWrapper` and read the cached bytes only after `chain.doFilter()` returns.
 
-Wrap the request in a `ContentCachingRequestWrapper` and pass the wrapper to `chain.doFilter()`. The wrapper intercepts reads by downstream components (including Jackson's `HttpMessageConverter`) and caches the bytes. After `chain.doFilter()` returns, call `wrapper.getContentAsByteArray()` to read the cached body. The key insight is that the body is available for inspection only after the chain completes, not before, because the wrapper caches bytes as they are read — not upfront. If you need the body before the chain executes, you must read the original stream yourself and create a new `HttpServletRequestWrapper` that replays those bytes.
+Wrap the request in a `ContentCachingRequestWrapper(request, cacheLimit)` and pass the wrapper to `chain.doFilter()`. Spring Framework 7 requires the cache limit; set a concrete one such as 64 KB so a large upload is not copied onto the heap. The wrapper intercepts reads by downstream components (including Jackson's `HttpMessageConverter`) and caches the bytes. After `chain.doFilter()` returns, call `wrapper.getContentAsByteArray()` to read the cached body. The key insight is that the body is available for inspection only after the chain completes, not before, because the wrapper caches bytes as they are read — not upfront. If you need the body before the chain executes, you must read the original stream yourself and create a new `HttpServletRequestWrapper` that replays those bytes.
 
 **Q: What happens if you call chain.doFilter() with a ContentCachingResponseWrapper but forget to call copyBodyToResponse()?**
 **Short:** The client receives a 200 response with the correct headers but a completely empty body.

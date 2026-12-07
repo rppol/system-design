@@ -1,4 +1,7 @@
 # Design: Event-Driven Order Processing Microservice
+
+## Intuition
+
 > "A choreography saga is a distributed relay race where each runner hands the baton to the
 > next without a referee. If a runner drops the baton, every runner from that point
 > backwards must undo their leg — coordinated by reaction, not by command."
@@ -32,7 +35,7 @@ See also: [Resilience4j patterns](./cross_cutting/resilience4j_patterns.md),
 - End-to-end saga latency ≤ 5 seconds at P99 (order placed to CONFIRMED).
 - Recovery from broker partition outage within 30 seconds; consumer lag SLO < 60 seconds.
 
-**Constraints:** Spring Boot 4.1 / spring-kafka 4.1, Apache Kafka 4.x (KRaft — no ZooKeeper),
+**Constraints:** Spring Boot 4.2 / spring-kafka 4.2, Apache Kafka 4.4 (KRaft — no ZooKeeper),
 PostgreSQL, choreography-based Saga (no orchestrator service).
 
 **Out of scope:** Payment gateway integration details, inventory management UI, A/B testing
@@ -53,9 +56,10 @@ Peak event rate:            70 × 4 = 280 events/sec across all topics
 
 **Outbox throughput:**
 ```
-Per instance:   100ms poll × batch 100 = 1,000 events/sec
+Per instance:   100ms poll × batch 100 = 1,000 events/sec (sends pipelined, §4.3)
 For 280 events/sec peak: 1 instance sufficient; 2 for HA failover
-Safety factor (5× spike): 10 poller instances via SELECT ... FOR UPDATE SKIP LOCKED
+No extra spike factor: 280 events/sec is already the 5× peak; the 2 instances
+  split rows via SELECT ... FOR UPDATE SKIP LOCKED
 ```
 
 **Kafka partition sizing:**
@@ -130,7 +134,7 @@ flowchart TD
 | InventoryEventConsumer | `@RetryableTopic` with DLT handler for transient failures |
 | SagaCompensationService | Checks current order state before writing compensation outbox event |
 | KafkaProducerConfig | Idempotent producer (`ENABLE_IDEMPOTENCE_CONFIG=true`, `acks=all`) |
-| KafkaConsumerConfig | Manual ack (`MANUAL_IMMEDIATE`), concurrency=3, no auto-commit |
+| KafkaConsumerConfig | Manual ack (`MANUAL_IMMEDIATE`), concurrency=8, no auto-commit |
 
 **Data flow narrative:**
 1. `OrderService.createOrder()` writes `orders` row and `outbox_events` row in one `@Transactional` block. Both commit or both roll back — no dual-write window.
@@ -346,19 +350,25 @@ public class OutboxEventPublisher {
 
         if (pending.isEmpty()) return;
 
+        // Send the whole batch first, then wait: one broker round trip per batch instead
+        // of one per event, which is what makes 1,000 events/sec per instance hold.
+        Map<OutboxEvent, CompletableFuture<SendResult<String, String>>> sends = new LinkedHashMap<>();
         for (OutboxEvent event : pending) {
+            ProducerRecord<String, String> record = new ProducerRecord<>(
+                    resolveKafkaTopic(event.getEventType()),
+                    event.getAggregateId().toString(), event.getPayload());
+            // Stable id for consumer dedup: a re-sent outbox row gets a new offset, never a new id.
+            record.headers().add("event-id",
+                    event.getId().toString().getBytes(StandardCharsets.UTF_8));
+            sends.put(event, kafkaTemplate.send(record));
+        }
+        for (var send : sends.entrySet()) {
             try {
-                String topic = resolveKafkaTopic(event.getEventType());
-                kafkaTemplate.send(topic,
-                                   event.getAggregateId().toString(),
-                                   event.getPayload())
-                             .get(); // synchronous: ensures Kafka ack before marking published
-
-                event.markPublished();
-                outboxEventRepository.save(event);
+                send.getValue().get(10, TimeUnit.SECONDS);   // broker ack before marking published
+                send.getKey().markPublished();
             } catch (Exception e) {
                 log.error("Failed to publish outbox event id={}: {}",
-                          event.getId(), e.getMessage());
+                          send.getKey().getId(), e.getMessage());
                 // leave published=false; retry in next poll cycle
             }
         }
@@ -402,37 +412,39 @@ public class PaymentEventConsumer {
     private final OrderService orderService;
     private final ObjectMapper objectMapper;
 
+    private final TransactionTemplate tx;
+    private static final String GROUP = "order-service-payment-consumer";
+
+    // No @Transactional here: with MANUAL_IMMEDIATE, an ack inside the transaction commits
+    // the offset BEFORE the DB commit, so a failed DB commit would lose the event.
     @KafkaListener(
         topics = "payment.completed",
-        groupId = "order-service-payment-consumer",
+        groupId = GROUP,
         containerFactory = "ackKafkaListenerContainerFactory"
     )
-    @Transactional
     public void onPaymentCompleted(ConsumerRecord<String, String> record,
                                     Acknowledgment ack) throws Exception {
         String eventId = extractEventId(record);
+        String orderId = objectMapper.readTree(record.value()).get("orderId").asText();
 
-        if (processedEventRepository.existsByEventIdAndConsumerGroup(
-                eventId, "order-service-payment-consumer")) {
-            ack.acknowledge();
-            return;
-        }
+        tx.executeWithoutResult(status -> {
+            if (processedEventRepository.existsByEventIdAndConsumerGroup(eventId, GROUP)) {
+                return;   // duplicate: nothing to do, still ack below
+            }
+            orderService.handlePaymentCompleted(orderId);
+            processedEventRepository.save(new ProcessedEvent(eventId, GROUP));
+        });
 
-        JsonNode payload = objectMapper.readTree(record.value());
-        String orderId = payload.get("orderId").asText();
-
-        orderService.handlePaymentCompleted(orderId);
-
-        processedEventRepository.save(
-            new ProcessedEvent(eventId, "order-service-payment-consumer"));
-
-        ack.acknowledge();
+        ack.acknowledge();   // offset moves only after the DB commit
     }
 
     private String extractEventId(ConsumerRecord<String, String> record) {
         var header = record.headers().lastHeader("event-id");
-        if (header != null) return new String(header.value());
-        return record.topic() + "-" + record.partition() + "-" + record.offset();
+        if (header == null) {
+            // An offset-based fallback would not dedup an outbox re-send (new offset).
+            throw new IllegalArgumentException("missing event-id header");
+        }
+        return new String(header.value(), StandardCharsets.UTF_8);
     }
 }
 ```
@@ -447,7 +459,9 @@ public class InventoryEventConsumer {
         // Creates: inventory.failed-retry-0, -retry-1, -retry-2, inventory.failed-dlt
         topicSuffixingStrategy = TopicSuffixingStrategy.SUFFIX_WITH_INDEX_VALUE,
         dltTopicSuffix = "-dlt",
-        include = {org.apache.kafka.common.errors.RetriableException.class}
+        include = {org.apache.kafka.common.errors.RetriableException.class,
+                   org.springframework.dao.TransientDataAccessException.class},
+        traversingCauses = "true"   // the listener exception wraps the real cause
     )
     @KafkaListener(topics = "inventory.failed", groupId = "order-service-inventory-consumer")
     @Transactional
@@ -556,7 +570,7 @@ public class KafkaConsumerConfig {
             new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory());
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
-        factory.setConcurrency(3);
+        factory.setConcurrency(8);
         return factory;
     }
 
@@ -585,7 +599,7 @@ public class KafkaConsumerConfig {
 | Event delivery guarantee | At-least-once + idempotent consumer | Exactly-once (Kafka EOS) | EOS cannot cross the payment-gateway boundary at any price, so the throughput cost (commonly cited around 10-20%, versus near-zero for idempotence alone) buys nothing the gateway idempotency key does not already give |
 | Saga coordination | Choreography | Orchestrator service | No central bottleneck; services stay independent; tradeoff is that full saga history requires correlating logs by order ID |
 | Event write mechanism | Transactional outbox | Direct Kafka publish / CDC Debezium | Outbox is atomic with business write; CDC simpler to operate but requires Debezium connector deployment |
-| Consumer failure handling | `@RetryableTopic` with DLT | Simple retry in listener | Keeps poison messages from blocking the partition; exponential backoff (1s→10s→60s×3) avoids thundering herd |
+| Consumer failure handling | `@RetryableTopic` with DLT | Simple retry in listener | Keeps poison messages from blocking the partition; exponential backoff (1s, 10s, 60s) avoids thundering herd |
 | Partition count | 16 per topic | 8 | `peak_consumers × 2` headroom; partitions cannot decrease without breaking key-based ordering |
 
 ### Choreography vs Orchestration detail
@@ -620,7 +634,8 @@ its `aggregatetype` column, uses `aggregateid` as the message key, and unwraps t
 consumers never see the envelope. Adopting it deletes the `@Scheduled` poller, the `published`
 column and the `SKIP LOCKED` query in one move. The cost is a Kafka Connect cluster to operate and
 a replication slot to watch: a slot whose consumer has stopped pins the WAL, and PostgreSQL will
-fill the disk rather than drop it.
+fill the disk rather than drop it, unless `max_slot_wal_keep_size` (PostgreSQL 13+) caps it, in
+which case PostgreSQL invalidates the slot and the connector must re-snapshot.
 
 **AWS**: the same shape without any of the parts. A DynamoDB write is atomic with the stream record
 it emits, so DynamoDB Streams *are* the outbox — no table, no poller, no dual write — and a Lambda
@@ -644,7 +659,7 @@ requirement, over-large when you only needed four topics and a status column.
 |---|---|---|---|---|---|
 | **Spring Kafka + @RetryableTopic** | Manual via event handlers | Manual (your code) | Built-in retry topics + DLT | Embedded Kafka for unit, Testcontainers for integration | Default choice for Spring Boot projects |
 | **Spring Cloud Stream** | Manual | Manual | Binder-specific | Same | When you want binder abstraction (Kafka/RabbitMQ without code change) |
-| **Axon Framework** | First-class `@Saga` | Axon Server event store | Automatic sequenced delivery | `AxonServerEmbeddedEventStore` | When event sourcing + CQRS is a requirement (financial, audit-heavy) |
+| **Axon Framework** | First-class `@Saga` | Axon Server event store | Automatic sequenced delivery | `SagaTestFixture` | When event sourcing + CQRS is a requirement (financial, audit-heavy) |
 | **Eventuate Tram** | First-class saga orchestration and choreography | Transactional outbox built-in | CDC (Debezium) | Docker Compose based | When you want a fully managed outbox + saga library without implementing it |
 | **Temporal** | `@WorkflowMethod` (orchestration) | Temporal's durable execution log | Automatic retries, timeouts | Temporal Test Server | When sagas exceed 5 steps, need human approval, or require multi-day timeouts |
 
@@ -660,20 +675,23 @@ requirement, over-large when you only needed four topics and a status column.
 - Outbox table row count for `published = false` (alert if > 5,000 rows)
 - `processed_events` table row count (prune daily; growing unboundedly indicates GC job failure)
 
-**Lag SLO expression (Prometheus):**
-```
-kafka_consumer_group_lag{group="order-service-payment-consumer"} /
-kafka_topic_partition_current_offset{topic="payment.completed"}
-> 0.1  # alert if lag > 10% of total offset (proxy for >60s at current rate)
+**Lag SLO expression (Prometheus, kafka_exporter metrics):** lag divided by the consume rate
+gives seconds behind, which is what the 60-second SLO is written in.
+```promql
+sum by (consumergroup) (kafka_consumergroup_lag{consumergroup="order-service-payment-consumer"})
+  /
+sum by (consumergroup) (rate(kafka_consumergroup_current_offset{consumergroup="order-service-payment-consumer"}[5m]))
+> 60
 ```
 
 ### (b) Distributed Tracing for Saga Correlation
 
 Every service propagates `X-Order-ID` and `X-Correlation-ID` as Kafka headers. Micrometer
-Tracing (with OTLP exporter) creates a span per Kafka send/receive. Saga reconstruction
-query in Jaeger/Grafana Tempo:
-```
-{service.name=~"order|payment|inventory|fulfillment"} | logfmt | orderId="<id>"
+Tracing (with OTLP exporter) creates a span per Kafka send/receive, and each consumer copies
+`X-Order-ID` into an `order_id` span attribute. Saga reconstruction query in Grafana Tempo
+(TraceQL):
+```text
+{ resource.service.name =~ "order|payment|inventory|fulfillment" && span.order_id = "<id>" }
 ```
 Cross-reference: [OTel observability for Spring](cross_cutting/otel_observability_for_spring.md)
 
@@ -682,7 +700,7 @@ Cross-reference: [OTel observability for Spring](cross_cutting/otel_observabilit
 **Runbook 1: Consumer lag growing (broker issue or slow handler)**
 - Symptom: `kafka_consumer_group_lag > 2,100` for any group; end-to-end saga latency P99 > 5s
 - Diagnose: check partition leader for affected topic; check consumer logs for `CommitFailedException` (rebalance loop) or long handler durations
-- Mitigate: if rebalance loop, increase `max.poll.interval.ms` or reduce `max.poll.records`; if slow handler, add horizontal consumer instances (up to partition count)
+- Mitigate: if rebalance loop, increase `max.poll.interval.ms` or reduce `max.poll.records`, and move the group to the Kafka 4.x consumer rebalance protocol (`group.protocol=consumer`, KIP-848) so one slow member no longer stops the whole group; if slow handler, add horizontal consumer instances (up to partition count)
 - Resolve: scale consumers to drain lag; verify broker leader election complete; page if lag > 60s sustained
 
 **Runbook 2: DLT filling up (poison message blocking partition)**
@@ -694,8 +712,8 @@ Cross-reference: [OTel observability for Spring](cross_cutting/otel_observabilit
 **Runbook 3: Outbox table bloat (cleanup job failing)**
 - Symptom: `outbox_events` table > 10 GB; PostgreSQL autovacuum falling behind; INSERT latency rising
 - Diagnose: check `@Scheduled` cleanup job logs for exceptions; check PostgreSQL `pg_stat_user_tables` for dead tuple count on `outbox_events`
-- Mitigate: run manual `DELETE FROM outbox_events WHERE published = true AND published_at < NOW() - INTERVAL '7 days' LIMIT 10000` in batches to avoid lock contention
-- Resolve: partition `outbox_events` by `created_at` range (monthly) so future cleanup is a `DROP TABLE` on the old partition — O(1) and lock-free
+- Mitigate: delete in batches to avoid lock contention; PostgreSQL `DELETE` has no `LIMIT`, so batch through a subquery: `DELETE FROM outbox_events WHERE id IN (SELECT id FROM outbox_events WHERE published AND published_at < NOW() - INTERVAL '7 days' LIMIT 10000)`
+- Resolve: partition `outbox_events` by `created_at` range (monthly) so future cleanup is `DETACH PARTITION ... CONCURRENTLY` (PostgreSQL 14+) then `DROP TABLE`: no row-by-row delete and no vacuum debt
 
 **Runbook 4: Saga stuck in COMPENSATION_IN_PROGRESS**
 - Symptom: orders stuck in `COMPENSATION_IN_PROGRESS` for > 10 minutes; customer sees neither confirmed nor refunded state
@@ -711,7 +729,7 @@ Cross-reference: [OTel observability for Spring](cross_cutting/otel_observabilit
 
 **Scenario:** Order service published `order.created` to Kafka directly inside `@Transactional`, then committed the database transaction. Under GC pause load, the Kafka send completed but the database transaction rolled back due to a connection timeout from a different service within the same Saga.
 
-**Impact:** Downstream services fulfilled 0.01% of orders (estimated 50 orders per week at 50k orders/hour) where no corresponding order row existed. Manual investigation required for each phantom shipment. Customer refund rate for these was 100%.
+**Impact:** Downstream services fulfilled 0.01% of orders (about 840 orders per week at 50k orders/hour) where no corresponding order row existed. Manual investigation required for each phantom shipment. Customer refund rate for these was 100%.
 
 ```java
 // BROKEN: event escapes the transaction
@@ -736,11 +754,11 @@ public void createOrder(OrderRequest req) {
 }
 ```
 
-Resolution: migrated to transactional outbox. Phantom shipments dropped to zero. P99 order placement latency increased by ~100ms (outbox poll interval) — accepted as the correct tradeoff.
+Resolution: migrated to transactional outbox. Phantom shipments dropped to zero. P99 end-to-end saga latency increased by ~100ms (outbox poll interval) — accepted as the correct tradeoff.
 
 ### War Story 2: Ack Before Processing Causes Silent Event Loss
 
-**Scenario:** A developer configured `AckMode.RECORD` but acknowledged the offset at the start of the handler before calling the downstream database. When a pod was killed mid-deployment, the committed offset was ahead of the last successfully processed message — those events were never reprocessed.
+**Scenario:** A developer configured `AckMode.MANUAL_IMMEDIATE` but acknowledged the offset at the start of the handler before calling the downstream database. When a pod was killed mid-deployment, the committed offset was ahead of the last successfully processed message — those events were never reprocessed.
 
 **Impact:** ~200 payment.completed events lost per deployment cycle (weekly deployments). Caused 200 orders per week stuck in PAYMENT_CONFIRMED with no subsequent SHIPPED state transition. Discovered 3 weeks later via customer support escalations.
 
@@ -769,15 +787,15 @@ public void handle(OrderEvent e, Acknowledgment ack) {
 
 ### War Story 3: Partition Count Too Low — Hot Partition Bottleneck
 
-A team launched with 4 partitions for `order.created`, using `customerId` as the message key for ordering guarantees. After a Black Friday spike, 60% of orders came from 2 customers (B2B bulk orders). Those 2 customers' keys always hash to the same 2 partitions, leaving 6 consumer threads idle while 2 are saturated. Consumer lag grew to 15 minutes.
+A team launched with 4 partitions for `order.created`, using `customerId` as the message key for ordering guarantees. After a Black Friday spike, 60% of orders came from 2 customers (B2B bulk orders). Those 2 customers' keys always hash to the same 2 partitions, so 2 consumer threads were saturated, 2 had little work, and 4 of the 8 threads had no partition at all. Consumer lag grew to 15 minutes.
 
-Resolution: increase partition count to 16 (requires a rolling restart of all consumer groups; key-to-partition assignment changes for existing keys — acceptable for new events). For B2B bulk orders, switched message key to `orderId` (unique per event) to ensure even distribution. Ordering guarantees for a given order are maintained by the single-partition property per key.
+Resolution: increase partition count to 16. No restart is needed: consumers see the new partitions on the next metadata refresh (`metadata.max.age.ms`, 5 minutes by default) and rebalance. Key-to-partition assignment changes for existing keys, which was acceptable for new events. For B2B bulk orders, switched message key to `orderId` (unique per event) to ensure even distribution. Ordering guarantees for a given order are maintained by the single-partition property per key.
 
 ### War Story 4: `processed_events` Table Not Pruned — Query Slows to 30s
 
-The `processed_events` table grew to 800M rows over 18 months (no cleanup job deployed). The idempotency check `SELECT 1 FROM processed_events WHERE event_id = ? AND consumer_group = ?` degraded from <1ms to 30s as the index B-tree depth grew. All consumers in the affected group timed out, triggering a Kafka rebalance loop.
+The `processed_events` table grew to 800M rows over 18 months (no cleanup job deployed). Tree depth was not the problem: a B-tree over 800M rows is only 4 or 5 levels deep. The unique index had grown to about 90 GB, several times the database host's RAM, so each idempotency check `SELECT 1 FROM processed_events WHERE event_id = ? AND consumer_group = ?` became random disk reads. P99 rose from <1ms to over 6s during the nightly backup's IO spike; at 50 records per poll that crossed the 5-minute `max.poll.interval.ms`, and the group fell into a rebalance loop.
 
-Fix: add a `processed_at` column, create a partial index on `(event_id, consumer_group)` WHERE `processed_at > NOW() - INTERVAL '30 days'`, and run a nightly `DELETE ... WHERE processed_at < NOW() - INTERVAL '30 days'` in batches of 10,000. For PostgreSQL, range-partition the table by `processed_at` month so pruning is a DDL `DETACH PARTITION` + `DROP TABLE`.
+Fix: add a `processed_at` column and run a nightly `DELETE ... WHERE processed_at < NOW() - INTERVAL '30 days'` in batches of 10,000. Thirty days is well past the 7-day topic retention, so no redelivery can be older than the rows kept. Two tempting alternatives do not work. A partial index with `NOW()` in its predicate is rejected, because PostgreSQL requires index predicates to be immutable. Range-partitioning by `processed_at` breaks the dedup guarantee, because a unique constraint on a partitioned table must include the partition key, so `(event_id, consumer_group)` can no longer be unique across partitions.
 
 ---
 
@@ -790,9 +808,10 @@ Throughput does NOT size partitions here. A single partition sustains tens of MB
 at 280 events/sec x 2 KB = 560 KB/s the whole peak fits on one. Partitions are sized by
 consumer parallelism, because a group can run at most one consumer thread per partition:
 
-partitions = peak_concurrent_consumers x headroom
-           = (8 threads/instance x 2 HA instances) x 1
-           = 16          // matches §2; raise later if you add instances, never lower it
+partitions = peak_needed_consumers x headroom
+           = 8 x 2
+           = 16          // = 8 threads/instance x 2 HA instances, so every thread owns a
+                         //   partition; raise later if you add instances, never lower it
 
 consumer_instances = ceil(partitions / concurrency_per_instance)
                    = ceil(16 / 8)
@@ -879,7 +898,7 @@ A: Without `SKIP LOCKED`, multiple poller instances would block on the same row 
 @Query(value = "SELECT * FROM outbox_events WHERE published = false ORDER BY created_at ASC LIMIT :limit FOR UPDATE SKIP LOCKED", nativeQuery = true)
 List<OutboxEvent> findAndLockUnpublished(@Param("limit") int limit);
 ```
-The lock is held for the duration of the `@Transactional` block (read → Kafka send → mark published), preventing any other instance from picking up the same row.
+The lock is held for the duration of the `@Transactional` block (read → Kafka send → mark published), preventing any other instance from picking up the same row. The gotcha: two pollers can each hold one event for the same order and publish them out of order. If per-order ordering matters, run one active poller, or claim rows per `aggregate_id` rather than per row.
 
 **Q: How do you size the number of Kafka partitions?**
 
@@ -887,7 +906,7 @@ A: Partitions bound consumer parallelism — a consumer group can have at most o
 
 **Q: What happens to consumer lag during a broker outage, and how do you alert on it?**
 
-A: During the outage, offsets stop advancing for partitions whose leaders are lost, so lag grows at the full ingest rate. Kafka elects a new leader from in-sync replicas within seconds to ~30s worst case (`replica.lag.time.max.ms`). After recovery, consumers drain lag at their throughput. Alert on lag expressed in time (records-behind ÷ consume rate) not raw record count — a lag-in-seconds metric is independent of throughput fluctuations. Page when lag exceeds the SLO (e.g., 60 seconds of expected volume).
+A: During the outage, offsets stop advancing for partitions whose leaders are lost, so lag grows at the full ingest rate. The KRaft controller fences the dead broker after `broker.session.timeout.ms` (9 s by default) and elects a new leader from the in-sync replicas, so failover usually takes seconds. After recovery, consumers drain lag at their throughput. Alert on lag expressed in time (records-behind ÷ consume rate) not raw record count — a lag-in-seconds metric is independent of throughput fluctuations. Page when lag exceeds the SLO (e.g., 60 seconds of expected volume).
 
 **Q: How do you handle schema evolution without breaking consumers?**
 
@@ -899,8 +918,8 @@ A: The key determines which partition a message lands on via `hash(key) % numPar
 
 **Q: How would you migrate this design from polling outbox to CDC (Debezium)?**
 
-A: The outbox table structure stays identical — only the publishing mechanism changes. Debezium connects to PostgreSQL's logical replication slot and streams `INSERT` events from `outbox_events` to Kafka in near-real-time (milliseconds vs 100ms poll). Benefits: lower latency, no SKIP LOCKED contention, no `@Scheduled` thread needed. Costs: Debezium connector deployment, WAL retention configuration, PostgreSQL logical replication slot management (a stale slot can cause WAL to accumulate indefinitely). Migrate by: (1) deploy Debezium connector alongside the existing poller; (2) once CDC is confirmed stable, disable the poller; (3) drop the `@Scheduled` bean.
+A: The outbox table structure stays identical — only the publishing mechanism changes. Debezium connects to PostgreSQL's logical replication slot and streams `INSERT` events from `outbox_events` to Kafka in near-real-time (milliseconds vs 100ms poll). Benefits: lower latency, no SKIP LOCKED contention, no `@Scheduled` thread needed. Costs: Debezium connector deployment, WAL retention configuration, PostgreSQL logical replication slot management (a stale slot can cause WAL to accumulate indefinitely). Migrate by: (1) deploy Debezium connector alongside the existing poller (set `max_slot_wal_keep_size` so a stalled slot cannot fill the disk); (2) once CDC is confirmed stable, disable the poller; (3) drop the `@Scheduled` bean.
 
 **Q: How do you test the saga end-to-end in a CI pipeline without a real Kafka cluster?**
 
-A: Two approaches. Unit: use `@EmbeddedKafka` (Spring Kafka Test) for fast in-process tests; topics are created automatically, no external process needed. Integration: use Testcontainers with the Confluent Kafka image — starts a real broker in Docker, exercises partitioning, rebalancing, and DLT routing that `@EmbeddedKafka` does not. For saga testing, write an event to the outbox, trigger the outbox poller manually via `@Autowired OutboxEventPublisher; publisher.publishPendingEvents()`, then assert saga state transitions. Testcontainers also enables testing Debezium CDC pipelines by adding a PostgreSQL container with logical replication enabled. See: [Testcontainers and test strategy](./cross_cutting/testcontainers_and_test_strategy.md).
+A: Two approaches. Unit: use `@EmbeddedKafka` (Spring Kafka Test) for fast in-process tests; topics are created automatically, no external process needed. Integration: use Testcontainers' `KafkaContainer` with the `apache/kafka` image — starts a real broker in Docker, exercises partitioning, rebalancing, and DLT routing that `@EmbeddedKafka` does not. For saga testing, write an event to the outbox, trigger the outbox poller manually via `@Autowired OutboxEventPublisher; publisher.publishPendingEvents()`, then assert saga state transitions. Testcontainers also enables testing Debezium CDC pipelines by adding a PostgreSQL container with logical replication enabled. See: [Testcontainers and test strategy](./cross_cutting/testcontainers_and_test_strategy.md).

@@ -20,35 +20,35 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 | `spring_boot_actuator/` | 3 | Health indicators, Micrometer, custom endpoints, K8s probes |
 | `spring_mvc_architecture/` | 4 | DispatcherServlet pipeline, HandlerMapping, message converters |
 | `request_handling/` | 4 | @RequestMapping, validation, @ControllerAdvice, ProblemDetail |
+| `validation_and_error_handling/` | 4 | Bean Validation (JSR-380), @Valid/@Validated, validation groups, custom ConstraintValidator, ProblemDetail (RFC 9457) |
 | `filters_and_interceptors/` | 4 | Filter vs HandlerInterceptor, OncePerRequestFilter, order |
 | `spring_webflux/` | 4 | Mono/Flux, Netty event loop, backpressure, WebClient, R2DBC |
-| `validation_and_error_handling/` | 4 | Bean Validation (JSR-380), @Valid/@Validated, validation groups, custom ConstraintValidator, ProblemDetail (RFC 9457) |
+| `spring_http_clients/` | 4 | RestTemplate vs WebClient vs RestClient vs @HttpExchange, connection pooling, timeouts, error handling, MockRestServiceServer, `InetAddressFilter` SSRF guard (Boot 4.1) |
+| `spring_hateoas_rest_maturity/` | 4 | Richardson Maturity Model L0-L3, Spring HATEOAS (EntityModel/CollectionModel/Link, WebMvcLinkBuilder, assemblers, affordances), HAL/HAL-FORMS, @HttpExchange/RestClient, ProblemDetail, API versioning |
+| `spring_graphql/` | 4 | Schema-first @QueryMapping/@MutationMapping/@SubscriptionMapping/@SchemaMapping, @BatchMapping + DataLoader (N+1), subscriptions (WebSocket/SSE), cursor pagination, error handling |
+| `spring_grpc/` | 4 | @GrpcService beans, server/channel autoconfig, Server/ClientInterceptor + ordering, @GrpcExceptionHandler Status mapping, deadlines/cancellation, 4 streaming modes, Security + Micrometer tracing, gRPC vs REST |
 | `spring_data_jpa/` | 5 | JpaRepository, N+1, projections, locking, Specifications |
+| `spring_data_nosql/` | 5 | Spring Data MongoDB (MongoTemplate, aggregation, transactions) + Redis (RedisTemplate, @RedisHash, pub/sub) + reactive repositories; NoSQL vs JPA |
+| `database_migrations/` | 5 | Flyway (versioned/repeatable, checksums) + Liquibase (changesets, rollback), expand-contract zero-downtime, Boot integration, Testcontainers |
 | `spring_transactions/` | 5 | Propagation, isolation, self-invocation, rollback rules |
 | `spring_caching/` | 5 | @Cacheable, @CacheEvict, RedisCacheManager, stampede prevention |
 | `spring_security_architecture/` | 6 | FilterChainProxy, AuthenticationManager, CSRF, method security, passkeys/WebAuthn, one-time-token login, factor-aware MFA |
 | `spring_security_jwt_oauth/` | 6 | JWT, OAuth2 resource server, PKCE, refresh token rotation, DPoP sender-constrained tokens, OAuth 2.1 |
+| `spring_session/` | 6 | SessionRepositoryFilter, Redis and JDBC backends (Boot 4.0 dropped Hazelcast and MongoDB support), serialization, session fixation (changeSessionId), concurrent-session control, cookie vs header id, WebSession, stateless-JWT vs stateful tradeoff |
+| `spring_events_and_scheduling/` | 7 | ApplicationEventPublisher, @EventListener, @TransactionalEventListener, @Scheduled/@Async, ShedLock |
 | `spring_cloud_config/` | 7 | Config Server, @RefreshScope, Spring Cloud Bus, Vault |
 | `spring_cloud_patterns/` | 7 | Gateway, Resilience4j, Feign, Eureka, Micrometer Tracing, Framework 7 core `@Retryable`/`@ConcurrencyLimit` — sub-file: `gateway_server_webmvc` |
 | `spring_messaging/` | 7 | Kafka, RabbitMQ, Spring Cloud Stream, @Async, WebSocket |
+| `spring_websocket_stomp/` | 7 | WebSocket handshake, STOMP over WebSocket, simple vs external broker relay, SockJS, per-user destinations, scaling/sticky sessions |
 | `spring_batch/` | 7 | Job/Step/chunk model, ItemReader/Processor/Writer, @StepScope/@JobScope, JobOperator, JobRepository, ChunkOrientedStep, skip/retry, partitioning (Batch 6) |
-| `spring_events_and_scheduling/` | 7 | ApplicationEventPublisher, @EventListener, @TransactionalEventListener, @Scheduled/@Async, ShedLock |
+| `spring_integration/` | 7 | EIP: message channels, channel adapters/gateways, router/splitter/aggregator/transformer/filter, Java DSL; contrast with spring_messaging (Kafka/Rabbit) |
+| `spring_modulith/` | 7 | Modular monolith: @ApplicationModule, ArchUnit verification, @ApplicationModuleListener, event publication registry, @ApplicationModuleTest, Documenter, `@ModuleSlicing` (Modulith 2.1+) |
+| `spring_ai/` | 7 | ChatClient fluent API, prompt templates, structured output, VectorStore + RAG advisors, @Tool function calling, model routing via beans; MCP server/client (since Spring AI 2.0) |
 | `spring_testing/` | 8 | @SpringBootTest, test slices, MockMvc, @MockitoBean, @ServiceConnection, RestTestClient, Testcontainers |
 | `spring_performance/` | 8 | HikariCP tuning, lazy init, CDS, JDK AOT cache (Leyden), CRaC, GraalVM native, virtual threads |
 | `observability_and_tracing/` | 8 | Micrometer Observation API, Micrometer Tracing + OTLP, W3C traceparent, structured logging, exemplars |
-| `spring_ai/` | 7 | ChatClient fluent API, prompt templates, structured output, VectorStore + RAG advisors, @Tool function calling, model routing via beans; MCP server/client (Spring AI 2.0 GA) |
 | `spring_native_graalvm/` | 8 | AOT processing, reachability metadata (reflection/resource/proxy hints), build-time vs runtime init, tracing agent, startup/memory vs peak-throughput tradeoff; contrasted against the JDK AOT cache (Boot 4.1 / GraalVM for JDK 25) |
 | `spring_boot_4_migration/` | 8 | Boot 3.5 to 4.x: modular starters, package relocations to `org.springframework.boot.<technology>`, Jackson 3, JSpecify null-safety, `@MockitoBean`, OpenRewrite recipes, the Spring Cloud compatibility question |
-| `spring_integration/` | 7 | EIP: message channels, channel adapters/gateways, router/splitter/aggregator/transformer/filter, Java DSL; contrast with spring_messaging (Kafka/Rabbit) |
-| `spring_modulith/` | 3 | Modular monolith: @ApplicationModule, ArchUnit verification, @ApplicationModuleListener, event publication registry, @ApplicationModuleTest, Documenter, @ModuleSlicing (Modulith 2.1 / Boot 4.1) |
-| `spring_graphql/` | 4 | Schema-first @QueryMapping/@MutationMapping/@SubscriptionMapping/@SchemaMapping, @BatchMapping + DataLoader (N+1), subscriptions (WebSocket/SSE), cursor pagination, error handling |
-| `spring_hateoas_rest_maturity/` | 4 | Richardson Maturity Model L0-L3, Spring HATEOAS (EntityModel/CollectionModel/Link, WebMvcLinkBuilder, assemblers, affordances), HAL/HAL-FORMS, @HttpExchange/RestClient, ProblemDetail, API versioning |
-| `spring_grpc/` | 4 | @GrpcService beans, server/channel autoconfig, Server/ClientInterceptor + ordering, @GrpcExceptionHandler Status mapping, deadlines/cancellation, 4 streaming modes, Security + Micrometer tracing, gRPC vs REST |
-| `spring_session/` | 6 | SessionRepositoryFilter, Redis and JDBC backends (Boot 4.0 dropped Hazelcast and MongoDB support), serialization, session fixation (changeSessionId), concurrent-session control, cookie vs header id, WebSession, stateless-JWT vs stateful tradeoff |
-| `spring_data_nosql/` | 5 | Spring Data MongoDB (MongoTemplate, aggregation, transactions) + Redis (RedisTemplate, @RedisHash, pub/sub) + reactive repositories; NoSQL vs JPA |
-| `database_migrations/` | 5 | Flyway (versioned/repeatable, checksums) + Liquibase (changesets, rollback), expand-contract zero-downtime, Boot integration, Testcontainers |
-| `spring_websocket_stomp/` | 7 | WebSocket handshake, STOMP over WebSocket, simple vs external broker relay, SockJS, per-user destinations, scaling/sticky sessions |
-| `spring_http_clients/` | 4 | RestTemplate vs WebClient vs RestClient vs @HttpExchange, connection pooling, timeouts, error handling, MockRestServiceServer, `InetAddressFilter` SSRF guard (Boot 4.1) |
 
 **Deep-dive sub-files — 4 total** (group under parent module's game topic; NO separate `STUDY_ORDER` entry):
 - `spring_aop/pointcut_designators.md` — every pointcut designator, `javap`-backed proxy analysis, benchmarked matching cost.
@@ -60,12 +60,18 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 40 modules = "8-Phase Learning Path") plus
-two curated tiers: **Senior** (25 modules) and **Principal** (19). They are different
-cuts, not nested depths — senior is the craft (wire it, debug the proxy that did not
-proxy), principal is the judgment (which abstraction at what cost, migration, what you
-tell a team *not* to do), so principal is usually the smaller list and much of it is
-material senior never sees. Membership is declared ONCE per section, in the
+`README.md` documents the **Full Path** (all 40 modules and 44 module files, the
+"8-Phase Learning Path") plus two curated tiers. The tiers nest (owner rule, 2026-12-07).
+**Senior** (27 modules, 28 files) is everything a senior engineer needs for interviews and
+production: wire it, debug the proxy that did not proxy, find the slow call in a trace.
+**Principal** (34 modules, 36 files) is every Senior file plus the judgment material: which
+abstraction at what cost, what failure modes, what migration, what you tell a team *not* to
+do. So every file tagged `senior` in the block also carries `principal`. Principal adds
+`spring_modulith`, `spring_hateoas_rest_maturity`, `spring_session`, `spring_cloud_config`,
+`spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration` and
+`spring_cloud_patterns/gateway_server_webmvc.md`. Full alone adds `spring_graphql`,
+`spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_batch`,
+`spring_integration` and the i18n and RSocket sub-files. Membership is declared ONCE per section, in the
 `<!-- study-paths -->` block in this section's `README.md`, naming every module, every file it owns, and the tiers each file takes
 — which is also the only way to curate **deep-dive sub-files**, since they have no
 `STUDY_ORDER` entry of their own. Listing a tier joins it, omitting the tier opts out,
@@ -76,20 +82,32 @@ the gitignored `questions/paths.json`, which the game fetches at boot. The tier 
 `README.md` sit between `<!-- study-path-table <tier> -->` markers and are **generated** —
 regenerate with `python3 game/extract.py --write-paths`; a hand-edited or stale block
 fails `extract.py --strict` and the Pages deploy. Case studies are tiered in the same README
-block under `case_studies` (5 senior / 5 principal), driving the Level
-filter on the game's Case Studies tab. The README also carries a Knowledge-Question Map
+block under `case_studies` (8 senior / 10 principal of the 10, nested the same way),
+driving the Level filter on the game's Case Studies tab. The Case Studies track ORDER comes
+from the link order of the "Full Learning Path" in `case_studies/case_studies.md`, which
+runs in dependency order. A row there that links a later case study pulls that study up to
+its own position, so link only to earlier rows. The README also carries a Knowledge-Question Map
 and a 5-week Study Plan (prose; no path impact).
 
 ---
 
 ## Planned / Missing Topics (not yet created)
 
-No material interview gaps — every senior Spring topic has a module. The 2026-07-07
-interview-path audit noted only these lower-yield candidates (roadmap, not a queue; build
-only on explicit request following the adding guide below):
+The 2026-12-07 structure review found the gaps below. This is a roadmap, not a queue. Build
+an item only on explicit request, and follow the adding guide below.
 
 | Topic | Priority | Note |
 |-------|----------|------|
+| `spring_data_jdbc_and_jdbcclient/` | high | Spring Data JDBC aggregates, `JdbcClient`, `JdbcTemplate`, and when to drop JPA. No module teaches them. Senior + principal |
+| `spring_concurrency_and_context_propagation/` | high | `TaskExecutor` and `@Async` executors, virtual threads against Tomcat and HikariCP limits, and how `SecurityContext`, MDC and the current Observation cross threads. Senior + principal |
+| Case study `design_modulith_to_microservices_extraction.md` | high | Cut one module out of a Spring Modulith monolith: event publication registry to Kafka, strangler routing, data split. Principal |
+| Case study `design_boot4_fleet_upgrade.md` | high | Upgrade a fleet of Boot 3.5 services to 4.2: BOM order, OpenRewrite, Jackson 3, the Spring Cloud train gap, canary waves. Principal |
+| `spring_messaging/spring_kafka.md` sub-file | medium | Spring Kafka 4.2: container concurrency, `DefaultErrorHandler` against `@RetryableTopic`, transactions, share consumers (KIP-932), batch listeners. Senior + principal |
+| `spring_data_jpa/hibernate_performance.md` sub-file | medium | Hibernate 7 JDBC batching, second-level cache, `open-in-view`, persistence-context size, statement counting in tests. Senior + principal |
+| `spring_boot_containers_and_kubernetes/` | medium | Layered jars, `spring-boot:build-image`, AOT cache in the image, JVM memory in a container, graceful shutdown, Spring Cloud Kubernetes against Eureka. Senior + principal. Link `../../backend/container_and_deployment_patterns/` for the general part |
+| `spring_security_architecture/authorization_at_scale.md` sub-file | medium | `AuthorizationManager` composition, method-security cost, ABAC and ReBAC through an external policy engine. Principal |
+| Case study `design_rag_service_spring_ai.md` | medium | Spring AI `ChatClient`, pgvector, advisors, model routing and token cost control. Principal. RAG theory stays in `../../llm/` |
+| `spring_boot_4_migration/support_timelines_and_cve_response.md` sub-file | low | OSS and commercial support end dates, the SBOM actuator endpoint, and a CVE response runbook. Principal |
 | Spring Data non-JPA (MongoDB/Redis/reactive repositories) | DONE (2026-07-07) | Built as `spring_data_nosql/` |
 | Database migrations (Flyway/Liquibase) as a module | DONE (2026-07-07) | Built as `database_migrations/` |
 | Spring WebSocket/STOMP as a module | DONE (2026-07-07) | Built as `spring_websocket_stomp/` |
@@ -99,20 +117,20 @@ only on explicit request following the adding guide below):
 
 ## Case Studies — 10 Total
 
-`case_studies/` directory — all use the 11-section principal template.
+`case_studies/` directory, flat `<name>.md` files. All use the 11-section principal template.
 
 | File | Primary Pattern |
 |------|----------------|
-| `design_multitenant_api/` | Schema-per-tenant, RLS, datasource routing |
-| `design_event_driven_microservice/` | Kafka + outbox + Saga orchestration |
-| `design_api_gateway/` | Spring Cloud Gateway, filter chain, rate limiting |
-| `design_batch_pipeline/` | Spring Batch, chunk model, partitioned steps |
-| `design_distributed_caching/` | Redis cluster, stampede prevention, L1/L2 |
-| `design_distributed_rate_limiter_spring/` | Redis Lua, sliding window, token bucket |
-| `design_oauth2_authorization_server/` | Spring Authorization Server, PKCE, token introspection |
-| `design_idempotent_payment_api/` | Idempotency keys, saga, outbox, exactly-once |
-| `design_realtime_notification_service/` | WebSocket, SSE, Redis pub/sub, fan-out |
-| `design_mcp_tool_platform/` | Spring AI 2.0 MCP servers, tool catalogue design, tool authorization |
+| `design_multitenant_api.md` | Schema-per-tenant, RLS, datasource routing |
+| `design_event_driven_microservice.md` | Kafka + outbox + Saga orchestration |
+| `design_api_gateway.md` | Spring Cloud Gateway, filter chain, rate limiting |
+| `design_batch_pipeline.md` | Spring Batch, chunk model, partitioned steps |
+| `design_distributed_caching.md` | Redis cluster, stampede prevention, L1/L2 |
+| `design_distributed_rate_limiter_spring.md` | Redis Lua, sliding window, token bucket |
+| `design_oauth2_authorization_server.md` | Spring Authorization Server, PKCE, token introspection |
+| `design_idempotent_payment_api.md` | Idempotency keys, saga, outbox, exactly-once |
+| `design_realtime_notification_service.md` | WebSocket, SSE, Redis pub/sub, fan-out |
+| `design_mcp_tool_platform.md` | Spring AI MCP servers, tool catalogue design, tool authorization |
 
 Learning-path index: `case_studies/case_studies.md` (mandatory; update with every new case study).
 
@@ -124,10 +142,10 @@ Learning-path index: `case_studies/case_studies.md` (mandatory; update with ever
 
 | File | When Relevant |
 |------|--------------|
-| `otel_observability_for_spring/` | Any case study with observability requirements |
-| `resilience4j_patterns/` | Any case study with circuit breaker, retry, or bulkhead |
-| `testcontainers_and_test_strategy/` | Any case study with integration tests |
-| `zero_downtime_deploys_and_config/` | Any case study with deployment or config management |
+| `otel_observability_for_spring.md` | Any case study with observability requirements |
+| `resilience4j_patterns.md` | Any case study with circuit breaker, retry, or bulkhead |
+| `testcontainers_and_test_strategy.md` | Any case study with integration tests |
+| `zero_downtime_deploys_and_config.md` | Any case study with deployment or config management |
 
 ---
 
@@ -169,8 +187,9 @@ When covering a Spring feature, always note the version:
 - **Spring Boot 3.4+** — Structured logging (`ecs`/`gelf`/`logstash`), `spring.http.client.factory`, actuator access levels (`read-only`/`unrestricted`/`none`)
 - **Spring Boot 3.5+** — `@ServletRegistration`/`@FilterRegistration`, `env:` property imports, `WebClient` config properties, client-side SSL for service connections
 - **Spring Boot 4.0 / Spring Framework 7.0** — Jakarta EE 11 baseline (Servlet 6.1, Tomcat 11, JPA 3.2, Hibernate 7), JSpecify null-safety, first-class API versioning, `@Retryable`/`@ConcurrencyLimit`, `BeanRegistrar`, Jackson 3, Undertow support removed, `HttpHeaders` no longer a `MultiValueMap`
-- **Spring Boot 4.1+ (current)** — HTTP service client auto-configuration, `spring.mvc.apiversion.*` / `spring.webflux.apiversion.*`, `spring-boot-starter-opentelemetry`, native gRPC auto-configuration, Micrometer context propagation to `@Async` on the auto-configured executor when `spring.task.execution.propagate-context=true` (a custom executor needs a `ContextPropagatingTaskDecorator`), Gradle 9; runs on Java 17–26 (JDK 25 recommended). Ships Spring Framework 7.0.8, Spring Security 7.1.0, Spring Session 4.1.0, Spring Integration 7.1.0, Micrometer 1.17 / Tracing 1.7, Spring Data BOM 2026.0.0
-- **Spring Cloud versions by train, and the train supports a range of Boot generations.** The 2025.1 "Oakwood" train supports Spring Boot **4.0.x and 4.1.x**, the latter from **2025.1.2** onward (2026-06-11: "compatible with Spring Boot 4.0.7 and introduces compatibility for Spring Boot 4.1.0"). Each patch is *built against* one Boot patch — 2025.1.3 (2026-08-20) is based on Boot 4.0.8 — so `spring-cloud-dependencies` manages that version unless `spring-boot-dependencies` is imported **first** (in Maven the first BOM to manage an artifact wins). Going outside the train's supported generations is never a compile error; it surfaces at runtime as `NoSuchMethodError`. Note that the `spring-cloud-release` wiki's supported-versions table is stale — the compatibility matrix on `spring.io/projects/spring-cloud` is authoritative
+- **Spring Boot 4.1** — HTTP service client auto-configuration, `spring.mvc.apiversion.*` / `spring.webflux.apiversion.*`, `spring-boot-starter-opentelemetry`, native gRPC auto-configuration, Micrometer context propagation to `@Async` on the auto-configured executor when `spring.task.execution.propagate-context=true` (a custom executor needs a `ContextPropagatingTaskDecorator`), Gradle 9; runs on Java 17–26 (JDK 25 recommended). Ships Spring Framework 7.0.8, Spring Security 7.1.0, Spring Session 4.1.0, Spring Integration 7.1.0, Micrometer 1.17 / Tracing 1.7, Spring Data BOM 2026.0.0
+- **Spring Boot 4.2 / Spring Framework 7.1 (current, GA 2026-11-19)**: ships Spring Security 7.2, Spring Integration 7.2, Spring Kafka 4.2 (kafka-clients 4.4.0), Spring Batch 6.1, Spring Modulith 2.2, Spring AI 2.1, Micrometer 1.18 and HikariCP 7.1. `RestTemplate` is deprecated for removal since Framework 7.1, so new code uses `RestClient`. A line that says a feature arrived in 4.1 stays as written
+- **Spring Cloud versions by train, and the train supports a range of Boot generations.** The 2025.1 "Oakwood" train supports Spring Boot **4.0.x and 4.1.x**, the latter from **2025.1.2** onward (2026-06-11: "compatible with Spring Boot 4.0.7 and introduces compatibility for Spring Boot 4.1.0"). Each patch is *built against* one Boot patch — 2025.1.3 (2026-08-20) is based on Boot 4.0.8 — so `spring-cloud-dependencies` manages that version unless `spring-boot-dependencies` is imported **first** (in Maven the first BOM to manage an artifact wins). Going outside the train's supported generations is never a compile error; it surfaces at runtime as `NoSuchMethodError`. Note that the `spring-cloud-release` wiki's supported-versions table is stale — the compatibility matrix on `spring.io/projects/spring-cloud` is authoritative. On 2026-12-07 that matrix lists no train for Boot 4.2.x (Oakwood stops at 4.1.x), so a Boot 4.2 service that uses Spring Cloud runs outside a supported pair until a train adds 4.2
 
 ## Q&A Minimums (Spring-specific)
 
@@ -201,7 +220,7 @@ When covering a Spring feature, always note the version:
    `<!-- study-paths -->` block with its tiers, which is the only place a sub-file is addressable.)
 9. Add the module and EVERY file it owns to the `<!-- study-paths -->` block in
    this section's `README.md`, tagging each file with the tiers it belongs to (`-` for
-   Full path only; the module page must carry every tier the module is in). **Do NOT put
+   Full path only; the module page must carry every tier the module is in; a file tagged `senior` also carries `principal`). **Do NOT put
    a block in the module page — content files hold only content.** Then run
    `python3 game/extract.py --write-paths` to regenerate the README's tier tables
 10. **Re-run `python3 game/extract.py`** to regenerate the question bank.

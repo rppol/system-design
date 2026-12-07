@@ -3,7 +3,7 @@
 > How Spring Modulith lets you build a *modular monolith*: enforce module boundaries
 > at the package level, verify them with ArchUnit, decouple modules through
 > application events instead of direct calls, test one module in isolation, and
-> generate living documentation. Spring Modulith 2.1 / Spring Boot 4.1.
+> generate living documentation. Spring Modulith 2.2 / Spring Boot 4.2.
 
 ---
 
@@ -340,6 +340,8 @@ service outbox.)
    PUBLISHED --listener claimed--> PROCESSING --returns--> COMPLETED
         ^                              |
         |                              +--throws---------> FAILED
+        |                              |                     |
+        |                              +--throws, AbandonPolicy = ABANDON --> ABANDONED (2.2)
         |                                                    |
    RESUBMITTED <---- FailedEventPublications.resubmit() -----+
         |
@@ -360,6 +362,17 @@ example `5m`) so the monitor turns abandoned rows into `FAILED`, then a schedule
 calls `FailedEventPublications.resubmit(ResubmissionOptions.defaults().withBatchSize(100))`.
 `ResubmissionOptions` also takes `withMinAge(...)` and `withFilter(...)`, for example to
 skip rows whose `completionAttempts` exceeds 5 and alert on them instead.
+
+**Abandoned publications (Modulith 2.2).** A failure that no retry can fix, such as a
+payload that never deserializes, can go to `ABANDONED` instead of `FAILED`. An
+`AbandonPolicy` bean returns `ABANDON`, `RETAIN`, or `DEFAULT` when a listener throws, and
+the first non-`DEFAULT` answer wins. With no policy, the fallback is
+`spring.modulith.events.resubmission.abandon-after-attempts`, which defaults to `-1`
+(never abandon), so 2.1 behaviour stays the default. Set it to `5` and the sixth failure
+parks the row for good. The resubmission APIs and the staleness monitor skip `ABANDONED`
+rows. Read and purge them through the `AbandonedEventPublications` bean. The decision runs
+only at the moment of failure, so rows already `FAILED` before you deploy a policy stay
+`FAILED`.
 
 **Completion modes** (`spring.modulith.events.completion-mode`, since 1.3):
 
@@ -754,6 +767,11 @@ Since Modulith 2.0, a listener claiming a publication moves it to `PROCESSING` a
 **Q: What do the `UPDATE`, `DELETE`, and `ARCHIVE` completion modes of the event publication registry change?**
 **Short:** UPDATE keeps completed rows with a completion date, DELETE removes them, and ARCHIVE moves them to event_publication_archive so the hot table stays small.
 `spring.modulith.events.completion-mode` (since 1.3) decides what happens to a publication when its listener succeeds. `UPDATE`, the default, sets `completion_date` and keeps the row, so `event_publication` grows without bound (200 events/sec is about 17 million rows a day) until you purge with `CompletedEventPublications.deletePublicationsOlderThan(...)`. `DELETE` removes the row, which keeps the table to in-flight and failed work but means `CompletedEventPublications` returns nothing, so you lose the audit trail. `ARCHIVE` copies the row into `event_publication_archive` with its completion date and deletes the original, keeping the hot table small while completed history stays queryable. Choose `DELETE` when the table is only an outbox, `ARCHIVE` when operators or auditors query past deliveries.
+
+**Q: An event publication fails on every resubmission because its payload can never be processed. How do you stop the retries without deleting the row by hand?**
+**Short:** In Modulith 2.2, an AbandonPolicy bean or abandon-after-attempts moves the failing publication to ABANDONED, which resubmission and the staleness monitor skip.
+
+Spring Modulith 2.2 adds the `ABANDONED` publication status. When a listener throws, the registry asks each `AbandonPolicy` bean in `@Order` order; each returns `ABANDON`, `RETAIN`, or `DEFAULT`, and the first non-`DEFAULT` answer wins. If every policy returns `DEFAULT`, the property `spring.modulith.events.resubmission.abandon-after-attempts` decides, and its default of `-1` turns abandoning off, so an upgrade changes nothing until you opt in. An `ABANDONED` row is no longer picked up by `FailedEventPublications.resubmit(...)` or marked by the staleness monitor, and the completion mode (`UPDATE`, `DELETE`, `ARCHIVE`) controls how it is stored. Inspect and purge such rows through the `AbandonedEventPublications` bean, and alert on new ones, because each one is an event that a listener never handled. The policy runs only when a publication fails, so rows that were already `FAILED` before the deploy keep their status.
 
 **Q: Does the event publication registry guarantee exactly-once handling?**
 **Short:** No, the registry guarantees only at-least-once delivery, so listeners must still be idempotent.

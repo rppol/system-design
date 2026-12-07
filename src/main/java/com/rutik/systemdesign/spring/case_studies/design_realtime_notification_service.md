@@ -67,7 +67,8 @@ Pitfall 4's cousin) or miss messages for users who reconnected to a different po
 Per pod:     25,000 connections (20 pods)
 Memory/connection (Spring WebSocket + OS buffer): ~10 KB
 Memory for connections: 25,000 × 10 KB = 250 MB per pod
-Total threads: virtual threads (one per connection, ~few KB stack) — 25,000 virtual threads = ~50 MB
+Threads: none per idle connection; Tomcat's NIO poller holds idle sockets, and a worker
+  thread (virtual with spring.threads.virtual.enabled=true) runs only while a frame is handled
 ```
 
 ### Redis Pub/Sub
@@ -85,7 +86,8 @@ Redis bandwidth: 60,000 × 300 bytes = 18 MB/s — see §10 for the headroom cal
 50 notifications/user × 100,000 active users = 5,000,000 notifications in Redis
 Notification size: ~500 bytes (JSON)
 Total Redis storage: 5,000,000 × 500 bytes = 2.5 GB
-TTL: 7 days for each notification; 30-day TTL for the user's list (ZSET)
+TTL: 7 days on the user's ZSET, reset on every new notification
+     (Redis cannot expire a single ZSET member)
 ```
 
 ---
@@ -98,7 +100,7 @@ sequenceDiagram
     participant Kafka as Kafka: notifications-topic<br/>(partitioned by user_id)
     participant Pod1 as NotificationPod-1<br/>(Kafka Consumer + Redis Subscriber + WS map)
     participant PodN as NotificationPod-N<br/>(Kafka Consumer + Redis Subscriber + WS map)
-    participant Redis as Redis Cluster<br/>(Pub/Sub, notif ZSET, unread HASH)
+    participant Redis as Redis Cluster<br/>(Pub/Sub, notif ZSET, unread counter)
 
     Sources->>Kafka: publish event (Kafka producer)
     Kafka->>Pod1: consumer group delivers partition
@@ -119,7 +121,7 @@ sequenceDiagram
 | `NotificationKafkaConsumer` | Reads `notifications` topic; stores to Redis ZSET; publishes to Redis Pub/Sub |
 | `RedisSubscriptionManager` | Subscribes to Redis channels for users with active connections |
 | `NotificationRepository` | `RedisTemplate` ZSET operations for notification history |
-| `UnreadCountService` | Manages `HINCRBY` / `HSET` for per-user unread counts |
+| `UnreadCountService` | `INCR` plus a Lua decrement-with-floor for per-user unread counts |
 
 ---
 
@@ -331,14 +333,15 @@ public void afterConnectionEstablished(WebSocketSession rawSession) {
 
 The decorator does three jobs the hand-rolled version cannot. It serialises concurrent
 `sendMessage` calls — required, because the WebSocket spec forbids interleaving partial messages
-and two pods delivering to the same session would otherwise corrupt the frame stream. It queues
+and two threads delivering to the same session would otherwise corrupt the frame stream. It queues
 messages when a send is already in progress. And when either limit is breached it closes the
 session with `SESSION_NOT_RELIABLE` instead of growing the queue forever, which is the actual
 backpressure: a slow client is disconnected and reconnects to replay from the ZSET.
 
-Set `spring.threads.virtual.enabled=true` so a session blocked on a slow network write parks its
-virtual thread instead of holding a platform thread — 25,000 connections cost ~25,000 virtual
-threads rather than 25,000 platform threads (~25 GB of stack).
+Set `spring.threads.virtual.enabled=true` so a send blocked on a slow client parks a virtual
+thread instead of holding one of Tomcat's 200 platform worker threads. An idle connection holds
+no thread at all: Tomcat's NIO connector keeps idle sockets in its poller and runs a worker only
+while a frame is read or written.
 
 ### 4.7 SSE Fallback Controller
 
@@ -409,16 +412,15 @@ public class UnreadCountService {
         redisTemplate.opsForValue().increment(key(userId));
     }
 
+    private static final RedisScript<Long> DECREMENT_TO_ZERO = RedisScript.of("""
+        local next = math.max(0, (tonumber(redis.call('GET', KEYS[1])) or 0) - tonumber(ARGV[1]))
+        redis.call('SET', KEYS[1], next)
+        return next
+        """, Long.class);
+
     public void markRead(String userId, int count) {
-        // Never let the counter go negative -- a race between two devices acking
-        // the same batch must not push it below zero
-        redisTemplate.execute((RedisCallback<Long>) conn -> {
-            long current = Optional.ofNullable(conn.stringCommands().get(key(userId).getBytes()))
-                .map(b -> Long.parseLong(new String(b))).orElse(0L);
-            long next = Math.max(0, current - count);
-            conn.stringCommands().set(key(userId).getBytes(), String.valueOf(next).getBytes());
-            return next;
-        });
+        // Two devices acking the same batch must not push the counter below zero
+        redisTemplate.execute(DECREMENT_TO_ZERO, List.of(key(userId)), String.valueOf(count));
     }
 
     public long getCount(String userId) {
@@ -428,11 +430,10 @@ public class UnreadCountService {
 }
 ```
 
-A plain `INCR`-then-read has a well-known race: two pods reading the count, both decrementing
-based on a stale read, and the final value overcounting. The `execute` block above uses a
-single Redis connection to read-then-write atomically from the client side; the more scalable
-fix at higher throughput is a Lua script (`EVAL`) so the read-modify-write happens inside Redis
-itself and survives concurrent callers without a client-side lock.
+A client-side `GET` then `SET` has a race even on one connection: another pod can run its own
+`GET` between the two commands, and both pods then write a value computed from the same stale
+read. The Lua script runs the read-modify-write inside Redis, which runs one script at a time,
+so concurrent acks are serialized without a client-side lock.
 
 ### 4.9 Broken Pattern: Blocking Redis Publish on the Kafka Consumer Thread
 
@@ -450,8 +451,8 @@ public void handle_broken(ConsumerRecord<String, String> record) {
 ```
 
 **Failure mode:** During a Redis maintenance window with elevated latency (200 ms instead of
-0.3 ms), all 4 consumer threads per pod spent their poll interval blocked on
-`convertAndSend()`. `max.poll.interval.ms` (30 s default) was exceeded, Kafka's consumer group
+0.3 ms), each record's five Redis calls took 1 s, so one 500-record poll took about 500 s.
+`max.poll.interval.ms` (300 s default) was exceeded, Kafka's consumer group
 coordinator declared the consumers dead and triggered a rebalance — which paused consumption
 entirely for the ~15 seconds the rebalance took, compounding the very lag it was reacting to.
 
@@ -485,7 +486,7 @@ behind corporate proxies that block WebSocket upgrades.
 | Kafka (second consumer group) | 5–50 ms | Yes, configurable | Consumer group |
 | gRPC streaming between pods | < 2 ms | No | Direct pod mesh |
 
-**Decision:** Redis Pub/Sub for intra-pod fan-out (fast, simple), Kafka for durability and
+**Decision:** Redis Pub/Sub for cross-pod fan-out (fast, simple), Kafka for durability and
 replay. The two work in tandem: Kafka is the durable source; Redis Pub/Sub is the delivery mechanism.
 
 ### Decision 3: Per-User Channels vs Broadcast Channels
@@ -503,8 +504,8 @@ broadcast causes 50,000 × 20 pods = 1,000,000 Redis delivers/sec. Per-user chan
 | Redis ZSET | O(log N) | Score = timestamp | `ZREMRANGEBYRANK` |
 | Redis List | O(N) pop/push | Order of insertion | `LTRIM` |
 
-ZSET (chosen): supports `ZRANGEBYSCORE` for time-range queries, range-based size trimming, and
-deduplication by `notificationId` as the member key. List would require scanning to deduplicate.
+ZSET (chosen): supports `ZRANGE ... BYSCORE` for time-range queries, range-based size trimming,
+and deduplication of a redelivered event, because `ZADD` of an identical JSON member is a no-op. List would require scanning to deduplicate.
 
 ### Decision 5: Sticky Sessions vs Stateless Pods
 
@@ -556,9 +557,9 @@ platforms, multiplayer games) tend to own it, the same way this design does.
 
 | Technology | Role | Notes |
 |------------|------|-------|
-| Spring WebSocket (STOMP over WS) | WebSocket protocol layer | STOMP adds message routing; simpler client-side API |
-| Spring Messaging + STOMP | Message broker integration | In-process STOMP broker or external ActiveMQ/RabbitMQ |
-| Redis Pub/Sub (`spring-data-redis`) | Cross-pod delivery | `RedisMessageListenerContainer`; synchronous delivery |
+| Spring WebSocket (`TextWebSocketHandler`) | WebSocket protocol layer | Raw handler, no STOMP: the server only pushes to one user's sessions |
+| Spring Messaging + STOMP | Alternative for room-style subscriptions | In-process STOMP broker or an external RabbitMQ/ActiveMQ relay; not used here |
+| Redis Pub/Sub (`spring-data-redis`) | Cross-pod delivery | `RedisMessageListenerContainer`; dispatches each message on its task executor |
 | Redis ZSET | Notification history | O(log N) insert; range-based pagination |
 | Apache Kafka | Durable event stream | `@KafkaListener`; partitioned by `user_id` for ordering |
 | `SseEmitter` (Spring MVC) | SSE fallback | Auto-reconnect by browser; simpler than WebSocket |
@@ -576,8 +577,8 @@ platforms, multiplayer games) tend to own it, the same way this design does.
 1. Check Redis Pub/Sub lag: `redis-cli --latency -h <host>` — baseline RTT elevated?
 2. Check Kafka consumer lag: `kafka-consumer-groups.sh --describe --group notification-service` —
    is the consumer group falling behind the producer offset?
-3. Check GC pause: `jcmd <pid> VM.info | grep GC` — if G1GC pauses are > 200 ms, connections are
-   paused during GC.
+3. Check GC pause: the `jvm.gc.pause` Micrometer timer or the `-Xlog:gc` log. If G1 pauses are
+   > 200 ms, every connection on the pod stalls during the pause.
 
 **Mitigation:** Add another pod (auto-scaling based on Kafka consumer lag metric). Connections
 are distributed across all pods; new pod picks up Kafka partitions automatically.
@@ -598,8 +599,9 @@ never decreases even after traffic drops.
 3. Check if sessions are being removed from the map: log at `TRACE` level when a session is removed.
 
 **Resolution:** WebSocket sessions that close abnormally (network drop without clean close handshake)
-trigger `afterConnectionClosed` with `CloseStatus.NO_STATUS_CODE`. Verify this path removes
-the session from the set. Add a periodic cleanup job that sweeps sessions where `!session.isOpen()`.
+trigger `afterConnectionClosed` with `CloseStatus.NO_CLOSE_FRAME` (1006). Verify this path removes
+the session from the set. A half-open TCP connection triggers nothing until a write fails, so send
+a WebSocket ping every 25 s, and add a periodic job that sweeps sessions where `!session.isOpen()`.
 
 ---
 
@@ -608,16 +610,18 @@ the session from the set. Add a periodic cleanup job that sweeps sessions where 
 **Symptom:** Redis `PUBSUB CHANNELS` returns 500,000+ channels; Redis memory grows 200 MB/day.
 
 **Diagnosis:**
-1. `redis-cli PUBSUB NUMSUB | wc -l` — count active subscribed channels.
-2. Check if `unsubscribe()` is being called on connection close: look for `RedisMessageListenerContainer.stop()` in logs.
-3. Verify `subscriptions` ConcurrentHashMap size matches `sessions` map size.
+1. `redis-cli PUBSUB CHANNELS 'user:*' | wc -l` on each node to count channels with at least one subscriber.
+2. Check if `unsubscribe()` is being called on connection close: compare a counter in `unsubscribe()` with the close-event counter.
+3. Verify the `listeners` map size matches the `sessions` map size on each pod.
 
-**Mitigation:** If channels are leaking (subscriptions not cleaned up), manually clean up:
-`redis-cli PUBSUB CHANNELS "user:*" | head -1000 | while read ch; do redis-cli UNSUBSCRIBE $ch; done`
-(this only removes channels with no active subscribers — safe).
+**Mitigation:** A channel exists in Redis only while some connection subscribes to it, and
+`UNSUBSCRIBE` acts only on the connection that sends it, so `redis-cli` cannot clean up another
+client's channels. Find the pod whose `listeners` map is larger than its `sessions` map, then call
+`unsubscribe()` for every user missing from `sessions`, or restart that pod: its subscriber
+connection closes and Redis drops every channel it held.
 
 **Resolution:** Ensure `afterConnectionClosed` reliably calls `subscriptionManager.unsubscribe()`.
-Add a test: verify `subscriptions.size() == sessions.size()` invariant after random connection
+Add a test: verify `listeners.size() == sessions.size()` invariant after random connection
 close simulation.
 
 ---
@@ -633,19 +637,20 @@ are delayed 30 seconds.
 3. Is the bottleneck Redis Pub/Sub publish rate or WebSocket delivery rate?
 
 **Mitigation:** Scale up the notification-service pod count. With `@KafkaListener(concurrency="4")`,
-each pod handles 4 partitions. 20 pods × 4 = 80 consumers for an 80-partition topic.
+each pod handles 4 partitions. 20 pods × 4 = 80 consumers for an 80-partition topic. Past 80
+consumers the extra pods sit idle, so add partitions before you add pods beyond that.
 
 **Resolution:** Pre-scale during planned high-traffic events (scheduled K8s HPA override).
 Add Kafka consumer lag as an HPA custom metric for event-driven auto-scaling.
 
 ---
 
-### Runbook 5: STOMP/Redis Split-Brain After Network Partition
+### Runbook 5: Redis Pub/Sub Split-Brain After Network Partition
 
 **Symptom:** Some users report missing notifications while `notification.delivery.latency.p99`
 looks normal — the metric only measures deliveries that happened, so a partial partition is
 invisible to it. `websocket.sessions.map.size` summed across pods does not match
-`redis-cli PUBSUB NUMPAT` count of active channel patterns.
+the `redis-cli PUBSUB CHANNELS 'user:*'` channel count.
 
 **Diagnosis:**
 1. Check for a network partition between a subset of pods and the Redis cluster
@@ -660,14 +665,17 @@ invisible to it. `websocket.sessions.map.size` summed across pods does not match
 **Alert thresholds:** page when `abs(sessions_size - subscriptions_size) > 100` sustained for
 2 minutes on any pod; warn on Lettuce reconnect events exceeding 5/minute.
 
-**Mitigation:** Force a full re-subscribe on any Redis reconnect event rather than assuming
-existing subscriptions survived — Lettuce's connection object is the same Java object across a
-reconnect, but the underlying TCP session and therefore the server-side subscription state is
-not. Register a `RedisConnectionFactory` listener that calls
-`subscriptionManager.resubscribeAll(sessions.keySet())` on reconnect.
+**Mitigation:** Lettuce sends `SUBSCRIBE` again for every channel it tracked when its connection
+comes back, and `RedisMessageListenerContainer` subscribes its listeners again after a
+subscription failure (`recoveryInterval`, 5 s default). Neither can restore the messages
+published while the link was down, because Pub/Sub keeps nothing. So on each reconnect event
+(Lettuce's `EventBus` publishes a `ConnectionActivatedEvent`), replay the ZSET to every local
+session: send the notifications newer than its last delivered id. If the counts still differ
+after the reconnect, the pod's listener state is wrong; restart that pod so its clients
+reconnect and replay.
 
 **Rollback:** None needed — this is a runtime resync, not a deploy. If it recurs, the durable
-fix is the one above (resubscribe-on-reconnect), not a rollback.
+fix is the one above (replay-on-reconnect), not a rollback.
 
 ---
 
@@ -675,12 +683,13 @@ fix is the one above (resubscribe-on-reconnect), not a rollback.
 
 **Pitfall 1: Redis Pub/Sub Drop During Redis Restart (social platform, 2022)**
 During a Redis failover (primary failed, replica promoted), all active Redis Pub/Sub subscriptions
-were dropped. All 25,000 active WebSocket connections on the affected pod stopped receiving Redis
-events. Notifications were generated (stored in ZSET) but never delivered until the user reconnected.
-Impact: 100,000 users missed real-time updates for 3 minutes. Fix: add Redis subscription health
-check — if `RedisMessageListenerContainer` reports disconnected, reconnect and re-subscribe all
-active users. Spring's `RedisConnectionFactory` with Lettuce handles automatic reconnection, but
-subscriptions must be explicitly re-registered in the `onMessage` error handler.
+were dropped. WebSocket connections on every pod stopped receiving Redis events. Notifications
+were generated (stored in ZSET) but never delivered until the user reconnected.
+Impact: 100,000 users missed real-time updates for 3 minutes. Lettuce and
+`RedisMessageListenerContainer` subscribed again on their own once the new primary was reachable,
+but the messages published during the gap were gone, because Pub/Sub keeps nothing. Fix: on every
+Redis reconnect event, replay the ZSET to each local session (notifications newer than the last
+delivered id), and let clients dedupe by notification id.
 
 ---
 
@@ -728,7 +737,7 @@ async timeout, which falls through to the servlet container's default (30 s on T
 `SseEmitter` is "completed" internally, but the `HttpServletRequest` connection is only closed
 when the client disconnects or when the server sends a completion event. Corporate proxies that
 buffer responses kept the TCP connection open for 300 seconds after the SSE emitter expired.
-The pod accumulated 10,000 "zombie" connections holding threads. Fix: set explicit `SseEmitter`
+The pod accumulated 10,000 "zombie" connections holding sockets and registry entries. Fix: set explicit `SseEmitter`
 timeout to 60 seconds; register `onTimeout()` and `onCompletion()` callbacks that clean up the
 user session registry and close the response.
 
@@ -765,14 +774,16 @@ the whole run.
 ### WebSocket Connection Capacity per Pod
 
 ```
-Memory per connection (virtual thread + OS socket buffer + session state): ~10 KB
+Memory per connection (OS socket buffer + session state): ~10 KB
 Target connections per pod: 25,000
 Memory for connections: 25,000 × 10 KB = 250 MB
 Pod heap: 512 MB (250 MB connections + 262 MB application heap)
 Instance type: 2 vCPU / 1 GB RAM (room for GC overhead)
 
-Platform threads (without virtual threads): 25,000 connections × 1 MB stack = 25 GB — impossible
-Virtual threads: 25,000 × ~2 KB stack = 50 MB — feasible
+Thread-per-connection with platform threads: 25,000 × 1 MB stack = 25 GB, impossible
+Tomcat NIO: idle sockets sit in the poller with no thread; workers run per frame
+Virtual threads: a send blocked on a slow client parks a few-KB virtual thread,
+  not one of Tomcat's 200 platform workers
 ```
 
 ### Redis Pub/Sub Sizing
@@ -787,13 +798,18 @@ Redis bandwidth:     60,000 × 300 bytes = 18 MB/s
 ElastiCache r6g.large: supports ~1 Gbps = 125 MB/s — 6.9× headroom at peak
 ```
 
+In Redis Cluster, a classic `PUBLISH` goes to every node over the cluster bus, so more shards do
+not spread the Pub/Sub load: each node relays all 60,000 msg/s. Sharded Pub/Sub (`SPUBLISH` and
+`SSUBSCRIBE`, Redis 7.0+) sends a channel only to the shard that owns its hash slot.
+
 ### Kafka Throughput
 
 ```
 Notification events:  50,000 msg/s × 1 KB = 50 MB/s producer throughput
 Partitions needed:    20 pods × 4 consumers = 80 partitions
 Retention: 50 MB/s × 86,400 s × 3 days = 12.96 TB (compressed to ~4 TB with LZ4)
-Kafka broker: 3 brokers × 4 TB storage = sufficient; m5.xlarge (3 Gbps network)
+Replication factor 3: ~4 TB × 3 = ~12 TB on disk
+Kafka broker: 3 brokers × 6 TB storage (headroom over 4 TB each)
 ```
 
 ### Redis Connection Pool Sizing (Lettuce)
@@ -801,8 +817,9 @@ Kafka broker: 3 brokers × 4 TB storage = sufficient; m5.xlarge (3 Gbps network)
 ```
 Lettuce uses a small number of multiplexed connections, not one per subscription --
   a single connection can carry thousands of concurrent subscriptions
-Recommended: 1 shared connection for Pub/Sub (RedisMessageListenerContainer's own
-  connection) + a separate pool (default 8) for ZSET/HASH command traffic
+Recommended: 1 connection for Pub/Sub (RedisMessageListenerContainer's own) + Lettuce's
+  one shared, pipelined connection for ZSET and counter commands (Boot's default; a pool
+  helps only for blocking or transactional commands)
 Command traffic: 50,000 events/s x (1 ZADD + 1 ZREMRANGEBYRANK + 1 EXPIRE + 1 INCR)
   = 200,000 Redis ops/s from the write side alone
 A single-threaded Redis node processes ~100,000-200,000 simple ops/s -- this design is
@@ -850,12 +867,13 @@ The client can deduplicate by `notificationId` if needed (though duplicate deliv
 is usually the desired behavior for notifications).
 
 **Q: What is the memory cost of 500,000 WebSocket connections and how do virtual threads help?**
-Each platform thread has a 1 MB stack. 500,000 platform threads would require 500 GB of stack
-space — impossible. Virtual threads have a ~2 KB initial stack (expandable but parked when
-blocked). 500,000 virtual threads use ~1 GB of stack, plus ~10 KB per connection for OS socket
-buffers and session state = ~5 GB total — manageable on 20 pods × 256 MB. This is the core
-reason virtual threads enable WebSocket servers to handle orders of magnitude more concurrent
-connections than traditional thread-per-connection models.
+Each connection costs ~10 KB of socket buffers and session state, so 500,000 connections need
+~5 GB, about 250 MB on each of 20 pods. Threads are not the cost: Tomcat's NIO connector keeps
+idle sockets in a poller and runs a worker thread only while a frame is read or written, so an
+idle WebSocket holds no thread. A thread-per-connection server would need 500 GB of 1 MB
+platform-thread stacks for the same load. Virtual threads help with the blocked case: a send
+stuck on a slow client parks a few-KB virtual thread instead of holding one of Tomcat's 200
+platform workers, so a few hundred slow clients cannot starve the pool.
 
 **Q: How would you prevent a slow consumer from causing OOM on the notification server?**
 Three layers of backpressure: (a) WebSocket session-level: wrap each session in
@@ -864,7 +882,7 @@ Three layers of backpressure: (a) WebSocket session-level: wrap each session in
 mechanism, and it closes the session once either limit is breached. (b) Pod-level:
 cap the number of queued outbound messages per user session at N; drop oldest if full (notifications
 are low-value; dropping is preferable to OOM). (c) Kafka consumer-level: `max.poll.records=500`
-and `max.poll.interval.ms=30000` ensure the consumer doesn't pull faster than it can deliver.
+and the 300 s `max.poll.interval.ms` default ensure the consumer doesn't pull faster than it can deliver.
 If delivery is blocked, the consumer group falls behind in Kafka (backpressure propagates upstream),
 and the HPA scales up pods.
 
@@ -881,17 +899,20 @@ simpler and has less overhead.
 At-least-once comes from two sources: (a) Kafka consumer with `enable.auto.commit=false` +
 manual offset commit after processing — if the consumer crashes after writing to Redis but before
 committing the offset, the event is re-consumed and re-processed (duplicate notification in ZSET).
-The ZSET stores by `notificationId` as the member — `ZADD` is idempotent for the same member.
-(b) Redis Pub/Sub may deliver the same message twice on reconnect if the subscription is re-created
-during network blip. Clients deduplicate by `notificationId`. Exactly-once would require
-Kafka EOS transactions for the outbox, adding complexity for marginal benefit (duplicate notifications
-are visible but harmless for read-receipt use cases).
+`ZADD` is idempotent only for an identical member, so build the JSON from the event alone (its
+`notificationId` and event timestamp, never `Instant.now()`). The unread `INCR` is not idempotent,
+so a re-processed event counts twice until the reconnect path recomputes the badge from the ZSET.
+(b) A reconnect replays the last 50 notifications from the ZSET while live Pub/Sub messages also
+arrive, so a client can see one notification twice. Clients deduplicate by `notificationId`.
+Exactly-once is not on offer here: Kafka EOS covers Kafka-to-Kafka writes, not the Redis write or
+the browser push, and duplicate notifications are visible but harmless.
 
 **Q: How would you add rate limiting to the notification service to protect against event storms?**
-At the Kafka consumer level: limit `max.poll.records` to 500 and the polling interval to 100 ms
-— effective maximum 5,000 events/s per consumer thread, 20,000/s per pod (4 threads). At the Redis
-publish level: use `RateLimiter` (Resilience4j or `java.util.concurrent.Semaphore`) wrapping
-`redisTemplate.convertAndSend()` to cap Redis Pub/Sub publish rate. At the WebSocket delivery level:
+At the Kafka consumer level: limit `max.poll.records` to 500 and set Spring Kafka's
+`idleBetweenPolls` container property to 100 ms, for an effective maximum of 5,000 events/s per consumer
+thread, 20,000/s per pod (4 threads). At the Redis publish level: wrap
+`redisTemplate.convertAndSend()` in a Resilience4j `RateLimiter` to cap the Pub/Sub publish rate
+(a `Semaphore` caps concurrency, not rate). At the WebSocket delivery level:
 per-user send-rate limiting via a `ConcurrentHashMap<userId, RateLimiter>` — cap delivery to 100
 notifications/s per user to prevent a single chatty user from consuming disproportionate bandwidth.
 
@@ -915,7 +936,10 @@ otherwise). Within one partition, a single consumer thread processes events in o
 persists to the ZSET, then publishes to Redis. Redis Pub/Sub itself preserves publish order to
 a given channel's subscribers on a single connection, so end-to-end ordering holds as long as
 the partitioning key is right and a single pod's delivery path doesn't fan a user's events out
-across multiple threads.
+across multiple threads. `RedisMessageListenerContainer` does exactly that by default: it hands
+each message to its task executor, so two messages on one channel can reach the socket out of
+order. Give the container a single-threaded executor or a per-user serial queue, or have the
+client order by event timestamp.
 
 **Q: How would you extend this design to multiple regions?**
 Run the full stack (Kafka, Redis, notification pods) per region, with events routed to the

@@ -546,12 +546,6 @@ The instrumentation multiplies runtime and it only profiles the thread that star
 **Lang:** *
 **Roles:** observability/profiling-and-performance @1, runtime-systems/memory-processes-and-os @2
 
-### CPUTimeSample
-**Short:** JDK Flight Recorder event that samples CPU time of Java threads.
-**Kind:** api
-**Lang:** java
-**Roles:** observability/profiling-and-performance @1
-
 ### criterion
 **Short:** Statistics-driven benchmarking library for Rust that compares each run against a saved baseline and reports regressions.
 **Kind:** tech
@@ -2012,12 +2006,12 @@ Micrometer is the metrics facade in Spring Boot — counters, timers, gauges and
 Watch tag cardinality: a tag whose value is a user id or a raw URL path creates a distinct time series per value and is the standard way to overwhelm Prometheus, which is why Boot tags HTTP metrics with the templated route rather than the concrete URI. Percentiles need explicit configuration too — publish histogram buckets if you want a p99 that can be aggregated across instances rather than one computed per instance.
 
 ### micrometer-tracing-bridge-brave
-**Short:** Micrometer Tracing bridge that implements spans with Brave and propagates B3 headers for Zipkin-native tracing.
+**Short:** Micrometer Tracing bridge that implements spans with Brave, Zipkin's Java tracer, for Spring Boot observations.
 **Kind:** tech
 **Lang:** java
 **Roles:** observability/tracing-apm-and-llm-observability @1
 
-It binds Micrometer Tracing's tracer interface to Brave, Zipkin's Java instrumentation library, so observations created by Spring Boot and by your own code become Brave spans. Brave's default propagation is B3, in either the multi-header or single-header form, which is what makes this the bridge to pick when the surrounding estate already speaks B3 rather than W3C trace context.
+It binds Micrometer Tracing's tracer interface to Brave, Zipkin's Java instrumentation library, so observations created by Spring Boot and by your own code become Brave spans. Brave's own default is B3, but Spring Boot sets W3C trace context unless `management.tracing.propagation.type` asks for B3, which is how this bridge joins an estate that still speaks B3.
 
 Pair it with a Zipkin reporter to send spans to a collector; trace and span ids also land in the logging context for correlation. Exactly one bridge may be on the classpath, so this and the OpenTelemetry bridge are mutually exclusive. For a new system prefer the OTel bridge, since OTLP reaches more backends and `traceparent` is the format everything else now propagates by default.
 
@@ -3072,16 +3066,6 @@ Wrapping a step in the profiler with CPU and CUDA activities enabled records bot
 
 The timeline is what makes it worth the trouble, exposing gaps where the GPU idles while the host prepares work, kernels too small to fill the device, avoidable copies, and whether collectives overlap with compute. Reach for it before buying more GPUs. Profiling perturbs timing and produces large traces, so record a handful of steady-state steps rather than a whole run; Nsight Systems shows the same picture below the framework.
 
-### reactor-addons
-**Short:** Companion modules for Project Reactor, including metrics instrumentation and extra operators for reactive pipelines.
-**Kind:** tech
-**Lang:** java
-**Roles:** observability/metrics-and-monitoring @1, runtime-systems/concurrency-and-async @2
-
-It is a small set of companion modules to Project Reactor rather than one library: extra operators and adapters useful enough to maintain but not to put in the core, alongside the metrics integration that publishes Micrometer meters for subscription counts, request and element throughput, and per-stage timing on a sequence you have explicitly named and tagged.
-
-Naming is the requirement people miss, since unnamed sequences produce anonymous meters that tell you nothing, so instrument deliberately at the boundaries you care about. Reach for it when a reactive pipeline is slow and you need to know which stage, because a stack trace in a non-blocking chain rarely says. Much of what once lived here has migrated into Reactor core over time, so check the core API before adding it.
-
 ### reactor-core-micrometer
 **Short:** Micrometer module for Reactor that gives per-sequence throughput and latency metrics.
 **Kind:** tech
@@ -3432,6 +3416,12 @@ This is the dependency you actually add, one line for health probes and metrics,
 **Kind:** tech
 **Lang:** java
 **Roles:** observability/tracing-apm-and-llm-observability @1, observability/metrics-and-monitoring @2
+
+### spring-boot-starter-zipkin
+**Short:** Spring Boot 4 starter that brings the Brave tracer bridge and the Zipkin reporter and exports spans to Zipkin over HTTP.
+**Kind:** tech
+**Lang:** java
+**Roles:** observability/tracing-apm-and-llm-observability @1
 
 ### spring-modulith-observability
 **Short:** Spring Modulith module that instruments cross-module calls and events so traces and metrics show the module boundaries.

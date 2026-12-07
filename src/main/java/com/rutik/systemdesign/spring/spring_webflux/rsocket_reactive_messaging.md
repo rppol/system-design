@@ -14,7 +14,7 @@ the event loop" from the parent applies here verbatim.
 
 Version baseline: all code below targets **Spring Boot 4.x** (Spring Framework 7,
 `jakarta.*`, Java 17+), using `spring-boot-starter-rsocket` and RSocket Java
-(`io.rsocket:rsocket-core` 1.1.5, the version Boot 4.1 manages).
+(`io.rsocket:rsocket-core` 1.1.5, the version Boot 4.2.0 manages).
 
 ---
 
@@ -91,7 +91,9 @@ protecting an overloaded server.
 
 ---
 
-## 4. The Four Interaction Models (+ Metadata Push)
+## 4. Types / Architectures / Strategies
+
+### 4.1 The four interaction models (+ metadata push)
 
 | Model | Requester sends | Responder returns | Frame | Spring handler signature |
 |-------|-----------------|-------------------|-------|--------------------------|
@@ -395,8 +397,8 @@ class RSocketSecurityConfig {
             .authorizePayload(auth -> auth
                 .route("admin.*").hasRole("ADMIN")
                 .route("prices.*").authenticated()
-                .anyRequest().permitAll()
-                .anyExchange().authenticated())
+                .anyRequest().authenticated()     // every other request needs a user
+                .anyExchange().permitAll())       // SETUP and METADATA_PUSH frames
             .jwt(Customizer.withDefaults())   // bearer JWT in metadata
             .build();
     }
@@ -449,7 +451,7 @@ occasional loss is acceptable.
 
 | Dimension | RSocket | gRPC | Raw WebSocket | SSE |
 |-----------|---------|------|---------------|-----|
-| Transport | TCP, WebSocket, Aeron/UDP | HTTP/2 only | TCP (WS upgrade) | HTTP/1.1 |
+| Transport | TCP, WebSocket, Aeron/UDP | HTTP/2 only | TCP (WS upgrade) | HTTP/1.1 or HTTP/2 |
 | Interaction models | 4 + metadata push | 4 (unary, server/client/bidi stream) | 1 (raw bytes, DIY) | 1 (server→client) |
 | App-level backpressure | Yes (`REQUEST_N` frames) | No (HTTP/2 byte window only) | No | No |
 | Bidirectional | Yes, symmetric (server can initiate) | Yes (bidi stream), client-initiated | Yes (raw) | No |
@@ -481,10 +483,10 @@ streaming between services; use a broker for durable, fan-out, replayable events
 
 The adoption question at principal level is less "is the protocol good" than "who fixes
 it". `io.rsocket:rsocket-core` 1.1.5, released 2025-02-03, is the last version on Maven
-Central as of 2026-10-19, and it is the version Boot 4.1 manages. Spring Framework 7 still
-ships `spring-messaging` RSocket support and `@RSocketExchange`, so the Spring side is
+Central (checked 2026-12-07), and it is the version Boot 4.2.0 manages. Spring Framework 7.1
+still ships `spring-messaging` RSocket support and `@RSocketExchange`, so the Spring side is
 maintained, but protocol bugs, Netty upgrades, and CVEs in the transport layer depend on a
-library with no release in over 20 months. Compare gRPC Java, which publishes roughly every
+library with no release since February 2025. Compare gRPC Java, which publishes roughly every
 six weeks. Practical consequences:
 
 | Decision | Guidance |
@@ -605,7 +607,7 @@ Flux<Event> events() {
 |--------|------------|
 | `REQUEST_N` | The frame carrying the consumer's demand `n` back to the producer over the wire |
 | producer rate | How fast the hot source emits, independent of demand |
-| consumer rate | How fast demand is signalled — here `delayElements(100ms)` caps it at 10/sec |
+| consumer rate | How fast demand is signalled. The example below uses a consumer that drains 10/sec |
 | `1000` | Buffer capacity, in elements |
 | `DROP_OLDEST` | What happens on overflow: discard the stalest element, keep the newest |
 | time to fill | `capacity / (producer rate - consumer rate)` — the grace period |
@@ -647,7 +649,7 @@ reactive web server to host the mapping path.
 
 ---
 
-## 11. Technologies, Tools & Best Practices
+## 11. Technologies & Tools
 
 | Technology | Role |
 |------------|------|
@@ -659,25 +661,8 @@ reactive web server to host the mapping path.
 | `RSocketStrategies` | Encoders/decoders (CBOR, Protobuf, JSON), route matcher, metadata |
 | `spring-security-rsocket` | `@EnableRSocketSecurity`, payload authorization, JWT |
 | `LoadbalanceRSocketClient` | Client-side load balancing across targets |
-| `rsocket-transport-netty` / `-aeron` | TCP/WebSocket / UDP-Aeron transports |
+| `rsocket-transport-netty` | TCP and WebSocket transports on Reactor Netty |
 | BlockHound | Detects blocking calls on event-loop threads in tests |
-
-**Best practices:**
-1. **Never block the event loop** — use R2DBC / reactive clients, or offload with
-   `subscribeOn(Schedulers.boundedElastic())`; enforce with BlockHound in CI.
-2. **Pick a binary codec** — CBOR or Protobuf over JSON for compactness on the wire.
-3. **Set keepalive and resumption** explicitly — do not rely on TCP alone to detect
-   dead peers; enable resumption for streams that must survive blips.
-4. **Match the interaction model to cardinality** — do not fake streaming with
-   repeated request-response; use request-stream and let backpressure work.
-5. **Authenticate at SETUP for session identity, per-route for fine-grained authz** —
-   and prefer `@PreAuthorize` method security for route rules.
-6. **Return a back-pressured `Flux`** from stream handlers — apply
-   `onBackpressureBuffer`/`limitRate` on hot sources so a slow consumer cannot OOM
-   the producer.
-7. **Do client-side load balancing** — never front RSocket with a per-request L4 LB.
-8. **Set timeouts on request-response calls** — `.retrieveMono(...).timeout(...)`;
-   a live connection does not make a hung responder fail fast.
 
 ---
 
@@ -730,11 +715,13 @@ Routing metadata (MIME type `message/x.rsocket.routing.v0`) carries a route stri
 
 **Q: What does `@RSocketExchange` give you over calling `RSocketRequester` directly, and how does it differ from `@MessageMapping`?**
 **Short:** It declares an RSocket client as a Java interface that RSocketServiceProxyFactory implements over a requester; unlike @MessageMapping it takes one concrete route.
+
 `@RSocketExchange` (Framework 6.0+) is the RSocket counterpart of `@HttpExchange`. You annotate interface methods with a route, mark parameters with `@Payload`, `@DestinationVariable`, or a metadata value followed by its `MimeType`, and build the client with `RSocketServiceProxyFactory.builder(requester).build().createClient(MyService.class)`. The return type selects the interaction: `Mono<T>` for request-response, `Flux<T>` for request-stream, a `Flux` payload for request-channel. A `@Controller` can implement the same interface to act as the responder, so client and server share one contract. Differences from `@MessageMapping`: one concrete route per method instead of several routes or patterns, and a type-level `@RSocketExchange` sets a route prefix. Callers then depend on a plain interface, which also makes moving off RSocket a matter of reimplementing that interface.
 
 **Q: Would you choose RSocket for a new service-to-service streaming API, given its maintenance status?**
 **Short:** Usually not; rsocket-core has had no release since 1.1.5 on 2025-02-03, so pick gRPC or a broker unless REQUEST_N backpressure or resumption is required.
-The protocol fit can be good, but a principal-level decision weighs who maintains the stack. `io.rsocket:rsocket-core` 1.1.5, released 2025-02-03, is the latest version on Maven Central as of 2026-10-19, and Boot 4.1 still manages it. Spring Framework 7 keeps its RSocket integration, but transport bugs, Netty upgrades, and CVE fixes in the protocol library depend on a project that has not shipped in over 20 months, while gRPC Java releases roughly every six weeks and has broad tooling. Choose RSocket only when per-message `REQUEST_N` backpressure, server-initiated requests, or session resumption are hard requirements. For an existing estate, put calls behind `@RSocketExchange` interfaces so a later move to gRPC or `@HttpExchange` changes one implementation, not every caller.
+
+The protocol fit can be good, but a principal-level decision weighs who maintains the stack. `io.rsocket:rsocket-core` 1.1.5, released 2025-02-03, is the latest version on Maven Central (checked 2026-12-07), and Boot 4.2.0 still manages it. Spring Framework 7.1 keeps its RSocket integration, but transport bugs, Netty upgrades, and CVE fixes in the protocol library depend on a project that has not shipped since February 2025, while gRPC Java releases roughly every six weeks and has broad tooling. Choose RSocket only when per-message `REQUEST_N` backpressure, server-initiated requests, or session resumption are hard requirements. For an existing estate, put calls behind `@RSocketExchange` interfaces so a later move to gRPC or `@HttpExchange` changes one implementation, not every caller.
 
 **Q: What is `RSocketStrategies` responsible for?**
 **Short:** RSocketStrategies configures encoders, route matching, and metadata extraction, mirroring HttpMessageConverter in MVC.
@@ -780,3 +767,135 @@ Request-channel is fully symmetric: the outbound `Flux` (requester → responder
 **Short:** An RSocket handler's thrown or onError signal sends an ERROR frame, surfacing as an errored Mono or Flux on the client.
 
 Throwing or emitting `onError` in an `@MessageMapping` handler sends an `ERROR` frame to the requester, surfacing as an errored `Mono`/`Flux` on the client. Use `@MessageExceptionHandler` methods in the controller (or a `@ControllerAdvice`-style bean) to map specific exceptions to a structured error payload, and use Reactor operators (`onErrorResume`, `onErrorMap`, `timeout`) in the pipeline for fallbacks. Always set `.timeout(...)` on client request-response calls, since a live connection will not make a hung responder fail fast on its own.
+
+---
+
+## 13. Best Practices
+
+1. **Never block the event loop** — use R2DBC / reactive clients, or offload with
+   `subscribeOn(Schedulers.boundedElastic())`; enforce with BlockHound in CI.
+2. **Pick a binary codec** — CBOR or Protobuf over JSON for compactness on the wire.
+3. **Set keepalive and resumption** explicitly — do not rely on TCP alone to detect
+   dead peers; enable resumption for streams that must survive blips.
+4. **Match the interaction model to cardinality** — do not fake streaming with
+   repeated request-response; use request-stream and let backpressure work.
+5. **Authenticate at SETUP for session identity, per-route for fine-grained authz** —
+   and prefer `@PreAuthorize` method security for route rules.
+6. **Return a back-pressured `Flux`** from stream handlers — apply
+   `onBackpressureBuffer`/`limitRate` on hot sources so a slow consumer cannot OOM
+   the producer.
+7. **Do client-side load balancing** — never front RSocket with a per-request L4 LB.
+8. **Set timeouts on request-response calls** — `.retrieveMono(...).timeout(...)`;
+   a live connection does not make a hung responder fail fast.
+
+---
+
+## 14. Case Study
+
+### Scenario: Price feed for a trading dashboard over RSocket
+
+**Context.** A brokerage streams quotes for 4,000 symbols to 25,000 browser dashboards and
+40 internal risk services. A quiet symbol ticks a few times a second. A busy one ticks 300
+times a second during the market open. The first version pushed every tick over a plain
+WebSocket. Browser tabs on slow laptops could not keep up, so the server buffered for them,
+and heap grew until instances restarted at the open. The team moved the feed to RSocket
+request-stream so that each consumer's demand reaches the producer as `REQUEST_N` frames.
+
+**Goals.**
+- A slow consumer must never grow server memory without bound.
+- A risk service must see every tick, in order. A dashboard needs only the latest price.
+- A dropped network link must not lose a risk-service subscription.
+
+**Architecture.**
+
+```mermaid
+flowchart LR
+    classDef io     fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef base   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    feed(["Exchange feed<br/>multicast ticks"]) --> hub("Tick hub<br/>one hot Flux per symbol")
+    hub --> ui("prices.ui route<br/>sample, keep latest")
+    hub --> risk("prices.risk route<br/>bounded buffer, then error")
+    ui -->|"WebSocket transport"| tab(["Browser dashboards"])
+    risk -->|"TCP transport with resume"| svc(["Risk services"])
+
+    class feed,tab,svc io
+    class hub base
+    class ui,risk mathOp
+```
+
+One hot source per symbol feeds two routes. Each route applies the overflow rule that fits
+its consumer, and each consumer paces its own stream through `REQUEST_N`.
+
+**Key implementation.**
+
+```java
+@Controller
+class PriceStreamController {
+
+    private final TickHub hub;   // one shared hot Flux<Tick> per symbol
+
+    PriceStreamController(TickHub hub) { this.hub = hub; }
+
+    // Dashboards want the newest price, not history
+    @MessageMapping("prices.ui.{symbol}")
+    Flux<Tick> ui(@DestinationVariable String symbol) {
+        return hub.ticks(symbol)
+                .sample(Duration.ofMillis(100))   // at most 10 ticks/s per tab
+                .onBackpressureLatest();          // after sample: sample errors without demand
+    }
+
+    // Risk services need every tick in order: hold a bounded backlog, then fail loudly
+    @MessageMapping("prices.risk.{symbol}")
+    Flux<Tick> risk(@DestinationVariable String symbol) {
+        return hub.ticks(symbol)
+                .onBackpressureBuffer(10_000);    // overflow -> error -> client resubscribes
+    }
+}
+```
+
+The risk-service client turns on keepalive and resumption and asks for ticks in batches:
+
+```java
+@Bean
+RSocketRequester feedRequester(RSocketRequester.Builder builder) {
+    return builder
+        .rsocketConnector(c -> c
+            .keepAlive(Duration.ofSeconds(10), Duration.ofSeconds(30))
+            .resume(new Resume()
+                .sessionDuration(Duration.ofMinutes(2))
+                .retry(Retry.backoff(Long.MAX_VALUE, Duration.ofMillis(200))
+                            .maxBackoff(Duration.ofSeconds(5)))))
+        .tcp("prices.internal", 7000);
+}
+
+Flux<Tick> ticks = feedRequester.route("prices.risk.{symbol}", "AAPL")
+        .retrieveFlux(Tick.class)
+        .limitRate(256);   // REQUEST_N in batches of 256, refilled after 192 arrive
+```
+
+The server enables resumption too, through an `RSocketServerCustomizer` that calls
+`resume(new Resume().sessionDuration(Duration.ofMinutes(2)))`. Resumption works only when
+both ends turn it on.
+
+**Results.**
+
+| Metric | WebSocket push | RSocket request-stream |
+|---|---|---|
+| Heap per instance at the market open | grew to 6 GB, then restart | flat at 1.4 GB |
+| Price age on a slow dashboard tab | up to 40 s behind | under 150 ms, 10 updates/s |
+| Risk-service gaps after a 5 s network drop | full resubscribe, ticks lost | none, resumed from the last position |
+| Instance restarts at the open, per week | 3 to 4 | 0 |
+
+**Lessons.**
+- Each consumer type gets its own overflow rule. "Keep latest" suits a person looking at a
+  screen. "Buffer, then error" suits a service that must see every tick. One rule for both
+  is wrong for one of them.
+- Put `onBackpressureLatest()` after `sample(...)`. `sample` signals an overflow error when
+  downstream has no demand, so the guard must sit below it.
+- Resumption has a memory cost. The server keeps unacknowledged frames for each
+  disconnected session until `sessionDuration` ends, so a long session duration multiplied
+  by many dropped clients is heap.
+- `rsocket-core` has had no release since February 2025. The team keeps the client behind
+  an `@RSocketExchange` interface and tracks Netty CVEs itself (see §8).

@@ -1274,16 +1274,6 @@ The server is an ordinary Boot application with an annotation, which is why it i
 
 Reach for it when a JVM estate outside Kubernetes needs a registry that is trivial to run. That same self-preservation lets stale entries linger, so clients must retry elsewhere rather than trusting the list, and the registry needs several peers across zones or it becomes the single point of failure it was meant to remove. Consul offers a stronger consistency model, and on Kubernetes the platform makes it unnecessary.
 
-### spring-retry
-**Short:** AOP-based retry for Spring: @Retryable with backoff policies and an @Recover fallback when attempts run out.
-**Kind:** tech
-**Lang:** java
-**Roles:** traffic-edge/rate-limiting-and-resilience @1, apis-frameworks/aop-middleware-and-scheduling @2
-
-It is AOP. `@Retryable` on a method has a proxy intercept the call and re-invoke it according to the configured exception types, maximum attempts and backoff policy, with `@Recover` naming the method that runs once attempts are exhausted. The proxy is also the first thing that bites, because an internal call from one method of a bean to another bypasses it entirely and the retry silently never happens. A `RetryTemplate` provides the same policies programmatically where annotations do not fit.
-
-Reach for it for genuinely transient failures such as a deadlock or optimistic-locking conflict on a write, a connection reset, or a 503. Always set a multiplier and random jitter on the backoff so retries from many instances do not synchronise into a thundering herd, retry only idempotent operations, and be careful retrying inside a transaction that is already doomed. Resilience4j is the fuller library when breakers, bulkheads and metrics are wanted alongside retry.
-
 ### tenacity
 **Short:** Python retry library: decorator-driven backoff, jitter, stop conditions and exception predicates; async-native.
 **Kind:** tech

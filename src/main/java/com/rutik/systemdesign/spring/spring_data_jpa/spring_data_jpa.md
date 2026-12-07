@@ -400,8 +400,9 @@ List<Order> orders = orderRepository.findAll();
 orders.forEach(o -> System.out.println(o.getItems().size())); // N extra SELECTs
 
 // --- SOLUTION A: JOIN FETCH in JPQL ---
-@Query("SELECT DISTINCT o FROM Order o JOIN FETCH o.items")
+@Query("SELECT o FROM Order o JOIN FETCH o.items")
 List<Order> findAllWithItems();
+// Hibernate 6+ removes duplicate parents from a fetch-join result itself; no DISTINCT needed.
 // Warning: MultipleBagFetchException if fetching >1 @OneToMany simultaneously
 
 // --- SOLUTION B: @EntityGraph ---
@@ -702,22 +703,23 @@ List<Post> posts = postRepository.findAll(); // 1 SELECT
 posts.forEach(p -> p.getComments().size());  // N SELECTs
 
 // FIX — JOIN FETCH
-@Query("SELECT DISTINCT p FROM Post p JOIN FETCH p.comments")
+@Query("SELECT p FROM Post p JOIN FETCH p.comments")
 List<Post> findAllWithComments();
-// Note: DISTINCT prevents duplicate Post instances from Cartesian join
+// Hibernate 6+ returns each Post once. A JPQL DISTINCT is now also sent to SQL,
+// where it only adds a sort or hash step, so leave it out.
 ```
 
 ### Pitfall 3: save() on Detached Entity Fires Unnecessary UPDATE
 
 ```java
-// BROKEN — passing a DTO-constructed entity to save() always triggers UPDATE
-// even if nothing changed, because Hibernate treats it as a detached entity merge
+// BROKEN — passing a DTO-constructed entity to save() runs merge(): a SELECT of the row,
+// then an UPDATE that copies EVERY field of the new object, so unset fields become NULL
 @Transactional
 public User updateEmail(Long id, String newEmail) {
     User user = new User();
     user.setId(id);           // detached — has ID but not managed
     user.setEmail(newEmail);
-    return userRepository.save(user); // triggers SELECT + UPDATE (all columns)
+    return userRepository.save(user); // SELECT + UPDATE: name, phone, ... overwritten with NULL
 }
 
 // FIX — load the managed entity first, then mutate
@@ -760,11 +762,12 @@ List<Order> findAll(); // throws MultipleBagFetchException
 @OneToMany
 private Set<Tag> tags; // Set = no duplicate concern, no "bag" semantic
 
-// FIX B — use @EntityGraph (Hibernate handles multi-collection fetch via subselect)
+// NOT A FIX — an @EntityGraph with two List collections is rendered as two LEFT JOINs
+// and throws the same MultipleBagFetchException
 @EntityGraph(attributePaths = {"items", "tags"})
 List<Order> findAll();
 
-// FIX C — fetch in two separate queries, join in memory
+// FIX B — fetch in two separate queries, join in memory
 List<Order> orders = orderRepository.findAllWithItems();
 orderRepository.findAllWithTags(); // populates L1 cache; Hibernate merges in memory
 ```
@@ -888,12 +891,12 @@ CrudRepository provides basic CRUD: save, findById, findAll, delete, count, exis
 **Q: How does Spring Data generate the SQL for a derived query method like findByEmailAndStatus?**
 **Short:** Spring Data parses the method name into a PartTree once at startup and compiles it into a cached JPA query.
 
-The whole translation happens once at startup, not per call. Spring Data parses the method name with PartTree: it strips the subject (findBy, countBy, etc.) and splits the predicate on And/Or/Between/LessThan etc., mapping each token to a JPA Criteria expression. The resulting PartTreeJpaQuery is compiled once and cached. On each invocation, Spring binds runtime parameters to the pre-built query. If a token does not match any field on the entity, startup fails with PropertyReferenceException — this means bugs are caught at boot, not at runtime.
+The whole translation happens once at startup, not per call. Spring Data parses the method name with PartTree: it strips the subject (findBy, countBy, etc.) and splits the predicate on And/Or/Between/LessThan etc., rendering each token as a JPQL predicate on the entity property. The resulting PartTreeJpaQuery is compiled once and cached. On each invocation, Spring binds runtime parameters to the pre-built query. If a token does not match any field on the entity, startup fails with PropertyReferenceException — this means bugs are caught at boot, not at runtime.
 
 **Q: What is the N+1 select problem and how do you fix it?**
 **Short:** N+1 means one query for parents plus one extra query per parent's lazy collection, fixed with JOIN FETCH or batch fetching.
 
-N+1 occurs when loading N parent entities triggers N additional SELECT statements to load their lazy-fetched child collections. For example, loading 100 Orders and then accessing each Order's items fires 1 + 100 = 101 queries. Fix options: (A) JOIN FETCH in JPQL loads everything in one query using a Cartesian JOIN, but can produce duplicate parent rows (use DISTINCT). (B) @EntityGraph generates a LEFT OUTER JOIN. (C) Setting hibernate.default_batch_fetch_size=25 causes Hibernate to use IN (?1,?2,...,?25) clauses, reducing 100 queries to 4. Choice depends on cardinality: JOIN FETCH for single collections; batch fetching for multiple or large collections.
+N+1 occurs when loading N parent entities triggers N additional SELECT statements to load their lazy-fetched child collections. For example, loading 100 Orders and then accessing each Order's items fires 1 + 100 = 101 queries. Fix options: (A) JOIN FETCH in JPQL loads everything in one query using a JOIN; the SQL result repeats each parent once per child, and Hibernate 6+ removes the duplicate parents itself, so no DISTINCT is needed. (B) @EntityGraph generates a LEFT OUTER JOIN. (C) Setting hibernate.default_batch_fetch_size=25 causes Hibernate to use IN (?1,?2,...,?25) clauses, reducing 100 queries to 4. Choice depends on cardinality: JOIN FETCH for single collections; batch fetching for multiple or large collections.
 
 **Q: What is the difference between FetchType.LAZY and FetchType.EAGER, and what are the risks of each?**
 **Short:** LAZY loads an association on first access; EAGER loads it immediately, risking Cartesian-product blowups on collections.
@@ -903,7 +906,7 @@ LAZY means the association is loaded on first access (generates an extra SELECT 
 **Q: What is a persistence context and what are the four entity states?**
 **Short:** The persistence context is a first-level cache with four entity states: transient, managed, detached, and removed.
 
-The persistence context is a first-level cache managed by the EntityManager within a transaction. It tracks all entities loaded or saved during that transaction. The four states are: Transient (new object, not associated with any row or context), Managed (associated with a row and tracked for dirty checking), Detached (was managed, context closed or entity evicted — changes not tracked), and Removed (scheduled for deletion on flush). Understanding states is critical: calling save() on a detached entity triggers a SELECT + UPDATE even if nothing changed; mutating a managed entity without calling save() still persists via dirty checking on flush.
+The persistence context is a first-level cache managed by the EntityManager within a transaction. It tracks all entities loaded or saved during that transaction. The four states are: Transient (new object, not associated with any row or context), Managed (associated with a row and tracked for dirty checking), Detached (was managed, context closed or entity evicted — changes not tracked), and Removed (scheduled for deletion on flush). Understanding states is critical: calling save() on a detached entity runs merge(), which always issues a SELECT and then an UPDATE for every field that differs, including fields the detached copy left null; mutating a managed entity without calling save() still persists via dirty checking on flush.
 
 **Q: What does @Modifying do, and when should you set clearAutomatically=true?**
 **Short:** @Modifying marks a @Query as UPDATE/DELETE, and clearAutomatically=true prevents stale reads from the first-level cache.
@@ -913,7 +916,7 @@ The persistence context is a first-level cache managed by the EntityManager with
 **Q: How does optimistic locking work with @Version?**
 **Short:** Optimistic locking adds a @Version column to every UPDATE's WHERE clause, throwing on a zero-row match from concurrent writes.
 
-You declare a @Version field (Long, Integer, or Timestamp) on the entity. Hibernate includes the version in every UPDATE: UPDATE user SET email=?, version=version+1 WHERE id=? AND version=?. If the WHERE clause matches zero rows (another transaction already incremented the version), Hibernate throws ObjectOptimisticLockingFailureException. The caller must catch this and retry or surface a conflict error to the user. This avoids holding a DB lock but requires application-level retry logic. Use optimistic locking when concurrent modification of the same row is rare. The @Version field is also used in @Modifying updates automatically if you include the entity's version in your query.
+You declare a @Version field (Long, Integer, or Timestamp) on the entity. Hibernate includes the version in every UPDATE: UPDATE user SET email=?, version=version+1 WHERE id=? AND version=?. If the WHERE clause matches zero rows (another transaction already incremented the version), Hibernate throws ObjectOptimisticLockingFailureException. The caller must catch this and retry or surface a conflict error to the user. This avoids holding a DB lock but requires application-level retry logic. Use optimistic locking when concurrent modification of the same row is rare. A bulk `@Modifying` JPQL UPDATE neither checks nor increments the version, so other transactions holding the old version will not see a conflict; add `version = version + 1` to its SET clause (or use HQL `update versioned`).
 
 **Q: When would you choose pessimistic locking over optimistic locking?**
 **Short:** Pessimistic locking beats optimistic locking under high contention, since retries would thrash instead of succeed.
@@ -999,7 +1002,7 @@ Spring Data JPA 4.0 added AOT repositories, enabled by default through `spring.a
 **Q: How do you test Spring Data JPA repositories?**
 **Short:** @DataJpaTest loads only the JPA slice with a rollback-per-test transaction and an embedded database by default.
 
-Use @DataJpaTest which loads only the JPA slice: entity classes, repositories, Flyway/Liquibase, and an embedded H2 database (unless replaced). It wraps each test in a transaction that rolls back after the test, keeping tests isolated. For testing against the real database engine (recommended for complex queries, JSON columns, window functions), use Testcontainers with @DynamicPropertySource to point spring.datasource.url at the container. Use AssertJ for fluent assertions on Optional and collections. Test projection methods by asserting that the returned DTO/interface only exposes declared fields. Test Specifications by verifying they return correct results for each predicate in isolation.
+Use @DataJpaTest which loads only the JPA slice: entity classes, repositories, Flyway/Liquibase, and an embedded H2 database (unless replaced). It wraps each test in a transaction that rolls back after the test, keeping tests isolated. For testing against the real database engine (recommended for complex queries, JSON columns, window functions), declare a Testcontainers `PostgreSQLContainer` field with `@ServiceConnection` and `@AutoConfigureTestDatabase(replace = NONE)`; Boot then points the DataSource at the container with no property wiring. Use AssertJ for fluent assertions on Optional and collections. Test projection methods by asserting that the returned DTO/interface only exposes declared fields. Test Specifications by verifying they return correct results for each predicate in isolation.
 
 **Q: What is the Open Session in View (OSIV) pattern and why is it controversial?**
 **Short:** Open Session in View keeps the EntityManager open through view rendering, which can starve the connection pool under load.
@@ -1009,7 +1012,7 @@ OSIV keeps the EntityManager (Session) open for the entire HTTP request lifecycl
 **Q: Why can `JOIN FETCH` with pagination trigger an in-memory paging warning, and how do you fix it?**
 **Short:** JOIN FETCH with pagination triggers Hibernate to paginate in memory, since a SQL LIMIT would cut a fetched collection mid-row.
 
-Hibernate cannot translate the limit to SQL once a collection fetch is in play, so it silently paginates in memory instead. A join to a one-to-many multiplies rows, and a SQL `LIMIT` would cut off rows mid-collection and return incomplete entities. Hibernate's defense is to fetch *all* matching rows and paginate *in memory* (logging `HHH000104: firstResult/maxResults specified with collection fetch; applying in memory`), which can load an enormous result set and OOM. The fix is to paginate in two steps: first query the *root* ids with the limit (no fetch), then fetch the full graph for those ids with `JOIN FETCH ... WHERE id IN :ids`; or use `@EntityGraph` with a separate count, or batch fetching (`@BatchSize`) instead of a fetch join. Treat the HHH000104 warning as a latent OOM, not noise.
+Hibernate cannot translate the limit to SQL once a collection fetch is in play, so it silently paginates in memory instead. A join to a one-to-many multiplies rows, and a SQL `LIMIT` would cut off rows mid-collection and return incomplete entities. Hibernate's defense is to fetch *all* matching rows and paginate *in memory* (logging `HHH90003004: firstResult/maxResults specified with collection fetch; applying in memory`), which can load an enormous result set and OOM. An `@EntityGraph` that names a collection does the same thing, because it is rendered as the same join. The fix is to paginate in two steps: first query the *root* ids with the limit (no fetch), then fetch the full graph for those ids with `JOIN FETCH ... WHERE id IN :ids`; or page the roots alone and load the collection with batch fetching (`@BatchSize` or `default_batch_fetch_size`). Set `hibernate.query.fail_on_pagination_over_collection_fetch=true` so the warning becomes an exception in tests. Treat it as a latent OOM, not noise.
 
 **Q: What is the difference between `getReferenceById` and `findById`, and when does it bite you?**
 **Short:** getReferenceById returns a lazy proxy with no SELECT, deferring EntityNotFoundException until the proxy is first accessed.
@@ -1160,7 +1163,7 @@ public final class OrderSpecs {
     }
 }
 
-// Usage — null specs are ignored by Spring's conjunction
+// Usage — a spec whose lambda returns a null Predicate adds no constraint
 Page<Order> results = orderRepository.findAll(
         Specification.where(OrderSpecs.status(status))
                      .and(OrderSpecs.createdAfter(from))
@@ -1242,7 +1245,7 @@ A related trap is `LazyInitializationException`: accessing `order.getItems()` in
 
 **Why prefer interface projections over fetching full entities for a list view?** Projections issue a narrower SELECT (only the named columns) and do not place a managed entity in the persistence context, so there is no lazy-loading surface and no dirty-checking overhead. For a 20-item page this turned 41 queries into 2 and removed all `LazyInitializationException` risk.
 
-**When do you use `JOIN FETCH` versus `@EntityGraph`?** Both produce a single query that eagerly loads associations. Use `JOIN FETCH` inside an explicit `@Query` when you want full control over the JPQL; use `@EntityGraph` to add eager fetching declaratively on top of a derived or paged query without writing JPQL. Note that `JOIN FETCH` with `Pageable` triggers in-memory pagination and a Hibernate warning, so for paged fetches prefer `@EntityGraph` or a two-step ID-then-fetch query.
+**When do you use `JOIN FETCH` versus `@EntityGraph`?** Both produce a single query that eagerly loads associations. Use `JOIN FETCH` inside an explicit `@Query` when you want full control over the JPQL; use `@EntityGraph` to add eager fetching declaratively on top of a derived or paged query without writing JPQL. Note that fetching a collection with `Pageable` triggers in-memory pagination and a Hibernate warning with either form, so for paged fetches use a two-step ID-then-fetch query or batch fetching. A to-one association (`order.customer`) is safe to fetch with paging.
 
 **How does `PESSIMISTIC_WRITE` differ from optimistic locking for inventory?** `PESSIMISTIC_WRITE` issues `SELECT ... FOR UPDATE`, taking a database row lock so concurrent transactions block until the first commits — correct for high-contention single rows like inventory counts. Optimistic locking (`@Version`) lets both reads proceed and fails the loser at commit, which is better for low-contention data where retries are cheap. Pessimistic locks should be held for the shortest possible transaction to avoid serializing throughput.
 

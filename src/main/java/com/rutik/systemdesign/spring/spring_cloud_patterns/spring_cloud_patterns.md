@@ -4,7 +4,7 @@
 
 | File | Topic | Q&As |
 |------|-------|------|
-| [gateway_server_webmvc.md](gateway_server_webmvc.md) | The servlet flavour of Spring Cloud Gateway: WebMvc.fn routes, `HandlerFilterFunction` filters, why blocking is legal here and fatal in WebFlux, virtual threads after JEP 491, and migrating a route set between the flavours | 18 |
+| [gateway_server_webmvc.md](gateway_server_webmvc.md) | The servlet flavour of Spring Cloud Gateway: WebMvc.fn routes, `HandlerFilterFunction` filters, why blocking is legal here and fatal in WebFlux, virtual threads after JEP 491, and migrating a route set between the flavours | 19 |
 
 ---
 
@@ -12,11 +12,11 @@
 
 Spring Cloud provides a curated suite of tools for building distributed systems on top of Spring Boot. Where a monolith handles cross-cutting concerns (routing, fault tolerance, load balancing, observability) inside a single process, microservices must handle them at the network layer. Spring Cloud externalizes these concerns into composable, declaratively configured components.
 
-The version this module is written against is the **Spring Cloud 2025.1.0 "Oakwood"** release train, which builds on Spring Framework 7 / Spring Boot 4. Spring Cloud versions by *train*, not per-artifact, so the one coordinate that matters is `spring-cloud-dependencies` imported as a BOM — every starter below then goes in without a version, and the train guarantees they agree with each other and with your Boot version.
+The version this module is written against is the **Spring Cloud 2026.0 "Paddington"** release train (2026.0.0 GA on 2026-11-20, train modules at 5.1.0), which is based on Spring Boot 4.2.0 and Spring Framework 7.1. Spring Cloud versions by *train*, not per artifact, so the one coordinate that matters is `spring-cloud-dependencies` imported as a BOM. Every starter below then goes in without a version, and the train keeps them in step with each other and with your Boot version.
 
-**Mind what the train supports versus what it is built against — they are different numbers.** Oakwood's compatibility matrix lists Spring Boot **"4.0.x, 4.1.x (Starting with 2025.1.2)"**, so a Spring Cloud service on Boot 4.1 is supported: 2025.1.2 (2026-06-11) "is compatible with Spring Boot 4.0.7 and introduces compatibility for Spring Boot 4.1.0". What each patch is *built against* is a single Boot patch — 2025.1.3 (2026-08-20) is based on Boot 4.0.8 — and that is the version `spring-cloud-dependencies` will manage for you. So the real hazard is BOM ordering, not a version ceiling: in Maven the first BOM to manage an artifact wins, so import `spring-boot-dependencies` **before** `spring-cloud-dependencies` if you want 4.1.x, or you will silently run 4.0.8 while believing otherwise. Stepping outside the supported generations altogether is never a compile error — dependency versions resolve at build time and Java links dynamically — so it surfaces at runtime as `NoSuchMethodError` or a subtly different auto-configuration.
+**Pick the train from the Boot minor, then mind the BOM order.** Paddington (2026.0.x) goes with Boot 4.2. The previous train, Oakwood (2025.1.x), supports Boot 4.0.x and, from 2025.1.2, 4.1.x. Each train patch is *built against* one Boot patch, and `spring-cloud-dependencies` manages that version for you. In Maven the first BOM to manage an artifact wins, so import `spring-boot-dependencies` **before** `spring-cloud-dependencies` when you want a later Boot patch than the train manages. If you do not, you silently run the train's Boot patch. A Boot minor outside the train's supported range is never a compile error: dependency versions resolve at build time and Java links classes at run time, so the mismatch shows up as `NoSuchMethodError` or a changed auto-configuration.
 
-**Check both official sources; they currently disagree.** The `spring-cloud-release` wiki's supported-versions table still lists Oakwood against Boot 4.0.x alone, while the compatibility matrix on the project page lists 4.0.x and 4.1.x. The wiki is the stale one. A team reading only the wiki concludes it is blocked from Boot 4.1 for a quarter it did not need to lose — so prefer the project page, and settle the question with an integration test that exercises your actual Gateway, LoadBalancer or Config-client paths rather than inferring support from a green build.
+**Check the release announcement as well as the project page.** The compatibility matrix on the Spring Cloud project page can lag a new train by weeks; at the 2026.0.0 GA it still listed Oakwood as the newest row. The GA announcement on the Spring blog states the Boot baseline. Then settle the question with an integration test that runs your real Gateway, LoadBalancer or Config-client paths, not with a green build.
 
 This module covers the six pillars of production Spring Cloud deployments:
 
@@ -39,7 +39,7 @@ Mental model: in a distributed system, the failure of one service must not casca
 
 Why it matters: without these patterns, a slow downstream service causes upstream thread pool exhaustion (the "thread starvation cascade"), a single unavailable service makes the entire application unresponsive, and debugging failures across 20 services without correlation IDs is effectively impossible.
 
-Key insight: reactive programming (WebFlux/Project Reactor) is not optional for Spring Cloud Gateway — it is the foundation. The gateway is built on Netty and Project Reactor; all filters and predicates are reactive. A single event loop thread handles thousands of concurrent connections, which is why blocking code inside a Gateway filter is catastrophic.
+Key insight: in the WebFlux flavour of Spring Cloud Gateway, reactive programming (Project Reactor) is the foundation. That flavour runs on Netty, and all its filters and predicates are reactive. A single event loop thread handles thousands of concurrent connections, which is why blocking code inside a Gateway filter is catastrophic.
 
 ---
 
@@ -248,9 +248,9 @@ sequenceDiagram
 
     Client->>Gateway: [1] Request arrives, no trace context
     Note over Gateway: traceId=abc123, spanId=s1
-    Gateway->>Order: [2] X-B3-TraceId: abc123\nX-B3-SpanId: s2\nX-B3-ParentSpanId: s1
+    Gateway->>Order: [2] traceparent: 00-abc123-s1-01\n(trace id, parent span s1, sampled)
     Note over Order: traceId=abc123, spanId=s2
-    Order->>Inventory: [3] X-B3-TraceId: abc123\nX-B3-SpanId: s3\nX-B3-ParentSpanId: s2
+    Order->>Inventory: [3] traceparent: 00-abc123-s2-01
     Note over Inventory: traceId=abc123, spanId=s3
     par [4] async span export
         Gateway-->>Zipkin: export span s1
@@ -405,9 +405,9 @@ resilience4j:
       orderServiceRetry:
         max-attempts: 3
         wait-duration: 500ms
-        retry-exceptions:
-          - java.net.ConnectException
-          - java.net.SocketTimeoutException
+        retry-exceptions:             # matched against the thrown type, not its cause
+          - org.springframework.web.client.ResourceAccessException  # RestClient wraps I/O errors in this
+          - feign.RetryableException    # Feign wraps I/O errors (and the 503 mapping below) in this
         ignore-exceptions:
           - com.example.ValidationException   # do not retry client errors
 
@@ -561,17 +561,18 @@ public class InventoryFeignConfig {
 
     @Bean
     public ErrorDecoder errorDecoder() {
+        ErrorDecoder defaults = new ErrorDecoder.Default();
         return (methodKey, response) -> {
             if (response.status() == 404) {
                 return new ProductNotFoundException("Product not found");
             }
             if (response.status() == 503) {
+                // Feign rejects a null Request, and a bare null retryAfter is ambiguous (Long vs Date)
                 return new RetryableException(
                     response.status(), "Service unavailable",
-                    Request.HttpMethod.GET, null, null);
+                    response.request().httpMethod(), (Long) null, response.request());
             }
-            return new FeignException.FeignClientException(
-                response.status(), "Client error", null, null, null);
+            return defaults.decode(methodKey, response);
         };
     }
 }
@@ -671,13 +672,10 @@ eureka:
 ### Micrometer Tracing
 
 ```xml
+<!-- Boot 4: brings micrometer-tracing-bridge-brave and the Zipkin reporter -->
 <dependency>
-    <groupId>io.micrometer</groupId>
-    <artifactId>micrometer-tracing-bridge-brave</artifactId>
-</dependency>
-<dependency>
-    <groupId>io.zipkin.reporter2</groupId>
-    <artifactId>zipkin-reporter-brave</artifactId>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-zipkin</artifactId>
 </dependency>
 ```
 
@@ -685,10 +683,12 @@ eureka:
 management:
   tracing:
     sampling:
-      probability: 1.0      # 1.0 = 100% sampling (dev); use 0.1 in production
-  zipkin:
-    tracing:
-      endpoint: http://zipkin:9411/api/v2/spans
+      probability: 1.0      # 1.0 = 100% sampling (dev); the default is 0.1
+    propagation:
+      type: W3C             # the default; set B3 or B3_MULTI for older Zipkin clients
+    export:
+      zipkin:
+        endpoint: http://zipkin:9411/api/v2/spans
 
 logging:
   pattern:
@@ -727,7 +727,7 @@ public class OrderProcessingService {
 
 **Eureka in a multi-datacenter deployment.** Two AWS regions (us-east-1, eu-west-1) each run a Eureka server cluster. Services in each region register with their local Eureka server. Eureka servers peer-replicate to each other. In a regional failure, local services continue serving from their local registry (AP characteristic) with stale entries — acceptable because the traffic fails over at DNS/Route53 level anyway.
 
-**Distributed tracing for incident investigation.** A customer reports a slow checkout (4 seconds). The team queries Zipkin with the trace ID from the customer's HTTP response header (`X-B3-TraceId`). The trace shows: Gateway (10ms) -> order-service (3900ms) -> inventory-service (3850ms). Inventory service span shows a slow database query (3800ms). The trace isolates the root cause in under 2 minutes; without tracing, the investigation would have taken hours of log grepping.
+**Distributed tracing for incident investigation.** A customer reports a slow checkout (4 seconds). The team queries Zipkin with the trace ID that a gateway filter copies into an `X-Trace-Id` response header (Boot does not add one by default). The trace shows: Gateway (10ms) -> order-service (3900ms) -> inventory-service (3850ms). Inventory service span shows a slow database query (3800ms). The trace isolates the root cause in under 2 minutes; without tracing, the investigation would have taken hours of log grepping.
 
 ---
 
@@ -796,7 +796,7 @@ public class OrderProcessingService {
 
 ```java
 // BROKEN: blocking database call on a Netty event loop thread.
-// Netty has a small, fixed thread pool (~2x CPU cores).
+// Reactor Netty has a small, fixed pool: max(4, CPU cores) event-loop threads.
 // A single blocking call can stall hundreds of concurrent requests.
 @Component
 public class ApiKeyFilter implements GlobalFilter {
@@ -985,11 +985,11 @@ public class OrderService {
 public class AsyncConfig {
 
     @Bean
-    public Executor tracingExecutor(ObservationRegistry observationRegistry) {
-        // ContextExecutorService propagates Micrometer context (including trace) across threads
+    public ExecutorService tracingExecutor() {
+        // Captures ThreadLocal context (current Observation and span) at submit time
         return ContextExecutorService.wrap(
             Executors.newFixedThreadPool(10),
-            () -> ContextSnapshot.captureAll(observationRegistry)
+            ContextSnapshotFactory.builder().build()
         );
     }
 }
@@ -1044,8 +1044,9 @@ JUnit 5 `WireMockExtension`, which does not depend on any Spring Cloud artifact.
 | spring-cloud-starter-loadbalancer | Client-side load balancing | Resolves `lb://` URIs from any `DiscoveryClient` |
 | spring-cloud-starter-netflix-eureka-server | Service registry server | AP system; peer-to-peer replication |
 | spring-cloud-starter-netflix-eureka-client | Service registry client | Self-registration, heartbeat |
-| micrometer-tracing-bridge-brave | Distributed tracing (Brave/B3) | Zipkin-native propagation |
-| zipkin-reporter-brave | Zipkin span exporter | Async UDP/HTTP export |
+| spring-boot-starter-zipkin | Boot 4 starter for Brave tracing with Zipkin export | Endpoint under `management.tracing.export.zipkin.*` |
+| micrometer-tracing-bridge-brave | Brave tracer behind Micrometer Tracing | Boot produces W3C `traceparent` by default; set `management.tracing.propagation.type` for B3 |
+| zipkin-reporter-brave | Zipkin span exporter | Sends spans to Zipkin over HTTP in batches |
 | micrometer-tracing-bridge-otel | OpenTelemetry bridge | Use for Jaeger/OTLP export |
 | Redis | Rate limiter backend for Gateway | `spring-boot-starter-data-redis-reactive` required |
 | Zipkin / Jaeger | Distributed trace UI and storage | Zipkin: simpler; Jaeger: more features, CNCF |
@@ -1057,8 +1058,8 @@ JUnit 5 `WireMockExtension`, which does not depend on any Spring Cloud artifact.
 ## 12. Interview Questions with Answers
 
 **Q: What is the role of Spring Cloud Gateway and how does it differ from a traditional reverse proxy like Nginx?**
-**Short:** Spring Cloud Gateway is a programmatic, reactive gateway on WebFlux, unlike Nginx's static declarative config.
-Spring Cloud Gateway is a programmatic, reactive API gateway built on Spring WebFlux and Project Reactor. Unlike Nginx, which is configured with static declarative rules, Spring Cloud Gateway executes Java code in filters and predicates, enabling dynamic routing, deep Spring Security integration, service-discovery-aware load balancing via `lb://` URIs, and full access to the Spring application context. The tradeoff is performance: Nginx has lower latency (C vs JVM) for simple proxying. Gateway is preferred when routing logic requires custom Java code or deep Spring ecosystem integration.
+**Short:** Spring Cloud Gateway runs Java filters inside a Spring app (WebFlux or WebMVC flavour); Nginx runs static declarative config.
+Spring Cloud Gateway is a programmable API gateway that ships in two flavours: a reactive one on Spring WebFlux and Project Reactor, and a servlet one on Spring MVC. Unlike Nginx, which is configured with static declarative rules, Spring Cloud Gateway executes Java code in filters and predicates, enabling dynamic routing, deep Spring Security integration, service-discovery-aware load balancing via `lb://` URIs, and full access to the Spring application context. The tradeoff is performance: Nginx has lower latency (C vs JVM) for simple proxying. Gateway is preferred when routing logic requires custom Java code or deep Spring ecosystem integration.
 
 **Q: What is the difference between GlobalFilter and GatewayFilter in Spring Cloud Gateway?**
 **Short:** A GlobalFilter runs on every route; a GatewayFilter applies only to routes that explicitly declare it.
@@ -1086,7 +1087,7 @@ Spring Cloud Sleuth (last line 3.1, shipped through the Spring Cloud 2021.0.x tr
 
 **Q: How does B3 propagation work and what headers are involved?**
 **Short:** B3 propagates trace context via X-B3-TraceId, SpanId, ParentSpanId, and Sampled headers across HTTP calls.
-B3 is a trace context propagation format originated by Zipkin. Four headers carry context across HTTP calls: `X-B3-TraceId` — a 64-bit or 128-bit hex string identifying the entire distributed trace (same across all services for one logical request); `X-B3-SpanId` — a 64-bit hex string identifying the current unit of work (changes at each service boundary); `X-B3-ParentSpanId` — the span ID of the caller (used to build the trace tree); `X-B3-Sampled` — 1 or 0, indicating whether this trace should be recorded. Every service must propagate these headers to all downstream calls; missing propagation creates disconnected traces. In async code (CompletableFuture, reactive pipelines), the trace context must be explicitly transferred to the new thread/scheduler.
+B3 is a trace context propagation format originated by Zipkin. Four headers carry context across HTTP calls: `X-B3-TraceId` — a 64-bit or 128-bit hex string identifying the entire distributed trace (same across all services for one logical request); `X-B3-SpanId` — a 64-bit hex string identifying the current unit of work (changes at each service boundary); `X-B3-ParentSpanId` — the span ID of the caller (used to build the trace tree); `X-B3-Sampled` — 1 or 0, indicating whether this trace should be recorded. Every service must propagate these headers to all downstream calls; missing propagation creates disconnected traces. In async code (CompletableFuture, reactive pipelines), the trace context must be explicitly transferred to the new thread/scheduler. Spring Boot with Micrometer Tracing does not send B3 by default: it produces the W3C `traceparent` header and accepts W3C, B3 and B3 multi-header on input. Set `management.tracing.propagation.type=B3` only when a downstream tracer reads nothing else.
 
 **Q: How would you implement weighted canary routing in Spring Cloud Gateway?**
 **Short:** Define two routes sharing a Weight predicate group so Gateway splits traffic by percentage between them.
@@ -1116,7 +1117,7 @@ The built-in `RequestRateLimiter` filter uses a token bucket algorithm backed by
 
 **Q: What happens when a Feign client method throws an exception vs. returns an error HTTP response?**
 **Short:** FeignException isn't retried by default; a custom ErrorDecoder must map specific statuses to RetryableException.
-By default, Feign maps HTTP 4xx/5xx responses to `FeignException` subclasses. This does NOT trigger Resilience4j retry by default because `FeignException` is not in the `retry-exceptions` list. To retry on 503, you must configure a custom `ErrorDecoder` that maps 503 to a `RetryableException`. Conversely, if the underlying HTTP connection throws a `SocketTimeoutException` (checked exception wrapping), Feign propagates it, and if `SocketTimeoutException` is in `retry-exceptions`, Resilience4j will retry. The gotcha: if you configure retry on `FeignException`, ALL Feign errors trigger retry, including 400 Bad Request — which is never retryable and will just waste resources. Always configure specific exception types and ignore client-error exceptions explicitly.
+By default, Feign maps HTTP 4xx/5xx responses to `FeignException` subclasses. This does NOT trigger Resilience4j retry by default because `FeignException` is not in the `retry-exceptions` list. To retry on 503, configure a custom `ErrorDecoder` that maps 503 to a `RetryableException`, and put `feign.RetryableException` in `retry-exceptions`. I/O errors take the same path: Feign catches the `IOException` (a `ConnectException` or a `SocketTimeoutException`) and throws a `RetryableException` that wraps it. Resilience4j matches the thrown type, so listing `java.net.SocketTimeoutException` in `retry-exceptions` never matches a Feign call. The gotcha: if you configure retry on `FeignException`, ALL Feign errors trigger retry, including 400 Bad Request — which is never retryable and will just waste resources. Always configure specific exception types and ignore client-error exceptions explicitly.
 
 **Q: How would you implement rate limiting per user rather than per IP in Spring Cloud Gateway?**
 **Short:** Implement a custom KeyResolver bean that extracts the authenticated user id instead of the client IP.
@@ -1194,9 +1195,9 @@ Nothing fails to compile, which is the whole problem. The two annotations share 
 Keep Resilience4j for anything with state or a window. The core annotations are deliberately narrow: `@Retryable` re-invokes a failing method with backoff and jitter, and `@ConcurrencyLimit(n)` caps how many threads may be inside a method at once (with `n = 1` acting as an exclusive lock on the bean). Neither remembers anything between calls, so neither can implement a **circuit breaker** — which needs a sliding window of results, a failure-rate and slow-call-rate threshold, and CLOSED/OPEN/HALF_OPEN transitions. The same goes for a rate limiter, a time limiter, and a thread-pool bulkhead that genuinely hands the blocking call to another thread. The practical split: reach for core for a single flaky dependency where a retry and a concurrency cap are the whole answer, and it costs you no dependency at all; reach for Resilience4j the moment you need to stop calling a broken service rather than merely call it more carefully. They compose — a core `@ConcurrencyLimit` around a Resilience4j-wrapped call is perfectly reasonable — but pick per concern, not per project.
 
 **Q: What actually decides which Spring Boot version a Spring Cloud service runs?**
-**Short:** BOM import order, not the train. Oakwood supports Boot 4.0.x and 4.1.x from 2025.1.2, but each patch is built against one Boot patch and manages that version by default.
+**Short:** The Boot minor picks the train (4.2 to Paddington 2026.0, 4.0 and 4.1 to Oakwood 2025.1); then BOM import order picks the Boot patch.
 
-BOM ordering, and people mistake it for a version ceiling. Spring Cloud is versioned as a *train*, and Oakwood's compatibility matrix lists Spring Boot "4.0.x, 4.1.x (Starting with 2025.1.2)" — so Boot 4.1 with Spring Cloud is supported, and the 2025.1.2 announcement says it "introduces compatibility for Spring Boot 4.1.0". What each patch is *built against* is one specific Boot patch: 2025.1.3 of 2026-08-20 is based on Boot 4.0.8. Since in Maven the first BOM to manage an artifact wins, importing `spring-cloud-dependencies` before `spring-boot-dependencies` silently gives you Boot 4.0.8, which is where the belief that the train "pins" you comes from. Declare the Boot BOM first to run 4.1.x. The genuinely dangerous move is going *outside* the supported generations, because that is never a compile error — versions resolve at build time and Java links dynamically — so it fails at runtime with `NoSuchMethodError` or a quietly changed auto-configuration. Verify the combination with an integration test through your real Gateway or Config-client paths, and note that the `spring-cloud-release` wiki's supported-versions table is stale where the project page's matrix is current.
+Two things decide it. First, the Boot minor picks the Spring Cloud train: Paddington (2026.0.x, GA 2026-11-20) is based on Boot 4.2.0, and Oakwood (2025.1.x) supports Boot 4.0.x and, from 2025.1.2, 4.1.x. Second, each train patch is built against one Boot patch, and `spring-cloud-dependencies` manages that patch. In Maven the first BOM to manage an artifact wins, so if you import `spring-cloud-dependencies` before `spring-boot-dependencies`, you get the train's Boot patch, not the one you declared. That is where the belief that the train "pins" you comes from. Declare the Boot BOM first to run a later patch. The dangerous move is a Boot minor outside the train's range, because that is never a compile error. Versions resolve at build time and Java links classes at run time, so it fails at run time with `NoSuchMethodError` or a changed auto-configuration. Read the train's GA announcement for its Boot baseline, because the project page's matrix can lag a new train, and verify the pair with an integration test through your real Gateway or Config-client paths.
 
 ---
 
@@ -1205,8 +1206,8 @@ BOM ordering, and people mistake it for a version ceiling. Spring Cloud is versi
 1. Never write blocking code inside a Spring Cloud Gateway filter. Use reactive repositories (R2DBC), `Mono.fromCallable(...).subscribeOn(Schedulers.boundedElastic())`, or pre-compute and cache the blocking result.
 2. Always define a fallback method for every `@CircuitBreaker` annotation. Use overloaded fallback signatures to distinguish between circuit-open exceptions (`CallNotPermittedException`) and other errors.
 3. Set `minimum-number-of-calls` to at least 10 for circuit breakers in production. A circuit that opens on 1 failure causes more harm than a slow service.
-4. Use `lb://service-name` URIs in Feign clients and Gateway routes. Never hardcode IP addresses or hostnames that bypass service discovery.
-5. Configure `fail-fast` and meaningful `minimum-number-of-calls` values for circuit breakers based on actual traffic volume. Low-traffic services need smaller windows; high-traffic services need larger windows.
+4. Address services by registry name: `lb://service-name` in Gateway routes and the `name` attribute (with no `url`) in `@FeignClient`. Never hardcode IP addresses or hostnames that bypass service discovery.
+5. Size `sliding-window-size` and `minimum-number-of-calls` for circuit breakers from actual traffic volume. Low-traffic services need smaller windows; high-traffic services need larger windows.
 6. Use a `KeyResolver` that identifies users (not just IPs) for rate limiting in Gateway. Shared NAT IPs can cause many legitimate users to be rate-limited together.
 7. Set sampling probability to 0.1–0.2 (10–20%) in production for Micrometer Tracing. 100% sampling at high traffic volumes can overwhelm the Zipkin/Jaeger collector. Use higher sampling rates for specific services under investigation.
 8. Propagate trace context in all async code paths (CompletableFuture, virtual threads, reactive pipelines) using context-propagating executor wrappers.
@@ -1510,10 +1511,9 @@ filters:
 @SpringBootApplication
 @EnableDiscoveryClient
 public class InventoryServiceApplication {
-    // Eureka registers this instance with metadata
-    // including health endpoint: /actuator/health
-    // Gateway's lb://inventory-service load-balances only HEALTHY instances
-    // (Spring Cloud LoadBalancer filters out DOWN instances every 30s)
+    // The Eureka client returns only UP instances, so lb://inventory-service skips DOWN ones
+    // after the next registry fetch (default 30s). The status follows /actuator/health only
+    // with eureka.client.healthcheck.enabled=true; otherwise a running instance reports UP.
 }
 ```
 

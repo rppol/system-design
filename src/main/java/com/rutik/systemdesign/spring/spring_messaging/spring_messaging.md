@@ -242,7 +242,7 @@ public class KafkaProducerConfig {
         Map<String, Object> config = new HashMap<>();
         config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, "localhost:9092");
         config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+        config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class);
         // Idempotent producer: dedupes broker-side retries. On since Kafka 3.0 --
         // this line documents intent, it does not change the default.
         config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
@@ -297,7 +297,7 @@ public class KafkaConsumerConfig {
         config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "localhost:9092");
         config.put(ConsumerConfig.GROUP_ID_CONFIG, "order-service");
         config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
+        config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JacksonJsonDeserializer.class);
         // Disable auto-commit for manual control
         config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         // Limit records per poll — critical for back-pressure
@@ -370,7 +370,7 @@ public ShareConsumerFactory<String, OrderEvent> shareConsumerFactory() {
     Map<String, Object> config = new HashMap<>();
     config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "localhost:9092");
     config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-    config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
+    config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JacksonJsonDeserializer.class);
     return new DefaultShareConsumerFactory<>(config);
 }
 
@@ -1076,7 +1076,7 @@ At-least-once means the broker may deliver a message more than once — a duplic
 
 The most common cause is the consumer taking longer than max.poll.interval.ms to process a batch. The broker interprets this as a dead consumer and triggers a rebalance, causing all in-progress messages to be redelivered — producing duplicates. The fix is to reduce max.poll.records so that total processing time per poll stays well below max.poll.interval.ms. A safe formula is: max.poll.records = max.poll.interval.ms / avg_processing_time_ms, with a 50% safety margin. Other causes include session.timeout.ms being too low for the network, GC pauses causing the poll loop to stall, or a consumer crashing. Monitoring consumer lag and rebalance events via Micrometer is essential for early detection.
 
-**Q: Explain the role of the Dead Letter Topic (DLT) in Spring Kafka and how @RetryableTopic implements retry semantics.**
+**Q: What role does the Dead Letter Topic (DLT) play in Spring Kafka, and how does @RetryableTopic implement retry semantics?**
 **Short:** @RetryableTopic chains delayed retry topics and routes to the Dead Letter Topic only once all retries are exhausted.
 
 A Dead Letter Topic holds messages that could not be processed successfully after all retry attempts. @RetryableTopic creates a chain of retry topics (e.g., orders-retry-0, orders-retry-1) each with a configured delay. When processing fails, the framework publishes the message to the next retry topic rather than immediately retrying on the original topic. This prevents blocking the main partition while waiting for a backoff delay. After all retry attempts are exhausted, the message is published to the DLT. A @DltHandler method can alert operators or store the message for manual replay. The key advantage over synchronous retry is that the main consumer continues processing other messages during the backoff period.
@@ -1111,7 +1111,7 @@ A DLX is a regular exchange designated to receive messages that are rejected by 
 
 In AUTO mode, Spring AMQP automatically acknowledges the message when the listener method returns without exception, and automatically NACK's (with requeue configured by the container) on exception. This is simpler but less flexible — you cannot conditionally NACK based on the exception type. In MANUAL mode, the consumer controls acknowledgement by injecting Channel and the delivery tag, then explicitly calling channel.basicAck() or channel.basicNack(). MANUAL mode is required when you need to differentiate transient failures (requeue=true) from permanent failures (requeue=false, route to DLX), or when you need to ack only after a side-effect (DB write) succeeds.
 
-**Q: Explain Spring Cloud Stream's functional programming model.**
+**Q: How does Spring Cloud Stream's functional programming model work?**
 **Short:** Consumer, Supplier, and Function beans are wired to destinations by the binder, keeping business logic framework-free.
 
 You expose standard Java functional beans and the binder wires them to destinations: Consumer<T> to consume, Supplier<T> to produce, Function<T,R> to do both. The binder discovers these beans and wires them to topics or queues based on the bean name and spring.cloud.stream.bindings configuration. The advantage is that the business logic is pure Java functions with no framework annotations — they are easily unit-testable without a Spring context. The binder handles serialization, error handling, and retry. The functional model also supports reactive types (Flux<T>, Mono<T>) for reactive stream processing.
@@ -1139,7 +1139,7 @@ Use Testcontainers with KafkaContainer to start a real Kafka broker in Docker. A
 **Q: What is exactly-once semantics in Kafka and how does Spring Kafka achieve it?**
 **Short:** The container's KafkaTransactionManager, enabled by transaction-id-prefix, puts consumed offsets and produced records in one Kafka transaction; @Transactional alone does not.
 
-Kafka's exactly-once semantics (EOS) prevents duplicates and lost messages across a produce → consume → produce pipeline. Spring Kafka supports EOS through the listener container's transaction manager. When enabled: (1) The `KafkaProducer` is configured as an idempotent transactional producer (`enable.idempotence=true`, `transactional.id=...`). (2) The container owns the transaction: when it has a `KafkaAwareTransactionManager` (Boot auto-configures a `KafkaTransactionManager` and sets it on the listener container factory once `spring.kafka.producer.transaction-id-prefix` is set), it begins a Kafka transaction before calling the `@KafkaListener`, sends the consumed offsets into it with `sendOffsetsToTransaction`, and commits the offsets and the downstream produce together. A method-level `@Transactional` alone does not add the consumer offsets to the transaction. If the listener throws, the transaction aborts, so the produced messages are discarded and the offsets are not committed. On retry, the consumer re-processes the same message. Config: `spring.kafka.producer.transaction-id-prefix=tx-` and `spring.kafka.consumer.isolation-level=read_committed` (consumers only see committed messages). Limitation: EOS adds ~20-30% throughput overhead and requires a Kafka broker ≥ 0.11.
+Kafka's exactly-once semantics (EOS) prevents duplicates and lost messages across a produce → consume → produce pipeline. Spring Kafka supports EOS through the listener container's transaction manager. When enabled: (1) The `KafkaProducer` is configured as an idempotent transactional producer (`enable.idempotence=true`, `transactional.id=...`). (2) The container owns the transaction: when it has a `KafkaAwareTransactionManager` (Boot auto-configures a `KafkaTransactionManager` and sets it on the listener container factory once `spring.kafka.producer.transaction-id-prefix` is set), it begins a Kafka transaction before calling the `@KafkaListener`, sends the consumed offsets into it with `sendOffsetsToTransaction`, and commits the offsets and the downstream produce together. A method-level `@Transactional` alone does not add the consumer offsets to the transaction. If the listener throws, the transaction aborts, so the produced messages are discarded and the offsets are not committed. On retry, the consumer re-processes the same message. Config: `spring.kafka.producer.transaction-id-prefix=tx-` and `spring.kafka.consumer.isolation-level=read_committed` (consumers only see committed messages). Limitation: EOS adds ~20-30% throughput overhead. Spring Kafka runs only the EOS v2 mode (KIP-447, `exactly_once_v2`), which needs brokers 2.5 or newer, a bar every Kafka 4.x cluster clears.
 
 **Q: What is Spring AMQP's dead letter exchange (DLX) pattern and how do you implement retry with backoff?**
 **Short:** A RetryInterceptor with exponential backoff retries locally before the recoverer publishes the exhausted message to the DLQ.

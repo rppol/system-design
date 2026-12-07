@@ -5,8 +5,8 @@ flavour: Netty, `Mono`, `GlobalFilter`. This file is the other half — the Serv
 is a `HandlerFilterFunction`, and **a blocking call inside a filter is legal rather than
 fatal**. That last clause is why the flavour exists; understand it before anything else here.
 
-Version baseline: Spring Boot **4.1.x** (GA 2026-06-10), Spring Framework **7.x**, Spring
-Cloud **2025.1.0 "Oakwood"**, Java **25 LTS**.
+Version baseline: Spring Boot **4.2.x** (4.2.0 GA 2026-11-19), Spring Framework **7.1**, Spring
+Cloud **2026.0 "Paddington"** (Gateway 5.1.0), Java **25 LTS**.
 
 ---
 
@@ -21,8 +21,8 @@ documentation site, and — almost entirely — a vocabulary:
 | Servlet | `spring-cloud-starter-gateway-server-webmvc` | Tomcat/Jetty + WebMvc.fn | `spring.cloud.gateway.server.webmvc.*` |
 
 Both are `org.springframework.cloud`. The bare `spring-cloud-starter-gateway` is the legacy
-coordinate, stopping at the 4.3.5 line while the renamed server starters carry the current
-5.0.x stream. The bare `spring.cloud.gateway.*` property prefix is likewise gone: every route,
+coordinate, stopping at the 4.3.5 line while the renamed server starters carry the 5.x
+stream (5.1.0 in the 2026.0 train). The bare `spring.cloud.gateway.*` property prefix is likewise gone: every route,
 filter toggle and header setting lives under one of the two `server.<flavour>` subtrees.
 
 Genuinely shared: the **route model** (id, uri, predicates, filters, metadata, order), the
@@ -116,7 +116,8 @@ chain `.GET(path, http())` or `.route(predicate, http())`, then `.before(...)`,
 `.filter(...)`, `.after(...)`, `.build()`). Both coexist, with `order` deciding precedence.
 
 A route `uri` may use the schemes `http`, `https`, `forward`, `fn`, `stream`, `no`, and `lb`
-(load-balanced, requires `spring-cloud-starter-loadbalancer`). Each resolves through a
+(load-balanced, requires `spring-cloud-starter-loadbalancer`). From Gateway 5.1, `ws` and `wss`
+proxy WebSockets when `spring-boot-starter-websocket` is on the classpath. Each resolves through a
 `<scheme>HandlerFunctionDefinition` bean at startup — also the extension point for your own.
 
 ---
@@ -418,10 +419,13 @@ for 150,000 mostly-idle subscribers, where no per-connection thread exists even 
 | Rate limiting | Redis token bucket, YAML key-resolver | Bucket4j, key resolver Java-DSL only |
 | HTTP client tuning | `…webflux.httpclient.*` | Boot `spring.http.client.*` |
 | Global filter | `GlobalFilter` bean | Servlet `Filter`, or `RouterFunction.filter()` |
-| WebSocket proxying / client backpressure | Yes | **No** |
+| WebSocket proxying | Yes | Yes from Gateway 5.1 (2026.0), with `spring-boot-starter-websocket` |
+| Client backpressure | Yes | **No** |
 
-**The last row ends arguments.** If the gateway must proxy WebSocket upgrades, the servlet
-flavour is not a candidate, and no virtual-thread reasoning changes that.
+**The last row ends arguments.** If backpressure must reach the client, the servlet flavour
+is not a candidate, and no virtual-thread reasoning changes that. WebSocket routes are no longer
+a blocker on Gateway 5.1, but a servlet WebSocket session has no backpressure either: a slow
+reader fills `send-buffer-size-limit` (512KB by default) and the gateway closes the session.
 
 ---
 
@@ -432,8 +436,8 @@ not worth it; the team's fluency, tooling and on-call habits are servlet-shaped;
 gateway code a Spring MVC developer can read on day one. Java 21+ with
 `spring.threads.virtual.enabled` is effectively a prerequisite.
 
-**Do NOT use `-webmvc` when** you must proxy WebSocket upgrades or need backpressure
-propagated to the client; when you are below Java 21 with no path to virtual threads *and*
+**Do NOT use `-webmvc` when** you need backpressure propagated to the client, or you must proxy
+WebSocket upgrades on a train older than 2026.0 (Gateway 5.0 and earlier have no WebSocket support); when you are below Java 21 with no path to virtual threads *and*
 expect more than a few hundred concurrent in-flight requests (200 platform threads is a real
 ceiling); or when a filter calls into native code on every request — JNI/FFM frames still pin
 the carrier, so virtual threads stop helping exactly where you needed them.
@@ -443,7 +447,8 @@ the carrier, so virtual threads stop helping exactly where you needed them.
 with extra steps — or the reactive-only dependencies exist solely to satisfy the gateway.
 
 **Do NOT migrate when:**
-- WebSocket routes exist, or a very large number of idle long-lived connections do.
+- WebSocket routes exist and you cannot move to Gateway 5.1, or WebSocket clients read slower than
+  the backend sends. Or a very large number of idle long-lived connections exist.
 - Filters use Reactor for genuine composition — `Flux` fan-out, `zip`, windowing — rather than
   as an async wrapper. That code has no servlet equivalent; it would be rewritten, not ported.
 - The only complaint is "Reactor is hard". Team training is cheaper than an edge rewrite.
@@ -659,8 +664,12 @@ When a Servlet container receives `application/x-www-form-urlencoded` it merges 
 Four steps in increasing cost. First, swap `spring-cloud-starter-gateway-server-webflux` for `-webmvc` and turn on `spring.threads.virtual.enabled=true`. Second, rename `spring.cloud.gateway.server.webflux.*` to `…webmvc.*`; predicates, `StripPrefix`, `RewritePath`, header filters, and `CircuitBreaker` all carry over unchanged. Third, move timeouts from `…webflux.httpclient.*` to Boot's `spring.http.client.*`, and change `Retry`'s `statuses` to `series`. Fourth — the real work — rewrite every custom filter: `GlobalFilter` becomes an ordered servlet `Filter` or a composed-`RouterFunction` filter, `GatewayFilter` becomes a `HandlerFilterFunction`, and every reactive rate-limit config becomes a Bucket4j `AsyncProxyManager` plus a Java-DSL key resolver. Migrate one route at a time behind a weighted split rather than in a big bang, and treat WebSocket routes as a hard blocker: the servlet flavour does not proxy them.
 
 **Q: Which capabilities does the WebMVC gateway simply not have?**
-**Short:** WebSocket proxying and client-facing backpressure are absent, and Retry has no `statuses` parameter — only `series`.
-Three real gaps. WebSocket proxying is unsupported, and that alone disqualifies the flavour for any gateway fronting upgrade traffic — no amount of virtual-thread reasoning changes it. Backpressure cannot propagate from the downstream to the client, because Servlet semantics have no equivalent of the reactive stack's demand signalling; a slow client on a large response is absorbed by buffers rather than by upstream demand. And the `Retry` filter takes `series` rather than `statuses`, so a rule expressed as "retry exactly on 503" has to be widened to the 5xx series or moved into an exception list. Everything else in the parent module's route catalogue — predicates, path filters, header filters, circuit breaker, token relay — has a servlet equivalent.
+**Short:** Client-facing backpressure is absent, Retry documents `series` rather than `statuses`, and WebSocket proxying needs Gateway 5.1 or later.
+Three real gaps. WebSocket proxying arrived only in Gateway 5.1 (the 2026.0 train); on 5.0 and earlier it is unsupported, and that alone disqualifies the flavour for a gateway that fronts upgrade traffic. Backpressure cannot propagate from the downstream to the client, because Servlet semantics have no equivalent of the reactive stack's demand signalling; a slow client on a large response is absorbed by buffers rather than by upstream demand. And the `Retry` filter takes `series` rather than `statuses`, so a rule expressed as "retry exactly on 503" has to be widened to the 5xx series or moved into an exception list. Everything else in the parent module's route catalogue — predicates, path filters, header filters, circuit breaker, token relay — has a servlet equivalent.
+
+**Q: How does the WebMVC gateway proxy a WebSocket route, and what does not carry over from HTTP routes?**
+**Short:** Add `spring-boot-starter-websocket` and use a `ws://`, `wss://` or `lb://` URI; filters touch only the handshake, and there is no backpressure.
+WebSocket proxying came to the servlet flavour in Gateway 5.1 (Spring Cloud 2026.0). Add `spring-boot-starter-websocket`, then point a route at a `ws` or `wss` URI. An `http`, `https` or `lb` route also works: a request with `Upgrade: websocket` is proxied as a WebSocket. In the Java DSL the handler is `HandlerFunctions.websocket()`. The gateway connects to the backend before it completes the client handshake, so an unreachable backend gives the client `502 Bad Gateway`. Request filters such as `StripPrefix`, `AddRequestHeader` and `TokenRelay` apply to the handshake only. Body filters, `Retry` and `CircuitBreaker` do nothing once the session is open. Three defaults cause most incidents. A browser on another origin gets `403` until you list it in `spring.cloud.gateway.server.webmvc.websocket.allowed-origins`. A message over `max-message-size` (64KB) closes the session with status `1009`. A slow reader fills `send-buffer-size-limit` (512KB) and the gateway closes the session, because servlet WebSocket has no backpressure. Ping frames are not relayed, so check backend liveness with an application heartbeat.
 
 **Q: Which artifact does the CircuitBreaker filter need on the servlet stack?**
 **Short:** `spring-cloud-starter-circuitbreaker-reactor-resilience4j` — the reactor name is a Spring Cloud CircuitBreaker detail, not a sign of the wrong gateway.
@@ -671,8 +680,8 @@ The `CircuitBreaker` filter is documented against `spring-cloud-starter-circuitb
 The filter selects at runtime: `GatewayRetryFilterFunctions` when Spring Retry is present, `FrameworkRetryFilterFunctions` otherwise, backed by the retry support added to Spring Framework 7 core. Spring Retry has been placed in maintenance-only mode and its branch of the filter will eventually be removed, so new code should not depend on which one it happened to get — a transitive dependency dragging Spring Retry onto the classpath silently changes the implementation under you. Set `spring.cloud.gateway.server.webmvc.use-framework-retry-filter=true` to pin the Framework implementation regardless. Parameters are `retries`, `methods`, `series`, `exceptions`, `cacheBody`, and `backoff` with delay `firstBackoff * factor^n` capped at `maxBackoff`. If you set `cacheBody: true` you must also apply the `adaptCachedBody` filter, or the retried request goes downstream with an empty body.
 
 **Q: You are choosing a gateway flavour for a greenfield service. How do you decide?**
-**Short:** Decide on your filter code and your team, not on throughput — pick WebMVC unless you need WebSockets, backpressure, or already write Reactor fluently.
-Ask three questions in order. Do any routes proxy WebSocket upgrades, or need backpressure propagated to the client? If yes, it is WebFlux and the decision is over. Do your filters need to call something blocking — JDBC, a synchronous vendor SDK, an opaque-token introspection client? If yes, WebMVC, because the alternative is either a reactive rewrite of a dependency you do not own or a `boundedElastic` offload that reinstates thread-per-request with worse ergonomics. Otherwise, pick what the team debugs well: servlet stack traces are linear and `MockMvc` is familiar, whereas Reactor's assembly-time stack traces cost real on-call minutes. Throughput is the wrong tiebreaker at gateway scale — both flavours will saturate a downstream long before they saturate themselves, and virtual threads removed the concurrency argument that used to settle it.
+**Short:** Decide on your filter code and your team, not on throughput. Pick WebMVC unless you need client backpressure or already write Reactor fluently.
+Ask three questions in order. Does any route need backpressure propagated to the client, including WebSocket clients that read slower than the backend sends? If yes, it is WebFlux and the decision is over. Plain WebSocket routes are not a blocker on Gateway 5.1 (2026.0) and later. Do your filters need to call something blocking — JDBC, a synchronous vendor SDK, an opaque-token introspection client? If yes, WebMVC, because the alternative is either a reactive rewrite of a dependency you do not own or a `boundedElastic` offload that reinstates thread-per-request with worse ergonomics. Otherwise, pick what the team debugs well: servlet stack traces are linear and `MockMvc` is familiar, whereas Reactor's assembly-time stack traces cost real on-call minutes. Throughput is the wrong tiebreaker at gateway scale — both flavours will saturate a downstream long before they saturate themselves, and virtual threads removed the concurrency argument that used to settle it.
 
 **Q: Why does Spring Security cause 400 responses before any route matches on a WebMVC gateway?**
 **Short:** Spring Security's StrictHttpFirewall rejects URLs containing `%2F`, `//`, or backslashes, and it runs in the servlet filter chain ahead of route matching.
@@ -705,7 +714,9 @@ Adding `spring-boot-starter-security` does two things at once. It auto-configure
    per-instance, so N replicas silently grant every client N times the intended quota. Pin the
    retry implementation with `use-framework-retry-filter: true` for the same reason: neither
    default should be inherited by accident.
-9. Check for WebSocket routes before anything else in a migration assessment — a hard blocker.
+9. Check for WebSocket routes and backpressure needs first in a migration assessment. WebSocket
+   routes block a move to `-webmvc` before Gateway 5.1; on 5.1, check message sizes against
+   `max-message-size` (64KB) and slow readers against `send-buffer-size-limit`.
    `subscribeOn(Schedulers.boundedElastic())` in a filter is the strongest signal the other way.
 
 ---

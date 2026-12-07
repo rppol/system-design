@@ -1,7 +1,8 @@
 # Spring Boot 4 Migration
 
-> Baseline for this module: **Spring Boot 4.1.x** (4.1.0 GA 2026-06-10) on **Spring Framework
-> 7.0.8**, Java 17–26 with JDK 25 recommended. Spring Boot 4.0.0 went GA on **2025-11-20**.
+> Baseline for this module: **Spring Boot 4.2.x** (4.2.0 GA 2026-11-19) on **Spring Framework
+> 7.1.0**, Java 17 to 27 with JDK 25 recommended. Spring Boot 4.1.0 went GA on 2026-06-10 and
+> 4.0.0 on **2025-11-20**.
 > Every version, artifact id, property name and recipe id below is the one that is live today.
 
 ## 1. Concept Overview
@@ -183,7 +184,7 @@ flowchart LR
         ac3 --> run3["Migrations run"]:::old
     end
 
-    subgraph b4 ["Spring Boot 4.1"]
+    subgraph b4 ["Spring Boot 4.2"]
         direction LR
         modA["spring-boot-flyway<br/>org.springframework.boot.flyway"]:::newmod
         modB["spring-boot-webmvc"]:::newmod
@@ -232,21 +233,23 @@ Before a single line changes, find out what your dependencies allow. This step d
 the migration is a two-week project or a two-quarter one.
 
 ```
-Spring Boot 4.1.0 GA          2026-06-10   Framework 7.0.8, Java 17-26
-Spring Boot 4.0.0 GA          2025-11-20   Framework 7.0.x, Java 17-25
-Spring Cloud 2025.1 "Oakwood" 2025.1.2 (2026-06-11) compatible with Boot 4.0.7,
-                              "introduces compatibility for Spring Boot 4.1.0"
-                              2025.1.3 (2026-08-20) is based on Boot 4.0.8
-Spring AI 2.0.0 GA            2026-06-12   requires Boot 4.0 / 4.1 on Framework 7.0
-Spring Batch 6.0 GA           2025-11-19   ships with Boot 4
-GraalVM native-image          25 or later required by Boot 4
+Spring Boot 4.2.0 GA            2026-11-19   Framework 7.1.0, Java 17-27
+Spring Boot 4.1.0 GA            2026-06-10   Framework 7.0.x, Java 17-26
+Spring Boot 4.0.0 GA            2025-11-20   Framework 7.0.x, Java 17-25
+Spring Cloud 2026.0 "Paddington" 2026.0.0 (2026-11-20), the train for Boot 4.2
+Spring Cloud 2025.1 "Oakwood"   Boot 4.0.x, and 4.1.x from 2025.1.2 (2026-06-11)
+                                2025.1.3 (2026-08-20) is based on Boot 4.0.8
+Spring AI 2.0.0 GA              2026-06-12   requires Boot 4 (2.1.0 GA 2026-11-20)
+Spring Batch 6.0 GA             2025-11-19   ships with Boot 4 (6.1 GA 2026-11-19)
+GraalVM native-image            25 or later required by Boot 4
 ```
 
-**The Spring Cloud question is the one people get wrong in both directions.** The official
-compatibility matrix lists the 2025.1 train against "Spring Boot Generation 4.0.x, 4.1.x
-(Starting with 2025.1.2)", so a Boot 4.1 service with Spring Cloud is supported. What is *also*
-true is that each patch release is *built against* a specific Boot version — 2025.1.3 is based
-on Boot 4.0.8 — so the BOM you import manages Boot 4.0.8 unless you override it.
+**The Spring Cloud question is the one people get wrong in both directions.** Each train
+covers a range of Boot generations. The official compatibility matrix lists the 2025.1 train
+against "Spring Boot Generation 4.0.x, 4.1.x (Starting with 2025.1.2)", and Boot 4.2 gets its
+own train, 2026.0 "Paddington" (2026.0.0 GA 2026-11-20). What is *also* true is that each patch
+release is *built against* a specific Boot version (2025.1.3 is based on Boot 4.0.8), so the
+BOM you import manages that Boot version unless you override it.
 
 ```xml
 <!-- Order matters: the FIRST BOM that manages an artifact wins in Maven. -->
@@ -255,14 +258,14 @@ on Boot 4.0.8 — so the BOM you import manages Boot 4.0.8 unless you override i
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-dependencies</artifactId>
-            <version>4.1.0</version>          <!-- declared first -> Boot 4.1.0 wins -->
+            <version>4.2.0</version>          <!-- declared first -> Boot 4.2.0 wins -->
             <type>pom</type>
             <scope>import</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-dependencies</artifactId>
-            <version>2025.1.3</version>       <!-- built against Boot 4.0.8 -->
+            <version>2026.0.0</version>       <!-- the train for Boot 4.2 -->
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -521,11 +524,11 @@ form.
 | Item | Status | What to do |
 |---|---|---|
 | **Undertow** | **Removed.** Boot 4 requires a Servlet 6.1 baseline "with which Undertow is not yet compatible", so the starter and the embedded-server option are both gone | Move to Tomcat 11 or Jetty before you start |
-| **Spock** | **Removed in 4.0** (Spock did not support Groovy 5), then **restored in 4.1** with Spock 2.4 | If you are going to 4.1, nothing to do. If you stopped at 4.0, this is a reason to go to 4.1 |
+| **Spock** | **Removed in 4.0** (Spock did not support Groovy 5), then **restored in 4.1** with Spock 2.4 | If you are going to 4.1 or later, nothing to do. If you stopped at 4.0, this is a reason to move on |
 | **Spring Session Hazelcast** | Removed from Boot; "now under the leadership of the Hazelcast team" | Move the session store to Redis or JDBC, or wire the repository by hand against the Hazelcast team's artifact |
 | **Spring Session MongoDB** | Removed from Boot; now led by the MongoDB team | Same |
 | **`HttpHeaders` as a `MultiValueMap`** | Framework 7.0: "This class no longer extends the `MultiValueMap` contract"; `HttpHeaders#asMultiValueMap` exists as an immediately `@Deprecated` fallback | Fix the call sites; do not lean on the fallback |
-| **`RestTemplate`** | Documentation-deprecated in Framework 7.0, **formally `@Deprecated` as of 7.1**, removal scheduled for 8.0 (not yet scheduled) | Not urgent, but new code should use `RestClient` |
+| **`RestTemplate`** | Documentation-deprecated in Framework 7.0, **`@Deprecated(since = "7.1", forRemoval = true)` in 7.1**, removal planned for 8.0 (no date yet). Boot 4.2 also deprecates `RestTemplateBuilder` and `TestRestTemplate` | New code uses `RestClient` and `RestTestClient`; rewrite old call sites as a background task |
 
 The Spock row is the reason to check *both* 4.0 and 4.1 notes rather than only the migration
 guide. A removal in one minor and a restoration in the next is invisible if you read only the
@@ -556,8 +559,8 @@ support was removed in Batch **5.0** (2022). And the XML namespace configuration
 not removed** — a Batch 5 XML codebase still runs on 6.0 with warnings.
 
 **Spring Security 7** has its own recipe,
-`org.openrewrite.java.spring.security7.UpgradeSpringSecurity_7_0`. **Spring AI 2.0** requires
-Boot 4.0 or 4.1 and is therefore blocked on this migration rather than blocking it.
+`org.openrewrite.java.spring.security7.UpgradeSpringSecurity_7_0`. **Spring AI 2.x** requires
+Boot 4 and is therefore blocked on this migration rather than blocking it.
 
 ---
 
@@ -596,7 +599,8 @@ found Spock support removed in 4.0, and paused the migration for two months. Spo
 restored in 4.1. Reading the 4.1 release notes alongside the 4.0 migration guide would have
 turned a two-month pause into a decision to skip 4.0 entirely and go straight to 4.1. The
 support dates make the same case: 4.0.x OSS support ends 2026-12-31, so a team landing on 4.0
-in October 2026 gets about two months of OSS patches, while 4.1.x runs to 2027-07-31.
+in October 2026 gets about two months of OSS patches, while 4.1.x runs to 2027-07-31 and 4.2.x
+to 2027-12-31.
 
 ---
 
@@ -604,15 +608,15 @@ in October 2026 gets about two months of OSS patches, while 4.1.x runs to 2027-0
 
 ### Migrate Now vs Stay on 3.5
 
-| Dimension | Boot 4.1 | Boot 3.5 |
+| Dimension | Boot 4.2 | Boot 3.5 |
 |---|---|---|
-| OSS support | 4.1.x until 2027-07-31, commercial to 2028-07-31. 4.0.x OSS ends 2026-12-31, commercial 2027-12-31 | Ended 2026-06-30 (last OSS patch 3.5.16); commercial support to 2032-06-30 |
-| Java | 17–26, JDK 25 recommended | 17–24 |
+| OSS support | 4.2.x until 2027-12-31, commercial to 2028-12-31. 4.1.x OSS ends 2027-07-31; 4.0.x OSS ends 2026-12-31 | Ended 2026-06-30 (last OSS patch 3.5.16); commercial support to 2032-06-30 |
+| Java | 17 to 27, JDK 25 recommended | 17 to 24 |
 | Jakarta EE | 11 (Servlet 6.1, JPA 3.2, Hibernate 7.4) | 10 |
 | Jackson | 3 (`tools.jackson`) | 2 (`com.fasterxml.jackson`) |
 | Null safety | JSpecify throughout | Spring's own `@Nullable` |
-| Spring AI 2.0 | Supported | **Not supported** — requires Boot 4.0/4.1 |
-| gRPC | Auto-configured natively in 4.1 | Standalone or community starter |
+| Spring AI 2.x | Supported | **Not supported**, requires Boot 4 |
+| gRPC | Auto-configured natively since 4.1 | Standalone or community starter |
 | OpenTelemetry | `spring-boot-starter-opentelemetry` | Manual dependency trio |
 | Migration cost | Paid now, on your schedule | Paid later, on someone else's |
 
@@ -663,12 +667,12 @@ starters dominate, and neither is automatable.
 
 - **You are on Boot 3.5 and want supported open-source releases.** 3.5 OSS support ended on
   June 30, 2026, with 3.5.16 the last OSS patch. This is the default reason and it needs no other justification.
-- **You want Spring AI 2.0.** It requires Boot 4.0 or 4.1; there is no path on 3.5.
+- **You want Spring AI 2.x.** It requires Boot 4; there is no path on 3.5.
 - **You want first-class gRPC**, the `spring-boot-starter-opentelemetry` starter, or
   Framework 7's API versioning.
 - **You are on JDK 25 and want the JDK AOT cache.** Boot 4's packaging support is built around
   it. See [`spring_performance`](../spring_performance/spring_performance.md).
-- **You are starting a new service.** Start on 4.1; there is no migration to do.
+- **You are starting a new service.** Start on 4.2; there is no migration to do.
 - **Your JSpecify debt is real and you would rather pay it deliberately.** The upgrade forces a
   review of every nullable value the framework hands you. On a Kotlin codebase, that review is
   the single largest source of found bugs in the whole migration.
@@ -765,8 +769,8 @@ one. If the review genuinely cannot fit this quarter, defer the *migration*, not
 Spock support was removed in 4.0 and **restored in 4.1** once Spock 2.4 supported Groovy 5. A
 team that read only the 4.0 guide paused a migration for two months over a problem that 4.1
 fixed. The general rule: the migration guide tells you what 4.0 broke; the 4.1 release notes
-tell you what 4.1 fixed, added, or reintroduced. Both are required reading, and if you are
-migrating today you are migrating to 4.1, not 4.0.
+tell you what 4.1 fixed, added, or reintroduced. Read the notes for every minor between 3.5 and
+your target. If you are migrating today you are migrating to 4.2, not 4.0.
 
 ### Pitfall 9 — Discovering the Batch v5 restart wall mid-migration
 
@@ -782,9 +786,9 @@ means the only remaining options are abandoning the instances or standing a v5 r
 
 | Technology | Purpose | Note |
 |---|---|---|
-| Spring Boot 4.1.x | Target platform | 4.1.0 GA 2026-06-10; Framework 7.0.8; Java 17–26, JDK 25 recommended |
-| Spring Boot 4.0.x | Intermediate target | GA 2025-11-20; skip it if you can — 4.1 restores Spock and adds the OTel starter |
-| Spring Framework 7.0.x | Underlying framework | 7.0.9 current; 7.1 has milestones but no GA |
+| Spring Boot | Target platform | 4.2.0 GA 2026-11-19; Framework 7.1.0; Java 17 to 27, JDK 25 recommended |
+| Spring Boot 4.0.x | Intermediate target | GA 2025-11-20; skip it, 4.1 restored Spock and added the OTel starter |
+| Spring Framework | Underlying framework | 7.1.0 under Boot 4.2; Boot 4.0 and 4.1 use 7.0.x |
 | `spring-boot-properties-migrator` | Finds and temporarily migrates renamed properties | `runtime` scope; **remove after the migration** |
 | OpenRewrite `rewrite-maven-plugin` / `org.openrewrite.rewrite` | Runs the migration recipes | `mvn org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run`; Gradle `rewriteRun` |
 | `org.openrewrite.java.spring.boot4.UpgradeSpringBoot_4_0` | The top-level Boot 3→4 recipe | Package relocations, annotation renames, coordinates |
@@ -841,7 +845,7 @@ The class moved and the property is a string. Boot 4 split `spring-boot-autoconf
 **Q: Can you run Spring Cloud on Spring Boot 4.1 today?**
 **Short:** Yes. The official matrix supports the 2025.1 train on Boot 4.1.x from 2025.1.2 onward; the release wiki's table is stale, and holding at 4.0 leaves OSS patches only until 2026-12-31.
 
-Yes, and the interesting part is that two official sources disagree. The `spring-cloud-release` wiki's supported-versions table lists the 2025.1 "Oakwood" train against Boot 4.0.x only, while the project's own compatibility matrix says "Spring Boot Generation 4.0.x, 4.1.x (Starting with 2025.1.2)" and the 2025.1.2 announcement states it "introduces compatibility for Spring Boot 4.1.0". The wiki is the stale one. What remains true is that each patch is *built against* a specific Boot version (2025.1.3 is based on Boot 4.0.8), so importing `spring-cloud-dependencies` manages that Boot version unless your own BOM is declared first. Forcing the Boot BOM ahead of the train is never a compile error; it surfaces at runtime as `NoSuchMethodError` when a Spring Cloud path calls an API shape the newer Boot changed. Settle it with an integration test, not with a green build. Do not stay on Boot 4.0 to match the train's base patch: 4.0.x OSS support ends 2026-12-31 against 2027-07-31 for 4.1.x, so a team that stops at 4.0 has about two months of OSS patches left.
+Yes, and the interesting part is that two official sources disagree. The `spring-cloud-release` wiki's supported-versions table lists the 2025.1 "Oakwood" train against Boot 4.0.x only, while the project's own compatibility matrix says "Spring Boot Generation 4.0.x, 4.1.x (Starting with 2025.1.2)" and the 2025.1.2 announcement states it "introduces compatibility for Spring Boot 4.1.0". The wiki is the stale one. What remains true is that each patch is *built against* a specific Boot version (2025.1.3 is based on Boot 4.0.8), so importing `spring-cloud-dependencies` manages that Boot version unless your own BOM is declared first. Forcing the Boot BOM ahead of the train is never a compile error; it surfaces at runtime as `NoSuchMethodError` when a Spring Cloud path calls an API shape the newer Boot changed. Settle it with an integration test, not with a green build. Do not stay on Boot 4.0 to match the train's base patch: 4.0.x OSS support ends 2026-12-31 against 2027-07-31 for 4.1.x, so a team that stops at 4.0 has about two months of OSS patches left. Boot 4.2 does not use the 2025.1 train at all; it pairs with 2026.0 "Paddington" (2026.0.0 GA 2026-11-20).
 
 **Q: What was removed from Boot 4, and what came back?**
 **Short:** Undertow, Spring Session Hazelcast and Spring Session MongoDB are gone; Spock was removed in 4.0 and restored in 4.1.
@@ -876,7 +880,7 @@ Framework 7 revisited the type: "The `HttpHeaders` API has been revisited in 7.0
 **Q: Is `RestTemplate` deprecated, and when does it disappear?**
 **Short:** Documentation-deprecated in Framework 7.0, formally @Deprecated as of 7.1, and scheduled for removal in 8.0 — which is not yet scheduled.
 
-It is a staged deprecation, and the stage matters. Framework 7.0 says `RestTemplate` "was previously declared as 'feature complete'. As of Spring Framework 7.0, we have deprecated this type in our reference documentation, and we will mark it as officially `@Deprecated` in Spring Framework 7.1." Framework 7.1 then makes it formal: "`RestTemplate` and related types are formally deprecated as of 7.1. Their actual removal is scheduled for Spring Framework 8.0 (not yet scheduled)." So on Boot 4.1, which ships Framework 7.0.x, `RestTemplate` carries no `@Deprecated` in code at all. The practical guidance is unchanged either way — write new code against `RestClient`, and treat the rewrite of existing `RestTemplate` call sites as a background task rather than a migration blocker.
+It is a staged deprecation, and the stage matters. Framework 7.0 says `RestTemplate` "was previously declared as 'feature complete'. As of Spring Framework 7.0, we have deprecated this type in our reference documentation, and we will mark it as officially `@Deprecated` in Spring Framework 7.1." Framework 7.1 then makes it formal: "`RestTemplate` and related types are formally deprecated as of 7.1. Their actual removal is scheduled for Spring Framework 8.0 (not yet scheduled)." The class now carries `@Deprecated(since = "7.1", forRemoval = true)`. Boot 4.2 ships Framework 7.1.0 and also deprecates its own `RestTemplateBuilder` and `TestRestTemplate` support in favor of `RestClient` and `RestTestClient`, so a Boot 4.2 build shows removal warnings at every call site. On Boot 4.0 and 4.1, which ship Framework 7.0.x, `RestTemplate` carries no `@Deprecated` in code. The practical guidance is unchanged either way — write new code against `RestClient`, and treat the rewrite of existing `RestTemplate` call sites as a background task rather than a migration blocker.
 
 **Q: Which Spring Batch 6 change has to happen *before* you migrate, not during?**
 **Short:** Failed v5 job instances must be restarted to success or abandoned first, because the parameter format changed and v6 cannot restart them.
@@ -888,10 +892,10 @@ Clearing the backlog of failed job instances. The job-parameter serialization fo
 
 No, on both counts, and it is a useful example of how upgrade write-ups drift. JSR-352 support was removed in Spring Batch **5.0**, back in 2022, so attributing it to 6.0 misdates it by a whole major. The XML namespace configuration (`batch:` and `batch-integration:`) is *deprecated* in 6.0 with removal scheduled for v7, which means a Batch 5 XML codebase still runs on 6.0, with warnings. The same applies to `CommandLineJobRunner`, deprecated in favour of `CommandLineJobOperator`, and to `@EnableBatchProcessing(modular = true)`. The pattern is worth internalising for any migration: "deprecated" and "removed" are one word apart, they invert the plan, and secondary write-ups conflate them constantly.
 
-**Q: What is the Java and Jakarta EE baseline for Boot 4.1, and what does it force?**
-**Short:** Java 17 minimum through Java 26, Jakarta EE 11 with Servlet 6.1, Tomcat 11 and Hibernate 7.4; Servlet 6.1 is what removed Undertow.
+**Q: What is the Java and Jakarta EE baseline for Boot 4.2, and what does it force?**
+**Short:** Java 17 minimum through Java 27, Jakarta EE 11 with Servlet 6.1, Tomcat 11 and Hibernate 7.4; Servlet 6.1 is what removed Undertow.
 
-Boot 4.1 requires at least Java 17 and is compatible up to and including Java 26, with JDK 25 the recommended target. The platform baseline is Jakarta EE 11: Servlet 6.1, Jakarta Persistence 3.2, Jakarta Validation 3.1, Jakarta Annotation 3.0, on Tomcat 11.0 and Hibernate 7.4 (Boot 4.1.1 manages 7.4.5.Final; Boot 4.0.x shipped 7.1 and 7.2). The consequential item is Servlet 6.1, because that is precisely what removed Undertow: Boot 4 requires the 6.1 baseline "with which Undertow is not yet compatible." So if you run Undertow, moving to Tomcat 11 or Jetty is a prerequisite you complete before the migration starts, not a step inside it. Boot 4 also requires GraalVM native-image 25 or later if you build native images.
+Boot 4.2 requires at least Java 17 and is compatible up to and including Java 27, with JDK 25 the recommended target (Boot 4.1 stops at Java 26). The platform baseline is Jakarta EE 11: Servlet 6.1, Jakarta Persistence 3.2, Jakarta Validation 3.1, Jakarta Annotation 3.0, on Tomcat 11.0 and Hibernate 7.4 (Boot 4.2.0 manages 7.4.15.Final; Boot 4.0.x shipped 7.1 and 7.2). The consequential item is Servlet 6.1, because that is precisely what removed Undertow: Boot 4 requires the 6.1 baseline "with which Undertow is not yet compatible." So if you run Undertow, moving to Tomcat 11 or Jetty is a prerequisite you complete before the migration starts, not a step inside it. Boot 4 also requires GraalVM native-image 25 or later if you build native images.
 
 **Q: How would you sequence the work, and where does the effort actually go?**
 **Short:** Do the compiler-visible changes first because the build finds them, then hunt the silent ones deliberately — lost starters and renamed properties.
@@ -934,8 +938,9 @@ There are three good reasons and one bad one. Wait if a critical third-party sta
 8. **Read every JSpecify error rather than suppressing it.** Each one is a genuine question about
    nullability, and this is the only moment anything will ever force you to answer it.
 
-9. **Go straight to 4.1, not 4.0.** 4.1 restores Spock support, adds
-   `spring-boot-starter-opentelemetry`, and auto-configures gRPC. Context propagation to
+9. **Go straight to the current minor (4.2), not 4.0.** 4.1 restored Spock support, added
+   `spring-boot-starter-opentelemetry`, and auto-configures gRPC, and 4.2 has the longest OSS
+   window (to 2027-12-31). Context propagation to
    `@Async` still needs `spring.task.execution.propagate-context=true` (default `false`).
 
 10. **Verify Spring Cloud compatibility with an integration test, not a compatibility table.**

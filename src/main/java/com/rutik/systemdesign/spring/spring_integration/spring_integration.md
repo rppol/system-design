@@ -4,7 +4,7 @@
 > channels, endpoints, and the routing/transformation/aggregation primitives that
 > connect systems in-process and across protocols. How it works, when to reach for
 > it over plain `spring_messaging` (Kafka/RabbitMQ), and the Java DSL you write today.
-> Spring Integration 7.1 / Spring Boot 4.1.
+> Spring Integration 7.2 / Spring Boot 4.2.
 
 ---
 
@@ -239,7 +239,7 @@ back-pressure behavior of the seam without touching either endpoint.
 
 ### 6.1 A flow with the Java DSL
 
-The modern way to define flows is `IntegrationFlow` beans (Spring Integration 7.1):
+The modern way to define flows is `IntegrationFlow` beans (Spring Integration 7.2):
 
 ```java
 @Configuration
@@ -529,7 +529,7 @@ reach for `spring_messaging` when the hard part is *throughput through one broke
 | Concern | Tools |
 |---------|-------|
 | Core | `spring-integration-core`, `@EnableIntegration`, `IntegrationFlow` Java DSL |
-| Adapters | `spring-integration-file`, `-ftp`/`-sftp`, `-jms`, `-amqp`, `-http`, `-ip` (TCP/UDP), `-mqtt`, `-jdbc`, `-mail`, `-kafka` |
+| Adapters | `spring-integration-file`, `-ftp`/`-sftp`, `-jms`, `-amqp`, `-http`, `-ip` (TCP/UDP), `-mqtt-client` (HiveMQ client), `-jdbc`, `-mail`, `-kafka` |
 | Message stores | `JdbcMessageStore`, `RedisMessageStore`, `MongoDbMessageStore` (durable groups/claim check) |
 | Cluster coordination | `JdbcLockRegistry`, `RedisLockRegistry`, ZookeeperLockRegistry, `LockRegistryLeaderInitiator`, `JdbcMetadataStore` / `RedisMetadataStore` |
 | SI 7.1 modules | `spring-integration-grpc` (`GrpcInboundGateway`, `GrpcOutboundGateway`), `spring-integration-cloudevents` (`ToCloudEventTransformer`, `FromCloudEventTransformer`) |
@@ -574,7 +574,7 @@ service activators, adapters). Endpoints never call each other directly — they
 read from and write to channels, which is the pipes-and-filters decoupling. Adapters
 and gateways bridge this messaging model to external protocols.
 
-**Q: Explain the main channel types and how they affect threading.**
+**Q: How do the main channel types differ, and how does each one affect threading?**
 **Short:** `DirectChannel` runs synchronously inline, `QueueChannel` decouples via a poller, `ExecutorChannel` parallelizes, and pub-sub fans out.
 
 `DirectChannel` (the default) invokes the next endpoint synchronously on the sender's

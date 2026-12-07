@@ -38,7 +38,7 @@ Key insight: gRPC does not use `HttpServletRequest`, so none of Spring MVC's ser
 
 **Deadlines are absolute and propagate.** A deadline is a wall-clock instant, not a per-hop timeout. Set once on the client, it flows through the gRPC `Context` to every downstream call, and any hop that overruns fails fast with `DEADLINE_EXCEEDED`.
 
-**Errors are Status codes, not stack traces.** gRPC has 16 canonical `Status` codes. Mapping domain exceptions to the right code (and back) is the contract between services; leaking a raw exception as `UNKNOWN` destroys the caller's ability to react.
+**Errors are Status codes, not stack traces.** gRPC has 17 canonical `Status` codes (`OK` plus 16 error codes). Mapping domain exceptions to the right code (and back) is the contract between services; leaking a raw exception as `UNKNOWN` destroys the caller's ability to react.
 
 **Context propagation must be explicit across threads.** The gRPC `Context` and Micrometer's observation context are `ThreadLocal`-backed; crossing a thread pool (async handler, reactive scheduler) drops them unless you wrap the executor.
 
@@ -172,13 +172,13 @@ flowchart LR
     DUP["Duplicate key"] --> AEX["ALREADY_EXISTS (6)"]
     TO["Slow hop / overrun"] --> DE["DEADLINE_EXCEEDED (4)"]
     DOWN["Peer unreachable"] --> UNAV["UNAVAILABLE (14)"]
-    OTH["Uncaught exception"] --> INT["INTERNAL (13)"]
+    OTH["Uncaught exception"] --> INT["UNKNOWN (2)"]
 
     class IAE,VE,NF,AD,AUTH,DUP,TO,DOWN,OTH lossN
     class INV,NFC,PD,UAU,AEX,DE,UNAV,INT base
 ```
 
-A central `@GrpcAdvice` maps each domain exception to a canonical `Status`; anything unmapped falls through as `INTERNAL (13)`, which tells the caller nothing — the whole point of the mapping is to avoid that.
+A central `@GrpcAdvice` maps each domain exception to a canonical `Status`; anything unmapped falls through `Status.fromThrowable` as `UNKNOWN (2)`, which tells the caller nothing — the whole point of the mapping is to avoid that.
 
 ### Streaming call lifecycle
 
@@ -210,7 +210,7 @@ Spring Boot 4.1 provides dependency management for `io.github.ascopes:protobuf-m
 <parent>
   <groupId>org.springframework.boot</groupId>
   <artifactId>spring-boot-starter-parent</artifactId>
-  <version>4.1.1</version>
+  <version>4.2.0</version>
 </parent>
 
 <build>
@@ -496,7 +496,8 @@ ready. A pod that serves only gRPC and no HTTP has no actuator port to point an
 ### Client interceptor — inject a token on every outbound call
 
 ```java
-@net.devh.boot.grpc.client.interceptor.GrpcGlobalClientInterceptor
+@Component
+@GlobalClientInterceptor   // org.springframework.grpc.client; net.devh uses @GrpcGlobalClientInterceptor
 public class TokenClientInterceptor implements ClientInterceptor {
 
     private final TokenProvider tokens;
@@ -637,16 +638,19 @@ public void getUser(GetUserRequest req, StreamObserver<UserResponse> obs) {
   <artifactId>opentelemetry-exporter-otlp</artifactId></dependency>
 ```
 
-Under Boot 4.1 native gRPC, `ObservationGrpcClientInterceptor` is **auto-configured automatically whenever Micrometer is on the classpath** — no `@Bean` needed; disable it with `spring.grpc.client.observation.enabled=false` if you don't want it. The server side has no documented auto-configuration equivalent, so `ObservationGrpcServerInterceptor` still needs a manual `@Bean`:
+Under Boot native gRPC (4.1 and later), both observation interceptors are auto-configured whenever `micrometer-core` is on the classpath (for example through `spring-boot-starter-actuator`), so no `@Bean` is needed. `ObservationGrpcServerInterceptor` comes from `GrpcServerObservationAutoConfiguration` and `ObservationGrpcClientInterceptor` from the client equivalent. Turn either off with `spring.grpc.server.observation.enabled=false` or `spring.grpc.client.observation.enabled=false`. To pin the server span outermost, turn off the auto-configured one and register your own global interceptor:
 
 ```java
 import io.micrometer.core.instrument.binder.grpc.ObservationGrpcServerInterceptor;
+import org.springframework.grpc.server.GlobalServerInterceptor;
 
 @Configuration
 public class GrpcObservabilityConfig {
 
+    // with spring.grpc.server.observation.enabled=false
     @Bean
-    @Order(0)   // outermost server interceptor — times the entire call chain
+    @Order(0)   // outermost server interceptor, times the entire call chain
+    @GlobalServerInterceptor
     ObservationGrpcServerInterceptor grpcServerObservation(ObservationRegistry reg) {
         return new ObservationGrpcServerInterceptor(reg);
     }
@@ -778,6 +782,8 @@ UserResponse r = userStub.getUser(req);
 UserResponse r = userStub.withDeadlineAfter(200, TimeUnit.MILLISECONDS).getUser(req);
 ```
 ```yaml
+# net.devh starter only; Boot native has no channel deadline property,
+# so set the backstop in a @GlobalClientInterceptor that applies CallOptions.withDeadlineAfter
 grpc:
   client:
     user-service:
@@ -937,7 +943,7 @@ The server side has no dedicated Boot property for this — override it with a c
 | `grpc-client-spring-boot-starter` (net.devh) | Legacy community client autoconfig | `@GrpcClient`, `grpc.client.*`; Boot 4.0 and earlier |
 | `grpc-spring-boot-starter` security (net.devh) | Legacy `GrpcSecurity`, `@Secured` on gRPC | Bridges to `SecurityContextHolder` |
 | `protobuf-maven-plugin` (`io.github.ascopes`) | Boot-managed `.proto` codegen | Replaces the old `org.xolstice` plugin plus `os-maven-plugin` pairing |
-| `micrometer-core` (`binder.grpc.*`) | `Observation*Interceptor` for gRPC | Client interceptor auto-configured by Boot 4.1; server interceptor still manual |
+| `micrometer-core` (`binder.grpc.*`) | `Observation*Interceptor` for gRPC | Server and client interceptors auto-configured by Boot; opt out with `spring.grpc.server.observation.enabled` / `spring.grpc.client.observation.enabled` |
 | `micrometer-tracing-bridge-otel` | Trace bridge to OTLP | Exports to Tempo/Jaeger |
 | Envoy gRPC-Web filter | Browser to gRPC translation | For SPA clients |
 | `grpcurl` | CLI to call gRPC by reflection | The `curl` of gRPC; needs reflection service |
@@ -987,7 +993,7 @@ Lower `@Order` runs first and outermost, so the observation/tracing interceptor 
 
 **Q: How is trace context propagated across a gRPC call?**
 **Short:** The client interceptor serializes the trace into the W3C traceparent metadata key on the call.
-The client interceptor serializes the current trace into the W3C `traceparent` metadata key on the outgoing call. The `ObservationGrpcServerInterceptor` then deserializes that key and continues the span on the server, so one trace ID spans the entire call graph. Because it travels in gRPC `Metadata` (the header analog), this is identical in spirit to HTTP header propagation, just over gRPC. Register both interceptors from `micrometer-core`'s `binder.grpc` package.
+The client interceptor serializes the current trace into the W3C `traceparent` metadata key on the outgoing call. The `ObservationGrpcServerInterceptor` then deserializes that key and continues the span on the server, so one trace ID spans the entire call graph. Because it travels in gRPC `Metadata` (the header analog), this is identical in spirit to HTTP header propagation, just over gRPC. Both interceptors come from `micrometer-core`'s `binder.grpc` package, and Boot auto-configures both when that dependency is present.
 
 **Q: Why do gRPC calls fail with RESOURCE_EXHAUSTED on large payloads?**
 **Short:** grpc-java caps inbound messages at 4 MiB by default on both the server and the client.
@@ -1059,7 +1065,7 @@ Choose gRPC for internal service-to-service traffic where a strict typed contrac
 4. Put cross-cutting concerns in global interceptors, not method bodies: observation at order 0, auth at 100, authorization at 150, logging at 200, metrics innermost.
 5. Carry identity, trace, and tenant in `Metadata` and the gRPC `Context`; never smuggle them into the Protobuf message.
 6. Authenticate in an interceptor, authorize with `@Secured`/`@PreAuthorize` — keep the "who" and "may you" checks separate, mapping to `UNAUTHENTICATED` and `PERMISSION_DENIED`.
-7. Register `ObservationGrpcServerInterceptor` (still manual under Boot 4.1 native) alongside the auto-configured `ObservationGrpcClientInterceptor` so `traceparent` propagates across the whole gRPC call graph into your tracing backend.
+7. Keep `micrometer-core` on the classpath so Boot auto-configures both `ObservationGrpcServerInterceptor` and `ObservationGrpcClientInterceptor`, and `traceparent` propagates across the whole gRPC call graph into your tracing backend. Replace the server one with your own `@Order(0)` global bean only when it must run outermost.
 8. Prefer pagination or server streaming over raising `max-inbound-message-size`; a large limit lets one call OOM the process.
 9. Wrap any executor/async offload with `Context.current().wrap(...)` (and a context-propagating executor for Micrometer) so security and trace context survive the thread hop.
 10. Keep `.proto` field numbers stable and follow the schema-evolution rules from [gRPC & Protobuf (pure Java)](../../java/grpc_protobuf/grpc_protobuf.md); never renumber or reuse a field tag.
@@ -1091,21 +1097,19 @@ Shared interceptor registration in the starter's autoconfiguration:
 @AutoConfiguration
 public class PlatformGrpcAutoConfiguration {
 
-    @Bean @Order(0)
+    // spring.grpc.server.observation.enabled=false in the starter's defaults
+    @Bean @Order(0) @GlobalServerInterceptor
     ObservationGrpcServerInterceptor serverObservation(ObservationRegistry r) {
         return new ObservationGrpcServerInterceptor(r);   // outermost: full-call span
     }
-    @Bean @Order(100)
+    @Bean @Order(100) @GlobalServerInterceptor
     AuthServerInterceptor auth(JwtDecoder decoder) { return new AuthServerInterceptor(decoder); }
 
-    @Bean @Order(200)
+    @Bean @Order(200) @GlobalServerInterceptor
     LoggingServerInterceptor logging() { return new LoggingServerInterceptor(); }
 
-    @Bean
-    ObservationGrpcClientInterceptor clientObservation(ObservationRegistry r) {
-        return new ObservationGrpcClientInterceptor(r);
-    }
-    @Bean
+    // ObservationGrpcClientInterceptor is auto-configured by Boot
+    @Bean @GlobalClientInterceptor
     ServiceTokenClientInterceptor clientToken(TokenProvider p) {
         return new ServiceTokenClientInterceptor(p);      // injects service JWT on egress
     }

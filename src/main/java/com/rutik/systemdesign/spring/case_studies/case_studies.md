@@ -16,15 +16,14 @@ If you have time for three case studies before an interview, read these:
 
 ## Full Learning Path
 
-Studies are grouped by primary engineering concern, not product category.
+Studies are grouped by primary engineering concern, not product category. The groups run in dependency order: each study comes after the studies it builds on (see the Dependency Map). The game's Case Studies track uses this order.
 
-### Group 1: API Layer and Gateway
+### Group 1: Caching and Data Integrity
 
 | Study | Primary Concern | What It Teaches |
 |---|---|---|
-| [API Gateway](design_api_gateway.md) | Request routing, cross-cutting concerns | Spring Cloud Gateway predicates and filters, Resilience4j circuit breakers, JWT validation at the edge, dynamic route configuration via Config Server |
-| [Distributed Rate Limiter](design_distributed_rate_limiter_spring.md) | Token bucket, Redis sliding window | Lua scripting for atomic Redis operations, leaky-bucket vs sliding-window comparison, per-tenant and per-endpoint limits, Resilience4j RateLimiter integration |
-| [Multi-Tenant API](design_multitenant_api.md) | Tenant isolation, schema-per-tenant | TenantContext via ThreadLocal, Hibernate `MultiTenantConnectionProvider` switching `search_path`, `AbstractRoutingDataSource` for per-tier pools, JWT claim extraction, RLS compared as the cheaper alternative, per-tenant `AuthenticationManagerResolver` |
+| [Distributed Caching](design_distributed_caching.md) | Cache consistency, stampede prevention | Spring Cache abstraction, `RedisCacheManager`, cache-aside vs write-through, `@Cacheable(sync=true)` and its per-JVM limits, per-entry TTL jitter, multi-tier L1+L2 topology with Redis Pub/Sub invalidation |
+| [Idempotent Payment API](design_idempotent_payment_api.md) | Exactly-once semantics, distributed locks | Idempotency-key table keyed on (client_id, key), request-body hashing to catch key reuse, PostgreSQL `pg_advisory_xact_lock`, transactional outbox to Kafka, provider-side idempotency keys |
 
 ### Group 2: Security and Identity
 
@@ -32,12 +31,13 @@ Studies are grouped by primary engineering concern, not product category.
 |---|---|---|
 | [OAuth2 Authorization Server](design_oauth2_authorization_server.md) | OAuth2 / OIDC issuer, token lifecycle | Spring Authorization Server setup, PKCE flow, refresh token rotation, opaque vs JWT tokens, client credentials and authorization_code flows side by side |
 
-### Group 3: Data Integrity and Transactions
+### Group 3: API Layer and Gateway
 
 | Study | Primary Concern | What It Teaches |
 |---|---|---|
-| [Idempotent Payment API](design_idempotent_payment_api.md) | Exactly-once semantics, distributed locks | Idempotency-key table keyed on (client_id, key), request-body hashing to catch key reuse, PostgreSQL `pg_advisory_xact_lock`, transactional outbox to Kafka, provider-side idempotency keys |
-| [Distributed Caching](design_distributed_caching.md) | Cache consistency, stampede prevention | Spring Cache abstraction, `RedisCacheManager`, cache-aside vs write-through, `@Cacheable(sync=true)` and its per-JVM limits, per-entry TTL jitter, multi-tier L1+L2 topology with Redis Pub/Sub invalidation |
+| [API Gateway](design_api_gateway.md) | Request routing, cross-cutting concerns | Spring Cloud Gateway predicates and filters, Resilience4j circuit breakers, JWT validation at the edge, dynamic route configuration via Config Server |
+| [Distributed Rate Limiter](design_distributed_rate_limiter_spring.md) | Token bucket, Redis sliding window | Lua scripting for atomic Redis operations, leaky-bucket vs sliding-window comparison, per-tenant and per-endpoint limits, Resilience4j RateLimiter integration |
+| [Multi-Tenant API](design_multitenant_api.md) | Tenant isolation, schema-per-tenant | TenantContext via ThreadLocal, Hibernate `MultiTenantConnectionProvider` switching `search_path`, `AbstractRoutingDataSource` for per-tier pools, JWT claim extraction, RLS compared as the cheaper alternative, per-tenant `AuthenticationManagerResolver` |
 
 ### Group 4: Messaging and Events
 
@@ -52,13 +52,13 @@ Studies are grouped by primary engineering concern, not product category.
 |---|---|---|
 | [Batch Pipeline](design_batch_pipeline.md) | Chunk-oriented processing, partitioning | Spring Batch Job/Step/chunk model, local `TaskExecutor` partitioning across 8 threads (remote partitioning explicitly out of scope), skip/retry policies, JobRepository on PostgreSQL, restart via stable identifying job parameters |
 
----
-
 ### Group 6: AI and Tool Platforms
 
-| Case Study | Primary Concern | What It Teaches |
+| Study | Primary Concern | What It Teaches |
 |---|---|---|
 | [MCP Tool Platform](design_mcp_tool_platform.md) | Model-facing tool APIs, OAuth 2.1 resource server | `@McpTool`/`@McpResource`/`@McpPrompt` on ordinary beans, scope-filtered `tools/list`, RFC 8693 token exchange instead of passthrough, progressive disclosure for large catalogues, handle-based state. |
+
+---
 
 ## Cross-Cutting / Shared Primitives
 
@@ -78,21 +78,23 @@ These files in `cross_cutting/` cover infrastructure patterns used across multip
 Read from top to bottom; an arrow means "the lower study builds on patterns introduced above."
 
 ```
-design_oauth2_authorization_server
-    |
-    +---> design_multitenant_api         (tenant identity encoded in JWT claims)
-    |
-    +---> design_api_gateway             (JWT validation delegated to auth server)
-              |
-              +---> design_distributed_rate_limiter_spring
-                                         (rate limiting embedded at gateway layer)
-
 design_distributed_caching
     |
     +---> design_idempotent_payment_api  (Redis patterns: atomic check-and-set, locks)
     |
     +---> design_realtime_notification_service
                                          (Redis pub/sub for WebSocket fan-out)
+
+design_oauth2_authorization_server
+    |
+    +---> design_api_gateway             (JWT validation delegated to auth server)
+    |         |
+    |         +---> design_distributed_rate_limiter_spring
+    |                                    (rate limiting embedded at gateway layer)
+    |
+    +---> design_multitenant_api         (tenant identity encoded in JWT claims)
+    |
+    +---> design_mcp_tool_platform       (OAuth 2.1 resource server, RFC 8693 token exchange)
 
 design_event_driven_microservice
     |

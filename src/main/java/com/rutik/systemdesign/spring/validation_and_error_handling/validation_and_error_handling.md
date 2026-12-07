@@ -5,7 +5,7 @@
 Spring's validation and error handling stack combines the **Jakarta Validation** specification (3.1, implemented by Hibernate Validator 9.x) with Spring MVC's exception resolution pipeline and the RFC 9457 `ProblemDetail` error model. Two naming points, because both show up in older material and in interview questions: the constraint annotations live in `jakarta.validation.constraints`, not `javax.validation.constraints`; and the specification is versioned as Jakarta Validation 3.1, not as a JSR number — "JSR-380" named Bean Validation 2.0, the last release before the move to Jakarta EE, and no Jakarta-era version has a JSR.
 
 Key components:
-- **Jakarta Validation 3.1** — constraint annotations (`@NotNull`, `@Size`, `@Pattern`, custom `@ConstraintValidator`)
+- **Jakarta Validation 3.1** — constraint annotations (`@NotNull`, `@Size`, `@Pattern`, custom constraints built from `@Constraint` + a `ConstraintValidator`)
 - **`@Valid`** — triggers Jakarta Validation on a method parameter (Spring MVC, WebFlux)
 - **`@Validated`** — Spring wrapper; adds validation groups + enables method-level validation on non-`@Controller` beans via AOP
 - **`MethodValidationPostProcessor`** — enables `@Validated` method validation on services/repositories
@@ -59,7 +59,7 @@ Key components:
 | `@NotEmpty` | String, Collection, Map, Array | Not null and not empty |
 | `@NotBlank` | String | Not null, not empty, not whitespace-only |
 | `@Size(min, max)` | String, Collection, Array | Length/size within range |
-| `@Min(value)` / `@Max(value)` | Integer, Long | Numeric range |
+| `@Min(value)` / `@Max(value)` | Integral types, BigDecimal, BigInteger | Numeric range |
 | `@DecimalMin` / `@DecimalMax` | BigDecimal, String | Inclusive/exclusive decimal range |
 | `@Pattern(regexp)` | String | Regex match |
 | `@Email` | String | Valid email format |
@@ -128,16 +128,18 @@ flowchart TD
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
-    A["Exception thrown in Controller"] --> B["1. @ExceptionHandler on the same controller"]
-    B -->|"not handled"| C["2. @ExceptionHandler in @ControllerAdvice (ordered by @Order)"]
-    C -->|"not handled"| D["3. ResponseEntityExceptionHandler - Boot 3 ProblemDetail base class"]
-    D -->|"not handled"| E["4. DefaultHandlerExceptionResolver - 500 response"]
+    A("Exception thrown<br/>in controller") --> B("1. @ExceptionHandler<br/>on the same controller")
+    B -->|"not handled"| C("2. @ExceptionHandler in @ControllerAdvice<br/>by @Order, incl. ResponseEntityExceptionHandler")
+    C -->|"not handled"| D("3. ResponseStatusExceptionResolver<br/>@ResponseStatus, ResponseStatusException")
+    D -->|"not handled"| E("4. DefaultHandlerExceptionResolver<br/>Spring MVC exceptions to 4xx/5xx")
+    E -->|"not handled"| F("5. Servlet container /error<br/>BasicErrorController, 500")
 
     class A req
     class B train
     class C train
     class D train
-    class E lossN
+    class E train
+    class F lossN
 ```
 
 ---
@@ -458,8 +460,8 @@ If `@ControllerAdvice` only handles `MethodArgumentNotValidException` (MVC-level
 ### Pitfall 4: Validation in @Async method — no transaction context
 If a `@Validated` service method is called via `@Async`, the validation AOP proxy runs on the async thread. Spring binds transactions to the thread, so the caller's transaction is not available there. If the validator needs a DB lookup (like `UniqueEmailValidator`), it must open its own — annotate the validator's repository method `@Transactional(readOnly = true)`, which uses the default `REQUIRED` propagation and therefore starts a transaction when none is bound. `SUPPORTS` would run non-transactionally instead, which is exactly the failure you are trying to avoid.
 
-### Pitfall 5: `@ControllerAdvice` not applying to `@Controller` beans from different packages
-`@ControllerAdvice` scans `basePackages` of `@SpringBootApplication` by default. A `@Controller` in a non-scanned package is not covered. Explicitly set `@ControllerAdvice(basePackages = "com.example")` or ensure all controllers are within the scan path.
+### Pitfall 5: `@ControllerAdvice` never registered because it sits outside the component scan
+A `@ControllerAdvice` with no attributes applies to every controller in the context. It fails when the advice class itself lives outside the `@SpringBootApplication` package tree: component scanning never creates the bean, so no controller gets its handlers and errors fall through to `/error`. `basePackages` on `@ControllerAdvice` only narrows which controllers the advice covers. It does not make the advice visible. Move the class under the application package, or `@Import` it.
 
 ---
 
@@ -468,7 +470,7 @@ If a `@Validated` service method is called via `@Async`, the validation AOP prox
 | Tool / Feature | Version | Purpose |
 |---|---|---|
 | Jakarta Validation 3.1 | Jakarta EE 11 | Constraint annotation specification |
-| Hibernate Validator 9.x | Spring Boot 4.x default (4.1 manages 9.1.0.Final) | Jakarta Validation reference implementation |
+| Hibernate Validator 9.x | Spring Boot 4.x default (4.2.0 manages 9.1.6.Final) | Jakarta Validation reference implementation |
 | `@Valid` | Jakarta Validation 3.1 | Cascade validation trigger |
 | `@Validated` | Spring Framework | Groups support + method-level validation |
 | `MethodValidationPostProcessor` | Spring Framework | AOP proxy for service-level @Validated |
@@ -493,6 +495,11 @@ If a `@Validated` service method is called via `@Async`, the validation AOP prox
 
 When `@Valid` / `@Validated` fails on a `@Controller` `@RequestBody` parameter, Spring MVC throws `MethodArgumentNotValidException` (which extends `BindException`). When `@Validated` + `MethodValidationPostProcessor` fails on a service method parameter, Spring throws `ConstraintViolationException` (from `jakarta.validation`). Handle both in a `@ControllerAdvice`: `handleMethodArgumentNotValid()` via `ResponseEntityExceptionHandler` override for MVC-level errors, and a separate `@ExceptionHandler(ConstraintViolationException.class)` method for service-level errors. Map both to HTTP 400 with `ProblemDetail` bodies listing all violations.
 
+**Q: Since Spring Framework 6.1, why can the same invalid `@Valid @RequestBody` raise a different exception depending on the other parameters?**
+**Short:** If any parameter has a direct constraint like @Min, MVC runs method validation and reports body errors as HandlerMethodValidationException, not MethodArgumentNotValidException.
+
+Spring MVC 6.1 added built-in method validation. It turns on when a handler method has `@Constraint` annotations such as `@Min` or `@NotBlank` declared directly on a parameter or on the return value. Spring then validates every argument in one pass, including `@Valid @RequestBody`, and reports all errors in one `HandlerMethodValidationException`. A handler with only `@Valid @RequestBody` and no direct constraints still raises `MethodArgumentNotValidException`. So adding `@PathVariable @Positive long id` to an endpoint changes which exception a body error throws, and a `@ControllerAdvice` that handles only `MethodArgumentNotValidException` lets those errors fall through to the default 400 with a different body shape. `ResponseEntityExceptionHandler` maps both to a 400 `ProblemDetail`; a custom error contract must handle both, as the handler in the case study below does.
+
 **Q: How do validation groups work, and what is a common use case?**
 **Short:** Validation groups are marker interfaces that let one class activate different constraint subsets for create versus update.
 
@@ -501,7 +508,12 @@ Validation groups are marker interfaces (empty, by convention). Each constraint 
 **Q: How would you write a custom `ConstraintValidator` that checks a DB-level uniqueness constraint?**
 **Short:** A custom uniqueness ConstraintValidator is a Spring-managed bean that queries the repository inside isValid() and returns true for nulls.
 
-Create an annotation (e.g., `@UniqueEmail`) with `@Constraint(validatedBy = UniqueEmailValidator.class)`. The validator class implements `ConstraintValidator<UniqueEmail, String>`. Because the validator is managed by Spring (via `@Component` + Hibernate Validator's Spring integration), `@Autowired` works inside it. The `isValid()` method calls `userRepository.existsByEmail(email)` — if the email exists, return `false` (violation). Important: return `true` for null values (let `@NotNull` handle null — compose constraints rather than duplicating logic). Gotcha: the validator runs inside a request transaction if invoked via Spring MVC, but from a non-transactional context (an `@Async` thread, a scheduled job) nothing is bound to the thread — mark the lookup `@Transactional(readOnly = true)` so the default `REQUIRED` propagation opens one.
+Create an annotation (e.g., `@UniqueEmail`) with `@Constraint(validatedBy = UniqueEmailValidator.class)`. The validator class implements `ConstraintValidator<UniqueEmail, String>`. Spring's `LocalValidatorFactoryBean` creates each validator through `SpringConstraintValidatorFactory`, which autowires its constructor, so injection works inside it with or without `@Component`. The `isValid()` method calls `userRepository.existsByEmail(email)` — if the email exists, return `false` (violation). Important: return `true` for null values (let `@NotNull` handle null — compose constraints rather than duplicating logic). Gotcha: the validator runs inside a request transaction if invoked via Spring MVC, but from a non-transactional context (an `@Async` thread, a scheduled job) nothing is bound to the thread — mark the lookup `@Transactional(readOnly = true)` so the default `REQUIRED` propagation opens one.
+
+**Q: Where does a `ConstraintViolationException` go when the `@Validated` method is also `@Async`?**
+**Short:** The async interceptor runs first, so validation fails on the executor thread and the caller never sees the exception; a void method only logs it.
+
+`AsyncAnnotationBeanPostProcessor` puts its interceptor at the front of the proxy's advisor chain, ahead of the method-validation interceptor. The call is handed to the executor first, and the constraints are checked there. For a `void` method the `ConstraintViolationException` goes to the `AsyncUncaughtExceptionHandler`, which by default only logs it, so the caller gets no error and the invalid input looks accepted. For a `CompletableFuture` return type the future completes exceptionally, and the caller sees the error only if it inspects the future. Validate before the async boundary: check the input in the synchronous caller, or put the constraints on a `@Validated` bean that then calls a separate `@Async` bean.
 
 **Q: What is `ProblemDetail` and what problem does it solve?**
 **Short:** ProblemDetail implements RFC 9457, giving every error response a consistent type, title, status, detail, and instance structure.
@@ -519,9 +531,9 @@ By default, `@ControllerAdvice` applies to all `@Controller` and `@RestControlle
 Bean Validation is field-level and stateless — it cannot express: "If `discountCode` is set, `orderTotal` must be > $50" (cross-field rule), or "A user can only place 5 orders per day" (stateful/DB rule), or "The `expiryDate` must be after `startDate`" (multi-field temporal rule). For cross-field rules, use a class-level custom `@Constraint` + validator that receives the whole object, or a Spring `org.springframework.validation.Validator` with `validate(Object, Errors)`. For stateful/domain rules (rate limiting, quota), use an explicit service-layer validation method called before the business logic. Bean Validation is for syntactic constraints; domain rules require semantic validation in the domain model.
 
 **Q: What happens if an exception is thrown inside a `@ControllerAdvice @ExceptionHandler` method?**
-**Short:** An exception thrown inside an @ExceptionHandler falls back to DefaultHandlerExceptionResolver and typically returns a 500.
+**Short:** Spring logs and discards the handler's own exception, then resolves the original one through the remaining resolvers, usually ending in a 500 from /error.
 
-If the `@ExceptionHandler` method itself throws an exception, Spring falls back to the `DefaultHandlerExceptionResolver`, which typically returns a 500 Internal Server Error with a minimal response body. The exception from the handler is propagated to the container (Tomcat/Jetty). To prevent this: wrap `@ExceptionHandler` bodies in try/catch; return a safe default `ProblemDetail` with status 500 if the handler itself encounters an unexpected error. This is particularly important for database calls inside exception handlers (e.g., `UniqueEmailValidator` calling the DB in response to a validation error).
+If the `@ExceptionHandler` method itself throws an exception, `ExceptionHandlerExceptionResolver` logs it as a warning ("Failure in @ExceptionHandler") and discards it. Resolution then continues with the original exception: `ResponseStatusExceptionResolver` and `DefaultHandlerExceptionResolver` get a turn, and an application exception that neither maps reaches the container (Tomcat/Jetty), where Spring Boot's `/error` returns a 500 with a minimal body. To prevent this: wrap `@ExceptionHandler` bodies in try/catch; return a safe default `ProblemDetail` with status 500 if the handler itself encounters an unexpected error. This is particularly important for database calls inside exception handlers (e.g., `UniqueEmailValidator` calling the DB in response to a validation error).
 
 **Q: How does the HandlerExceptionResolver chain work in Spring MVC?**
 **Short:** Spring MVC resolves exceptions through an ordered chain of HandlerExceptionResolver, starting with @ExceptionHandler processing.
@@ -565,8 +577,9 @@ class OrderControllerValidationTest {
             .andExpect(status().isBadRequest())
             .andExpect(content().contentType("application/problem+json"))
             .andExpect(jsonPath("$.status").value(400))
-            .andExpect(jsonPath("$.violations[0].field").value("productName"))
-            .andExpect(jsonPath("$.violations[0].message").value("Product name is required"));
+            // the body also omits address, so there are two violations in no fixed order
+            .andExpect(jsonPath("$.violations[*].field", hasItem("productName")))
+            .andExpect(jsonPath("$.violations[*].message", hasItem("Product name is required")));
     }
 }
 ```
@@ -585,7 +598,7 @@ Jakarta Validation uses `ValidationMessages.properties` in the classpath root fo
 jakarta.validation.constraints.NotBlank.message=This field is required
 com.example.UniqueEmail.message=This email is already taken
 ```
-Spring Boot also integrates with `MessageSource` — configure `spring.validation.message-source` or override the `ValidatorFactory`'s `MessageInterpolator` with a `MessageSourceMessageInterpolator` to use `messages.properties` (the standard Spring i18n file) for all constraint messages. This enables locale-aware error messages for internationalised APIs.
+Spring Boot also integrates with `MessageSource`: its auto-configured validator resolves `{parameters}` in constraint messages from the application's `MessageSource`, so `messages.properties` (the standard Spring i18n file) can hold constraint messages with no extra wiring, and a `ValidationConfigurationCustomizer` bean adjusts the rest of the `ValidatorFactory` configuration. This enables locale-aware error messages for internationalised APIs.
 
 ---
 

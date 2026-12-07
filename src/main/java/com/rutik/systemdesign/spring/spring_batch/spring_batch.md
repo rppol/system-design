@@ -17,7 +17,7 @@ Core abstractions:
 - `JobOperator` — starts, restarts, stops, abandons and recovers a `Job` with a set of `JobParameters`
 - `@StepScope` / `@JobScope` — late-binding beans for step/job-specific configuration
 
-Spring Batch 6 (GA 2025-11-19, shipped by Spring Boot 4.x) is built on Spring Framework 7 and keeps the Java 17+ baseline. Four Batch 6 changes reshape the API surface:
+Spring Batch 6 (6.0 GA 2025-11-19, shipped by Spring Boot 4.x) is built on Spring Framework 7 and keeps the Java 17+ baseline. The current release is 6.1.0 (GA 2026-11-19, shipped by Spring Boot 4.2 on Framework 7.1). It adds the `@JobParameter` injection annotation and moves its JDBC DAOs to `JdbcClient`. Four Batch 6 changes reshape the API surface:
 
 - **`JobOperator` is the launch API.** It now extends `JobLauncher`, so you no longer define a separate `JobLauncher` bean. `JobLauncher` itself is `@Deprecated(since = "6.0", forRemoval = true)` and scheduled for removal in 6.2 or later — write against `JobOperator`.
 - **`JobRepository` extends `JobExplorer`.** Read-only metadata lookups (`getJobNames()`, `findRunningJobExecutions()`, `getLastJobExecution()`) live on `JobRepository`, and the separate `JobExplorer` bean is gone; `JobExplorer` and `JobExplorerFactoryBean` are deprecated.
@@ -42,7 +42,7 @@ Spring Batch 6 (GA 2025-11-19, shipped by Spring Boot 4.x) is built on Spring Fr
 2. **`JobRepository` for durability**: every `JobInstance`, `JobExecution`, `StepExecution`, and `ExecutionContext` is persisted. The schema is created automatically by `spring-batch-core`.
 3. **`JobParameters` uniqueness**: a `JobInstance` is identified by `Job + JobParameters`. Running the same job with the same parameters re-uses the existing instance. Add a `run.id` or timestamp parameter to force a new instance.
 4. **Stateful readers/writers via `ExecutionContext`**: `ItemStream.update(ExecutionContext)` saves progress after each chunk; `open(ExecutionContext)` restores it on restart.
-5. **`@StepScope` is lazy**: beans annotated `@StepScope` are created per step execution. This enables late binding of `JobParameters` and `StepExecutionContext` via `#{jobParameters['fileName']}` SpEL.
+5. **`@StepScope` is lazy**: beans annotated `@StepScope` are created per step execution. This enables late binding of `JobParameters` and `StepExecutionContext`, through `@JobParameter String fileName` (Batch 6.1) or the equivalent `#{jobParameters['fileName']}` SpEL.
 
 ---
 
@@ -209,7 +209,7 @@ public class ImportJobConfig {
 ```java
 // BROKEN: reader is a singleton — params are not yet available at application start
 @Bean
-public FlatFileItemReader<CsvRecord> csvReader(@Value("#{jobParameters['file']}") String file) {
+public FlatFileItemReader<CsvRecord> csvReader(@JobParameter String file) {
     // This won't work if csvReader() is NOT @StepScope — jobParameters is null at start
     return new FlatFileItemReaderBuilder<CsvRecord>()
         .name("csvReader")
@@ -221,7 +221,7 @@ public FlatFileItemReader<CsvRecord> csvReader(@Value("#{jobParameters['file']}"
 @Bean
 @StepScope
 public FlatFileItemReader<CsvRecord> csvReader(
-        @Value("#{jobParameters['file']}") String file) {
+        @JobParameter String file) {   // Batch 6.1: same as @Value("#{jobParameters['file']}")
     return new FlatFileItemReaderBuilder<CsvRecord>()
         .name("csvReader")
         .resource(new FileSystemResource(file))
@@ -232,7 +232,7 @@ public FlatFileItemReader<CsvRecord> csvReader(
 }
 ```
 
-**Rule**: any bean that uses `jobParameters`, `stepExecutionContext`, or `jobExecutionContext` in SpEL MUST be `@StepScope` or `@JobScope`. Without it, the expression evaluates to `null` at application context startup.
+**Rule**: any bean that uses `@JobParameter`, or `jobParameters`, `stepExecutionContext`, or `jobExecutionContext` in SpEL, MUST be `@StepScope` or `@JobScope`. Without it, the value is `null` at application context startup. `@JobParameter` is only shorter syntax for the same SpEL lookup, so it gives no protection here. It takes its name from the parameter, which needs the `-parameters` compiler flag (on by default with the Spring Boot Maven and Gradle plugins).
 
 ### Reading the chunk size as a two-sided cost
 
@@ -285,7 +285,7 @@ chunks make the *scan* expensive, not just the rollback.
 @Bean
 @StepScope
 public JdbcPagingItemReader<Order> orderReader(DataSource ds,
-        @Value("#{jobParameters['date']}") String date) {
+        @JobParameter String date) {
     return new JdbcPagingItemReaderBuilder<Order>()
         .name("orderReader")
         .dataSource(ds)
@@ -599,6 +599,11 @@ In chunk-oriented processing, items flow through three phases — `ItemReader`, 
 **Short:** @StepScope creates a bean per StepExecution for step-local SpEL; @JobScope creates one per JobExecution shared across steps.
 
 `@StepScope` is a Spring Batch custom scope that creates a new bean instance per `StepExecution`. It enables SpEL late-binding of `jobParameters` and `stepExecutionContext` — the values are only available when the step starts, not at application context refresh. `@JobScope` creates a new instance per `JobExecution` — available for beans that need `jobParameters` but are shared across steps. Typical usage: `@StepScope` for `ItemReader`/`ItemWriter` that need the step's partition context (`stepExecutionContext['minId']`); `@JobScope` for a shared `ItemProcessor` that needs a `jobParameter` but is reused by multiple steps. Without the appropriate scope, SpEL resolves to null because the execution context does not yet exist.
+
+**Q: What does `@JobParameter` replace in Spring Batch 6.1, and does it remove the need for `@StepScope`?**
+**Short:** It replaces the jobParameters SpEL string inside @Value, but the bean must still be step- or job-scoped, because a singleton resolves it before any job runs.
+
+`@JobParameter String inputFile` injects the job parameter named after the field or parameter, and `@JobParameter("input.file.name")` names it explicitly when the name is not a valid Java identifier. It is equivalent to `@Value("#{jobParameters['inputFile']}")`, so a typo is still a runtime problem: a missing parameter is injected as `null`, not rejected. It also behaves the same way on scope. On a singleton bean, Spring resolves it at context startup, before any job runs, so there is no job parameter to inject. Keep `@StepScope` or `@JobScope` on every bean that uses it. One new failure mode: an unnamed `@JobParameter` on a method or constructor parameter needs the code compiled with `-parameters`. The Spring Boot build plugins set that flag, but a plain `javac` build throws at startup. Use the annotation in new code for readability, and keep the scope rule from the SpEL era.
 
 **Q: Describe the skip and retry policies. How does Spring Batch handle a bad item that causes an exception?**
 **Short:** Skip logs and discards a bad item up to a limit; retry re-attempts a failing chunk, then scans items to isolate it.

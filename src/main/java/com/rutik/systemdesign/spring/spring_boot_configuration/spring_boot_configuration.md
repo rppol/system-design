@@ -40,8 +40,8 @@ Think of Spring Boot's configuration as a layered cake. The bottom layers are de
 | 6 | Java System properties (`-Dserver.port=8081`) |
 | 7 | OS environment variables (`SERVER_PORT=8081`) |
 | 8 | Profile-specific files outside JAR (`application-{profile}.properties`) |
-| 9 | Profile-specific files inside JAR |
-| 10 | `application.properties` outside JAR |
+| 9 | `application.properties` outside JAR |
+| 10 | Profile-specific files inside JAR |
 | 11 | `application.properties` inside JAR |
 | 12 | `@PropertySource` on `@Configuration` classes |
 | 13 | Default properties (`SpringApplication.setDefaultProperties`) |
@@ -56,7 +56,7 @@ Think of Spring Boot's configuration as a layered cake. The bottom layers are de
 | IDE autocompletion | Yes (with metadata processor) | No |
 | Complex types (Duration, DataSize) | Yes | Limited |
 | Lists/Maps | Yes | Limited |
-| Re-binding on refresh | Yes (with `@RefreshScope`) | Yes (with `@RefreshScope`) |
+| Re-binding on refresh | Yes (Spring Cloud's `ConfigurationPropertiesRebinder`, no `@RefreshScope` needed) | Only with `@RefreshScope` |
 | Default values | Via Java field initialization | In expression `${key:default}` |
 
 ---
@@ -400,7 +400,8 @@ public class AppProperties {
 @Configuration
 @PropertySource("classpath:custom.yml")  // YAML not supported here!
 public class AppConfig { }
-// No error thrown — file silently ignored
+// No error thrown: the file is parsed as .properties, so nested keys lose their
+// prefix (app.max-connections becomes max-connections) and nothing binds
 
 // FIXED: use .properties file with @PropertySource
 @PropertySource("classpath:custom.properties")
@@ -422,7 +423,7 @@ public class AppConfig { }
 | `spring-boot-configuration-processor` | Generates metadata for IDE autocompletion |
 | `EnvironmentPostProcessor` | Programmatic property source addition |
 | `spring.config.import` | Import additional config files or Config Server |
-| `RelaxedPropertyResolver` | Handles relaxed binding lookups |
+| `Binder` | Binds `ConfigurationPropertySource`s to objects with relaxed names; usable directly via `Binder.get(environment)` |
 | `/actuator/env` | Shows resolved property values at runtime |
 
 ---
@@ -431,7 +432,7 @@ public class AppConfig { }
 
 **Q: What is the property source priority order in Spring Boot?**
 **Short:** Command-line arguments win over every other source, down to @PropertySource and default properties.
-From highest to lowest: command-line arguments, SPRING_APPLICATION_JSON env var, servlet init params, JNDI, Java system properties (-D flags), OS environment variables, profile-specific config files outside JAR, profile-specific files inside JAR, base application.properties outside JAR, base application.properties inside JAR, @PropertySource annotations, default properties. Command-line args win, meaning `--spring.datasource.password=...` overrides everything else. OS environment variables override packaged config files, which is the standard pattern for Kubernetes secrets.
+From highest to lowest: command-line arguments, SPRING_APPLICATION_JSON env var, servlet init params, JNDI, Java system properties (-D flags), OS environment variables, profile-specific config files outside JAR, base application.properties outside JAR, profile-specific files inside JAR, base application.properties inside JAR, @PropertySource annotations, default properties. Note that an `application.properties` beside the JAR beats an `application-prod.properties` packaged inside it. Command-line args win, meaning `--spring.datasource.password=...` overrides everything else. OS environment variables override packaged config files, which is the standard pattern for Kubernetes secrets.
 
 **Q: What is relaxed binding and how does it help with Kubernetes secrets?**
 **Short:** It maps multiple property name formats like camelCase and UPPER_SNAKE_CASE to the same Java field.
@@ -470,8 +471,8 @@ A YAML file can contain multiple documents separated by `---`. Each document can
 `EnvironmentPostProcessor` is an SPI that runs before the ApplicationContext is created, allowing programmatic manipulation of the `ConfigurableEnvironment`. Register it in `META-INF/spring.factories` under the key `org.springframework.boot.EnvironmentPostProcessor`, the interface's package since Boot 4.0; `spring.factories` is the only registration mechanism for this SPI. Use cases: loading secrets from Vault or AWS Secrets Manager before other config is bound (ensuring secrets are available at highest priority), decrypting encrypted property values, or adding environment-specific property sources based on system detection.
 
 **Q: What does /actuator/env expose and what are the security risks?**
-**Short:** It exposes every property source's values with only pattern-based, non-exhaustive secret masking.
-`/actuator/env` exposes the full `Environment` including all property source values, showing which property source provides each property. The response masks values matching patterns like `*password*`, `*secret*`, `*key*` with `******`. However, this masking is pattern-based and not exhaustive — less obvious secret names may be exposed. In production, always secure actuator endpoints with Spring Security: `management.endpoints.web.exposure.include=health,info` (whitelist), and require authentication for the rest via `SecurityFilterChain`. Never expose `/actuator/env` without authentication.
+**Short:** It lists every property source and key; values are masked by default since Boot 3.0, but show-values=always or a heap dump exposes them.
+`/actuator/env` exposes the full `Environment`, listing every property source and which source provides each property. Since Boot 3.0 every value is `******` by default, because `management.endpoint.env.show-values` defaults to `never`; the older key-name heuristic (`*password*`, `*secret*`, `*key*`) is gone because it leaked secrets under unexpected names, such as a password inside `spring.datasource.url`. The risk is a team setting `show-values=always` to debug and leaving it, which unmasks every value for anyone who can reach the endpoint; use `when-authorized` with `management.endpoint.env.roles` instead. In production, always secure actuator endpoints with Spring Security: `management.endpoints.web.exposure.include=health,info` (whitelist), and require authentication for the rest via `SecurityFilterChain`. Never expose `/actuator/env` without authentication.
 
 **Q: What is relaxed binding in `@ConfigurationProperties` and what are the four binding conventions it supports?**
 **Short:** It matches kebab-case, upper-snake-case, camelCase, and underscore property keys to one Java field.
@@ -483,7 +484,7 @@ Without `@ConfigurationPropertiesScan`, `@ConfigurationProperties` classes are o
 
 **Q: How do you validate `@ConfigurationProperties` fields, and what happens if validation fails at startup?**
 **Short:** JSR-380 annotations plus @Validated make the app refuse to start when any constraint fails at refresh.
-Add `@Validated` to the `@ConfigurationProperties` class and use JSR-380 annotations (`@NotNull`, `@Min`, `@Max`, `@Pattern`, `@NotEmpty`, etc.) on the fields. Spring Boot evaluates validation during `ApplicationContext` refresh (before the app starts serving traffic). If any constraint fails, a `BindValidationException` is thrown with a clear message listing every failing constraint — the application does not start. Custom validators: implement `Validator` (Spring's interface) or `javax.validation.ConstraintValidator` and annotate the class with `@Validated`. Example: `@NotNull @URL private String externalApiUrl` — the app refuses to start if `external-api.url` is missing or not a valid URL, preventing deployment of misconfigured images.
+Add `@Validated` to the `@ConfigurationProperties` class and use JSR-380 annotations (`@NotNull`, `@Min`, `@Max`, `@Pattern`, `@NotEmpty`, etc.) on the fields. Spring Boot evaluates validation during `ApplicationContext` refresh (before the app starts serving traffic). If any constraint fails, a `BindValidationException` is thrown with a clear message listing every failing constraint — the application does not start. Custom validators: implement `Validator` (Spring's interface) or `jakarta.validation.ConstraintValidator` and annotate the class with `@Validated`. Example: `@NotNull @URL private String externalApiUrl` — the app refuses to start if `external-api.url` is missing or not a valid URL, preventing deployment of misconfigured images.
 
 **Q: How do Spring profiles interact with `@ConfigurationProperties` and what is the profile-specific properties file convention?**
 **Short:** Profile-specific application-{profile}.yml files load after and override the base file for matching keys.
@@ -521,7 +522,7 @@ curl -u admin:secret http://prod-service:8080/actuator/env | jq '."spring.dataso
 # Output:
 # {
 #   "property": {
-#     "source": "applicationConfig: [classpath:/application-staging.properties]",
+#     "source": "Config resource 'class path resource [application-staging.properties]' via location 'optional:classpath:/'",
 #     "value": "jdbc:postgresql://staging-db:5432/mydb"
 #   }
 # }
@@ -545,7 +546,7 @@ env:
     value: production
 ```
 
-Kubernetes env var has priority 7 and should override... but `ENV` in Dockerfile sets environment variables that are baked into the container image as OS-level vars. The Kubernetes `env:` spec also sets OS-level vars, but container OS vars from Docker `ENV` are overridden by Kubernetes `env:` which sets vars AFTER the container is created. Actually, Kubernetes `env:` overrides Docker `ENV` at runtime. The real bug was elsewhere: the build pipeline was using the wrong Docker image that never received the Kubernetes override.
+Kubernetes `env:` does override a Docker `ENV` value at runtime, so the two settings together cannot cause this. The real bug: the production Deployment had been copied from staging, and the `SPRING_PROFILES_ACTIVE=production` entry above lived only in an unmerged branch. The deployed manifest set no profile, so the `staging` value baked into the image was the only one present.
 
 **Fix:**
 
@@ -643,12 +644,12 @@ Each service pulls its `@ConfigurationProperties` + `@Validated` beans via `spri
 
 **Key design decisions:**
 
-**Decision 1 — @ConfigurationProperties over @Value.** Binding an entire namespace to a validated POJO catches missing/mistyped properties at startup, not at first request. `@Value` fails silently when a property is absent (returns null) unless `required=true` is explicit.
+**Decision 1 — @ConfigurationProperties over @Value.** Binding an entire namespace to a validated POJO catches missing, empty and out-of-range properties at startup, not at first request. `@Value` fails at startup only when the key is absent ("Could not resolve placeholder"); a key that is present but empty, or a `${kafka.brokers:}` default, injects `""` and fails much later.
 
 ```java
-// BROKEN: @Value fails silently if KAFKA_BROKERS env var is missing
-@Value("${kafka.brokers}")
-private String brokers;   // NullPointerException first time Kafka is used
+// BROKEN: KAFKA_BROKERS="" (empty Secret value) or a ${kafka.brokers:} default
+@Value("${kafka.brokers:}")
+private String brokers;   // "" is injected; the first producer send fails
 
 // FIX: @ConfigurationProperties with @Validated — fails at startup
 @ConfigurationProperties(prefix = "kafka")
@@ -685,7 +686,8 @@ spring:
 **Decision 3 — ConfigurationPropertiesValidator for cross-field rules.** `@Validated` on `@ConfigurationProperties` supports JSR-303 per-field, but cross-field rules (e.g., "if ssl=true then keystore path must be set") need a custom `Validator`.
 
 ```java
-@Component
+// Boot applies a Validator to @ConfigurationProperties only under this bean name
+@Component("configurationPropertiesValidator")
 public class TlsPropertiesValidator implements Validator {
     @Override
     public boolean supports(Class<?> clazz) {
@@ -741,29 +743,27 @@ spring:
   datasource:
     password: SuperSecret123
 
-# FIX: Vault reference (resolved at runtime, never in git)
+# FIX: no value in git; Spring Cloud Vault loads the secret into the Environment
 spring:
-  datasource:
-    password: ${vault:secret/data/db:password}
+  config:
+    import: vault://secret/myapp   # Vault key spring.datasource.password binds as usual
 ```
 
-**Pitfall 2 — Property type mismatch crashes at startup, not at compile time.** `@ConfigurationProperties` with `@Validated` catches this early:
+**Pitfall 2 — A bare number binds to `Duration` in milliseconds.** There is no error, which is the problem:
 
 ```yaml
 # application.yml
-server:
-  timeout: 5000   # developer intended Duration, wrote milliseconds as plain int
+gateway:
+  timeout: 30   # developer meant 30 seconds
 ```
 
 ```java
-// BROKEN: binds as int, used as Duration, throws ConversionFailedException
-@ConfigurationProperties("server")
-public record ServerProps(Duration timeout) {}  // "5000" → fails
+// BROKEN: a plain number is read in the default unit, milliseconds -> 30 ms
+@ConfigurationProperties("gateway")
+public record GatewayProps(Duration timeout) {}
 
-// FIX: use ISO-8601 duration format
-# application.yml
-server:
-  timeout: PT5S  # explicit, unambiguous
+// FIX: write the unit in the value (30s or PT30S), or declare it on the field
+public record GatewayProps(@DurationUnit(ChronoUnit.SECONDS) Duration timeout) {}
 ```
 
 **Pitfall 3 — @RefreshScope and Feign/RestTemplate clients.** Wrapping a `RestTemplate` bean in `@RefreshScope` re-creates the entire connection pool on every refresh event (which happens every time Vault rotates a secret — every 90 days). During re-creation, in-flight requests fail.
@@ -774,16 +774,16 @@ server:
 @Bean
 public RestTemplate restTemplate() { return new RestTemplateBuilder().build(); }
 
-// FIX: @RefreshScope only on the property holder; pass updated property into
-// existing beans via a setter, or use WebClient with dynamic config
-@RefreshScope
+// FIX: no @RefreshScope at all. Spring Cloud's ConfigurationPropertiesRebinder
+// rebinds @ConfigurationProperties beans in place on refresh
 @ConfigurationProperties(prefix = "external.api")
-public class ExternalApiProperties { ... }  // only this bean re-creates
+public class ExternalApiProperties { ... }
 
 @Bean
-public WebClient webClient(ExternalApiProperties props) {
-    // WebClient is stateless; re-create safely without losing connections
-    return WebClient.builder().baseUrl(props.url()).build();
+public RestClient externalApi(RestClient.Builder builder, ExternalApiProperties props) {
+    // the client and its pool live for the app's lifetime; read the token per call
+    return builder.requestInitializer(req -> req.getHeaders()
+            .setBearerAuth(props.getToken())).build();
 }
 ```
 
@@ -801,9 +801,9 @@ public WebClient webClient(ExternalApiProperties props) {
 
 **How does @ConfigurationProperties differ from @Value for list/map properties?** `@Value` cannot bind to a `List<String>` or `Map<String, Object>` directly without SpEL gymnastics. `@ConfigurationProperties` binds nested YAML structures to Java collections and records natively, including type conversion and validation. Prefer `@ConfigurationProperties` for any property group with more than one field.
 
-**What happens if a required property is missing when using @ConfigurationProperties with @Validated?** The `ApplicationContext` fails to start and throws `BindValidationException` listing every constraint violation. This is fail-fast behavior: misconfiguration is caught before any request is served, unlike `@Value` which can return null at runtime.
+**What happens if a required property is missing when using @ConfigurationProperties with @Validated?** The `ApplicationContext` fails to start and throws `BindValidationException` listing every constraint violation. This is fail-fast behavior: misconfiguration is caught before any request is served, unlike `@Value`, which checks only that the key exists and injects an empty or out-of-range value without complaint.
 
-**How do you test configuration binding without starting the full application context?** Use `@ConfigurationPropertiesTest` (from `spring-boot-test`) with a small `@TestConfiguration` that loads only the properties class under test. This starts faster than `@SpringBootTest` and validates binding and constraints without any beans except the properties record.
+**How do you test configuration binding without starting the full application context?** Use `ApplicationContextRunner` (from `spring-boot-test`): `withUserConfiguration(...)` registers a small configuration that enables only the properties class, and `withPropertyValues(...)` supplies the input. It starts in milliseconds, and `context.getStartupFailure()` shows the `BindValidationException` when a constraint fails.
 
 ---
 

@@ -663,8 +663,8 @@ Both select "methods of classes annotated with A", but `@within` is resolved by 
 
 Verified with a live proxy: the same advice fired once for `"hello"`, zero times for an `Integer`, and zero times for `null`. This makes `args` binding a poor selector for validation aspects, whose whole purpose is often to reject the null case. Select the calls with `execution(... (String, ..))` and read the argument off `JoinPoint.getArgs()` instead, so a null still reaches your check.
 
-**Q: You need an aspect that runs only for repository beans whose argument type carries `@TenantScoped`. Write the pointcut.**
-**Short:** `within(com.shop.repository..*) && @args(com.shop.TenantScoped)` — the scoping clause is mandatory, not decoration.
+**Q: Which pointcut runs an aspect only for repository beans whose argument type carries `@TenantScoped`?**
+**Short:** Combine within(com.shop.repository..*) with @args(com.shop.TenantScoped), because @args alone makes Spring proxy every bean and test every call.
 
 `@args` alone matches every class at the static phase, so Spring would proxy the entire context and run an AspectJ residue evaluation on every method call in the application to discover the answer is "no". The `within(...)` clause gives the `ClassFilter` grounds to reject, cutting the candidate set from every bean to the repositories. The same rule applies to `@target`. Always lead with a scoping designator when the second clause is contextual.
 

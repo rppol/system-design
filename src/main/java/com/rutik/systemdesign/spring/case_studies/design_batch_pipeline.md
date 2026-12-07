@@ -129,8 +129,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    trigger["Nightly Trigger\ncron: 0 2 * * *"] --> scheduler["EtlJobScheduler\n@Scheduled"]
-    scheduler --> launcher["JobLauncher"]
+    trigger["Nightly Trigger<br/>cron: 0 0 2 * * *"] --> scheduler["EtlJobScheduler\n@Scheduled"]
+    scheduler --> launcher["JobOperator<br/>start()"]
     launcher --> job["customerEtlJob"]
     job --> masterStep["masterStep\n(Partitioner)"]
     job --> completionListener["JobCompletionListener\n(metrics, alerts)"]
@@ -210,7 +210,8 @@ public class CustomerEtlJobConfig {
                             CustomerItemWriter writer,
                             CustomerSkipListener skipListener) {
         return new StepBuilder("workerStep", jobRepository)
-            .<RawCustomerRecord, CustomerRecord>chunk(1000, transactionManager)
+            .<RawCustomerRecord, CustomerRecord>chunk(1000)   // Batch 6: builds a ChunkOrientedStep
+            .transactionManager(transactionManager)
             .reader(customerItemReader(null))     // null — injected by @StepScope at runtime
             .processor(processor)
             .writer(writer)
@@ -432,7 +433,7 @@ public class JobCompletionListener implements JobExecutionListener {
 
 ```java
 // BROKEN: every launch gets a unique run.id -> always a new JobInstance -> restart = full reprocess
-jobLauncher.run(importJob,
+jobOperator.start(importJob,
     new JobParametersBuilder()
         .addLong("run.id", System.currentTimeMillis()) // always unique
         .toJobParameters());
@@ -449,7 +450,7 @@ public void runNightly() throws Exception {
         // non-identifying restart key (does not create new instance):
         .addLong("attempt", System.currentTimeMillis(), false) // false = non-identifying
         .toJobParameters();
-    jobLauncher.run(customerEtlJob, params);
+    jobOperator.start(customerEtlJob, params);
 }
 // Relaunch after failure: pass the SAME run.date -> Spring Batch finds FAILED instance -> resume
 ```
@@ -463,7 +464,9 @@ against the database: `restart(JobExecution)`, `startNextInstance(Job)`, `stop(J
 `abandon(JobExecution)`, and `recover(JobExecution)`. `JobRepository` similarly now extends
 `JobExplorer`, so the job configuration needs neither a separate `JobLauncher` bean nor a
 separate `JobExplorer` bean — one `JobOperator` bean, autoconfigured by
-`spring-boot-starter-batch` on Boot 4.1, covers launching, querying, and recovering.
+`spring-boot-starter-batch-jdbc` on Boot 4.2 (Spring Batch 6.1), covers launching, querying,
+and recovering. Use the `-jdbc` starter for this job: the plain `spring-boot-starter-batch`
+gives an in-memory job repository, which cannot restart anything after the JVM exits.
 
 ```java
 // Spring Batch 6: JobOperator replaces the JobLauncher + JobExplorer bean pair.
@@ -492,7 +495,7 @@ public class EtlJobOperatorScheduler {
     // Runbook 3's manual restart, expressed as code an on-call engineer can invoke
     // from an admin endpoint instead of hand-editing BATCH_JOB_EXECUTION:
     public void recoverAndRestart(JobExecution failedExecution) throws Exception {
-        jobOperator.recover(failedExecution);   // reconciles state across the job repository
+        jobOperator.recover(failedExecution);   // marks an execution left STARTED by a crash as FAILED
         jobOperator.restart(failedExecution);   // resumes from the last completed chunk
     }
 }
@@ -503,8 +506,10 @@ For scripted / cron-outside-the-JVM invocation, `CommandLineJobRunner` is replac
 
 ```bash
 # Spring Batch 6: CommandLineJobRunner -> CommandLineJobOperator
+# Usage: <job configuration class> <operation> <arguments>
+# Operations: start, startNextInstance, restart, stop, abandon, recover
 java -cp app.jar org.springframework.batch.core.launch.support.CommandLineJobOperator \
-    com.example.CustomerEtlJobConfig customerEtlJob run.date=2026-08-25
+    com.example.CustomerEtlJobConfig start customerEtlJob run.date=2026-08-25
 ```
 
 **Migration notes that bite when upgrading this exact job from Batch 5 to 6:**
@@ -526,20 +531,20 @@ java -cp app.jar org.springframework.batch.core.launch.support.CommandLineJobOpe
 - The custom `SystemCommandTasklet` some ops teams use for pre/post-file-move shell steps
   had `setJobExplorer()` renamed to `setJobRepository()`.
 
-The `TaskletStep` this job's `workerStep` compiles down to is not itself deprecated in 6.0 —
-only its no-arg and name-only constructors are, in favor of `TaskletStep(JobRepository)`. For
-a *new* chunk-oriented step written directly against the 6.0 API rather than through
-`StepBuilder.chunk(...)`, the underlying type is `ChunkOrientedStep`, built with
-`ChunkOrientedStepBuilder<I, O>` — `ChunkOrientedTasklet` is gone. Existing jobs built with
-`StepBuilder.chunk(...)` (as in §4.1) do not need to change; the builder is still the supported
-entry point and now assembles a `ChunkOrientedStep` under the hood.
+The chunk step itself has two builder paths in 6.x. `StepBuilder.chunk(int)`, used in §4.1,
+returns a `ChunkOrientedStepBuilder<I, O>` and builds the new `ChunkOrientedStep`; the
+transaction manager is set with `.transactionManager(...)`. The older
+`StepBuilder.chunk(int, PlatformTransactionManager)` still compiles, but it returns the
+`SimpleStepBuilder` that builds a `TaskletStep` around `ChunkOrientedTasklet`, and both that
+overload and `ChunkOrientedTasklet` are deprecated for removal in 7.0. A Batch 5 job that keeps
+the two-argument call keeps the old step type, so move it to `chunk(int)` during the upgrade.
 
 ### 4.7 Observability Bean Requirement (Spring Batch 6)
 
 Spring Batch 6 removes reliance on Micrometer's global static meter registry — an explicit
 `ObservationRegistry` bean is now required for the framework's own `spring.batch.job` and
 `spring.batch.step` timers (referenced in §11's progress-API Q&A) to record anywhere. Boot
-4.1's autoconfiguration supplies one by default, so most applications need nothing extra; the
+4.2's autoconfiguration supplies one by default, so most applications need nothing extra; the
 trap is a project that customized Micrometer setup pre-6.0 by registering meters against the
 static global registry directly, which now silently stops feeding Batch's own metrics (they
 still exist as no-op observations rather than failing to start). Spring Batch 6 also adds JFR
@@ -553,9 +558,9 @@ JVM and inspected after the fact without querying the `JobRepository` tables at 
 
 | Decision | Choice | Alternative | Rationale |
 |---|---|---|---|
-| Parallel strategy | `TaskExecutorPartitioner` (in-process, 8 threads) | Remote partitioning (separate JVMs/pods) | Single 8-core machine has sufficient capacity; remote adds broker + worker deployments for no throughput gain |
+| Parallel strategy | `TaskExecutorPartitionHandler` (in-process, 8 threads) | Remote partitioning (separate JVMs/pods) | Single 8-core machine has sufficient capacity; remote adds broker + worker deployments for no throughput gain |
 | Chunk size | 1,000 | 100 (high TX overhead) / 10,000 (high rollback cost) | 1,000-row batches achieve 1,200 rec/sec per thread; 100-row batches 600 rec/sec; 10,000-row batches increase reprocessing on retry |
-| DB insert strategy | `JdbcBatchItemWriter` with UPSERT | PostgreSQL `COPY` command | COPY is 3–5× faster but cannot do `ON CONFLICT DO UPDATE`; UPSERT enables idempotent reruns without pre-truncate |
+| DB insert strategy | JDBC batch UPSERT (`JdbcTemplate.batchUpdate`, §4.3) | PostgreSQL `COPY` command | COPY is 3–5× faster but cannot do `ON CONFLICT DO UPDATE`; UPSERT enables idempotent reruns without pre-truncate |
 | Skip vs fail-fast | `.skipLimit(100_000)` for `ValidationException` | Fail the whole job on first bad record | Business requirement: 1% malformed records are expected; silent skip with audit log is the correct tradeoff |
 | ItemProcessor enrichment | Pre-load country cache (250 entries) at startup | DB lookup per record | 250 countries × 10M lookups = 250M DB reads if not cached; pre-load at startup adds ~50ms, saves ~500s |
 | Partition strategy | File-per-partition | Line-range within a single file | File-per-partition is simpler and needs no line counting. Line-range partitioning IS supported — `FlatFileItemReader` inherits `setCurrentItemCount()`/`setMaxItemCount()`, so each partition can be given a start/end offset — and is the fallback when the drop is one large file instead of many |
@@ -569,7 +574,7 @@ JVM and inspected after the fact without querying the `JobRepository` tables at 
 | `@JobScope` | job execution starts | job execution ends | beans needing job parameters but shared across steps |
 | singleton | context refresh | context shutdown | stateless shared components only |
 
-`@StepScope` is critical for partitioned jobs: under `TaskExecutorPartitioner` each partition runs as a separate `StepExecution`, so `@StepScope` creates a fresh bean per partition — giving each reader its own file path and read cursor.
+`@StepScope` is critical for partitioned jobs: under `TaskExecutorPartitionHandler` each partition runs as a separate `StepExecution`, so `@StepScope` creates a fresh bean per partition — giving each reader its own file path and read cursor.
 
 ---
 
@@ -577,9 +582,9 @@ JVM and inspected after the fact without querying the `JobRepository` tables at 
 
 **LinkedIn (Feed Processing):** LinkedIn's offline feed ranking pipeline processes billions of events nightly using a partitioned job architecture conceptually identical to Spring Batch's master-worker model. Critical difference: they shard by `memberId` range (not files) to ensure a member's full activity history lands in one partition, making per-member aggregations local to a single thread.
 
-**Salesforce (Data Export):** Salesforce's Bulk API for large-scale data export uses a chunk-commit model: 200-row batches committed as separate SOQL operations, each with its own retry budget. The design mirrors Spring Batch's chunk-oriented processing — if a batch fails, only 200 records are retried, not the full export job.
+**Salesforce (Bulk API 2.0):** Salesforce's Bulk API 2.0 takes a large CSV upload as one job and splits it into internal batches that it processes in parallel and retries on its own. Records that fail validation do not fail the job: they are returned in a separate failed-results file with the error for each row, next to a successful-results file. That is the same split as this design's skip listener and `rejected.csv`, a job that completes with an audit trail of rejects instead of failing on the first bad row.
 
-**Healthcare clearinghouses (EDI 835 processing):** Medical claim remittance processing (EDI 835 files) is one of the oldest Spring Batch use cases. A single payer can send 100k+ claim records in one nightly 835 file. The skip-and-log pattern is mandated by CMS compliance: invalid claims must be rejected with an audit record rather than failing the entire remittance.
+**Healthcare clearinghouses (EDI 835 processing):** Medical claim remittance processing (EDI 835 files) is one of the oldest Spring Batch use cases. A single payer can send 100k+ claim records in one nightly 835 file. The skip-and-log pattern fits the format: invalid claims are rejected with an audit record rather than failing the entire remittance.
 
 **E-commerce platforms (catalog refresh):** Major e-commerce platforms run Spring Batch jobs to nightly sync product catalog from ERP systems (~5M SKUs, ~2 GB CSV). The key pattern: skip-and-alert for missing required fields (product ID, GTIN), upsert for price/inventory fields that update daily. Parallel partitioning is by category hierarchy so cache warm-up is partition-local.
 
@@ -604,7 +609,7 @@ UPSERT makes reprocessing a no-op rather than a duplicate charge line.
 
 | Tool | Restart support | Parallel processing | Skip/retry | Spring integration | When to choose |
 |---|---|---|---|---|---|
-| **Spring Batch 6.x** | `JobRepository` + checkpoint | partitioned steps (local `TaskExecutor` or remote) | `.faultTolerant().skip().retry()` | Native (Boot 4.1) | Default for Spring Boot ETL. Note Batch 6 relocated the item packages to `org.springframework.batch.infrastructure.item.*` and `RunIdIncrementer` to `org.springframework.batch.core.job.parameters` |
+| **Spring Batch 6.x** | `JobRepository` + checkpoint | partitioned steps (local `TaskExecutor` or remote) | `.faultTolerant().skip().retry()` | Native (Boot 4.2, Batch 6.1) | Default for Spring Boot ETL. Note Batch 6 relocated the item packages to `org.springframework.batch.infrastructure.item.*` and `RunIdIncrementer` to `org.springframework.batch.core.job.parameters` |
 | **Spring Integration** | Via message store + polling | Message channels | Error channel routing | Native | When processing needs to be reactive/streaming rather than checkpoint-based |
 | **Apache Spark** | Checkpointing + stage retry | Native (distributed) | Custom accumulator | Via spark-java | When data volume requires multiple machines; for 10M records, Spark is overkill |
 | **Apache Flink** | Savepoints | Native (distributed) | Via side outputs | Via Flink-Spring | Real-time streaming with windowed batch semantics; excessive for nightly-file ETL |
@@ -638,7 +643,8 @@ UPSERT makes reprocessing a no-op rather than a duplicate charge line.
 ### (b) Job Status Inspection
 
 Spring Boot ships no `/actuator/batch` endpoint — the `JobRepository` tables are the API, so
-query them directly or expose your own read-only controller over `JobExplorer`.
+query them directly or expose your own read-only controller over `JobRepository`, which
+includes the query methods in Batch 6.
 
 ```
 # Current step execution state, per partition:
@@ -674,7 +680,7 @@ ORDER BY step_name;
 **Runbook 4: Job launcher conflict (two jobs launched simultaneously)**
 - Symptom: `JobExecutionAlreadyRunningException` in logs; second launch rejected
 - Diagnose: check if the previous nightly run is still running (exceeded its 3-hour window) or if ShedLock failed to prevent double-trigger
-- Mitigate: if the previous run is healthy, let it complete; if it is stuck, mark `BATCH_JOB_EXECUTION` status manually to `ABANDONED` and relaunch after root cause is fixed
+- Mitigate: if the previous run is healthy, let it complete; if its process died and left it `STARTED`, call `jobOperator.recover(execution)` to mark it `FAILED`, then either restart it or call `jobOperator.abandon(execution)` to give it up, instead of editing `BATCH_JOB_EXECUTION` by hand; relaunch after root cause is fixed
 - Resolve: investigate why the previous run exceeded window; tune chunk size, partition count, or DB connection pool
 
 **Runbook 5: Rollback after a bad deploy mid-window**
@@ -840,61 +846,76 @@ Rejected-records file growth: 100,000 rows/night x ~120 bytes/row = 12 MB/night
 ## 11. Interview Discussion Points
 
 **Q: What happens when you restart a failed job — will completed partitions be reprocessed?**
+**Short:** No: relaunched with the same identifying parameters, Spring Batch finds the JobInstance and reruns only partitions that are not COMPLETED.
 
 A: No. Spring Batch stores each `StepExecution` status in the `JobRepository`. When relaunched with the same identifying job parameters, Spring Batch finds the existing `JobInstance`, checks `BATCH_STEP_EXECUTION` for each partition, and skips those in `COMPLETED` status. Only partitions in `FAILED` or `STARTED` status are reprocessed. This requires the reader to be restartable (`FlatFileItemReader` persists `read.count` in `ExecutionContext`) and the job to NOT call `.preventRestart()`.
 
 **Q: How do you prevent two instances of the cron job from running simultaneously?**
+**Short:** The JobRepository rejects a second run of a running JobInstance, and ShedLock stops two JVMs from triggering the schedule at once.
 
 A: Spring Batch's `JobRepository` prevents concurrent execution of the same `JobInstance` by throwing `JobExecutionAlreadyRunningException` if an instance is already `STARTED`. For distributed deployments where multiple JVMs share the same DB, use ShedLock with `@SchedulerLock(name="customerEtlJob", lockAtMostFor="3h")` to ensure only one instance acquires the lock and triggers the launch. The `JobRepository` DB constraint serves as a second line of defense.
 
 **Q: The skip limit is 1%. What happens if exactly skip-limit+1 records are bad?**
+**Short:** The step throws SkipLimitExceededException and the job ends FAILED, so the listener alerts and the job is relaunched after the cause is fixed.
 
 A: Spring Batch throws `SkipLimitExceededException` and fails the job with status `FAILED`. The `JobCompletionListener.afterJob()` detects `BatchStatus.FAILED` and fires an alert. The job can then be investigated, the skip limit temporarily raised, and relaunched. Setting the skip limit at 1% is a data quality contract — exceeding it means the source data has a systemic problem that should not be silently absorbed.
 
 **Q: Why must an ItemProcessor be stateless, and what if it genuinely needs per-run state?**
+**Short:** A singleton processor is shared by all chunks and partition threads, so per-run state belongs in a @StepScope bean or the ExecutionContext.
 
 A: An `ItemProcessor` bean is a singleton shared across all chunks and partition threads. Any mutable instance field leaks state between chunks (data corruption) and threads (race conditions). The fix for cross-item state is `@StepScope` — a fresh processor instance per step (and per partition), isolated from sibling threads. Running aggregates that span the full job belong in a dedicated aggregation step or directly in the database.
 
 **Q: How do you tune chunk size and partition count to process 10M records fastest?**
+**Short:** Match partitions to cores, size the connection pool above the partition count, and benchmark chunk sizes, where about 1,000 rows balances commit cost and rollback cost.
 
 A: Profile first. With 8 cores and `gridSize=8`, each partition handles 1.25M records. Set `HikariCP pool ≥ gridSize + 4` or partition threads block on connection acquisition, serializing the job. Benchmark chunk sizes: 100-row batches are CPU-bound on transaction overhead; 1,000-row batches balance transaction overhead vs rollback cost and achieve ~1,200 rec/sec per thread; 10,000-row batches add <200 rec/sec but triple rollback scope on retry. Tune until the bottleneck shifts from transactions to actual I/O or CPU.
 
 **Q: What is the difference between @JobScope and @StepScope?**
+**Short:** @JobScope beans live for one job execution and @StepScope beans for one step execution, which under partitioning means one instance per partition.
 
 A: Both defer bean creation to runtime for late parameter binding. `@JobScope` beans live for the job execution lifetime — useful for beans needing `#{jobParameters['run.date']}`. `@StepScope` beans live for the step execution lifetime — and under partitioning, a fresh instance per partition step execution. This is what makes a `@StepScope` reader safe under parallelism: each partition reader has its own `read.count` cursor and file path. A `@StepScope` bean injected into a singleton requires `proxyMode = ScopedProxyMode.TARGET_CLASS`.
 
 **Q: Why can launching with a unique `run.id` each time break restart?**
+**Short:** A unique identifying parameter creates a new JobInstance on every launch, so a relaunch starts from zero instead of resuming the failed instance.
 
 A: Spring Batch identifies a `JobInstance` by its identifying parameters. A unique `run.id` (e.g., `System.currentTimeMillis()`) on every launch creates a brand-new instance each time — so relaunching after failure does not resume the failed instance; it starts fresh and double-writes already-committed rows. Use a stable identifying parameter (`run.date=2026-05-24`) for the business identity of a run. Use `addLong("attempt", timestamp, false)` for non-identifying uniqueness if needed.
 
 **Q: How would you implement a progress API for the running job?**
+**Short:** Expose a read-only controller over JobRepository step counts, and publish per-step gauges to Micrometer for dashboards.
 
-A: Build it on `JobExplorer` — there is no batch actuator endpoint in Spring Boot, so a small read-only `@RestController` that calls `JobExplorer.getJobExecution(id)` and sums `StepExecution` read/write/skip counts is the supported path. For Grafana, register a Micrometer gauge per step (`Gauge.builder("batch.write.count", stepExecution, StepExecution::getWriteCount)`) and update it from a `ChunkListener.afterChunk()`; Prometheus scrapes it on its normal interval, giving a live throughput view without polling the database from the dashboard. Spring Batch also publishes its own `spring.batch.job` and `spring.batch.step` timers through Micrometer automatically, which covers duration and status without any custom code.
+A: Build it on `JobRepository`, which carries the query methods in Spring Batch 6 — there is no batch actuator endpoint in Spring Boot, so a small read-only `@RestController` that calls `jobRepository.getJobExecution(id)` and sums `StepExecution` read/write/skip counts is the supported path. For Grafana, register a Micrometer gauge per step (`Gauge.builder("batch.write.count", stepExecution, StepExecution::getWriteCount)`) and update it from a `ChunkListener.afterChunk()`; Prometheus scrapes it on its normal interval, giving a live throughput view without polling the database from the dashboard. Spring Batch also publishes its own `spring.batch.job` and `spring.batch.step` timers through Micrometer automatically, which covers duration and status without any custom code.
 
 **Q: How do you handle the case where CSV files arrive late?**
+**Short:** The partitioner fails the job when no files exist, and once the files land you relaunch with the same run.date.
 
 A: The `CustomerPartitioner` throws `IllegalStateException` if no files exist, failing the `masterStep` before any processing starts. The job status is `FAILED` and an alert fires. The operational procedure: fix file delivery, drop files into the input directory, then relaunch with the same `run.date`. For proactive handling, use Spring Integration's `FileReadingMessageSource` to watch the directory and trigger the job only when all expected files have arrived, with a configurable timeout (e.g., files must arrive by 2:30 AM or the job is skipped and an incident is opened).
 
 **Q: How does Spring Batch implement exactly-once processing at the database level, and what is the role of the `JobRepository`?**
+**Short:** Each chunk commits its business writes and its step state in one transaction, and version columns on step executions stop two runs from committing the same step.
 
 A: Spring Batch uses optimistic locking on `StepExecution` rows — the `JobRepository` stores every chunk commit as a database transaction that increments a `version` column. If two concurrent executions try to commit the same step, the second update fails (`ObjectOptimisticLockingFailureException`) and the job fails safely. This prevents duplicate writes even under at-least-once chunk retry. The `JobRepository` also stores the exact last committed read count; on restart, the `FlatFileItemReader` skips that many records to resume exactly at the failure point, achieving effectively-once semantics for file-sourced jobs.
 
 **Q: What changed between JobLauncher and JobOperator in Spring Batch 6, and which one should new code use?**
+**Short:** JobLauncher is deprecated for removal and JobOperator now extends it with restart, stop, abandon and recover, so new code uses JobOperator.
 
 A: `JobLauncher` is deprecated as of 6.0 (`forRemoval = true`, scheduled for 6.2+) but not yet removed. `JobOperator` now extends `JobLauncher` and adds `restart()`, `startNextInstance()`, `stop()`, `abandon()`, and `recover()` — the operator actions this file's runbooks previously performed by hand-editing `BATCH_JOB_EXECUTION`. New code should depend on `JobOperator` exclusively and drop the separate `JobLauncher`/`JobExplorer` beans, since `JobRepository` now extends `JobExplorer` too. See §4.6.
 
 **Q: If you're migrating this job from Spring Batch 5 to 6, what is the highest-risk change to miss?**
+**Short:** The item package move to org.springframework.batch.infrastructure breaks the build, while the JobParameters change to a Set breaks map-iterating code quietly.
 
 A: The `spring-batch-infrastructure` package relocation — `FlatFileItemReader`, `BatchPreparedStatementSetter`, and every other item reader/writer type moved from `org.springframework.batch.item.*` to `org.springframework.batch.infrastructure.item.*`. It is a compile-time break, so the build catches it, but it touches every file in §4.1 and §4.3. The riskier *silent* change is `JobParameters` moving from a `Map<String, JobParameter>` to a `Set<JobParameter>` backing a now-record `JobParameter` — code using the standard `getString()`/`getLong()` accessors is unaffected, but code that iterated the parameter map directly compiles against a different shape and needs a manual rewrite, not just a package rename.
 
 **Q: What does Spring Batch 6's ChunkOrientedStep change about how this job's workerStep executes?**
+**Short:** Only chunk(int) builds the new ChunkOrientedStep; the old chunk(int, transactionManager) overload still builds the deprecated tasklet-based step.
 
-A: Nothing observable for a job configured through `StepBuilder.chunk(...)`, as this one is (§4.1) — the builder now assembles a `ChunkOrientedStep` (built internally via `ChunkOrientedStepBuilder<I, O>`) instead of the old `ChunkOrientedTasklet`-wrapped `TaskletStep`, but that is an implementation detail behind the same builder API. It matters only if you were bypassing the builder and constructing a chunk step from lower-level types directly, since `ChunkOrientedTasklet` itself is gone in 6.0.
+A: It depends on which `chunk` overload builds the step. This job calls `StepBuilder.chunk(1000)` (§4.1), which returns a `ChunkOrientedStepBuilder<I, O>` and builds a `ChunkOrientedStep`, with the transaction manager set by `.transactionManager(...)` and skip and retry set on the same builder after `.faultTolerant()`. A Batch 5 job that keeps `chunk(1000, transactionManager)` still compiles, but that overload returns the `SimpleStepBuilder`, which builds the old `TaskletStep` around `ChunkOrientedTasklet`; the overload and the tasklet are both deprecated for removal in 7.0. So the upgrade does not move a job to the new step type by itself: change the builder call, then re-run the restart and skip tests, because the step implementation under them has changed.
 
 **Q: Graceful stop was added to JobOperator in Spring Batch 6 — how does it change the "stuck partition" runbook (Runbook 1)?**
+**Short:** JobOperator.stop lets the in-flight chunk commit before the step halts, so you can stop, roll back and restart without losing partition progress.
 
 A: Before 6.0, stopping a hung job meant either waiting out the stuck partition or killing the process outright, risking a chunk left half-committed. `JobOperator.stop(jobExecution)` requests a graceful stop: the in-flight chunk is allowed to finish and commit before the step halts, so the `JobRepository` never records a partially-written chunk as complete. Runbook 5 (§8) uses exactly this to make deploy rollbacks safe without losing partition progress — stop gracefully, roll back the artifact, then restart with the same `run.date`.
 
 **Q: A colleague upgrades to Spring Batch 6, and the nightly job's restart stops working — every relaunch reprocesses from scratch even with the same `run.date`. What's the most likely cause?**
+**Short:** The job now runs on an in-memory resourceless job repository, so no step state survives the JVM and there is nothing to restart from.
 
-A: Check whether `DefaultBatchConfiguration` is in play. Spring Batch 6 changed its default job repository to `ResourcelessJobRepository` — an in-memory, non-durable implementation — rather than defaulting to a JDBC-backed one as earlier versions effectively did through autoconfiguration. A job that relies on `@EnableBatchProcessing`'s defaults without switching to `JdbcDefaultBatchConfiguration` (or the store-specific `@EnableJdbcJobRepository`) gets a repository that forgets every `StepExecution` the moment the JVM exits — which looks exactly like a restart bug, because functionally it is one: there is nothing durable left to restart from. This job's entire design depends on `JobRepository` durability (§1, §4.1), so `JdbcDefaultBatchConfiguration` against the same PostgreSQL instance as the business data is not optional configuration, it is the mechanism the whole restart story rests on.
+A: Check whether `DefaultBatchConfiguration` is in play. Spring Batch 6 changed its default job repository to `ResourcelessJobRepository` — an in-memory, non-durable implementation — rather than defaulting to a JDBC-backed one as earlier versions effectively did through autoconfiguration. A job that relies on `@EnableBatchProcessing`'s defaults without switching to `JdbcDefaultBatchConfiguration` (or the store-specific `@EnableJdbcJobRepository`) gets a repository that forgets every `StepExecution` the moment the JVM exits — which looks exactly like a restart bug, because functionally it is one: there is nothing durable left to restart from. On Spring Boot the same symptom has a second cause: the plain `spring-boot-starter-batch` gives an in-memory repository, and only `spring-boot-starter-batch-jdbc` auto-configures the JDBC one. This job's entire design depends on `JobRepository` durability (§1, §4.1), so a JDBC repository against the same PostgreSQL instance as the business data is not optional configuration, it is the mechanism the whole restart story rests on.

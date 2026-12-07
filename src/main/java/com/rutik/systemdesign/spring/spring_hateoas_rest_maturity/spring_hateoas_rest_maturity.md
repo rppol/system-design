@@ -68,7 +68,7 @@ Think of a hypermedia API as **a website built for machines**. When you browse a
 |--------|-------|--------|-------|
 | `RestClient` | Synchronous fluent | **GA in Boot 3.2** (Spring 6.1) | Modern replacement for `RestTemplate`; blocking |
 | `@HttpExchange` interface | Declarative | Interface since Spring 6.0; `RestClientAdapter` GA in **Boot 3.2** | Define an interface, `HttpServiceProxyFactory` implements it |
-| `RestTemplate` | Synchronous template | Maintenance mode | Supported and un-annotated today; `@Deprecated` scheduled for Framework 7.1, removal for 8.0 |
+| `RestTemplate` | Synchronous template | Deprecated | `@Deprecated` since Framework 7.1; Boot 4.2 also deprecates `RestTemplateBuilder` and `TestRestTemplate`; removal planned for Framework 8.0 |
 | `WebClient` | Reactive/non-blocking | GA (WebFlux) | Use when you need reactive streams or high concurrency |
 
 ### API Versioning Strategies
@@ -114,15 +114,20 @@ only when the contract actually changes rather than once per release. **A mappin
 no `version` matches anything** but is superseded by any more specific match, which is
 what lets you introduce versioning to an existing controller without touching the
 endpoints that have not diverged. And **an unsupported version raises
-`NotAcceptableApiVersionException`, which becomes a 400** — a real, uniform rejection
+`InvalidApiVersionException`, which becomes a 400** — a real, uniform rejection
 instead of the silent fall-through to the wrong handler that hand-rolled header
-versioning usually produces.
+versioning usually produces. A supported version that no mapping accepts (a strict
+`"1.5"` mapping and a 1.6 request) raises `NotAcceptableApiVersionException`, also a 400,
+and a request with no version at all raises `MissingApiVersionException` (400) unless you
+make the version optional.
 
 Beyond `useRequestHeader`, the version can be resolved from a request parameter, a path
 segment, or a media-type parameter, and the configurer accepts a custom
 `ApiVersionResolver` and `ApiVersionParser` when your scheme is unusual. An
 `ApiVersionDeprecationHandler` is the hook for telling clients a version is going away
-— which is the part teams normally forget until the day they want to remove one. Spring
+— which is the part teams normally forget until the day they want to remove one. The
+built-in `StandardApiVersionDeprecationHandler` sets the `Deprecation` (RFC 9745),
+`Sunset` (RFC 8594) and `Link` response headers for the versions you mark. Spring
 Boot surfaces the same configuration as properties under `spring.mvc.apiversion.*` (and
 `spring.webflux.apiversion.*` on the reactive stack).
 
@@ -149,10 +154,10 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    L0["Level 0 — Swamp of POX\nsingle URI, single verb (POST)\nRPC tunneled over HTTP"]
-    L1["Level 1 — Resources\nmany URIs, one per resource\n/orders/42 not /api?method=getOrder"]
-    L2["Level 2 — HTTP Verbs + Status\nGET/POST/PUT/DELETE + 200/201/404/409\ncaching and idempotency honored"]
-    L3["Level 3 — Hypermedia (HATEOAS)\nresponses carry _links\nclient follows links, not hardcoded URLs"]
+    L0("Level 0 — Swamp of POX\nsingle URI, single verb (POST)\nRPC tunneled over HTTP")
+    L1("Level 1 — Resources\nmany URIs, one per resource\n/orders/42 not /api?method=getOrder")
+    L2("Level 2 — HTTP Verbs + Status\nGET/POST/PUT/DELETE + 200/201/404/409\ncaching and idempotency honored")
+    L3("Level 3 — Hypermedia (HATEOAS)\nresponses carry _links\nclient follows links, not hardcoded URLs")
 
     L0 --> L1 --> L2 --> L3
 
@@ -194,10 +199,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     ORD([Order from service])
-    ASM["OrderModelAssembler\ntoModel(order)"]
-    LINK["WebMvcLinkBuilder\nlinkTo(methodOn(...)).withRel(...)"]
-    EM["EntityModel(OrderDto)\ncontent + links"]
-    CONV["HAL message converter\nHalJacksonModule"]
+    ASM("OrderModelAssembler\ntoModel(order)")
+    LINK("WebMvcLinkBuilder\nlinkTo(methodOn(...)).withRel(...)")
+    EM("EntityModel(OrderDto)\ncontent + links")
+    CONV("HAL message converter\nHalJacksonModule")
     HAL([HAL response\napplication/hal+json])
 
     ORD --> ASM --> LINK --> EM --> CONV --> HAL
@@ -267,6 +272,8 @@ The produced HAL body:
 ```
 
 `linkTo(methodOn(...))` records a proxy call to the controller method, reads its `@RequestMapping`/`@GetMapping` metadata, resolves the current request's base URL (scheme, host, context path), and produces a correct absolute `href` — so the same code is correct behind a load balancer or under `/api/v2`.
+
+Behind a proxy that holds only if the app reads the forwarded headers. Without them, `linkTo` builds `http://10.0.3.7:8080/...` from the pod's own address. In Boot 4.2 set `server.request.header.forwarded.strategy=native` or `framework` (`server.forward-headers-strategy` is deprecated). Boot 4.2 also ignores `X-Forwarded-Prefix` by default with either strategy, so a gateway that strips a `/orders-service` path prefix produces links without it until you turn prefix handling back on.
 
 ### RepresentationModelAssembler — keep link logic out of the controller
 
@@ -349,7 +356,7 @@ Resulting HAL-FORMS `_templates` (abbreviated):
 }
 ```
 
-### The consumer side — declarative `@HttpExchange` + `RestClient` (Boot 3.2)
+### The consumer side — declarative `@HttpExchange` + `RestClient` (Boot 4)
 
 ```java
 // 1) Declare the client as an interface (Spring 6 @HttpExchange)
@@ -361,18 +368,11 @@ public interface OrderApiClient {
     EntityModel<OrderDto> create(@RequestBody CreateOrderRequest req);
 }
 
-// 2) Back it with RestClient (GA in Boot 3.2) via HttpServiceProxyFactory
-@Configuration
-class ClientConfig {
-    @Bean
-    OrderApiClient orderApiClient(RestClient.Builder builder) {
-        RestClient client = builder.baseUrl("http://orders-service").build();
-        HttpServiceProxyFactory factory = HttpServiceProxyFactory
-            .builderFor(RestClientAdapter.create(client))   // RestClientAdapter — Spring 6.1
-            .build();
-        return factory.createClient(OrderApiClient.class);
-    }
-}
+// 2) Register it: Boot builds a RestClient-backed HttpServiceProxyFactory per group
+@SpringBootApplication
+@ImportHttpServices(group = "orders", types = OrderApiClient.class)
+public class ShopApplication { }
+// application.properties: spring.http.serviceclient.orders.base-url=http://orders-service
 
 // 3) A truly hypermedia-aware client follows links instead of templating URLs
 RestClient rc = RestClient.create();
@@ -414,7 +414,7 @@ class OrderExceptionHandler {
 
 **Spring Data REST** auto-exposes JPA repositories as a HAL API: it generates `_links` and `_embedded` for every entity and association out of the box, and serves an ALPS/HAL-FORMS profile describing each resource — the most common way teams ship a Level 3 API without hand-writing assemblers.
 
-**Amazon API Gateway + AWS services** commonly return `application/problem+json`-style structured errors, and internal service meshes increasingly standardize on RFC 9457 so that one client error handler works across dozens of services.
+**Zalando's RESTful API Guidelines** require every API to return errors as `application/problem+json` (RFC 9457), so one client error handler works across all of them. Spring Boot emits the same format for its built-in MVC exceptions once `spring.mvc.problemdetails.enabled=true` is set.
 
 ---
 
@@ -433,7 +433,7 @@ class OrderExceptionHandler {
 |----------------|-----------|------|
 | `RestClient` | Yes | Default for servlet apps (Boot 3.2+) |
 | `WebClient` | No | Reactive stacks, high fan-out concurrency |
-| `RestTemplate` | Yes | Existing code only; maintenance mode, with removal scheduled for Framework 8.0 |
+| `RestTemplate` | Yes | Existing code only; `@Deprecated` since Framework 7.1, removal planned for 8.0 |
 | `@HttpExchange` interface | Either backend | Declarative, testable client contracts |
 
 | Versioning | Cache-friendly | Cleanliness | Complexity |
@@ -514,7 +514,7 @@ Once clients navigate by `rel`, a `rel` name is part of your contract. Renaming 
 | `Affordances` / HAL-FORMS | Describe action inputs (`_templates`) |
 | `ProblemDetail` (Spring 6 / Boot 3) | RFC 9457 error bodies |
 | `RestClient` (Boot 3.2) | Synchronous fluent HTTP client |
-| `@HttpExchange` + `HttpServiceProxyFactory` + `RestClientAdapter` | Declarative HTTP client interfaces |
+| `@HttpExchange` + `HttpServiceProxyFactory` + `RestClientAdapter` | Declarative HTTP client interfaces; Boot 4 builds them from `@ImportHttpServices` |
 | Spring Data REST | Auto-generated HAL API over repositories |
 | Traverson | Spring's Java client for traversing HAL links by `rel` |
 | `hal-explorer` | Browsable UI for HAL APIs |
@@ -556,12 +556,12 @@ It is an interface with a `toModel(entity)` method that centralizes conversion o
 `ProblemDetail` (Spring 6 / Boot 3) is Spring's implementation of RFC 9457, a standardized JSON error body with `type`, `title`, `status`, `detail`, and `instance`, served as `application/problem+json`. It replaces every team inventing its own error shape, so a client writes one error parser for all endpoints. You create one with `ProblemDetail.forStatus(...)` in an `@ExceptionHandler` and can add custom properties like a `fieldErrors` map.
 
 **Q: When would you choose `RestClient` over `RestTemplate` or `WebClient`?**
-**Short:** Use RestClient for synchronous servlet calls; it is the modern replacement for maintenance-mode RestTemplate.
-Use `RestClient` (GA in Boot 3.2) for synchronous, blocking HTTP in a servlet application — it is the modern fluent replacement for `RestTemplate`, which is in maintenance mode. Use `WebClient` when you need reactive, non-blocking calls or very high concurrency fan-out. `RestTemplate` is only for code you are not modernizing: it is supported and carries no `@Deprecated` annotation today, but `@Deprecated` is scheduled for Framework 7.1 and removal for 8.0, so treat every remaining call site as dated work rather than a permanent choice.
+**Short:** Use RestClient for synchronous servlet calls; it replaces RestTemplate, which is deprecated since Framework 7.1.
+Use `RestClient` (GA in Boot 3.2) for synchronous, blocking HTTP in a servlet application — it is the modern fluent replacement for `RestTemplate`, which is deprecated since Framework 7.1. Use `WebClient` when you need reactive, non-blocking calls or very high concurrency fan-out. `RestTemplate` is only for code you are not modernizing: it and its related types carry `@Deprecated` since Framework 7.1, Boot 4.2 deprecates `RestTemplateBuilder` and `TestRestTemplate`, and removal is planned for 8.0, so treat every remaining call site as migration work rather than a permanent choice.
 
 **Q: How does `@HttpExchange` create a declarative HTTP client, and what backs it?**
 **Short:** You declare an annotated interface, and HttpServiceProxyFactory generates the implementation at runtime.
-You declare a Java interface with methods annotated `@GetExchange`/`@PostExchange`, and `HttpServiceProxyFactory` generates an implementation at runtime. The factory is given an adapter — `RestClientAdapter` (Spring 6.1 / Boot 3.2), `WebClientAdapter`, or `RestTemplateAdapter` — which determines the underlying transport. This gives you a typed, testable client contract, analogous to Spring Data repositories or OpenFeign, without hand-writing HTTP calls.
+You declare a Java interface with methods annotated `@GetExchange`/`@PostExchange`, and `HttpServiceProxyFactory` generates an implementation at runtime. The factory is given an adapter — `RestClientAdapter` (Spring 6.1 / Boot 3.2) or `WebClientAdapter` — which determines the underlying transport. In Boot 4 you rarely build the factory yourself: `@ImportHttpServices(group = "orders", types = ...)` registers the interfaces, and `spring.http.serviceclient.orders.base-url` points the group at a host. This gives you a typed, testable client contract, analogous to Spring Data repositories or OpenFeign, without hand-writing HTTP calls.
 
 **Q: What are the three main API versioning strategies and their tradeoffs?**
 **Short:** URI versioning is most visible and cache-friendly, header versioning keeps URLs clean, media-type is purest REST.
@@ -594,7 +594,7 @@ No — HATEOAS sits on top of Level 2, so you still return 201 on create, 200 on
 **Q: How does Spring Framework 7's first-class API versioning differ from hand-rolling a version header?**
 **Short:** The version is a mapping attribute, so routing, baseline matching and a 400 on an unsupported version are handled by the framework.
 
-Hand-rolled versioning puts the version in your code: a filter or an `@RequestMapping(headers = ...)` condition, a branch inside the controller, and an unsupported version that silently falls through to whichever handler happened to match. Framework 7 makes the version part of the mapping itself — `@GetMapping(version = "1.1")` — with one place to configure how it is resolved, `configureApiVersioning(configurer -> configurer.useRequestHeader("API-Version"))`, or a path segment, query parameter or media-type parameter instead. Three behaviours come with it that hand-rolled code rarely gets right. `"1.2+"` is a **baseline** match, so a handler keeps serving 1.3 and 1.4 without a new mapping and you write a handler only when the contract genuinely changes. A mapping with **no** `version` matches anything but loses to a more specific match, so you can adopt versioning on an existing controller incrementally. And an unsupported version raises `NotAcceptableApiVersionException`, which becomes a **400** — a uniform, debuggable rejection rather than a wrong response. Spring Boot exposes the same configuration as `spring.mvc.apiversion.*` properties.
+Hand-rolled versioning puts the version in your code: a filter or an `@RequestMapping(headers = ...)` condition, a branch inside the controller, and an unsupported version that silently falls through to whichever handler happened to match. Framework 7 makes the version part of the mapping itself — `@GetMapping(version = "1.1")` — with one place to configure how it is resolved, `configureApiVersioning(configurer -> configurer.useRequestHeader("API-Version"))`, or a path segment, query parameter or media-type parameter instead. Three behaviours come with it that hand-rolled code rarely gets right. `"1.2+"` is a **baseline** match, so a handler keeps serving 1.3 and 1.4 without a new mapping and you write a handler only when the contract genuinely changes. A mapping with **no** `version` matches anything but loses to a more specific match, so you can adopt versioning on an existing controller incrementally. And an unsupported version raises `InvalidApiVersionException`, which becomes a **400** — a uniform, debuggable rejection rather than a wrong response; a supported version that no mapping accepts raises `NotAcceptableApiVersionException`, also a 400. Spring Boot exposes the same configuration as `spring.mvc.apiversion.*` properties.
 
 **Q: If a hypermedia API versions its URIs, what breaks — and what does Level 3 suggest instead?**
 **Short:** Versioning the URI changes the resource's identity, so every emitted link must be versioned too; Level 3 argues for versioning the representation instead.
@@ -612,7 +612,7 @@ A URI is the resource's identity, so `/api/v2/orders/42` is, strictly, a differe
 5. **Standardize every error as `ProblemDetail`** (RFC 9457) so clients write one error parser.
 6. **Target solid Level 2 first**; add HATEOAS only where a real state machine or evolvability need justifies the cost.
 7. **Version deliberately** (prefer URI versioning for pragmatism) and treat `rel` names as part of the contract.
-8. **Use `RestClient` (Boot 3.2)** for synchronous clients and `@HttpExchange` interfaces for typed, testable client contracts; reserve `WebClient` for reactive needs.
+8. **Use `RestClient`** for synchronous clients and `@HttpExchange` interfaces registered with `@ImportHttpServices` for typed, testable client contracts; reserve `WebClient` for reactive needs.
 9. **Expose HAL-FORMS affordances** for write actions so clients can discover required inputs, and document the `Accept: application/prs.hal-forms+json` requirement.
 10. **Write a link-following client** (Traverson/`getLink`) if you go Level 3 — otherwise you paid for hypermedia you never use.
 
