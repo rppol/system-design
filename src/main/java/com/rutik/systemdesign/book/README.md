@@ -9,6 +9,9 @@
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@library  All books
 designing_data_intensive_applications/00_preface_and_book_map
   00_preface_and_book_map.md  -
 designing_data_intensive_applications/01_reliable_scalable_maintainable

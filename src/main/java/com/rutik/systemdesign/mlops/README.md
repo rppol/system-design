@@ -371,6 +371,9 @@ See [case_studies/case_studies.md](case_studies/case_studies.md) for the learnin
      from this block by `python3 game/extract.py --write-paths`. A file on disk that is
      missing from this block, or listed here and absent from disk, FAILS
      `extract.py --strict`. cross_cutting/ files are never listed.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@lifecycle  Lifecycle and artifacts
 mlops_foundations_and_the_ai_lifecycle
   mlops_foundations_and_the_ai_lifecycle.md  senior
 artifact_versioning_and_lineage
@@ -385,6 +388,7 @@ rag_and_vector_index_lifecycle
   rag_and_vector_index_lifecycle.md  senior, principal
 agent_tool_and_mcp_server_lifecycle
   agent_tool_and_mcp_server_lifecycle.md  senior
+@pipelines  Pipelines and release
 ml_pipelines_and_orchestration
   ml_pipelines_and_orchestration.md  senior
 evaluation_gates_and_eval_sets
@@ -395,6 +399,7 @@ continuous_training_and_refresh_policy
 ai_release_engineering
   ai_release_engineering.md                 senior, principal
   experimentation_for_generative_features.md  senior
+@serving  Serving
 deployment_targets_and_serving_patterns
   deployment_targets_and_serving_patterns.md  senior, principal
   multi_region_and_multi_tenant_serving.md    principal
@@ -415,6 +420,7 @@ progressive_delivery_for_model_servers
   progressive_delivery_for_model_servers.md  senior
 edge_and_on_device_deployment
   edge_and_on_device_deployment.md  senior
+@compute  GPU compute and training
 gpu_cluster_scheduling_and_quotas
   gpu_cluster_scheduling_and_quotas.md  senior, principal
 ai_networking_and_storage_fabric
@@ -423,6 +429,7 @@ training_infrastructure_operations
   training_infrastructure_operations.md  senior
 gpu_observability_and_fleet_health
   gpu_observability_and_fleet_health.md  senior
+@operations  Running in production
 ai_gateway_operations
   ai_gateway_operations.md  senior
 agent_runtime_and_sandbox_fleet_operations
@@ -433,6 +440,7 @@ production_quality_monitoring_and_drift
   production_quality_monitoring_and_drift.md  senior
 ai_incident_response_and_reliability
   ai_incident_response_and_reliability.md  senior, principal
+@governance  Governance and cost
 ai_governance_and_model_risk_operations
   ai_governance_and_model_risk_operations.md  principal
 ml_supply_chain_security
@@ -442,14 +450,14 @@ ai_cost_engineering_and_unit_economics
 ml_platform_architecture_and_build_vs_buy
   ml_platform_architecture_and_build_vs_buy.md  principal
 case_studies
-  design_an_ai_release_pipeline.md                                senior, principal
-  design_an_embedding_model_migration.md                          senior, principal
-  design_a_multi_tenant_lora_serving_platform.md                  senior
-  design_a_model_weight_distribution_system.md                    senior
-  design_a_gpu_fleet_driver_and_engine_upgrade_campaign.md        principal
-  design_an_agent_sandbox_fleet.md                                senior, principal
-  design_an_on_device_model_delivery_system.md                    -
-  design_a_continuous_training_and_champion_challenger_system.md  principal
-  design_an_ai_quality_incident_response_program.md               principal
-  design_an_ai_governance_and_model_inventory_platform.md          principal
+  design_an_ai_release_pipeline.md                                senior, principal @pipelines
+  design_an_embedding_model_migration.md                          senior, principal @lifecycle
+  design_a_multi_tenant_lora_serving_platform.md                  senior @serving
+  design_a_model_weight_distribution_system.md                    senior @serving
+  design_a_gpu_fleet_driver_and_engine_upgrade_campaign.md        principal @compute
+  design_an_agent_sandbox_fleet.md                                senior, principal @operations
+  design_an_on_device_model_delivery_system.md                    - @serving
+  design_a_continuous_training_and_champion_challenger_system.md  principal @pipelines
+  design_an_ai_quality_incident_response_program.md               principal @operations
+  design_an_ai_governance_and_model_inventory_platform.md          principal @governance
 -->

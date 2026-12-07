@@ -107,6 +107,11 @@ flowchart TD
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
+@core  FastAPI core
+python_api_framework_landscape
+  python_api_framework_landscape.md  senior
 fastapi_fundamentals_asgi
   fastapi_fundamentals_asgi.md  senior
 pydantic_v2_deep_dive
@@ -121,6 +126,7 @@ middleware_and_lifecycle
   middleware_and_lifecycle.md  senior
 configuration_and_settings_management
   configuration_and_settings_management.md  -
+@services  Data, auth and services
 async_database_sqlalchemy
   async_database_sqlalchemy.md  senior, principal
 authentication_and_security
@@ -129,6 +135,9 @@ error_handling_and_validation
   error_handling_and_validation.md  senior, principal
 websockets_sse_and_streaming
   websockets_sse_and_streaming.md  -
+serving_llm_and_ai_workloads
+  serving_llm_and_ai_workloads.md  senior, principal
+  mcp_servers_from_fastapi.md  senior, principal
 background_jobs_and_task_queues
   background_jobs_and_task_queues.md  senior, principal
 testing_fastapi
@@ -137,6 +146,7 @@ http_clients_and_external_apis
   http_clients_and_external_apis.md  senior
 message_queues_and_event_driven
   message_queues_and_event_driven.md  -
+@production  Production
 production_deployment_and_scaling
   production_deployment_and_scaling.md  senior, principal
 observability_and_monitoring
@@ -151,17 +161,12 @@ security_hardening_and_owasp
 case_studies
   design_rate_limited_api_fastapi.md  senior
   design_realtime_chat_fastapi.md     senior
-  design_async_task_queue.md          senior, principal
+  design_async_task_queue.md          senior, principal @services
   design_async_web_scraper.md         senior
   design_ml_inference_api_fastapi.md  senior
   design_multi_tenant_saas_api.md     principal
-  design_llm_gateway_fastapi.md       senior, principal
+  design_llm_gateway_fastapi.md       senior, principal @services
   design_file_upload_and_media_api.md  senior, principal
-python_api_framework_landscape
-  python_api_framework_landscape.md  senior
-serving_llm_and_ai_workloads
-  serving_llm_and_ai_workloads.md  senior, principal
-  mcp_servers_from_fastapi.md  senior, principal
 -->
 ## Learning Paths
 

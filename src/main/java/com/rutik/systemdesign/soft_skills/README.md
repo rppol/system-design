@@ -187,12 +187,16 @@ Phases run left to right; each one consumes the vocabulary and artifacts of the 
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
+@seniority  Seniority
 engineering_career_ladders
   engineering_career_ladders.md  senior, principal
 scope_impact_and_ownership
   scope_impact_and_ownership.md  principal
 staff_plus_archetypes
   staff_plus_archetypes.md  principal
+@vocabulary  Vocabulary
 precise_technical_vocabulary
   precise_technical_vocabulary.md  senior
 business_and_finance_vocabulary
@@ -201,6 +205,7 @@ leadership_and_org_vocabulary
   leadership_and_org_vocabulary.md  principal
 hedging_commitment_and_disagreement
   hedging_commitment_and_disagreement.md  senior, principal
+@writing  Writing
 technical_writing_for_engineers
   technical_writing_for_engineers.md  senior
 design_docs_rfcs_and_adrs
@@ -211,6 +216,7 @@ upward_and_async_communication
   upward_and_async_communication.md  senior
 incident_communication_and_postmortems
   incident_communication_and_postmortems.md  senior, principal
+@influence  Influence and conflict
 influence_without_authority
   influence_without_authority.md  principal
 giving_and_receiving_feedback
@@ -221,14 +227,20 @@ negotiation_for_engineers
   negotiation_for_engineers.md  principal
 scope_prioritization_and_saying_no
   scope_prioritization_and_saying_no.md  senior, principal
+@leading  Leading teams
 mentorship_and_sponsorship
   mentorship_and_sponsorship.md  senior, principal
 technical_leadership_and_execution
   technical_leadership_and_execution.md  senior
+technical_strategy_and_vision
+  technical_strategy_and_vision.md  senior, principal
 cross_functional_collaboration
   cross_functional_collaboration.md  senior
 team_health_and_sustainable_pace
   team_health_and_sustainable_pace.md  principal
+ai_era_engineering_leadership
+  ai_era_engineering_leadership.md  senior, principal
+@interviews  Interviews and career
 behavioral_interview_systems
   behavioral_interview_systems.md  senior
 story_portfolio_and_star_frameworks
@@ -237,19 +249,15 @@ interviewing_as_the_interviewer
   interviewing_as_the_interviewer.md  principal
 performance_reviews_and_promotions
   performance_reviews_and_promotions.md  senior, principal
-ai_era_engineering_leadership
-  ai_era_engineering_leadership.md  senior, principal
-technical_strategy_and_vision
-  technical_strategy_and_vision.md  senior, principal
 case_studies
-  getting_a_migration_approved.md          principal
-  saying_no_to_a_vp.md                     principal
-  the_amazon_loop.md                       senior
-  the_disagreement_that_went_wrong.md      senior, principal
-  the_sev1_and_its_postmortem.md           senior
+  getting_a_migration_approved.md          principal @writing,influence
+  saying_no_to_a_vp.md                     principal @influence,leading
+  the_amazon_loop.md                       senior @interviews
+  the_disagreement_that_went_wrong.md      senior, principal @influence
+  the_sev1_and_its_postmortem.md           senior @writing,influence
   the_underperforming_teammate.md          senior
-  translating_a_platform_bet_to_the_cfo.md  principal
-  writing_the_promotion_packet.md          senior
+  translating_a_platform_bet_to_the_cfo.md  principal @vocabulary,writing
+  writing_the_promotion_packet.md          senior @seniority,interviews
 -->
 ## Learning Paths
 

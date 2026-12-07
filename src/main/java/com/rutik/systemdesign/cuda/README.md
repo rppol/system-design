@@ -268,6 +268,9 @@ AMD, Apple and Vulkan get a block after the CUDA core, not a slot next to each C
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@nvidia  NVIDIA CUDA
 gpu_computing_foundations
   gpu_computing_foundations.md  senior, principal
 gpu_hardware_architecture
@@ -325,8 +328,7 @@ profiling_and_performance_analysis
   profiling_and_performance_analysis.md  senior, principal
 debugging_correctness_and_numerics
   debugging_correctness_and_numerics.md  senior, principal
-cross_vendor_gpu_concept_map
-  cross_vendor_gpu_concept_map.md  senior, principal
+@amd  AMD ROCm
 amd_gpu_architecture_cdna_and_rdna
   amd_gpu_architecture_cdna_and_rdna.md  senior, principal
 hip_programming_and_porting
@@ -337,6 +339,7 @@ rocm_profiling_and_debugging
   rocm_profiling_and_debugging.md  senior, principal
 multi_gpu_on_amd_rccl_and_xgmi
   multi_gpu_on_amd_rccl_and_xgmi.md  -
+@apple  Apple Metal
 apple_silicon_gpu_architecture
   apple_silicon_gpu_architecture.md  senior, principal
 metal_compute_programming
@@ -345,6 +348,9 @@ metal_performance_shaders_mlx_and_pytorch_mps
   metal_performance_shaders_mlx_and_pytorch_mps.md  principal
 metal_profiling_and_debugging
   metal_profiling_and_debugging.md  principal
+@portable  Vulkan and portable
+cross_vendor_gpu_concept_map
+  cross_vendor_gpu_concept_map.md  senior, principal
 vulkan_compute_fundamentals
   vulkan_compute_fundamentals.md  senior, principal
 vulkan_compute_advanced_and_ecosystem
@@ -352,18 +358,18 @@ vulkan_compute_advanced_and_ecosystem
 gpu_portability_hip_sycl_and_beyond
   gpu_portability_hip_sycl_and_beyond.md  senior, principal
 case_studies
-  optimize_matrix_multiplication_kernel.md         senior, principal
-  implement_high_performance_reduction.md          senior, principal
-  accelerate_2d_convolution_and_stencil.md         -
-  implement_gpu_radix_sort_and_top_k.md            -
-  build_a_gpu_ann_search_kernel.md                 -
-  build_a_flash_attention_kernel.md                senior, principal
-  optimize_llm_inference_kernels.md                senior, principal
-  port_a_cpu_pipeline_to_gpu.md                    senior, principal
-  write_a_blackwell_gemm_with_cute_dsl.md          -
-  optimize_moe_expert_parallel_dispatch.md         principal
-  port_an_llm_kernel_to_amd_mi300.md               senior, principal
-  run_llm_inference_on_apple_silicon.md            principal
+  optimize_matrix_multiplication_kernel.md         senior, principal @nvidia
+  implement_high_performance_reduction.md          senior, principal @nvidia
+  accelerate_2d_convolution_and_stencil.md         - @nvidia
+  implement_gpu_radix_sort_and_top_k.md            - @nvidia
+  build_a_gpu_ann_search_kernel.md                 - @nvidia
+  build_a_flash_attention_kernel.md                senior, principal @nvidia
+  optimize_llm_inference_kernels.md                senior, principal @nvidia
+  port_a_cpu_pipeline_to_gpu.md                    senior, principal @nvidia
+  write_a_blackwell_gemm_with_cute_dsl.md          - @nvidia
+  optimize_moe_expert_parallel_dispatch.md         principal @nvidia
+  port_an_llm_kernel_to_amd_mi300.md               senior, principal @amd
+  run_llm_inference_on_apple_silicon.md            principal @apple
   ship_one_kernel_across_nvidia_amd_and_apple.md   principal
 -->
 ## Learning Paths

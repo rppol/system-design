@@ -140,7 +140,8 @@ module, adding a Q&A for material you just introduced is expected.
 7. Add the module and EVERY file it owns to the `<!-- study-paths -->` block in
    this section's `README.md`, tagging each file with the tiers it belongs to (`-` for
    Full path only; the module page must carry every tier the module is in). **Do NOT put
-   a block in the module page — content files hold only content.** Then run
+   a block in the module page. Content files hold only content.**
+   Put the stanza under the `@id  Label` area header for its topic. Then run
    `python3 game/extract.py --write-paths` to regenerate the README's tier tables
 8. Update root `README.md` Phase table under the Python section
 9. Update root `CLAUDE.md` Python module table

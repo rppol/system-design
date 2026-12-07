@@ -228,6 +228,9 @@ See [case_studies/case_studies.md](case_studies/case_studies.md) for the full le
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
      The tiers nest: every file tagged senior also carries principal.
+     A column-0 `@id  Label` line starts an area. The module stanzas below it are in that area.
+     A case study line can end with `@id` or `@id1,id2`. An untagged case study shows in every area.
+@foundations  Foundations
 scalability
   scalability.md                          senior, principal
 capacity_estimation
@@ -242,6 +245,7 @@ cap_theorem
   cap_theorem.md                          senior, principal
 api_design
   api_design.md                           senior, principal
+@traffic  Traffic and messaging
 message_queues
   message_queues.md                       senior, principal
 realtime_updates
@@ -252,6 +256,7 @@ cdn
   cdn.md                                  senior, principal
 large_blobs_and_media_pipelines
   large_blobs_and_media_pipelines.md      senior, principal
+@data  Data at scale
 consistent_hashing
   consistent_hashing.md                   senior, principal
 database_sharding
@@ -262,6 +267,9 @@ geospatial_indexing
   geospatial_indexing.md                  senior, principal
 search_systems
   search_systems.md                       senior, principal
+data_platform_architecture
+  data_platform_architecture.md           principal
+@services  Services and reliability
 microservices
   microservices.md                        senior, principal
 distributed_transactions
@@ -280,6 +288,7 @@ resilience_patterns
   backpressure_and_load_shedding.md       principal
 cell_based_architecture
   cell_based_architecture.md              principal
+@distributed  Distributed internals
 time_clocks_and_ordering
   time_clocks_and_ordering.md             senior, principal
 failure_detection_and_membership
@@ -292,8 +301,6 @@ event_sourcing_cqrs
   event_sourcing_cqrs.md                  senior, principal
 stream_processing
   stream_processing.md                    senior, principal
-data_platform_architecture
-  data_platform_architecture.md           principal
 case_studies
   design_url_shortener.md                 senior, principal
   design_leaderboard.md                   senior, principal

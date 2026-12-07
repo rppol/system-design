@@ -3524,6 +3524,7 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
 .st-here-go { color: var(--accent-text); font-weight: 650; }
 .rk-study .topicbar { flex-wrap: wrap; gap: 10px; }
 .rk-study .topicbar .filter { flex: 0 1 13rem; }
+.rk-study .topicbar .pathswitch.st-areas { flex-wrap: wrap; max-width: 100%; }
 .study-head { display: flex; gap: 8px; }
 .study-head .ghost { display: inline-flex; align-items: center; gap: 7px; }
 
@@ -3620,6 +3621,7 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
   .rk-study .topicbar .filter { flex: 1 1 100%; }
   .rk-study .topicbar .pathswitch:not(.st-tabs) { flex: 1 1 100%; flex-wrap: nowrap; }
   .rk-study .topicbar .pathswitch:not(.st-tabs) .pathopt { flex: 1 1 auto; padding-inline: 8px; }
+  .rk-study .topicbar .pathswitch.st-areas { flex-wrap: wrap; }
 }
 
 /* frames */
@@ -3637,6 +3639,8 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
 .st-note { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .st-fh .pathswitch { flex: none; margin-left: 4px; }
 .st-fh .pathopt { padding: 3px 11px; font-size: var(--fs-xs); }
+.st-an { margin-left: 6px; color: var(--faint); font-family: var(--mono); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+.pathopt.on .st-an { color: var(--muted); }
 
 /* rack units */
 .ru-list { list-style: none; margin: 0; padding: 6px 6px 6px 0; scrollbar-width: thin; scrollbar-color: var(--glass-brd-hi) transparent; }

@@ -211,6 +211,9 @@ Phase 8 — Specialized Platforms & Performance (advanced electives)
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@foundations  Foundations
 linux_and_os_fundamentals
   linux_and_os_fundamentals.md  senior
 shell_scripting_and_automation
@@ -219,11 +222,13 @@ networking_for_devops
   networking_for_devops.md  senior
 version_control_and_git_workflows
   version_control_and_git_workflows.md  -
+@containers  Containers
 containers_and_docker
   containers_and_docker.md  senior
 container_runtimes_and_oci
   container_runtimes_and_oci.md  senior
   oci_image_formats_and_lazy_pulling.md  senior
+@kubernetes  Kubernetes
 kubernetes_architecture
   kubernetes_architecture.md  senior
   cluster_lifecycle_and_fleet_upgrades.md  senior
@@ -251,6 +256,7 @@ kubernetes_operators_and_crds
   kubernetes_operators_and_crds.md  -
 multi_cluster_and_fleet_management
   multi_cluster_and_fleet_management.md  senior
+@delivery  CI/CD and GitOps
 ci_cd_fundamentals
   ci_cd_fundamentals.md  senior
 ci_cd_platforms
@@ -262,6 +268,7 @@ gitops_argocd_flux
   environment_promotion.md  senior
 artifact_and_registry_management
   artifact_and_registry_management.md  -
+@iac  IaC and config
 infrastructure_as_code_terraform
   infrastructure_as_code_terraform.md  senior
 terraform_advanced_and_alternatives
@@ -272,6 +279,7 @@ secrets_management
   secrets_management.md  senior
 certificate_and_pki_lifecycle
   certificate_and_pki_lifecycle.md  senior
+@cloud  Cloud
 cloud_fundamentals_and_aws
   cloud_fundamentals_and_aws.md  senior
 gcp_and_azure_essentials
@@ -283,6 +291,7 @@ cloud_networking_and_cdn
 cloud_cost_optimization_finops
   cloud_cost_optimization_finops.md  senior, principal
   gpu_and_ai_finops.md  senior, principal
+@sre  Observability and SRE
 observability_metrics_prometheus
   observability_metrics_prometheus.md  senior
 observability_logging
@@ -298,6 +307,7 @@ sre_principles_and_slos
   sre_principles_and_slos.md  senior
 incident_management_and_oncall
   incident_management_and_oncall.md  senior
+@devsecops  DevSecOps and reliability
 devsecops_and_supply_chain_security
   devsecops_and_supply_chain_security.md  senior
   regulated_supply_chain.md  senior
@@ -310,6 +320,7 @@ platform_engineering_and_idp
   ai_workloads_and_agent_operations.md  senior, principal
 developer_experience_metrics
   developer_experience_metrics.md  senior
+@platforms  Specialized platforms
 ml_platform_and_gpu_infrastructure
   ml_platform_and_gpu_infrastructure.md  senior, principal
   gpu_scheduling_and_inference_ops.md  senior, principal
@@ -318,22 +329,22 @@ event_streaming_operations
 performance_and_load_testing
   performance_and_load_testing.md  -
 case_studies
-  design_autoscaling_platform.md           -
-  design_ci_cd_platform.md                 -
-  design_container_registry.md             -
-  design_gitops_delivery_pipeline.md       -
-  design_incident_response_system.md       -
-  design_internal_developer_platform.md    -
-  design_kubernetes_platform.md            -
-  design_kubernetes_fleet_upgrade_program.md  principal
-  design_log_aggregation_pipeline.md       -
-  design_ml_platform_infrastructure.md     -
-  design_multi_region_dr_architecture.md   -
-  design_observability_platform.md         -
-  design_secrets_management_platform.md    -
+  design_autoscaling_platform.md           - @kubernetes
+  design_ci_cd_platform.md                 - @delivery
+  design_container_registry.md             - @delivery,containers
+  design_gitops_delivery_pipeline.md       - @delivery
+  design_incident_response_system.md       - @sre
+  design_internal_developer_platform.md    - @devsecops
+  design_kubernetes_platform.md            - @kubernetes
+  design_kubernetes_fleet_upgrade_program.md  principal @kubernetes
+  design_log_aggregation_pipeline.md       - @sre
+  design_ml_platform_infrastructure.md     - @platforms
+  design_multi_region_dr_architecture.md   - @devsecops,cloud
+  design_observability_platform.md         - @sre
+  design_secrets_management_platform.md    - @iac
   design_zero_downtime_infra_migration.md  -
-  design_gpu_training_and_inference_cluster.md  senior, principal
-  design_multi_tenant_platform.md  -
+  design_gpu_training_and_inference_cluster.md  senior, principal @platforms
+  design_multi_tenant_platform.md  - @kubernetes
 -->
 ## Learning Paths
 

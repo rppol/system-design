@@ -326,8 +326,9 @@ appears in the quiz as anything but the option.
    named for its folder; a `README.md` here is invisible to `extract.py`
 2. Meet the Q&A minimum (see section CLAUDE.md for specifics)
 3. Add the module and ALL its files to the `<!-- study-paths -->` block in
-   `<section>/README.md` (the module page must carry every tier the module is in). Do NOT
-   put a block in the module page — content files hold only content
+   `<section>/README.md`, under the `@id  Label` area header it belongs to (the module
+   page must carry every tier the module is in). Do NOT put a block in the module page,
+   content files hold only content
 4. Add the module dir to `STUDY_ORDER["<section>"]` in `game/app.js` at its learning-path position
 5. Update the section's master `README.md` module table
 6. Update root `README.md` table
@@ -339,6 +340,9 @@ appears in the quiz as anything but the option.
 - Write the file following the section's template — flat as `case_studies/<name>.md`, or
   directory-shaped as `case_studies/<name>/<name>.md`
 - Update the section's master `README.md` case study table
+- Add its line to the `case_studies` stanza of the section README's `<!-- study-paths -->`
+  block. End the line with `@id[,id...]` when its topic sits inside those areas. Leave it
+  untagged when unsure: an untagged case is shared and shows for every area
 - **Update `case_studies/case_studies.md`** — add to correct phase, update dependency map, add interview prep row
 - Update root `README.md` and the section's `CLAUDE.md` case study list
 
@@ -611,21 +615,27 @@ silently dropped from the game or renders wrong. These rules are derived from
   block tells you every file in the section and which paths each is on.
 
       <!-- study-paths
+      @classical  Classical ML
       supervised_learning
         supervised_learning.md      senior
         linear_models.md            senior
         decision_trees.md           senior
         bayesian_methods.md         -
+      @deep  Deep learning
       pytorch_deep_dive
         pytorch_deep_dive.md        senior, principal
       case_studies
-        design_churn_prediction.md  senior
+        design_churn_prediction.md  senior @classical
       -->
 
   A module line sits at column 0; each of its files is indented and followed by the tiers
-  that file belongs to. **A module page or a deep-dive sub-file carries NO structural
-  metadata whatsoever** — no block, no tier line, no path membership. It holds the content
-  of its topic and nothing else.
+  that file belongs to. A column-0 `@id  Label` line is an area header: it owns every
+  module below it up to the next header, and the game shows one filter chip per area. A
+  case study line may end with `@id[,id...]`. An untagged case is shared. Never rename an
+  area id, because readers store it. `game/CLAUDE.md` lists the `--strict` area rules.
+  **A module page or a deep-dive sub-file carries NO structural metadata whatsoever**:
+  no block, no tier line, no path membership. It holds the content of its topic and
+  nothing else.
 
   **Adding a file? Add its line to the section README's block IN THE SAME COMMIT.** A file
   on disk that is missing from the block, or listed in it and absent from disk, is FATAL

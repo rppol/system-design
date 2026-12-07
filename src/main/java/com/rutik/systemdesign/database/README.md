@@ -152,6 +152,9 @@ flowchart TD
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. The module stanzas below it are in that area.
+     A case study line can end with `@id` or `@id1,id2`. An untagged case study shows in every area.
+@foundations  Foundations
 database_fundamentals
   database_fundamentals.md  senior, principal
 storage_engines_internals
@@ -162,6 +165,7 @@ concurrency_control_and_locking
   concurrency_control_and_locking.md  senior, principal
 logging_recovery_and_checkpointing
   logging_recovery_and_checkpointing.md  senior, principal
+@relational  Relational and SQL
 postgresql_internals
   postgresql_internals.md  senior, principal
   planner_and_parallel_execution.md  senior, principal
@@ -178,6 +182,7 @@ temporal_and_bitemporal_data
   temporal_and_bitemporal_data.md  principal
 database_migrations_zero_downtime
   database_migrations_zero_downtime.md  senior, principal
+@nosql  NoSQL and analytics
 document_databases
   document_databases.md  senior, principal
 mongodb_internals
@@ -199,13 +204,23 @@ graph_databases
   graph_query_languages.md  principal
 time_series_databases
   time_series_databases.md  senior, principal
+analytical_databases_and_olap
+  analytical_databases_and_olap.md  senior, principal
+data_warehouse_modeling
+  data_warehouse_modeling.md  principal
+@emerging  Emerging engines
 vector_databases
   vector_databases.md  senior, principal
   disk_ann_and_filtered_search.md  senior, principal
-newsql_and_distributed_sql
-  newsql_and_distributed_sql.md  principal
 in_memory_databases
   in_memory_databases.md  -
+lakehouse_and_table_formats
+  lakehouse_and_table_formats.md  principal
+embedded_and_edge_databases
+  embedded_and_edge_databases.md  senior, principal
+@distributed  Distributed data
+newsql_and_distributed_sql
+  newsql_and_distributed_sql.md  principal
 replication_and_high_availability
   replication_and_high_availability.md  senior, principal
 sharding_and_partitioning
@@ -216,6 +231,7 @@ consistency_models_and_consensus
   consistency_models_and_consensus.md  senior, principal
 database_caching_patterns
   database_caching_patterns.md  -
+@operations  Operations
 connection_pool_management
   connection_pool_management.md  senior, principal
 database_performance_tuning
@@ -225,6 +241,7 @@ backup_recovery_and_disaster_recovery
   backup_recovery_and_disaster_recovery.md  senior, principal
 database_security_and_compliance
   database_security_and_compliance.md  principal
+@selection  Architecture and selection
 database_selection_framework
   database_selection_framework.md  principal
 polyglot_persistence_patterns
@@ -233,25 +250,17 @@ case_studies
   design_banking_ledger/design_banking_ledger.md  senior, principal
   design_ecommerce_catalog/design_ecommerce_catalog.md  senior, principal
   design_social_media_feed_storage/design_social_media_feed_storage.md  senior, principal
-  design_realtime_analytics_platform/design_realtime_analytics_platform.md  principal
+  design_realtime_analytics_platform/design_realtime_analytics_platform.md  principal @nosql
   design_multitenant_saas_database/design_multitenant_saas_database.md  senior, principal
-  design_monolith_to_polyglot_migration/design_monolith_to_polyglot_migration.md  principal
-  design_global_multiregion_oltp/design_global_multiregion_oltp.md  principal
-  design_vector_search_platform/design_vector_search_platform.md  senior, principal
+  design_monolith_to_polyglot_migration/design_monolith_to_polyglot_migration.md  principal @selection
+  design_global_multiregion_oltp/design_global_multiregion_oltp.md  principal @distributed
+  design_vector_search_platform/design_vector_search_platform.md  senior, principal @emerging
   design_chat_message_store/design_chat_message_store.md  senior, principal
-  design_job_queue_on_postgres/design_job_queue_on_postgres.md  senior, principal
-  design_10tb_table_migration/design_10tb_table_migration.md  principal
-  design_metrics_platform/design_metrics_platform.md  senior, principal
-  design_data_warehouse_and_semantic_layer/design_data_warehouse_and_semantic_layer.md  principal
-  design_dynamodb_single_table_order_service/design_dynamodb_single_table_order_service.md  senior, principal
-analytical_databases_and_olap
-  analytical_databases_and_olap.md  senior, principal
-data_warehouse_modeling
-  data_warehouse_modeling.md  principal
-lakehouse_and_table_formats
-  lakehouse_and_table_formats.md  principal
-embedded_and_edge_databases
-  embedded_and_edge_databases.md  senior, principal
+  design_job_queue_on_postgres/design_job_queue_on_postgres.md  senior, principal @relational
+  design_10tb_table_migration/design_10tb_table_migration.md  principal @relational
+  design_metrics_platform/design_metrics_platform.md  senior, principal @nosql
+  design_data_warehouse_and_semantic_layer/design_data_warehouse_and_semantic_layer.md  principal @nosql
+  design_dynamodb_single_table_order_service/design_dynamodb_single_table_order_service.md  senior, principal @nosql
 -->
 ## Learning Paths
 

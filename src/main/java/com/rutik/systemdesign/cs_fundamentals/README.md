@@ -154,6 +154,9 @@ flowchart TD
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. The module stanzas below it are in that area.
+     A case study line can end with `@id` or `@id1,id2`. An untagged case study shows in every area.
+@computation  Computation
 complexity_analysis_and_big_o
   complexity_analysis_and_big_o.md  senior
 discrete_math_for_engineers
@@ -164,6 +167,7 @@ character_encoding_deep_dive
   character_encoding_deep_dive.md  -
 recursion_and_problem_solving_patterns
   recursion_and_problem_solving_patterns.md  senior
+@structures  Data structures
 arrays_strings_and_hashing
   arrays_strings_and_hashing.md  senior
 linked_lists_stacks_and_queues
@@ -176,6 +180,9 @@ graphs_tries_and_advanced_structures
   graphs_tries_and_advanced_structures.md  senior
 spatial_and_persistent_data_structures
   spatial_and_persistent_data_structures.md  -
+probabilistic_and_streaming_structures
+  probabilistic_and_streaming_structures.md  senior
+@algorithms  Algorithms
 sorting_and_searching
   sorting_and_searching.md  senior
 dynamic_programming
@@ -215,6 +222,7 @@ dsa_patterns
   union_find.md                     senior
   ai_assisted_round_playbook.md  senior
   sweep_line.md  senior
+@operating_systems  Operating systems
 processes_threads_and_context_switching
   processes_threads_and_context_switching.md  senior
   async_io_and_event_loops.md  senior
@@ -226,6 +234,11 @@ file_systems_and_persistent_storage
   file_systems_and_persistent_storage.md  senior
 deadlocks_and_synchronization
   deadlocks_and_synchronization.md  senior
+memory_models_and_concurrency_theory
+  memory_models_and_concurrency_theory.md  senior
+virtualization_and_containers_from_first_principles
+  virtualization_and_containers_from_first_principles.md  senior
+@systems  Systems and security
 computer_architecture_and_memory_hierarchy
   computer_architecture_and_memory_hierarchy.md  -
 networking_fundamentals
@@ -243,21 +256,15 @@ how_code_runs_compilers_and_interpreters
   how_code_runs_compilers_and_interpreters.md  -
   wasm_and_portable_bytecode.md  -
   abis_linking_and_wasm.md  -
-case_studies
-  autocomplete_and_string_search.md     -
-  design_lru_cache.md                   -
-  dynamic_programming_patterns.md       -
-  graph_traversal_and_shortest_path.md  -
-  interval_and_scheduling_problems.md   -
-  top_k_and_streaming_problems.md       -
-probabilistic_and_streaming_structures
-  probabilistic_and_streaming_structures.md  senior
-memory_models_and_concurrency_theory
-  memory_models_and_concurrency_theory.md  senior
-virtualization_and_containers_from_first_principles
-  virtualization_and_containers_from_first_principles.md  senior
 information_theory_and_compression
   information_theory_and_compression.md  -
+case_studies
+  autocomplete_and_string_search.md     - @structures,algorithms
+  design_lru_cache.md                   - @structures
+  dynamic_programming_patterns.md       - @algorithms
+  graph_traversal_and_shortest_path.md  - @algorithms
+  interval_and_scheduling_problems.md   - @algorithms
+  top_k_and_streaming_problems.md       - @structures
 -->
 ## Learning Paths
 

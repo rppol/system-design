@@ -125,6 +125,9 @@ Advanced topics for senior engineers building services that talk to other servic
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. The module stanzas below it are in that area.
+     A case study line can end with `@id` or `@id1,id2`. An untagged case study shows in every area.
+@language  Language core
 core_language
   core_language.md  senior
 strings_and_text
@@ -137,6 +140,7 @@ exceptions_and_io
   exceptions_and_io.md  senior
 json_processing_jackson
   json_processing_jackson.md  senior
+@modern  Modern Java
 java8_features
   java8_features.md  senior
 java_time_datetime
@@ -149,6 +153,9 @@ java9_to_21_features
   java9_to_21_features.md  senior, principal
 java_platform_module_system
   java_platform_module_system.md  principal
+java22_to_26_features
+  java22_to_26_features.md  senior, principal
+@jvm  JVM and performance
 jvm_internals
   jvm_internals.md  senior, principal
 bytecode_and_classfile
@@ -157,21 +164,32 @@ reference_types_and_cleaners
   reference_types_and_cleaners.md  senior
 graalvm_native_image
   graalvm_native_image.md  principal
-concurrency
-  concurrency.md  senior
-collections_internals
-  collections_internals.md  senior
-design_patterns_in_java
-  design_patterns_in_java.md  senior, principal
 performance_and_tuning
   performance_and_tuning.md  senior, principal
   jmx_and_management.md      senior
   jvm_in_containers.md  senior, principal
   jfr_and_production_diagnostics.md  senior
+foreign_function_and_memory_api
+  foreign_function_and_memory_api.md  -
+aot_startup_and_class_data_sharing
+  aot_startup_and_class_data_sharing.md  senior, principal
+@concurrency  Concurrency
+concurrency
+  concurrency.md  senior
 java_memory_model
   java_memory_model.md  senior
+structured_concurrency_and_loom
+  structured_concurrency_and_loom.md  senior, principal
+reactive_programming
+  reactive_programming.md  principal
+@collections  Collections and patterns
+collections_internals
+  collections_internals.md  senior
+design_patterns_in_java
+  design_patterns_in_java.md  senior, principal
 java_interview_patterns
   java_interview_patterns.md  senior
+@tooling  Testing and tooling
 testing_junit_mockito
   testing_junit_mockito.md  senior, principal
 logging
@@ -180,12 +198,7 @@ annotation_processing
   annotation_processing.md  principal
 build_tools_maven_gradle
   build_tools_maven_gradle.md  principal
-structured_concurrency_and_loom
-  structured_concurrency_and_loom.md  senior, principal
-foreign_function_and_memory_api
-  foreign_function_and_memory_api.md  -
-reactive_programming
-  reactive_programming.md  principal
+@services  Services and data
 networking_and_http_client
   networking_and_http_client.md  -
 jdbc_and_database
@@ -198,20 +211,16 @@ grpc_protobuf
 microservices_patterns
   microservices_patterns.md  principal
 case_studies
-  design_connection_pool.md              senior
-  design_thread_pool_java.md             senior
-  design_rate_limiter_java.md            senior
+  design_connection_pool.md              senior @concurrency
+  design_thread_pool_java.md             senior @concurrency
+  design_rate_limiter_java.md            senior @concurrency
   design_snowflake_id_generator_java.md  senior
-  design_lru_cache_java.md               senior
+  design_lru_cache_java.md               senior @collections,concurrency
   design_di_container_java.md            principal
   design_event_bus.md                    principal
   design_circuit_breaker_java.md         principal
-  design_structured_concurrency_aggregator.md  senior, principal
-  design_low_latency_market_data_handler.md  principal
-java22_to_26_features
-  java22_to_26_features.md  senior, principal
-aot_startup_and_class_data_sharing
-  aot_startup_and_class_data_sharing.md  senior, principal
+  design_structured_concurrency_aggregator.md  senior, principal @concurrency
+  design_low_latency_market_data_handler.md  principal @jvm,concurrency
 -->
 ## Learning Paths
 

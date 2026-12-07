@@ -452,6 +452,9 @@ These pages design one payment or trading system end to end. They stay in their 
      The tier TABLES higher in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. The module stanzas below it are in that area.
+     A case study line can end with `@id` or `@id1,id2`. An untagged case study shows in every area.
+@ledger  Money and ledger
 money_representation_and_currency
   money_representation_and_currency.md  senior
 double_entry_ledger_design
@@ -459,6 +462,7 @@ double_entry_ledger_design
   hot_accounts_and_ledger_scaling.md  principal
 idempotency_and_exactly_once_money_movement
   idempotency_and_exactly_once_money_movement.md  senior, principal
+@rails  Payment rails
 psps_acquirers_issuers_and_networks
   psps_acquirers_issuers_and_networks.md  senior
 card_payments_lifecycle
@@ -468,6 +472,7 @@ bank_rails_ach_sepa_and_wires
   bank_rails_ach_sepa_and_wires.md  senior
 real_time_payments_and_open_banking
   real_time_payments_and_open_banking.md  senior
+@risk  Risk and compliance
 strong_customer_authentication_and_3ds
   strong_customer_authentication_and_3ds.md  senior
 pci_dss_scope_and_tokenization
@@ -478,6 +483,7 @@ kyc_aml_and_sanctions_screening
   kyc_aml_and_sanctions_screening.md  principal
 disputes_chargebacks_and_refunds
   disputes_chargebacks_and_refunds.md  senior
+@operations  Money operations
 reconciliation_and_settlement_files
   reconciliation_and_settlement_files.md  senior, principal
 wallets_stored_value_and_payouts
@@ -488,6 +494,7 @@ tax_for_payment_engineers
   tax_for_payment_engineers.md  -
 treasury_liquidity_and_fx_operations
   treasury_liquidity_and_fx_operations.md  principal
+@markets  Markets and trading
 market_microstructure_and_order_types
   market_microstructure_and_order_types.md  senior
 order_books_and_matching_engines
@@ -500,6 +507,7 @@ fix_protocol_and_order_entry
   fix_protocol_and_order_entry.md  senior
 low_latency_trading_systems
   low_latency_trading_systems.md  senior
+@post_trade  Post-trade and regulation
 ccp_clearing_and_settlement
   ccp_clearing_and_settlement.md  principal
 margin_liquidation_and_derivatives_risk
@@ -511,10 +519,10 @@ regulatory_reporting_and_audit_trails
 build_vs_buy_and_licensing_strategy
   build_vs_buy_and_licensing_strategy.md  principal
 case_studies
-  design_a_payment_reconciliation_platform.md       senior, principal
-  design_a_payment_orchestration_layer.md           senior, principal
-  design_a_subscription_billing_engine.md           senior
-  design_a_card_issuing_platform.md                 senior
-  design_a_broker_order_management_system.md        senior
-  design_a_perpetual_futures_risk_engine.md         senior, principal
+  design_a_payment_reconciliation_platform.md       senior, principal @operations
+  design_a_payment_orchestration_layer.md           senior, principal @rails,risk
+  design_a_subscription_billing_engine.md           senior @operations
+  design_a_card_issuing_platform.md                 senior @rails,risk
+  design_a_broker_order_management_system.md        senior @markets,post_trade
+  design_a_perpetual_futures_risk_engine.md         senior, principal @markets,post_trade
 -->

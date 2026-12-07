@@ -266,7 +266,8 @@ conventions (no tabs, no emojis, widest line <= 100 cols, caption every diagram)
 4. Add the module dir to `STUDY_ORDER.frontend_platform` in `game/app.js` at its phase
    position — a module missing from it fails `--strict`
 5. Add the module and EVERY file it owns to the `<!-- study-paths -->` block in this
-   section's `README.md`, tagging tiers. **Do NOT put a block in the module page.** Then run
+   section's `README.md`, tagging tiers. **Do NOT put a block in the module page.**
+   Put the stanza under the `@id  Label` area header for its topic. Then run
    `python3 game/extract.py --write-paths`
 6. Flip Status `pending` to `done` in `README.md` §7 with measured counts
 7. Update this file's Module List and `README.md` §2 and §3

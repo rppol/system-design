@@ -212,7 +212,8 @@ Principal case studies must cross-reference at least 4 of these files via relati
    module missing from it falls to the 9999 sort (dead-last in Study) and fails `--strict`
 5. Add the module and EVERY file it owns to the `<!-- study-paths -->` block in
    this section's `README.md`, tagging each file with the tiers it belongs to (`-` for
-   Full path only; the module page must carry every tier the module is in). **Do NOT put
+   Full path only; the module page must carry every tier the module is in). Put the
+   module stanza under its area header (`@id  Label`). **Do NOT put
    a block in the module page — content files hold only content.** Then run
    `python3 game/extract.py --write-paths` to regenerate the README's tier tables
 6. Update root `README.md` LLM phase table

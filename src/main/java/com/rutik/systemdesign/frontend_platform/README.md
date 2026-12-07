@@ -496,61 +496,67 @@ carrying an authored `**Short:**` line), all 14 template sections.
      `extract.py --strict`.
 
      Entries are added AS EACH FILE LANDS -- listing a not-yet-written file is fatal.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
 
+@browser  The browser
 javascript_language_semantics
   javascript_language_semantics.md  senior
-web_performance_and_core_web_vitals
-  web_performance_and_core_web_vitals.md  senior, principal
-cors_cookies_and_the_same_origin_model
-  cors_cookies_and_the_same_origin_model.md  senior, principal
 browser_architecture_and_the_rendering_pipeline
   browser_architecture_and_the_rendering_pipeline.md  senior
 the_dom_and_web_apis
   the_dom_and_web_apis.md  senior
-the_event_loop_and_scheduling
-  the_event_loop_and_scheduling.md  senior, principal
 css_layout_and_the_cascade
   css_layout_and_the_cascade.md  senior
 internationalization_and_intl
   internationalization_and_intl.md  senior
+css_animation_and_motion
+  css_animation_and_motion.md  senior
+the_event_loop_and_scheduling
+  the_event_loop_and_scheduling.md  senior, principal
 web_workers_and_client_threading
   web_workers_and_client_threading.md  senior, principal
-images_media_and_fonts
-  images_media_and_fonts.md  senior
-client_storage_and_indexeddb
-  client_storage_and_indexeddb.md  senior
-modules_bundling_and_the_build_pipeline
-  modules_bundling_and_the_build_pipeline.md  senior, principal
+@network  Network and security
+http_in_the_browser_and_fetch
+  http_in_the_browser_and_fetch.md  senior, principal
+cors_cookies_and_the_same_origin_model
+  cors_cookies_and_the_same_origin_model.md  senior, principal
 browser_security_and_the_client_threat_model
   browser_security_and_the_client_threat_model.md  senior, principal
 auth_in_the_browser
   auth_in_the_browser.md  senior, principal
-accessibility_and_wcag
-  accessibility_and_wcag.md  senior
 realtime_in_the_browser
   realtime_in_the_browser.md  senior
-http_in_the_browser_and_fetch
-  http_in_the_browser_and_fetch.md  senior, principal
+@toolchain  Runtimes and toolchain
 client_memory_and_performance_debugging
   client_memory_and_performance_debugging.md  senior, principal
-linting_formatting_and_code_quality
-  linting_formatting_and_code_quality.md  senior
-package_management_and_supply_chain
-  package_management_and_supply_chain.md  senior, principal
-pwa_service_workers_and_offline
-  pwa_service_workers_and_offline.md  senior, principal
 the_node_and_edge_runtimes
   the_node_and_edge_runtimes.md  senior, principal
-css_animation_and_motion
-  css_animation_and_motion.md  senior
-frontend_delivery_and_observability
-  frontend_delivery_and_observability.md  senior, principal
+modules_bundling_and_the_build_pipeline
+  modules_bundling_and_the_build_pipeline.md  senior, principal
+package_management_and_supply_chain
+  package_management_and_supply_chain.md  senior, principal
+linting_formatting_and_code_quality
+  linting_formatting_and_code_quality.md  senior
 frontend_testing_and_ci
   frontend_testing_and_ci.md  senior, principal
+@quality  Quality and delivery
+web_performance_and_core_web_vitals
+  web_performance_and_core_web_vitals.md  senior, principal
+images_media_and_fonts
+  images_media_and_fonts.md  senior
+accessibility_and_wcag
+  accessibility_and_wcag.md  senior
+pwa_service_workers_and_offline
+  pwa_service_workers_and_offline.md  senior, principal
+client_storage_and_indexeddb
+  client_storage_and_indexeddb.md  senior
+frontend_delivery_and_observability
+  frontend_delivery_and_observability.md  senior, principal
 case_studies
-  hold_a_core_web_vitals_win_across_four_teams.md  senior, principal
-  migrate_a_40_package_monorepo_to_vite_8.md  principal
-  design_a_client_observability_and_rum_pipeline.md  senior, principal
+  hold_a_core_web_vitals_win_across_four_teams.md  senior, principal @quality
+  migrate_a_40_package_monorepo_to_vite_8.md  principal @toolchain
+  design_a_client_observability_and_rum_pipeline.md  senior, principal @network,quality
   govern_the_third_party_scripts_on_a_commercial_site.md  principal
-  remediate_to_wcag_2_2_aa_under_a_legal_deadline.md  principal
+  remediate_to_wcag_2_2_aa_under_a_legal_deadline.md  principal @quality
 -->

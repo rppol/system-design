@@ -173,6 +173,9 @@ Dependencies to note:
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. The module stanzas below it are in that area.
+     A case study line can end with `@id` or `@id1,id2`. An untagged case study shows in every area.
+@core  Core container and AOP
 ioc_container
   ioc_container.md  senior, principal
 bean_lifecycle
@@ -186,12 +189,16 @@ spring_proxies
 spring_aop
   spring_aop.md            senior, principal
   pointcut_designators.md  senior, principal
+@boot  Spring Boot
 spring_boot_autoconfiguration
   spring_boot_autoconfiguration.md  senior, principal
 spring_boot_configuration
   spring_boot_configuration.md  senior, principal
 spring_boot_actuator
   spring_boot_actuator.md  senior, principal
+spring_modulith
+  spring_modulith.md  principal
+@web  Web
 spring_mvc_architecture
   spring_mvc_architecture.md  senior, principal
 request_handling
@@ -212,6 +219,7 @@ spring_graphql
   spring_graphql.md  -
 spring_grpc
   spring_grpc.md  -
+@data  Data and transactions
 spring_data_jpa
   spring_data_jpa.md  senior, principal
 spring_data_nosql
@@ -222,12 +230,14 @@ spring_transactions
   spring_transactions.md  senior, principal
 spring_caching
   spring_caching.md  senior, principal
+@security  Security
 spring_security_architecture
   spring_security_architecture.md  senior, principal
 spring_security_jwt_oauth
   spring_security_jwt_oauth.md  senior, principal
 spring_session
   spring_session.md  principal
+@integration  Cloud and messaging
 spring_events_and_scheduling
   spring_events_and_scheduling.md  senior, principal
 spring_cloud_config
@@ -243,10 +253,9 @@ spring_batch
   spring_batch.md  senior, principal
 spring_integration
   spring_integration.md  -
-spring_modulith
-  spring_modulith.md  principal
 spring_ai
   spring_ai.md  principal
+@operations  Testing and production
 spring_testing
   spring_testing.md  senior, principal
 spring_performance
@@ -258,16 +267,16 @@ spring_native_graalvm
 spring_boot_4_migration
   spring_boot_4_migration.md  principal
 case_studies
-  design_distributed_caching.md              senior, principal
-  design_idempotent_payment_api.md           senior, principal
-  design_oauth2_authorization_server.md      senior, principal
-  design_api_gateway.md                      senior, principal
+  design_distributed_caching.md              senior, principal @data
+  design_idempotent_payment_api.md           senior, principal @data
+  design_oauth2_authorization_server.md      senior, principal @security
+  design_api_gateway.md                      senior, principal @web,integration
   design_distributed_rate_limiter_spring.md  senior, principal
-  design_event_driven_microservice.md        senior, principal
-  design_realtime_notification_service.md    senior, principal
-  design_batch_pipeline.md                   senior, principal
+  design_event_driven_microservice.md        senior, principal @integration
+  design_realtime_notification_service.md    senior, principal @integration
+  design_batch_pipeline.md                   senior, principal @integration
   design_multitenant_api.md                  principal
-  design_mcp_tool_platform.md                principal
+  design_mcp_tool_platform.md                principal @integration
 -->
 ## Learning Paths
 

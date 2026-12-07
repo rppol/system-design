@@ -266,7 +266,8 @@ interview shortcuts) over the problems in `system_design_problems/`, not separat
    parent category module (ids stay 2 segments; a 3-segment key is fatal under `--strict`).
    Add `<pattern_name>/<pattern_name>.md` under its category in `README.md`'s
    `<!-- study-paths -->` block with its tiers; `-` leaves it Full-path only, which is the
-   right call for most patterns. Then run
+   right call for most patterns. The category stanza already sits under its area header,
+   so do not add an area tag to the pattern line. Then run
    `python3 game/extract.py --write-paths` to regenerate the master README's tier tables.
 
 ---

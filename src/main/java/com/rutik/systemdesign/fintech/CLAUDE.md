@@ -935,6 +935,7 @@ Also:
 5. Add `"fintech/<module>"` to `STUDY_ORDER.fintech` in `game/app.js` at its phase position.
 6. Add the module and every file it owns to the `<!-- study-paths -->` block in `README.md`,
    with tiers (`-` for Full path only). Then run `python3 game/extract.py --write-paths`.
+   Put the module stanza under the `@id  Label` area header that fits its topic.
 7. Run `python3 game/extract.py --strict`. It must exit 0 and show a fintech count.
 8. Flip the file's status in the `README.md` Build Manifest.
 9. Update the module table in `README.md`, the module list in this file, and the root

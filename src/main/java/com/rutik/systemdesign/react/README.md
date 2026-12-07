@@ -520,19 +520,23 @@ lines**, 11-section principal template, 10-16 Q&As.
      listed here and absent from disk, FAILS `extract.py --strict`.
 
      Entries are added AS EACH FILE LANDS -- listing a not-yet-written file is fatal.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
 
+@components  Component model
 react_fundamentals_and_the_render_model
   react_fundamentals_and_the_render_model.md  senior
 hooks_rules_and_the_hook_model
   hooks_rules_and_the_hook_model.md  senior
 typing_react_components
   typing_react_components.md  senior
+effects_and_synchronization
+  effects_and_synchronization.md  senior
 refs_and_focus_management
   refs_and_focus_management.md  senior
 context_and_component_communication
   context_and_component_communication.md  senior
-effects_and_synchronization
-  effects_and_synchronization.md  senior
+@internals  Internals and performance
 fiber_and_reconciliation
   fiber_and_reconciliation.md  senior, principal
 concurrent_rendering_and_transitions
@@ -543,22 +547,25 @@ view_transitions_and_animation
   view_transitions_and_animation.md  -
 react_performance_and_profiling
   react_performance_and_profiling.md  senior
-server_state_and_data_fetching
-  server_state_and_data_fetching.md  senior, principal
 the_react_compiler
   the_react_compiler.md  principal
+@data  Data, forms and a11y
+server_state_and_data_fetching
+  server_state_and_data_fetching.md  senior, principal
 client_state_management
   client_state_management.md  principal
-server_components_and_server_functions
-  server_components_and_server_functions.md  senior
-accessible_component_patterns
-  accessible_component_patterns.md  -
 forms_and_validation
   forms_and_validation.md  senior
+accessible_component_patterns
+  accessible_component_patterns.md  -
+@server  Server React
+server_components_and_server_functions
+  server_components_and_server_functions.md  senior
 rendering_strategies_hydration_and_seo
   rendering_strategies_hydration_and_seo.md  senior, principal
 meta_frameworks_and_routing
   meta_frameworks_and_routing.md  principal
+@application  Application engineering
 styling_and_design_systems
   styling_and_design_systems.md  -
 testing_and_frontend_ci
@@ -567,11 +574,11 @@ react_architecture_and_antipatterns
   react_architecture_and_antipatterns.md  principal
 case_studies
   design_a_micro_frontend_platform.md  principal
-  design_a_dashboard_with_server_components.md  senior, principal
-  design_a_realtime_collaborative_editor.md  senior, principal
-  design_a_checkout_and_payment_flow.md  senior, principal
-  design_an_ai_chat_streaming_ui.md  senior, principal
+  design_a_dashboard_with_server_components.md  senior, principal @server,internals
+  design_a_realtime_collaborative_editor.md  senior, principal @internals,data
+  design_a_checkout_and_payment_flow.md  senior, principal @data,server
+  design_an_ai_chat_streaming_ui.md  senior, principal @internals
   design_a_news_feed_with_infinite_scroll.md  senior, principal
-  design_a_search_and_typeahead_experience.md  senior, principal
-  design_a_data_grid_and_spreadsheet.md  senior, principal
+  design_a_search_and_typeahead_experience.md  senior, principal @internals,data
+  design_a_data_grid_and_spreadsheet.md  senior, principal @internals,data
 -->

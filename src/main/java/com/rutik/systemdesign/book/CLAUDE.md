@@ -145,13 +145,11 @@ therefore requires a `BOOK_LABELS` entry in `game/app.js`** (name, author, short
 alongside its `STUDY_ORDER.book` entries — an unlisted book still renders (slug is
 title-cased as a fallback) but loses its author/short labels.
 
-**No curated tiers here — and do not add one.** Every other section declares Senior /
-Principal membership with a `<!-- study-paths -->` block in each module page; `book` is
-Full-path only, and `questions/paths.json` has no `book` key. A marker in a chapter page
-would not merely be ignored, it would **fail the build**: tier membership is validated as
-a 2-segment module id, and book ids are 3 segments (`book/<book_slug>/<chapter>`), so
-`extract.py --strict` rejects it with "module id must be 2 segments". Chapters are ordered
-by `STUDY_ORDER.book` alone.
+**No curated tiers here, and do not add one.** `book/README.md` holds the `<!-- study-paths -->`
+inventory block. Every chapter line is tagged `-` (Full path only), and the whole section sits
+under one area header (`@library`), so the Study page shows no area chips. `questions/paths.json`
+carries a `book` key with empty tiers and that one area. Chapters are ordered by
+`STUDY_ORDER.book` alone.
 
 Per-chapter build status lives in each book's index page (`<book_slug>/<book_slug>.md`)
 **Build Manifest** table.
@@ -218,6 +216,9 @@ completeness guarantee: a missing topic is structurally visible.
 6. Flip the chapter's row in the book's index page (`<book_folder>/<book_folder>.md`)
    **Build Manifest** to done.
 7. Update the chapter table + learning path in that same book index page if needed.
+8. Add the chapter to the `<!-- study-paths -->` block in `book/README.md`, under
+   `@library  All books`: a column-0 `<book_folder>/NN_<slug>` line, then its
+   `NN_<slug>.md` file indented with `-`.
 
 ## Adding a New Book
 
@@ -229,7 +230,8 @@ completeness guarantee: a missing topic is structurally visible.
    learning order AND add a `BOOK_LABELS` entry (`{ name, author, short }`) — the labels
    drive the per-book Study picker and the reader sidebar's book groups. Re-run
    `python3 game/extract.py` locally to verify.
-5. Build chapters per "Adding a New Chapter".
+5. Build chapters per "Adding a New Chapter". Every chapter goes under the one
+   `@library` area header. Do not add a new area for a book.
 
 ---
 

@@ -408,7 +408,8 @@ node carries a text `label`.
 3. Meet the Q&A floor above, each answer opening with its `**Short:**` line.
 4. Add `"mlops/<module>"` to `STUDY_ORDER.mlops` in `game/app.js` at its phase position.
 5. Add the module and every file it owns to the `<!-- study-paths -->` block in `README.md`,
-   with tiers (`-` for Full path only). Then run `python3 game/extract.py --write-paths`.
+   with tiers (`-` for Full path only). Put the module stanza under its area header
+   (`@id  Label`). Then run `python3 game/extract.py --write-paths`.
 6. Run `python3 game/extract.py --strict`. It must exit 0 and show an mlops count.
 7. Flip the file's status in the `README.md` Build Manifest.
 8. Update the root `README.md` and root `CLAUDE.md` rows for this section.

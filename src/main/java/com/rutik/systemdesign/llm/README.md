@@ -386,6 +386,9 @@ decoding) adjacently, both contrasted against the dense-autoregressive default.
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@foundations  Foundations
 foundations_and_architecture
   foundations_and_architecture.md             senior, principal
   attention_mechanisms.md                     senior
@@ -399,6 +402,7 @@ embeddings_and_similarity_search
   embeddings_and_similarity_search.md  senior
 faiss_deep_dive
   faiss_deep_dive.md  senior
+@training  Training
 pre_training
   pre_training.md  senior
 training_infrastructure
@@ -418,6 +422,7 @@ alignment_and_rlhf
   rl_environments_and_agentic_rl.md  principal
 constitutional_ai
   constitutional_ai.md  -
+@using  Using LLMs
 prompt_engineering
   prompt_engineering.md  senior
 rag_fundamentals
@@ -441,6 +446,7 @@ reasoning_models
   latent_and_looped_reasoning.md  principal
 code_generation
   code_generation.md  senior
+@agents  Agents
 agents_and_tool_use
   agents_and_tool_use.md                senior, principal
   function_calling_and_tool_design.md   senior
@@ -511,6 +517,7 @@ voice_agents
   voice_agents.md  -
 browser_agents_deep_dive
   browser_agents_deep_dive.md  -
+@inference  Inference
 inference_and_decoding
   inference_and_decoding.md                       senior, principal
   kv_cache_optimization.md                        senior, principal
@@ -528,6 +535,7 @@ optimization_and_quantization
   gpu_architecture_and_roofline.md  senior, principal
 knowledge_distillation_and_model_merging
   knowledge_distillation_and_model_merging.md  principal
+@production  Production and LLMOps
 deployment_and_mlops
   deployment_and_mlops.md  senior, principal
 llm_caching
@@ -542,6 +550,7 @@ llm_routing_and_model_selection
   llm_routing_and_model_selection.md  principal
 prompt_management_and_promptops
   prompt_management_and_promptops.md  principal
+@safety  Evals and safety
 evaluation_and_benchmarks
   evaluation_and_benchmarks.md  senior, principal
 error_analysis_and_eval_design
@@ -562,6 +571,7 @@ llm_security
   agent_identity_and_authorization.md  senior, principal
 ai_regulations_and_compliance
   ai_regulations_and_compliance.md  principal
+@models  Model families
 multimodal_models
   multimodal_models.md  -
 vision_language_models
@@ -579,6 +589,7 @@ mixture_of_experts
   mixture_of_experts.md  senior
 diffusion_language_models
   diffusion_language_models.md  -
+@product  Products and ecosystem
 ai_applications
   ai_applications.md  -
 applied_ai_product_decisions
@@ -590,38 +601,38 @@ data_flywheels_and_continuous_learning
   continual_learning_and_test_time_memory.md  principal
 case_studies
   design_chatgpt.md                     senior
-  design_rag_pipeline.md                senior
+  design_rag_pipeline.md                senior @using
   design_copilot.md                     senior
-  design_ai_search_engine.md            senior
+  design_ai_search_engine.md            senior @using
   design_notion_ai.md                   senior
   design_customer_support_bot.md        senior
   design_real_time_translation.md       senior
-  design_ai_content_moderation.md       senior, principal
+  design_ai_content_moderation.md       senior, principal @safety
   design_ai_code_review.md              senior
   design_ai_coding_assistant.md         senior
   design_ai_data_analyst.md             senior
-  design_autonomous_swe_agent.md        senior, principal
-  design_browser_research_agent.md      senior
-  design_sales_ai_agent.md              senior
+  design_autonomous_swe_agent.md        senior, principal @agents
+  design_browser_research_agent.md      senior @agents
+  design_sales_ai_agent.md              senior @agents
   design_ai_meeting_assistant.md        senior
-  design_llm_gateway.md                 principal
-  design_gpu_inference_platform.md      principal
-  design_llm_fine_tuning_platform.md    principal
-  design_llm_eval_platform.md           principal
-  design_synthetic_data_platform.md     principal
+  design_llm_gateway.md                 principal @production
+  design_gpu_inference_platform.md      principal @inference
+  design_llm_fine_tuning_platform.md    principal @training
+  design_llm_eval_platform.md           principal @safety
+  design_synthetic_data_platform.md     principal @training
   design_legal_ai_platform.md           principal
   design_medical_ai_scribe.md           principal
   design_financial_research_agent.md    principal
   design_ai_companion_platform.md       principal
-  design_avatar_video_platform.md       -
-  design_computer_use_agent.md          -
-  design_image_generation_platform.md   -
-  design_video_generation_platform.md   -
+  design_avatar_video_platform.md       - @models
+  design_computer_use_agent.md          - @agents
+  design_image_generation_platform.md   - @models
+  design_video_generation_platform.md   - @models
   design_voice_cloning_tts_platform.md  -
-  design_agent_platform.md  principal
-  design_local_first_coding_agent.md  principal
-  design_agent_first_software_factory.md  principal
-  design_personal_ai_agent.md  principal
+  design_agent_platform.md  principal @agents
+  design_local_first_coding_agent.md  principal @agents,models
+  design_agent_first_software_factory.md  principal @agents
+  design_personal_ai_agent.md  principal @agents
 -->
 ## Learning Paths
 

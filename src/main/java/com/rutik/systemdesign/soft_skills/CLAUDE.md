@@ -271,7 +271,8 @@ regenerate with `python3 game/extract.py --write-paths` and never hand-edit them
 4. Add the module dir to `STUDY_ORDER.soft_skills` in `game/app.js` at its phase position
 5. Add the module and every file it owns to `README.md`'s `<!-- study-paths -->` block,
    tagging each `senior`, `principal`, both, or `-`. **Never put a block in the module
-   page — content files hold only content.** Then run
+   page. Content files hold only content.**
+   Put the stanza under the `@id  Label` area header for its topic. Then run
    `python3 game/extract.py --write-paths`
 6. Update `README.md`'s module table and the phase table above
 7. Update root `README.md` and root `CLAUDE.md`

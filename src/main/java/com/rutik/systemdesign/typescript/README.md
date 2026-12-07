@@ -429,35 +429,38 @@ carrying an authored `**Short:**` line), all 14 template sections.
      `extract.py --strict`.
 
      Entries are added AS EACH FILE LANDS -- listing a not-yet-written file is fatal.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
 
+@types  Type system core
 typescript_fundamentals_and_tsconfig
   typescript_fundamentals_and_tsconfig.md  senior
 structural_typing_and_assignability
   structural_typing_and_assignability.md  senior
 unions_narrowing_and_exhaustiveness
   unions_narrowing_and_exhaustiveness.md  senior
-testing_typed_code
-  testing_typed_code.md  senior
 generics_and_type_parameters
   generics_and_type_parameters.md  senior
 conditional_and_mapped_types
   conditional_and_mapped_types.md  senior
-modules_resolution_and_package_exports
-  modules_resolution_and_package_exports.md  senior, principal
-runtime_validation_and_parse_dont_validate
-  runtime_validation_and_parse_dont_validate.md  senior
-the_typescript_compiler_and_type_performance
-  the_typescript_compiler_and_type_performance.md  principal
-declaration_files_and_library_authoring
-  declaration_files_and_library_authoring.md  principal
-typescript_at_runtime_node_deno_bun
-  typescript_at_runtime_node_deno_bun.md  senior
+template_literal_types_and_type_level_programming
+  template_literal_types_and_type_level_programming.md  -
+@runtime  Runtime boundary
 classes_decorators_and_resource_management
   classes_decorators_and_resource_management.md  senior
 asynchrony_in_the_type_system
   asynchrony_in_the_type_system.md  senior
-template_literal_types_and_type_level_programming
-  template_literal_types_and_type_level_programming.md  -
+modules_resolution_and_package_exports
+  modules_resolution_and_package_exports.md  senior, principal
+declaration_files_and_library_authoring
+  declaration_files_and_library_authoring.md  principal
+runtime_validation_and_parse_dont_validate
+  runtime_validation_and_parse_dont_validate.md  senior
+typescript_at_runtime_node_deno_bun
+  typescript_at_runtime_node_deno_bun.md  senior
+@compiler  Compiler, scale and server
+the_typescript_compiler_and_type_performance
+  the_typescript_compiler_and_type_performance.md  principal
 typescript_for_node_and_backend_services
   typescript_for_node_and_backend_services.md  principal
 typescript_in_large_codebases
@@ -466,13 +469,16 @@ typed_javascript_and_jsdoc
   typed_javascript_and_jsdoc.md  -
 compiler_api_and_codemods
   compiler_api_and_codemods.md  principal
+@practice  Practice and judgment
+testing_typed_code
+  testing_typed_code.md  senior
 typescript_patterns_and_antipatterns
   typescript_patterns_and_antipatterns.md  principal
 case_studies
   design_a_typed_sdk_for_a_public_api.md  principal
-  migrate_a_400k_line_javascript_monorepo.md  principal
-  design_the_type_layer_for_a_schema_driven_form_engine.md  principal
+  migrate_a_400k_line_javascript_monorepo.md  principal @compiler
+  design_the_type_layer_for_a_schema_driven_form_engine.md  principal @types,compiler
   diagnose_a_fourteen_minute_type_check.md  principal
   design_an_end_to_end_contract_for_three_consumers.md  principal
-  design_a_typed_plugin_host.md  principal
+  design_a_typed_plugin_host.md  principal @runtime,practice
 -->

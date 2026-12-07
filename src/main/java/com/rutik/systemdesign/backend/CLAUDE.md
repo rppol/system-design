@@ -227,7 +227,8 @@ carries a Knowledge-Question Map and a 5-week Study Plan (prose; no path impact)
    this section's `README.md`, tagging each file with the tiers it belongs to (`-` for
    Full path only; the module page must carry every tier the module is in). **Do NOT put
    a block in the module page — content files hold only content.** Then run
-   `python3 game/extract.py --write-paths` to regenerate the README's tier tables
+   `python3 game/extract.py --write-paths` to regenerate the README's tier tables.
+   Put the module stanza under the `@id  Label` area header that fits its topic.
 7. Update `case_studies/case_studies.md` cross-reference map if the module is a dependency for a case study
 8. Update root `README.md` Backend phase table
 

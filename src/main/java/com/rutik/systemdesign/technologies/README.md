@@ -216,6 +216,9 @@ trino  (distributed SQL query engine)
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@orchestration  Orchestration
 apache_airflow
   apache_airflow.md  -
   assets_partitions_and_the_state_store.md  -
@@ -224,11 +227,13 @@ temporal_durable_execution
   versioning_and_safe_deploys.md  -
 ray_distributed_computing
   ray_distributed_computing.md  -
+@serving  Model serving
 nvidia_triton_inference_server
   nvidia_triton_inference_server.md  -
   dynamo_and_the_nvidia_serving_stack.md  -
 intel_openvino
   intel_openvino.md  -
+@network  Networking and security
 envoy_proxy
   envoy_proxy.md  -
   gateway_api_and_inference_extension.md  -
@@ -237,13 +242,14 @@ hashicorp_vault
   workload_identity_and_the_end_of_stored_secrets.md  -
 keycloak_identity_and_access_management
   keycloak_identity_and_access_management.md  -
+cilium
+  cilium.md  -
+@data  Data platforms
 debezium_change_data_capture
   debezium_change_data_capture.md  -
   cdc_across_failover_and_into_the_lakehouse.md  -
 apache_iceberg
   apache_iceberg.md  -
-cilium
-  cilium.md  -
 apache_flink
   apache_flink.md  -
 apache_spark

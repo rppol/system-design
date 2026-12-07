@@ -186,7 +186,8 @@ edit**: `extract.py` walks the block and emits the gitignored `questions/paths.j
 5. Add the module and EVERY file it owns to the `<!-- study-paths -->` block in this
    section's `README.md`, tagging each file with its tiers (`-` for Full path only; the
    module page must carry every tier the module is in). **Do NOT put a block in the module
-   page — content files hold only content.** Then run
+   page. Content files hold only content.**
+   Put the stanza under the `@id  Label` area header for its topic. Then run
    `python3 game/extract.py --write-paths` to regenerate the README's tier tables
 6. Flip the module's Status from `pending` → `done` in `README.md` §7
 7. Update root `README.md` phase table under the Go section

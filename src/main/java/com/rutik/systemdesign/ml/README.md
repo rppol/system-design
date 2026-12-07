@@ -350,6 +350,9 @@ For interview preparation specifically, the curated subset in the next section i
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@math  Math foundations
 linear_algebra_and_calculus
   linear_algebra_and_calculus.md  -
 probability_and_statistics
@@ -358,6 +361,7 @@ optimization_theory
   optimization_theory.md  senior
 information_theory
   information_theory.md  senior
+@classical  Classical ML
 supervised_learning
   supervised_learning.md      senior
   linear_models.md            senior
@@ -380,6 +384,7 @@ model_evaluation_and_selection
   automl_and_nas.md                  -
 imbalanced_data_and_leakage_traps
   imbalanced_data_and_leakage_traps.md  senior, principal
+@deep  Deep learning
 neural_network_fundamentals
   neural_network_fundamentals.md  senior
 convolutional_neural_networks
@@ -393,6 +398,7 @@ pytorch_deep_dive
   pytorch_deep_dive.md  senior, principal
 generative_models
   generative_models.md  -
+@domains  Domain specializations
 computer_vision
   computer_vision.md         -
   image_segmentation.md      -
@@ -437,6 +443,7 @@ anomaly_detection
 reinforcement_learning
   reinforcement_learning.md  -
   offline_rl.md  -
+@systems  ML systems
 ml_system_design
   ml_system_design.md                     senior, principal
   design_framework.md                     senior, principal
@@ -460,6 +467,7 @@ jax_and_xla
 active_learning_and_weak_supervision
   active_learning_and_weak_supervision.md  principal
   semi_supervised_learning.md              -
+@production  Production ML
 model_serving_and_inference
   model_serving_and_inference.md  senior
 model_compression_and_efficiency
@@ -468,6 +476,7 @@ monitoring_and_drift_detection
   monitoring_and_drift_detection.md  senior, principal
 mlops_and_ci_cd
   mlops_and_ci_cd.md  senior, principal
+@advanced  Advanced topics
 graph_neural_networks
   graph_neural_networks.md  -
 self_supervised_and_contrastive_learning
@@ -490,42 +499,43 @@ fairness_and_responsible_ai
   fairness_and_responsible_ai.md  principal
 uncertainty_quantification_and_conformal_prediction
   uncertainty_quantification_and_conformal_prediction.md  principal
+@interview  Interview prep
 ml_interview_patterns
   ml_interview_patterns.md  senior, principal
   ml_interview_formats_and_rounds.md  senior, principal
 model_selection_and_algorithm_choice
   model_selection_and_algorithm_choice.md  principal
 case_studies
-  design_churn_prediction.md               senior
-  design_image_classification_pipeline.md  senior
-  design_search_ranking.md                 senior
-  design_recommendation_engine.md          senior
-  design_real_time_personalization.md      senior
+  design_churn_prediction.md               senior @classical
+  design_image_classification_pipeline.md  senior @domains
+  design_search_ranking.md                 senior @domains
+  design_recommendation_engine.md          senior @domains
+  design_real_time_personalization.md      senior @domains
   design_ads_click_prediction.md           senior
   design_eta_prediction.md                 senior
-  design_demand_forecasting.md             senior
+  design_demand_forecasting.md             senior @domains
   design_fraud_detection.md                senior
-  design_nlp_classification_pipeline.md    senior
-  design_semantic_search_engine.md         senior
-  design_ml_platform.md                    senior, principal
-  design_credit_risk_scoring.md            principal
+  design_nlp_classification_pipeline.md    senior @domains
+  design_semantic_search_engine.md         senior @domains
+  design_ml_platform.md                    senior, principal @systems
+  design_credit_risk_scoring.md            principal @classical
   design_customer_ltv_prediction.md        principal
-  design_content_feed_ranking.md           principal
-  design_video_recommendation.md           principal
+  design_content_feed_ranking.md           principal @domains
+  design_video_recommendation.md           principal @domains
   design_marketplace_matching.md           principal
   design_harmful_content_detection.md      principal
-  design_autonomous_driving_perception.md  principal
+  design_autonomous_driving_perception.md  principal @domains
   design_multi_touch_attribution.md        principal
   design_dynamic_pricing.md                principal
-  design_anomaly_detection.md              -
-  design_ner_pipeline.md                   -
-  design_question_answering_system.md      -
+  design_anomaly_detection.md              - @domains
+  design_ner_pipeline.md                   - @domains
+  design_question_answering_system.md      - @domains
   design_llm_hybrid_support_triage.md  principal
   design_experimentation_platform.md  principal
   design_document_ai_extraction.md  senior, principal
   design_notification_ranking.md  principal
   design_people_you_may_know.md  principal
-  design_visual_search.md  senior
+  design_visual_search.md  senior @domains
 -->
 ## Learning Paths
 

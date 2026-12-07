@@ -341,6 +341,9 @@ and domain models, then the algorithm problems, then the infrastructure componen
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. Each module below it is in that area.
+     A case study line can end with `@id` or `@id1,id2`. A case study with no tag is in every area.
+@principles  Foundations and principles
 oop_and_uml_foundations
   oop_and_uml_foundations.md  senior, principal
 solid_principles
@@ -360,6 +363,9 @@ design_principles
   LawOfDemeter.md                  senior, principal
   GRASP.md                         principal
   PrinciplesBeyondSolid.md         senior, principal
+dependency_injection_and_testability
+  dependency_injection_and_testability.md  senior, principal
+@creational  Creational patterns
 creational
   creational.md                         senior, principal
   singleton/singleton.md                senior, principal
@@ -367,6 +373,7 @@ creational
   abstract_factory/abstract_factory.md  senior, principal
   builder/builder.md                    senior, principal
   prototype/prototype.md                senior, principal
+@structural  Structural patterns
 structural
   structural.md           senior, principal
   adapter/adapter.md      senior, principal
@@ -376,6 +383,7 @@ structural
   composite/composite.md  senior, principal
   bridge/bridge.md        senior, principal
   flyweight/flyweight.md  -
+@behavioral  Behavioral patterns
 behavioral
   behavioral.md                                       senior, principal
   strategy/strategy.md                                senior, principal
@@ -391,6 +399,7 @@ behavioral
   interpreter/interpreter.md                          -
   null_object/null_object.md                          -
   specification/specification.md                      -
+@applying  Applying patterns
 pattern_comparisons
   pattern_comparisons.md                    senior, principal
   Factory_vs_AbstractFactory_vs_Builder.md  senior, principal
@@ -422,8 +431,7 @@ anti_patterns
   Lava_Flow.md               principal
 refactoring
   refactoring.md  senior, principal
-dependency_injection_and_testability
-  dependency_injection_and_testability.md  senior, principal
+@architecture  Architecture and problems
 architecture_patterns
   architecture_patterns.md  senior, principal
 concurrency_patterns

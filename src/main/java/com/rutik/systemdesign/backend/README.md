@@ -78,6 +78,9 @@ The three columns run independently top-to-bottom (Phase 1/4/7, Phase 2/5/8, Pha
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line starts an area. The module stanzas below it are in that area.
+     A case study line can end with `@id` or `@id1,id2`. An untagged case study shows in every area.
+@networking  Networking
 osi_model_and_networking
   osi_model_and_networking.md  senior, principal
 tcp_ip_deep_dive
@@ -87,6 +90,7 @@ udp_and_quic
 http_protocols
   http_protocols.md  senior, principal
   transport_security_frontier.md  principal
+@api  API design
 rest_api_design
   rest_api_design.md  senior, principal
 grpc_and_protobuf
@@ -96,6 +100,11 @@ graphql
   graphql.md  principal
 websockets_and_sse
   websockets_and_sse.md  senior, principal
+api_contracts_and_schema_governance
+  api_contracts_and_schema_governance.md  senior, principal
+file_upload_and_media_handling
+  file_upload_and_media_handling.md  senior, principal
+@performance  Performance
 performance_profiling
   performance_profiling.md  senior, principal
 connection_pooling_deep_dive
@@ -104,6 +113,23 @@ caching_strategies_deep_dive
   caching_strategies_deep_dive.md  senior, principal
 async_and_concurrency_patterns
   async_and_concurrency_patterns.md  senior, principal
+serving_ai_workloads
+  serving_ai_workloads.md  senior, principal
+performance_engineering_method
+  performance_engineering_method.md  senior, principal
+latency_budgets_and_slo_math
+  latency_budgets_and_slo_math.md  principal
+tail_latency_and_fan_out
+  tail_latency_and_fan_out.md  senior, principal
+queueing_theory_for_capacity
+  queueing_theory_for_capacity.md  senior, principal
+benchmarking_methodology
+  benchmarking_methodology.md  senior, principal
+off_cpu_and_ebpf_analysis
+  off_cpu_and_ebpf_analysis.md  senior, principal
+os_and_io_performance
+  os_and_io_performance.md  senior, principal
+@data  Data access
 database_internals_and_indexing
   database_internals_and_indexing.md  senior, principal
 query_optimization
@@ -116,6 +142,7 @@ database_types_deep_dive
   database_types_deep_dive.md  principal
 search_integration_patterns
   search_integration_patterns.md  senior, principal
+@resilience  Resilience
 fault_tolerance_patterns
   fault_tolerance_patterns.md  senior, principal
 rate_limiting_in_depth
@@ -123,6 +150,9 @@ rate_limiting_in_depth
 observability_and_monitoring
   observability_and_monitoring.md  senior, principal
   modern_otel_stack.md  senior, principal
+multi_tenancy_and_isolation
+  multi_tenancy_and_isolation.md  principal
+@security  Security
 backend_security_owasp
   backend_security_owasp.md  senior, principal
 auth_and_authorization_systems
@@ -130,12 +160,20 @@ auth_and_authorization_systems
   authorization_frontier.md  principal
 privacy_engineering_and_data_lifecycle
   privacy_engineering_and_data_lifecycle.md  principal
+@testing  Testing and quality
 backend_testing_strategies
   backend_testing_strategies.md  senior, principal
 load_and_performance_testing
   load_and_performance_testing.md  senior, principal
 chaos_engineering
   chaos_engineering.md  principal
+workload_characterization_and_load_modelling
+  workload_characterization_and_load_modelling.md  senior, principal
+performance_regression_detection
+  performance_regression_detection.md  principal
+performance_incident_playbook
+  performance_incident_playbook.md  senior, principal
+@events  Event-driven
 event_driven_fundamentals
   event_driven_fundamentals.md  senior, principal
 kafka_deep_dive
@@ -147,6 +185,15 @@ event_sourcing_and_cqrs
   event_sourcing_and_cqrs.md  principal
 messaging_patterns
   messaging_patterns.md  senior, principal
+webhooks_and_event_delivery
+  webhooks_and_event_delivery.md  senior, principal
+email_and_notification_delivery
+  email_and_notification_delivery.md  senior, principal
+durable_execution_and_workflows
+  durable_execution_and_workflows.md  senior, principal
+batch_processing_and_scheduling
+  batch_processing_and_scheduling.md  senior, principal
+@services  Microservices
 microservices_fundamentals
   microservices_fundamentals.md  senior, principal
 modular_monolith_and_service_boundaries
@@ -165,52 +212,16 @@ case_studies
   design_booking_system/design_booking_system.md                        senior, principal
   design_feed_service/design_feed_service.md                            senior, principal
   design_payment_processor/design_payment_processor.md                  senior, principal
-  design_event_driven_order_system/design_event_driven_order_system.md  principal
-  design_microservices_migration/design_microservices_migration.md      principal
-  design_llm_serving_api/design_llm_serving_api.md  senior, principal
-  design_webhook_delivery_service/design_webhook_delivery_service.md  senior, principal
-  design_rate_limiter_service/design_rate_limiter_service.md  senior, principal
+  design_event_driven_order_system/design_event_driven_order_system.md  principal @events
+  design_microservices_migration/design_microservices_migration.md      principal @services
+  design_llm_serving_api/design_llm_serving_api.md  senior, principal @performance
+  design_webhook_delivery_service/design_webhook_delivery_service.md  senior, principal @events
+  design_rate_limiter_service/design_rate_limiter_service.md  senior, principal @resilience
   design_multi_tenant_saas_backend/design_multi_tenant_saas_backend.md  principal
-  design_continuous_performance_platform/design_continuous_performance_platform.md  principal
-  design_media_upload_api/design_media_upload_api.md  senior, principal
-  design_search_backed_catalog_api/design_search_backed_catalog_api.md  senior, principal
-  design_gdpr_erasure_pipeline/design_gdpr_erasure_pipeline.md  principal
-api_contracts_and_schema_governance
-  api_contracts_and_schema_governance.md  senior, principal
-webhooks_and_event_delivery
-  webhooks_and_event_delivery.md  senior, principal
-email_and_notification_delivery
-  email_and_notification_delivery.md  senior, principal
-file_upload_and_media_handling
-  file_upload_and_media_handling.md  senior, principal
-serving_ai_workloads
-  serving_ai_workloads.md  senior, principal
-durable_execution_and_workflows
-  durable_execution_and_workflows.md  senior, principal
-batch_processing_and_scheduling
-  batch_processing_and_scheduling.md  senior, principal
-multi_tenancy_and_isolation
-  multi_tenancy_and_isolation.md  principal
-performance_engineering_method
-  performance_engineering_method.md  senior, principal
-latency_budgets_and_slo_math
-  latency_budgets_and_slo_math.md  principal
-tail_latency_and_fan_out
-  tail_latency_and_fan_out.md  senior, principal
-queueing_theory_for_capacity
-  queueing_theory_for_capacity.md  senior, principal
-benchmarking_methodology
-  benchmarking_methodology.md  senior, principal
-off_cpu_and_ebpf_analysis
-  off_cpu_and_ebpf_analysis.md  senior, principal
-os_and_io_performance
-  os_and_io_performance.md  senior, principal
-workload_characterization_and_load_modelling
-  workload_characterization_and_load_modelling.md  senior, principal
-performance_regression_detection
-  performance_regression_detection.md  principal
-performance_incident_playbook
-  performance_incident_playbook.md  senior, principal
+  design_continuous_performance_platform/design_continuous_performance_platform.md  principal @performance,testing
+  design_media_upload_api/design_media_upload_api.md  senior, principal @api
+  design_search_backed_catalog_api/design_search_backed_catalog_api.md  senior, principal @data
+  design_gdpr_erasure_pipeline/design_gdpr_erasure_pipeline.md  principal @security
 -->
 ## Learning Paths
 

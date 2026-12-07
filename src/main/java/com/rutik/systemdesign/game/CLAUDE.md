@@ -189,6 +189,37 @@ The `game/` directory is an application, not study content — see
   point — the old failure was silent, a new sub-file either invisible to every tier or
   dragged into all of them, with a green build either way.
 
+- **Areas filter a section by sub-topic.** A column-0 `@id  Label` line in the block is an
+  area header. It owns every module stanza below it, up to the next header:
+
+      @gpu  NVIDIA CUDA
+      kernels
+        kernels.md   senior
+      @amd  AMD ROCm
+      hip
+        hip.md       -
+      case_studies
+        port_to_mi300.md   - @amd
+        shared_case.md     senior
+
+  Header order is chip order. Module order still comes from `STUDY_ORDER`. Header prose
+  stays indented above the first header. A `case_studies` line may end with
+  `@id[,id...]`. An untagged case is shared, so every selection shows it.
+  `build_paths_from_markers()` emits `areas: [{id, label, modules}]` and
+  `caseAreas: {"<sec>/case_studies/<file>": [id, ...]}` for each section. The reader's
+  choice persists in `sd_study_areas` as `{section: [id, ...]}`. **Never rename an area
+  id.** Readers store it, and a stored id that no longer exists drops their filter back to
+  All. Change the label instead.
+
+  FATAL under `--strict`: a section with modules and no area header, a stanza above the
+  first header, a module under two headers, a duplicate id, a header with no label, an
+  area with no module, an unknown or malformed case tag, and a tag on a non-case line.
+  The filter applies to the Study section page, the Study home tiles, Practice topics,
+  and the Practice section count. Progress cabinets, Today, quests, the palette, Weak,
+  interview, reviews, gauntlet, codex, the coach and the reader stay section-wide on
+  purpose. `book` has one area, so it shows no chip row. After a parser change, run
+  `python3 test_study_areas.py` from `game/`.
+
 - **Two tiers, `senior` and `principal`, and they nest (owner-set 2026-12-07).** Senior
   is the craft (build it, debug it at 3am); principal is every Senior file plus the
   judgment material (which approach at what cost, what migration, what you tell a team
@@ -216,8 +247,8 @@ The `game/` directory is an application, not study content — see
   module's position in the FULL path, so the gaps show what the tier skips, and the
   "Not in this path" line beneath is `full - tier`, also generated.
 - **Sections with no tiers, and sections with only one.** `book` and `technologies`
-  declare no markers at all and are absent from `paths.json` — both are still bank
-  sections with `STUDY_ORDER` entries, they just show no tier tabs. `book` has no
+  tag no file with a tier. Both are in `paths.json` for their areas, with empty tier
+  arrays, so they show no tier tabs. `book` has no
   interview subset to cut from chapter summaries (and its 3-segment ids would fail the
   2-segment tier check outright); `technologies` has TWELVE modules and has
   therefore passed the ">= 4 modules" threshold that was supposed to trigger tiering —

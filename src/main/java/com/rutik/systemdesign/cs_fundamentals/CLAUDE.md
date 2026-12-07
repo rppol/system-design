@@ -311,7 +311,7 @@ On finishing a module/chunk:
 2. Follow CS Fundamentals-specific content rules above (Python-first, concrete numbers, BROKEN→FIX)
 3. Update `README.md` module table AND flip the file's status in the §7 build manifest
 4. Add the module dir to `STUDY_ORDER.cs_fundamentals` in `game/app.js` at its phase position — a module missing from it falls to the 9999 sort (dead-last in Study) and fails `--strict`
-5. Add the module and EVERY file it owns to this section's `README.md` `<!-- study-paths -->` block, tagging each `senior` or `-` (the module page must carry every tier the module is in; this section has no Principal tier). **Never put a block in the module page — content files hold only content**; then run `python3 game/extract.py --write-paths` to regenerate `README.md`'s Senior table. Never hand-edit that table.
+5. Add the module and EVERY file it owns to this section's `README.md` `<!-- study-paths -->` block, tagging each `senior` or `-` (the module page must carry every tier the module is in; this section has no Principal tier). **Never put a block in the module page. Content files hold only content**; then run `python3 game/extract.py --write-paths` to regenerate `README.md`'s Senior table. Never hand-edit that table. Put the module stanza under the `@id  Label` area header that fits its topic.
 6. Update root `README.md` CS Fundamentals phase table
 7. Update root `CLAUDE.md` CS Fundamentals module count
 

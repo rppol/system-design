@@ -608,13 +608,16 @@ a Technology".
    and OpenVINO stay adjacent as the serving contrast pair. `extract.py --strict` runs
    in Pages CI and **fails the deploy** if a module that produced Q&As is missing from
    `STUDY_ORDER` — this is not optional housekeeping.
-3. Update this file's Module List table and `technologies/README.md`'s Module Table /
+3. Add the module and every file it owns to the `<!-- study-paths -->` block in
+   `technologies/README.md`, each with `-`. Put the module stanza under its area header
+   (`@id  Label`).
+4. Update this file's Module List table and `technologies/README.md`'s Module Table /
    Learning Path / Knowledge-Question Map / Study Plan.
-4. Update root `README.md`'s Technologies section and root `CLAUDE.md`'s section
+5. Update root `README.md`'s Technologies section and root `CLAUDE.md`'s section
    table row (module count).
-5. Run `python3 extract.py --strict` locally from `game/` before committing, to catch
+6. Run `python3 extract.py --strict` locally from `game/` before committing, to catch
    wiring gaps before CI does.
-6. Author diagrams via the `/mermaid-diagrams` skill (Mermaid is the default form for
+7. Author diagrams via the `/mermaid-diagrams` skill (Mermaid is the default form for
    flows/topologies/lifecycles) and `/visual-intuition-diagrams` for anything Mermaid
    can't draw (constraint grids, alignment-critical layout, vector geometry) — e.g. an
    annotated `config.pbtxt` field-by-field breakdown.

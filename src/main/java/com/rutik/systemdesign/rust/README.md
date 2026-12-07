@@ -419,6 +419,9 @@ See [case_studies/case_studies.md](case_studies/case_studies.md) for the full le
      The tier TABLES higher in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
+@types  Ownership and types
 ownership_borrowing_and_raii
   ownership_borrowing_and_raii.md  senior
 lifetimes_and_the_borrow_checker
@@ -440,12 +443,14 @@ smart_pointers_and_interior_mutability
 modules_crates_and_cargo
   modules_crates_and_cargo.md      senior, principal
   editions_toolchains_and_msrv.md  principal
+@unsafe  Macros, unsafe and FFI
 macros_declarative_and_procedural
   macros_declarative_and_procedural.md  -
 unsafe_rust_and_undefined_behavior
   unsafe_rust_and_undefined_behavior.md  principal
 ffi_and_language_interop
   ffi_and_language_interop.md  principal
+@async  Concurrency and async
 threads_send_sync_and_locks
   threads_send_sync_and_locks.md  senior
 channels_atomics_and_shared_state
@@ -457,12 +462,14 @@ async_runtimes_and_executors
   tokio_deep_dive.md               senior
 async_cancellation_and_pitfalls
   async_cancellation_and_pitfalls.md  senior, principal
+@performance  Performance and testing
 performance_and_zero_cost_abstractions
   performance_and_zero_cost_abstractions.md  senior
 profiling_and_benchmarking
   profiling_and_benchmarking.md  senior
 testing_fuzzing_and_miri
   testing_fuzzing_and_miri.md  senior, principal
+@services  Services and ecosystem
 web_services_axum_tower_and_hyper
   web_services_axum_tower_and_hyper.md  senior
 serde_and_serialization
@@ -473,6 +480,7 @@ grpc_with_tonic
   grpc_with_tonic.md  -
 observability_tracing_and_opentelemetry
   observability_tracing_and_opentelemetry.md  senior
+@platforms  Platforms and production
 embedded_rust_and_bare_metal
   embedded_rust_and_bare_metal.md  -
 webassembly_and_wasi
@@ -490,5 +498,5 @@ case_studies
   design_a_fast_developer_tool.md           senior
   design_a_zero_copy_storage_engine.md      principal
   design_an_incremental_rust_migration.md   principal
-  design_a_sensor_node_firmware.md          -
+  design_a_sensor_node_firmware.md          - @platforms
 -->

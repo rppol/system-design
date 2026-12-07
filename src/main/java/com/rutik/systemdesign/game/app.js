@@ -585,6 +585,39 @@ function setStudyPath(section, path) {
   safeSet("sd_study_path", JSON.stringify(m));
 }
 
+// Areas: named module subsets of a section (paths.json `areas`). The reader's pick is
+// stored per section in sd_study_areas; null means every area.
+function studyAreas(section) {
+  const a = (STUDY_PATHS[section] || {}).areas;
+  return Array.isArray(a) ? a : [];
+}
+function getStudyAreas(section) {
+  let ids;
+  try { ids = JSON.parse(localStorage.getItem("sd_study_areas") || "{}")[section]; } catch { return null; }
+  if (!Array.isArray(ids)) return null;
+  const known = studyAreas(section).map((a) => a.id), on = known.filter((id) => ids.includes(id));
+  return on.length && on.length < known.length ? on : null;
+}
+function setStudyAreas(section, ids) {
+  let m = {};
+  try { m = JSON.parse(localStorage.getItem("sd_study_areas") || "{}") || {}; } catch { }
+  if (ids && ids.length && ids.length < studyAreas(section).length) m[section] = ids;
+  else delete m[section];
+  safeSet("sd_study_areas", JSON.stringify(m));
+}
+// null when every area is on. A case study with no area tags is shared by every area.
+function areaFilter(section) {
+  const ids = getStudyAreas(section);
+  if (!ids) return null;
+  const mods = new Set(studyAreas(section).filter((a) => ids.includes(a.id)).flatMap((a) => a.modules));
+  const tags = (STUDY_PATHS[section] || {}).caseAreas || {};
+  return { mod: (id) => mods.has(id), kase: (file) => !tags[file] || tags[file].some((t) => ids.includes(t)) };
+}
+function inArea(section, mods) {
+  const af = areaFilter(section);
+  return af ? mods.filter((m) => af.mod(m.module)) : mods;
+}
+
 /* ---------- themes ---------- */
 // data-theme on <html> drives every color token in style.css. The inline script
 // in index.html applies the saved theme before first paint (no flash).
@@ -1871,6 +1904,8 @@ function renderPractice(view) {
     const suggested = state.today && state.today.section;
     const dueBy = {};
     dueReviews().forEach(([, r]) => { dueBy[r.section] = (dueBy[r.section] || 0) + 1; });
+    const qOf = (s) => (areaFilter(s) && state.index.moduleCounts
+      ? inArea(s, modulesFromIndex(s)).reduce((n, m) => n + m.count, 0) : secs[s]);
     const unit = (s, i) => {
       const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
       const pct = st.seen ? Math.round((st.correct / st.seen) * 100) : null, due = dueBy[s] || 0, tier = tierOf(s);
@@ -1884,12 +1919,12 @@ function renderPractice(view) {
           <span class="pr-hue"></span>
           <span class="pr-nm"><span class="pr-t">${esc(label(s))}</span>${tier ? `<span class="pr-tier ${tier}">${titleize(tier)}</span>` : ""}${passChip}${s === suggested ? `<span class="sr-only">, suggested today</span>` : ""}</span>
           <span class="led" role="img" aria-label="${lamp}"><i${due ? ' class="on a"' : ""}></i><i${health ? ` class="on ${health}"` : ""}></i></span>
-          <span class="pr-q">${secs[s]}q</span>
+          <span class="pr-q">${qOf(s)}q</span>
           ${pct === null ? `<span class="pr-pct off">new</span><span></span>` : `<span class="pr-pct">${pct}%</span><span class="pr-bar"><i style="width:${pct}%"></i></span>`}
         </button>`);
     };
     body = `<div class="pr-cabs">${sectionGroups().map(([name, ss]) => cabinetHTML(name,
-      `${ss.length} unit${ss.length === 1 ? "" : "s"} &middot; ${ss.reduce((n, s) => n + secs[s], 0).toLocaleString("en-US")} questions`,
+      `${ss.length} unit${ss.length === 1 ? "" : "s"} &middot; ${ss.reduce((n, s) => n + qOf(s), 0).toLocaleString("en-US")} questions`,
       ss.map(unit).join(""))).join("")}</div>
       <p class="pr-legend"><span><span class="led"><i class="on a"></i></span>reviews due</span><span><span class="led"><i class="on g"></i></span>70%+ accuracy</span><span><span class="led"><i class="on r"></i></span>under 60%</span><span><span class="pr-sugkey"></span>suggested today</span><span>bar = accuracy</span></p>`;
     head = blitzCta();
@@ -2392,7 +2427,8 @@ async function openTopics(section) {
     errorScreen(`Couldn't load ${label(section)}`, `Check your connection and try again.${devDetail(`Run <code>python3 extract.py</code>.`)}`, () => openTopics(section));
     return;
   }
-  const mods = modulesOf(bank);
+  const mods = inArea(section, modulesOf(bank));
+  const areaOn = getStudyAreas(section);
   // [SF] Per-module sub-file breakdown, derived straight from the bank: a module
   // qualifies for a sub-file selector only when its questions come from more than
   // one file (module page + deep-dives). No extract.py change — sourceFile and the counts
@@ -2444,7 +2480,8 @@ async function openTopics(section) {
     `<button class="lenopt${deckLen() === n ? " on" : ""}" role="radio" aria-checked="${deckLen() === n}" data-len="${n}">${n}</button>`).join("");
   app.innerHTML = `<div class="rk-practice pr-topics">
     ${crumbHTML([{ label: "Practice", route: "#/practice" }, { label: label(section) }])}
-    <div class="hero"><h1>${esc(label(section))}</h1><p>Pick the sub-topics to drill, or keep them all.</p></div>
+    <div class="hero"><h1>${esc(label(section))}</h1><p>Pick the sub-topics to drill, or keep them all.</p>
+      ${areaOn ? `<p>Areas: ${esc(studyAreas(section).filter((a) => areaOn.includes(a.id)).map((a) => a.label).join(", "))}. <a href="#/study/${esc(section)}">Change on the Study page</a></p>` : ""}</div>
     <div class="topicbar">
       <button class="ghost" id="allBtn">Select all</button>
       <button class="ghost" id="noneBtn">Clear</button>
@@ -4075,7 +4112,7 @@ function backupNudgeHTML() {
 // (same-day resume snapshot), sd_recent_* (no-repeat ring), sd_progress_corrupt
 // (recovery artifact — never re-imported).
 const BACKUP_KEYS = [
-  "sd_progress", "sd_gauntlet", "sd_coach", "sd_study_path",
+  "sd_progress", "sd_gauntlet", "sd_coach", "sd_study_path", "sd_study_areas",
   "sd_theme", "sd_theme_mode", "sd_rack_style", "sd_study_view", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt",
   "sd_reader_w", "sd_modules_w", "sd_toc_w", "sd_reader_fs", "sd_reader_full",
   "sd_reader_toc", "sd_reader_modules", "sd_reader_scroll", "sd_last_read",
@@ -4853,7 +4890,7 @@ function renderStudy() {
   const dueMods = dueByModule();
   const tile = (s) => {
     const id = SECTION_IDENTITY[s];
-    const mods = modulesFromIndex(s);
+    const mods = inArea(s, modulesFromIndex(s));
     let read = 0, due = 0;
     const slots = mods.map((m) => {
       const r = anyFileRead(m.module), d = dueMods.get(m.module) || 0;
@@ -5689,13 +5726,16 @@ async function openStudySection(sectionPath) {
   const tierPath = { senior: _sp.senior, principal: _sp.principal };
   let studyPath = getStudyPath(section);       // "full" | "senior" | "principal" | "cases"
   if (studyPath === "cases" && !hasCases) studyPath = "full";
-  if ((studyPath === "senior" || studyPath === "principal") && !tierPath[studyPath]) studyPath = "full";
+  if ((studyPath === "senior" || studyPath === "principal") && !(tierPath[studyPath] || []).length) studyPath = "full";
   const activeTier = (studyPath === "senior" || studyPath === "principal") ? studyPath : null;
   const caseTiers = (_sp.cases || { senior: [], principal: [] });
   const caseTier = getCaseTier(section);                // "all" | "senior" | "principal"
+  const af = bookScope ? null : areaFilter(section);
+  const areaCases = af ? allCases.filter((c) => af.kase(c.file)) : allCases;
+  const tierCases = (t) => (caseTiers[t] || []).filter((f) => !af || af.kase(f));
   const casesList = (caseTier !== "all" && (caseTiers[caseTier] || []).length)
-    ? allCases.filter((c) => caseTiers[caseTier].includes(c.file))
-    : allCases;
+    ? areaCases.filter((c) => caseTiers[caseTier].includes(c.file))
+    : areaCases;
   const casesMode = studyPath === "cases" && hasCases;
 
   let mods;
@@ -5720,7 +5760,8 @@ async function openStudySection(sectionPath) {
       mods = mods.filter((m) => bookOf(m.module) === bookScope);
       if (!mods.length) { go("#/study/book"); return; }   // unknown/renamed book slug
     }
-    if (activeTier && tierPath[activeTier]) {
+    if (af) mods = mods.filter((m) => af.mod(m.module));
+    if (activeTier) {
       const keep = new Set(tierPath[activeTier]);
       mods = mods.filter((m) => keep.has(m.module));
     }
@@ -5809,8 +5850,8 @@ async function openStudySection(sectionPath) {
   // [TIERS] Path toggle: Full always; Senior and Principal iff curated; Case Studies iff >=2.
   const pathOpts = [
     { v: "full", label: "Full" },
-    tierPath.senior ? { v: "senior", label: "Senior" } : null,
-    tierPath.principal && tierPath.principal.length ? { v: "principal", label: "Principal" } : null,
+    (tierPath.senior || []).length ? { v: "senior", label: "Senior" } : null,
+    (tierPath.principal || []).length ? { v: "principal", label: "Principal" } : null,
     hasCases ? { v: "cases", label: "Case Studies" } : null,
   ].filter(Boolean);
   const radio = (set, text, on) => `<button class="pathopt${on ? " on" : ""}" role="radio" aria-checked="${on}" ${set}>${text}</button>`;
@@ -5819,13 +5860,21 @@ async function openStudySection(sectionPath) {
         ${pathOpts.map((o) => radio(`data-path="${o.v}"`, o.label, studyPath === o.v)).join("")}
       </div>` : "";
   const caseTierOpts = casesMode ? [
-    { v: "all", label: `All ${allCases.length}` },
-    (caseTiers.senior || []).length ? { v: "senior", label: `Senior ${caseTiers.senior.length}` } : null,
-    (caseTiers.principal || []).length ? { v: "principal", label: `Principal ${caseTiers.principal.length}` } : null,
+    { v: "all", label: `All ${areaCases.length}` },
+    (caseTiers.senior || []).length ? { v: "senior", label: `Senior ${tierCases("senior").length}` } : null,
+    (caseTiers.principal || []).length ? { v: "principal", label: `Principal ${tierCases("principal").length}` } : null,
   ].filter(Boolean) : [];
   const caseTierHtml = caseTierOpts.length >= 2 ? `
       <div class="pathswitch st-seg" role="radiogroup" aria-label="Case study level">
         ${caseTierOpts.map((o) => radio(`data-casetier="${o.v}"`, o.label, caseTier === o.v)).join("")}
+      </div>` : "";
+  const areas = bookScope ? [] : studyAreas(section), areaOn = getStudyAreas(section);
+  const areaHtml = areas.length >= 2 ? `
+      <div class="pathswitch st-areas" role="group" aria-label="Areas">
+        ${[{ id: "", label: "All", modules: areas.flatMap((a) => a.modules) }, ...areas].map((a) => {
+          const on = a.id ? !!areaOn && areaOn.includes(a.id) : !areaOn;
+          return `<button class="pathopt${on ? " on" : ""}" aria-pressed="${on}" data-area="${esc(a.id)}">${esc(a.label)}<span class="st-an">${a.modules.length}</span></button>`;
+        }).join("")}
       </div>` : "";
   const viewSegHtml = topoAllowed ? `
       <div class="pathswitch st-seg st-viewseg" role="radiogroup" aria-label="View">
@@ -5841,7 +5890,7 @@ async function openStudySection(sectionPath) {
   const quizMods = readMods.length ? readMods : mods;
   const quizQs = quizMods.reduce((n, m) => n + (m.count || 0), 0);
   const quizBtn = (!casesMode && quizQs > 0)
-    ? `<button class="cta iv-cta" id="studyQuiz">${readMods.length ? "Quiz what you've read" : `Quiz this ${bookScope ? "book" : "section"}`} (${quizQs})</button>` : "";
+    ? `<button class="cta iv-cta" id="studyQuiz">${readMods.length ? "Quiz what you've read" : `Quiz this ${bookScope ? "book" : areaOn ? "selection" : "section"}`} (${quizQs})</button>` : "";
   const due = mods.reduce((n, m) => n + (dueCount.get(m.module) || 0), 0);
   const qTotal = mods.reduce((n, m) => n + (m.count || 0), 0);
   const metaBits = casesMode
@@ -5863,7 +5912,7 @@ async function openStudySection(sectionPath) {
       <p class="st-meta">${metaBits.filter(Boolean).map(esc).join(", ")}</p></div></div>
     ${hereCard}
     <div class="topicbar">
-      ${pathSwitchHtml}${caseTierHtml}${viewSegHtml}
+      ${pathSwitchHtml}${caseTierHtml}${areaHtml}${viewSegHtml}
       <input type="search" class="filter" id="studyFilter" placeholder="Filter topics" aria-label="Filter topics" />
       <span class="selcount" id="pathCount" role="status"></span>
     </div>
@@ -5986,6 +6035,14 @@ async function openStudySection(sectionPath) {
         : b.dataset.path === "cases" ? "Case Studies (read-only)" : "Full path");
     }
     openStudySection(sectionPath);
+  }));
+  document.querySelectorAll(".pathopt[data-area]").forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.area;
+    if (!id && !areaOn) return;
+    setStudyAreas(section, !id ? null : !areaOn ? [id] : areaOn.includes(id) ? areaOn.filter((x) => x !== id) : [...areaOn, id]);
+    const now = getStudyAreas(section);
+    announce(now ? "Areas: " + areas.filter((a) => now.includes(a.id)).map((a) => a.label).join(", ") : "All areas");
+    openStudySection(sectionPath).then(() => el(`.st-areas [data-area="${id}"]`)?.focus());
   }));
   root.querySelectorAll(".st-seg").forEach(wireRadioGroup);
   if (sel >= 0) units[sel].classList.add("sel");

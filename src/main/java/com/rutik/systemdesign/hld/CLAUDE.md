@@ -162,7 +162,8 @@ The payment, wallet and exchange case studies (`case_studies/design_payment_syst
    this section's `README.md`, tagging each file with the tiers it belongs to (`-` for
    Full path only; the module page must carry every tier the module is in). **Do NOT put
    a block in the module page — content files hold only content.** Then run
-   `python3 game/extract.py --write-paths` to regenerate the README's tier tables
+   `python3 game/extract.py --write-paths` to regenerate the README's tier tables.
+   Put the module stanza under the `@id  Label` area header that fits its topic.
 8. Update root `README.md` HLD section
 9. Update `hld/CLAUDE.md` module table (this file)
 

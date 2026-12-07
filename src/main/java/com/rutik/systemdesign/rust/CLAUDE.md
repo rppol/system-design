@@ -673,7 +673,8 @@ Mermaid fences are not allowed in any `CLAUDE.md` file, this one included.
    `rscheck.py`, Vale, and the per-file Python checker in `.rust-work/PLAN.md` §9.
 5. Add `"rust/<module>"` to `STUDY_ORDER.rust` in `game/app.js` at its phase position.
 6. Add the module and every file it owns to the `<!-- study-paths -->` block in `README.md`,
-   with tiers (`-` for Full path only). Then run `python3 game/extract.py --write-paths`.
+   with tiers (`-` for Full path only). Put the stanza under the `@id  Label` area header
+   for its topic. Then run `python3 game/extract.py --write-paths`.
 7. Run `python3 game/extract.py --strict`. It must exit 0 and show a rust count.
 8. Flip the file's status in the `README.md` Build Manifest.
 9. Update the root `README.md` and root `CLAUDE.md` rows for this section.

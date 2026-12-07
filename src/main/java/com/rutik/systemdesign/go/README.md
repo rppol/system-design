@@ -351,6 +351,9 @@ See [case_studies/case_studies.md](case_studies/case_studies.md) for the full le
      The tier TABLES higher in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
+@language  Language core
 go_fundamentals_and_idioms
   go_fundamentals_and_idioms.md  senior
 data_structures_and_memory_layout
@@ -364,6 +367,7 @@ generics_and_type_parameters
   generics_implementation_and_gcshape.md  principal
 packages_modules_and_tooling
   packages_modules_and_tooling.md  senior
+@concurrency  Concurrency
 goroutines_and_the_scheduler
   goroutines_and_the_scheduler.md  senior, principal
 channels_and_select
@@ -375,6 +379,7 @@ context_and_cancellation
   context_and_cancellation.md  senior
 concurrency_patterns_and_pitfalls
   concurrency_patterns_and_pitfalls.md  senior, principal
+@runtime  Runtime and performance
 the_runtime_and_garbage_collector
   the_runtime_and_garbage_collector.md  principal
 escape_analysis_and_performance
@@ -384,6 +389,7 @@ profiling_and_tracing
   execution_tracer_and_flight_recorder.md  senior
 testing_benchmarking_and_fuzzing
   testing_benchmarking_and_fuzzing.md  senior, principal
+@services  Stdlib and services
 net_http_server
   net_http_server.md  senior
 http_clients_and_resilience
@@ -396,6 +402,7 @@ grpc_and_protobuf_in_go
   grpc_and_protobuf_in_go.md  principal
 observability_and_opentelemetry
   observability_and_opentelemetry.md  senior, principal
+@production  Interop and production
 time_io_and_stdlib_essentials
   time_io_and_stdlib_essentials.md  -
 reflection_and_unsafe

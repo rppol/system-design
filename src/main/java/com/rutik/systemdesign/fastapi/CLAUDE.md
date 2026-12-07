@@ -182,7 +182,8 @@ example. Keep it on the Python side. How PyO3 bindings are written belongs to
 8. Add the module and EVERY file it owns to the `<!-- study-paths -->` block in
    this section's `README.md`, tagging each file with the tiers it belongs to (`-` for
    Full path only; the module page must carry every tier the module is in). **Do NOT put
-   a block in the module page — content files hold only content.** Then run
+   a block in the module page. Content files hold only content.**
+   Put the stanza under the `@id  Label` area header for its topic. Then run
    `python3 game/extract.py --write-paths` to regenerate the README's tier tables
 9. Update root `README.md` Phase table under the FastAPI section
 10. Update root `CLAUDE.md` FastAPI module count/table if present

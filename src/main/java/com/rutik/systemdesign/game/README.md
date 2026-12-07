@@ -26,7 +26,7 @@ Browser (index.html + app.js + style.css + sw.js)
    GET  /                          static SPA shell (also precached by the service worker)
    GET  questions/index.json       manifest: { generatedAt, total, sections, files, moduleCounts, caseStudies }
    GET  questions/<section>.json   ~0.6-5.6 MB bank, fetched lazily only for the sections you touch
-   GET  questions/paths.json       Senior/Principal study tiers per section
+   GET  questions/paths.json       Senior/Principal study tiers and areas per section
    GET  questions/tech.json        Technologies screen index (+ tech_index.json knowledge bank)
    GET  case_questions/<section>.json  case-study reader quiz pool
    GET  graph/<section>.json       prerequisite edges for the Learning Path (optional)
@@ -99,7 +99,8 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
 ### Study and Technologies
 
 - **Study paths**: Full, Senior, Principal, and Case Studies tabs per section from
-  `questions/paths.json`, with a Level filter on case studies.
+  `questions/paths.json`, with a Level filter on case studies. Area chips filter a
+  section's modules and case studies by sub-topic.
 - **Technologies** (`#/tech`): By technology and Tradeoffs tabs, a section filter, and
   tier/role facets, from `questions/tech.json` and `tech_index.json`.
 - **Light/dark mode**, independent of the colour theme.
@@ -299,8 +300,8 @@ python3 extract.py     # re-run after editing ANY module's Q&A, then reload the 
   enough distractors.
 - Every new module directory must be added to `STUDY_ORDER["<section>"]` in `app.js` at
   its learning-path position, and every new file (module page, sub-file, case study) must
-  be listed in the section README's `<!-- study-paths -->` block; `--strict` fails on a
-  gap either way.
+  be listed in the section README's `<!-- study-paths -->` block, each module under its
+  `@id  Label` area header. `--strict` fails on a gap either way.
 - Mermaid fences are valid only in study section files, never in `game/` or `CLAUDE.md`.
 - **Mermaid diagram style rules (owner-set 2026-07-07) — all four, every diagram:**
   (1) **Colour every node** with the One-Dark `classDef` palette, semantic-by-role — the

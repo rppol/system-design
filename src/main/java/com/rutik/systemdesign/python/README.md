@@ -117,10 +117,15 @@ flowchart TD
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     A column-0 `@id  Label` line opens an area. The module stanzas below it belong to it.
+     A case line can end in `@id` or `@id1,id2`. An untagged case shows in every area.
+@language  Language core
 data_model_and_objects
   data_model_and_objects.md  senior
 core_language_idioms
   core_language_idioms.md  senior
+the_import_system
+  the_import_system.md  senior
 iterators_and_generators
   iterators_and_generators.md  senior
 decorators_and_closures
@@ -129,10 +134,13 @@ context_managers_and_exceptions
   context_managers_and_exceptions.md  senior
 collections_and_data_structures
   collections_and_data_structures.md  senior
+dataclasses_enums_and_data_modeling
+  dataclasses_enums_and_data_modeling.md  senior
 strings_bytes_encoding_and_regex
   strings_bytes_encoding_and_regex.md  senior
 file_io_and_serialization
   file_io_and_serialization.md  -
+@runtime  Runtime and typing
 cpython_memory_model
   cpython_memory_model.md  senior
 the_gil_and_free_threading
@@ -146,8 +154,11 @@ the_type_system_and_typing
 performance_and_profiling
   performance_and_profiling.md  senior, principal
   the_modern_cpython_runtime.md  senior
+c_extensions_and_native_interop
+  c_extensions_and_native_interop.md  -
 functional_programming
   functional_programming.md  -
+@practice  Concurrency and tooling
 threading_and_multiprocessing
   threading_and_multiprocessing.md  senior
 asyncio_and_event_loop
@@ -167,20 +178,13 @@ debugging_and_introspection
 packaging_and_project_tooling
   packaging_and_project_tooling.md  senior, principal
   supply_chain_and_publishing.md  senior, principal
-the_import_system
-  the_import_system.md  senior
-dataclasses_enums_and_data_modeling
-  dataclasses_enums_and_data_modeling.md  senior
-c_extensions_and_native_interop
-  c_extensions_and_native_interop.md  -
 case_studies
-  design_a_cpu_bound_batch_pipeline.md          senior, principal
-  design_a_high_throughput_logging_pipeline.md  senior
+  design_a_cpu_bound_batch_pipeline.md          senior, principal @runtime,practice
+  design_a_high_throughput_logging_pipeline.md  senior @practice
   design_a_plugin_system.md                     principal
   design_a_streaming_etl.md                     senior
-  design_a_validation_library.md                principal
-  design_a_memory_efficient_cache.md  senior, principal
-
+  design_a_validation_library.md                principal @language,runtime
+  design_a_memory_efficient_cache.md  senior, principal @language,runtime
 -->
 ## Learning Paths
 

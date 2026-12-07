@@ -494,9 +494,28 @@ TIER_MARK = re.compile(r"^<!--\s*study-paths\s*\n(.*?)^-->\s*$", re.M | re.S)
 TIER_LINE = re.compile(r"^\s*([a-z]+)\s*:\s*(.+?)\s*$", re.M)
 
 
+AREA_HDR = re.compile(r"^@([a-z][a-z0-9_]*)(?:\s+(\S.*?))?\s*$")
+AREA_TAG = re.compile(r"\s@(\S*)$")
+AREA_IDS = re.compile(r"[a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)*")
+
+
 def _section_inventory(section):
-    """{module_key: {file: [tier, ...]}} from the ONE `<!-- study-paths -->` block in
-    `<section>/README.md`, plus the pseudo-module `case_studies`.
+    """_parse_inventory() of the ONE `<!-- study-paths -->` block in `<section>/README.md`."""
+    path = os.path.join(BASE_DIR, section, "README.md")
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        text = ""
+    m = TIER_MARK.search(text)
+    return _parse_inventory(m.group(1) if m else "")
+
+
+def _parse_inventory(block):
+    """(inv, areas, case_areas, problems) from a study-paths block body.
+
+    inv is {module_key: {file: [tier, ...]}}, plus the pseudo-module `case_studies`.
+    areas is [{id, label, modules: [module_key, ...]}] in header order; case_areas is
+    {case_file: [area_id, ...]} for tagged case lines only.
 
     The section README is the single source of truth for BOTH the file inventory and tier
     membership. Content files carry no structural metadata: a deep-dive sub-file holds its
@@ -508,34 +527,74 @@ def _section_inventory(section):
           bayesian_methods.md      -
 
     -- so a module line sits at column 0 and each of its files is indented, followed by
-    the tiers that file belongs to or `-` for Full path only.
+    the tiers that file belongs to or `-` for Full path only. A column-0 `@id  Label`
+    line opens an area that owns every module stanza below it until the next header. A
+    case_studies file line may end with `@id[,id...]`. Untagged cases are shared.
     """
-    path = os.path.join(BASE_DIR, section, "README.md")
-    try:
-        text = open(path, encoding="utf-8").read()
-    except OSError:
-        return {}
-    m = TIER_MARK.search(text)
-    if not m:
-        return {}
-    out, cur = {}, None
-    for raw in m.group(1).split("\n"):
+    out, areas, case_areas, problems = {}, [], {}, []
+    owner, cur, area = {}, None, None
+    for raw in block.split("\n"):
         if not raw.strip():
             continue
         if raw[0].isspace():
             if cur is None:                      # an indented line before any module: the
                 continue                         # header prose, which is documentation
-            parts = raw.strip().rsplit("  ", 1)
+            line = raw.strip()
+            tag = AREA_TAG.search(line)
+            if tag:
+                line = line[:tag.start()].strip()
+            parts = line.rsplit("  ", 1)
             if len(parts) == 1:
                 fn, tiers = parts[0].strip(), ""
             else:
                 fn, tiers = parts[0].strip(), parts[1].strip()
             out[cur][fn] = [t.strip() for t in tiers.split(",")
                             if t.strip() and t.strip() in TIERS]
+            if "@" in raw:
+                ids = tag.group(1) if tag else ""
+                if cur != "case_studies":
+                    problems.append(f"'{fn}' under '{cur}' carries an area tag -- only "
+                                    f"case_studies lines take one")
+                elif not AREA_IDS.fullmatch(ids):
+                    problems.append(f"case_studies['{fn}']: malformed area tag '@{ids}'")
+                else:
+                    case_areas[fn] = ids.split(",")
+        elif raw.startswith("@"):
+            cur = None
+            h = AREA_HDR.match(raw)
+            if not h:
+                problems.append(f"malformed area header '{raw.strip()}' -- use '@id  Label'")
+                continue
+            if any(a["id"] == h.group(1) for a in areas):
+                problems.append(f"duplicate area id '{h.group(1)}'")
+            if not h.group(2):
+                problems.append(f"area header '@{h.group(1)}' has no label")
+            area = {"id": h.group(1), "label": h.group(2) or "", "modules": []}
+            areas.append(area)
         else:
             cur = raw.strip()
             out.setdefault(cur, {})
-    return out
+            if cur == "case_studies":
+                continue
+            aid = area["id"] if area else None
+            if owner.setdefault(cur, aid) != aid:
+                problems.append(f"module '{cur}' is under two area headers "
+                                f"('{owner[cur]}' and '{aid}')")
+            elif area and cur not in area["modules"]:
+                area["modules"].append(cur)
+    mods = [k for k in out if k != "case_studies"]
+    if mods and not areas:
+        problems.append("no area header -- every module stanza must sit under an "
+                        "'@id  Label' line")
+    elif areas:
+        problems += [f"module '{k}' sits above the first area header"
+                     for k in mods if owner[k] is None]
+        problems += [f"area '{a['id']}' has no module" for a in areas if not a["modules"]]
+        known = {a["id"] for a in areas}
+        for fn, ids in case_areas.items():
+            problems += [f"case_studies['{fn}']: unknown area '{i}'"
+                         for i in ids if i not in known]
+    return out, areas, case_areas, problems
 
 
 def _module_page(module):
@@ -548,15 +607,18 @@ def _module_page(module):
 
 
 def build_paths_from_markers(order):
-    """Derive {section: {senior, principal, seniorFiles, principalFiles, cases}} from each
-    section README's inventory block. Ordering is imposed by STUDY_ORDER, so the result is
+    """Derive {section: {senior, principal, seniorFiles, principalFiles, cases, areas,
+    caseAreas}} from each section README's inventory block. A section is emitted when it
+    has a tier or an area. Ordering is imposed by STUDY_ORDER, so the result is
     an ordered subset by construction and cannot drift out of order."""
     out, problems = {}, []
     for sec, mods in order.items():
-        inv = _section_inventory(sec)
+        inv, areas, case_areas, parse_problems = _section_inventory(sec)
+        problems += [f"{sec}/README.md study-paths: {p}" for p in parse_problems]
         cfg = {t: [] for t in TIERS}
         cfg.update({t + "Files": {} for t in TIERS})
         cfg["cases"] = {t: [] for t in TIERS}
+        cfg["caseAreas"] = {}
         seen_keys = set()
         for mod in mods:
             key = mod.split("/", 1)[1]
@@ -604,7 +666,11 @@ def build_paths_from_markers(order):
             else:
                 for t in tiers:
                     cfg["cases"][t].append(rel)
-        if any(cfg[t] for t in TIERS):
+                if fn in case_areas:
+                    cfg["caseAreas"][rel] = case_areas[fn]
+        cfg["areas"] = [{**a, "modules": [m for m in mods if m.split("/", 1)[1] in a["modules"]]}
+                        for a in areas]
+        if any(cfg[t] for t in TIERS) or areas:
             out[sec] = cfg
     return out, problems
 
@@ -769,10 +835,8 @@ def check_wiring(questions, strict):
                             errors.append(f"STUDY_PATHS.{sec}.cases.{tier}: no such file '{c}'")
 
             for sec in sorted(order):
-                if sec in path_secs:
-                    continue
                 for tier in TIERS:
-                    if _readme_tier_path(sec, tier) is not None:
+                    if not tier_arrays[tier].get(sec) and _readme_tier_path(sec, tier) is not None:
                         errors.append(
                             f"{sec}/README.md documents a {tier.title()} Path but there is no "
                             f"STUDY_PATHS.{sec}.{tier} -- the game will not offer that tab")
@@ -1146,7 +1210,9 @@ def main():
         print(f"Wrote tier paths -> {OUT_DIR}/paths.json  "
               f"({len(_paths)} sections, "
               f"{sum(len(v['senior']) for v in _paths.values())} senior + "
-              f"{sum(len(v['principal']) for v in _paths.values())} principal modules)")
+              f"{sum(len(v['principal']) for v in _paths.values())} principal modules, "
+              f"{sum(len(v['areas']) for v in _paths.values())} areas in "
+              f"{sum(1 for v in _paths.values() if v['areas'])} sections)")
         if "--write-paths" in sys.argv[1:]:
             _changed, _probs = write_path_tables(_paths, _order)
             for c in _changed:
