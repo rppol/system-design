@@ -306,7 +306,7 @@ cuda_graphs
   conditional_nodes_and_device_graph_launch.md  -
 multi_gpu_programming_and_nccl
   multi_gpu_programming_and_nccl.md  senior, principal
-  device_initiated_communication.md  senior, principal
+  device_initiated_communication.md  principal
 dynamic_parallelism_and_advanced_kernels
   dynamic_parallelism_and_advanced_kernels.md  -
 tensor_cores_and_mixed_precision
@@ -332,9 +332,9 @@ amd_gpu_architecture_cdna_and_rdna
 hip_programming_and_porting
   hip_programming_and_porting.md  senior, principal
 rocm_libraries_and_kernel_dsls
-  rocm_libraries_and_kernel_dsls.md  principal
+  rocm_libraries_and_kernel_dsls.md  senior, principal
 rocm_profiling_and_debugging
-  rocm_profiling_and_debugging.md  -
+  rocm_profiling_and_debugging.md  senior, principal
 multi_gpu_on_amd_rccl_and_xgmi
   multi_gpu_on_amd_rccl_and_xgmi.md  -
 apple_silicon_gpu_architecture
@@ -342,15 +342,15 @@ apple_silicon_gpu_architecture
 metal_compute_programming
   metal_compute_programming.md  senior, principal
 metal_performance_shaders_mlx_and_pytorch_mps
-  metal_performance_shaders_mlx_and_pytorch_mps.md  -
+  metal_performance_shaders_mlx_and_pytorch_mps.md  principal
 metal_profiling_and_debugging
-  metal_profiling_and_debugging.md  -
+  metal_profiling_and_debugging.md  principal
 vulkan_compute_fundamentals
   vulkan_compute_fundamentals.md  senior, principal
 vulkan_compute_advanced_and_ecosystem
   vulkan_compute_advanced_and_ecosystem.md  principal
 gpu_portability_hip_sycl_and_beyond
-  gpu_portability_hip_sycl_and_beyond.md  principal
+  gpu_portability_hip_sycl_and_beyond.md  senior, principal
 case_studies
   optimize_matrix_multiplication_kernel.md         senior, principal
   implement_high_performance_reduction.md          senior, principal
@@ -377,7 +377,7 @@ The three paths are nested. Full is every file. Senior is the subset a senior GP
 The complete curriculum in the order above, see [11-Phase Learning Path](#4-11-phase-learning-path). Use it for full mastery: foundations, core CUDA, the full performance-engineering phase, advanced execution (graphs, multi-GPU, dynamic parallelism), the Tensor-Core, CuTe, library and Python/Triton ecosystem, profiling and correctness, the cross-vendor map, all three non-NVIDIA vendor phases, and the portability survey. Nothing is dropped.
 
 <!-- study-path-table senior -->
-### Senior Path (28 modules)
+### Senior Path (31 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -396,7 +396,7 @@ The complete curriculum in the order above, see [11-Phase Learning Path](#4-11-p
 | 13 | [warp_level_primitives_and_cooperative_groups](warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md) | module page only |
 | 15 | [streams_events_and_concurrency](streams_events_and_concurrency/streams_events_and_concurrency.md) | 2 files |
 | 16 | [cuda_graphs](cuda_graphs/cuda_graphs.md) | module page only |
-| 17 | [multi_gpu_programming_and_nccl](multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | 2 files |
+| 17 | [multi_gpu_programming_and_nccl](multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | module page only |
 | 19 | [tensor_cores_and_mixed_precision](tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md) | module page only |
 | 20 | [async_data_movement_and_warp_specialization](async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) | module page only |
 | 22 | [cuda_math_and_dnn_libraries](cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md) | module page only |
@@ -406,11 +406,14 @@ The complete curriculum in the order above, see [11-Phase Learning Path](#4-11-p
 | 27 | [cross_vendor_gpu_concept_map](cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) | module page only |
 | 28 | [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) | module page only |
 | 29 | [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md) | module page only |
+| 30 | [rocm_libraries_and_kernel_dsls](rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md) | module page only |
+| 31 | [rocm_profiling_and_debugging](rocm_profiling_and_debugging/rocm_profiling_and_debugging.md) | module page only |
 | 33 | [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) | module page only |
 | 34 | [metal_compute_programming](metal_compute_programming/metal_compute_programming.md) | module page only |
 | 37 | [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | module page only |
+| 39 | [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | module page only |
 
-**Not in this path** (11 of 39, Full Path only): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `rocm_libraries_and_kernel_dsls`, `rocm_profiling_and_debugging`, `multi_gpu_on_amd_rccl_and_xgmi`, `metal_performance_shaders_mlx_and_pytorch_mps`, `metal_profiling_and_debugging`, `vulkan_compute_advanced_and_ecosystem`, `gpu_portability_hip_sycl_and_beyond`
+**Not in this path** (8 of 39, Full Path only): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `multi_gpu_on_amd_rccl_and_xgmi`, `metal_performance_shaders_mlx_and_pytorch_mps`, `metal_profiling_and_debugging`, `vulkan_compute_advanced_and_ecosystem`
 <!-- /study-path-table -->
 
 The Senior Path is what a **senior GPU / CUDA / ML-infra interview** probes, anchored on the performance-engineering core. Same learning order, a strict subset of the Full Path. Membership comes from the `<!-- study-paths -->` block above, and order comes from `STUDY_ORDER.cuda` in `game/app.js`.
@@ -423,10 +426,10 @@ The Senior Path is what a **senior GPU / CUDA / ML-infra interview** probes, anc
 | Concurrency and graphs | Overlapping compute with transfer, MPS for shared GPUs, and CUDA graphs for launch-bound decode loops are standard serving questions |
 | Tensor Cores, async copies and libraries | When Tensor Cores engage, how TMA and warp specialization feed them, when to call cuBLAS or CUTLASS instead of writing a kernel, and when Triton is enough |
 | Profiling & Correctness | "How would you find the bottleneck" (Nsight, roofline, warp-stall reasons) and "how would you catch a race" (compute-sanitizer) separate senior from mid-level |
-| Other vendors | "Port this to MI300X" and "would this run on a Mac" are routine: one cross-vendor vocabulary, wave64 and LDS on AMD, HIP porting traps, Apple SIMD-groups and unified memory, Metal's command model and Vulkan's explicit pipelines |
+| Other vendors | "Port this to MI300X" and "would this run on a Mac" are routine: one cross-vendor vocabulary, wave64 and LDS on AMD, HIP porting traps, the ROCm libraries and `rocprofv3` loop a port depends on, Apple SIMD-groups and unified memory, Metal's command model, Vulkan's explicit pipelines, and the reach-against-peak choice across HIP, SYCL and the rest |
 
 <!-- study-path-table principal -->
-### Principal Path (31 modules)
+### Principal Path (34 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -456,16 +459,19 @@ The Senior Path is what a **senior GPU / CUDA / ML-infra interview** probes, anc
 | 28 | [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) | module page only |
 | 29 | [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md) | module page only |
 | 30 | [rocm_libraries_and_kernel_dsls](rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md) | module page only |
+| 31 | [rocm_profiling_and_debugging](rocm_profiling_and_debugging/rocm_profiling_and_debugging.md) | module page only |
 | 33 | [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) | module page only |
 | 34 | [metal_compute_programming](metal_compute_programming/metal_compute_programming.md) | module page only |
+| 35 | [metal_performance_shaders_mlx_and_pytorch_mps](metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md) | module page only |
+| 36 | [metal_profiling_and_debugging](metal_profiling_and_debugging/metal_profiling_and_debugging.md) | module page only |
 | 37 | [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | module page only |
 | 38 | [vulkan_compute_advanced_and_ecosystem](vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) | module page only |
 | 39 | [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | module page only |
 
-**Not in this path** (8 of 39, Full Path only): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `rocm_profiling_and_debugging`, `multi_gpu_on_amd_rccl_and_xgmi`, `metal_performance_shaders_mlx_and_pytorch_mps`, `metal_profiling_and_debugging`
+**Not in this path** (5 of 39, Full Path only): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `multi_gpu_on_amd_rccl_and_xgmi`
 <!-- /study-path-table -->
 
-The Principal Path is the Senior Path plus the material for platform and fleet decisions. Green contexts set how one GPU is split between workloads. The ROCm library stack decides whether a model can move to AMD without a kernel rewrite. The Vulkan ecosystem module covers the one-backend-for-every-edge-device choice (llama.cpp, IREE, ncnn, MoltenVK). The portability survey prices reach against peak. Three case studies (MoE dispatch, LLM inference on Apple silicon, and one kernel on three vendors) put those decisions into numbers.
+The Principal Path is the Senior Path plus the material for platform and fleet decisions. Green contexts set how one GPU is split between workloads. Device-initiated communication (the NCCL device API, GIN, NVSHMEM and DeepEP) decides how an MoE fleet moves tokens between GPUs. The Vulkan ecosystem module covers the one-backend-for-every-edge-device choice (llama.cpp, IREE, ncnn, MoltenVK). MPS, MLX and PyTorch MPS, with the Metal profiler, decide what a model costs on Apple silicon. Three case studies (MoE dispatch, LLM inference on Apple silicon, and one kernel on three vendors) put those decisions into numbers.
 
 ---
 
@@ -519,9 +525,9 @@ An 8-week plan over the Senior Path, in `STUDY_ORDER` order. Each week pairs mod
 | 5 | Streams, graphs and multi-GPU | [streams_events_and_concurrency](streams_events_and_concurrency/streams_events_and_concurrency.md), [cuda_graphs](cuda_graphs/cuda_graphs.md), [multi_gpu_programming_and_nccl](multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | [Optimize LLM Inference Kernels](case_studies/optimize_llm_inference_kernels.md) |
 | 6 | Tensor Cores, async copies and libraries | [tensor_cores_and_mixed_precision](tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md), [async_data_movement_and_warp_specialization](async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md), [cuda_math_and_dnn_libraries](cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md), [triton_and_kernel_dsls](triton_and_kernel_dsls/triton_and_kernel_dsls.md) | [Flash Attention Kernel](case_studies/build_a_flash_attention_kernel.md) |
 | 7 | Profiling and correctness | [profiling_and_performance_analysis](profiling_and_performance_analysis/profiling_and_performance_analysis.md), [debugging_correctness_and_numerics](debugging_correctness_and_numerics/debugging_correctness_and_numerics.md) | re-profile [Optimize Matrix Multiplication](case_studies/optimize_matrix_multiplication_kernel.md) |
-| 8 | Other vendors | [cross_vendor_gpu_concept_map](cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md), [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md), [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md), [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md), [metal_compute_programming](metal_compute_programming/metal_compute_programming.md), [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | [Port an LLM Kernel to AMD MI300](case_studies/port_an_llm_kernel_to_amd_mi300.md) |
+| 8 | Other vendors | [cross_vendor_gpu_concept_map](cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md), [amd_gpu_architecture_cdna_and_rdna](amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md), [hip_programming_and_porting](hip_programming_and_porting/hip_programming_and_porting.md), [rocm_libraries_and_kernel_dsls](rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md), [rocm_profiling_and_debugging](rocm_profiling_and_debugging/rocm_profiling_and_debugging.md), [apple_silicon_gpu_architecture](apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md), [metal_compute_programming](metal_compute_programming/metal_compute_programming.md), [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md), [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | [Port an LLM Kernel to AMD MI300](case_studies/port_an_llm_kernel_to_amd_mi300.md) |
 
-For the Principal Path, add a ninth week: `green_contexts_and_sm_partitioning.md`, [rocm_libraries_and_kernel_dsls](rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md), [vulkan_compute_advanced_and_ecosystem](vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) and [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md), with [Ship One Kernel Across NVIDIA, AMD and Apple](case_studies/ship_one_kernel_across_nvidia_amd_and_apple.md), [Run LLM Inference on Apple Silicon](case_studies/run_llm_inference_on_apple_silicon.md) and [Optimize MoE Expert-Parallel Dispatch](case_studies/optimize_moe_expert_parallel_dispatch.md).
+For the Principal Path, add a ninth week: `green_contexts_and_sm_partitioning.md`, `device_initiated_communication.md`, [metal_performance_shaders_mlx_and_pytorch_mps](metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md), [metal_profiling_and_debugging](metal_profiling_and_debugging/metal_profiling_and_debugging.md) and [vulkan_compute_advanced_and_ecosystem](vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md), with [Ship One Kernel Across NVIDIA, AMD and Apple](case_studies/ship_one_kernel_across_nvidia_amd_and_apple.md), [Run LLM Inference on Apple Silicon](case_studies/run_llm_inference_on_apple_silicon.md) and [Optimize MoE Expert-Parallel Dispatch](case_studies/optimize_moe_expert_parallel_dispatch.md).
 
 ---
 

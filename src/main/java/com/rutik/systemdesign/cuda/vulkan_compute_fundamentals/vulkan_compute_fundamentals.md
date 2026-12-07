@@ -52,7 +52,7 @@ Prerequisites from this section: [CUDA Programming Model and Kernels](../cuda_pr
 | Thread | Invocation | Same idea |
 | Thread block | Workgroup | Size fixed in the shader (`local_size_x/y/z`) or by specialization constant |
 | Grid | Dispatch dimensions (`vkCmdDispatch(gx, gy, gz)`) | Counts workgroups, not threads |
-| Warp (32) | Subgroup (device-defined size) | 4 to 128 lanes across real devices; query `subgroupSize` |
+| Warp (32) | Subgroup (device-defined size) | Devices report 1 to 128 lanes, at least 4 under Roadmap 2022; query `subgroupSize` |
 | `__shared__` | `shared` (GLSL), `groupshared` (HLSL and Slang) | Static size only |
 | `__syncthreads()` | `barrier()` (GLSL), `GroupMemoryBarrierWithGroupSync()` (HLSL) | GLSL `barrier()` orders only shared memory; see §6.8 |
 | Global memory pointer | Storage buffer binding (SSBO), or buffer device address | Bound through descriptors by default |

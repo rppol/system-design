@@ -1096,13 +1096,20 @@ stream-ordered allocator (`cudaMallocAsync`/`cudaFreeAsync`), whose
 allocations are ordered on a stream and served from a memory pool rather than
 forcing a device-wide sync.
 
-**Q: Why is `cudaMallocPitch` used for 2D arrays instead of a flat
-`cudaMalloc`?**
-**Short:** cudaMallocPitch pads each row to an alignment boundary optimal for coalesced access, returning a pitch the kernel must use for indexing instead of width*sizeof(element).
+**Q: How do you copy a host 2D array into a `cudaMallocPitch` allocation, and why does one
+flat `cudaMemcpy` corrupt it?**
+**Short:** Use cudaMemcpy2D with the source and destination pitches, because a flat cudaMemcpy ignores the row padding and lands every row after the first at the wrong offset.
 `cudaMallocPitch` pads each row to an alignment boundary
 optimal for coalesced access, returning a pitch (row stride in bytes) the
 kernel must use for indexing instead of assuming `width * sizeof(element)` —
 trading a small amount of extra memory for guaranteed-aligned row starts.
+The host array is usually dense, so its rows sit `width * sizeof(element)`
+bytes apart while the device rows sit `pitch` bytes apart. `cudaMemcpy2D(dst,
+dpitch, src, spitch, widthBytes, height, kind)` copies `height` rows of
+`widthBytes` each and steps each side by its own pitch. A flat `cudaMemcpy` of
+`width * height * sizeof(element)` bytes ignores the padding, so row `r` lands
+at the wrong offset for every `r > 0`. The same rule holds for the copy back
+and for `cudaMemcpy2DAsync`.
 
 **Q: In PyTorch, why does `tensor.cuda(non_blocking=True)` sometimes silently
 behave like a blocking call?**

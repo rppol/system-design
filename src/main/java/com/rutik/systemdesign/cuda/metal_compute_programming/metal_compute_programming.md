@@ -42,7 +42,9 @@ on are in [Apple Silicon GPU Architecture](../apple_silicon_gpu_architecture/app
 the CUDA concepts it maps onto are in
 [CUDA Programming Model and Kernels](../cuda_programming_model_and_kernels/cuda_programming_model_and_kernels.md),
 [Warp-Level Primitives and Cooperative Groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md)
-and [Synchronization and Atomics](../synchronization_and_atomics/synchronization_and_atomics.md).
+and [Synchronization and Atomics](../synchronization_and_atomics/synchronization_and_atomics.md),
+and the term-by-term bridge between CUDA, HIP, Metal and Vulkan is the
+[Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md).
 Framework-level paths (MPS, MLX, PyTorch MPS) are in
 [Metal Performance Shaders, MLX and PyTorch MPS](../metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md).
 

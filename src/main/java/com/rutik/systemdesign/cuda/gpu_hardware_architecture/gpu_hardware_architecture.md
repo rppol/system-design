@@ -168,6 +168,8 @@ timeline, it never resets.
   **thread-block clusters**: a group of thread blocks (potentially on different SMs)
   that can address each other's shared memory directly as **distributed shared
   memory**, extending the "resident on one SM" locality unit to "resident on a cluster."
+  How kernels use TMA, clusters and warp specialization is taught in
+  [Async Data Movement and Warp Specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md).
 - **Blackwell (10.0)**: 5th-gen Tensor Cores add FP4/FP6 paths and a 2nd-gen Transformer
   Engine that manages precision per-layer automatically; NVLink domains grow to bind
   more GPUs into one coherent memory space.
@@ -868,12 +870,16 @@ The numbers move by compute capability — the consumer and inference parts (8.6
 12.x) cap at 1536 resident threads and 100-128 KB of shared memory — so query them rather
 than memorizing one GPU's.
 
-**Q: Is higher occupancy always better performance?**
-**Short:** No — occupancy is a latency-hiding capacity, not a throughput measure; many kernels peak at 50-60% occupancy since pushing higher forces register spills.
-No — occupancy is a latency-hiding *capacity*, not a throughput measure. Many kernels
-peak at 50-60% occupancy, because pushing higher forces register spills or shrinks the
-per-thread working set, and the lost instruction-level parallelism costs more than the
-extra resident warps recover.
+**Q: Why does a launch that reaches 100% occupancy on an A100 reach only about 67% on a compute capability 8.9 GPU?**
+**Short:** An 8.9 SM holds at most 1536 resident threads against 2048 on A100, so 1024-thread blocks fit twice per A100 SM but once per 8.9 SM: 1024 of 1536 threads, 67%.
+The per-SM thread ceiling is a hardware number that moves by compute capability. A100 (8.0)
+holds 64 warps (2048 threads) per SM, while the 8.6 and 8.9 parts hold 48 warps (1536
+threads). Blocks are scheduled whole, so a 1024-thread block fits twice on an A100 SM and only
+once on an 8.9 SM, leaving 512 thread slots empty. A 256- or 512-thread block divides both
+ceilings and keeps full occupancy on both. Whether the drop costs time is a separate question:
+occupancy is a latency-hiding *capacity*, not a throughput measure, and many kernels
+peak at 50-60% occupancy because pushing higher forces register spills or shrinks the
+per-thread working set (see [Occupancy and Launch Configuration](../occupancy_and_launch_configuration/occupancy_and_launch_configuration.md)).
 
 **Q: What is the difference between "resident" and "active" warps on an SM?**
 **Short:** A resident warp holds registers and shared memory reserved for its block's whole lifetime, while an active warp is the one the scheduler issues an instruction to this cycle.
@@ -895,14 +901,16 @@ compiler cannot rescue this at launch — and because launches are asynchronous,
 surfaces only at the next `cudaGetLastError()`. The fixes are `__launch_bounds__`, a
 smaller block, or less unrolling; a bigger GPU does not help.
 
-**Q: What does "independent thread scheduling," introduced in Volta, actually change?**
-**Short:** Volta gave every thread its own program counter and call stack, letting diverged warp threads interleave forward progress instead of running branches strictly serially.
+**Q: Code tuned on Pascal returns wrong results on Volta and later with no compile error. What changed in the SM, and which tools find the broken code?**
+**Short:** Volta gave every thread its own program counter and call stack, so implicit-lockstep warp code races; compute-sanitizer racecheck and synccheck locate the broken sites.
 Volta gave every thread its own program counter and call stack, so threads in a diverged
 warp can interleave forward progress instead of running the branch paths strictly
 serially. Before Volta a diverged warp shared one program counter and reconverged at an
 implicit point after the branch. The practical consequence is that warp-synchronous
 idioms which relied on implicit lockstep are now incorrect and require an explicit
-`__syncwarp()`.
+`__syncwarp()` or the `*_sync` intrinsics. NVIDIA's Volta tuning guide points to the
+`racecheck` and `synccheck` tools in `compute-sanitizer` to find these sites. The execution
+model itself is taught in [Warps and SIMT Execution](../warps_and_simt_execution/warps_and_simt_execution.md).
 
 **Q: Why does querying `cudaDeviceProp` at runtime matter instead of hardcoding numbers
 from a spec sheet?**

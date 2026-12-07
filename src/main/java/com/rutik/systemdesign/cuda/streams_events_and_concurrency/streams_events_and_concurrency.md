@@ -663,6 +663,9 @@ known issue in 13.0 Update 2 through 13.3 Update 1: a preceding PDL kernel that 
 device-side `alpha`/`beta` can race with the GEMM that reads them (a write-after-read
 hazard), which is the trigger-is-not-a-fence rule hitting a library.
 
+Where to place the trigger and the wait inside a warp-specialized GEMM, so that its
+prologue overlaps the previous kernel's tail, is covered in [Async Data Movement and Warp Specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) (§6.8).
+
 ### Stream Priorities
 
 ```cpp

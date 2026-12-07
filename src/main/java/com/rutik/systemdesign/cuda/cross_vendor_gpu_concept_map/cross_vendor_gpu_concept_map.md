@@ -37,8 +37,11 @@ scopes and missing features.
 **Not here.** Vendor depth lives in the phase modules:
 [AMD GPU Architecture: CDNA and RDNA](../amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md),
 [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md),
+[ROCm Libraries and Kernel DSLs](../rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md),
+[Multi-GPU on AMD: RCCL and xGMI](../multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md),
 [Apple Silicon GPU Architecture](../apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md),
 [Metal Compute Programming](../metal_compute_programming/metal_compute_programming.md),
+[Metal Performance Shaders, MLX and PyTorch MPS](../metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md),
 [Vulkan Compute Fundamentals](../vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) and
 [Vulkan Compute: Advanced Topics and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md).
 SYCL, OpenCL, WebGPU and the "how much peak do I trade for reach" decision stay in
@@ -901,13 +904,18 @@ value, unlike CUDA's 32-bit one. On a 64-lane CDNA wavefront the upper half of t
 real lanes. Truncating it loses them, and `__popc` on the truncated value undercounts. Keep the
 type `unsigned long long`, use `__popcll`, and build lane masks with 64-bit shifts.
 
-**Q: Why does a hipified `__shfl_down_sync(0xffffffffu, v, off)` fail to compile on ROCm 7?**
-**Short:** HIP's _sync variants take a 64-bit lane mask and the headers static-assert the mask type, so a 32-bit CUDA mask literal is rejected.
-The HIP documentation says the `_sync` variants are available and enabled by default since ROCm
-7.0, require a 64-bit unsigned integer mask, and include a static assert that checks the type.
-That is deliberate: `0xffffffffu` on a 64-lane wavefront would name only lanes 0 to 31. Pass
-`~0ull` for a full wave, or use the non-`_sync` `__shfl_down`, since AMD runs warp lanes in
-lockstep. The compile error is the friendly version of the ballot-truncation bug.
+**Q: How wide is the lane mask on CUDA, HIP, Metal and Vulkan, and what goes wrong when a port keeps CUDA's width?**
+**Short:** CUDA masks are 32-bit, HIP masks are 64-bit on every target, MSL's simd_vote stores 64 bits with undefined top bits on 32-wide GPUs, and a GLSL ballot is a 128-bit uvec4.
+Each stack sizes its mask for the widest bundle it supports. CUDA's `_sync` masks and
+`__ballot_sync` results are 32-bit `unsigned`. HIP uses `unsigned long long` on every target,
+and since ROCm 7.0 its `_sync` builtins static-assert the mask type, so a CUDA `0xffffffffu`
+literal fails to compile; the HIP module owns that case
+([HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md)).
+MSL's `simd_vote` has 64-bit storage, but on a 32-wide Apple GPU the top 32 bits are
+undefined, so a 64-bit popcount can count garbage. GLSL's `subgroupBallot` returns a `uvec4`,
+and only `gl_SubgroupSize` of its 128 bits mean anything. Keep the mask in the stack's own type
+and let its own count function (`__popcll`, a masked `popcount`, `subgroupBallotBitCount`) do
+the counting, as §6.4 shows.
 
 **Q: Can Metal code assume a SIMD-group is 32 threads wide?**
 **Short:** On today's Apple GPUs yes, Apple says threadExecutionWidth is 32 on all Apple GPUs, but kernels should still read threads_per_simdgroup.

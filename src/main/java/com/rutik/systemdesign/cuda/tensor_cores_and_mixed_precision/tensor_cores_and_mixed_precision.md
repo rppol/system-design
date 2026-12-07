@@ -160,7 +160,7 @@ Three alignment levels are easy to conflate — what the library *requires*, wha
 |---|---|---|---|
 | AMD | Matrix Cores, `v_mfma_*` (MFMA) instructions | MI300X: 1,216 Matrix Cores, 1,307.4 TFLOPS dense FP16; MI355X: 2.5 PF dense FP16 plus MXFP8, MXFP6 and MXFP4 | [AMD GPU Architecture](../amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) |
 | Apple | `simdgroup_matrix`, Metal 4 `tensor_ops::matmul2d` | 8x8 tiles per SIMD-group in `half`, `bfloat` (MSL 3.1+) or `float`; Apple publishes no FLOPS figure | [Metal Compute Programming](../metal_compute_programming/metal_compute_programming.md) |
-| Vulkan | cooperative matrix (`VK_KHR_cooperative_matrix`) | Supported shapes and types are reported per device; required by the Roadmap 2026 milestone | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) |
+| Vulkan | cooperative matrix (`VK_KHR_cooperative_matrix`) | Supported shapes and types are reported per device; required by the Roadmap 2026 milestone | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md); matrix units on all four stacks: [Concept Map §4.6](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md#46-matrix-units) |
 
 The full vocabulary and numbers table across all four stacks is the [Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md).
 
@@ -764,7 +764,8 @@ Every element a 2026 kernel author composes is in that one identifier — TMA fe
 copies, warp specialization decoupling producer from consumer, `cta_group` choosing one
 or two SMs, and a block-scaled narrow format. Selecting the policy is the work; the MMA
 instruction itself is generated for you. Triton reaches the same instructions from Python,
-and CuTe DSL is the layer FlashAttention-4 is written in.
+and CuTe DSL is the layer FlashAttention-4 is written in. The next module, [Async Data Movement and Warp Specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md),
+teaches the TMA copies and the producer/consumer split that this name encodes.
 
 ---
 

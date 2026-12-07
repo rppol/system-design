@@ -206,7 +206,7 @@ opposite direction, from cheapest (tile) to most expensive (grid) to synchronize
 |---|---|---|---|
 | AMD (HIP) | `__shfl_down`, `__ballot` | Ballot returns a 64-bit mask; `_sync` variants take a 64-bit mask (ROCm 7.0+); cooperative launch via `hipLaunchCooperativeKernel` | [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md) |
 | Apple (Metal) | `simd_shuffle_down`, `simd_sum`, `simd_ballot` | 32-lane SIMD-group; `simd_vote` has 64-bit storage; no cooperative grid launch | [Metal Compute Programming](../metal_compute_programming/metal_compute_programming.md) |
-| Vulkan | `subgroupShuffleDown`, `subgroupAdd`, `subgroupBallot` | Ballot returns `uvec4` (128 bits); subgroup width is device-defined | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) |
+| Vulkan | `subgroupShuffleDown`, `subgroupAdd`, `subgroupBallot` | Ballot returns `uvec4` (128 bits); subgroup width is device-defined | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md); ballot masks on all four stacks: [Concept Map §6.4](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md#64-ballot-masks-across-stacks) |
 
 The full vocabulary and numbers table across all four stacks is the [Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md).
 
@@ -761,89 +761,16 @@ why §6.6-6.7 above stay C++.
 
 ### 6.9 Producer/consumer warp specialization
 
-Every kernel in this module so far is **homogeneous**: every warp runs the identical code
-path on different data, and the only per-lane variation is which values a warp happens to
-hold. A modern Hopper/Blackwell kernel breaks that assumption the same way this module's
-opening broke "combine through memory" — it makes warps **heterogeneous by role**. Warps
-(or warpgroups — Hopper's 128-thread, 4-warp scheduling unit) are partitioned at compile
-time by branching on a uniform value like `threadIdx.x / 32` or a warpgroup index, and
-because every lane in a warp takes the *same* branch, the split costs zero divergence:
-
-```cuda
-constexpr int WARPGROUP_SIZE = 128;   // 4 warps -- Hopper's warpgroup-MMA scheduling unit
-
-__global__ void warpSpecializedMainloop(/* ... */) {
-    int warpgroupId = threadIdx.x / WARPGROUP_SIZE;   // uniform per warp: no divergence cost
-
-    if (warpgroupId == 0) {
-        producerLoop(/* issues async TMA copies only, no math */);
-    } else {
-        consumerLoop(/* runs the Tensor Core MMA / softmax pipeline */);
-    }
-}
-```
-
-**The canonical three-role split**, from FlashAttention-3/4 (see
-[`../case_studies/build_a_flash_attention_kernel.md`](../case_studies/build_a_flash_attention_kernel.md)
-§4e and §6 for the full kernel this is drawn from): a **producer** warp — often just one
-warp, sometimes a single thread — does nothing but issue asynchronous bulk copies; one or
-more **consumer** warpgroups run the matrix multiplies; and on FlashAttention-4, a further
-**softmax warpgroup** ping-pongs against the MMA warpgroup, so that while one warpgroup
-computes the non-matmul softmax rescale, the other is already issuing the next tile's MMA
-instructions, and the two roles swap tile-to-tile rather than queuing behind each other.
-
-**Why dedicating a whole warp to nothing but copies is cheap.** A producer warp's job —
-issuing an async copy instruction and returning — consumes almost no registers and touches
-no math unit, so pulling it out of the math warps costs very little in occupancy while
-removing copy-issue latency from the critical path the Tensor Core warps run on entirely.
-The two roles are decoupled by a ring of async barriers, one per pipeline stage, that the
-producer's copy signals on completion and the consumer polls before consuming a tile — the
-exact `cuda::barrier`/mbarrier mechanics (including the phase-parity trap a polling consumer
-must get right) are covered in
-[synchronization_and_atomics §6.6](../synchronization_and_atomics/synchronization_and_atomics.md);
-this section does not re-teach barrier semantics, only how the roles use them.
-
-**Register budgeting under specialization.** The producer and consumer roles want wildly
-different register counts — a copy-issuing warp needs almost none, while an MMA
-warpgroup's accumulator can want the maximum a thread block can claim. A single
-`__launch_bounds__` figure applied uniformly cannot serve both well. Hopper's `setmaxnreg`
-mechanism (exposed through CUTLASS's warpgroup register-management helpers, or directly as
-a PTX instruction) lets the producer warpgroup **give back** registers it does not need so
-the consumer warpgroups can claim more than an even split would allow — mention this as the
-mechanism at work, not something you are expected to hand-write: reaching for it directly is
-CUTLASS/Triton-Gluon territory, not a first kernel.
-
-```
-Producer/consumer pipeline, 3 stages deep, steady state (each stage's mbarrier hides load
-latency behind compute -- compare the serial Ampere case in Section 6 of the FlashAttention
-case study, where one warp both loads and computes with no overlap):
-
-  time -->    t0    t1    t2    t3    t4    t5    t6    t7    t8
-  Producer    L0    L1    L2    L3    L4    L5    L6     .     .
-  MMA warps    .    M0    M1    M2    M3    M4    M5    M6     .
-  Softmax wg   .     .    X0    X1    X2    X3    X4    X5    X6
-
-  L_i = producer issues an async TMA copy of tile i (non-blocking, signals an mbarrier
-        on completion instead of a thread reporting arrival)
-  M_i = consumer MMA warpgroup runs the Tensor Core matmul on tile i, once L_i landed
-  X_i = softmax warpgroup rescales tile i-1's output WHILE the MMA warpgroup issues M_i --
-        the FlashAttention-4 ping-pong: a non-matmul stage overlaps a matmul stage instead
-        of queuing behind it on the same warpgroup
-
-At steady state the producer runs 1+ tiles ahead of the MMA warps, and the MMA warps run
-1 tile ahead of the softmax warpgroup: three independent pipelines in flight together, none
-idle waiting on the others, coordinated only by the mbarrier ring each stage arrives on.
-```
-
-**The honest guidance.** You will almost always *get* warp specialization by reaching for
-CUTLASS/CuTe, Triton (`num_stages` for pipelined loads; Gluon for explicit warp
-specialization), or a compiler pass that inserts it for you — hand-writing the producer/
-consumer split and its mbarrier ring is significant, error-prone plumbing that a library has
-already tuned per architecture. But you must be able to *read* this shape fluently: every
-peak-throughput Hopper and Blackwell kernel — FlashAttention-3/4, CUTLASS's Hopper GEMM
-kernels, and the code those libraries generate underneath a high-level call — is structured
-this way, and "why does this kernel have two `if (warpgroupId == ...)` branches instead of
-one code path" is now a baseline question, not an advanced one.
+Every kernel in this module is **homogeneous**: every warp runs the same code on different
+data. Peak-throughput Hopper and Blackwell kernels split warps **by role** instead. They
+branch on a value that is uniform per warp, such as `threadIdx.x / 128` for a warpgroup, so
+the split costs no divergence. A producer warp (often one elected thread) only issues TMA
+copies, consumer warpgroups run the Tensor Core MMAs, and a ring of `mbarrier`s, one per
+stage, hands tiles between them. FlashAttention-3 and 4 and CUTLASS's Hopper GEMMs use this
+shape (see [`../case_studies/build_a_flash_attention_kernel.md`](../case_studies/build_a_flash_attention_kernel.md)).
+The roles, the barrier ring and its parity rules, `setmaxnreg` register rebalancing and the
+Blackwell warp layout are taught in [Async Data Movement and Warp Specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) (Phase 5). From this module, carry one point
+there: a role branch is cheap only when every lane of a warp takes the same side.
 
 ---
 
@@ -1154,10 +1081,6 @@ Warp specialization partitions a kernel's warps by *role* at compile time — ty
 **Q: Why does dedicating an entire warp to just issuing copies not waste that warp's compute capacity?**
 **Short:** A copy-issuing warp uses almost no registers and no math units, so removing it from the math warps costs little occupancy while taking copy-issue latency off their critical path.
 Because issuing an asynchronous bulk copy and returning consumes almost no registers and touches no math unit, so pulling that role out into its own warp costs very little in occupancy — it is a nearly-idle warp by design. What it buys back is much larger: the consumer (matmul) warps no longer stall issuing or waiting on copies themselves, so copy latency is hidden behind compute instead of sitting on the math warps' critical path.
-
-**Q: What problem does Hopper's `setmaxnreg` mechanism solve for a warp-specialized kernel?**
-**Short:** It lets a low-register-need producer warpgroup give registers back so higher-register-need consumer warpgroups can claim more than a uniform `__launch_bounds__` split would allow.
-Producer and consumer warpgroups in a specialized kernel want very different register counts — a copy-issuing producer needs almost none, while an MMA warpgroup's accumulator wants as many as it can get — and a single uniform `__launch_bounds__` budget cannot serve both roles well. `setmaxnreg` (used via CUTLASS's warpgroup register helpers, or directly at the PTX level) lets the producer warpgroup explicitly give back registers it does not need so the consumer warpgroups can claim more than an even per-warpgroup split would provide, rather than every warpgroup being capped to the same ceiling regardless of role.
 
 ---
 

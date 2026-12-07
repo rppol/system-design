@@ -814,13 +814,16 @@ second across many units, and a GPU optimizes for throughput. It deliberately ac
 per-thread latency in exchange for far more concurrent threads, while a CPU minimizes the
 latency of a single instruction stream.
 
-**Q: How does a GPU hide the ~400-800 cycle latency of a global memory load?**
-**Short:** A GPU keeps far more warps resident per SM than can execute at once, so when one warp stalls on a memory load the scheduler instantly issues a ready warp at zero cost.
-A GPU keeps far
+**Q: Why does a GPU need tens of thousands of threads in flight to use its memory bandwidth, and what does Little's Law say about it?**
+**Short:** Little's Law says bytes in flight must equal bandwidth times latency, so about 3 TB/s times 500 ns needs roughly 1.5 MB of loads outstanding at once across the GPU.
+Little's Law: concurrency = throughput x latency. At ~3 TB/s (H100 HBM3) and a global-load
+latency of ~400-800 cycles (about 500 ns), the GPU must keep ~1.5 MB of loads outstanding to
+run at full bandwidth. At 16 bytes per vectorized load that is about 94,000 loads in flight,
+roughly 700 per SM on a 132-SM part. A GPU keeps far
 more warps resident on each SM than can execute in a single cycle. When one warp stalls on a
 memory load, the scheduler instantly issues an instruction from a different, ready warp at
 zero switching cost — latency hiding via parallelism, in contrast to a CPU's cache-based
-approach.
+approach. The scheduler mechanics are in [Warps and SIMT Execution](../warps_and_simt_execution/warps_and_simt_execution.md).
 
 **Q: What is a warp, and why is 32 the number that matters?**
 **Short:** A warp is the fixed group of 32 threads an SM schedules and executes together in lockstep, a hardware constant underlying divergence, coalescing, and occupancy math.

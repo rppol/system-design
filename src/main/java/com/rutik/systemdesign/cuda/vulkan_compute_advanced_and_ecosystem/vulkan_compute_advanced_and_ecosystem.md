@@ -8,7 +8,7 @@
 
 The fast path in Vulkan compute is a set of extensions and core features that expose the same hardware CUDA exposes through intrinsics:
 
-- **Subgroup operations** (core since Vulkan 1.1, required set widened in 1.4) are the Vulkan counterpart of warp shuffles, votes and reductions, but the subgroup width is 4 to 128 depending on the device.
+- **Subgroup operations** (core since Vulkan 1.1, required set widened in 1.4) are the Vulkan counterpart of warp shuffles, votes and reductions, but the subgroup width depends on the device: drivers report 1 to 128, and the Roadmap 2022 profile requires at least 4.
 - **Subgroup size control** (core since 1.3) lets a pipeline request one width, for example wave32 on an AMD GPU that defaults to 64.
 - **Cooperative matrix** (`VK_KHR_cooperative_matrix`) is the portable Tensor Core / MFMA / matrix-engine interface; `VK_NV_cooperative_matrix2` adds NVIDIA-only conversions, reductions and tensor addressing on top.
 - **Integer dot product** (core since 1.3) exposes packed 4 x 8-bit dot instructions, the workhorse of quantized LLM inference.

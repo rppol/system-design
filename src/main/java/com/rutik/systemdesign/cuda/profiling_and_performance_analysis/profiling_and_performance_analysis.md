@@ -187,7 +187,7 @@ warp-stall diagnosis, not more coalescing and not Tensor Cores.
 |---|---|---|---|
 | AMD | `rocprofv3`, `rocprof-compute`, ROCm Systems Profiler | ROCm 10.2.0 ships ROCprofiler-SDK 1.4.2, ROCm Compute Profiler 3.10.0 (the Nsight Compute role) and ROCm Systems Profiler 1.10.0 (the Nsight Systems role) | [ROCm Profiling and Debugging](../rocm_profiling_and_debugging/rocm_profiling_and_debugging.md) |
 | Apple | Xcode Metal debugger, Instruments Metal System Trace | The shader cost graph and heat maps need an M3 or A17 Pro GPU or later | [Metal Profiling and Debugging](../metal_profiling_and_debugging/metal_profiling_and_debugging.md) |
-| Vulkan | RenderDoc capture plus vendor profilers | RenderDoc v1.47; Radeon GPU Profiler v2.7.1; Nsight Graphics on NVIDIA | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) |
+| Vulkan | RenderDoc capture plus vendor profilers | RenderDoc v1.47; Radeon GPU Profiler v2.7.1; Nsight Graphics on NVIDIA | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md); profilers on all four stacks: [Concept Map §11](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md#11-technologies--tools) |
 
 The full vocabulary and numbers table across all four stacks is the [Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md).
 
@@ -898,9 +898,9 @@ SOL Memory is DRAM throughput as a percentage of the GPU's peak bandwidth, and S
 **Short:** No — high DRAM throughput only means the memory pipe is busy, not that the bytes moved are useful; checking sectors-per-request can reveal most of them are wasted.
 No — high DRAM throughput only means the memory pipe is busy, not that the bytes moved are useful. A kernel can hit 88% DRAM SOL while wasting three out of every four bytes on a strided, uncoalesced access, which only becomes visible by also checking global load/store efficiency (sectors per request); coalescing that same kernel keeps DRAM SOL roughly unchanged but raises store efficiency from 25% to 100% and cuts wall-clock time by a similar factor.
 
-**Q: Is higher achieved occupancy always better?**
-**Short:** No — occupancy hides latency rather than measuring throughput, and a kernel can plateau at 50-60% occupancy, with pushing further even forcing register spills.
-No — occupancy is a capacity metric for hiding latency, not a throughput metric, and a kernel can plateau at 50-60% occupancy with zero further benefit from more resident warps once memory latency is already hidden. Pushing occupancy further (e.g. via smaller per-thread work) can even force register spills that make the kernel slower, so always cross-check occupancy against the SOL bars before treating it as the target metric.
+**Q: Which Nsight Compute evidence shows that raising occupancy made a kernel slower?**
+**Short:** Achieved occupancy (sm__warps_active.avg.pct_of_peak_sustained_active) goes up while duration also goes up and local-memory spill traffic appears: the extra warps cost more than they hid.
+Compare two reports, before and after the change that raised occupancy (a tighter `__launch_bounds__`, a smaller block, less unrolling). Achieved occupancy is `sm__warps_active.avg.pct_of_peak_sustained_active`; if it rises while duration rises, read Memory Workload Analysis for new local-memory loads and stores, which are the register spills the tighter register budget forced, and check whether the SOL bars moved at all. Occupancy is a capacity metric for hiding latency, not a throughput metric, and a kernel can plateau at 50-60% occupancy with zero further benefit from more resident warps once memory latency is already hidden. Pushing occupancy further (e.g. via smaller per-thread work) can even force register spills that make the kernel slower, so always cross-check occupancy against the SOL bars before treating it as the target metric.
 
 **Q: What does a "long scoreboard" warp stall reason mean?**
 **Short:** Warps are stalled waiting on a global memory load to complete, the most common stall reason in a memory-bound kernel, corroborating high SOL Memory with low SOL Compute.

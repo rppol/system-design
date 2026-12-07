@@ -4,11 +4,11 @@
 
 ## 1. Concept Overview
 
-Every kernel, memory-hierarchy rule, and performance-engineering trick in this section so far has been **CUDA-native** — correct for NVIDIA hardware and nothing else. That is deliberate: CUDA is still the reference platform, with the deepest tooling (Nsight, cuDNN, CUTLASS) and the newest hardware features (TMA, FP4 Tensor Cores). But CUDA source does not run on an AMD Instinct MI300X or MI350X, an Intel GPU, an Apple M-series GPU, or inside a browser tab — and all four of those targets now matter: AMD ships data-center GPUs that compete on price and availability, Intel programs its GPUs (Arc Pro workstation cards and the D270 inference card) through SYCL/oneAPI, Apple ships a GPU in every Mac and iPhone, and WebGPU puts GPU compute in front of billions of browsers with no driver install at all. **GPU portability** is the layer of languages, compilers, and runtimes that let a kernel author write code once and run it — with some cost — on more than one vendor's silicon.
+Phases 1 to 6 taught CUDA, the reference platform with the deepest tooling (Nsight, cuDNN, CUTLASS) and the newest hardware features (TMA, FP4 Tensor Cores). Phases 8 to 10 taught three more native stacks at the same depth: AMD ROCm and HIP, Apple Metal, and Vulkan compute. Each native stack runs well on its own hardware and nowhere else. CUDA source does not run on an AMD Instinct MI300X or MI350X, an Intel GPU, an Apple M-series GPU, or inside a browser tab, and all four of those targets matter: AMD ships data-center GPUs that compete on price and availability, Intel programs its GPUs (Arc Pro workstation cards and the D270 inference card) through SYCL/oneAPI, Apple ships a GPU in every Mac and iPhone, and WebGPU puts GPU compute in front of billions of browsers with no driver install at all. **GPU portability** is the layer of languages, compilers, and runtimes that let a kernel author write code once and run it — with some cost — on more than one vendor's silicon.
 
 This module surveys that layer from the CUDA programmer's vantage point: **HIP** (AMD's near-1:1 CUDA clone, translated mechanically by `hipify`), **SYCL/oneAPI** (the Khronos single-source C++ standard and Intel's implementation of it, targeting CPUs and GPUs), **Metal** (Apple's proprietary shading language and compute API), **WebGPU/WGSL** (the browser's portable GPU API), and **OpenCL** (the aging, verbose, but still-portable ancestor of all of them). It closes with the honest tradeoff every portability decision reduces to: a portability layer *usually* leaves some fraction of peak performance on the table and lags CUDA's newest hardware features by a generation or more — so the real engineering question is never "which API is most portable" but "how much peak am I willing to trade for how much reach, and can I keep a fast path for the vendor that matters most."
 
-This is the cross-vendor **survey** module of the section. Each major non-NVIDIA stack has its own phase: AMD ROCm and HIP (Phase 8), Apple Silicon and Metal (Phase 9) and Vulkan compute (Phase 10). The [Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) (Phase 7) gives them one shared vocabulary. Read it before this module. This module stays at the survey level: SYCL, OpenCL, WebGPU, CUDA-without-translation tools, and the judgment of how much peak to trade for reach. Foundational hardware concepts this module assumes: [GPU Hardware Architecture](../gpu_hardware_architecture/gpu_hardware_architecture.md), [CUDA Programming Model & Kernels](../cuda_programming_model_and_kernels/cuda_programming_model_and_kernels.md), and [Warps & SIMT Execution](../warps_and_simt_execution/warps_and_simt_execution.md) (whose warp-vs-wavefront distinction is central to §10's BROKEN→FIX).
+This is the cross-vendor **survey** module of the section. Each major non-NVIDIA stack has its own phase: AMD ROCm and HIP (Phase 8), Apple Silicon and Metal (Phase 9) and Vulkan compute (Phase 10). The [Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) (Phase 7) gives them one shared vocabulary. Read it before this module. This module stays at the survey level: SYCL, OpenCL, WebGPU, CUDA-without-translation tools, and the judgment of how much peak to trade for reach. Foundational hardware concepts this module assumes: [GPU Hardware Architecture](../gpu_hardware_architecture/gpu_hardware_architecture.md), [CUDA Programming Model & Kernels](../cuda_programming_model_and_kernels/cuda_programming_model_and_kernels.md), and [Warps & SIMT Execution](../warps_and_simt_execution/warps_and_simt_execution.md) (whose warp-vs-wavefront distinction drives the §14 case study).
 
 ---
 
@@ -20,7 +20,7 @@ This is the cross-vendor **survey** module of the section. Each major non-NVIDIA
 
 **Why it matters**: Vendor lock-in is a real business risk, not a theoretical one — a training or inference workload that only runs on CUDA cannot move to an AMD MI300X or MI350X (materially cheaper per FLOP in some allocations) or an Intel GPU without a rewrite, and cannot ship inside a browser at all. Conversely, chasing full portability naively (writing everything in OpenCL, or hand-writing three separate kernel languages) is its own tax: engineering time triples, and the CUDA path — where most production ML still runs — stops getting the newest-generation optimizations (Tensor Memory Accelerator, FP4 Tensor Cores) because the team is busy maintaining three backends instead of one. The practical answer nearly everyone actually uses is **framework-level portability**: write in PyTorch, and let `torch.cuda`/`torch.backends.mps`/ROCm's CUDA-compatible build pick the right backend — you get portability "for free" for 95% of code, and drop to a hand-written CUDA (or HIP, or Metal) kernel only for the hot 5% that needs it.
 
-**Key insight**: Portability and peak performance are not two independent axes you can max out simultaneously — they trade off, and the trade is not symmetric across the stack. A `hipify`-ported kernel typically runs within single-digit-to-low-teens percent of a hand-tuned native HIP kernel on the *same* AMD hardware, because HIP's API mirrors CUDA closely enough that mechanical translation mostly works — but it is not automatically tuned for AMD's architecture (64-wide wavefronts vs. 32-wide CUDA warps; a different LDS bank count), so the honest number is "compiles and runs correctly for free, runs at peak only after re-tuning launch configuration for the target." SYCL and OpenCL pay a steeper, more consistent tax (commonly cited in the 5-20%+ range against a hand-tuned native kernel, sometimes more for kernels that lean on vendor-specific instructions) precisely because they must abstract over hardware they cannot assume anything about. The engineer's job is not to eliminate this tax — it is to decide, kernel by kernel, whether the reach is worth the percentage.
+**Key insight**: Portability and peak performance are not two independent axes you can max out simultaneously — they trade off, and the trade is not symmetric across the stack. A `hipify` port gets the API translation almost for free, because HIP's API mirrors CUDA closely. Nothing in it is tuned for AMD's architecture: a 64-wide wavefront on CDNA against CUDA's 32-wide warp, 64 KiB of LDS per MI300X CU, and 64 LDS banks on CDNA 4 and RDNA against CUDA's 32. Some width assumptions break the build or the result (see [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md)) and the rest only cost speed. So the honest summary is "translates for free, runs at peak only after re-tuning for the target": §14's port reaches 31% of peak before re-tuning and 74% after. SYCL and OpenCL pay a steeper, more consistent tax (commonly cited in the 5-20%+ range against a hand-tuned native kernel, sometimes more for kernels that lean on vendor-specific instructions) precisely because they must abstract over hardware they cannot assume anything about. The engineer's job is not to eliminate this tax — it is to decide, kernel by kernel, whether the reach is worth the percentage.
 
 ---
 
@@ -66,7 +66,7 @@ each arrived later specifically to close a reach gap CUDA never had to solve.
 
 ### 4.1 HIP / ROCm (AMD) — the CUDA clone
 
-AMD's **ROCm** platform — currently ROCm Core SDK 10.2.0 (released 2026-11-18, shipping HIP 7.17.0) — is the CUDA-equivalent software stack, and **HIP** (Heterogeneous-computing Interface for Portability) is its C++ programming model, built to mirror CUDA's runtime API almost function-for-function (`hipMalloc`/`hipMemcpy`, `hipLaunchKernelGGL` or the triple-chevron launch). That is why `hipify-clang` and `hipify-perl` rewrite most straightforward CUDA kernels mechanically, at a >90% automated-translation rate on simple code; the residue that still needs a human sits in library calls (cuBLAS/cuDNN to hipBLAS/rocBLAS/MIOpen) and unmapped intrinsics, so it is the hardest 10%, not an average 10%. HIP also builds for NVIDIA GPUs through a thin wrapper over the CUDA runtime, so one HIP source tree can serve both vendors. What `hipify` never measures is tuning: §14's port needed zero manual edits to compile and still ran at 31% of peak. The AMD material now has its own phase: the hardware constants (wave64 on CDNA, LDS size and banks, MFMA, XCDs) in [AMD GPU Architecture: CDNA and RDNA](../amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md); the API map, hipify and the wave64 porting traps in [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md); libraries, Composable Kernel and Triton on AMD in [ROCm Libraries and Kernel DSLs](../rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md); the profiler loop in [ROCm Profiling and Debugging](../rocm_profiling_and_debugging/rocm_profiling_and_debugging.md); and RCCL over xGMI in [Multi-GPU on AMD: RCCL and xGMI](../multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md).
+AMD's **ROCm** platform — currently ROCm Core SDK 10.2.0 (released 2026-11-18, shipping HIP 7.17.0) — is the CUDA-equivalent software stack, and **HIP** (Heterogeneous-computing Interface for Portability) is its C++ programming model, built to mirror CUDA's runtime API almost function-for-function (`hipMalloc`/`hipMemcpy`, `hipLaunchKernelGGL` or the triple-chevron launch). That is why `hipify-clang` and `hipify-perl` rewrite most straightforward CUDA kernels mechanically, at a >90% automated-translation rate on simple code; the residue that still needs a human sits in library calls (cuBLAS/cuDNN to hipBLAS/rocBLAS/MIOpen) and unmapped intrinsics, so it is the hardest 10%, not an average 10%. HIP also builds for NVIDIA GPUs through a thin wrapper over the CUDA runtime, so one HIP source tree can serve both vendors. What `hipify` never measures is tuning: §14's port needed one manual edit to compile (a 64-bit shuffle mask) and still ran at 31% of peak. The AMD material now has its own phase: the hardware constants (wave64 on CDNA, LDS size and banks, MFMA, XCDs) in [AMD GPU Architecture: CDNA and RDNA](../amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md); the API map, hipify and the wave64 porting traps in [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md); libraries, Composable Kernel and Triton on AMD in [ROCm Libraries and Kernel DSLs](../rocm_libraries_and_kernel_dsls/rocm_libraries_and_kernel_dsls.md); the profiler loop in [ROCm Profiling and Debugging](../rocm_profiling_and_debugging/rocm_profiling_and_debugging.md); and RCCL over xGMI in [Multi-GPU on AMD: RCCL and xGMI](../multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md).
 
 ### 4.2 SYCL / oneAPI (Intel, open standard) — single-source, multi-backend C++
 
@@ -138,7 +138,8 @@ runtime.
 What each one cannot fix:
 
 - **None of them change the hardware constants.** Code that hardcodes `32` as the warp
-  size still assumes 32 lanes on a 64-wide CDNA wavefront (§5). A compatibility layer
+  size still assumes 32 lanes on a 64-wide CDNA wavefront (see
+  [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md)). A compatibility layer
   makes the code run; whether `__shfl_sync` masks, shared-memory tiling and occupancy
   math tuned for an NVIDIA SM are right for the target is still your problem.
 - **ZLUDA needs PTX.** It recompiles PTX, so a binary that ships SASS only, with no PTX
@@ -204,74 +205,19 @@ flowchart TD
 
 Caption: the framework layer is where most engineers' portability decision actually lives — everything below it is a choice the framework's own backend maintainers made once; the further right a path runs (SYCL/OpenCL touching three hardware targets from one source), the more the abstraction has to assume nothing vendor-specific about any of them.
 
-### Warp vs. Wavefront — the Constant a `hipify` Port Forgets to Re-Tune
+### Subgroup width across the portable layers
 
-```
-CUDA warp (NVIDIA) -- 1 scheduling unit = 32 threads
+The warp-versus-wavefront trap, a shuffle reduction that starts at offset 16 and so sums only lanes 0-31 of a CDNA wave64, is taught with its fix in [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md) and worked across four vendors in [Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md). A portability layer has a wider version of the same question: how does each API tell a kernel its width?
 
-lane index (tens):  0000000000111111111122222222223
-lane index (ones):  0123456789012345678901234567890 1
-                    +--------------------------------+
-32 lanes:           |VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV|
-                    +--------------------------------+
+| Layer | Width a kernel sees | How the kernel learns it |
+|-------|---------------------|--------------------------|
+| CUDA | 32 on every NVIDIA GPU | `warpSize`; `_sync` masks are 32-bit |
+| HIP | 64 on CDNA (`gfx9`), 32 on RDNA (`gfx10` and later) | `warpSize`, folded at compile time per `gfx` target since ROCm 7.0; `_sync` masks are 64-bit on every target |
+| SYCL | Device-dependent: 8, 16 or 32 on Intel GPUs | `info::device::sub_group_sizes` lists the legal sizes; `[[sycl::reqd_sub_group_size(N)]]` pins one per kernel, else the compiler picks |
+| Metal | 32 on Apple GPUs (the SIMD-group) | The `[[threads_per_simdgroup]]` kernel attribute |
+| WebGPU | Between the adapter's `subgroupMinSize` and `subgroupMaxSize` | The optional `subgroups` feature: WGSL `enable subgroups;` and the `subgroup_size` built-in |
 
-HIP wavefront (AMD CDNA) -- 1 scheduling unit = 64 threads
-(RDNA can also run in a 32-wide "wave32" mode)
-
-lane index: 0..63, all 64 lanes active for one instruction
-           +----------------------------------------------------------------+
-64 lanes:  |VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV|
-           +----------------------------------------------------------------+
-
-Reduction loop hardcoded for warp=32, run unmodified on a 64-wide wavefront:
-
-  for (int off = 16; off > 0; off >>= 1)
-      sum += __shfl_down_sync(mask, sum, off);
-
-  On a CUDA warp (32 lanes):        covers all 32 lanes -- correct.
-  On an AMD wavefront (64 lanes):   covers only lanes 0-31 -- lanes 32-63
-                                     never participate. Silently wrong
-                                     partial reduction, not a crash.
-```
-
-Caption: a `hipify`-translated reduction that hardcodes `32` (in the loop bound, or in a 32-bit `0xFFFFFFFF` participation mask, rather than deriving both from the target's actual wavefront width) is the single most common "it compiles and looks right" bug in a naive AMD port — see the BROKEN→FIX in §10, and [Warps & SIMT Execution](../warps_and_simt_execution/warps_and_simt_execution.md) for why the warp/wavefront width is a hardware scheduling constant, not a portable one.
-
-**In plain terms.** A halving shuffle reduction folds `2^steps` lanes, so the loop's starting offset *is* the width assumption: "each iteration halves the number of live lanes, so `k` iterations can only ever combine `2^k` of them — and starting at 16 hard-codes `k = 5`, which hard-codes width 32."
-
-The bug is invisible in the source because the number `32` never appears. It is encoded in the *initial offset*, which is `width / 2`. That indirection is exactly why `hipify` cannot catch it: there is no CUDA-specific token to rewrite.
-
-| Symbol | What it is |
-|--------|------------|
-| `offset` | The shuffle distance. Starts at `width / 2` and halves each iteration until it reaches 0 |
-| `steps` | Iterations the loop runs — `log2(width)` for a correct reduction |
-| `2^steps` | Lanes actually folded into lane 0. The loop's real, implicit width assumption |
-| `width` | The hardware scheduling unit: **32** on a CUDA warp, **64** on a CDNA wavefront |
-| `__shfl_down_sync(mask, val, offset)` | Reads `val` from the lane `offset` positions higher. The name carries over to HIP unchanged; its *arguments* do not — HIP's `mask` is 64-bit |
-
-**Walk one example.** Trace the loop's offsets on both hardware widths:
-
-```
-  The ported loop:  for (int off = 16; off > 0; off >>= 1)
-
-    iteration :    1     2     3     4     5
-    offset    :   16     8     4     2     1     -> loop ends
-    steps     =    5
-    lanes folded  =  2^5  =  32
-
-  On a CUDA warp (width 32):
-    2^5 = 32  ==  32 lanes    -> every lane contributes. CORRECT.
-
-  On a CDNA wavefront (width 64):
-    2^5 = 32  <   64 lanes    -> lanes 32-63 NEVER read by any offset.
-    coverage  =  32 / 64  =  50%  of the scheduling unit
-
-  The fix -- start at width/2 = 32, giving log2(64) = 6 steps:
-    offset    :   32    16     8     4     2     1
-    steps     =    6
-    lanes folded  =  2^6  =  64   ==  64 lanes   -> CORRECT on CDNA.
-```
-
-The 50% coverage number is the one to carry into §14: `rocprofv3` reports **49% wavefront efficiency** on the naive port, which is this arithmetic showing up in a profiler almost exactly. Half the lanes of every wavefront are doing work that is then discarded — and because a partial sum is a perfectly well-typed float, nothing crashes, nothing warns, and the output is simply wrong.
+Only CUDA and Metal give one fixed number. A kernel meant for every row of this table reads the width at run time or compiles one variant per width, and never writes `16` as its first shuffle offset. SYCL and WGSL both ship width-agnostic group reductions (`sycl::reduce_over_group`, WGSL `subgroupAdd()`), which are the portable answer when the kernel does not need the width for anything else.
 
 ### Portability vs. Peak Performance — the Central Tradeoff
 
@@ -511,15 +457,12 @@ payoff of HIP sitting at the "translate" pole of §2's dial rather than the "abs
 pole; nothing downstream of `hipify` needs to know which fork it will run on.
 
 ```bash
-# hipify-clang: parses real CUDA source (not just text substitution) and
-# emits HIP source, flagging constructs it cannot translate automatically.
+# hipify-clang parses the CUDA source with a real Clang front end and emits
+# HIP source, flagging constructs it cannot translate automatically.
 hipify-clang vector_add.cu -o vector_add.hip.cpp
-
-# Typical output for a straightforward kernel: fully automated, 0 manual edits.
-# Typical output for code calling cuBLAS/cuDNN: emits hipblas/MIOpen calls
-# where a direct mapping exists, and flags anything with no equivalent for
-# manual porting.
 ```
+
+The vector add above translates with zero edits. A kernel with warp shuffles often does not: `__shfl_down_sync` keeps its name, but HIP's `_sync` builtins take a 64-bit mask and static-assert its type, so a CUDA `0xffffffff` literal stops the build. Library calls map to hipBLAS, rocBLAS or MIOpen where a direct equivalent exists. The full workflow (the examine step, both HIPIFY tools, the wave64 audit) is in [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md).
 
 ### OpenCL's host-side verbosity — why HIP and SYCL both improved on it
 
@@ -570,7 +513,7 @@ The `__kernel`/`__global` qualifiers and `get_global_id(0)` indexing are directl
 
 ### Concrete numbers to memorize
 
-- **CUDA warp width: 32.** **AMD wavefront width: 64** on CDNA (data-center: MI200/MI300/MI350 series — MI210, MI300X, MI300A, MI325X, MI350X, MI355X); RDNA (consumer) hardware supports both wave64 and wave32 modes, and HIP runs RDNA as wave32. This single constant is the root cause of §10's BROKEN→FIX.
+- **CUDA warp width: 32.** **AMD wavefront width: 64** on CDNA (data-center: MI200/MI300/MI350 series — MI210, MI300X, MI300A, MI325X, MI350X, MI355X); RDNA (consumer) hardware supports both wave64 and wave32 modes, and HIP runs RDNA as wave32. This single constant is the root cause of the wave64 failures in §10 and the slow port in §14.
 - **`hipify-clang` automated translation rate: commonly >90%** for straightforward CUDA C++ kernels; library calls (cuBLAS/cuDNN → rocBLAS/MIOpen) and CUDA-only intrinsics are the typical remainder needing manual porting.
 - **Portability tax vs. a hand-tuned native kernel: commonly cited in the 5-20% range, sometimes more** for SYCL/OpenCL against a hand-tuned CUDA or native HIP kernel on the same hardware — the exact number is workload- and kernel-dependent, not a fixed constant.
 - **Feature lag: roughly one hardware generation.** Portable layers typically gain support for a new vendor feature (e.g. a new Tensor-Core instruction shape, TMA-style async copy) only after CUDA has already shipped and stabilized it, because the abstraction has to work across every supported backend, not just the newest one.
@@ -613,7 +556,7 @@ xychart-beta
 ```
 
 Caption: the gap between "HIP untuned" (a raw `hipify` output) and "HIP tuned" is
-almost entirely the wavefront/LDS re-derivation from §10's BROKEN→FIX — HIP's peak
+almost entirely the wave64 block-size and tile re-tuning that §14 walks through. HIP's peak
 recovers close to CUDA's once re-tuned, while SYCL and OpenCL pay a steadier tax
 that re-tuning alone cannot close because it comes from the abstraction itself.
 
@@ -689,7 +632,7 @@ different questions asked in sequence, with framework-level portability catching
 everything that answers "no" to both.
 
 **Reach for HIP when:**
-- The target is specifically AMD data-center hardware (MI-series) and the existing codebase is CUDA C++ — `hipify` gets correctness fast, and the remaining work is re-tuning launch configuration and shared-memory usage for AMD's wavefront/LDS numbers (§10).
+- The target is specifically AMD data-center hardware (MI-series) and the existing codebase is CUDA C++. `hipify` gets the API translation fast. The remaining work is the wave64 audit (masks, shuffle widths, `% 32`) and re-tuning block sizes and LDS tiles for AMD's numbers (§10, §14).
 - You want one HIP source tree to build for both AMD and NVIDIA (HIP's NVIDIA backend wraps the CUDA runtime), rather than maintaining two separate kernel languages.
 
 **Reach for SYCL/oneAPI when:**
@@ -714,44 +657,11 @@ everything that answers "no" to both.
 
 ## 10. Common Pitfalls
 
-**BROKEN — assuming a `hipify`-ported kernel is automatically optimal on AMD hardware**
+**HIP ports: three wave64 failures that `hipify` never flags**
 
-```cpp
-// BROKEN: this warp-shuffle reduction was tuned for CUDA's warp = 32.
-// hipify-clang translates the intrinsic names correctly (__shfl_down_sync
-// -> __shfl_down) but has NO WAY to know the loop bound below assumed a
-// 32-wide scheduling unit -- it compiles and runs cleanly on AMD, and
-// silently produces a WRONG partial sum on CDNA hardware (wavefront = 64).
-__device__ float warpReduceSum_portedNaive(float val) {
-    for (int offset = 16; offset > 0; offset >>= 1) {
-        val += __shfl_down(val, offset);   // hipify'd from __shfl_down_sync
-    }
-    return val;   // only reduces the first 32 of 64 lanes on a CDNA wavefront
-}
-```
+A hipified kernel can fail in three ways, from loudest to quietest. A `_sync` shuffle with a 32-bit `0xffffffff` mask fails to compile, because HIP's builtins static-assert a 64-bit mask. A reduction loop that starts at offset 16 compiles once the mask is widened, then sums only lanes 0-31 of a CDNA wave64: a wrong answer with no error. A 32-thread block runs correctly and leaves half of every wave64 masked, which is the slow case in §14. The BROKEN→FIX code for all three is in [HIP Programming and Porting](../hip_programming_and_porting/hip_programming_and_porting.md), and the hardware numbers are in [AMD GPU Architecture: CDNA and RDNA](../amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md).
 
-Nsight-equivalent AMD profiling (`rocprofv3`) on this kernel shows correct results only for reductions whose semantics happen to tolerate a partial sum (they usually don't) — the bug is silent, not a crash, because 32 of the 64 lanes simply never contribute and nothing signals an error.
-
-**FIX — re-tune the reduction for the actual target wavefront width**
-
-```cpp
-// FIX: read the true hardware width instead of hardcoding CUDA's warp=32,
-// and loop until every lane in THIS target's scheduling unit has folded in.
-#if defined(__HIP_PLATFORM_AMD__)
-constexpr int kWidth = 64;   // CDNA/RDNA wavefront (verify per target: wave32 mode exists on RDNA)
-#else
-constexpr int kWidth = 32;   // CUDA warp
-#endif
-
-__device__ float warpReduceSum_retuned(float val) {
-    for (int offset = kWidth / 2; offset > 0; offset >>= 1) {
-        val += __shfl_down(val, offset);
-    }
-    return val;   // now folds all lanes of the ACTUAL scheduling unit, either platform
-}
-```
-
-The same class of bug recurs in shared-memory tiling: a tile sized and padded to avoid CUDA's 32-bank conflicts is not automatically conflict-free on AMD's LDS (Local Data Share), which has a different bank count and conflict model — every shared-memory access pattern tuned against [Shared Memory & Bank Conflicts](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md)'s CUDA-specific numbers needs its own re-derivation for the target architecture's actual bank layout, not a copy-paste of the CUDA padding constant.
+Shared-memory tiling is the case people get backwards. MI300X (CDNA 3) LDS has 32 banks of 4 bytes, the same as CUDA, so the +1 padding from [Shared Memory & Bank Conflicts](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) carries over unchanged. MI355X (CDNA 4) and RDNA have 64 banks: the +1 padding still works there, but an XOR swizzle derived for exactly 32 banks must be re-derived. What does change on MI300X is the budget, 64 KiB of LDS per CU, and the tile width a wave64 wants.
 
 **BROKEN — writing straight to the lowest common denominator (OpenCL) and losing CUDA-only performance features**
 
@@ -819,8 +729,8 @@ Other common pitfalls:
 ## 12. Interview Questions with Answers
 
 **Q: Does `hipify`-translating a CUDA kernel to HIP automatically make it fast on AMD hardware?**
-**Short:** No — hipify gets you correctness and mechanical API translation, not tuning, since it knows nothing about the target hardware's actual constants like wavefront width.
-No — `hipify` gets you correctness and compilation, not tuning, because it performs a largely mechanical API translation without knowing anything about the target's actual hardware constants. The classic failure is a warp-shuffle reduction whose loop bound was tuned for CUDA's 32-wide warp silently under-covering AMD's 64-wide wavefront, producing a wrong partial result rather than a compile error.
+**Short:** hipify translates the API mechanically but knows nothing about wave64, so width assumptions can break the build or the result, and tuning is still left to you.
+No. `hipify` gets you a mechanical API translation, not correctness on wave64 and not tuning, because it knows nothing about the target's actual hardware constants. The classic failure is a warp-shuffle reduction whose loop bound was tuned for CUDA's 32-wide warp: once its 32-bit mask is widened so it compiles, it silently under-covers AMD's 64-wide wavefront and produces a wrong partial result rather than an error. A port that is correct still usually runs well below peak until block sizes and tiles are re-tuned for wave64, as §14 shows.
 
 **Q: Tools like ZLUDA and SCALE run CUDA code on AMD GPUs without `hipify`. Does that mean the port is done?**
 **Short:** No. They make CUDA code run on AMD, but warp-size assumptions, NVIDIA-tuned tiling, and uncovered libraries remain, and all are work-in-progress projects, not production dependencies.
@@ -847,8 +757,8 @@ HIP is a translation target — an API deliberately shaped to match CUDA so mech
 A cross-vendor API can only expose a capability once every backend it claims to support can implement it. A brand-new CUDA-only feature — a new Tensor-Core instruction shape, a new async-copy primitive — has no reason to appear in HIP/SYCL/Metal/WebGPU until the abstraction's maintainers add and validate it, so plan any cross-vendor roadmap around that lag rather than assuming day-one parity.
 
 **Q: What does Apple's unified memory architecture change about how you should think about a CUDA/HIP port to Metal?**
-**Short:** CPU and GPU share one physical memory pool on Apple Silicon, so there's no explicit host-device copy, meaning transfer-minimizing optimizations from a discrete-GPU port may solve a nonexistent problem.
-CPU and GPU share one physical memory pool on Apple Silicon, so there is no explicit host↔device copy the way discrete-GPU models require. Code "optimized" by minimizing transfer calls may be solving a problem that does not exist on that hardware while missing the actual bottleneck (GPU compute or bandwidth), which is why a naive port needs re-profiling against Apple's real cost model, not just re-syntaxing into MSL.
+**Short:** CPU and GPU share one memory pool on Apple Silicon, so host-device copies vanish, but both contend for the same bandwidth, so GPU-side memory traffic becomes the target.
+CPU and GPU share one physical memory pool on Apple Silicon, so there is no explicit host↔device copy the way discrete-GPU models require. Code "optimized" by minimizing transfer calls may be solving a problem that does not exist on that hardware while missing the actual bottleneck (GPU compute or bandwidth), which is why a naive port needs re-profiling against Apple's real cost model, not just re-syntaxing into MSL. Unified memory does not remove memory reasoning: the GPU and CPU still contend for the same physical bandwidth, and large working sets can still be bandwidth- or cache-bound on the GPU side exactly as on a discrete-GPU architecture. The optimization target shifts from "minimize transfer count" to "minimize GPU-side memory traffic".
 
 **Q: What is the practical difference between SYCL's buffer/accessor model and USM, and which would you pick for a performance-critical kernel?**
 **Short:** SYCL buffers let the runtime auto-infer dependencies and schedule transfers at a runtime-tracking cost, while USM exposes explicit pointers closer to CUDA's model, which performance-critical code usually prefers.
@@ -879,8 +789,8 @@ ZLUDA stands in for the CUDA driver libraries and compiles each module's PTX, th
 Yes — HIP's NVIDIA backend is a thin wrapper over the CUDA runtime, so a single HIP codebase can build for both AMD and NVIDIA from one source tree. This is attractive for a team that wants one maintained kernel language across both major discrete-GPU vendors without adopting a fuller abstraction like SYCL.
 
 **Q: A `hipify`-ported kernel passes correctness tests on AMD hardware but runs at only 60% of a hand-tuned native HIP kernel's throughput on the same GPU. What would you check first?**
-**Short:** Check the launch configuration and any hardcoded 32-wide assumptions first, since hipify translates API calls correctly but cannot re-derive tuning constants for AMD's wider wavefront.
-Check the launch configuration and any hardcoded 32-wide assumptions first. Block/wavefront sizing tuned for CUDA's warp=32, shared-memory tiling padded against CUDA's bank-conflict numbers, and shuffle-based reduction loop bounds are the usual culprits, because `hipify` translates API calls correctly but cannot re-derive tuning constants for AMD's different wavefront width and LDS layout — profile with `rocprofv3` to confirm which constant is costing the gap.
+**Short:** Check block sizes and tiles first: a 32-thread block fills half a wave64, and tiles sized for NVIDIA shared memory miss MI300X's 64 KiB LDS and occupancy budget.
+Check block sizes and tile shapes first. A hardcoded 32-wide shuffle loop usually fails the correctness test, so in a port that is correct but slow the usual culprits are tuning constants: 32-thread blocks, which fill half of a wave64 and mask half of every SIMD cycle; tiles and occupancy math sized for NVIDIA's shared memory rather than MI300X's 64 KiB of LDS per CU; and, on a 64-bank CDNA 4 or RDNA part, swizzles derived for 32 banks. `hipify` translates API calls correctly but cannot re-derive any of these constants. Profile with `rocprofv3` or `rocprof-compute` to confirm which one is costing the gap.
 
 **Q: Why is "write everything in the most portable API available" usually the wrong default for a new GPU project?**
 **Short:** Portability and peak performance trade off, so defaulting to the most portable option like OpenCL pays that tax on every kernel even when most of the fleet is one vendor.
@@ -894,9 +804,9 @@ Both mechanically translate CUDA source, but `dpct`/SYCLomatic targets SYCL — 
 **Short:** WGSL enforces bounds-checked storage-buffer access instead of pointer arithmetic since WebGPU must safely run arbitrary website code, costing a CUDA port any raw-pointer-dependent pattern.
 WebGPU must safely execute arbitrary compute code submitted by any website a user visits, so WGSL enforces bounds-checked storage-buffer access instead of pointer arithmetic. That eliminates an entire class of out-of-bounds and aliasing bugs by construction, but it costs a CUDA programmer any pattern that relied on raw pointer arithmetic or pointer-type casting — those usually need restructuring around WGSL's typed buffer model, not a direct syntax swap.
 
-**Q: Does Apple's unified memory architecture mean a Metal port never needs to think about memory placement?**
-**Short:** No — unified memory removes the explicit host-device copy, but GPU and CPU still contend for the same bandwidth, so the target shifts to minimizing GPU-side memory traffic.
-No — unified memory removes the explicit host↔device copy CUDA/HIP require, but the GPU and CPU still contend for the same physical bandwidth. Large working sets can still be bandwidth- or cache-bound on the GPU side exactly as on a discrete-GPU architecture, so the optimization target shifts from "minimize transfer count" to "minimize GPU-side memory traffic," not away from memory reasoning altogether.
+**Q: How does a SYCL kernel learn its sub-group width, and why must a ported reduction not assume 32?**
+**Short:** SYCL sub-group width is device-dependent: info::device::sub_group_sizes lists the legal sizes, often 8, 16 or 32 on Intel GPUs, and reqd_sub_group_size pins one per kernel.
+The sub-group is SYCL's warp, and its width is a property of the device and the kernel, not of the language. `device.get_info<sycl::info::device::sub_group_sizes>()` returns the sizes the device supports (8, 16 or 32 on Intel GPUs, depending on the generation). A kernel can pin one with `[[sycl::reqd_sub_group_size(N)]]`; without it, the compiler picks a size from device information and heuristics, so the same source can run at 16 on one build and 32 on another. A CUDA reduction that `dpct` translates with a first offset of 16 is right only at width 32: at 16 it reads lanes that do not exist, and at 64 on an AMD backend it drops half the lanes. Read the width from `sg.get_local_range()[0]`, or skip the loop and call `sycl::reduce_over_group(sg, x, sycl::plus<>())`, which is correct at every width.
 
 **Q: What AMD Instinct GPUs sit alongside the MI300X in ROCm's current supported hardware roster?**
 **Short:** MI325X and MI300A share MI300X's gfx942 CDNA3 target, while MI350X, MI350P, and MI355X form the newer gfx950 CDNA4 generation ROCm also supports.
@@ -904,14 +814,14 @@ ROCm's current compatibility matrix lists MI300X alongside MI300A and MI325X on 
 
 **Q: Did AMD's move to "TheRock" build system change the fundamental portability tradeoff this module describes?**
 **Short:** No — TheRock modernized ROCm's release cadence and framework support, but a hipify port still needs the same wavefront and LDS re-tuning to reach peak.
-AMD replaced ROCm's previous monolithic release process with TheRock, a modular open build and release system that ships far more frequent point releases and bundles updated PyTorch, JAX, and vLLM support alongside each new GPU target. None of that changes the reach-vs-peak argument in this module — the release notes describe build-system and framework-version changes, not a new CUDA-source-compatibility layer or a HIP feature that closes the abstraction-floor gap from §8, so a `hipify`-ported kernel still needs the exact wavefront/LDS re-derivation in §10 to recover native throughput.
+AMD replaced ROCm's previous monolithic release process with TheRock, a modular open build and release system that ships far more frequent point releases and bundles updated PyTorch, JAX, and vLLM support alongside each new GPU target. None of that changes the reach-vs-peak argument in this module — the release notes describe build-system and framework-version changes, not a new CUDA-source-compatibility layer or a HIP feature that closes the abstraction-floor gap from §8, so a `hipify`-ported kernel still needs the wave64 audit in §10 and the block and tile re-tuning in §14 to recover native throughput.
 
 ---
 
 ## 13. Best Practices
 
 1. **Start any CUDA-to-AMD port with `hipify-clang`, not a manual rewrite.** It achieves a high automated-translation rate on straightforward kernels; spend manual effort only on the library calls and intrinsics it flags as unmapped.
-2. **Never assume a `hipify`-ported kernel is tuned — profile it on the target with `rocprofv3` before shipping.** Re-derive every hardware-constant-dependent value (wavefront width, LDS bank count, occupancy limits) for AMD explicitly; do not copy CUDA's 32-wide and 32-bank numbers across.
+2. **Never assume a `hipify`-ported kernel is tuned — profile it on the target with `rocprofv3` before shipping.** Re-derive every hardware-constant-dependent value (wavefront width, LDS size and bank count, occupancy limits) for each AMD target explicitly. Wavefronts are 64 wide on CDNA and 32 on RDNA; LDS has 32 banks on CDNA 3 and 64 on CDNA 4 and RDNA.
 3. **Decide portability per-kernel, not per-project.** Keep a native CUDA (or hand-tuned HIP) fast path for the hot kernels serving the majority of your fleet's capacity, and accept a portable SYCL/OpenCL/WebGPU implementation's overhead only for the minority-hardware or reach-first cases.
 4. **Default to framework-level portability (PyTorch/CuPy) for the majority of application code.** Reserve hand-written vendor-specific kernels for the profiled-hot minority, rather than hand-porting every kernel in a codebase preemptively.
 5. **Budget for a feature-lag delay on any cross-vendor roadmap.** A brand-new CUDA capability will not have a HIP/SYCL/Metal/WebGPU equivalent on day one; plan multi-vendor feature parity around that lag, not around CUDA's release date.
@@ -929,9 +839,10 @@ AMD replaced ROCm's previous monolithic release process with TheRock, a modular 
 
 ```bash
 hipify-clang tiled_gemm.cu -o tiled_gemm.hip.cpp
-# Output: fully automated translation. cudaMalloc -> hipMalloc, <<<...>>> ->
-# hipLaunchKernelGGL, __shfl_down_sync -> __shfl_down. Compiles cleanly
-# with hipcc against the ROCm toolchain. Zero manual edits required to compile.
+# cudaMalloc -> hipMalloc; the <<<grid, block>>> launch and __shfl_down_sync
+# keep their CUDA spelling. First build fails: HIP's _sync builtins
+# static-assert a 64-bit mask, and the CUDA source passes 0xffffffff.
+# One manual edit (0xffffffff -> 0xffffffffull) and it compiles with amdclang++.
 ```
 
 **Step 2 — the naive port "works" but underperforms:**
@@ -944,41 +855,40 @@ rocprofv3 summary on tiled_gemm.hip.cpp (unmodified from hipify output):
                                        half the scheduling unit's lanes
 ```
 
-**Step 3 — diagnose: the tile dimensions and shuffle reduction assumed warp=32**
+**Step 3 — diagnose: every block is one 32-thread warp, which is half a wave64**
 
 ```cpp
-// BROKEN (post-hipify, uncorrected): tile width chosen as a multiple of
-// CUDA's warp size, and the final row-reduction step hardcodes a 32-wide
-// shuffle chain -- both numbers are CUDA-specific, not general GPU facts.
-#define TILE_DIM 32   // sized for CUDA warp = 32
+// BROKEN (post-hipify, mask widened so it compiles): one 32-thread block per
+// output row strip, sized for CUDA's warp of 32. The result is CORRECT on
+// MI300X, because the reduction only reads lanes 0-31 and lane 0 holds the
+// sum. But each block is one wave64 with lanes 32-63 masked off, so every
+// SIMD instruction does half its work.
+#define TILE_DIM 32
 
 __device__ float reduceRow(float val) {
-    for (int offset = 16; offset > 0; offset >>= 1) {
-        val += __shfl_down(val, offset);   // only folds 32 of 64 MI300X lanes
-    }
+    for (int offset = 16; offset > 0; offset >>= 1)
+        val += __shfl_down_sync(0xffffffffull, val, offset);   // lanes 0-31
     return val;
 }
+// tiled_gemm<<<grid, dim3(TILE_DIM)>>>(...);   // 32 threads per block
 ```
 
-**Step 4 — fix: re-tune for the actual wavefront width and LDS bank layout**
+**Step 4 — fix: full waves, and a reduction that reads its width from the target**
 
 ```cpp
-// FIX: derive the tile/reduction width from the target's real scheduling
-// unit instead of a CUDA-specific constant, and re-validate shared-memory
-// (LDS) padding against AMD's bank layout rather than reusing CUDA's.
-#if defined(__HIP_PLATFORM_AMD__)
-  #define WAVEFRONT_WIDTH 64
-#else
-  #define WAVEFRONT_WIDTH 32
-#endif
-#define TILE_DIM WAVEFRONT_WIDTH
+// FIX: 256-thread blocks (4 full wave64s on MI300X, 8 warps on H100), with
+// the tile loop reworked so each wave owns a 64-wide strip of a 64 x 64 tile.
+// The reduction reads warpSize, which ROCm 7.0+ folds to a constant per gfx
+// target: 64 on CDNA, 32 on RDNA and on NVIDIA.
+constexpr int kBlock = 256;
 
 __device__ float reduceRow(float val) {
-    for (int offset = WAVEFRONT_WIDTH / 2; offset > 0; offset >>= 1) {
-        val += __shfl_down(val, offset);
-    }
-    return val;   // folds all 64 lanes of an MI300X wavefront
+    const unsigned long long full = (warpSize == 64) ? ~0ull : 0xffffffffull;
+    for (int offset = warpSize / 2; offset > 0; offset >>= 1)
+        val += __shfl_down_sync(full, val, offset);
+    return val;   // folds every lane of the wave on any target
 }
+// tiled_gemm<<<grid, dim3(kBlock)>>>(...);
 ```
 
 **Metrics — before vs. after re-tuning:**
@@ -987,25 +897,25 @@ __device__ float reduceRow(float val) {
 |--------|----------------------|------------------------|
 | Achieved FP16 throughput | 31% of theoretical peak | 74% of theoretical peak |
 | Warp/wavefront efficiency | 49% | 96% |
-| Engineering time invested | ~1 day (mechanical translation only) | ~1 additional week (profiling + re-tuning tile/reduction/LDS layout) |
+| Engineering time invested | ~1 day (mechanical translation plus the mask edit) | ~1 additional week (profiling + re-tuning block size, tiles and LDS use) |
 | Comparison to CUDA H100 result | N/A (different hardware) | Within ~5 points of the H100 kernel's 78%-of-peak result — genuinely competitive once tuned |
 
-**What this actually says.** The recovery decomposes as `final_peak = naive_peak x lane_efficiency_gain x everything_else` — "the wavefront fix and the LDS/tile re-derivation are two separate multipliers, and reporting only the combined 31% -> 74% jump hides which one you actually still need."
+**What this actually says.** The recovery decomposes as `final_peak = naive_peak x lane_efficiency_gain x everything_else` — "the full-wave block fix and the LDS/tile re-tuning are two separate multipliers, and reporting only the combined 31% -> 74% jump hides which one you actually still need."
 
-Decomposing it matters because the two fixes cost wildly different amounts of engineering time. The lane fix is a three-line `#define`; the LDS re-derivation is days of `rocprofv3` work. Knowing which bought what tells you where to start on the next port.
+Decomposing it matters because the two fixes cost wildly different amounts of engineering time. The block-size fix is a few lines; the LDS and tile re-tuning is days of `rocprofv3` work. Knowing which bought what tells you where to start on the next port.
 
 | Symbol | What it is |
 |--------|------------|
-| `naive_peak` | **31%** of MI300X theoretical FP16 peak — straight `hipify` output, zero manual edits |
-| `lane_efficiency_gain` | `96 / 49` = the wavefront-width fix, from §10's `WAVEFRONT_WIDTH` correction |
+| `naive_peak` | **31%** of MI300X theoretical FP16 peak: `hipify` output plus the one mask edit |
+| `lane_efficiency_gain` | `96 / 49` = the full-wave fix, Step 4's 256-thread blocks |
 | `final_peak` | **74%** of peak after both fixes |
-| `everything_else` | The residual multiplier: LDS bank-layout re-derivation and tile-dimension re-tuning |
+| `everything_else` | The residual multiplier: LDS tile re-tuning against 64 KiB per CU, and occupancy |
 | `78%` | The CUDA H100 kernel's own result — the bar this port is judged against, not 100% |
 
 **Walk one example.** Split the reported jump into its two contributors:
 
 ```
-  Step 1 -- the wavefront fix alone (49% -> 96% lane efficiency):
+  Step 1 -- the full-wave fix alone (49% -> 96% lane efficiency):
     lane efficiency gain  =  96 / 49            =  1.96x
     projected throughput  =  31% x 1.96         =  60.7% of peak
 
@@ -1025,7 +935,7 @@ Decomposing it matters because the two fixes cost wildly different amounts of en
       relative            =  4 / 78             =  5.1% behind
 ```
 
-Two conclusions fall out. First, the free-looking fix is the bigger one: a `#define` change moved 31 -> 60.7, roughly two thirds of the total gain, and it is the thing to check before anything else on any AMD port. Second, the last 13.3 points cost the bulk of the week — and they landed the kernel within **5.1%** of the CUDA original, which is the concrete answer to "is AMD competitive once tuned." It is; but only the *tuned* number is competitive, and nothing about `hipify` produces it for you.
+Two conclusions fall out. First, the free-looking fix is the bigger one: changing the block size moved 31 -> 60.7, roughly two thirds of the total gain, and it is the thing to check before anything else on any AMD port. Second, the last 13.3 points cost the bulk of the week — and they landed the kernel within **5.1%** of the CUDA original, which is the concrete answer to "is AMD competitive once tuned." It is; but only the *tuned* number is competitive, and nothing about `hipify` produces it for you.
 
 **Put simply.** `effort_leverage = performance_delivered / effort_spent` says: "the mechanical translation and the manual re-tuning have inverted cost/benefit profiles, and a port plan that budgets only for the first one will ship at 31% of peak."
 
@@ -1033,8 +943,8 @@ The reason this ratio is worth computing is that the mechanical step is the visi
 
 | Symbol | What it is |
 |--------|------------|
-| `mechanical step` | `hipify-clang` + compile. **~1 day**, zero manual edits, fully automatable |
-| `tuning step` | Profiling with `rocprofv3` + wavefront/LDS/tile re-derivation. **~1 additional week** (5 workdays) |
+| `mechanical step` | `hipify-clang` + compile. **~1 day**, one manual edit (the mask) |
+| `tuning step` | Profiling with `rocprofv3` + block size, LDS and tile re-tuning. **~1 additional week** (5 workdays) |
 | `performance_delivered` | Share of the *final* 74%-of-peak result each step is responsible for |
 | `effort_leverage` | Performance share divided by effort share. Above 1 = better than proportional return |
 | Hidden term | The tuning step's output is invisible without a profiler — it produces no compiler output at all |
@@ -1063,9 +973,9 @@ The leverage numbers explain why so many AMD ports stall at "it works." The mech
 **Discussion questions:**
 1. Why did the naive `hipify` port compile and produce *correct* results but still only reach 31% of peak — what does that gap tell you about which parts of a port are automatable and which are not?
 2. If this team's fleet were 95% MI300X and 5% NVIDIA instead of the reverse, would you recommend maintaining two hand-tuned native kernels (CUDA + HIP) or writing the whole thing in SYCL for one shared source? Justify using the reach-vs-peak tradeoff from §2 and §9.
-3. The fixed kernel still hardcodes a compile-time `#if` branch on `__HIP_PLATFORM_AMD__` rather than querying wavefront width at runtime — what would change if this kernel needed to run correctly on both AMD RDNA (which supports 32-wide "wave32" mode) and CDNA (fixed 64-wide) without a recompile?
-4. The re-tuned kernel still uses AMD's LDS with a bank layout different from CUDA's 32-bank model — what would you check in `rocprof-compute` (ROCm Compute Profiler, the AMD analog of Nsight Compute) to confirm the shared-memory tiling is actually conflict-free on this specific target, rather than assuming the fix worked because throughput improved?
+3. The fixed reduction reads `warpSize`, which ROCm folds to a constant per `gfx` target, so one source serves RDNA (wave32) and CDNA (wave64). What breaks if the kernel also sizes a `__shared__` array by the wave width, and how does AMD's pattern of querying `hipDeviceAttributeWarpSize` on the host and launching a template specialized on it fix that?
+4. MI300X LDS has 32 banks of 4 bytes, like CUDA, but MI355X has 64. What would you check in `rocprof-compute` (ROCm Compute Profiler, the AMD analog of Nsight Compute) to confirm the LDS tiling is conflict-free on each target, rather than assuming the fix worked because throughput improved?
 
 ---
 
-**See also:** [Warps & SIMT Execution](../warps_and_simt_execution/warps_and_simt_execution.md) for why warp width is a hardware scheduling constant that a portability layer cannot paper over; [GPU Hardware Architecture](../gpu_hardware_architecture/gpu_hardware_architecture.md) for the SM/CU-level differences underlying the CUDA-vs-AMD comparisons in this module; [CUDA Programming Model & Kernels](../cuda_programming_model_and_kernels/cuda_programming_model_and_kernels.md) for the baseline kernel/launch model every portability layer in this module is translating away from; [Shared Memory & Bank Conflicts](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) for the CUDA-specific bank-conflict numbers that do not transfer directly to AMD's LDS; [Triton & Kernel DSLs](../triton_and_kernel_dsls/triton_and_kernel_dsls.md) for a different axis of portability — one DSL compiling to multiple backends' native ISAs rather than one source language mapped across vendor APIs.
+**See also:** [Warps & SIMT Execution](../warps_and_simt_execution/warps_and_simt_execution.md) for why warp width is a hardware scheduling constant that a portability layer cannot paper over; [GPU Hardware Architecture](../gpu_hardware_architecture/gpu_hardware_architecture.md) for the SM/CU-level differences underlying the CUDA-vs-AMD comparisons in this module; [CUDA Programming Model & Kernels](../cuda_programming_model_and_kernels/cuda_programming_model_and_kernels.md) for the baseline kernel/launch model every portability layer in this module is translating away from; [Shared Memory & Bank Conflicts](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md) for the bank-conflict model, which carries over to MI300X's 32-bank LDS and must be re-derived for the 64-bank LDS on CDNA 4 and RDNA; [Triton & Kernel DSLs](../triton_and_kernel_dsls/triton_and_kernel_dsls.md) for a different axis of portability — one DSL compiling to multiple backends' native ISAs rather than one source language mapped across vendor APIs.

@@ -64,7 +64,7 @@ This module covers: why 32 is the magic number, how the warp scheduler hides mem
 |---|---|---|---|
 | AMD | wavefront (HIP still says warp) | 64 lanes on CDNA (`gfx9`), 32 on RDNA under HIP; `warpSize` is a runtime value | [AMD GPU Architecture](../amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) |
 | Apple | SIMD-group | 32 lanes on all Apple GPUs (`threadExecutionWidth`) | [Apple Silicon GPU Architecture](../apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) |
-| Vulkan | subgroup | Power of two; drivers report 1 to 128, with 32 (4,461 reports) and 64 (2,395) the most common | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) |
+| Vulkan | subgroup | Power of two; drivers report 1 to 128, with 32 (4,461 reports) and 64 (2,395) the most common | [Vulkan Compute Advanced and Ecosystem](../vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md); a width-agnostic reduction on all four stacks: [Concept Map §6.2](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md#62-block-reduction-four-ways-width-agnostic) |
 
 The full vocabulary and numbers table across all four stacks is the [Cross-Vendor GPU Concept Map](../cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md).
 

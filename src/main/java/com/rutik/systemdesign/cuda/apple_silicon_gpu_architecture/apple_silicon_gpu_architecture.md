@@ -793,7 +793,7 @@ developers". M5-generation chips ship a "second-generation" version whose differ
 not detailed.
 
 **Q: How does Dynamic Caching change occupancy tuning compared with CUDA?**
-**Short:** Occupancy is set at run time by actual register and memory use, and the core throttles it to avoid spills, so there is no static registers-per-thread table to tune against.
+**Short:** There is no registers-per-thread table to tune against: you measure occupancy and limiter counters in Xcode, and cutting peak registers matters less than on NVIDIA.
 
 On CUDA, `ptxas` reports registers per thread and the occupancy calculator turns that into
 resident warps; you tune with `__launch_bounds__` and `maxrregcount`. On Apple9+ the peak

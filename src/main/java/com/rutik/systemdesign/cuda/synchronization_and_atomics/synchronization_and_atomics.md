@@ -677,7 +677,7 @@ instruction. The async barrier's real value is that the **arrival itself need no
 a thread at all**: a `cuda::memcpy_async`/TMA copy engine can complete the expected-arrival
 count on the barrier's behalf, which is the mechanism that decouples a producer warp
 issuing copies from a consumer warp computing on the previous tile — see
-[warp_level_primitives_and_cooperative_groups](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md)
+[async_data_movement_and_warp_specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md)
 for the full producer/consumer warp-specialization structure built on top of this.
 
 **Phase parity — the trap underneath the C++ wrapper.** The PTX object beneath
@@ -685,20 +685,13 @@ for the full producer/consumer warp-specialization structure built on top of thi
 carries a phase bit that flips every time the expected number of arrivals lands, then the
 arrival count resets and the next round begins on the opposite phase. `mbarrier.try_wait.parity`
 takes the phase you expect to have completed, not "is the barrier done" — there is no such
-thing as globally "done," only "has phase 0 completed" or "has phase 1 completed." In a
-pipelined mainloop that reuses `NUM_STAGES` barriers round-robin, the parity a consumer
-must ask for at iteration `i` is `(i / NUM_STAGES) & 1` — it flips only once every
-`NUM_STAGES` laps through that slot, not every iteration.
+thing as globally "done," only "has phase 0 completed" or "has phase 1 completed."
 
-The C++ `arrive()`/`wait(token)` pair sidesteps this for a single thread by encoding the
-expected phase inside the token. But a **consumer that never calls `arrive()` itself** —
-exactly the warp-specialized case, where the producer's async copy supplies the arrival on
-the consumer's behalf — has no token to wait on, and must track the phase parity bit
-explicitly and poll `try_wait(parity)` directly. Getting that bit wrong is not a hang: a
-stale parity means `try_wait` reports the *previous* phase as complete, so the wait returns
-immediately and the consumer reads whatever `tile[stage]` held from the prior lap — a
-silent data race that looks like a numerical bug, not a synchronization one. See the
-BROKEN -> FIX pair in §10.
+The C++ `arrive()`/`wait(token)` pair hides this for a thread that arrives, because the
+token records the phase that thread joined. A consumer that never arrives itself, the
+warp-specialized case where a copy supplies the arrival, has no token and must pass the
+parity bit explicitly. The parity arithmetic for a multi-stage ring, the first-lap deadlock
+and the stale-parity race are taught in [async_data_movement_and_warp_specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) (§6.3 and §10).
 
 ```mermaid
 stateDiagram-v2
@@ -925,44 +918,12 @@ reproducibility; see
 for when that matters and how to bound it (fixed-order tree reduction
 instead of atomics, when determinism is a requirement).
 
-**Pitfall 6 — waiting on the wrong mbarrier phase parity in a pipelined loop.**
-
-```cuda
-// BROKEN: a warp-specialized consumer that polls the barrier directly (it never
-// calls arrive() itself -- the producer's async copy supplies that arrival) but
-// never advances the phase parity it polls with.
-constexpr int NUM_STAGES = 4;
-__shared__ cuda::barrier<cuda::thread_scope_block> stageBar[NUM_STAGES];
-int consumerParity[NUM_STAGES] = {0, 0, 0, 0};
-
-for (int i = 0; i < numTiles; ++i) {
-    int stage = i % NUM_STAGES;
-    // BUG: the correct parity is (i / NUM_STAGES) & 1 -- it flips only once
-    // every NUM_STAGES laps through this slot, but consumerParity[stage] is
-    // never updated, so every call after the first asks about a phase that
-    // already completed.
-    while (!stageBar[stage].try_wait(consumerParity[stage])) { /* spin */ }
-    consume(tile[stage]);   // silently reads the PREVIOUS lap's tile -- looks
-                             // like a numerical bug, not a race, and never hangs
-}
-```
-
-```cuda
-// FIX: derive the expected parity from the iteration count instead of a
-// stale local, exactly as an mbarrier's phase bit actually flips.
-for (int i = 0; i < numTiles; ++i) {
-    int stage  = i % NUM_STAGES;
-    int parity = (i / NUM_STAGES) & 1;             // FIX: recomputed every iteration
-    while (!stageBar[stage].try_wait(parity)) { /* spin, or __nanosleep backoff */ }
-    consume(tile[stage]);   // guaranteed to be THIS lap's data
-}
-```
-
-This bug is nastier than a missed `__syncthreads()`: a divergent barrier hangs loudly, but
-a wrong parity makes `try_wait` return `true` immediately, so the kernel runs to completion
-and produces plausible-looking, silently wrong numbers. `compute-sanitizer` does not catch
-this class of bug today — the only reliable defense is deriving the parity arithmetically
-from the loop index, never tracking it by hand with a variable that can fall out of sync.
+**Pitfall 6 — waiting on a stale `mbarrier` phase parity.** A consumer that passes a parity
+bit which never advances does not hang: from the second lap on, `try_wait.parity` reports the
+previous phase as complete, returns at once, and the consumer reads the prior lap's tile.
+The result is wrong numbers with no error and no sanitizer report. The BROKEN→FIX pair for a
+pipelined loop, with the parity derived from the iteration count, is in
+[async_data_movement_and_warp_specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) (§10).
 
 ---
 
@@ -1158,16 +1119,18 @@ completes. `arrive_and_wait()` is the fused form that matches `__syncthreads()` 
 the split form only pays off when there is real work to overlap with the wait, most notably
 when a copy engine, not a thread, is the one completing the arrival.
 
-**Q: What actually happens if a consumer waits on the wrong mbarrier phase parity?**
-**Short:** `try_wait` reports the stale phase as already complete and returns immediately, so the consumer reads the previous iteration's data — a silent race, not a hang.
-The wait does not block and does not error — `try_wait.parity` reports whichever phase you
-named as already completed, so if that phase is the *previous* one, the call returns
-instantly and the consumer reads shared memory left over from the prior lap of the pipeline.
-The result is wrong numbers that look like a precision or algorithm bug, with no crash and
-no sanitizer flag, which is what makes it more dangerous than a missing `__syncthreads()`:
-that fails loudly (a hang), this fails silently. The fix is always to derive the expected
-parity arithmetically from the loop index (`(i / num_stages) & 1`), never to track it with a
-hand-updated variable.
+**Q: Why does `cuda::barrier::wait(token)` never return early on a reused barrier, while a raw parity wait can?**
+**Short:** The token from arrive() records the exact phase the thread joined, so wait(token) checks that phase; a raw parity wait names one bit that the caller must keep current.
+A barrier is reused phase after phase, and a waiter has to say which phase it means.
+`arrive()` returns a token tied to the phase in progress at that moment, so `wait(token)`
+blocks until that phase completes and cannot confuse it with the one before. The raw
+`mbarrier.try_wait.parity` form, which a consumer uses when a copy arrives on its behalf,
+takes only a parity bit. If the bit is stale, the call reports the previous phase as
+complete, returns instantly, and the consumer reads the prior lap's shared memory: wrong
+numbers, no hang, no sanitizer flag, which makes it more dangerous than a missing
+`__syncthreads()`. Use the token form whenever the waiting thread also arrives, and derive
+the parity from the loop index otherwise (see
+[async_data_movement_and_warp_specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md)).
 
 **Q: What does `arrive_and_drop()` do, and why does a pipeline need it?**
 **Short:** It withdraws a thread from the barrier permanently, decrementing the expected arrival count for every future phase, not just the current one.

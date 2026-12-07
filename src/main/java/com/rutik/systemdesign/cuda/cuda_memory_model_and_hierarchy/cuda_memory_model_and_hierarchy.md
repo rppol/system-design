@@ -185,35 +185,18 @@ the load's latency, the warp issues the copy and immediately moves on instead of
 and because issuing costs almost nothing, a kernel can software-pipeline several tiles of
 copies ahead of where the compute currently is. Completion is tracked at the PTX level with
 `cp.async.commit_group` / `cp.async.wait_group<N>`, or at the C++ level with a
-`cuda::pipeline` (mechanics in §6.7) or a `cuda::barrier` — the `arrive()`/`wait(token)`
+`cuda::pipeline` (summary in §6.7) or a `cuda::barrier` — the `arrive()`/`wait(token)`
 semantics are covered end-to-end in
 [synchronization_and_atomics §6.6](../synchronization_and_atomics/synchronization_and_atomics.md);
 this module does not re-teach them, only how the copy path feeds them.
 
-**Rung 3 — TMA, the Tensor Memory Accelerator (Hopper, `sm_90`+).** TMA is not "`cp.async`
-but faster" — it changes *what* gets described and *who* issues it:
-
-- It copies a **multidimensional tile**, not a byte range. The tile is described by a
-  **tensor map** (`CUtensorMap`), a 128-byte opaque descriptor built once on the **host**
-  with `cuTensorMapEncodeTiled()`, recording the tensor's base pointer, element dtype, rank,
-  global dimensions and strides, box (tile) dimensions, element strides, and swizzle mode.
-- It is **single-threaded by design**: one elected thread (`if (threadIdx.x == 0)`) issues
-  the copy for the *entire* thread block, unlike `cp.async` where all 32 lanes of a warp
-  each issue their own slice. This is why a producer warp dedicated to nothing but TMA
-  issues (see
-  [warp_level_primitives_and_cooperative_groups §6.9](../warp_level_primitives_and_cooperative_groups/warp_level_primitives_and_cooperative_groups.md))
-  costs almost no registers.
-- The **hardware computes every address**, including zero-filling any part of a boundary
-  tile that falls outside the tensor's bounds — removing an entire class of manual
-  bounds-check code a tiled kernel would otherwise carry.
-- Completion is signaled directly to an **`mbarrier`** by the copy hardware itself, not by
-  the issuing thread — a producer/consumer decoupling `__syncthreads()` structurally cannot
-  express (barrier and phase-parity mechanics: link above).
-- The PTX instruction is
-  `cp.async.bulk.tensor.2d.shared::cluster.global.mbarrier::complete_tx::bytes` —
-  recognize this in a SASS/PTX dump as "TMA moved a tile and told an mbarrier."
-- The descriptor must reach the kernel as a `const __grid_constant__ CUtensorMap`
-  parameter — see the BROKEN → FIX pair in §6.7.
+**Rung 3 — TMA, the Tensor Memory Accelerator (Hopper, `sm_90`+).** TMA copies a whole
+multidimensional tile, described by a 128-byte `CUtensorMap` descriptor that the host builds
+once. One elected thread issues the copy for the entire block, the hardware computes every
+address and zero-fills out-of-bounds parts of a boundary tile, and completion goes straight
+to an `mbarrier`. The tensor map, the `mbarrier` phase and parity protocol, producer warps
+and the `__grid_constant__` rule are taught in
+[Async Data Movement and Warp Specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) (Phase 5); this module needs only where TMA sits on the ladder.
 
 | | Rung 1 — register-staged | Rung 2 — `cp.async` | Rung 3 — TMA |
 |---|---|---|---|
@@ -767,150 +750,16 @@ Since CUDA 4.0 (all GPUs used in this section support it), host memory and every
 
 ### 6.7 Asynchronous Copies Into Shared Memory: `cp.async`, `cuda::pipeline`, and TMA
 
-**`cp.async` with `cuda::pipeline` — a double-buffered tile load.** While the consumer
-computes on stage `s`, the producer's copy for stage `s + 1` is already in flight; this is
-what "the warp issues and moves on" (Rung 2, §4.9) buys in practice:
-
-```cpp
-#include <cuda/pipeline>
-#include <cooperative_groups.h>
-namespace cg = cooperative_groups;
-
-// Double-buffered tile load: 2 stages deep. Each iteration issues the NEXT
-// tile's copy before consuming the PREVIOUS tile that finished loading.
-__global__ void pipelinedTileCopy(const float* __restrict__ src, float* dst, int n) {
-    constexpr int STAGES = 2;
-    constexpr int TILE   = 256;
-    __shared__ float tile[STAGES][TILE];
-
-    auto block = cg::this_thread_block();
-    auto pipe  = cuda::make_pipeline();   // cuda::pipeline<cuda::thread_scope_block>
-    int numTiles = n / TILE;
-
-    for (int t = 0; t < numTiles + STAGES - 1; ++t) {
-        // PRODUCE: issue tile t's copy into its stage slot, if one remains.
-        if (t < numTiles) {
-            pipe.producer_acquire();
-            cuda::memcpy_async(block, tile[t % STAGES], src + t * TILE,
-                                sizeof(float) * TILE, pipe);
-            pipe.producer_commit();          // -> cp.async.commit_group underneath
-        }
-
-        // CONSUME: the tile issued STAGES-1 iterations ago has had time to land.
-        int consumeTile = t - (STAGES - 1);
-        if (consumeTile >= 0) {
-            pipe.consumer_wait();            // -> cp.async.wait_group<N> underneath
-            float v = tile[consumeTile % STAGES][threadIdx.x];   // real work on v here
-            pipe.consumer_release();
-        }
-    }
-}
-```
-
-`producer_acquire`/`producer_commit` bracket the copy issue; `consumer_wait`/
-`consumer_release` bracket the compute that depends on it — the pipeline object tracks which
-stage is which so the same 2 (or N) shared-memory buffers can be reused round-robin without
-the producer ever overwriting a stage the consumer hasn't finished reading.
-
-**TMA — host-side descriptor, device-side single-thread issue.** Production kernels almost
-never hand-write the inline PTX below — CUTLASS/CuTe and `cuda::experimental` wrap it — but
-recognizing this shape, and the instruction name, is what turns a Hopper SASS dump from
-noise into a readable pipeline:
-
-```cpp
-// HOST: build the 128-byte opaque tensor map once (not per-launch, if the
-// tensor's shape is stable) -- this bakes in dtype, global shape/strides,
-// the tile (box) shape TMA will fetch, and how out-of-bounds tiles behave.
-CUtensorMap tensorMap{};
-uint64_t globalDim[2]      = { (uint64_t)cols, (uint64_t)rows };      // {inner, outer}
-uint64_t globalStrides[1]  = { (uint64_t)cols * sizeof(float) };      // row stride, bytes
-uint32_t boxDim[2]         = { TILE_COLS, TILE_ROWS };                 // tile TMA delivers
-uint32_t elementStrides[2] = { 1, 1 };
-
-cuTensorMapEncodeTiled(
-    &tensorMap, CU_TENSOR_MAP_DATA_TYPE_FLOAT32, /*rank=*/2,
-    d_globalTensor, globalDim, globalStrides, boxDim, elementStrides,
-    CU_TENSOR_MAP_INTERLEAVE_NONE, CU_TENSOR_MAP_SWIZZLE_NONE,
-    CU_TENSOR_MAP_L2_PROMOTION_L2_256B, CU_TENSOR_MAP_OOB_FILL_ZERO);
-// tensorMap now travels into the kernel as a `const __grid_constant__` value
-// parameter -- see the BROKEN / FIX pair below for why it cannot be a
-// pointer into ordinary __device__ memory.
-```
-
-```cpp
-// DEVICE: one elected thread issues the whole block's tile copy; every
-// other thread just waits on the same shared mbarrier.
-__global__ void tmaTileLoad(const __grid_constant__ CUtensorMap tensorMap,
-                             float* out, int tileX, int tileY) {
-    __shared__ float smemTile[TILE_ROWS][TILE_COLS];
-    __shared__ cuda::barrier<cuda::thread_scope_block> mbar;
-
-    if (threadIdx.x == 0) {
-        init(&mbar, /*expected arrivals=*/1);
-        // Tell the barrier to expect this many BYTES from the pending
-        // transaction, matching the PTX instruction's .complete_tx::bytes
-        // qualifier -- full arrive/wait/phase-parity mechanics are in
-        // synchronization_and_atomics §6.6, not repeated here.
-        cuda::device::barrier_arrive_tx(mbar, 1, sizeof(smemTile));
-
-        // The PTX instruction a profiler or SASS dump shows for this copy:
-        //   cp.async.bulk.tensor.2d.shared::cluster.global.mbarrier::complete_tx::bytes
-        asm volatile(
-            "cp.async.bulk.tensor.2d.shared::cluster.global.mbarrier::"
-            "complete_tx::bytes [%0], [%1, {%2, %3}], [%4];\n"
-            :
-            : "r"(__cvta_generic_to_shared(smemTile)), "l"(&tensorMap),
-              "r"(tileX), "r"(tileY), "r"(__cvta_generic_to_shared(&mbar))
-            : "memory");
-    }
-    __syncthreads();
-    mbar.arrive_and_wait();      // every thread blocks until the tile has landed
-    // ... compute on smemTile ...
-}
-```
-
-**BROKEN — a `CUtensorMap` read through an ordinary global-memory pointer:**
-
-```cpp
-// BROKEN: the descriptor lives in __device__ global memory; the kernel
-// reads it through a plain pointer instead of receiving it by value.
-__device__ CUtensorMap g_tensorMap;   // built on host, then cudaMemcpyToSymbol'd here
-
-__global__ void tmaTileLoadBroken(float* out, int tileX, int tileY) {
-    if (threadIdx.x == 0) {
-        // TMA's tensor-map operand is specified to be read through the
-        // constant/parameter-space path a __grid_constant__ argument gets --
-        // NOT an arbitrary global-memory address. This compiles, often
-        // "works" in isolated testing, and then corrupts tiles or hangs
-        // under concurrent launches that race to update g_tensorMap.
-        asm volatile(
-            "cp.async.bulk.tensor.2d.shared::cluster.global.mbarrier::"
-            "complete_tx::bytes [%0], [%1, {%2, %3}], [%4];\n"
-            :: "r"(smemAddr), "l"(&g_tensorMap), "r"(tileX), "r"(tileY),
-               "r"(mbarAddr) : "memory");
-    }
-}
-```
-
-**FIX — the descriptor travels by value as a `__grid_constant__` parameter:**
-
-```cpp
-// FIX: the compiler places a __grid_constant__ parameter in the fast
-// constant/parameter space the TMA unit is actually specified to read
-// from, and the host builds a fresh descriptor whenever the tensor's
-// shape changes rather than mutating one shared __device__ copy.
-__global__ void tmaTileLoadFixed(const __grid_constant__ CUtensorMap tensorMap,
-                                  float* out, int tileX, int tileY) {
-    if (threadIdx.x == 0) {
-        asm volatile(
-            "cp.async.bulk.tensor.2d.shared::cluster.global.mbarrier::"
-            "complete_tx::bytes [%0], [%1, {%2, %3}], [%4];\n"
-            :: "r"(smemAddr), "l"(&tensorMap), "r"(tileX), "r"(tileY),
-               "r"(mbarAddr) : "memory");
-    }
-}
-// launch: tmaTileLoadFixed<<<grid, block>>>(tensorMap, out, tileX, tileY);
-```
+The code for Rungs 2 and 3 of §4.9 lives in
+[Async Data Movement and Warp Specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md). Its §6.1 builds a multistage `cp.async` pipeline with `cuda::memcpy_async` and
+`cuda::pipeline`, where `producer_acquire`/`producer_commit` bracket the copy and
+`consumer_wait`/`consumer_release` bracket the compute, so a fixed ring of shared-memory
+stages is reused without the producer overwriting a stage still being read. Its §6.4 builds a
+`CUtensorMap` on the host with `cuTensorMapEncodeTiled()` and issues
+`cp.async.bulk.tensor` from one thread, and its §10 shows why the map must reach the kernel as
+a `const __grid_constant__` parameter. The memory-model point to carry there: both rungs write
+shared memory without passing through registers, so the shared-memory scope and lifetime rules
+in §4.3 still apply, and only the completion signal changes.
 
 ---
 
@@ -1139,9 +988,9 @@ No — UVA is a static addressing scheme (since CUDA 4.0) that puts host and dev
 **Short:** The register file is 64K 32-bit registers (256 KB) per SM, shared across all resident threads, so higher per-thread usage directly caps occupancy.
 64K 32-bit registers per SM (256 KB) is the number, and it matters because that budget is divided across every thread resident on the SM at once. A kernel using more registers per thread reduces how many threads (and warps) can be resident simultaneously, directly capping occupancy — the register side of the occupancy tradeoff covered fully in `../occupancy_and_launch_configuration/`.
 
-**Q: How much shared memory is available per SM, and is it a fixed, separate pool from L1?**
-**Short:** Shared memory per SM ranges from 64 KB (cc 7.5) to 228 KB (H100/B200), and it is a configurable carveout of the same on-chip SRAM as L1, not a separate pool.
-It ranges from 64 KB per SM on compute capability 7.5 to 228 KB on H100 (9.0) and B200 (10.0), with A100 (8.0) at 164 KB and the consumer/inference parts (8.6, 8.9, 12.x) at 100-128 KB. It is not a separate pool from L1 but a configurable split of the same on-chip SRAM. `cudaFuncAttributePreferredSharedMemoryCarveout` lets a kernel request more of one or the other, but a large shared-memory carveout for one kernel reduces the L1 available to it and to co-resident kernels.
+**Q: What does a `__shared__` array hold when a block starts, and what is left of it when the block exits?**
+**Short:** Its contents are undefined at block start and discarded at block exit, so every block must write its shared tile before reading it and copy results out to global memory.
+Shared memory is allocated per block when the block becomes resident and released when it exits; nothing carries over between blocks or between launches. Its initial contents are undefined, not zero, and a later block on the same SM can occupy the same bytes, so a kernel that reads a shared tile before writing it reads whatever was there. A result that must outlive the block goes to global memory before the block exits. The lifetime column of the six-spaces table in §5 says the same thing in one word; for capacity per SM and per block, see [Shared Memory and Bank Conflicts](../shared_memory_and_bank_conflicts/shared_memory_and_bank_conflicts.md), and for the shared-memory and L1 carveout, see [GPU Hardware Architecture](../gpu_hardware_architecture/gpu_hardware_architecture.md).
 
 **Q: Why is a constant-memory read only fast when every thread in the warp reads the same address?**
 **Short:** Constant memory hits its fast broadcast path only when every warp lane requests the same address; divergent addresses serialize toward global-read latency.
@@ -1189,11 +1038,11 @@ Because shared memory is organized into 32 banks, and when multiple threads in a
 
 **Q: What three costs does `cp.async` avoid that the synchronous, register-staged global-to-shared copy pays?**
 **Short:** cp.async skips the register round trip, lets the warp issue and move on instead of stalling, and enables software pipelining several tiles deep.
-Rung 1 (synchronous staging) issues a global load into a register, stalling the warp for the ~400-800 cycle latency, then stores that register to shared memory — the register is held hostage for the whole round trip. `cp.async` (Ampere, `sm_80`+) copies directly from global to shared memory without ever touching the register file: no register is held for the latency, the warp issues the copy and moves on to other work immediately, and because issuing is nearly free, a kernel can queue several tiles' worth of copies ahead of where the compute currently is — the software-pipelining pattern in §6.7's double-buffered loop.
+Rung 1 (synchronous staging) issues a global load into a register, stalling the warp for the ~400-800 cycle latency, then stores that register to shared memory — the register is held hostage for the whole round trip. `cp.async` (Ampere, `sm_80`+) copies directly from global to shared memory without ever touching the register file: no register is held for the latency, the warp issues the copy and moves on to other work immediately, and because issuing is nearly free, a kernel can queue several tiles' worth of copies ahead of where the compute currently is — the software-pipelining pattern built in the async module's multistage loop (§6.7 links it).
 
-**Q: Why does TMA elect a single thread to issue a tile copy that `cp.async` issues from every thread in the warp, and what does that save?**
-**Short:** TMA describes the whole tile via a hardware-read CUtensorMap descriptor, so one thread issuing it costs almost no registers or per-lane address math.
-Because TMA's unit of work is a whole multidimensional tile described by a `CUtensorMap` descriptor, not a per-lane byte range — the hardware computes every lane's address from that descriptor, so there is nothing left for the other 31 threads in the warp to compute or issue. Electing one thread (`if (threadIdx.x == 0)`) to issue the copy means the operation costs almost no registers and consumes almost no per-lane state, which is exactly why a producer warp can be dedicated to nothing but TMA issues at near-zero occupancy cost — see the warp-specialization pattern in `../warp_level_primitives_and_cooperative_groups/`.
+**Q: Which minimum architecture does each global-to-shared copy path need, and what tells the kernel that each copy has landed?**
+**Short:** Register staging runs anywhere and completes with the register write; cp.async needs sm_80 and waits on wait_group or a pipeline; TMA needs sm_90 and signals an mbarrier.
+Register-staged copies (load to a register, store to `__shared__`) run on every architecture, and the compiler orders the store after the load, so a `__syncthreads()` is the only extra step before other threads read the tile. `cp.async` needs Ampere (`sm_80`+); completion is `cp.async.wait_group<N>` in PTX or `consumer_wait()` on a `cuda::pipeline` in C++. TMA needs Hopper (`sm_90`+); one elected thread issues the whole tile from a `CUtensorMap`, and the copy hardware reports completion to an `mbarrier` that every consumer thread waits on. Pick the newest path the target supports for a tile loop that runs many times, and see [Async Data Movement and Warp Specialization](../async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) for the barrier protocol.
 
 **Q: What is a `CUtensorMap`, and why does reading it through an ordinary `__device__` global-memory pointer risk corruption instead of a compile error?**
 **Short:** CUtensorMap is a 128-byte tensor descriptor the TMA hardware is specified to read through constant/parameter space, not an arbitrary global address.

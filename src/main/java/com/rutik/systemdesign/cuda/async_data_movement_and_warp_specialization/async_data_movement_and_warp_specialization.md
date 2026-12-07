@@ -964,6 +964,29 @@ warps of a warpgroup with the same immediate (24 to 256, a multiple of 8). Placi
 branch on `threadIdx.x == 0` is undefined behavior. Also, `setmaxnreg.inc` blocks until the CTA
 pool has enough registers, so the producer must run its `.dec` first or the consumers wait.
 
+**11. Consumer parity that never advances.** A consumer kept its parity in a local that it set
+to 0 once and never updated. The first lap ran correctly. From the second lap on,
+`try_wait.parity 0` asked about a phase that had already completed, returned at once, and the
+consumer read the previous lap's tile. Nothing hung and `compute-sanitizer` reported nothing:
+the kernel produced plausible, wrong numbers that looked like a precision bug.
+
+```cuda
+// BROKEN: parity fixed at 0 for the whole loop
+uint32_t parity = 0;
+for (int k = 0; k < ktiles; ++k) {
+    int s = k % S;
+    mbar_wait(&sm.full[s], parity);              // laps 2+: returns at once, stale tile
+    consume(sm.tile[s]);
+}
+
+// FIX: derive the parity from the loop counter every iteration
+for (int k = 0; k < ktiles; ++k) {
+    int s = k % S;
+    mbar_wait(&sm.full[s], (k / S) & 1);         // flips once per lap of the ring
+    consume(sm.tile[s]);
+}
+```
+
 ---
 
 ## 11. Technologies & Tools
@@ -1036,7 +1059,7 @@ On Ampere every warp both copied with `cp.async` and computed, so copy issue slo
 **Q: Why do Hopper warp-specialized kernels call setmaxnreg, and what numbers do they use?**
 **Short:** The producer needs few registers and the consumers hold large accumulators, so the producer drops to 40 registers per thread and consumers rise to 232, the split CUTLASS's cooperative kernel uses.
 
-`__launch_bounds__(384, 1)` gives each of 384 threads about 170 registers from the 65536-register file. An m64n256 FP32 `wgmma` accumulator alone takes 128 registers per consumer thread, and a producer issuing TMA needs a few dozen. After `setmaxnreg.dec 40` in the producer warpgroup and `setmaxnreg.inc 232` in two consumer warpgroups, the total is 128 x 40 + 256 x 232 = 64512, which fits. The immediate must be 24 to 256 and a multiple of 8, all four warps of a warpgroup must execute it, and `.inc` blocks until the CTA pool has the registers. CUTLASS drops to 24 and 240 under heavy register pressure.
+`__launch_bounds__(384, 1)` gives each of 384 threads about 170 registers from the 65536-register file. An m64n256 FP32 `wgmma` accumulator alone takes 128 registers per consumer thread, and a producer issuing TMA needs a few dozen. After `setmaxnreg.dec 40` in the producer warpgroup and `setmaxnreg.inc 232` in two consumer warpgroups, the total is 128 x 40 + 256 x 232 = 64512, which fits. The immediate must be 24 to 256 and a multiple of 8, all four warps of a warpgroup must execute it, and `.inc` blocks until the CTA pool has the registers. CUTLASS drops to 24 and 240 under heavy register pressure. Without `setmaxnreg`, the single `__launch_bounds__` figure caps every warpgroup at the same ceiling whatever its role, and CUTLASS's warpgroup register helpers wrap the instruction so most kernels never write it by hand.
 
 **Q: How do the CUTLASS cooperative and ping-pong schedules differ?**
 **Short:** Cooperative puts two consumer warpgroups on one output tile split along M, while ping-pong gives them different tiles so one consumer's epilogue overlaps the other's MMA.
