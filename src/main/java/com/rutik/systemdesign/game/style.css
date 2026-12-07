@@ -3685,7 +3685,7 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
 .rk-study .ru-fan:hover { color: var(--text); background: var(--glass-2); }
 .ru-chev { width: 11px; height: 11px; transition: rotate var(--dur-base) var(--ease-out); }
 .ru-fan[aria-expanded="true"] .ru-chev { rotate: 180deg; }
-.ru-files { grid-column: 2 / 3; display: flex; flex-direction: column; padding: 0 0 4px 18px; }
+.ru-files { grid-column: -3 / -2; display: flex; flex-direction: column; padding: 0 0 4px 18px; }
 .ru-files[hidden] { display: none; }
 .rk-study .ru-leaf {
   display: grid; grid-template-columns: 11px 4px 40px minmax(0, 1fr) 11px; gap: 0 7px; align-items: center;
@@ -3826,7 +3826,7 @@ main:has(> .rk-today) { max-width: 96rem; padding-inline: clamp(16px, 2.4vw, 36p
   .ru-row { grid-template-columns: minmax(0, 1fr) var(--fan, 26px); }
   .ru-rail { display: none; }
   .ru-list { padding-left: 6px; }
-  .ru-files { grid-column: 1 / 2; padding-left: 14px; }
+  .ru-files { padding-left: 14px; }
 }
 
 /* rack styles */
