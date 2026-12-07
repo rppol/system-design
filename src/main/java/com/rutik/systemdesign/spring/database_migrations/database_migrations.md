@@ -584,7 +584,7 @@ class FlywayMigrationTest {
 }
 ```
 
-Running this against the same database engine and major version as production — not an in-memory substitute — is the entire point: it catches dialect-specific failures (`CREATE INDEX CONCURRENTLY`, JSON operators, partitioning syntax) that pass silently against H2 but fail against real Postgres, plus catches checksum drift before it reaches a shared environment. See [Spring Testing](../spring_testing/spring_testing.md) for the general `@DataJpaTest` + `@AutoConfigureTestDatabase(replace=NONE)` + Testcontainers patterns this migration-CI gate builds on.
+Running this against the same database engine and major version as production — not an in-memory substitute — is the entire point: it catches dialect-specific failures (`CREATE INDEX CONCURRENTLY`, JSON operators, partitioning syntax) that pass silently against H2 but fail against real Postgres, plus catches checksum drift before it reaches a shared environment. See [Spring Testing](../spring_testing/spring_testing.md) for the general `@DataJpaTest` + `@ServiceConnection` Testcontainers patterns this migration-CI gate builds on.
 
 ---
 

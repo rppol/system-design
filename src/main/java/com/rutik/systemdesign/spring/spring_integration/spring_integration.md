@@ -821,7 +821,7 @@ integration rather than a high-throughput event backbone.
 
 ---
 
-## See Also
+## Related / See Also
 
 - [spring_messaging](../spring_messaging/spring_messaging.md) — Kafka/RabbitMQ at throughput;
   the "broker-centric" alternative to SI's EIP orchestration.

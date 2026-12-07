@@ -70,7 +70,7 @@ Key components in the Spring ecosystem:
 | B3 Multi | `X-B3-TraceId`, `X-B3-SpanId`, etc. | Zipkin | Zipkin, older systems |
 | Datadog | `x-datadog-trace-id`, etc. | Proprietary | Datadog Agent |
 
-Spring Micrometer Tracing defaults to W3C `traceparent` with the OTel bridge. B3 is available via `micrometer-tracing-bridge-brave`.
+Spring Boot writes and reads W3C `traceparent` by default with either bridge, OTel or Brave. To talk to older Zipkin clients, set `management.tracing.propagation.type=B3` (or `B3_MULTI`); the property, not the choice of bridge, picks the header format, and `management.tracing.propagation.produce` and `.consume` can differ during a migration.
 
 ---
 

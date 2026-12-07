@@ -921,7 +921,7 @@ gate. Worth it for the client-flexibility and round-trip reduction a BFF demands
 
 ---
 
-## See Also
+## Related / See Also
 
 - [request_handling](../request_handling/request_handling.md) — `@RequestMapping` and argument
   binding, the MVC analogue of the GraphQL controller model.

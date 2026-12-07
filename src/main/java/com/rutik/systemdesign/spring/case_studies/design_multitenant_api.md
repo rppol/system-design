@@ -817,3 +817,11 @@ RLS policies are applied by PostgreSQL, so a missing `WHERE` in application code
 
 **Q: How do you test that tenant isolation is correct end-to-end?**
 Use Testcontainers (see [Testcontainers & Test Strategy](cross_cutting/testcontainers_and_test_strategy.md)): spin up a real PostgreSQL container, provision two tenant schemas with Flyway, make authenticated requests as tenant A and tenant B, and assert that tenant A can never read tenant B's rows. Include a negative test: temporarily remove the `search_path` reset in `releaseConnection()` and verify the assertion fires — this validates that your test actually checks isolation. Add a separate test that confirms `TenantContext` is clear after each request to prevent the thread-reuse leak.
+
+---
+
+## Related / See Also
+
+- [`spring_data_jpa`](../spring_data_jpa/spring_data_jpa.md): Hibernate multi-tenancy and the connection pool per data source.
+- [`spring_security_architecture`](../spring_security_architecture/spring_security_architecture.md): `AuthenticationManagerResolver` and the `SecurityContext` that carries the tenant.
+- [`bean_lifecycle`](../bean_lifecycle/bean_lifecycle.md): request-scoped beans and the scoped proxy.

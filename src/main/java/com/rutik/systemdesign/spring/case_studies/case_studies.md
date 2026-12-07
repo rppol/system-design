@@ -35,7 +35,7 @@ Studies are grouped by primary engineering concern, not product category. The gr
 
 | Study | Primary Concern | What It Teaches |
 |---|---|---|
-| [API Gateway](design_api_gateway.md) | Request routing, cross-cutting concerns | Spring Cloud Gateway predicates and filters, Resilience4j circuit breakers, JWT validation at the edge, dynamic route configuration via Config Server |
+| [API Gateway](design_api_gateway.md) | Request routing, cross-cutting concerns | Spring Cloud Gateway predicates and filters, Resilience4j circuit breakers, JWT validation at the edge, dynamic routes from a database-backed `RouteDefinitionRepository` reloaded by `RefreshRoutesEvent` |
 | [Distributed Rate Limiter](design_distributed_rate_limiter_spring.md) | Token bucket, Redis sliding window | Lua scripting for atomic Redis operations, leaky-bucket vs sliding-window comparison, per-tenant and per-endpoint limits, Resilience4j RateLimiter integration |
 | [Multi-Tenant API](design_multitenant_api.md) | Tenant isolation, schema-per-tenant | TenantContext via ThreadLocal, Hibernate `MultiTenantConnectionProvider` switching `search_path`, `AbstractRoutingDataSource` for per-tier pools, JWT claim extraction, RLS compared as the cheaper alternative, per-tenant `AuthenticationManagerResolver` |
 

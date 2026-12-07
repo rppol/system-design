@@ -458,6 +458,16 @@ public class CacheWarmup {
 
 `refresh()` is the container's startup sequence: it reads BeanDefinitions from configuration metadata, runs `BeanFactoryPostProcessors` (resolving property placeholders), registers `BeanPostProcessors` (for `@Autowired`, `@PostConstruct`), instantiates all non-lazy singletons in dependency order, and publishes `ContextRefreshedEvent`. Any misconfiguration (missing required bean, circular constructor dependency) causes an exception here. This is the "fail-fast" behavior that makes Spring apps reliable.
 
+**Q: Can you call `refresh()` on an `ApplicationContext` more than once?**
+**Short:** Only on a refreshable XML-style context, because GenericApplicationContext, which Spring Boot uses, throws IllegalStateException on a second refresh.
+
+It depends on the class. `AbstractRefreshableApplicationContext` subclasses, such as `ClassPathXmlApplicationContext`, destroy the old bean factory and build a new one on each `refresh()`. `GenericApplicationContext` and its subclasses, including `AnnotationConfigApplicationContext` and every context Spring Boot creates (`AnnotationConfigServletWebServerApplicationContext`, `AnnotationConfigReactiveWebServerApplicationContext`), hold one bean factory for their whole life. A second call fails with `IllegalStateException: GenericApplicationContext does not support multiple refresh attempts: just call 'refresh' once`. So a Boot application cannot reload its beans by calling `refresh()` again. `@RefreshScope` in Spring Cloud works around this: it destroys and recreates only the beans in that scope, and the context itself is never refreshed a second time.
+
+**Q: What happens to the beans that were already created when one bean fails during `refresh()`?**
+**Short:** refresh() catches the failure, destroys every singleton it already created, cancels the refresh, and rethrows, so no half-started context stays alive.
+
+`AbstractApplicationContext.refresh()` wraps the startup steps in a `try` block. When a bean throws, for example a `@PostConstruct` method that cannot reach the database, the `catch` block logs "Exception encountered during context initialization - cancelling refresh attempt", calls `destroyBeans()` to run the destroy callbacks of every singleton created so far, calls `cancelRefresh()` to reset the active flag, and rethrows the exception. Connection pools and threads that the earlier beans opened are closed, so a failed startup does not leak them. In Spring Boot, `SpringApplication` then publishes `ApplicationFailedEvent`, and a `FailureAnalyzer` prints the "APPLICATION FAILED TO START" report with the cause and a suggested fix. A bean whose destroy method itself throws during this cleanup is logged and skipped, so the original exception is the one you see.
+
 **Q: Which component turns `@Configuration`, `@ComponentScan`, and `@Import` into bean definitions, and when does it run?**
 **Short:** ConfigurationClassPostProcessor, a BeanDefinitionRegistryPostProcessor that runs first inside invokeBeanFactoryPostProcessors().
 
@@ -467,11 +477,6 @@ public class CacheWarmup {
 **Short:** A BeanDefinition holds a bean's class, scope, init/destroy methods, constructor args, and property values.
 
 A `BeanDefinition` is the metadata object Spring stores for each bean: the class name, scope (singleton/prototype), init/destroy method names, constructor arguments, property values, lazy flag, and explicit `@DependsOn` dependencies. It is created from your configuration metadata (annotations, XML, Java config) before any bean is instantiated. `BeanFactoryPostProcessors` can modify these definitions before instantiation.
-
-**Q: What is the difference between @Import and @ComponentScan?**
-**Short:** @ComponentScan discovers annotated classes via classpath scanning, while @Import explicitly registers specific configuration classes.
-
-`@ComponentScan` discovers `@Component`-annotated classes by classpath scanning within specified packages. `@Import` explicitly registers specific `@Configuration` classes, `ImportSelector` results, or `ImportBeanDefinitionRegistrar` programmatic registrations. `@Import` is more precise and does not require classpath scanning; it is how Spring Boot auto-configuration works internally. Use `@Import` for library/framework integration; use `@ComponentScan` for your own application code.
 
 **Q: What is the ApplicationContext parent/child hierarchy? Where is it used?**
 **Short:** A child context can see beans from its parent, but the parent cannot see beans defined in the child.
@@ -488,11 +493,6 @@ Without a shutdown hook, JVM exit does not trigger `@PreDestroy` methods, `Dispo
 
 `BeanFactoryPostProcessor` runs after all `BeanDefinition`s are loaded but before any bean is instantiated. It receives the `ConfigurableListableBeanFactory` and can modify or add `BeanDefinition`s. The most important built-in example is `PropertySourcesPlaceholderConfigurer`, which resolves `${property.key}` placeholders in bean definitions. Do not instantiate application beans inside a `BeanFactoryPostProcessor`; it runs too early in the lifecycle.
 
-**Q: What is the difference between BeanFactoryPostProcessor and BeanPostProcessor?**
-**Short:** BeanFactoryPostProcessor modifies bean definition metadata, while BeanPostProcessor modifies fully constructed bean instances.
-
-`BeanFactoryPostProcessor` operates on `BeanDefinition`s (metadata) before any bean is created. `BeanPostProcessor` operates on fully constructed bean instances, with hooks before and after initialization (`postProcessBeforeInitialization` / `postProcessAfterInitialization`). `BeanPostProcessor` is how `@Autowired`, `@Value`, `@PostConstruct`, and AOP proxying are implemented. `BeanFactoryPostProcessor` modifies the recipe; `BeanPostProcessor` modifies the cooked dish.
-
 **Q: Why must a `@Bean` method that returns a `BeanFactoryPostProcessor` be `static`?**
 **Short:** A non-static method forces its @Configuration class to be created before other post-processors run, so @Autowired and @Value in that class stay unprocessed.
 
@@ -507,21 +507,6 @@ Spring tracks beans currently being created in a `Set<String> singletonsCurrentl
 **Short:** @DependsOn forces one bean to initialize before another even without a direct injection dependency between them.
 
 `@DependsOn("beanName")` tells the container to initialize the specified bean before the current one, even when there is no direct injection dependency. This is needed when a bean relies on a side effect of another bean's initialization — for example, a bean that registers a JNDI resource or sets a system property that the current bean reads during its own initialization. Without `@DependsOn`, the order is non-deterministic. Use sparingly; a direct injection dependency is usually better design.
-
-**Q: What are SmartLifecycle and Lifecycle interfaces used for?**
-**Short:** Lifecycle gives beans start/stop callbacks, and SmartLifecycle adds phase ordering to control startup and shutdown sequence.
-
-`Lifecycle` beans have `start()` and `stop()` methods called when the `ApplicationContext` starts and stops. `SmartLifecycle` extends this with a `getPhase()` method (lower phase = starts first, stops last) and `isAutoStartup()`. Spring Boot uses `SmartLifecycle` for the embedded server (Tomcat starts after all beans are initialized, stops before they are destroyed). Use `SmartLifecycle` when you have a resource (server, connection, scheduler) that should start after all beans are ready.
-
-**Q: What is the FactoryBean<T> and how does it differ from a @Bean method?**
-**Short:** Requesting a FactoryBean's name returns the product it builds, while prefixing with & returns the factory itself.
-
-`FactoryBean<T>` is a special bean that produces other beans of type `T`. Requesting `beanName` from the container returns the product (`T`), not the factory. Requesting `&beanName` returns the `FactoryBean` itself. This pattern pre-dates Java config and is used in legacy Spring integrations (e.g., `LocalSessionFactoryBean` for Hibernate). A `@Bean` method is the modern equivalent and is simpler for most cases. Know `FactoryBean` for legacy codebase interviews.
-
-**Q: How does @Lazy affect ApplicationContext startup?**
-**Short:** @Lazy delays a bean's instantiation until first requested, trading faster startup for later-surfacing init errors.
-
-`@Lazy` on a `@Component` or `@Bean` delays that bean's instantiation until first requested (via injection or `getBean()`). `spring.main.lazy-initialization=true` makes all beans lazy globally. This reduces startup time (useful for fast-test iteration) but moves initialization errors from startup to first-request time, which is undesirable in production where Kubernetes readiness probes check startup health. Spring Boot 2.4+ introduced a startup actuator endpoint to profile which beans are slow to initialize.
 
 **Q: What events does ApplicationContext publish and how do you listen to them?**
 **Short:** The container publishes lifecycle events like ContextRefreshedEvent, consumed via @EventListener methods on any bean.

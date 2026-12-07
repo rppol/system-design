@@ -852,7 +852,7 @@ The flow has six steps that bind the token exchange to the client instance which
 
 **Q: How does Spring Security's OAuth2 Resource Server validate JWTs?**
 **Short:** A BearerTokenAuthenticationFilter calls the configured JwtDecoder to verify the token against cached JWKS.
-When configured with `http.oauth2ResourceServer(oauth2 -> oauth2.jwt(...))`, Spring auto-configures a `BearerTokenAuthenticationFilter`. For each request with a Bearer token, it calls the configured `JwtDecoder` (typically `NimbusJwtDecoder`). Nimbus fetches the JWKS from the configured URI, caches the public keys (default 5-minute TTL), and verifies the token signature and standard claims (exp, nbf). The decoded JWT is then passed to a `JwtAuthenticationConverter` which maps claims to `GrantedAuthority` objects and populates the `SecurityContext`.
+When configured with `http.oauth2ResourceServer(oauth2 -> oauth2.jwt(...))`, Spring auto-configures a `BearerTokenAuthenticationFilter`. For each request with a Bearer token, it calls the configured `JwtDecoder` (typically `NimbusJwtDecoder`). Nimbus fetches the JWKS from the configured URI, caches the public keys (default 5-minute TTL), and verifies the token signature and standard claims (exp, nbf). The decoded JWT is then passed to a `JwtAuthenticationConverter` which maps claims to `GrantedAuthority` objects and populates the `SecurityContext`. The order inside the decoder is fixed: signature first, then the timestamps (`JwtTimestampValidator`), then `iss` (`JwtIssuerValidator`, present only when `issuer-uri` is set), then custom validators such as audience. A failed signature check short-circuits, because there is no point reading claims from a token that could have been tampered with. Add checks by composing them with `DelegatingOAuth2TokenValidator` on top of `JwtValidators.createDefaultWithIssuer(...)`. Replacing the default validator with only your custom one silently drops the `exp` and `iss` checks.
 
 **Q: Why can't you simply delete a JWT to revoke it?**
 **Short:** A JWT is self-contained and stateless, so no server can make an already-issued token forgotten.
@@ -905,10 +905,6 @@ An access token authorizes API calls directly and is deliberately short-lived (5
 **Q: What is the architectural difference between an OAuth2 Authorization Server and a Resource Server?**
 **Short:** The Authorization Server issues tokens and authenticates users; the Resource Server only validates them.
 The Authorization Server authenticates the user and issues tokens, while the Resource Server only validates tokens and serves protected data. Spring Security lets a single Boot application play both roles for small deployments, but production systems usually separate them: Keycloak, Auth0, or Spring Authorization Server plays the Authorization Server, and every microservice adds `spring-boot-starter-oauth2-resource-server` to become a Resource Server that trusts that issuer's public keys. A Resource Server has no login forms, consent screens, or credential storage — it only knows how to fetch the JWKS and check claims — which is precisely what makes horizontal scaling of the API tier trivial: any number of Resource Server instances validate the same tokens without ever calling the Authorization Server on the request hot path.
-
-**Q: What are the exact steps Spring Security's OAuth2 Resource Server performs to validate an incoming JWT, and in what order?**
-**Short:** Signature verification runs first, then expiry and issuer checks, then any custom validators like audience.
-Signature verification runs first against the cached JWKS public key, then timestamp checks (`exp`, `nbf`), then issuer (`iss`), then any custom validators such as audience (`aud`). Signature verification comes first because there is no point evaluating claims on a token that could have been tampered with — a failed signature check short-circuits immediately. `JwtTimestampValidator` handles expiry, `JwtIssuerValidator` confirms the token came from the trusted Authorization Server, and any additional checks are composed on top via `DelegatingOAuth2TokenValidator`. The gotcha: replacing the default validator to add a custom check (instead of composing it with `JwtValidators.createDefaultWithIssuer(...)`) silently drops the exp/iss checks — exactly the mistake in Pitfall 2 of this module's case study.
 
 **Q: What does DPoP actually change about a stolen access token?**
 **Short:** It binds the token to a key pair the client holds, so a thief with the token but not the private key cannot use it.
@@ -1020,15 +1016,24 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: https://auth.example.com/realms/saas   # drives JWKS + iss validation
-          # JWKS fetched once, cached 1h; rotated keys discovered on kid miss
+          # JWKS cached 1h by the "jwks" cache below; rotated keys discovered on kid miss
 ```
 
-Tenant isolation is enforced with a validator that asserts the `tenant_id` claim matches the routed tenant:
+The decoder keeps the JWK Set in a Spring `Cache` named `jwks`, because the built-in in-memory cache holds it for only 5 minutes. Tenant isolation is enforced with a validator that asserts the `tenant_id` claim matches the routed tenant:
 
 ```java
 @Bean
-JwtDecoder tenantAwareDecoder(OAuth2ResourceServerProperties props) {
-    NimbusJwtDecoder decoder = JwtDecoders.fromIssuerLocation(props.getJwt().getIssuerUri());
+CacheManager cacheManager() {
+    CaffeineCacheManager manager = new CaffeineCacheManager("jwks");
+    manager.setCaffeine(Caffeine.newBuilder().expireAfterWrite(Duration.ofHours(1)));
+    return manager;
+}
+
+@Bean
+JwtDecoder tenantAwareDecoder(OAuth2ResourceServerProperties props, CacheManager cacheManager) {
+    NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(props.getJwt().getIssuerUri())
+        .cache(cacheManager.getCache("jwks"))   // overrides the 5-minute default
+        .build();
     OAuth2TokenValidator<Jwt> withDefaults =
         JwtValidators.createDefaultWithIssuer(props.getJwt().getIssuerUri()); // checks exp + iss
     OAuth2TokenValidator<Jwt> tenant = jwt ->
@@ -1226,6 +1231,7 @@ public class JwtBlocklist {
 ## Related / See Also
 
 - [Spring Security Architecture](../spring_security_architecture/spring_security_architecture.md) — FilterChainProxy
+- [Spring Session](../spring_session/spring_session.md): the stateful alternative to stateless JWTs (Principal path)
 - [Case Study: OAuth2 Authorization Server](../case_studies/design_oauth2_authorization_server.md) — PKCE, rotation
 - [Case Study: Multi-Tenant API](../case_studies/design_multitenant_api.md) — tenant isolation via JWT
 - [Auth & Authorization Systems](../../backend/auth_and_authorization_systems/auth_and_authorization_systems.md) — OAuth2/OIDC flows and token revocation at the systems level

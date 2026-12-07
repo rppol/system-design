@@ -290,75 +290,20 @@ public ResponseEntity<UserDto> getUser(@PathVariable Long id,
 
 ### Validation
 
+Validation hooks into binding. `@Valid` on a `@RequestBody` parameter runs Bean Validation after the message converter builds the object and before the method body runs. A failure throws `MethodArgumentNotValidException`, which Spring maps to `400 Bad Request`:
+
 ```java
-// Bean Validation on @RequestBody
 @PostMapping("/users")
 public UserDto createUser(@Valid @RequestBody CreateUserRequest request) {
-    // If validation fails, MethodArgumentNotValidException is thrown
-    // before the method body executes
-    return userService.create(request);
+    return userService.create(request);   // runs only when every constraint passes
 }
 
-// Request DTO with constraints
-public class CreateUserRequest {
-    @NotBlank(message = "Name is required")
-    @Size(min = 2, max = 100)
-    private String name;
-
-    @Email(message = "Invalid email format")
-    @NotBlank
-    private String email;
-
-    @Min(18) @Max(120)
-    private int age;
-
-    @Pattern(regexp = "^\\+?[0-9]{10,15}$")
-    private String phone;
-
-    // getters, setters
-}
-
-// @Validated for groups (Spring-specific, more powerful than @Valid)
-@PostMapping("/users")
-public UserDto createUser(@Validated(CreateGroup.class) @RequestBody CreateUserRequest req) {
-    // Only constraints in CreateGroup are validated
-}
-
-// Global exception handler for validation errors
-@RestControllerAdvice
-public class GlobalExceptionHandler {
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
-        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        problem.setTitle("Validation Failed");
-        Map<String, String> errors = new LinkedHashMap<>();
-        ex.getBindingResult().getFieldErrors()
-            .forEach(e -> errors.put(e.getField(), e.getDefaultMessage()));
-        problem.setProperty("errors", errors);
-        return problem;
-    }
-
-    @ExceptionHandler(UserNotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    public ProblemDetail handleNotFound(UserNotFoundException ex) {
-        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        problem.setTitle("User Not Found");
-        problem.setDetail(ex.getMessage());
-        return problem;
-    }
-
-    @ExceptionHandler(Exception.class)
-    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-    public ProblemDetail handleGeneral(Exception ex) {
-        log.error("Unhandled exception", ex);
-        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-        problem.setTitle("Internal Server Error");
-        return problem;
-    }
-}
+public record CreateUserRequest(
+    @NotBlank @Size(min = 2, max = 100) String name,
+    @NotBlank @Email String email) { }
 ```
+
+[Validation and Error Handling](../validation_and_error_handling/validation_and_error_handling.md) owns the rest: `@Valid` against `@Validated`, groups, custom constraints, method validation, `@ControllerAdvice`, and `ProblemDetail` responses.
 
 ### ResponseBodyAdvice — Wrapping All Responses
 
@@ -572,6 +517,16 @@ server.tomcat.max-http-form-post-size=10MB
 **Short:** @PathVariable extracts a URI segment and is required by default; @RequestParam reads query/form data.
 `@PathVariable` extracts a value from the URI path template segment: `GET /users/{id}` with `@PathVariable Long id` extracts the path segment. `@RequestParam` extracts from query string or form data: `GET /users?page=0` with `@RequestParam int page`. `@PathVariable` is required by default (missing segment = no route match = 404). `@RequestParam` can have `required=false` or `defaultValue`. Path variables are used for resource identification; query params for filtering, sorting, or pagination.
 
+**Q: How does Spring bind query parameters to an object parameter with no annotation, and what is the security risk?**
+**Short:** A non-simple parameter with no annotation is treated as @ModelAttribute, so every request parameter that matches a property name is bound, which allows mass assignment.
+
+When a handler parameter is not a simple type (a `String`, a number, a date) and carries no annotation, Spring treats it as `@ModelAttribute`. `WebDataBinder` creates the object, through its constructor for a record or a class with one constructor (constructor binding since Framework 6.1), and sets every property whose name matches a request parameter. `GET /orders?status=OPEN&page=2` fills an `OrderFilter(String status, int page)` with no code. The risk is mass assignment: if you bind straight to a `User` entity, a client can add `&role=ADMIN` to the form and set a field you never meant to expose. Bind to a DTO that holds only the allowed fields, or restrict the binder with `@InitBinder` and `binder.setAllowedFields("name", "email")`. A type mismatch, such as `page=abc`, returns 400.
+
+**Q: How do you capture a path variable that contains slashes or dots, such as a file path?**
+**Short:** Use a {*path} capture pattern, which matches every remaining segment, while a plain {name} matches one segment and keeps its dots since Framework 6.0.
+
+With the default `PathPatternParser`, `{name}` matches exactly one path segment. Since Spring Framework 6.0 there is no suffix pattern matching, so `/users/{name}` binds `john.doe` from `/users/john.doe` in full, where older versions cut it to `john`. To capture several segments, use a capture pattern at the end of the path: `@GetMapping("/files/{*path}")` matches `/files/a/b/report.pdf` and binds `path` to `/a/b/report.pdf`, with the leading slash. An encoded slash (`%2F`) inside one segment does not help: Tomcat rejects such a request with 400 by default before Spring sees it, so design the URL around `{*path}` instead.
+
 **Q: What happens when @Valid validation fails on a @RequestBody?**
 **Short:** Spring throws MethodArgumentNotValidException before the controller runs, carrying field and object errors.
 Spring throws `MethodArgumentNotValidException` before the controller method executes. The exception contains `BindingResult` with all field and object errors. Without a `@ExceptionHandler` for it, Spring's `DefaultHandlerExceptionResolver` returns a generic 400 response. In a `@ControllerAdvice`, catch `MethodArgumentNotValidException`, iterate `ex.getBindingResult().getFieldErrors()`, and return a structured JSON error response with field names and messages. Constraint annotations placed directly on `@RequestParam`/`@PathVariable` parameters are handled by Spring MVC's built-in method validation and raise `HandlerMethodValidationException`, whose `getParameterValidationResults()` groups the errors per parameter — catch that, not `ConstraintViolationException`. Note that a class-level `@Validated` on the controller opts you out of the built-in support and back into the older `ConstraintViolationException` path, so remove it.
@@ -592,23 +547,15 @@ The `ApiVersionStrategy` checks the version in order. If the resolver finds none
 
 **Q: How does @RequestBody deserialization work?**
 **Short:** RequestResponseBodyMethodProcessor picks an HttpMessageConverter matching Content-Type to deserialize the body.
-`RequestResponseBodyMethodProcessor` finds the `HttpMessageConverter` supporting the request's `Content-Type` and the parameter type. For `application/json`, `JacksonJsonHttpMessageConverter.read()` uses Jackson 3's `JsonMapper` to deserialize. Jackson creates the object via the default constructor (or `@JsonCreator`), then sets fields via setters or direct field access. If the body is invalid JSON, `HttpMessageNotReadableException` is thrown (400). If the body is valid JSON but fails schema mapping, Jackson may silently ignore unknown fields (default) or throw `UnrecognizedPropertyException` (if `FAIL_ON_UNKNOWN_PROPERTIES` is enabled).
-
-**Q: What is the difference between @Valid and @Validated?**
-**Short:** @Valid checks all Bean Validation constraints; @Validated adds support for restricting checks to specific groups.
-`@Valid` is the Jakarta Bean Validation annotation (`jakarta.validation.Valid`) that triggers full Bean Validation on the annotated parameter — all constraints on the object's fields are checked. `@Validated` is Spring's extension that adds support for validation groups — only constraints belonging to the specified group(s) are checked. This enables different validation rules for create vs update scenarios. `@Validated` is also required (instead of `@Valid`) to enable method-level validation via `MethodValidationPostProcessor`.
+`RequestResponseBodyMethodProcessor` finds the `HttpMessageConverter` supporting the request's `Content-Type` and the parameter type. For `application/json`, `JacksonJsonHttpMessageConverter.read()` uses Jackson 3's `JsonMapper` to deserialize. Jackson creates the object via the default constructor (or `@JsonCreator`), then sets fields via setters or direct field access. If the body is invalid JSON, Jackson throws `tools.jackson.core.exc.StreamReadException` and Spring wraps it as `HttpMessageNotReadableException` (400). Valid JSON with the wrong type for a field (a string where an integer is expected) raises `MismatchedInputException`, wrapped the same way. Handle `HttpMessageNotReadableException` in an `@ExceptionHandler` to return a structured error that names the bad input. If the body is valid JSON but fails schema mapping, Jackson may silently ignore unknown fields (default) or throw `UnrecognizedPropertyException` (if `FAIL_ON_UNKNOWN_PROPERTIES` is enabled).
 
 **Q: How do you return a 404 response in Spring MVC?**
 **Short:** Return a 404 via ResponseStatusException, a @ResponseStatus-annotated exception, or a ControllerAdvice handler.
 Multiple ways: (1) Throw `ResponseStatusException(HttpStatus.NOT_FOUND, "message")` from anywhere; (2) throw a custom exception annotated with `@ResponseStatus(HttpStatus.NOT_FOUND)`; (3) return `ResponseEntity.notFound().build()`; (4) throw `UserNotFoundException` and handle it in `@ControllerAdvice` with `@ExceptionHandler(UserNotFoundException.class)` returning `@ResponseStatus(HttpStatus.NOT_FOUND)`. Prefer option 4 for clean controller code and centralized error handling. Option 1 is a quick throwaway in simple cases.
 
-**Q: What is ProblemDetail and why was it introduced?**
-**Short:** ProblemDetail standardizes error responses per RFC 9457, replacing every team's ad hoc JSON error format.
-`ProblemDetail` (Spring 6 / Spring Boot 3) implements RFC 9457 "Problem Details for HTTP APIs" — a standardized JSON format for error responses: `type` (URI identifying the error type), `title` (human-readable summary), `status` (HTTP status code), `detail` (specific problem description), `instance` (URI of the specific occurrence). Before this, every team invented their own error response format, making API clients harder to write. Use `ProblemDetail.forStatus(HttpStatus.NOT_FOUND)` in `@ExceptionHandler` methods. Spring MVC also auto-returns `ProblemDetail` for many built-in exceptions (404, 400, 405) when `spring.mvc.problemdetails.enabled=true`.
-
 **Q: How does HandlerMethodArgumentResolver allow extending Spring MVC?**
 **Short:** Implement supportsParameter() and resolveArgument(), then register the resolver via WebMvcConfigurer.
-`HandlerMethodArgumentResolver` with `supportsParameter()` returning true for a custom annotation/type and `resolveArgument()` extracting the value from the `NativeWebRequest`. Register via `WebMvcConfigurer.addArgumentResolvers()`. Spring MVC calls `supportsParameter()` for each registered resolver in order; the first match wins. Built-in resolvers handle `@RequestBody`, `@PathVariable`, `Principal`, `HttpSession`, `Pageable` (Spring Data). Custom resolvers cover authenticated user injection, tenant context, or any cross-cutting parameter pattern.
+`HandlerMethodArgumentResolver` with `supportsParameter()` returning true for a custom annotation/type and `resolveArgument()` extracting the value from the `NativeWebRequest`. Register via `WebMvcConfigurer.addArgumentResolvers()`. Spring MVC calls `supportsParameter()` for each registered resolver in order; the first match wins. Built-in resolvers handle `@RequestBody`, `@PathVariable`, `Principal`, `HttpSession`, `Pageable` (Spring Data). Custom resolvers cover authenticated user injection, tenant context, or any cross-cutting parameter pattern. Example: a `@CurrentUser User user` parameter whose resolver calls `SecurityContextHolder.getContext().getAuthentication().getPrincipal()` and casts it to your `User` type.
 
 **Q: What is the difference between @ExceptionHandler in a controller vs @ControllerAdvice?**
 **Short:** A controller-local @ExceptionHandler only covers that controller; @ControllerAdvice applies globally.
@@ -616,31 +563,15 @@ Multiple ways: (1) Throw `ResponseStatusException(HttpStatus.NOT_FOUND, "message
 
 **Q: How do you handle multipart file uploads in Spring MVC?**
 **Short:** Declare a MultipartFile parameter with @RequestParam under a multipart/form-data consuming mapping.
-Annotate the method with `@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)`. Declare `@RequestParam("file") MultipartFile file` as a parameter. Spring's `StandardServletMultipartResolver` parses the multipart request; `RequestParamMethodArgumentResolver` resolves a `MultipartFile` bound with `@RequestParam`, while `RequestPartMethodArgumentResolver` handles `@RequestPart` (which runs the part through an `HttpMessageConverter`, so it is the right choice for a JSON part). Access `file.getOriginalFilename()`, `file.getContentType()`, `file.getSize()`, `file.getInputStream()`. For multiple files, use `List<MultipartFile>`. Configure `spring.servlet.multipart.max-file-size` and `spring.servlet.multipart.max-request-size` to prevent OOM from oversized uploads.
+Annotate the method with `@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)`. Declare `@RequestParam("file") MultipartFile file` as a parameter. Spring's `StandardServletMultipartResolver` parses the multipart request; `RequestParamMethodArgumentResolver` resolves a `MultipartFile` bound with `@RequestParam`, while `RequestPartMethodArgumentResolver` handles `@RequestPart` (which runs the part through an `HttpMessageConverter`, so it is the right choice for a JSON part). Access `file.getOriginalFilename()`, `file.getContentType()`, `file.getSize()`, `file.getInputStream()`. For multiple files, use `List<MultipartFile>`. Configure `spring.servlet.multipart.max-file-size` and `spring.servlet.multipart.max-request-size` to prevent OOM from oversized uploads. `StandardServletMultipartResolver`, which Boot auto-configures, delegates the parsing to the servlet container. A request over either limit throws `MaxUploadSizeExceededException`, which a `@ControllerAdvice` can map to `413 Payload Too Large`.
 
 **Q: What is the difference between @RequestMapping(method=GET) and @GetMapping?**
 **Short:** @GetMapping is a composed, statically-typed shorthand for @RequestMapping(method = RequestMethod.GET).
 `@GetMapping` is a composed annotation: `@RequestMapping(method = RequestMethod.GET)`. It is shorter, more readable, and statically typed (IDE warns if you use `@GetMapping` with `method = RequestMethod.POST`). All `@GetMapping`, `@PostMapping`, `@PutMapping`, `@PatchMapping`, `@DeleteMapping` are composed annotations added in Spring 4.3. Use them instead of `@RequestMapping` with `method=` for all new code. Reserve `@RequestMapping` for class-level base path declarations where the method is not yet known.
 
-**Q: What is `ProblemDetail` (RFC 9457) and how do you return it from a Spring MVC controller?**
-**Short:** ProblemDetail is enabled with spring.mvc.problemdetails.enabled=true and auto-applies to built-in exceptions.
-`ProblemDetail` (Spring Framework 6.0+ / Spring Boot 3.0+) is a standardised error response body conforming to RFC 9457 Problem Details for HTTP APIs. It includes: `type` (URI identifier of the problem type), `title` (human-readable summary), `status` (HTTP status code), `detail` (specific problem description for this occurrence), `instance` (URI of the specific request). Enable it with `spring.mvc.problemdetails.enabled=true`. All built-in Spring exceptions (`MethodArgumentNotValidException`, `HttpMessageNotReadableException`, etc.) are automatically mapped to `ProblemDetail` responses. Throw `ResponseStatusException` with a problem detail or implement `ErrorResponseException` for custom problems:
-
-```java
-// throw a structured problem detail
-throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-    "Order " + id + " not found");
-// Or use ErrorResponseException for richer customisation:
-// class OrderNotFoundException extends ErrorResponseException { ... }
-```
-
 **Q: How does `@ResponseBody` work with message converters, and what determines which converter is used?**
 **Short:** The converter is chosen by content negotiation, matching the Accept header against registered converters in order.
 `@ResponseBody` (included in `@RestController`) instructs Spring MVC to write the return value directly to the HTTP response body via a `HttpMessageConverter`, bypassing view resolution. The converter is selected by content negotiation: (1) Check the `Accept` header from the client; (2) Match against the `produces` attribute of `@RequestMapping`; (3) Find the first registered `HttpMessageConverter` that supports the return type AND the accepted media type. Built-in converters (in order): `ByteArrayHttpMessageConverter` → `StringHttpMessageConverter` → `JacksonJsonHttpMessageConverter` (for JSON, if Jackson is on classpath) → others. If no converter matches, Spring returns `406 Not Acceptable`. Custom converters: implement `HttpMessageConverter<T>` and register via `WebMvcConfigurer.configureMessageConverters()`.
-
-**Q: What is `@RequestBody` deserialization and what exception is thrown for malformed JSON?**
-**Short:** Malformed JSON raises Jackson 3's StreamReadException, wrapped by Spring as HttpMessageNotReadableException (400).
-`@RequestBody` reads the HTTP request body and deserialises it using a `HttpMessageConverter`. For JSON bodies, `JacksonJsonHttpMessageConverter` uses Jackson 3's `JsonMapper` (package `tools.jackson.databind`). If the JSON is syntactically invalid (not well-formed JSON), Jackson throws `tools.jackson.core.exc.StreamReadException`, wrapped by Spring as `HttpMessageNotReadableException`, resulting in a `400 Bad Request`. If the JSON is valid but the type does not match the annotated parameter (e.g., a string where an integer is expected), Jackson throws `InvalidDefinitionException` or `MismatchedInputException`, also wrapped as `HttpMessageNotReadableException`. Handle it in `@ExceptionHandler(HttpMessageNotReadableException.class)` to return a structured error response with details about the malformed input.
 
 **Q: How does Spring MVC's `@CrossOrigin` annotation compare to a global CORS configuration?**
 **Short:** @CrossOrigin configures CORS per endpoint, while WebMvcConfigurer.addCorsMappings() sets a global policy.

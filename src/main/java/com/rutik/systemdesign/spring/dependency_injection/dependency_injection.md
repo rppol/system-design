@@ -355,6 +355,32 @@ public class AppConfig {
 }
 ```
 
+### Circular References and the Three-Level Singleton Cache
+
+`DefaultSingletonBeanRegistry` holds three maps. Together they let a field or setter cycle resolve:
+
+| Map | Holds | Filled when |
+|-----|-------|-------------|
+| `singletonObjects` | Fully initialized singletons | After init callbacks and every `BeanPostProcessor` ran |
+| `earlySingletonObjects` | Early references that another bean already received | The first time a bean in creation is requested |
+| `singletonFactories` | An `ObjectFactory` per bean in creation: `() -> getEarlyBeanReference(name, mbd, bean)` | Right after the constructor returns, before field injection |
+
+For a cycle where `A` has an `@Autowired B` field and `B` has an `@Autowired A` field:
+
+1. The container calls `A`'s constructor and puts a factory for `A` in `singletonFactories`.
+2. It injects `A`'s fields, so it creates `B`.
+3. `B` needs `A`. `getSingleton("a")` misses `singletonObjects`, misses `earlySingletonObjects`, finds the factory, calls it, and moves the result to `earlySingletonObjects`.
+4. `B` finishes with a reference to the early `A`, then `A` finishes with the complete `B`.
+
+The third level exists because of proxies. The factory calls `getEarlyBeanReference()` on each `SmartInstantiationAwareBeanPostProcessor`. `AbstractAutoProxyCreator` uses that hook to create the `@Transactional` proxy early, so `B` receives the proxy and not the raw `A`, and it records the bean so it does not proxy it twice after init. A factory, and not a stored object, means the container makes that early proxy only when a cycle asks for it. Most beans never need one.
+
+The cache cannot help in two cases:
+
+- **Constructor cycles.** No instance exists until a constructor returns, so there is nothing to put in the cache. The result is `BeanCurrentlyInCreationException`.
+- **A post-processor that wraps the bean after init without the early hook.** `@Async` is the usual case: `AsyncAnnotationBeanPostProcessor` wraps `A` after `B` already holds the raw `A`. Startup fails with "Bean with name 'a' has been injected into other beans [b] in its raw version as part of a circular reference, but has eventually been wrapped".
+
+Since Spring Boot 2.6, `spring.main.allow-circular-references` defaults to `false`, so a field or setter cycle also fails at startup unless you set it to `true`. The cache still exists in the Framework. Boot turns it off for cycles because a cycle is almost always a design fault: extract the shared logic into a third bean, publish an event, or inject `@Lazy`/`ObjectProvider` on one side.
+
 ---
 
 ## 7. Real-World Examples
@@ -601,6 +627,11 @@ Since Spring 4.3, `@Autowired` is implicit on a class with a single constructor.
 
 It throws `BeanCurrentlyInCreationException` immediately at startup. Spring tracks in-progress beans in `singletonsCurrentlyInCreation`. When bean A's constructor requires B, and B's constructor requires A, Spring detects the cycle and fails. Spring cannot resolve a constructor cycle on its own, because neither object can exist before the other. Common fixes: extract a third bean with shared logic, use events, put `@Lazy` on one constructor parameter so Spring injects a proxy, or change one injection to setter/field injection (which Spring can resolve via early references, though this is still a design smell). In Spring Boot 2.6 and later the setter/field route also needs `spring.main.allow-circular-references=true`, because Boot rejects every cycle by default.
 
+**Q: What are the three singleton caches, and why does Spring need the third one to resolve a field-injection cycle?**
+**Short:** singletonObjects holds finished beans, earlySingletonObjects holds handed-out early references, and singletonFactories defers the early proxy decision until a cycle needs it.
+
+`DefaultSingletonBeanRegistry` keeps `singletonObjects` (fully initialized beans), `earlySingletonObjects` (early references already given to another bean), and `singletonFactories` (an `ObjectFactory` per bean in creation, registered right after its constructor returns). When `B` asks for `A` while `A` is still in field injection, `getSingleton()` misses the first two maps, calls `A`'s factory, and moves the result into `earlySingletonObjects`. The factory calls `getEarlyBeanReference()`, which lets `AbstractAutoProxyCreator` return the `@Transactional` proxy instead of the raw object, so `B` holds the same object the container will publish. Storing a factory and not an object means the container builds that early proxy only when a cycle needs it. Two gotchas: a constructor cycle never resolves, because no instance exists yet, and a post-processor that wraps after init without the early hook (`@Async`) fails with "injected into other beans in its raw version". Since Spring Boot 2.6 every cycle fails at startup unless `spring.main.allow-circular-references=true`, so treat the caches as a fallback for legacy code, not a design tool.
+
 **Q: What is the difference between @Autowired on a field vs @Autowired on a constructor when a dependency is null?**
 **Short:** Constructor injection fails fast on a missing dependency, while field injection can silently leave the field null.
 
@@ -609,12 +640,12 @@ With field injection, if the bean is not available and `required=false`, the fie
 **Q: What is `ObjectProvider<T>` and when should you use it over `@Autowired(required=false)`?**
 **Short:** Use ObjectProvider for optional, lazy, or multi-bean access, because getIfAvailable and ifAvailable make absence explicit instead of leaving a null field.
 
-`ObjectProvider<T>` (Spring 4.3) is an injection point that provides lazy, on-demand access to a bean with safe handling of optional and multiple-bean scenarios. Unlike `@Autowired(required=false)` which silently injects null when the bean is absent, `ObjectProvider` exposes `getIfAvailable()`, `getIfUnique()`, and `stream()`. Use cases: (1) **Optional dependency** — `provider.getIfAvailable()` returns null cleanly without `NullPointerException` surprises. (2) **Deferred resolution** — `provider.getObject()` resolves the bean lazily on first call, avoiding circular dependency issues. (3) **Multiple candidates** — `provider.orderedStream()` iterates all matching beans in `@Order` order; plain `stream()` gives no ordering guarantee (in practice, registration order). `ObjectProvider` is preferred over `@Autowired(required=false)` and `Optional<T>` because it works for both single and multiple beans and resolves the bean at the call, not at injection time.
+`ObjectProvider<T>` (Spring 4.3) is an injection point that provides lazy, on-demand access to a bean with safe handling of optional and multiple-bean scenarios. Unlike `@Autowired(required=false)` which silently injects null when the bean is absent, `ObjectProvider` exposes `getIfAvailable()`, `getIfUnique()`, and `stream()`. Use cases: (1) **Optional dependency** — `provider.getIfAvailable()` returns null cleanly without `NullPointerException` surprises. (2) **Deferred resolution** — `provider.getObject()` resolves the bean lazily on first call, avoiding circular dependency issues, and throws if no matching bean exists. For a prototype bean, each `getObject()` call returns a new instance. (3) **Multiple candidates** — `provider.orderedStream()` iterates all matching beans in `@Order` order; plain `stream()` gives no ordering guarantee (in practice, registration order). `ObjectProvider` is preferred over `@Autowired(required=false)` and `Optional<T>` because it works for both single and multiple beans and resolves the bean at the call, not at injection time.
 
 **Q: What is `@Lazy` and how does it interact with circular dependencies?**
 **Short:** @Lazy injected as a proxy can break a constructor circular dependency by deferring the real bean until first access.
 
-`@Lazy` on a bean definition (class or `@Bean` method) skips eager creation at startup, so the bean is created the first time something requests it; no proxy is involved, and an eager bean that injects it still triggers creation at startup. On an injection point (`@Autowired @Lazy`), Spring injects a lazy-resolution proxy instead of the real bean, and the target is resolved on the first method call. This can break circular dependency cycles: if A requires B (constructor) and B requires A (constructor), add `@Lazy` to one constructor parameter. Spring injects a proxy for A into B's constructor — B is fully created, then A's constructor completes using the real B, then the proxy for A in B's dependency resolves to the real A on first call. Caution: `@Lazy` on a class means it is not initialized during application startup, so startup-time validation (e.g., configuration binding errors) won't be caught until the first access. Use `@Lazy` only for genuinely expensive optional beans and circular dependency resolution of last resort.
+`@Lazy` on a bean definition (class or `@Bean` method) skips eager creation at startup, so the bean is created the first time something requests it; no proxy is involved, and an eager bean that injects it still triggers creation at startup. On an injection point (`@Autowired @Lazy`), Spring injects a lazy-resolution proxy instead of the real bean (a JDK proxy for an interface type, CGLIB for a class), and the target is resolved on the first method call. `spring.main.lazy-initialization=true` makes every bean lazy. That cuts startup time, which helps fast test runs, but a Kubernetes readiness probe can then pass on a context that fails at its first request. To find the slow beans without lazy init, use the `/actuator/startup` endpoint (Boot 2.4+, with a `BufferingApplicationStartup`). This can break circular dependency cycles: if A requires B (constructor) and B requires A (constructor), add `@Lazy` to one constructor parameter. Spring injects a proxy for A into B's constructor — B is fully created, then A's constructor completes using the real B, then the proxy for A in B's dependency resolves to the real A on first call. Caution: `@Lazy` on a class means it is not initialized during application startup, so startup-time validation (e.g., configuration binding errors) won't be caught until the first access. Use `@Lazy` only for genuinely expensive optional beans and circular dependency resolution of last resort.
 
 ---
 

@@ -106,10 +106,7 @@ A pool that is perfectly sized in isolation becomes an outage the moment autosca
 
 ### Caching Strategies
 
-- **Cache-aside (lazy loading)**: Application checks cache on read. On miss, reads from DB, writes to cache. Spring @Cacheable implements this.
-- **Write-through**: On write, application updates DB and cache simultaneously. Spring @CachePut implements this.
-- **Write-behind**: Application writes to cache only; cache asynchronously writes to DB. Not natively supported in Spring — requires Caffeine or custom implementation.
-- **Cache warm-up**: On application startup, pre-populate cache with frequently accessed data. Implement with ApplicationListener<ApplicationReadyEvent>.
+A cache removes database round trips from the hot path: Spring's `@Cacheable` is cache-aside, and `@CachePut` is write-through. For performance work, the questions are the hit ratio (`cache.gets` with `result=hit` in Micrometer) and how stale a value may be. [Spring Caching](../spring_caching/spring_caching.md) owns the annotations, TTL configuration, and stampede protection.
 
 ### GraalVM Native vs JVM JIT
 
@@ -189,32 +186,6 @@ Now hold each connection for 800 ms instead (an HTTP call inside the transaction
 
 **Why raising Tomcat's 200 makes it worse, not better.** Admitting more requests cannot increase the 12.5/s the pool can serve; it only lengthens the queue, so latency climbs while throughput stays flat. The fix is always on the other side of the bottleneck — shorten hold time, or widen the pool the DB can afford. Admission control (a smaller Tomcat pool, or a short `connection-timeout`) is how you convert a slow, compounding pile-up into a fast, honest rejection.
 
-### @Cacheable — Cache-Aside Flow
-
-```mermaid
-flowchart TD
-    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
-    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-
-    S["Service.getProduct(id)"] -->|"Spring AOP proxy intercepts"| C{"Cache lookup\nRedis.get('products::id')"}
-    C -->|"HIT"| RV["return cached value (sub-ms)"]
-    C -->|"MISS"| DB["ProductRepository.findById(id)\n(5-10ms DB query)"]
-    DB --> SET["Redis.set('products::id', value, TTL=300s)"]
-    SET --> RET["return value to caller"]
-
-    class S req
-    class C mathOp
-    class RV io
-    class DB frozen
-    class SET train
-    class RET io
-```
-
 ### Virtual Thread vs Platform Thread — I/O Blocking
 
 ```
@@ -232,28 +203,6 @@ Virtual Thread [V2] -- [executing] -- [parking on I/O] ...
                                   Carrier thread [P1] reassigned to [V3]
 ...
 Virtual Thread [V50000] -- millions can exist; carrier pool = CPU cores
-```
-
-### GraalVM Native AOT Build Pipeline
-
-```mermaid
-flowchart TD
-    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
-    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-
-    SC["Source Code"] --> AOT["spring-boot-maven-plugin process-aot\nreachability metadata, proxy hints,\nbean defs generated at build time"]
-    AOT --> NI["native-image compiler (GraalVM)\npoints-to analysis (2-10 min build)\neliminates dead code, AOT compiles to native binary"]
-    NI --> BIN["Single native executable (~50-100MB)\nno JVM required, startup: less than 200ms\nmemory: 50-70% less than JVM baseline"]
-
-    class SC io
-    class AOT mathOp
-    class NI train
-    class BIN base
 ```
 
 ### Startup Time Contributors
@@ -420,64 +369,7 @@ spring:
 
 ### @Cacheable with Redis — TTL Strategy
 
-```java
-@Configuration
-@EnableCaching
-public class CacheConfig {
-
-    @Bean
-    public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory) {
-        // Default config: 10-minute TTL, no null caching
-        RedisCacheConfiguration defaults = RedisCacheConfiguration.defaultCacheConfig()
-            .entryTtl(Duration.ofMinutes(10))
-            .disableCachingNullValues()
-            .serializeValuesWith(RedisSerializationContext.SerializationPair
-                .fromSerializer(new GenericJacksonJsonRedisSerializer()));
-
-        // Per-cache TTL overrides
-        Map<String, RedisCacheConfiguration> cacheConfigs = Map.of(
-            "products", defaults.entryTtl(Duration.ofMinutes(60)),   // stable data
-            "user-sessions", defaults.entryTtl(Duration.ofMinutes(30)),
-            "exchange-rates", defaults.entryTtl(Duration.ofSeconds(30)) // volatile
-        );
-
-        return RedisCacheManager.builder(connectionFactory)
-            .cacheDefaults(defaults)
-            .withInitialCacheConfigurations(cacheConfigs)
-            .build();
-    }
-}
-
-@Service
-public class ProductService {
-
-    // Cache-aside: populate cache on read miss
-    @Cacheable(cacheNames = "products", key = "#productId")
-    public Product getProduct(Long productId) {
-        return productRepository.findById(productId).orElseThrow();
-    }
-
-    // Write-through: update cache when product changes
-    @CachePut(cacheNames = "products", key = "#product.id")
-    public Product updateProduct(Product product) {
-        return productRepository.save(product);
-    }
-
-    // Eviction: remove from cache on delete
-    @CacheEvict(cacheNames = "products", key = "#productId")
-    public void deleteProduct(Long productId) {
-        productRepository.deleteById(productId);
-    }
-
-    // Warm up cache on startup
-    @EventListener(ApplicationReadyEvent.class)
-    public void warmUpCache() {
-        productRepository.findTop100ByOrderByViewCountDesc()
-            .forEach(p -> getProduct(p.getId()));
-        log.info("Product cache warmed up with top 100 products");
-    }
-}
-```
+Give each cache its own TTL by how stale its data may be (exchange rates seconds, product data minutes), store values as JSON, and turn off null caching. [Spring Caching](../spring_caching/spring_caching.md) shows the `RedisCacheManager` configuration.
 
 ### Tomcat Thread Pool Tuning
 
@@ -547,43 +439,7 @@ public void callVendorApi() {
 
 ### GraalVM Native — AOT Hints
 
-```java
-// For classes that use reflection (not Spring-managed beans — those are handled automatically)
-@Configuration
-@ImportRuntimeHints(OrderServiceHints.class)
-public class OrderServiceHints implements RuntimeHintsRegistrar {
-
-    @Override
-    public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
-        // Register reflection for dynamically loaded classes
-        hints.reflection().registerType(OrderEvent.class,
-            MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
-            MemberCategory.DECLARED_FIELDS);
-
-        // Register dynamic proxy interfaces
-        hints.proxies().registerJdkProxy(OrderRepository.class);
-
-        // Register resource patterns
-        hints.resources().registerPattern("templates/*.html");
-    }
-}
-```
-
-```xml
-<!-- pom.xml: GraalVM native build plugin -->
-<plugin>
-    <groupId>org.graalvm.buildtools</groupId>
-    <artifactId>native-maven-plugin</artifactId>
-    <configuration>
-        <imageName>orders-service</imageName>
-        <buildArgs>
-            <buildArg>--initialize-at-build-time=com.rutik.systemdesign</buildArg>
-        </buildArgs>
-    </configuration>
-</plugin>
-<!-- Build: mvn -Pnative native:compile -->
-<!-- Result: ./target/orders-service binary, ~80MB, starts in <200ms -->
-```
+A native image needs a hint for every class reached by reflection, a resource, or a JDK proxy that Spring's AOT engine cannot see, registered with a `RuntimeHintsRegistrar` and `@ImportRuntimeHints`. A missing hint fails at runtime, not at build time, so run the test suite as a native image (`nativeTest`). [Spring Native and GraalVM](../spring_native_graalvm/spring_native_graalvm.md) owns hints, the tracing agent, and build-time initialization.
 
 ### Startup: four options, not two
 
@@ -686,54 +542,7 @@ JIT tuning is almost always the wrong lever: tiered compilation is on by default
 
 ### N+1 Query Detection
 
-```yaml
-# application.yml
-spring:
-  jpa:
-    show-sql: true    # logs all SQL — use only in development/staging, not production
-    properties:
-      hibernate:
-        format_sql: true
-        # Statistics: shows number of queries, cache hits, connection acquisitions
-        generate_statistics: true
-
-logging:
-  level:
-    org.hibernate.stat: DEBUG
-    # Slow query log: queries taking longer than threshold
-    org.hibernate.SQL_SLOW: INFO
-```
-
-```java
-// Detecting N+1 with Hibernate statistics
-@Component
-public class QueryStats {
-
-    private final Statistics stats; // inject via SessionFactory.getStatistics()
-
-    @Scheduled(fixedDelay = 60_000)
-    public void logStats() {
-        log.info("Query count: {}, Entity fetches: {}, 2nd level cache hits: {}",
-            stats.getQueryExecutionCount(),
-            stats.getEntityFetchCount(),
-            stats.getSecondLevelCacheHitCount());
-        stats.clear();
-    }
-}
-
-// Fix N+1 with JOIN FETCH or EntityGraph
-// N+1 (broken pattern):
-List<Order> orders = orderRepo.findAll(); // 1 query for orders
-orders.forEach(o -> o.getItems().size()); // N queries for items
-
-// Fixed: JOIN FETCH
-@Query("SELECT o FROM Order o JOIN FETCH o.items WHERE o.status = :status")
-List<Order> findWithItems(@Param("status") String status);
-
-// Fixed: EntityGraph
-@EntityGraph(attributePaths = {"items", "customer"})
-List<Order> findByStatus(String status);
-```
+An N+1 shows up in a performance test as a request count that is flat but a query count that grows with the result size. Turn on `spring.jpa.properties.hibernate.generate_statistics=true` in a test or staging run and compare the statement count per request with the rows returned, or assert the count in a test. [Spring Data JPA](../spring_data_jpa/spring_data_jpa.md) owns the fixes: `JOIN FETCH`, `@EntityGraph`, batch fetching, and DTO projections.
 
 ---
 
@@ -767,12 +576,7 @@ List<Order> findByStatus(String status);
 
 ### @Cacheable Strategies
 
-| Strategy | Consistency | Complexity | Use When |
-|----------|------------|-----------|---------|
-| TTL-based expiry | Eventual (stale until TTL) | Low | Read-heavy, tolerate stale reads |
-| @CacheEvict on write | Strong on the cached key | Medium | Write events known, single service |
-| Event-driven invalidation | Strong | High | Multi-service, eventual consistency |
-| No cache | Perfect consistency | None | Write-heavy, small data, fast DB |
+TTL expiry, eviction on write, and event-driven invalidation trade staleness against complexity. [Spring Caching](../spring_caching/spring_caching.md) compares them.
 
 ### GraalVM Native vs JVM
 
@@ -882,61 +686,9 @@ public List<Order> getOrderReport() {
 }
 ```
 
-### Pitfall 2 — N+1 queries degrading response time (broken)
+### Pitfall 2 — N+1 queries degrading response time
 
-```java
-// BROKEN: lazy loading triggers N additional queries for each element in the list
-// @OneToMany(fetch = FetchType.LAZY) is the default — necessary for performance
-// but dangerous when iterated without JOIN FETCH
-
-@Entity
-public class Order {
-    @OneToMany(mappedBy = "order", fetch = FetchType.LAZY)
-    private List<OrderItem> items; // LAZY
-}
-
-@Service
-public class OrderService {
-
-    @Transactional
-    public List<OrderSummary> getOrderSummaries() {
-        List<Order> orders = orderRepo.findAll(); // 1 query: SELECT * FROM orders
-
-        return orders.stream()
-            .map(o -> {
-                // Each call to o.getItems() triggers a query: SELECT * FROM order_items WHERE order_id = ?
-                // For 100 orders: 1 + 100 = 101 queries
-                int total = o.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
-                return new OrderSummary(o.getId(), total);
-            })
-            .toList();
-    }
-}
-```
-
-```java
-// FIXED option A: JOIN FETCH in JPQL
-public interface OrderRepository extends JpaRepository<Order, Long> {
-
-    @Query("SELECT DISTINCT o FROM Order o JOIN FETCH o.items")
-    List<Order> findAllWithItems();
-    // Result: 1 query with JOIN — no N+1
-}
-
-// FIXED option B: EntityGraph
-@EntityGraph(attributePaths = {"items"})
-List<Order> findAll();
-// EntityGraph adds LEFT JOIN to the generated query
-
-// FIXED option C: DTO projection (most efficient — no entity graph needed)
-@Query("""
-    SELECT new com.rutik.OrderSummary(o.id, SUM(i.quantity))
-    FROM Order o JOIN o.items i
-    GROUP BY o.id
-    """)
-List<OrderSummary> findOrderSummaries();
-// Aggregation in DB — no object materialization, no N+1
-```
+A list endpoint loads 100 orders with one query, then touches each order's lazy `items` collection, which runs 100 more queries. At 5 ms each, a 20 ms endpoint becomes a 500 ms endpoint, and it holds a pooled connection for the whole time. [Spring Data JPA](../spring_data_jpa/spring_data_jpa.md) shows the broken code and the `JOIN FETCH`, `@EntityGraph`, and projection fixes.
 
 ### Pitfall 3 — HikariCP pool exhaustion from long-running transactions (broken)
 
@@ -1001,57 +753,9 @@ public class OrderService {
 }
 ```
 
-### Pitfall 4 — @Cacheable on a self-invoked method (broken)
+### Pitfall 4 — @Cacheable on a self-invoked method
 
-```java
-// BROKEN: @Cacheable is implemented via Spring AOP proxy
-// Calling a cached method from within the same bean (self-invocation) bypasses the proxy
-// The cache lookup never happens — every call goes to the database
-
-@Service
-public class ProductService {
-
-    @Cacheable("products")
-    public Product getProduct(Long id) {
-        return productRepo.findById(id).orElseThrow();
-    }
-
-    public List<Product> getProductsForOrder(List<Long> ids) {
-        return ids.stream()
-            .map(id -> getProduct(id)) // calls this.getProduct() -- bypasses proxy!
-            .toList(); // N database queries, no cache benefit
-    }
-}
-```
-
-```java
-// FIXED option A: inject self-reference to go through proxy
-
-@Service
-public class ProductService {
-
-    @Autowired
-    private ProductService self;
-
-    @Cacheable("products")
-    public Product getProduct(Long id) {
-        return productRepo.findById(id).orElseThrow();
-    }
-
-    public List<Product> getProductsForOrder(List<Long> ids) {
-        return ids.stream()
-            .map(id -> self.getProduct(id)) // goes through proxy -> cache works
-            .toList();
-    }
-}
-
-// FIXED option B: extract cached method to a separate CacheService bean
-@Service
-public class ProductCacheService {
-    @Cacheable("products")
-    public Product getProduct(Long id) { ... }
-}
-```
+A method calls `this.getProduct(id)` on its own `@Cacheable` method, so the call skips the proxy and every request hits the database. The cache hit ratio stays at zero while the code looks right. [Spring Caching](../spring_caching/spring_caching.md) and [Spring Proxies](../spring_proxies/spring_proxies.md) cover the fixes.
 
 ### Pitfall 5 — maxLifetime exceeding database connection timeout (broken)
 
@@ -1118,9 +822,15 @@ The HikariCP-recommended formula for OLTP workloads is: poolSize = (numCores * 2
 **Short:** It defers bean creation to first access instead of startup, cutting startup time at the cost of late-fail errors.
 It configures all Spring beans to be created on first access rather than at ApplicationContext startup. This reduces startup time because the majority of beans are never needed during JVM initialization; they are created on the first request that exercises their code path. Typical startup time reduction is 40-70% for large applications. The risk is late-fail behavior: misconfigurations (missing required properties, unsatisfied dependencies, failed @PostConstruct methods) that would normally surface as startup errors are deferred until the first request triggers the problematic bean's creation. This means a misconfigured deployment may appear healthy (readiness probe passes) but fail on the first real request. A second cost is a slow first request: expensive beans (HikariCP pool setup, cache warm-up) now initialise inside a user request. Mitigate by running integration tests in CI that exercise all beans before production deployment, or by selectively annotating critical beans with @Lazy(false) to force eager initialization.
 
-**Q: How does @Cacheable work internally, and why does self-invocation bypass the cache?**
-**Short:** @Cacheable works via an AOP proxy; self-invocation bypasses that proxy so the cache is never consulted.
-@Cacheable is implemented using Spring AOP. Spring creates a proxy wrapping the bean. When an external caller invokes a @Cacheable method, the call goes through the proxy, which checks the cache. On a hit, the proxy returns the cached value without invoking the real method. On a miss, the proxy invokes the real method, stores the result in the cache, and returns it. Self-invocation bypasses the proxy: when a method in the same bean calls another @Cacheable method using this.method(), it directly invokes the target class, not the proxy. The cache is never consulted. To fix this, inject a self-reference to the proxied bean (via @Autowired private ServiceClass self), or extract the cached method to a separate Spring bean so all calls go through a proxy.
+**Q: How do you find which beans make Spring Boot startup slow?**
+**Short:** Record startup steps with a BufferingApplicationStartup and read the slowest bean instantiations from the /actuator/startup endpoint.
+
+Set `app.setApplicationStartup(new BufferingApplicationStartup(2048))` on the `SpringApplication` before `run()`. The context then records a step for each phase, including one `spring.beans.instantiate` step per bean with its duration, and `/actuator/startup` returns them as JSON (Boot 2.4+). Sort by duration: the usual culprits are a bean that opens a remote connection in `@PostConstruct`, a large classpath scan, and Hibernate building metadata for hundreds of entities. For a lower-overhead view in production, `FlightRecorderApplicationStartup` writes the same steps as JFR events. Fix the slow bean itself (move remote calls after `ApplicationReadyEvent`, narrow the scan) before you reach for `spring.main.lazy-initialization`, which only moves the cost to the first request.
+
+**Q: What does HikariCP's `leakDetectionThreshold` do, and when should you turn it on?**
+**Short:** It logs a warning with the borrowing stack trace when a connection stays out of the pool longer than the threshold, which finds code that holds connections too long.
+
+`spring.datasource.hikari.leak-detection-threshold` is off by default (0). Set it to a value in milliseconds, at least 2000, and HikariCP logs "Connection leak detection triggered" with the stack trace of the code that borrowed a connection and did not return it within that time. It does not close or reclaim the connection, it only reports. Turn it on when the pool shows `hikaricp.connections.pending` above zero with low database load, which points to connections held idle: a transaction that spans a remote HTTP call, a `@Transactional` method that streams a large result, or a connection opened by hand and never closed. Set the threshold above your slowest legitimate transaction, for example 10 s, so it reports only real offenders.
 
 **Q: What is the difference between virtual threads and WebFlux for achieving high concurrency in Spring Boot?**
 **Short:** Virtual threads keep the synchronous programming model, while WebFlux requires a non-blocking reactive rewrite.
@@ -1146,10 +856,6 @@ Spring Boot sets `spring.jpa.open-in-view=true` by default and logs a startup wa
 **Q: What still pins a virtual thread to its carrier thread in a Spring Boot service, and how do you detect it?**
 **Short:** Only a blocking JNI or Foreign Function & Memory call still pins a virtual thread to its carrier thread.
 Only a native frame pins: a JNI method or a Foreign Function & Memory downcall that blocks while it is on the virtual thread's stack. While pinned, the carrier platform thread cannot run any other virtual thread, so throughput collapses to `carriers / blocking_time` — on an 8-vCPU pod with a 100 ms native call that is roughly 80 requests/sec regardless of load. Detect it with the `jdk.VirtualThreadPinned` JFR event, which is enabled by default at a 20 ms threshold and reports the blocking operation, the pinning reason, and the carrier thread; corroborate with `VirtualThreadSchedulerMXBean`, where `getMountedVirtualThreadCount()` pegged at `getParallelism()` while `getQueuedVirtualThreadCount()` climbs means carrier starvation whatever the cause. Micrometer's `micrometer-java21` module publishes both as `jvm.threads.virtual.pinned` and `jvm.threads.virtual.*` gauges. The fix is to route the native blocking call through a small, explicitly sized platform-thread executor so the virtual thread parks on a `Future` instead of holding a carrier. Note what is no longer a cause: `synchronized` and `Object.wait()` stopped pinning in Java 24 under JEP 491, so choose `synchronized` or `ReentrantLock` on the merits (fairness, timed or interruptible acquisition, read-write separation), not to avoid pinning.
-
-**Q: How does the @Cacheable TTL strategy affect consistency and what patterns reduce stale read risk?**
-**Short:** TTL-based caching risks stale reads proportional to TTL length; @CacheEvict on writes restores strong consistency.
-TTL-based cache expiry means cached values are served for up to TTL seconds after they are written — during this window, readers may see stale data if the source record changed. The risk is proportional to TTL length and update frequency. Patterns to reduce stale reads: (1) @CacheEvict on write operations — immediately removes the cache entry when data changes, forcing the next read to go to the database. This provides strong consistency for single-service scenarios. (2) Short TTL for volatile data — exchange rates at 30 seconds, product prices at 5 minutes, user profiles at 30 minutes. (3) Event-driven cache invalidation — another service publishing a change event triggers a cache eviction listener. (4) Cache-aside with version checking — include a version number in the cache key; when data changes, the version increments and old keys are naturally abandoned. Never cache data that must be strongly consistent (bank balances, inventory counts during checkout) — the complexity of maintaining cache consistency under concurrent writes exceeds the performance benefit.
 
 **Q: What does server.tomcat.threads.max control and when should it be changed?**
 **Short:** server.tomcat.threads.max caps concurrent in-flight requests, since a blocked I/O thread still occupies its slot.
@@ -1505,7 +1211,10 @@ spring:
 
 ## Related / See Also
 
-- [Spring Boot Actuator](../spring_boot_actuator/spring_boot_actuator.md) — metrics, GraalVM native
+- [Spring Boot Actuator](../spring_boot_actuator/spring_boot_actuator.md): HikariCP, cache, and JVM metrics, and the `/actuator/startup` endpoint
+- [Spring Caching](../spring_caching/spring_caching.md): `@Cacheable`, TTLs, and stampede protection
+- [Spring Data JPA](../spring_data_jpa/spring_data_jpa.md): N+1 fixes, fetch strategies, and open-in-view
+- [Spring Native and GraalVM](../spring_native_graalvm/spring_native_graalvm.md): AOT hints and the native-image build
 - [Observability & Tracing](../observability_and_tracing/observability_and_tracing.md) — tracing overhead
 - [Structured Concurrency & Loom (Java)](../../java/structured_concurrency_and_loom/structured_concurrency_and_loom.md) — virtual threads, pinning, carrier threads
 - [Performance Profiling](../../backend/performance_profiling/performance_profiling.md) — JFR, async-profiler, flame graphs, and profiling methodology behind the JVM tuning in this module

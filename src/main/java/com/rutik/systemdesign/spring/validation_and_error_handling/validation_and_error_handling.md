@@ -355,12 +355,11 @@ public ResponseEntity<Product> create(@Validated(OnCreate.class) @RequestBody Pr
 }
 ```
 
-### 6.7 API Versioning Strategies
+### 6.7 Version Errors
 
-A related concern to error handling: how to evolve the API contract without breaking existing clients.
+API versioning raises its own client errors: a request with no version fails with `MissingApiVersionException`, and one naming a version no handler declares fails with `InvalidApiVersionException`. Both map to 400 and render as `ProblemDetail` like any other built-in exception. [Request Handling](../request_handling/request_handling.md) owns versioning itself: the resolver choice, `version = "1.2+"` baselines, and deprecation headers.
 
-| Strategy | Implementation | Pros | Cons |
-|---|---|---|---|
+---|---|---|---|
 | URI versioning | `/v1/orders`, `/v2/orders` | Explicit, cache-friendly | URL proliferation; clients must update |
 | Header versioning | `Accept: application/vnd.myapi.v2+json` | Clean URIs | Harder to test in browser |
 | Query param | `?version=2` | Simple | Pollutes query strings |
@@ -458,7 +457,7 @@ public class ProductService {
 If `@ControllerAdvice` only handles `MethodArgumentNotValidException` (MVC-level), `ConstraintViolationException` from `@Validated` on a service will propagate as a 500. Add a separate `@ExceptionHandler(ConstraintViolationException.class)` to map it to 400.
 
 ### Pitfall 4: Validation in @Async method — no transaction context
-If a `@Validated` service method is called via `@Async`, the validation AOP proxy runs on the async thread. Spring binds transactions to the thread, so the caller's transaction is not available there. If the validator needs a DB lookup (like `UniqueEmailValidator`), it must open its own — annotate the validator's repository method `@Transactional(readOnly = true)`, which uses the default `REQUIRED` propagation and therefore starts a transaction when none is bound. `SUPPORTS` would run non-transactionally instead, which is exactly the failure you are trying to avoid.
+If a `@Validated` service method is called via `@Async`, the validation AOP proxy runs on the async thread. Spring binds transactions to the thread, so the caller's transaction is not available there. If the validator needs a DB lookup (like `UniqueEmailValidator`), it must open its own — annotate the validator's repository method `@Transactional(readOnly = true)`, which uses the default `REQUIRED` propagation and therefore starts a transaction when none is bound. `SUPPORTS` would run non-transactionally instead, which is exactly the failure you are trying to avoid. [Spring Events and Scheduling](../spring_events_and_scheduling/spring_events_and_scheduling.md) covers `@Async` executors, and [Spring Transactions](../spring_transactions/spring_transactions.md) covers propagation.
 
 ### Pitfall 5: `@ControllerAdvice` never registered because it sits outside the component scan
 A `@ControllerAdvice` with no attributes applies to every controller in the context. It fails when the advice class itself lives outside the `@SpringBootApplication` package tree: component scanning never creates the bean, so no controller gets its handlers and errors fall through to `/error`. `basePackages` on `@ControllerAdvice` only narrows which controllers the advice covers. It does not make the advice visible. Move the class under the application package, or `@Import` it.
@@ -513,12 +512,12 @@ Create an annotation (e.g., `@UniqueEmail`) with `@Constraint(validatedBy = Uniq
 **Q: Where does a `ConstraintViolationException` go when the `@Validated` method is also `@Async`?**
 **Short:** The async interceptor runs first, so validation fails on the executor thread and the caller never sees the exception; a void method only logs it.
 
-`AsyncAnnotationBeanPostProcessor` puts its interceptor at the front of the proxy's advisor chain, ahead of the method-validation interceptor. The call is handed to the executor first, and the constraints are checked there. For a `void` method the `ConstraintViolationException` goes to the `AsyncUncaughtExceptionHandler`, which by default only logs it, so the caller gets no error and the invalid input looks accepted. For a `CompletableFuture` return type the future completes exceptionally, and the caller sees the error only if it inspects the future. Validate before the async boundary: check the input in the synchronous caller, or put the constraints on a `@Validated` bean that then calls a separate `@Async` bean.
+`AsyncAnnotationBeanPostProcessor` puts its interceptor at the front of the proxy's advisor chain, ahead of the method-validation interceptor. The call is handed to the executor first, and the constraints are checked there. For a `void` method the `ConstraintViolationException` goes to the `AsyncUncaughtExceptionHandler`, which by default only logs it, so the caller gets no error and the invalid input looks accepted. For a `CompletableFuture` return type the future completes exceptionally, and the caller sees the error only if it inspects the future. Validate before the async boundary: check the input in the synchronous caller, or put the constraints on a `@Validated` bean that then calls a separate `@Async` bean. [Spring Events and Scheduling](../spring_events_and_scheduling/spring_events_and_scheduling.md) covers `AsyncUncaughtExceptionHandler` and the `@Async` executor.
 
 **Q: What is `ProblemDetail` and what problem does it solve?**
 **Short:** ProblemDetail implements RFC 9457, giving every error response a consistent type, title, status, detail, and instance structure.
 
-`ProblemDetail` (`org.springframework.http.ProblemDetail`) is Spring's implementation of RFC 9457 "Problem Details for HTTP APIs." Without it, error response bodies drift apart across a codebase — some APIs returned `{message: "..."}`, others returned `{error: "...", status: 400}`, with no standard structure. RFC 9457 defines: `type` (URI identifying the error kind), `title` (human-readable summary), `status` (HTTP status), `detail` (specific description for this occurrence), `instance` (URI of the specific request that failed), plus extensible custom properties. `ProblemDetail` lets `@ExceptionHandler` methods return a structured, machine-readable body without reinventing the format. Spring Boot auto-applies it to built-in Spring exceptions (`MethodArgumentNotValidException`, `HttpMessageNotReadableException`, etc.) when `spring.mvc.problemdetails.enabled=true`.
+`ProblemDetail` (`org.springframework.http.ProblemDetail`) is Spring's implementation of RFC 9457 "Problem Details for HTTP APIs." Without it, error response bodies drift apart across a codebase — some APIs returned `{message: "..."}`, others returned `{error: "...", status: 400}`, with no standard structure. RFC 9457 defines: `type` (URI identifying the error kind), `title` (human-readable summary), `status` (HTTP status), `detail` (specific description for this occurrence), `instance` (URI of the specific request that failed), plus extensible custom properties. `ProblemDetail` lets `@ExceptionHandler` methods return a structured, machine-readable body without reinventing the format. Spring Boot auto-applies it to built-in Spring exceptions (`MethodArgumentNotValidException`, `HttpMessageNotReadableException`, etc.) when `spring.mvc.problemdetails.enabled=true`. Build one yourself with `ProblemDetail.forStatus(HttpStatus.NOT_FOUND)`, or throw `ResponseStatusException` or a subclass of `ErrorResponseException` and Spring renders the body for you.
 
 **Q: How does `@ControllerAdvice` determine which controllers it applies to?**
 **Short:** @ControllerAdvice applies globally by default but can be scoped to packages, specific controllers, or annotation types.
@@ -534,11 +533,6 @@ Bean Validation is field-level and stateless — it cannot express: "If `discoun
 **Short:** Spring logs and discards the handler's own exception, then resolves the original one through the remaining resolvers, usually ending in a 500 from /error.
 
 If the `@ExceptionHandler` method itself throws an exception, `ExceptionHandlerExceptionResolver` logs it as a warning ("Failure in @ExceptionHandler") and discards it. Resolution then continues with the original exception: `ResponseStatusExceptionResolver` and `DefaultHandlerExceptionResolver` get a turn, and an application exception that neither maps reaches the container (Tomcat/Jetty), where Spring Boot's `/error` returns a 500 with a minimal body. To prevent this: wrap `@ExceptionHandler` bodies in try/catch; return a safe default `ProblemDetail` with status 500 if the handler itself encounters an unexpected error. This is particularly important for database calls inside exception handlers (e.g., `UniqueEmailValidator` calling the DB in response to a validation error).
-
-**Q: How does the HandlerExceptionResolver chain work in Spring MVC?**
-**Short:** Spring MVC resolves exceptions through an ordered chain of HandlerExceptionResolver, starting with @ExceptionHandler processing.
-
-Spring MVC resolves exceptions through a chain of `HandlerExceptionResolver` implementations, consulted in order: (1) `ExceptionHandlerExceptionResolver` — processes `@ExceptionHandler` methods in `@ControllerAdvice`; (2) `ResponseStatusExceptionResolver` — processes `@ResponseStatus` annotations on exception classes; (3) `DefaultHandlerExceptionResolver` — handles Spring-specific exceptions (`NoHandlerFoundException`, `HttpRequestMethodNotSupportedException`, `HttpMediaTypeNotSupportedException`, `MethodArgumentNotValidException`, etc.) and maps them to the right status. `SimpleMappingExceptionResolver` (exception class name to view name) is not registered by default and is only useful for server-rendered views. If no resolver handles the exception, Spring passes it to the servlet container (`response.sendError(500)`). `ResponseEntityExceptionHandler` (extended by custom `@ControllerAdvice`) hooks into `(1)`.
 
 **Q: How would you validate a `@RequestParam` or `@PathVariable` (not a request body)?**
 **Short:** Put the constraint on the parameter; Spring MVC 6.1+ validates it itself and throws HandlerMethodValidationException, so drop class-level @Validated.
@@ -583,7 +577,7 @@ class OrderControllerValidationTest {
     }
 }
 ```
-Verify `Content-Type: application/problem+json` — the RFC 9457 media type. `ProblemDetail` serialises to this content type.
+Verify `Content-Type: application/problem+json` — the RFC 9457 media type. `ProblemDetail` serialises to this content type. For a faster test, `@WebMvcTest(OrderController.class)` loads only the web layer. [Spring Testing](../spring_testing/spring_testing.md) compares the slices with a full `@SpringBootTest`.
 
 **Q: What is `@AssertTrue` / `@AssertFalse` and when is it useful for cross-field validation?**
 **Short:** @AssertTrue on a boolean method gives lightweight cross-field validation without writing a full custom ConstraintValidator.
@@ -797,7 +791,8 @@ nothing about the code changed.
 
 ## Related / See Also
 
-- [Request Handling](../request_handling/request_handling.md) — @ControllerAdvice, ProblemDetail
+- [Request Handling](../request_handling/request_handling.md): binding, API versioning
 - [Spring MVC Architecture](../spring_mvc_architecture/spring_mvc_architecture.md) — HandlerExceptionResolver
+- [Spring Testing](../spring_testing/spring_testing.md): `@WebMvcTest` and MockMvc for validation tests
 - [Case Study: Multi-Tenant API](../case_studies/design_multitenant_api.md) — tenant-aware error responses
 - [REST API Design](../../backend/rest_api_design/rest_api_design.md) — error response contracts, RFC 9457 in the broader REST API design context

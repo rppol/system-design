@@ -926,3 +926,11 @@ A: Too short, and a legitimately slow-but-still-running request (a provider call
 - [Testcontainers and Test Strategy](cross_cutting/testcontainers_and_test_strategy.md) — integration tests with `PostgreSQLContainer` + `KafkaContainer` verifying exactly-once outbox delivery and idempotency under concurrent retries.
 - [Resilience4j Patterns](cross_cutting/resilience4j_patterns.md) — circuit breaker wrapping payment provider call; prevents cascade failure if Stripe/Braintree is slow.
 - [Idempotency and Exactly-Once Money Movement](../../fintech/idempotency_and_exactly_once_money_movement/idempotency_and_exactly_once_money_movement.md): the key chain from client key to rail reference, the unknown outcome after a PSP timeout, and the per-rail retry rules, in `fintech/`.
+
+---
+
+## Related / See Also
+
+- [`spring_transactions`](../spring_transactions/spring_transactions.md): isolation levels and rollback rules behind the idempotency-key insert.
+- [`spring_data_jpa`](../spring_data_jpa/spring_data_jpa.md): JPA optimistic and pessimistic locking, the alternatives to the advisory lock in §4.3.
+- [`spring_messaging`](../spring_messaging/spring_messaging.md): the outbox relay and exactly-once limits in Kafka.

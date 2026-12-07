@@ -763,7 +763,7 @@ workload.
 
 ---
 
-## See Also
+## Related / See Also
 
 - [spring_performance](../spring_performance/spring_performance.md) — JVM-side startup/throughput
   tuning, lazy init, virtual threads (the non-native levers).

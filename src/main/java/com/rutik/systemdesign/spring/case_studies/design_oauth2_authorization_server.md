@@ -935,3 +935,11 @@ which would let an attacker degrade service for legitimate clients as a side eff
 - [Testcontainers and Test Strategy](cross_cutting/testcontainers_and_test_strategy.md) — integration testing OAuth2 flows with a real `PostgreSQLContainer` for token storage.
 - [OTel Observability for Spring](cross_cutting/otel_observability_for_spring.md) — distributed tracing of token issuance; `@Observed` on token generation methods.
 - [Resilience4j Patterns](cross_cutting/resilience4j_patterns.md) — circuit breaker protecting resource server JWKS re-fetch; retry + timeout for token introspection endpoint.
+
+---
+
+## Related / See Also
+
+- [`spring_security_jwt_oauth`](../spring_security_jwt_oauth/spring_security_jwt_oauth.md): the resource-server side: JWT validation, JWKS caching, audience checks.
+- [`spring_security_architecture`](../spring_security_architecture/spring_security_architecture.md): `FilterChainProxy` and the ordered `SecurityFilterChain` beans the server registers.
+- [`spring_session`](../spring_session/spring_session.md): the login session behind the authorization endpoint (Principal path).

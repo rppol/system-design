@@ -771,3 +771,12 @@ in the `Retry-After` header by returning a value slightly above the true reset t
 - [OTel Observability for Spring](cross_cutting/otel_observability_for_spring.md) — distributed tracing across the rate-limit filter; `@Observed` on `tryAcquire()`.
 - [Zero-Downtime Deploys and Config](cross_cutting/zero_downtime_deploys_and_config.md) — hot-reloading rate-limit configurations via `@RefreshScope` without losing Redis key state.
 - [Testcontainers and Test Strategy](cross_cutting/testcontainers_and_test_strategy.md) — integration tests using `GenericContainer<>("redis:8")` to verify Lua script correctness end-to-end.
+
+---
+
+## Related / See Also
+
+- [`filters_and_interceptors`](../filters_and_interceptors/filters_and_interceptors.md): `OncePerRequestFilter` and where the limiter sits in the chain.
+- [`spring_data_nosql`](../spring_data_nosql/spring_data_nosql.md): `RedisTemplate` and `StringRedisTemplate`, serializers, and `RedisScript` execution.
+- [`spring_caching`](../spring_caching/spring_caching.md): Redis connection setup shared with the cache layer.
+- [`spring_cloud_patterns`](../spring_cloud_patterns/spring_cloud_patterns.md): the Resilience4j `RateLimiter` and the Gateway `RequestRateLimiter` filter.

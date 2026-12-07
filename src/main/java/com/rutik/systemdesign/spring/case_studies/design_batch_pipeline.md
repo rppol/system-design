@@ -919,3 +919,11 @@ A: Before 6.0, stopping a hung job meant either waiting out the stuck partition 
 **Short:** The job now runs on an in-memory resourceless job repository, so no step state survives the JVM and there is nothing to restart from.
 
 A: Check whether `DefaultBatchConfiguration` is in play. Spring Batch 6 changed its default job repository to `ResourcelessJobRepository` — an in-memory, non-durable implementation — rather than defaulting to a JDBC-backed one as earlier versions effectively did through autoconfiguration. A job that relies on `@EnableBatchProcessing`'s defaults without switching to `JdbcDefaultBatchConfiguration` (or the store-specific `@EnableJdbcJobRepository`) gets a repository that forgets every `StepExecution` the moment the JVM exits — which looks exactly like a restart bug, because functionally it is one: there is nothing durable left to restart from. On Spring Boot the same symptom has a second cause: the plain `spring-boot-starter-batch` gives an in-memory repository, and only `spring-boot-starter-batch-jdbc` auto-configures the JDBC one. This job's entire design depends on `JobRepository` durability (§1, §4.1), so a JDBC repository against the same PostgreSQL instance as the business data is not optional configuration, it is the mechanism the whole restart story rests on.
+
+---
+
+## Related / See Also
+
+- [`spring_batch`](../spring_batch/spring_batch.md): `JobRepository`, `JobOperator`, the chunk model, `@StepScope`, skip and retry, partitioning.
+- [`spring_transactions`](../spring_transactions/spring_transactions.md): the transaction that wraps each chunk commit.
+- [`spring_performance`](../spring_performance/spring_performance.md): HikariCP pool sizing for the chunk and metadata connections.

@@ -926,3 +926,11 @@ A: Three things change, none of them at the application's `@Cacheable` call site
 **Short:** The last @CachePut to arrive wins, which may not be the latest database write, so concurrent updates need optimistic locking in the database.
 
 A: Whichever `@CachePut` completes last wins in both L1 and L2 — there is no ordering guarantee across instances, so a genuine race produces a correctness gap: the loser's write is silently lost from the cache even though it may have been the more recent one from the caller's perspective (clock skew and network jitter mean "last to arrive at Redis" is not the same as "last committed at the DB"). For most catalog and pricing data this is acceptable because the database remains the source of truth and the cache is eventually consistent with it. Where it is not acceptable — concurrent updates to the same entity from two instances that must not silently clobber each other — the fix belongs at the database layer (optimistic locking with a version column, §5's write-pattern table) rather than in the cache: reject the losing DB write with an `OptimisticLockException`, and only then does `@CachePut` run, on the write that actually succeeded.
+
+---
+
+## Related / See Also
+
+- [`spring_caching`](../spring_caching/spring_caching.md): `@Cacheable`, `RedisCacheManager` TTLs, stampede prevention.
+- [`spring_data_nosql`](../spring_data_nosql/spring_data_nosql.md): `RedisTemplate`, serializers and Lua script execution.
+- [`spring_proxies`](../spring_proxies/spring_proxies.md): why a `@Cacheable` call from inside the same bean skips the cache.

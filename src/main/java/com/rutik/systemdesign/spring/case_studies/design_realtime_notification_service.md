@@ -987,3 +987,11 @@ Pitfall 1 (subscriptions not re-registered after a Redis reconnect) before produ
 - [Resilience4j Patterns](cross_cutting/resilience4j_patterns.md) — circuit breaker protecting Redis Pub/Sub publish; bulkhead limiting concurrent Kafka consumer threads.
 - [Zero-Downtime Deploys and Config](cross_cutting/zero_downtime_deploys_and_config.md) — graceful pod shutdown draining WebSocket connections before termination; `preStop: sleep 5` + client reconnect jitter.
 - [Testcontainers and Test Strategy](cross_cutting/testcontainers_and_test_strategy.md) — integration tests with `RedisContainer` + `KafkaContainer` verifying end-to-end notification delivery and reconnect replay.
+
+---
+
+## Related / See Also
+
+- [`spring_websocket_stomp`](../spring_websocket_stomp/spring_websocket_stomp.md): the handshake, the external broker relay, and scaling with sticky sessions.
+- [`spring_messaging`](../spring_messaging/spring_messaging.md): the `@KafkaListener` that feeds the fan-out.
+- [`spring_webflux`](../spring_webflux/spring_webflux.md): SSE streams and backpressure.

@@ -923,3 +923,11 @@ A: The outbox table structure stays identical — only the publishing mechanism 
 **Q: How do you test the saga end-to-end in a CI pipeline without a real Kafka cluster?**
 
 A: Two approaches. Unit: use `@EmbeddedKafka` (Spring Kafka Test) for fast in-process tests; topics are created automatically, no external process needed. Integration: use Testcontainers' `KafkaContainer` with the `apache/kafka` image — starts a real broker in Docker, exercises partitioning, rebalancing, and DLT routing that `@EmbeddedKafka` does not. For saga testing, write an event to the outbox, trigger the outbox poller manually via `@Autowired OutboxEventPublisher; publisher.publishPendingEvents()`, then assert saga state transitions. Testcontainers also enables testing Debezium CDC pipelines by adding a PostgreSQL container with logical replication enabled. See: [Testcontainers and test strategy](./cross_cutting/testcontainers_and_test_strategy.md).
+
+---
+
+## Related / See Also
+
+- [`spring_messaging`](../spring_messaging/spring_messaging.md): `@KafkaListener`, the transactional outbox, idempotent consumers, dead-letter topics.
+- [`spring_transactions`](../spring_transactions/spring_transactions.md): the local transaction that writes the outbox row with the business row.
+- [`spring_events_and_scheduling`](../spring_events_and_scheduling/spring_events_and_scheduling.md): `@TransactionalEventListener` and `@Scheduled` relay jobs with ShedLock.

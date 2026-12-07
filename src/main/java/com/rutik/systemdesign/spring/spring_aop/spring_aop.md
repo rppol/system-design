@@ -504,10 +504,10 @@ Spring AOP is proxy-based runtime weaving limited to method execution on Spring-
 
 `@Transactional` is implemented by `TransactionInterceptor`, which is registered as an AOP `@Around` advice via `AnnotationTransactionAttributeSource`. When the container detects a `@Transactional` bean, `AnnotationAwareAspectJAutoProxyCreator` wraps it in a proxy. On each method call, `TransactionInterceptor.invoke()` checks the method's transaction attributes, starts/joins/suspends a transaction, calls `proceed()`, then commits or rolls back. This is why `@Transactional` on private methods is silently ignored — the proxy cannot intercept them.
 
-**Q: How do you control the order in which multiple aspects apply to the same method?**
-**Short:** Annotating aspect classes with @Order controls nesting, with lower values wrapping further outside.
+**Q: What does the @Order / Ordered annotation control when multiple aspects match the same join point, and how do advice types nest?**
+**Short:** Lower @Order values wrap aspects further outside, nesting them like stacked try-finally blocks.
 
-Use `@Order(n)` on the aspect class — lower numbers have higher priority and run as the outermost wrapper in `@Around` advice (their `before` logic runs first; their `after` logic runs last). If no `@Order` is specified, order is undefined and may differ across JVM runs. For Spring's built-in aspects: Security (highest priority) → Transaction (middle) → Application aspects (varies). Use `Ordered.HIGHEST_PRECEDENCE` and `Ordered.LOWEST_PRECEDENCE` for clear semantics.
+`@Order` controls the *outer-to-inner* nesting of aspects: a lower order value wraps further outside, so its `@Around`/`@Before` runs first and its `@After`/`@AfterReturning` runs last (like nested try-finally blocks). Within a single aspect, the advice precedence is `@Around` (before `proceed`) → `@Before` → target method → `@AfterReturning`/`@AfterThrowing` → `@After`. Put `@Order(n)` on the aspect class, or implement `Ordered`. Without explicit ordering, the order of aspects is undefined and may differ across JVM runs, which causes subtle bugs — e.g. a transaction aspect and a caching aspect whose relative order changes whether the cache sees committed data. Spring's built-in interceptors follow the same rule: method security runs outside the transaction interceptor, which defaults to `Ordered.LOWEST_PRECEDENCE`, and application aspects fall where their order puts them. Use `Ordered.HIGHEST_PRECEDENCE` and `Ordered.LOWEST_PRECEDENCE` for clear semantics. Always order interacting aspects explicitly.
 
 **Q: What is the difference between @Before and the "before" part of @Around?**
 **Short:** @Before cannot block execution, but the pre-proceed code in @Around can skip or alter the call.
@@ -524,6 +524,11 @@ Spring AOP only operates within a single `ApplicationContext`. A `BeanPostProces
 
 The target method is never invoked. The advice return value (or null if no return statement) is returned to the caller. No exception from the method propagates. This silently breaks the application — all methods matching the pointcut return null and execute no business logic. This is a dangerous bug with no compile-time or startup warning. Always call `pjp.proceed()` in `@Around` advice unless intentionally short-circuiting (e.g., cache hit, circuit breaker open, circuit is returning cached response).
 
+**Q: Can `@AfterThrowing` advice stop an exception from reaching the caller?**
+**Short:** No, @AfterThrowing only observes the exception and can replace it by throwing another one, so only @Around can catch and swallow it.
+
+`@AfterThrowing(pointcut = "serviceMethods()", throwing = "ex")` runs after the target throws, and the exception keeps propagating when the advice returns. The type of the `ex` parameter also filters the match: an advice method that takes `DataAccessException ex` runs only for that type and its subclasses. If the advice itself throws, that new exception replaces the original, which is how an exception-translation aspect turns a `SQLException` into a domain exception. To swallow the exception or return a fallback value, you need `@Around` with a `try`/`catch` around `pjp.proceed()`. Before you do that, remember that a swallowed exception never reaches the transaction interceptor, so the transaction commits.
+
 **Q: How does Spring AOP handle exceptions thrown by @Around advice?**
 **Short:** An uncaught exception from proceed() propagates normally and still triggers AfterThrowing advice.
 
@@ -533,11 +538,6 @@ If `@Around` advice calls `pjp.proceed()` and the target throws an exception, an
 **Short:** within matches by package or class name, while @within matches classes carrying a given annotation.
 
 `within(com.example.service..*)` matches all method executions in classes within the specified package. `@within(com.example.annotation.Monitored)` matches all method executions in classes that are annotated with `@Monitored`. The difference: `within` matches by package/class name; `@within` matches by annotation on the class. Similarly, `@annotation` matches by annotation on the method. Use `@within` when you want to apply advice to all methods of annotated classes (e.g., all methods in `@RestController` classes).
-
-**Q: How do you get access to the annotation instance's attributes inside advice?**
-**Short:** Binding the annotation as a matching-named advice parameter exposes its attribute values.
-
-Bind the annotation type as a parameter to the advice method and reference it in the pointcut. For `@Around("@annotation(myAnnotation)")` where `myAnnotation` is the parameter name (must match!), Spring binds the actual annotation instance to that parameter. Then `myAnnotation.attribute()` accesses the value. This is how `@Retryable(maxAttempts=3)` works — the retry aspect reads `maxAttempts` directly from the annotation instance passed to `@Around`.
 
 **Q: What is the performance cost of Spring AOP?**
 **Short:** Spring AOP proxy dispatch costs only a few nanoseconds per call, not a real-world bottleneck.
@@ -562,17 +562,17 @@ Use AspectJ when: (1) you need to advise non-Spring objects (domain objects, val
 **Q: Why does self-invocation bypass AOP advice, and how do you fix it?**
 **Short:** Self-invocation bypasses AOP because internal calls run through the raw target, not the proxy.
 
-Because the advice lives on the *proxy*, not on the target object. When method `a()` calls `this.b()` inside the same bean, `this` is the raw target instance, not the proxy, so the call never passes through the interceptor chain and `b()`'s advice (e.g. `@Transactional`, `@Cacheable`, a custom aspect) silently does not run. The cleanest fix is to move `b()` into a separate bean so the call crosses a proxy boundary; alternatives are injecting a self-reference (`@Autowired` of your own type, or `ObjectProvider`), or `AopContext.currentProxy()` with `exposeProxy=true`. This is the single most common AOP bug in production and applies to every proxy-based annotation, not just AOP aspects.
-
-**Q: What does the @Order / Ordered annotation control when multiple aspects match the same join point, and how do advice types nest?**
-**Short:** Lower @Order values wrap aspects further outside, nesting them like stacked try-finally blocks.
-
-`@Order` controls the *outer-to-inner* nesting of aspects: a lower order value wraps further outside, so its `@Around`/`@Before` runs first and its `@After`/`@AfterReturning` runs last (like nested try-finally blocks). Within a single aspect, the advice precedence is `@Around` (before `proceed`) → `@Before` → target method → `@AfterReturning`/`@AfterThrowing` → `@After`. Without explicit ordering, the order of aspects is undefined, which causes subtle bugs — e.g. a transaction aspect and a caching aspect whose relative order changes whether the cache sees committed data. Always order interacting aspects explicitly.
+Because the advice lives on the *proxy*, not on the target object. When method `a()` calls `this.b()` inside the same bean, `this` is the raw target instance, so a custom aspect on `b()` silently does not run. The cleanest fix is to move `b()` into a separate bean so the call crosses a proxy boundary. [Spring Proxies](../spring_proxies/spring_proxies.md) covers the mechanism and every other fix (self-injection, `AopContext.currentProxy()`, AspectJ weaving).
 
 **Q: Can an aspect advise another aspect, and what happens with proxying of final classes or methods?**
 **Short:** CGLIB cannot proxy final classes or final, private, or static methods, so advice on those never applies.
 
 An aspect bean is itself a Spring bean and can in principle be matched by another aspect's pointcut, but you normally exclude aspects from pointcuts to avoid recursion and surprises. The proxying limitation is more important in practice: CGLIB subclasses the target, so it cannot proxy a `final` class or override a `final`/`private`/`static` method — advice on those simply does not apply (and a `final` class with no interface fails proxy creation). JDK dynamic proxies only proxy interface methods, so a `public` method not declared on an interface is not advised. Knowing these limits explains many "my aspect didn't fire" mysteries.
+
+**Q: What is an introduction (`@DeclareParents`) in Spring AOP?**
+**Short:** An introduction makes the proxy implement an extra interface, with a default implementation class, on beans that never declared it.
+
+An introduction adds a new interface to advised beans instead of wrapping their methods. In an `@Aspect`, declare a static field: `@DeclareParents(value = "com.example.service.*+", defaultImpl = DefaultUsageTracked.class) public static UsageTracked mixin;`. Every matching bean's proxy now implements `UsageTracked`, and calls to its methods go to a `DefaultUsageTracked` instance. Spring creates one delegate per target object, so each bean keeps its own state. Advice can then bind the mixin with `@Before("serviceMethods() && this(usageTracked)")` and call `usageTracked.incrementUseCount()`, and other code can cast the bean to `UsageTracked`. The cost is that the type of a bean changes at runtime, which is hard to see when you read the code, so introductions are rare outside framework code.
 
 **Q: What is the difference between a join point and a pointcut, and what can be a join point in Spring AOP?**
 **Short:** A join point is one execution point; a pointcut is the expression that selects a set of join points.

@@ -1003,11 +1003,6 @@ By default, Spring Security generates a CSRF token per session stored in `HttpSe
 
 Session fixation is an attack where an attacker establishes a known session ID (e.g., via URL parameter or pre-authentication), tricks the victim into authenticating with that ID, and then uses the now-authenticated session. Spring Security's default `sessionFixation().migrateSession()` creates a new session with a new ID upon successful authentication and migrates all session attributes, invalidating the attacker's known ID. `newSession()` creates a new session without migrating attributes. `none()` disables the protection.
 
-**Q: How do you propagate the SecurityContext to threads spawned by `@Async` methods?**
-**Short:** Wrap the `@Async` executor in a `DelegatingSecurityContextAsyncTaskExecutor` to copy the `SecurityContext` onto each spawned thread.
-
-`SecurityContextHolder` uses `ThreadLocal` by default, so spawned threads see an empty context. Use `DelegatingSecurityContextAsyncTaskExecutor` which wraps the delegate `Executor` and copies the `SecurityContext` from the calling thread to each submitted task before execution. Configure it as the `@Async` executor in an `AsyncConfigurer` implementation or qualify it on the `@Async("executorName")` annotation.
-
 **Q: What is `DelegatingPasswordEncoder` and when is it necessary?**
 **Short:** It reads an algorithm prefix stored with each hash to pick the right `PasswordEncoder`, letting old and new hashes coexist.
 
@@ -1026,7 +1021,7 @@ Session fixation is an attack where an attacker establishes a known session ID (
 **Q: How do you implement multiple SecurityFilterChain instances for different URL prefixes?**
 **Short:** Give each `SecurityFilterChain` bean an `@Order` and a `securityMatcher()`, and the first matching chain handles the request.
 
-Annotate each `SecurityFilterChain` `@Bean` with `@Order` to set priority. Attach a `securityMatcher()` to each chain to restrict which requests it handles. Spring Security selects the first matching chain.
+Annotate each `SecurityFilterChain` `@Bean` with `@Order` to set priority. Attach a `securityMatcher()` to each chain to restrict which requests it handles. Spring Security selects the first matching chain. `FilterChainProxy` holds the ordered list and, per request, runs only the filters of that first chain. Make the most specific matcher first. A chain with no `securityMatcher` matches everything and must come last: publish it anywhere earlier and startup fails with "a filter chain that matches any request has already been configured". This is how one application applies different security models to different parts of itself, such as a stateless JWT API next to a form-login web UI.
 
 ```java
 @Bean
@@ -1059,9 +1054,9 @@ public SecurityFilterChain webChain(HttpSecurity http) throws Exception {
 `AuthorizationManager<T>` is the single authorization SPI: one `check(Supplier<Authentication>, T object)` method returning an `AuthorizationDecision`. For HTTP requests, `RequestMatcherDelegatingAuthorizationManager` maps URL patterns to `AuthorizationManager` instances. For method security, `PreAuthorizeAuthorizationManager` evaluates SpEL. The API is lazy — `Authentication` arrives as a `Supplier` and is not resolved unless a rule actually needs it — has no voter-aggregation logic, and a custom implementation is a plain unit-testable class.
 
 **Q: How does Spring Security handle OAuth2 JWT validation in a resource server?**
-**Short:** It fetches the authorization server's public keys from the JWKS URI and validates each JWT's signature, expiry, issuer, and audience.
+**Short:** It checks each JWT's signature against keys from the JWK Set URI plus exp and nbf, checks iss only when issuer-uri is set, and needs extra configuration to check aud.
 
-Configure `http.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))`. Spring Security fetches the authorization server's public keys from the JWKS URI (`spring.security.oauth2.resourceserver.jwt.jwks-uri`), caches them, and validates each incoming JWT's signature, expiry, issuer, and audience. A valid JWT results in a `JwtAuthenticationToken` placed in the `SecurityContextHolder`. Authorities are extracted from the `scope` or `roles` claim using a configurable `JwtAuthenticationConverter`. No session is required.
+Configure `http.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))`. Spring Security fetches the authorization server's public keys from the JWK Set URI (`spring.security.oauth2.resourceserver.jwt.jwk-set-uri`), caches them, and validates each incoming JWT's signature plus its `exp` and `nbf` claims, with 60 seconds of clock skew. It checks `iss` only when you set `issuer-uri`, which also lets Spring discover the JWK Set URI from the issuer. It never checks `aud` by default: set `spring.security.oauth2.resourceserver.jwt.audiences` or add a custom `OAuth2TokenValidator`, or a token issued for another API of the same authorization server is accepted. [Spring Security JWT and OAuth2](../spring_security_jwt_oauth/spring_security_jwt_oauth.md) covers the validators and key rotation. A valid JWT results in a `JwtAuthenticationToken` placed in the `SecurityContextHolder`. By default, authorities come from the `scope` or `scp` claim as `SCOPE_` authorities; a custom `JwtAuthenticationConverter` reads another claim, such as `roles`. No session is required.
 
 **Q: What are `@PreFilter` and `@PostFilter` and when do you use them?**
 **Short:** `@PreFilter` strips elements from an input collection before the method runs; `@PostFilter` strips them from the returned collection.
@@ -1071,7 +1066,7 @@ Configure `http.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefault
 **Q: How do you write an integration test for a Spring Security-protected endpoint?**
 **Short:** Use `@SpringBootTest` with `MockMvc` and `@WithMockUser` to simulate an authenticated principal with specific roles.
 
-Use `@SpringBootTest` with `MockMvc`. Import `SecurityMockMvcRequestPostProcessors` for helpers.
+Use `@SpringBootTest` with `MockMvc`. Import `SecurityMockMvcRequestPostProcessors` for helpers. [Spring Testing](../spring_testing/spring_testing.md) compares this full-context test with a faster `@WebMvcTest` slice.
 
 ```java
 @SpringBootTest
@@ -1117,11 +1112,6 @@ class AdminControllerTest {
 **Short:** Spring Security applies only the first matching rule, so a broad rule placed before a specific one silently overrides it.
 
 Spring Security evaluates authorization matchers top-to-bottom and applies the *first* one that matches the request, ignoring the rest. If you put `anyRequest().permitAll()` (or a broad `/**` pattern) before a specific `/admin/**` rule, every request matches the broad rule first and the admin restriction never applies — a silent privilege-escalation hole. The fix is to order from most-specific to least-specific and finish with a catch-all `anyRequest()`. This is a frequent real-world misconfiguration because the app still "works" — it just authorizes too much.
-
-**Q: How do multiple `SecurityFilterChain` beans coexist, and how does Spring pick which one handles a request?**
-**Short:** `FilterChainProxy` holds an ordered list of chains and runs only the filters of the first chain whose `securityMatcher` matches.
-
-You can define several `SecurityFilterChain` beans, each with its own `securityMatcher` (e.g. one for `/api/**` that is stateless + JWT, one for everything else that is form-login + sessions). `FilterChainProxy` holds the ordered list and, per request, selects the *first* chain whose `securityMatcher` matches — only that chain's filters run. Use `@Order` to control evaluation order, and make the most specific matcher first; a chain with no `securityMatcher` matches everything and must come last — publish it anywhere earlier and startup fails with "a filter chain that matches any request has already been configured". This is how one application applies different security models to different parts of itself.
 
 **Q: What is the single most likely way a passkey rollout breaks in production?**
 **Short:** The credential repositories default to in-memory, so passkeys work on one instance and vanish on the next deploy or the second pod.

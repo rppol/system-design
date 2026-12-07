@@ -441,6 +441,8 @@ make the async method join the caller's transaction, and `SecurityContextHolder`
 needs `DelegatingSecurityContextAsyncTaskExecutor` unless a security accessor is
 registered. `@Scheduled` runs have no caller to inherit from; since Framework 6.1 each run
 gets its own `tasks.scheduled.execution` observation and therefore its own trace.
+[Observability and Tracing](../observability_and_tracing/observability_and_tracing.md) owns
+the Observation API, propagation formats, and OTLP export.
 
 ---
 
@@ -561,7 +563,7 @@ public TaskScheduler taskScheduler() {
 If a pod crashes while holding a ShedLock lock, the `lock_until` column prevents other pods from running until the lock expires. Set `lockAtMostFor` to a safe upper bound (e.g., twice the expected task duration). Use `usingDbTime()` to avoid JVM clock drift causing premature lock release.
 
 ### Pitfall 5: @Scheduled + @Transactional self-invocation proxy bypass
-A `@Scheduled` method calling another `@Transactional` method on `this` bypasses the proxy. Use `ApplicationContext.getBean()` or `@Autowired` self-reference, or restructure into a separate `@Service` bean.
+A `@Scheduled` method calling another `@Transactional` method on `this` bypasses the proxy. Use `ApplicationContext.getBean()` or `@Autowired` self-reference, or restructure into a separate `@Service` bean. [Spring Proxies](../spring_proxies/spring_proxies.md) explains why the call skips the proxy.
 
 ---
 
@@ -590,10 +592,6 @@ A `@Scheduled` method calling another `@Transactional` method on `this` bypasses
 
 ## 12. Interview Questions with Answers
 
-**Q: Log lines from an `@Async` method have no `traceId`, and its outbound HTTP calls show up as separate traces. Why, and how do you fix it in Boot 4.1?**
-**Short:** The observation and MDC are ThreadLocal on the caller; set spring.task.execution.propagate-context=true or register a ContextPropagatingTaskDecorator.
-Micrometer stores the current `Observation` in a `ThreadLocal`, and Micrometer Tracing derives the span and the `traceId`/`spanId` MDC fields from it. An `@Async` method runs on an executor thread where none of that is set, so its logs lack the trace id and a `RestClient` call it makes opens a new root span. Spring Framework 6.1's `ContextPropagatingTaskDecorator` snapshots every registered `ThreadLocalAccessor` at submit time and restores it around the task. In Boot 4.1, `spring.task.execution.propagate-context=true` (off by default) registers it as a bean, and Boot applies `TaskDecorator` beans to the auto-configured executor and to executors built from its executor builders; an executor you construct with `new` needs `setTaskDecorator(...)` by hand. It does not carry the caller's transaction, and the security context still needs `DelegatingSecurityContextAsyncTaskExecutor` unless a security accessor is registered.
-
 **Q: What is the difference between `@EventListener` and `@TransactionalEventListener`?**
 **Short:** `@EventListener` fires inline regardless of transaction outcome, while `@TransactionalEventListener` waits for commit by default.
 
@@ -609,6 +607,11 @@ Micrometer stores the current `Observation` in a `ThreadLocal`, and Micrometer T
 
 By default, exceptions from a `void` `@Async` method are logged by Spring's `SimpleAsyncUncaughtExceptionHandler` at `ERROR` level and then swallowed — the publisher's thread never sees them. (A method that returns a `Future` or `CompletableFuture` carries the exception in that future instead.) This can cause data inconsistencies: the primary transaction committed, the async listener failed, and the side effect never happened. Fix: implement `AsyncConfigurer.getAsyncUncaughtExceptionHandler()` to return a handler that alerts on failure, retries, or writes to a DLQ. For critical side effects, consider using `@TransactionalEventListener` with a persistent message broker (Kafka, RabbitMQ) instead of `@Async`.
 
+**Q: How does @Async work internally in Spring? What happens if @EnableAsync is missing?**
+**Short:** Without @EnableAsync no proxy is created, so @Async is silently ignored and the method runs synchronously.
+
+@Async is implemented via Spring AOP. When @EnableAsync is present, Spring creates a proxy for every bean that has @Async methods. When the @Async method is called through the proxy, the proxy submits a Runnable to the configured TaskExecutor and returns immediately with a CompletableFuture (or void). The actual method executes in the executor thread. Which executor that is depends on configuration: an unqualified @Async uses the auto-configured `applicationTaskExecutor`, which is a `ThreadPoolTaskExecutor` by default and a virtual-thread `SimpleAsyncTaskExecutor` when `spring.threads.virtual.enabled=true`; `@Async("beanName")` always uses the named bean. If @EnableAsync is missing, no proxy is created — the @Async annotation is silently ignored and the method executes synchronously in the caller's thread. There is no exception or warning. Note that Spring Boot's own auto-configuration does not switch @Async on for you, so a plain `@SpringBootApplication` with no `@EnableAsync` anywhere is exactly this silent-bug case.
+
 **Q: How does ShedLock prevent multiple instances from running a scheduled task, and what are `lockAtLeastFor` and `lockAtMostFor`?**
 **Short:** ShedLock uses an atomic lock-row write so only one instance runs a task; `lockAtMostFor` frees the lock if that instance crashes.
 
@@ -617,7 +620,11 @@ ShedLock uses an `INSERT ... WHERE lock_until < NOW()` statement (or equivalent)
 **Q: Can you use `@Transactional` on an `@Async` method, and what are the pitfalls?**
 **Short:** Yes, but the async method's transaction is fully independent of the caller's, so its failure never rolls back the caller.
 
-Yes, but with important caveats. An `@Async` method runs on a different thread with no transaction context from the caller. Adding `@Transactional` on the async method opens a new transaction on that thread — the async method's transaction is completely independent. Pitfall 1: the caller's transaction commits before the async method starts, so the async method sees the committed state (usually desired). Pitfall 2: if the async method's transaction fails, the caller's transaction is NOT rolled back — they are independent. Pitfall 3: `SecurityContextHolder` (which is `ThreadLocal`) is not automatically propagated to the async thread — configure `DelegatingSecurityContextAsyncTaskExecutor` to propagate security context.
+Yes, but with important caveats. An `@Async` method runs on a different thread with no transaction context from the caller. Adding `@Transactional` on the async method opens a new transaction on that thread — the async method's transaction is completely independent. Pitfall 1: the caller's transaction commits before the async method starts, so the async method sees the committed state (usually desired). Pitfall 2: if the async method's transaction fails, the caller's transaction is NOT rolled back — they are independent. Pitfall 3: `SecurityContextHolder` (which is `ThreadLocal`) is not automatically propagated to the async thread — configure `DelegatingSecurityContextAsyncTaskExecutor` to propagate security context. Pitfall 4: the reverse case is worse. If the caller's transaction rolls back after it started the async work, the async method may already have committed, which leaves an orphaned write. Start the async side effect from a `@TransactionalEventListener(phase = AFTER_COMMIT)` method marked `@Async`, so it runs only after the outer transaction commits.
+
+**Q: Log lines from an `@Async` method have no `traceId`, and its outbound HTTP calls show up as separate traces. Why, and how do you fix it in Boot 4.1?**
+**Short:** The observation and MDC are ThreadLocal on the caller; set spring.task.execution.propagate-context=true or register a ContextPropagatingTaskDecorator.
+Micrometer stores the current `Observation` in a `ThreadLocal`, and Micrometer Tracing derives the span and the `traceId`/`spanId` MDC fields from it. An `@Async` method runs on an executor thread where none of that is set, so its logs lack the trace id and a `RestClient` call it makes opens a new root span. Spring Framework 6.1's `ContextPropagatingTaskDecorator` snapshots every registered `ThreadLocalAccessor` at submit time and restores it around the task. In Boot 4.1, `spring.task.execution.propagate-context=true` (off by default) registers it as a bean, and Boot applies `TaskDecorator` beans to the auto-configured executor and to executors built from its executor builders; an executor you construct with `new` needs `setTaskDecorator(...)` by hand. It does not carry the caller's transaction, and the security context still needs `DelegatingSecurityContextAsyncTaskExecutor` unless a security accessor is registered.
 
 **Q: What is the default scheduling thread pool size, and why does it matter?**
 **Short:** Spring defaults to a single scheduling thread, so every `@Scheduled` method runs sequentially and one slow task delays the rest.
@@ -656,7 +663,7 @@ class OrderEventTest {
     }
 }
 ```
-Use `@MockitoSpyBean` (not `@MockitoBean`) to wrap the real listener in a Mockito spy — the spy delegates to the real instance, so the `@TransactionalEventListener` method is still registered and still executes, while `@MockitoBean` would replace it with a stub that does nothing and never proves the commit-phase wiring works. Call the real service method (not a test fixture) so the full transaction lifecycle fires.
+Use `@MockitoSpyBean` (not `@MockitoBean`) to wrap the real listener in a Mockito spy — the spy delegates to the real instance, so the `@TransactionalEventListener` method is still registered and still executes, while `@MockitoBean` would replace it with a stub that does nothing and never proves the commit-phase wiring works. Call the real service method (not a test fixture) so the full transaction lifecycle fires. [Spring Testing](../spring_testing/spring_testing.md) covers `@MockitoSpyBean` and the test-managed transaction, which rolls back by default, so an `AFTER_COMMIT` listener fires only after `TestTransaction.flagForCommit()` and `TestTransaction.end()`.
 
 **Q: Explain the `fixedRate` vs `fixedDelay` difference and when an overlap can occur.**
 **Short:** `fixedDelay` waits N ms after the previous run finishes, while `fixedRate` targets N ms between start times and can overlap on a pooled scheduler.
@@ -675,7 +682,7 @@ public Executor asyncExecutor() {
     return new DelegatingSecurityContextAsyncTaskExecutor(pool);
 }
 ```
-The `DelegatingSecurityContextAsyncTaskExecutor` captures the `SecurityContext` at submission time and sets it in the async thread before running the task, then clears it afterwards. Without this, async methods calling `SecurityContextHolder.getContext()` get an empty context whose `getAuthentication()` returns `null`.
+The `DelegatingSecurityContextAsyncTaskExecutor` captures the `SecurityContext` at submission time and sets it in the async thread before running the task, then clears it afterwards. Without this, async methods calling `SecurityContextHolder.getContext()` get an empty context whose `getAuthentication()` returns `null`. Make it the default executor by returning it from `AsyncConfigurer.getAsyncExecutor()`, or register it as a named bean and select it with `@Async("executorName")`.
 
 **Q: What is the difference between publishing a Spring event and sending a message to Kafka/RabbitMQ?**
 **Short:** A Spring event is in-process and lost on crash, while Kafka or RabbitMQ messages are durable and survive across process failure.
@@ -700,7 +707,7 @@ With `spring.threads.virtual.enabled=true` (Java 21+), the auto-configured `Asyn
 **Q: Describe the outbox pattern and how it solves the dual-write problem for events.**
 **Short:** Writing the event to an outbox table in the same DB transaction, then relaying it separately, makes the write and publish atomic.
 
-The dual-write problem: after a DB write, publishing a Kafka message in a separate network call is non-atomic. If the app crashes between the commit and the publish, the event is lost. The outbox pattern solves this: (1) within the same DB transaction, write both the business entity and an `outbox_events` row; (2) a separate relay process (Debezium CDC, Quartz job, or `@Scheduled`) reads from `outbox_events` and publishes to Kafka; (3) on successful Kafka publish, delete or mark the outbox row as processed. Both writes are in one DB transaction — they succeed or fail atomically. The relay retries on failure — providing at-least-once delivery. Consumers must be idempotent (use event ID deduplication). Spring Batch's chunk-oriented model is well-suited for the relay: read pending outbox rows, publish, write completion — with restart-on-failure built in.
+The dual-write problem: after a DB write, publishing a Kafka message in a separate network call is non-atomic, so a crash between the commit and the publish loses the event. The outbox pattern writes the business entity and an `outbox_events` row in one DB transaction, and a separate relay publishes the row afterwards, which gives at-least-once delivery with idempotent consumers. A `@TransactionalEventListener(phase = AFTER_COMMIT)` alone is not an outbox: if the process dies after the commit, the in-memory event is gone. [Spring Messaging](../spring_messaging/spring_messaging.md) owns the relay options and duplicate handling, and [Spring Modulith](../spring_modulith/spring_modulith.md) records each event publication for its transactional listeners in the event publication registry, in the same transaction as the business write, which works as an outbox built into the framework.
 
 ---
 
@@ -862,4 +869,8 @@ if a missed run must be replayed, you need a real scheduler.**
 - [Spring Messaging](../spring_messaging/spring_messaging.md) — async event vs Kafka
 - [Spring Transactions](../spring_transactions/spring_transactions.md) — @TransactionalEventListener
 - [Spring Batch](../spring_batch/spring_batch.md) — scheduling batch jobs
+- [Spring Proxies](../spring_proxies/spring_proxies.md): why `@Async` and `@Transactional` skip a self-call
+- [Observability and Tracing](../observability_and_tracing/observability_and_tracing.md): trace and MDC propagation across threads
+- [Spring Testing](../spring_testing/spring_testing.md): testing listeners and scheduled jobs
+- [Spring Modulith](../spring_modulith/spring_modulith.md): `@ApplicationModuleListener` and the event publication registry (Principal path)
 - [LLD: Observer Pattern](../../lld/behavioral/observer/observer.md) — the GoF pattern that `ApplicationEvent`/`ApplicationListener` implements

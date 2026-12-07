@@ -206,7 +206,7 @@ public class OrderService {
                                  // ctx.getRequestId() always returns same ID!
 }
 
-// FIX 1: ObjectProvider — lazy, per-call retrieval
+// FIX 1: ObjectProvider — lazy, per-call retrieval (full API in dependency_injection)
 @Service
 public class OrderService {
     @Autowired
@@ -241,6 +241,8 @@ public class OrderService {
     // proxy.getRequestId() delegates to a new instance each call
 }
 ```
+
+`ObjectProvider` has more methods than `getObject()`: optional lookup, unique lookup and ordered streams. [Dependency Injection](../dependency_injection/dependency_injection.md) covers the full API.
 
 ### FactoryBean vs @Bean Method
 
@@ -531,6 +533,11 @@ No — the container never invokes `@PreDestroy` or `destroy()` on a prototype b
 
 `BeanPostProcessor` has two methods: `postProcessBeforeInitialization(Object bean, String beanName)` (runs before `@PostConstruct`) and `postProcessAfterInitialization(Object bean, String beanName)` (runs after all init methods, returns the bean or a proxy replacement). Both must return the bean (or a modified/wrapped version of it). Returning `null` is not permitted. Spring uses `BeanPostProcessor`s to implement `@Autowired`, `@Value`, `@PostConstruct`, and AOP proxying.
 
+**Q: What is the difference between BeanFactoryPostProcessor and BeanPostProcessor?**
+**Short:** BeanFactoryPostProcessor modifies bean definition metadata, while BeanPostProcessor modifies fully constructed bean instances.
+
+`BeanFactoryPostProcessor` operates on `BeanDefinition`s (metadata) before any bean is created. `BeanPostProcessor` operates on fully constructed bean instances, with hooks before and after initialization (`postProcessBeforeInitialization` / `postProcessAfterInitialization`). `BeanPostProcessor` is how `@Autowired`, `@Value`, `@PostConstruct`, and AOP proxying are implemented. `BeanFactoryPostProcessor` modifies the recipe; `BeanPostProcessor` modifies the cooked dish.
+
 **Q: What is the difference between @Bean(initMethod=...) and @PostConstruct?**
 **Short:** @Bean(initMethod=...) is set in the configuration class, letting you add an init callback to a third-party class you cannot edit.
 
@@ -539,12 +546,17 @@ No — the container never invokes `@PreDestroy` or `destroy()` on a prototype b
 **Q: What is SmartLifecycle and how does phase ordering work?**
 **Short:** SmartLifecycle's getPhase() starts lower phases first and stops them last, ordering infrastructure around application beans.
 
-`SmartLifecycle` extends `Lifecycle` with a `getPhase()` method. During `start()`, lower phase numbers start first. During `stop()`, higher phase numbers stop first (reverse order). This ensures that infrastructure beans (phase 0) start before application beans (phase MAX_VALUE) and stop after them. Spring Boot's embedded Tomcat uses a high phase so that it starts after all application beans are ready and stops before beans are destroyed — ensuring no requests are processed against a partially destroyed context.
+A plain `Lifecycle` bean gets `start()` and `stop()` calls when the `ApplicationContext` starts and stops. `SmartLifecycle` extends `Lifecycle` with a `getPhase()` method and `isAutoStartup()`, which lets the bean start on context refresh without an explicit `start()` call. During `start()`, lower phase numbers start first. During `stop()`, higher phase numbers stop first (reverse order). This ensures that infrastructure beans (phase 0) start before application beans (phase MAX_VALUE) and stop after them. Spring Boot's embedded Tomcat uses a high phase so that it starts after all application beans are ready and stops before beans are destroyed — ensuring no requests are processed against a partially destroyed context.
 
 **Q: Can a @Configuration class be a BeanPostProcessor?**
 **Short:** Yes, but the class and its dependencies are created early, before other post-processors exist, so they miss auto-proxying and similar processing.
 
 Yes, but with caveats. In `refresh()`, `invokeBeanFactoryPostProcessors` runs first, then `registerBeanPostProcessors` creates every `BeanPostProcessor` before the ordinary singletons. A `BeanPostProcessor` declared by a non-static `@Bean` method forces its `@Configuration` class to be created at that early point, and any bean the processor `@Autowired`s is created with it. Those early beans are not processed by the post-processors that register after them, so they can lose AOP proxies (`@Transactional`, `@Async`). Spring logs: "Bean X is not eligible for getting processed by all BeanPostProcessors". Declare `BeanPostProcessor` `@Bean` methods `static` and keep their dependencies minimal, or look them up lazily with `ObjectProvider`.
+
+**Q: What is the FactoryBean<T> and how does it differ from a @Bean method?**
+**Short:** Requesting a FactoryBean's name returns the product it builds, while prefixing with & returns the factory itself.
+
+`FactoryBean<T>` is a special bean that produces other beans of type `T`. Requesting `beanName` from the container returns the product (`T`), not the factory. Requesting `&beanName` returns the `FactoryBean` itself. This pattern pre-dates Java config and is used in legacy Spring integrations (e.g., `LocalSessionFactoryBean` for Hibernate). A `@Bean` method is the modern equivalent and is simpler for most cases. Know `FactoryBean` for legacy codebase interviews.
 
 **Q: What happens during context shutdown? What order do beans get destroyed?**
 **Short:** Beans are destroyed in reverse dependency order during context close, so a bean's dependents are destroyed before it is.
@@ -561,15 +573,15 @@ Singleton: one instance per ApplicationContext, created eagerly at startup (unle
 
 Spring builds a dependency graph from injection relationships (`@Autowired` fields, constructor parameters, `@DependsOn` annotations). Beans are initialized in dependency-first order using a depth-first traversal. If bean A requires bean B and C, B and C are fully initialized before A. Cycles in constructor injection are detected immediately. Cycles in setter/field injection can be resolved by exposing partially initialized beans via the early singleton object cache (`earlySingletonObjects`), but Spring Boot 2.6 and later reject all circular references unless `spring.main.allow-circular-references=true`.
 
-**Q: What is the purpose of ObjectProvider<T>?**
-**Short:** ObjectProvider<T> gives lazy, optional, and multi-bean access to Spring beans without the boilerplate of Optional<T> wrapping.
+**Q: What is `SmartInitializingSingleton`, and when do you use it instead of `@PostConstruct`?**
+**Short:** Its afterSingletonsInstantiated() runs once after every non-lazy singleton exists, so it can safely use other beans that @PostConstruct might see half-built.
 
-`ObjectProvider<T>` provides lazy, optional, and multi-bean access to Spring-managed beans. Key methods: `getObject()` (throws if not found), `getIfAvailable()` (returns null if not found), `getIfUnique()` (returns null if multiple beans), `stream()` (iterate all matching beans). It is more explicit than `@Autowired(required=false)` and avoids the need for `Optional<T>` workarounds. Primarily used for optional dependencies and prototype beans that should be retrieved on each call.
+`SmartInitializingSingleton.afterSingletonsInstantiated()` runs at the end of `preInstantiateSingletons()`, after the container has created every non-lazy singleton and before it publishes `ContextRefreshedEvent`. `@PostConstruct` runs during the creation of one bean, so at that point other beans may not exist yet, and a lookup can force them into existence early or see a bean that is still in creation. Use `SmartInitializingSingleton` for work that needs the whole graph: a registry that collects every bean of a type, or a check that two beans are configured together. Spring uses it itself: `EventListenerMethodProcessor` registers the `@EventListener` methods there. It does not run for lazy beans or prototype beans. For work that needs a started context (an open port, a running scheduler), listen for `ApplicationReadyEvent` instead.
 
-**Q: What is the @Lazy annotation and when does it apply?**
-**Short:** @Lazy on an injection point installs a proxy immediately but defers the target bean's actual instantiation until first use.
+**Q: Why does a singleton that injects a request-scoped bean fail at startup, and how does `@RequestScope` fix it?**
+**Short:** No HTTP request exists when the singleton is created, so the container needs a scoped proxy that looks up the current request's instance on each call.
 
-`@Lazy` on a `@Component` or `@Bean` delays instantiation until first requested. `@Lazy` on an `@Autowired` injection point injects a lazy-resolution proxy (JDK proxy for an interface type, CGLIB for a class) at injection time but delays actual bean instantiation until the proxy is first invoked. `spring.main.lazy-initialization=true` makes all beans lazy globally. Lazy init reduces startup time but moves initialization errors from startup to first-use, which is undesirable in production. Use selectively for beans with expensive initialization that may not be needed (e.g., rarely-used admin endpoints).
+The container creates singletons at startup, on the main thread, where no HTTP request is bound. Without a proxy, it must resolve the request-scoped bean at that moment and fails with `IllegalStateException: Scope 'request' is not active for the current thread`. A scoped proxy fixes this: the container injects a CGLIB proxy once, and each method call on the proxy looks up the instance for the current request in `RequestContextHolder`. `@RequestScope` and `@SessionScope` are composed annotations whose `proxyMode` defaults to `ScopedProxyMode.TARGET_CLASS`, so they add the proxy for you. A plain `@Scope("request")` has no proxy unless you set `proxyMode`. The proxy works only on a thread bound to a request: a call from an `@Async` method or a Kafka listener thread fails with the same exception.
 
 ---
 

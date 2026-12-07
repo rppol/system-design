@@ -896,13 +896,17 @@ needed it.
 
 ---
 
-## See Also
+## Related / See Also
 
 - [spring_events_and_scheduling](../spring_events_and_scheduling/spring_events_and_scheduling.md) —
   `ApplicationEvent`, `@TransactionalEventListener`, the event machinery Modulith builds
   on.
-- [spring_integration](../spring_integration/spring_integration.md) — EIP-based integration when
-  flows cross protocols/systems rather than in-process modules.
+- [spring_transactions](../spring_transactions/spring_transactions.md): the transaction that
+  the event publication registry joins, and why `@ApplicationModuleListener` runs after commit.
+- [spring_messaging](../spring_messaging/spring_messaging.md): the Kafka and RabbitMQ side when
+  an externalized module event leaves the monolith, and the outbox relay it replaces.
+- [spring_testing](../spring_testing/spring_testing.md): test slices and Testcontainers, the base
+  that `@ApplicationModuleTest` narrows to one module.
 - [SOLID Principles](../../lld/solid_principles/solid_principles.md) — dependency inversion and
   separation of concerns, the design principles Modulith enforces mechanically.
 - [../../java/microservices_patterns/](../../java/microservices_patterns/microservices_patterns.md) — the
@@ -910,3 +914,5 @@ needed it.
 - [Microservices Fundamentals](../../backend/microservices_fundamentals/microservices_fundamentals.md) —
   the network-boundary tradeoffs Modulith lets you defer until a module truly needs
   independent deployment or scaling.
+- [spring_integration](../spring_integration/spring_integration.md) — EIP-based integration when
+  flows cross protocols/systems rather than in-process modules (Full path only).

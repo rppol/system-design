@@ -62,15 +62,15 @@ Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 
 `README.md` documents the **Full Path** (all 40 modules and 44 module files, the
 "8-Phase Learning Path") plus two curated tiers. The tiers nest (owner rule, 2026-12-07).
-**Senior** (27 modules, 28 files) is everything a senior engineer needs for interviews and
+**Senior** (28 modules, 29 files) is everything a senior engineer needs for interviews and
 production: wire it, debug the proxy that did not proxy, find the slow call in a trace.
-**Principal** (34 modules, 36 files) is every Senior file plus the judgment material: which
+**Principal** (35 modules, 37 files) is every Senior file plus the judgment material: which
 abstraction at what cost, what failure modes, what migration, what you tell a team *not* to
 do. So every file tagged `senior` in the block also carries `principal`. Principal adds
 `spring_modulith`, `spring_hateoas_rest_maturity`, `spring_session`, `spring_cloud_config`,
 `spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration` and
 `spring_cloud_patterns/gateway_server_webmvc.md`. Full alone adds `spring_graphql`,
-`spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_batch`,
+`spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`,
 `spring_integration` and the i18n and RSocket sub-files. Membership is declared ONCE per section, in the
 `<!-- study-paths -->` block in this section's `README.md`, naming every module, every file it owns, and the tiers each file takes
 — which is also the only way to curate **deep-dive sub-files**, since they have no
@@ -87,7 +87,7 @@ driving the Level filter on the game's Case Studies tab. The Case Studies track 
 from the link order of the "Full Learning Path" in `case_studies/case_studies.md`, which
 runs in dependency order. A row there that links a later case study pulls that study up to
 its own position, so link only to earlier rows. The README also carries a Knowledge-Question Map
-and a 5-week Study Plan (prose; no path impact).
+and a 6-week Study Plan over the Senior Path (prose; no path impact).
 
 ---
 

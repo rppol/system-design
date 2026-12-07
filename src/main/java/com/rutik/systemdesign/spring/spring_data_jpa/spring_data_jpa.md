@@ -911,7 +911,7 @@ The persistence context is a first-level cache managed by the EntityManager with
 **Q: What does @Modifying do, and when should you set clearAutomatically=true?**
 **Short:** @Modifying marks a @Query as UPDATE/DELETE, and clearAutomatically=true prevents stale reads from the first-level cache.
 
-@Modifying marks a @Query method as an UPDATE or DELETE operation, which causes Spring Data to execute it as an executeUpdate() call instead of getResultList(). Without it, Hibernate throws an exception for write operations in JPQL. clearAutomatically=true is required when you perform a bulk update and then query entities in the same transaction, because the bulk UPDATE bypasses the persistence context (first-level cache). Without clearing, subsequently fetched entities may show stale values from the L1 cache. flushAutomatically=true ensures any pending dirty-checked changes are flushed before the bulk update executes, preventing the bulk query from operating on out-of-date DB state.
+@Modifying marks a @Query method as an UPDATE or DELETE operation, which causes Spring Data to execute it as an executeUpdate() call instead of getResultList(). Without it, Hibernate throws an exception for write operations in JPQL. clearAutomatically=true is required when you perform a bulk update and then query entities in the same transaction, because the bulk UPDATE bypasses the persistence context (first-level cache). Without clearing, subsequently fetched entities may show stale values from the L1 cache. flushAutomatically=true ensures any pending dirty-checked changes are flushed before the bulk update executes, preventing the bulk query from operating on out-of-date DB state. The classic bug: you bulk-update a status with `@Modifying`, then read the same entity through the repository and see the old status, because it came from the cache and not the database. Use both flags together, `@Modifying(clearAutomatically = true, flushAutomatically = true)`: clearing evicts every managed entity without flushing it, so a pending change made before the bulk update is lost unless the flush runs first.
 
 **Q: How does optimistic locking work with @Version?**
 **Short:** Optimistic locking adds a @Version column to every UPDATE's WHERE clause, throwing on a zero-row match from concurrent writes.
@@ -1002,7 +1002,7 @@ Spring Data JPA 4.0 added AOT repositories, enabled by default through `spring.a
 **Q: How do you test Spring Data JPA repositories?**
 **Short:** @DataJpaTest loads only the JPA slice with a rollback-per-test transaction and an embedded database by default.
 
-Use @DataJpaTest which loads only the JPA slice: entity classes, repositories, Flyway/Liquibase, and an embedded H2 database (unless replaced). It wraps each test in a transaction that rolls back after the test, keeping tests isolated. For testing against the real database engine (recommended for complex queries, JSON columns, window functions), declare a Testcontainers `PostgreSQLContainer` field with `@ServiceConnection` and `@AutoConfigureTestDatabase(replace = NONE)`; Boot then points the DataSource at the container with no property wiring. Use AssertJ for fluent assertions on Optional and collections. Test projection methods by asserting that the returned DTO/interface only exposes declared fields. Test Specifications by verifying they return correct results for each predicate in isolation.
+Use @DataJpaTest which loads only the JPA slice: entity classes, repositories, Flyway/Liquibase, and an embedded H2 database (unless replaced). It wraps each test in a transaction that rolls back after the test, keeping tests isolated. For testing against the real database engine (recommended for complex queries, JSON columns, window functions), declare a Testcontainers `PostgreSQLContainer` field with `@ServiceConnection`; Boot then points the DataSource at the container with no property wiring. The default `@AutoConfigureTestDatabase(replace = Replace.NON_TEST)` (Boot 3.4+) keeps a DataSource that comes from `@ServiceConnection` or `@DynamicPropertySource` and swaps in the embedded database only for one defined in plain properties, so you do not add `replace = NONE`. [Spring Testing](../spring_testing/spring_testing.md) covers the slices and Testcontainers setup. Use AssertJ for fluent assertions on Optional and collections. Test projection methods by asserting that the returned DTO/interface only exposes declared fields. Test Specifications by verifying they return correct results for each predicate in isolation.
 
 **Q: What is the Open Session in View (OSIV) pattern and why is it controversial?**
 **Short:** Open Session in View keeps the EntityManager open through view rendering, which can starve the connection pool under load.
@@ -1018,11 +1018,6 @@ Hibernate cannot translate the limit to SQL once a collection fetch is in play, 
 **Short:** getReferenceById returns a lazy proxy with no SELECT, deferring EntityNotFoundException until the proxy is first accessed.
 
 `findById` issues a SELECT immediately and returns `Optional<T>` (empty if absent). `getReferenceById` returns a lazy *proxy* without hitting the database, deferring the SELECT until you first access a non-id property; it is used to set an association (`order.setCustomer(repo.getReferenceById(id))`) without loading the customer. The trap: if the id does not exist, you get no error at call time — instead a `EntityNotFoundException` is thrown later, often outside the transaction or during serialization, where it is confusing to diagnose. Also, accessing the proxy after the session closes throws `LazyInitializationException`. Use `getReferenceById` only to wire a foreign key you trust exists; use `findById` when you actually need the data or must validate existence.
-
-**Q: How does `@Modifying` query execution interact with the persistence context, and what's the common stale-data bug?**
-**Short:** @Modifying bypasses the persistence context, so stale cached entities require clearAutomatically and flushAutomatically to stay consistent.
-
-It bypasses the persistence context entirely, which is exactly where the stale-data bug comes from. A `@Modifying` `UPDATE`/`DELETE` runs straight against the database, so entities already in the first-level cache are not updated and keep returning stale values for the rest of the transaction. The classic bug: you bulk-update a status with `@Modifying`, then read the same entity via the repository and see the old status because it came from the cache, not the DB. The fix is `@Modifying(clearAutomatically = true, flushAutomatically = true)`: `flushAutomatically` pushes pending changes before the bulk op so they are not lost, and `clearAutomatically` evicts the persistence context afterward so subsequent reads reload fresh from the database. Without these flags, bulk modifications and the persistence context silently diverge.
 
 ---
 
@@ -1261,6 +1256,9 @@ A related trap is `LazyInitializationException`: accessing `order.getItems()` in
 
 - [Spring Transactions](../spring_transactions/spring_transactions.md) — @Transactional on repositories
 - [Spring Caching](../spring_caching/spring_caching.md) — caching JPA query results
+- [Database Migrations](../database_migrations/database_migrations.md): Flyway and Liquibase schema changes that ship with the entities
+- [Spring Performance](../spring_performance/spring_performance.md): HikariCP pool sizing and the cost of open-in-view
+- [Spring Testing](../spring_testing/spring_testing.md): `@DataJpaTest` and Testcontainers
 - [JDBC & Database (Java)](../../java/jdbc_and_database/jdbc_and_database.md) — underlying JDBC
 - [SQL Query Optimization (Database)](../../database/sql_query_optimization/sql_query_optimization.md) — EXPLAIN ANALYZE, join algorithms, keyset pagination — the DB-level view of N+1
 - [Indexing Deep Dive (Database)](../../database/indexing_deep_dive/indexing_deep_dive.md) — B+tree, GIN, covering indexes, composite index selection

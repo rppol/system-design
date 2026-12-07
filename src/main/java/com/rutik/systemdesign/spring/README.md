@@ -240,7 +240,7 @@ spring_messaging
 spring_websocket_stomp
   spring_websocket_stomp.md  -
 spring_batch
-  spring_batch.md  -
+  spring_batch.md  senior, principal
 spring_integration
   spring_integration.md  -
 spring_modulith
@@ -275,10 +275,10 @@ The section has 40 modules, 4 deep-dive sub-files and 10 case studies. The brows
 
 ### Full Path (40 modules)
 
-Every file in the section, from the container basics to the principal material, in the order of the [8-Phase Learning Path](#3-8-phase-learning-path). Use it for complete coverage. It adds the files no interview tier needs: GraphQL, gRPC, Spring Data NoSQL, WebSocket and STOMP, Batch, Integration (EIP), and the i18n and RSocket deep dives.
+Every file in the section, from the container basics to the principal material, in the order of the [8-Phase Learning Path](#3-8-phase-learning-path). Use it for complete coverage. It adds the files no interview tier needs: GraphQL, gRPC, Spring Data NoSQL, WebSocket and STOMP, Integration (EIP), and the i18n and RSocket deep dives.
 
 <!-- study-path-table senior -->
-### Senior Path (27 modules)
+### Senior Path (28 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -306,11 +306,12 @@ Every file in the section, from the container basics to the principal material, 
 | 27 | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md) | module page only |
 | 29 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | module page only |
 | 30 | [spring_messaging](spring_messaging/spring_messaging.md) | module page only |
+| 32 | [spring_batch](spring_batch/spring_batch.md) | module page only |
 | 36 | [spring_testing](spring_testing/spring_testing.md) | module page only |
 | 37 | [spring_performance](spring_performance/spring_performance.md) | module page only |
 | 38 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | module page only |
 
-**Not in this path** (13 of 40, Full Path only): `spring_hateoas_rest_maturity`, `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_session`, `spring_cloud_config`, `spring_websocket_stomp`, `spring_batch`, `spring_integration`, `spring_modulith`, `spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration`
+**Not in this path** (12 of 40, Full Path only): `spring_hateoas_rest_maturity`, `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_session`, `spring_cloud_config`, `spring_websocket_stomp`, `spring_integration`, `spring_modulith`, `spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration`
 <!-- /study-path-table -->
 
 Everything a senior engineer needs for a Spring interview and for production work: the container internals, the proxy mechanics behind `@Transactional` and `@Cacheable`, the MVC request pipeline, the data and security stack, and the tools to debug a service at 3am. It is the Full Path in the same order, with the narrow modules removed.
@@ -323,11 +324,11 @@ Everything a senior engineer needs for a Spring interview and for production wor
 | Spring Web | DispatcherServlet pipeline, Filter vs Interceptor, Mono/Flux + backpressure, `@ControllerAdvice`/ProblemDetail |
 | Data & Transactions | N+1 and fetch strategies, propagation/isolation/rollback rules, cache stampede, and Flyway expand-contract migrations that ship with every schema change |
 | Security | SecurityFilterChain, authN vs authZ, JWT validation, OAuth2 resource server, PKCE |
-| Cloud & Messaging | `@TransactionalEventListener` and `@Scheduled` with ShedLock, Gateway + Resilience4j circuit breakers, Kafka `@KafkaListener` with idempotency and DLQ |
+| Cloud & Messaging | `@TransactionalEventListener` and `@Scheduled` with ShedLock, Gateway + Resilience4j circuit breakers, Kafka `@KafkaListener` with idempotency and DLQ, Spring Batch chunk restart and `@StepScope` |
 | Testing & Production | `@SpringBootTest` vs slice tests, `@MockitoBean`, MockMvc, Testcontainers, HikariCP and virtual-thread tuning, and Micrometer traces and metrics to find a slow call |
 
 <!-- study-path-table principal -->
-### Principal Path (34 modules)
+### Principal Path (35 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -358,6 +359,7 @@ Everything a senior engineer needs for a Spring interview and for production wor
 | 28 | [spring_cloud_config](spring_cloud_config/spring_cloud_config.md) | module page only |
 | 29 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | 2 files |
 | 30 | [spring_messaging](spring_messaging/spring_messaging.md) | module page only |
+| 32 | [spring_batch](spring_batch/spring_batch.md) | module page only |
 | 34 | [spring_modulith](spring_modulith/spring_modulith.md) | module page only |
 | 35 | [spring_ai](spring_ai/spring_ai.md) | module page only |
 | 36 | [spring_testing](spring_testing/spring_testing.md) | module page only |
@@ -366,7 +368,7 @@ Everything a senior engineer needs for a Spring interview and for production wor
 | 39 | [spring_native_graalvm](spring_native_graalvm/spring_native_graalvm.md) | module page only |
 | 40 | [spring_boot_4_migration](spring_boot_4_migration/spring_boot_4_migration.md) | module page only |
 
-**Not in this path** (6 of 40, Full Path only): `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_batch`, `spring_integration`
+**Not in this path** (5 of 40, Full Path only): `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_integration`
 <!-- /study-path-table -->
 
 The Senior Path plus the judgment material a principal engineer needs: which abstraction at what cost, how a service is migrated and rolled back safely, and which framework features to tell a team not to use. The additions are Spring Modulith (module boundaries in one deployable), HATEOAS and REST maturity, Spring Session against stateless JWT, Cloud Config and its refresh failure modes, the servlet Gateway flavour against the reactive one, Spring AI model routing and MCP tool authorization, native image against the JDK AOT cache, and the Boot 3.5 to 4.x migration.
@@ -404,15 +406,16 @@ The highest-frequency Spring *knowledge* questions mapped to the file that answe
 
 ## Study Plan
 
-A 5-week plan over the Senior Path. Case studies live in [case_studies/](case_studies/case_studies.md) and rehearse the "design X" format.
+A 6-week plan over the Senior Path. It covers every Senior module and all 8 Senior case studies. Case studies live in [case_studies/](case_studies/case_studies.md) and rehearse the "design X" format. The Principal Path adds its 7 modules, the servlet Gateway sub-file, and 2 case studies ([Multi-Tenant API](case_studies/design_multitenant_api.md), [MCP Tool Platform](case_studies/design_mcp_tool_platform.md)) on top of this plan.
 
 | Week | Focus | Modules | Case study |
 |------|-------|---------|------------|
-| 1 | Core Container + AOP | IoC Container, Bean Lifecycle, Dependency Injection, Spring Configuration, Spring Proxies, Spring AOP | — |
-| 2 | Boot + Web | Boot Autoconfiguration, Boot Actuator, Spring MVC Architecture, Request Handling, Filters & Interceptors, Validation & Error Handling | [API Gateway](case_studies/design_api_gateway.md) |
+| 1 | Core Container + AOP | IoC Container, Bean Lifecycle, Dependency Injection, Spring Configuration, Spring Proxies, Spring AOP | None |
+| 2 | Boot + Web | Boot Autoconfiguration, Boot Configuration, Boot Actuator, Spring MVC Architecture, Request Handling, Validation & Error Handling, Filters & Interceptors | [API Gateway](case_studies/design_api_gateway.md), [Distributed Rate Limiter](case_studies/design_distributed_rate_limiter_spring.md) |
 | 3 | Data + Transactions | Spring Data JPA, Database Migrations, Spring Transactions, Spring Caching | [Distributed Caching](case_studies/design_distributed_caching.md) |
-| 4 | Security + Reactive | Security Architecture, JWT & OAuth2, Spring WebFlux | [OAuth2 Authorization Server](case_studies/design_oauth2_authorization_server.md) |
-| 5 | Cloud, Messaging, Testing + drills | Spring Events & Scheduling, Spring Cloud Patterns, Spring Messaging, Spring Testing, Observability & Tracing | [Event-Driven Microservice](case_studies/design_event_driven_microservice.md), [Idempotent Payment API](case_studies/design_idempotent_payment_api.md) |
+| 4 | Security + Reactive | Security Architecture, JWT & OAuth2, Spring WebFlux, HTTP Clients | [OAuth2 Authorization Server](case_studies/design_oauth2_authorization_server.md) |
+| 5 | Cloud + Messaging | Spring Events & Scheduling, Spring Cloud Patterns, Spring Messaging, Spring Batch | [Event-Driven Microservice](case_studies/design_event_driven_microservice.md), [Real-Time Notification Service](case_studies/design_realtime_notification_service.md), [Batch Pipeline](case_studies/design_batch_pipeline.md) |
+| 6 | Testing + Production + drills | Spring Testing, Spring Performance, Observability & Tracing | [Idempotent Payment API](case_studies/design_idempotent_payment_api.md) |
 
 ---
 
@@ -448,7 +451,7 @@ The current generation is **Spring Framework 7.1 / Spring Boot 4.2** (Boot 4.2.0
 ## 5. Top Interview Topics by Category
 
 ### Core Container
-1. **How does Spring resolve circular dependencies?** — Constructor injection fails; field/setter injection is resolved via an early reference (three-level cache: singletonObjects, earlySingletonObjects, singletonFactories).
+1. **How does Spring resolve circular dependencies?** — Constructor injection fails. Since Boot 2.6 a field or setter cycle also fails at startup unless `spring.main.allow-circular-references=true`; with that flag set, Spring resolves it through an early reference (three-level cache: singletonObjects, earlySingletonObjects, singletonFactories).
 2. **What is the difference between BeanFactory and ApplicationContext?** — ApplicationContext extends BeanFactory adding event publishing, i18n, AOP auto-proxying, and eager initialization of singletons.
 3. **What are the bean scopes?** — singleton (default), prototype, request, session, application, websocket; prototype means a new instance on every getBean().
 4. **What does a BeanPostProcessor do?** — Intercepts every bean after instantiation; `postProcessBeforeInitialization` and `postProcessAfterInitialization`; used by AOP auto-proxy creator.
@@ -463,7 +466,7 @@ The current generation is **Spring Framework 7.1 / Spring Boot 4.2** (Boot 4.2.0
 
 ### Transactions
 1. **What are the transaction propagation types?** — REQUIRED (default), REQUIRES_NEW (suspends outer), NESTED (savepoint), MANDATORY (must exist), SUPPORTS, NOT_SUPPORTED, NEVER.
-2. **What isolation level prevents phantom reads?** — SERIALIZABLE; REPEATABLE_READ prevents non-repeatable reads but not phantoms in most databases.
+2. **What isolation level prevents phantom reads?** — SERIALIZABLE. The SQL standard lets REPEATABLE_READ permit phantoms, but PostgreSQL is stricter: its REPEATABLE_READ is snapshot isolation and blocks phantom reads.
 3. **Why does @Transactional on a private method not work?** — Proxy-based AOP cannot intercept private methods; the proxy calls the concrete class method directly.
 4. **What happens when a checked exception is thrown inside @Transactional?** — By default, Spring only rolls back on unchecked exceptions (RuntimeException/Error); set `rollbackFor = Exception.class` to include checked exceptions.
 5. **How do you test transactional rollback behavior?** — Use `@Transactional` on the test method (Spring rolls back after each test by default) or use `TransactionTemplate` in the test body.
@@ -558,12 +561,4 @@ For a guided learning path through the case studies, see [case_studies/case_stud
 
 ## Getting Started
 
-Recommended learning order for interview preparation:
-
-1. **Week 1**: Phases 1–2 (IoC, bean lifecycle, DI, proxies, AOP) — these underpin everything else
-2. **Week 2**: Phases 3–4 (Spring Boot internals, MVC, WebFlux)
-3. **Week 3**: Phases 5–6 (Data, transactions, security)
-4. **Week 4**: Phases 7–8 (Cloud patterns, messaging, testing, performance)
-5. **Review**: Work through every case study end-to-end — see [case_studies/case_studies.md](case_studies/case_studies.md) for the recommended order
-
-Each module follows the standard 14-section template. See [llm/foundations_and_architecture/foundations_and_architecture.md](../llm/foundations_and_architecture/foundations_and_architecture.md) as the format reference.
+Follow the [Study Plan](#study-plan) for a week-by-week order over the Senior Path. Then work through every case study end to end. [case_studies/case_studies.md](case_studies/case_studies.md) gives the recommended order.

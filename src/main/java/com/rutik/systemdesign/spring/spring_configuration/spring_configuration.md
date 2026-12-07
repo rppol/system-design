@@ -313,6 +313,8 @@ public class AppProperties {
 // app.timeout=10s
 ```
 
+Relaxed binding, `spring.config.import`, and auto-configuration exclusion belong to Spring Boot, not the core container. [Spring Boot Configuration](../spring_boot_configuration/spring_boot_configuration.md) and [Spring Boot Auto-Configuration](../spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) cover them.
+
 ### @Order and PriorityOrdered
 
 ```java
@@ -514,22 +516,27 @@ Declaration order is irrelevant — `ConditionEvaluator.collectConditions()` sor
 **Q: What is the difference between @Import and @ComponentScan?**
 **Short:** @ComponentScan discovers classes by scanning packages; @Import explicitly registers specific classes by name at compile time.
 
-`@ComponentScan` discovers classes by scanning package paths at runtime. `@Import` explicitly registers specific classes by name (compile-time reference). `@Import` is faster (no classpath scanning) and more explicit. Use `@ComponentScan` for your application's own classes; use `@Import` in library/starter code to programmatically register configuration without requiring the user to scan specific packages.
+`@ComponentScan` discovers classes by scanning package paths at runtime. `@Import` explicitly registers specific classes by name (compile-time reference). `@Import` is faster (no classpath scanning) and more explicit. It also accepts an `ImportSelector`, whose returned class names are imported, and an `ImportBeanDefinitionRegistrar`, which registers definitions in code. This is how Spring Boot auto-configuration enters the container: `@EnableAutoConfiguration` is an `@Import` of `AutoConfigurationImportSelector`. Use `@ComponentScan` for your application's own classes; use `@Import` in library/starter code to programmatically register configuration without requiring the user to scan specific packages.
+
+**Q: Can `@Import` register a class that is not a `@Configuration` class?**
+**Short:** Yes, since Spring 4.2 @Import accepts any component class and registers it as a bean, just like AnnotationConfigApplicationContext.register().
+
+`@Import` takes four kinds of class: a `@Configuration` class, an `ImportSelector`, an `ImportBeanDefinitionRegistrar`, and, since Spring Framework 4.2, a plain component class. `@Import(AuditService.class)` registers `AuditService` as a bean even when it has no `@Component` annotation and sits outside every scanned package. Spring Framework 7 adds `BeanRegistrar` as a fifth kind. The bean name of an imported class is its fully qualified class name, not the short decapitalized name that scanning gives, so `getBean("auditService")` fails while `getBean(AuditService.class)` works. Tests use this form to load one or two beans without a component scan.
 
 **Q: How does @Profile work and how can you activate multiple profiles?**
 **Short:** @Profile activates a bean only when its named profile is active, set via spring.profiles.active or spring.profiles.include.
 
 `@Profile("name")` on a `@Configuration` class or `@Bean` method registers the bean only when the named profile is active. Activate via `spring.profiles.active` property (comma-separated for multiple), the `SPRING_PROFILES_ACTIVE` environment variable, or `SpringApplication.setAdditionalProfiles()` programmatically. `spring.profiles.include` always activates additional profiles regardless of the primary active profile. A bean with `@Profile("!production")` is active when production is NOT active.
 
-**Q: What is relaxed binding in @ConfigurationProperties?**
-**Short:** Relaxed binding lets @ConfigurationProperties match a field regardless of casing or separator convention across property sources.
+**Q: How do profile expressions and the `default` profile work in `@Profile`?**
+**Short:** @Profile takes expressions with !, & and |, and a bean marked @Profile("default") registers only when no other profile is active.
 
-Relaxed binding lets one Java field accept a property name written in any casing or separator convention. `app.max-connections`, `APP_MAX_CONNECTIONS`, `app.maxConnections` and `app.max_connections` all bind to a Java field `maxConnections`. This allows properties defined by operations (OS environment variables in SCREAMING_SNAKE_CASE) to bind to Java convention (camelCase) without duplication. `@Value` does NOT support relaxed binding — it uses exact property name matching.
+Since Spring Framework 5.1, `@Profile` accepts expressions: `@Profile("production & us-east")` needs both profiles, `@Profile("production | staging")` needs either, and `@Profile("!local")` needs `local` to be inactive. Mixing `&` and `|` needs parentheses, so write `@Profile("production & (us-east | eu-central)")`. A list such as `@Profile({"a", "b"})` is an OR. The profile named `default` is active only while no other profile is active, so `@Profile("default")` marks a fallback bean for a developer laptop. Change the fallback name with `spring.profiles.default`. The trap: as soon as any profile is set, even an unrelated one such as `metrics`, the `default` beans disappear, and a context that started fine locally fails with a missing bean.
 
-**Q: How do you exclude an auto-configuration class?**
-**Short:** Auto-configuration is excluded via @SpringBootApplication's exclude attribute or the spring.autoconfigure.exclude property.
+**Q: Why can't `@Profile` choose between two overloaded `@Bean` methods with the same name?**
+**Short:** Overloaded @Bean methods form one bean definition and only the @Profile on the first declared overload counts, so each variant needs its own method name.
 
-Two ways: the `exclude` attribute of `@SpringBootApplication`, or the `spring.autoconfigure.exclude` property. The annotation form takes a `Class<?>` — `@SpringBootApplication(exclude = {DataSourceAutoConfiguration.class})`; the property form takes a fully-qualified name — `spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration`. The annotation approach is compile-time safe (catches typos); the property approach is useful when you need runtime control or the class may not be on the classpath. Exclusion is necessary when you define your own DataSource bean but the auto-configuration would still try to create one.
+Spring treats overloaded `@Bean` methods with one Java method name as one bean definition and picks the overload it can satisfy, like a constructor. The reference documentation says that if the `@Profile` conditions on the overloads differ, only the condition on the first declaration counts. So `@Bean @Profile("dev") DataSource dataSource()` and `@Bean @Profile("prod") DataSource dataSource(Environment env)` do not give you a dev and a prod data source: one of them is ignored. Use different method names and point them at the same bean name: `@Bean("dataSource") @Profile("dev") DataSource devDataSource()` and `@Bean("dataSource") @Profile("prod") DataSource prodDataSource()`. Each method is then its own definition with its own condition, and exactly one registers.
 
 **Q: What is @Order and when does it matter for @Configuration classes?**
 **Short:** @Order sorts BeanPostProcessors, listeners and injected lists; on user @Configuration classes it gives no reliable processing order.
@@ -540,16 +547,6 @@ Two ways: the `exclude` attribute of `@SpringBootApplication`, or the `spring.au
 **Short:** proxyBeanMethods=false skips the CGLIB proxy for a configuration class, improving startup when @Bean methods never call each other.
 
 `@Configuration(proxyBeanMethods=false)` disables the CGLIB proxy for the configuration class (making it behave like lite mode). Use it when the `@Bean` methods in the class are never called from other `@Bean` methods in the same class (independent beans), to improve startup performance (CGLIB proxying adds overhead). Spring Boot's own auto-configuration classes use `proxyBeanMethods=false` for most configurations since they define independent beans. Use `proxyBeanMethods=true` (the default) whenever inter-`@Bean` method calls are needed.
-
-**Q: How would you write a custom Spring Boot starter?**
-**Short:** A custom Spring Boot starter uses @AutoConfiguration with conditions listed in AutoConfiguration.imports, never @ComponentScan.
-
-Write an `@AutoConfiguration` class, guard it with conditions, list it in the imports file, and never component-scan from it. In detail: (1) Create a module with your auto-configuration class annotated with `@AutoConfiguration`; (2) Use `@ConditionalOnClass`, `@ConditionalOnMissingBean`, `@ConditionalOnProperty` to make it conditional; (3) List the class in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`, one fully-qualified name per line; (4) Do NOT use `@ComponentScan` in the starter — let user applications scan their own packages, and keep the auto-configuration class in a package no consumer scans. Include your auto-configure module as a dependency in the starter POM.
-
-**Q: What is the difference between @PropertySource and spring.config.import?**
-**Short:** spring.config.import supports YAML and full config priority ordering, unlike the older @PropertySource annotation.
-
-`@PropertySource` is a Java annotation that loads a `.properties` file into the Environment during the configuration class processing phase. It does not work with YAML files and processes at a fixed point in the config loading lifecycle. `spring.config.import` (Spring Boot 2.4+) is a property that loads additional config files or config tree directories, supports YAML, and participates fully in the config priority ordering. `spring.config.import=configserver:` is how a Spring Cloud Config Server is imported in Boot 4.x (and since 2.4), replacing the bootstrap context approach.
 
 **Q: What is @ImportBeanDefinitionRegistrar?**
 **Short:** ImportBeanDefinitionRegistrar registers BeanDefinition objects programmatically, unlike ImportSelector which only returns class names.
@@ -581,6 +578,11 @@ In lite mode, `dataSource()` creates a second `HikariDataSource` outside the con
 **Short:** @Conditional is the base mechanism whose Condition implementation decides inclusion; @ConditionalOnProperty is a prebuilt case of it.
 
 `@Conditional(MyCondition.class)` is the meta-annotation that powers all `@ConditionalOn*` variants. The referenced `Condition` implementation receives `ConditionContext` (access to `Environment`, `BeanDefinitionRegistry`, `ClassLoader`) and `AnnotatedTypeMetadata` and returns `true` (include) or `false` (skip). `@ConditionalOnProperty`, `@ConditionalOnClass`, `@ConditionalOnBean` are Spring Boot's pre-built `Condition` implementations registered as composed annotations for common use cases. Write a custom `@Conditional` when the built-in variants don't cover your logic — e.g., enabling a bean only when running in Kubernetes (check for `KUBERNETES_SERVICE_HOST` env var) or only on a specific OS. Custom conditions are registered with `@Conditional(MyKubernetesCondition.class)` and can be composed into a custom `@ConditionalOnKubernetes` annotation.
+
+**Q: How do you write a custom `Condition`, and what can its `matches()` method see?**
+**Short:** Implement Condition.matches(), which gets a ConditionContext with the registry, bean factory, Environment and class loader, plus the annotation metadata of the annotated element.
+
+A custom condition implements `Condition` and returns `true` from `matches(ConditionContext context, AnnotatedTypeMetadata metadata)` when the bean should register. `ConditionContext` exposes the `BeanDefinitionRegistry`, the `ConfigurableListableBeanFactory`, the `Environment`, the `ResourceLoader`, and the `ClassLoader`. `AnnotatedTypeMetadata` reads the attributes of the annotation on the class or `@Bean` method, so a composed annotation such as `@ConditionalOnRegion("eu")` can pass its value to the condition. Conditions run while `ConfigurationClassPostProcessor` parses the configuration, before any bean exists. So check bean definitions, not bean instances, and never call `getBean()` from `matches()`. A condition that must wait until all `@Configuration` classes are parsed implements `ConfigurationCondition` and returns `ConfigurationPhase.REGISTER_BEAN`. With `PARSE_CONFIGURATION`, a `false` result skips the whole class, including its `@Import` and `@ComponentScan`.
 
 ---
 

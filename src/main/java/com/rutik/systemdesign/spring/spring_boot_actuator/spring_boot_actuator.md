@@ -350,6 +350,8 @@ public class SecurityConfig {
 }
 ```
 
+`EndpointRequest.toAnyEndpoint()` is the matcher that follows a changed `management.endpoints.web.base-path`, where a hard-coded `/actuator/**` does not. [Spring Security Architecture](../spring_security_architecture/spring_security_architecture.md) covers the filter chain, rule order in `authorizeHttpRequests`, and several `SecurityFilterChain` beans side by side.
+
 ### Value Sanitization (`show-values`)
 
 Since Boot 3.0, `/actuator/env`, `/actuator/configprops` and `/actuator/quartz` return every
@@ -631,7 +633,7 @@ Spring Boot binds a `MicrometerMetricsTrackerFactory` onto the `HikariDataSource
 **Q: What is Micrometer Tracing and how does it integrate with Actuator?**
 **Short:** It is a vendor-neutral tracing facade over Brave or OpenTelemetry that auto-instruments requests and correlates spans with logs.
 
-Micrometer Tracing is a vendor-neutral tracing facade over concrete implementations, either Brave/Zipkin or OpenTelemetry. Spring Boot auto-configures tracing when `micrometer-tracing-bridge-otel` or `micrometer-tracing-bridge-brave` is on the classpath; `spring-boot-starter-opentelemetry` pulls the OTel bridge, `micrometer-registry-otlp` and the OTLP exporter in one dependency. It provides: (1) `Observation` API — a unified abstraction over metrics + tracing that records both a `Timer` and a distributed trace span in one call. (2) Auto-instrumentation — `@Observed` on beans, `RestClient`/`WebClient`/`RestTemplate` interceptors, Spring MVC/WebFlux server filters, Kafka listeners. (3) `TraceId`/`SpanId` injection into MDC for structured logging correlation. `management.tracing.sampling.probability` defaults to `0.1`, so only 10% of traces are sampled and exported until you raise it.
+Micrometer Tracing is a vendor-neutral tracing facade over concrete implementations, either Brave/Zipkin or OpenTelemetry. Spring Boot auto-configures tracing when `micrometer-tracing-bridge-otel` or `micrometer-tracing-bridge-brave` is on the classpath, or when you add `spring-boot-starter-opentelemetry`. Actuator ties it in through the `ObservationRegistry`: one `Observation` records a `Timer` and a span, the server and client instrumentation is automatic, and the trace and span ids go into the MDC for log correlation. `management.tracing.sampling.probability` defaults to `0.1`, so only 10% of traces are sampled and exported until you raise it. [Observability & Tracing](../observability_and_tracing/observability_and_tracing.md) owns the setup, propagation formats, and OTLP export.
 
 **Q: What is the difference between `HealthIndicator` and `HealthContributor`, and when do you use `CompositeHealthContributor`?**
 **Short:** `HealthIndicator` is a leaf health check, while `CompositeHealthContributor` groups several related indicators under one named entry.
@@ -929,6 +931,7 @@ scrape_interval: 15s          # then use rate(payments_total[1m]) in Grafana/ale
 ## Related / See Also
 
 - [Observability & Tracing](../observability_and_tracing/observability_and_tracing.md) — Micrometer + OTLP
+- [Spring Security Architecture](../spring_security_architecture/spring_security_architecture.md): the `SecurityFilterChain` that protects the actuator endpoints
 - [Spring Boot Auto-Configuration](../spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) — actuator auto-config
 - [Case Study: OTel Observability](../case_studies/cross_cutting/otel_observability_for_spring.md) — production tracing
 - [Prometheus Metrics](../../devops/observability_metrics_prometheus/observability_metrics_prometheus.md) — scrape configs, PromQL, alerting rules behind `/actuator/prometheus`

@@ -942,3 +942,12 @@ A: Yes, and this is precisely why §5 chose Redis over a per-JVM counter (War St
 **Short:** Each route's caller needs to know whether a retry is safe, how long to wait, and whether the operation may have partly succeeded.
 
 A: A generic `{"error": "SERVICE_UNAVAILABLE"}` loses information the caller needs to act correctly: whether a retry is safe (it usually is for a read-only order-status lookup, almost never for a payment charge), how long to back off (`retryAfterSeconds`, tuned per route to that backend's typical recovery time), and whether the operation might have partially succeeded (the payments fallback in §4.6 explicitly states the payment was NOT processed, because a generic message would leave the caller unsure whether to retry a checkout and risk a double charge). The fallback response is part of each route's contract with its caller, not boilerplate — it deserves the same route-specific thought as the route's rate limit or circuit-breaker threshold.
+
+---
+
+## Related / See Also
+
+- [`spring_cloud_patterns`](../spring_cloud_patterns/spring_cloud_patterns.md): Gateway predicates and filters, Resilience4j circuit breakers.
+- [`gateway_server_webmvc`](../spring_cloud_patterns/gateway_server_webmvc.md): the servlet Gateway on virtual threads, the alternative to the reactive build used here.
+- [`spring_webflux`](../spring_webflux/spring_webflux.md): why every filter on the Netty path must not block.
+- [`spring_security_jwt_oauth`](../spring_security_jwt_oauth/spring_security_jwt_oauth.md): JWT validation and token relay at the edge.

@@ -817,11 +817,6 @@ A lost transitive starter, and Flyway is the canonical case. Under Boot 3, `spri
 
 `spring-boot-starter-web` still resolves. Several starters were renamed to align with their modules, and "the older starters remain, but should be considered deprecated and will be removed in a future release" — so your build keeps working and the migration to `spring-boot-starter-webmvc` is scheduled, not forced. `@MockBean` and `@SpyBean` are the opposite: Boot's support for them "has been removed in this release, in favor of `@MockitoBean` and `@MockitoSpyBean`." The distinction matters because it inverts your plan — one is a background task you can defer, the other is a compile error that blocks the build on day one. Check each item individually rather than assuming a release is uniformly one or the other; Boot 4 contains plenty of both.
 
-**Q: Your Boot 4 upgrade compiles and all tests pass, then `@Autowired MockMvc` throws at runtime. Why?**
-**Short:** Boot 4's @SpringBootTest no longer provides MockMvc; you must add @AutoConfigureMockMvc explicitly.
-
-Because `@SpringBootTest` stopped providing it. The migration guide is explicit: "Using the `@SpringBootTest` annotation will no longer provide any MockMVC support. If you want to use MockMVC in your tests you should now add an `@AutoConfigureMockMvc` annotation to the test class." The same applies to `WebClient` and `TestRestTemplate`, which now need `@AutoConfigureTestRestTemplate` plus dependencies on `spring-boot-resttestclient` and `spring-boot-restclient`. It fails at runtime rather than compile time because the field type still exists — only the bean is gone. The recommended direction is not to restore `TestRestTemplate` at all but to move to Framework 7's `RestTestClient` via `@AutoConfigureRestTestClient`, which is the non-reactive sibling of `WebTestClient`.
-
 **Q: Jackson 3 moves `com.fasterxml.jackson` to `tools.jackson`. What does a global find-and-replace break?**
 **Short:** jackson-annotations did not move — it keeps the com.fasterxml.jackson.core group id and com.fasterxml.jackson.annotation package.
 

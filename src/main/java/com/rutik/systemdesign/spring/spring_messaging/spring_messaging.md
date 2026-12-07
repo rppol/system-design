@@ -692,6 +692,8 @@ public class PriceController {
 }
 ```
 
+The simple broker above keeps subscriptions in one JVM, so a message sent on one instance never reaches a client connected to another. [Spring WebSocket and STOMP](../spring_websocket_stomp/spring_websocket_stomp.md) covers the handshake, the external broker relay that fixes this, and scaling with sticky sessions.
+
 ### Outbox Pattern — Atomic Write and Publish
 
 ```java
@@ -938,6 +940,8 @@ public class NotificationService {
 // Preferred approach: extract to AsyncEmailSender bean and inject it here
 ```
 
+[Spring Proxies](../spring_proxies/spring_proxies.md) explains why the self-call skips the proxy and compares every fix.
+
 ### Pitfall 3 — Missing @EnableAsync (broken)
 
 ```java
@@ -1069,7 +1073,7 @@ public void placeOrder(Order order) {
 **Q: What is the difference between at-least-once and exactly-once delivery in Kafka, and how does Spring Kafka achieve exactly-once?**
 **Short:** Exactly-once combines an idempotent producer, transactional writes, and read_committed consumers to eliminate duplicates.
 
-At-least-once means the broker may deliver a message more than once — a duplicate will occur if the producer retries or the consumer crashes after processing but before committing the offset. Exactly-once in Kafka is achieved by combining an idempotent producer (enable.idempotence=true, which assigns sequence numbers to deduplicate retries at the broker), a transactional producer (transactional.id configured, which wraps sends in atomic transactions), and consumers with isolation.level=read_committed (which skip uncommitted messages). Spring Kafka configures all three via KafkaTransactionManager and appropriate ProducerFactory settings. The overhead is roughly 20-30% lower throughput compared to at-least-once. Use exactly-once only for financial or inventory updates where duplicates cause real-world harm.
+At-least-once means the broker may deliver a message more than once — a duplicate will occur if the producer retries or the consumer crashes after processing but before committing the offset. Exactly-once in Kafka is achieved by combining an idempotent producer (enable.idempotence=true, which assigns sequence numbers to deduplicate retries at the broker), a transactional producer (transactional.id configured, which wraps sends in atomic transactions), and consumers with isolation.level=read_committed (which skip uncommitted messages). Spring Kafka configures all three via KafkaTransactionManager and appropriate ProducerFactory settings. The overhead is roughly 20-30% lower throughput compared to at-least-once. Use exactly-once only for financial or inventory updates where duplicates cause real-world harm. The listener container owns the transaction: once `spring.kafka.producer.transaction-id-prefix` is set, Boot auto-configures a `KafkaTransactionManager` on the listener container factory, and the container begins a Kafka transaction before calling the `@KafkaListener`, sends the consumed offsets into it with `sendOffsetsToTransaction`, and commits the offsets and the downstream produce together. A method-level `@Transactional` alone does not add the consumer offsets to the transaction. If the listener throws, the transaction aborts, the produced messages are discarded, the offsets are not committed, and the consumer re-processes the same message. Config: `spring.kafka.producer.transaction-id-prefix=tx-` and `spring.kafka.consumer.isolation-level=read_committed`. Spring Kafka runs only the EOS v2 mode (KIP-447, `exactly_once_v2`), which needs brokers 2.5 or newer, a bar every Kafka 4.x cluster clears. EOS covers Kafka-to-Kafka only: a database write inside the listener is a separate transaction, so that side still needs an idempotent consumer.
 
 **Q: A Kafka consumer in production is causing frequent rebalances. What are the likely causes and how do you fix them?**
 **Short:** Rebalances are usually caused by processing exceeding max.poll.interval.ms, fixed by lowering max.poll.records.
@@ -1080,6 +1084,11 @@ The most common cause is the consumer taking longer than max.poll.interval.ms to
 **Short:** @RetryableTopic chains delayed retry topics and routes to the Dead Letter Topic only once all retries are exhausted.
 
 A Dead Letter Topic holds messages that could not be processed successfully after all retry attempts. @RetryableTopic creates a chain of retry topics (e.g., orders-retry-0, orders-retry-1) each with a configured delay. When processing fails, the framework publishes the message to the next retry topic rather than immediately retrying on the original topic. This prevents blocking the main partition while waiting for a backoff delay. After all retry attempts are exhausted, the message is published to the DLT. A @DltHandler method can alert operators or store the message for manual replay. The key advantage over synchronous retry is that the main consumer continues processing other messages during the backoff period.
+
+**Q: Why does `@RetryableTopic` break per-key ordering, and when should you use the blocking `DefaultErrorHandler` instead?**
+**Short:** A failed record moves to a retry topic while later records with the same key keep flowing, so use blocking retries when the order of events per key matters.
+
+With `@RetryableTopic`, a failed record is published to `orders-retry-0` and the listener commits its offset and moves on. The next record for the same key, for example `OrderShipped` after a failed `OrderPaid`, is processed first, and the retried `OrderPaid` arrives seconds later, out of order. The blocking `DefaultErrorHandler` retries in place with its `BackOff`: the partition stops until the record succeeds or goes to the DLT, so per-key order holds, at the cost of every other key on that partition waiting. Choose by the data: blocking retries for state changes of one entity (account balance, order status), non-blocking retry topics for independent events (emails, thumbnails). Keep each blocking backoff interval short: a consumer thread that sleeps past `max.poll.interval.ms` (default 5 minutes) is removed from the group, and the partition rebalances.
 
 **Q: What is the Outbox pattern and why is it needed with Kafka?**
 **Short:** The Outbox pattern writes the event in the same DB transaction, then a separate relay publishes it to Kafka reliably.
@@ -1116,11 +1125,6 @@ In AUTO mode, Spring AMQP automatically acknowledges the message when the listen
 
 You expose standard Java functional beans and the binder wires them to destinations: Consumer<T> to consume, Supplier<T> to produce, Function<T,R> to do both. The binder discovers these beans and wires them to topics or queues based on the bean name and spring.cloud.stream.bindings configuration. The advantage is that the business logic is pure Java functions with no framework annotations — they are easily unit-testable without a Spring context. The binder handles serialization, error handling, and retry. The functional model also supports reactive types (Flux<T>, Mono<T>) for reactive stream processing.
 
-**Q: How does @Async work internally in Spring? What happens if @EnableAsync is missing?**
-**Short:** Without @EnableAsync no proxy is created, so @Async is silently ignored and the method runs synchronously.
-
-@Async is implemented via Spring AOP. When @EnableAsync is present, Spring creates a proxy for every bean that has @Async methods. When the @Async method is called through the proxy, the proxy submits a Runnable to the configured TaskExecutor and returns immediately with a CompletableFuture (or void). The actual method executes in the executor thread. Which executor that is depends on configuration: an unqualified @Async uses the auto-configured `applicationTaskExecutor`, which is a `ThreadPoolTaskExecutor` by default and a virtual-thread `SimpleAsyncTaskExecutor` when `spring.threads.virtual.enabled=true`; `@Async("beanName")` always uses the named bean. If @EnableAsync is missing, no proxy is created — the @Async annotation is silently ignored and the method executes synchronously in the caller's thread. There is no exception or warning. Note that Spring Boot's own auto-configuration does not switch @Async on for you, so a plain `@SpringBootApplication` with no `@EnableAsync` anywhere is exactly this silent-bug case.
-
 **Q: What is the SockJS fallback in Spring WebSocket, and when is it needed?**
 **Short:** SockJS falls back to HTTP long-polling or streaming when a proxy or firewall blocks the WebSocket upgrade.
 
@@ -1134,12 +1138,7 @@ A high prefetchCount causes the broker to send that many unacknowledged messages
 **Q: How do you test a Kafka consumer in a Spring Boot integration test?**
 **Short:** Testcontainers' KafkaContainer runs a real broker in Docker for production-representative integration tests.
 
-Use Testcontainers with KafkaContainer to start a real Kafka broker in Docker. Annotate the test class with @Testcontainers and @SpringBootTest. Use @DynamicPropertySource to set spring.kafka.bootstrap-servers to the container's mapped port. Publish messages using KafkaTemplate in the test and verify consumer behavior via assertions on the database or a CountDownLatch that the listener decrements. For unit tests of listener logic, test the handler method directly without Spring context overhead. The EmbeddedKafkaBroker (@EmbeddedKafka) is an alternative that avoids Docker but is less production-representative.
-
-**Q: What is exactly-once semantics in Kafka and how does Spring Kafka achieve it?**
-**Short:** The container's KafkaTransactionManager, enabled by transaction-id-prefix, puts consumed offsets and produced records in one Kafka transaction; @Transactional alone does not.
-
-Kafka's exactly-once semantics (EOS) prevents duplicates and lost messages across a produce → consume → produce pipeline. Spring Kafka supports EOS through the listener container's transaction manager. When enabled: (1) The `KafkaProducer` is configured as an idempotent transactional producer (`enable.idempotence=true`, `transactional.id=...`). (2) The container owns the transaction: when it has a `KafkaAwareTransactionManager` (Boot auto-configures a `KafkaTransactionManager` and sets it on the listener container factory once `spring.kafka.producer.transaction-id-prefix` is set), it begins a Kafka transaction before calling the `@KafkaListener`, sends the consumed offsets into it with `sendOffsetsToTransaction`, and commits the offsets and the downstream produce together. A method-level `@Transactional` alone does not add the consumer offsets to the transaction. If the listener throws, the transaction aborts, so the produced messages are discarded and the offsets are not committed. On retry, the consumer re-processes the same message. Config: `spring.kafka.producer.transaction-id-prefix=tx-` and `spring.kafka.consumer.isolation-level=read_committed` (consumers only see committed messages). Limitation: EOS adds ~20-30% throughput overhead. Spring Kafka runs only the EOS v2 mode (KIP-447, `exactly_once_v2`), which needs brokers 2.5 or newer, a bar every Kafka 4.x cluster clears.
+Use Testcontainers with KafkaContainer to start a real Kafka broker in Docker. Annotate the test class with @Testcontainers and @SpringBootTest. Annotate the container field with @ServiceConnection so Boot points spring.kafka.bootstrap-servers at the container, or set the property yourself with @DynamicPropertySource. Publish messages using KafkaTemplate in the test and verify consumer behavior via assertions on the database or a CountDownLatch that the listener decrements. For unit tests of listener logic, test the handler method directly without Spring context overhead. The EmbeddedKafkaBroker (@EmbeddedKafka) is an alternative that avoids Docker but is less production-representative. [Spring Testing](../spring_testing/spring_testing.md) covers `@ServiceConnection` and the Testcontainers setup.
 
 **Q: What is Spring AMQP's dead letter exchange (DLX) pattern and how do you implement retry with backoff?**
 **Short:** A RetryInterceptor with exponential backoff retries locally before the recoverer publishes the exhausted message to the DLQ.
@@ -1155,11 +1154,6 @@ arguments:
 ```
 
 The DLQ is consumed by a separate listener for manual review or republish after the downstream issue is resolved. Always set `defaultRequeueRejected=false` on the listener container when using DLX — otherwise rejected messages re-enter the queue indefinitely.
-
-**Q: How do `@Async` methods interact with Spring transactions and what is the "lost transaction context" problem?**
-**Short:** An @Async method runs on a separate thread with no access to the caller's transaction, so it starts its own independent one.
-
-`@Async` executes the annotated method on a separate thread from a `TaskExecutor`. Spring's `@Transactional` stores the transaction in a `ThreadLocal` (via `TransactionSynchronizationManager`). When a `@Transactional` method calls an `@Async` method, the async method runs on a different thread — it has no access to the caller's `ThreadLocal` transaction context. Consequences: (1) The async method starts a new transaction (if `@Transactional` is present), independent of the caller's transaction. (2) If the caller rolls back, the async method's already-committed transaction is NOT rolled back — you have an orphaned write. Fix for tight coupling: use `@TransactionalEventListener(phase = AFTER_COMMIT)` — the event listener fires only after the outer transaction commits successfully, and runs asynchronously via `@Async` without needing to participate in the outer transaction. This is the correct pattern for triggering async side effects (emails, notifications) after a database write.
 
 ---
 
@@ -1340,11 +1334,12 @@ factory.setCommonErrorHandler(
                             new ExponentialBackOff(1000L, 2.0)));
 ```
 
-**Pitfall 3 — `@Async` thread pool exhaustion and lost MDC context.**
+**Pitfall 3 — `@Async` unbounded queue and lost MDC context.**
 ```java
-// BROKEN: default SimpleAsyncTaskExecutor spawns unbounded threads and drops the request's MDC (traceId)
+// BROKEN: Boot's default @Async pool (ThreadPoolTaskExecutor, 8 threads) has an unbounded queue,
+// so a burst piles up in memory, and it does not propagate the caller's MDC (traceId)
 @Async
-public void sendConfirmation(OrderEvent e) { /* logs have no traceId; threads explode under load */ }
+public void sendConfirmation(OrderEvent e) { /* logs have no traceId; backlog grows under load */ }
 ```
 ```java
 // FIXED: bounded pool + ContextPropagatingTaskDecorator. The worker restores the caller's
@@ -1379,7 +1374,10 @@ ThreadPoolTaskExecutor notifyExecutor() {
 ## Related / See Also
 
 - [Spring Batch](../spring_batch/spring_batch.md) — event-driven batch triggers
-- [Spring Events & Scheduling](../spring_events_and_scheduling/spring_events_and_scheduling.md) — @TransactionalEventListener
+- [Spring Events & Scheduling](../spring_events_and_scheduling/spring_events_and_scheduling.md): @TransactionalEventListener and `@Async` executors
+- [Spring WebSocket and STOMP](../spring_websocket_stomp/spring_websocket_stomp.md): handshake, broker relay, and scaling WebSocket fan-out
+- [Spring Proxies](../spring_proxies/spring_proxies.md): why a self-invoked `@Async` method runs synchronously
+- [Spring Testing](../spring_testing/spring_testing.md): Testcontainers Kafka and RabbitMQ tests
 - [Case Study: Event-Driven Microservice](../case_studies/design_event_driven_microservice.md) — Kafka integration
 - [Kafka Deep Dive](../../backend/kafka_deep_dive/kafka_deep_dive.md) — Kafka internals, EOS, Schema Registry
 - [Message Queues (HLD)](../../hld/message_queues/message_queues.md) — broker architecture at the system-design level

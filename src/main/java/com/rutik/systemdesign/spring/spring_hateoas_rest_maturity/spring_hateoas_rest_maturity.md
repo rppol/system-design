@@ -551,10 +551,6 @@ HAL (`application/hal+json`) describes *where* you can go via `_links` and embed
 **Short:** It centralizes converting a domain object into a linked EntityModel, keeping link logic out of controllers.
 It is an interface with a `toModel(entity)` method that centralizes conversion of a domain object into a linked `EntityModel`, keeping link logic out of controllers. This avoids duplicating link-building across every endpoint that returns the same resource and gives you one place to encode state-dependent links (show `pay`/`cancel` only when NEW). Controllers then just call `assembler.toModel(order)` and stay thin.
 
-**Q: What is `ProblemDetail` and what problem does it solve?**
-**Short:** It is Spring's RFC 9457 standardized JSON error body, replacing every team's custom error shape.
-`ProblemDetail` (Spring 6 / Boot 3) is Spring's implementation of RFC 9457, a standardized JSON error body with `type`, `title`, `status`, `detail`, and `instance`, served as `application/problem+json`. It replaces every team inventing its own error shape, so a client writes one error parser for all endpoints. You create one with `ProblemDetail.forStatus(...)` in an `@ExceptionHandler` and can add custom properties like a `fieldErrors` map.
-
 **Q: When would you choose `RestClient` over `RestTemplate` or `WebClient`?**
 **Short:** Use RestClient for synchronous servlet calls; it replaces RestTemplate, which is deprecated since Framework 7.1.
 Use `RestClient` (GA in Boot 3.2) for synchronous, blocking HTTP in a servlet application — it is the modern fluent replacement for `RestTemplate`, which is deprecated since Framework 7.1. Use `WebClient` when you need reactive, non-blocking calls or very high concurrency fan-out. `RestTemplate` is only for code you are not modernizing: it and its related types carry `@Deprecated` since Framework 7.1, Boot 4.2 deprecates `RestTemplateBuilder` and `TestRestTemplate`, and removal is planned for 8.0, so treat every remaining call site as migration work rather than a permanent choice.

@@ -599,7 +599,7 @@ It imports `CachingConfigurationSelector`, which registers `BeanFactoryCacheOper
 **Q: What is the difference between `@Cacheable` and `@CachePut`?**
 **Short:** @Cacheable skips execution on a cache hit; @CachePut always executes and always overwrites the cached value.
 
-`@Cacheable` skips method execution on a cache hit and populates the cache only on a miss — it is a read optimization. `@CachePut` always executes the method and always writes the result to the cache regardless of existing entries — it is a write-through pattern used after data mutations to keep the cache consistent. Mixing them on the same method with the same key is undefined behavior and should be avoided.
+`@Cacheable` skips method execution on a cache hit and populates the cache only on a miss — it is a read optimization. `@CachePut` always executes the method and always writes the result to the cache regardless of existing entries — it is a write-through pattern used after data mutations to keep the cache consistent. Mixing them on the same method with the same key is undefined behavior and should be avoided: on a hit, `@Cacheable` skips the method, so the `@CachePut` write never happens. Example: a `save(Product)` method annotated with `@CachePut(key = "#product.id")` refreshes the entry with what was just persisted, so the next read does not need a miss to repopulate it.
 
 **Q: How does `SimpleKeyGenerator` generate cache keys?**
 **Short:** SimpleKeyGenerator builds a SimpleKey from the parameter array, relying on each parameter's equals and hashCode.
@@ -609,7 +609,7 @@ Zero parameters produce `SimpleKey.EMPTY`. One parameter produces the parameter 
 **Q: What is a cache stampede and how does `sync=true` address it?**
 **Short:** sync=true serializes computation for a key on a single JVM, but distributed stampede protection needs a Redis-wide lock.
 
-A cache stampede occurs when many threads simultaneously observe a cache miss and all call the underlying data source concurrently, multiplying load. `sync=true` on `@Cacheable` causes `CacheInterceptor` to use `Cache.get(key, Callable)`, which in Caffeine and ConcurrentMap serializes computation for the same key — only one thread calls the method, others wait. `CacheAspectSupport` enforces four restrictions on it, each throwing at startup: the operation may name only one cache, it may not be combined with any other cache operation on the same method, only one `sync=true` operation is allowed, and `unless` is not supported. This is a JVM-local lock only; across instances, either build the manager on `RedisCacheWriter.lockingRedisCacheWriter(cf)` (a cluster-wide lock, but held per cache rather than per key) or take a per-key distributed lock with Redisson.
+A cache stampede occurs when many threads simultaneously observe a cache miss and all call the underlying data source concurrently, multiplying load. `sync=true` on `@Cacheable` causes `CacheInterceptor` to use `Cache.get(key, Callable)`, which in Caffeine and ConcurrentMap serializes computation for the same key — only one thread calls the method, others wait. `CacheAspectSupport` enforces four restrictions on it, each throwing at startup: the operation may name only one cache, it may not be combined with any other cache operation on the same method, only one `sync=true` operation is allowed, and `unless` is not supported. This is a JVM-local lock only; across instances, either build the manager on `RedisCacheWriter.lockingRedisCacheWriter(cf)` (a cluster-wide lock, but held per cache rather than per key) or take a per-key distributed lock with Redisson. Without `sync=true`, `@Cacheable` gives no protection at all: if 500 threads call `getProduct(id)` in the same millisecond after the TTL expires, all 500 call the database. Two more mitigations work with any cache: add random jitter to the TTL so related keys do not expire together, and refresh hot keys from a scheduled job before they expire.
 
 **Q: How do `condition` and `unless` differ in `@Cacheable`?**
 **Short:** condition decides before execution whether to cache at all; unless decides after execution whether to store the result.
@@ -630,41 +630,6 @@ By default, eviction happens after the method returns successfully. If the metho
 **Short:** Per-cache TTL is set by building one RedisCacheConfiguration per cache name and passing them into RedisCacheManager.builder.
 
 Build one `RedisCacheConfiguration` per named cache, each with its own `entryTtl(Duration)`. Use `RedisCacheConfiguration.defaultCacheConfig().entryTtl(Duration)` per cache, then pass a `Map<String, RedisCacheConfiguration>` to `RedisCacheManager.builder(...).withInitialCacheConfigurations(map).build()`. Caches not in the map use the default configuration provided via `cacheDefaults(...)`.
-
-**Q: How do you prevent storing null values in Redis cache?**
-**Short:** disableCachingNullValues() throws if a null reaches the cache, forcing null results to be filtered before caching.
-
-Call `.disableCachingNullValues()` on `RedisCacheConfiguration`. This throws an `IllegalArgumentException` if a null value reaches the cache. Pair this with `@Cacheable(unless = "#result == null")` so nulls are filtered out before reaching the cache store, or have methods return `Optional<T>` instead of nullable types.
-
-**Q: Why does the cache not work when calling a `@Cacheable` method from within the same class?**
-**Short:** Calling a @Cacheable method via this bypasses the AOP proxy entirely, so the CacheInterceptor never runs.
-
-Spring caching uses AOP proxies. When a method calls `this.method()`, it bypasses the proxy and invokes the method directly on the target object. The `CacheInterceptor` is never invoked, so no cache lookup or population occurs. The fix is to either inject the bean into itself (`@Autowired @Lazy private MyService self`) and call `self.method()`, or refactor the cached method into a separate Spring bean.
-
-**Q: How does `@CacheConfig` help reduce boilerplate?**
-**Short:** @CacheConfig sets class-level defaults like cacheNames and keyGenerator so individual methods need not repeat them.
-
-`@CacheConfig` at the class level sets default `cacheNames`, `keyGenerator`, `cacheManager`, and `cacheResolver` for all cache annotations in the class. Instead of repeating `cacheNames = "products"` on every method, declare `@CacheConfig(cacheNames = "products")` on the class. Individual method annotations can still override the class-level defaults.
-
-**Q: How do you test `@Cacheable` behavior in a Spring Boot integration test?**
-**Short:** Testing @Cacheable means calling the method twice and asserting the mocked repository was invoked only once.
-
-Annotate the test with `@SpringBootTest` to load the full context and replace the repository with `@MockitoBean`. Inject the service under test and call the method twice. Verify the underlying dependency (repository mock) was called exactly once using `Mockito.verify(repository, times(1)).findById(anyLong())`. To avoid a Redis dependency, set `spring.cache.type=simple` for the test (Boot then backs every cache with a `ConcurrentMapCacheManager`), or declare that manager in a `@TestConfiguration`. Use `CacheManager.getCache("products").clear()` in `@BeforeEach` to reset state between tests.
-
-**Q: What is cache stampede (thundering herd) and how does Spring's `@Cacheable` expose your system to it — and how do you mitigate it?**
-**Short:** Cache stampede is when a key's expiry causes many concurrent threads to hit the source at once; a lock on miss is the most robust fix.
-
-Cache stampede occurs when a cached key expires and many concurrent threads simultaneously hit a cache miss on it. All of them then execute the expensive source query and try to populate the cache at once, multiplying load on the backing store. `@Cacheable` provides no built-in protection: if 500 threads call `getProduct(id)` within the same millisecond after the TTL expires, all 500 call the database. Mitigation strategies: (1) **Probabilistic early expiry (jitter)** — randomise the TTL slightly so keys expire at different times, preventing simultaneous expiry of related keys. (2) **Mutex / distributed lock on cache miss** — only one thread computes the value; others wait. Implement with `RedisTemplate.opsForValue().setIfAbsent()` as a distributed lock in a custom `CacheManager`. (3) **Background refresh** — use a scheduled job to proactively refresh near-expiry keys before they expire. For critical paths, option 2 (lock on miss) is the most robust.
-
-**Q: What is the difference between `@CachePut` and `@Cacheable`, and when should you use each?**
-**Short:** @CachePut always writes without reading, while @Cacheable reads first and only writes on a miss.
-
-`@Cacheable` performs a cache-read: it checks the cache first; if a hit is found, returns the cached value without executing the method. If a miss, executes the method and populates the cache. `@CachePut` always executes the method AND always writes the result to the cache — no cache read is performed. Use `@CachePut` on update/create operations where you want to refresh the cache with the newly written value without requiring a subsequent cache miss to repopulate it. Example: a `save(Product)` method annotated with `@CachePut(key="#product.id")` ensures the cache is always consistent with what was just persisted. Never put `@Cacheable` and `@CachePut` with the same key on the same method — the write path would be skipped by `@Cacheable` if a cached value already exists.
-
-**Q: How do you configure Redis as the Spring cache backend with per-cache TTLs?**
-**Short:** Redis TTL per cache is configured via a map of RedisCacheConfiguration objects passed to withInitialCacheConfigurations.
-
-Configure a `RedisCacheManager` with a `RedisCacheConfiguration` that sets default TTL and per-cache overrides. Here's an example:
 
 ```java
 @Bean
@@ -690,6 +655,41 @@ RedisCacheManager cacheManager(RedisConnectionFactory cf) {
 ```
 
 Use JSON serialization (not Java serialization) so cached objects survive rolling deploys that rename classes. Java serialization is the default and will throw `SerializationException` when a cached class has changed between versions.
+
+**Q: How do you prevent storing null values in Redis cache?**
+**Short:** disableCachingNullValues() throws if a null reaches the cache, forcing null results to be filtered before caching.
+
+Call `.disableCachingNullValues()` on `RedisCacheConfiguration`. This throws an `IllegalArgumentException` if a null value reaches the cache. Pair this with `@Cacheable(unless = "#result == null")` so nulls are filtered out before reaching the cache store, or have methods return `Optional<T>` instead of nullable types.
+
+**Q: Why does the cache not work when calling a `@Cacheable` method from within the same class?**
+**Short:** Calling a @Cacheable method via this bypasses the AOP proxy entirely, so the CacheInterceptor never runs.
+
+Spring caching uses AOP proxies. When a method calls `this.method()`, it bypasses the proxy and invokes the method directly on the target object. The `CacheInterceptor` is never invoked, so no cache lookup or population occurs. The fix is to either inject the bean into itself (`@Autowired @Lazy private MyService self`) and call `self.method()`, or refactor the cached method into a separate Spring bean. [Spring Proxies](../spring_proxies/spring_proxies.md) covers the mechanism and every fix.
+
+**Q: How does `@CacheConfig` help reduce boilerplate?**
+**Short:** @CacheConfig sets class-level defaults like cacheNames and keyGenerator so individual methods need not repeat them.
+
+`@CacheConfig` at the class level sets default `cacheNames`, `keyGenerator`, `cacheManager`, and `cacheResolver` for all cache annotations in the class. Instead of repeating `cacheNames = "products"` on every method, declare `@CacheConfig(cacheNames = "products")` on the class. Individual method annotations can still override the class-level defaults.
+
+**Q: When do you need `@Caching` instead of a single cache annotation?**
+**Short:** @Caching groups several annotations of the same kind on one method, such as two @CacheEvict calls with different caches or keys, because those annotations are not repeatable.
+
+Java allows an annotation once per method unless it is `@Repeatable`, and `@Cacheable`, `@CachePut` and `@CacheEvict` are not. When one update must touch entries with different keys or in different caches, group them: `@Caching(evict = { @CacheEvict(cacheNames = "productById", key = "#product.id"), @CacheEvict(cacheNames = "productBySku", key = "#product.sku") })`. A single `@CacheEvict(cacheNames = {"a", "b"})` is enough only when both caches use the same key. The typical case is an entity cached under two lookups, by id and by a natural key. If an update evicts only one of them, the other lookup serves the old value until its TTL expires.
+
+**Q: Why does a local Caffeine cache serve stale data when the service runs on several instances?**
+**Short:** Each instance holds its own Caffeine cache, so a @CacheEvict or @CachePut on one instance never reaches the copies held by the others.
+
+A `CaffeineCacheManager` keeps entries in the heap of one JVM. With four replicas behind a load balancer, an update on replica 1 evicts or refreshes only replica 1's entry, and replicas 2 to 4 keep serving the old value until it expires. The user sees the value change back and forth from one request to the next. Three fixes, in order of effort: give the local cache a short `expireAfterWrite` (seconds) so the window is bounded; move the cache to Redis so every replica reads one copy; or keep Caffeine as an L1 in front of Redis and broadcast evictions to all replicas through Redis pub/sub. Use a local-only cache for data that changes rarely or tolerates staleness, such as reference data and feature lists.
+
+**Q: Why can a caller corrupt a local cache by changing the object it got back from a `@Cacheable` method?**
+**Short:** ConcurrentMapCache and Caffeine store the object reference itself, so a caller that mutates the returned object changes the cached entry for every later caller.
+
+An in-heap cache stores the reference, not a copy. If a caller gets a `Product` from a `@Cacheable` method and then calls `product.setPrice(...)` for a quote calculation, every later cache hit returns the changed price, although nothing was written to the database. A Redis cache does not have this problem, because each hit deserializes a new object. Fixes: return immutable types (records, unmodifiable collections) from cached methods, copy the object before you change it, or set `ConcurrentMapCacheManager.setStoreByValue(true)`, which serializes on put and deserializes on get at a CPU cost. The bug is hard to find because tests that switch to `spring.cache.type=simple` and production on Redis then behave differently.
+
+**Q: How do you test `@Cacheable` behavior in a Spring Boot integration test?**
+**Short:** Testing @Cacheable means calling the method twice and asserting the mocked repository was invoked only once.
+
+Annotate the test with `@SpringBootTest` to load the full context and replace the repository with `@MockitoBean`. Inject the service under test and call the method twice. Verify the underlying dependency (repository mock) was called exactly once using `Mockito.verify(repository, times(1)).findById(anyLong())`. To avoid a Redis dependency, set `spring.cache.type=simple` for the test (Boot then backs every cache with a `ConcurrentMapCacheManager`), or declare that manager in a `@TestConfiguration`. Use `CacheManager.getCache("products").clear()` in `@BeforeEach` to reset state between tests. [Spring Testing](../spring_testing/spring_testing.md) covers `@MockitoBean` and context caching between test classes.
 
 **Q: What causes a cache key collision between two different `@Cacheable` methods, and how do you prevent it?**
 **Short:** Key collisions happen when two methods share a cache name and produce identical keys, silently returning the wrong cached value.
@@ -1033,6 +1033,8 @@ public void updateProduct(Long id, Product updated) { ... }
 
 - [Spring Data JPA](../spring_data_jpa/spring_data_jpa.md) — caching queries
 - [Spring Proxies](../spring_proxies/spring_proxies.md) — self-invocation breaks caching
+- [Spring Data NoSQL](../spring_data_nosql/spring_data_nosql.md): `RedisTemplate`, serializers, and Lua scripts beyond the cache abstraction
+- [Spring Testing](../spring_testing/spring_testing.md): cache tests with `@MockitoBean`
 - [Case Study: Distributed Caching](../case_studies/design_distributed_caching.md) — two-level cache
 - [Caching (HLD)](../../hld/caching/caching.md) — cache-aside/read-through/write-through/write-behind theory, eviction policies, distributed cache topologies
 - [Caching Strategies Deep Dive (Backend)](../../backend/caching_strategies_deep_dive/caching_strategies_deep_dive.md) — thundering herd, cache stampede mitigation, negative caching at the systems level

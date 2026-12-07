@@ -671,49 +671,7 @@ eureka:
 
 ### Micrometer Tracing
 
-```xml
-<!-- Boot 4: brings micrometer-tracing-bridge-brave and the Zipkin reporter -->
-<dependency>
-    <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-zipkin</artifactId>
-</dependency>
-```
-
-```yaml
-management:
-  tracing:
-    sampling:
-      probability: 1.0      # 1.0 = 100% sampling (dev); the default is 0.1
-    propagation:
-      type: W3C             # the default; set B3 or B3_MULTI for older Zipkin clients
-    export:
-      zipkin:
-        endpoint: http://zipkin:9411/api/v2/spans
-
-logging:
-  pattern:
-    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"
-    # Output: INFO [order-service,abc123def,s2abc3] — trace/span visible in every log line
-```
-
-```java
-// Manual span creation for custom instrumentation
-@Service
-public class OrderProcessingService {
-
-    private final Tracer tracer;
-
-    public Order processOrder(OrderRequest request) {
-        Span span = tracer.nextSpan().name("order.validate").start();
-        try (Tracer.SpanInScope ws = tracer.withSpan(span)) {
-            validateOrder(request);         // tagged to this span
-        } finally {
-            span.end();
-        }
-        return persistOrder(request);
-    }
-}
-```
+In a gateway-plus-services setup, tracing matters at each hop: the gateway starts or continues the trace, and every `RestClient`, `WebClient`, Feign, or Kafka call forwards the W3C `traceparent` header so the downstream span joins the same trace. Boot instruments those clients when a tracing bridge is on the classpath, and `management.tracing.propagation.type` switches the header format to B3 for older Zipkin clients. For a Brave-and-Zipkin setup, add `spring-boot-starter-zipkin` and point `management.tracing.export.zipkin.endpoint` at the collector. [Observability and Tracing](../observability_and_tracing/observability_and_tracing.md) owns the setup: the bridge and exporter dependencies, sampling, MDC log correlation, and manual spans.
 
 ---
 
@@ -1139,7 +1097,7 @@ Configure the `RequestRateLimiter` filter to reference this bean via SpEL: `key-
 
 **Q: How do you test a Spring Cloud Gateway route without starting a real downstream service?**
 **Short:** Boot the gateway with `@SpringBootTest`, point the route URI at a WireMock server on a random port, and assert through `WebTestClient`.
-Start the full gateway with `@SpringBootTest(webEnvironment = RANDOM_PORT)`, run WireMock (`org.wiremock:wiremock-standalone`, test scope) on a dynamic port through its JUnit 5 `WireMockExtension`, and inject that port into the route URI with `@DynamicPropertySource`. The request then goes through the real predicates and filter chain and lands on the stub. Do not reach for `@AutoConfigureWireMock` from `spring-cloud-contract-wiremock`: Spring Cloud Contract moved to Stubborn.sh on 2026-07-06 and is out of all future Spring Cloud trains. On Boot 4, `@SpringBootTest` alone no longer provides web test client beans, so add `@AutoConfigureWebTestClient`.
+Start the full gateway with `@SpringBootTest(webEnvironment = RANDOM_PORT)`, run WireMock (`org.wiremock:wiremock-standalone`, test scope) on a dynamic port through its JUnit 5 `WireMockExtension`, and inject that port into the route URI with `@DynamicPropertySource`. The request then goes through the real predicates and filter chain and lands on the stub. Do not reach for `@AutoConfigureWireMock` from `spring-cloud-contract-wiremock`: Spring Cloud Contract moved to Stubborn.sh on 2026-07-06 and is out of all future Spring Cloud trains. On Boot 4, `@SpringBootTest` alone no longer provides web test client beans, so add `@AutoConfigureWebTestClient`. [Spring Testing](../spring_testing/spring_testing.md) covers `@DynamicPropertySource` and the Boot 4 test client annotations.
 ```java
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureWebTestClient
@@ -1543,6 +1501,10 @@ public class InventoryServiceApplication {
 
 ## Related / See Also
 
+- [Gateway Server Web MVC](gateway_server_webmvc.md): the servlet Gateway flavour on virtual threads
+- [Spring HTTP Clients](../spring_http_clients/spring_http_clients.md): `RestClient`, `@HttpExchange` interfaces, timeouts, and connection pools behind Feign-style calls
+- [Spring Cloud Config](../spring_cloud_config/spring_cloud_config.md): Config Server, `@RefreshScope`, and Spring Cloud Bus (Principal path)
+- [Observability and Tracing](../observability_and_tracing/observability_and_tracing.md): Micrometer Tracing setup and propagation
 - [Spring Messaging](../spring_messaging/spring_messaging.md) — Kafka + Spring Cloud Stream
 - [Case Study: API Gateway](../case_studies/design_api_gateway.md) — Spring Cloud Gateway
 - [Case Study: Resilience4j Patterns](../case_studies/cross_cutting/resilience4j_patterns.md) — CB, retry, bulkhead
