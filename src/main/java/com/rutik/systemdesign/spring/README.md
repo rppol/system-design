@@ -311,7 +311,7 @@ Every file in the section, from the container basics to the principal material, 
 | 37 | [spring_performance](spring_performance/spring_performance.md) | module page only |
 | 38 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | module page only |
 
-**Not in this path** (12 of 40, Full Path only): `spring_hateoas_rest_maturity`, `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_session`, `spring_cloud_config`, `spring_websocket_stomp`, `spring_integration`, `spring_modulith`, `spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration`
+**Not in this path** (12 of 40): `spring_hateoas_rest_maturity`, `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_session`, `spring_cloud_config`, `spring_websocket_stomp`, `spring_integration`, `spring_modulith`, `spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration`
 <!-- /study-path-table -->
 
 Everything a senior engineer needs for a Spring interview and for production work: the container internals, the proxy mechanics behind `@Transactional` and `@Cacheable`, the MVC request pipeline, the data and security stack, and the tools to debug a service at 3am. It is the Full Path in the same order, with the narrow modules removed.
@@ -368,7 +368,7 @@ Everything a senior engineer needs for a Spring interview and for production wor
 | 39 | [spring_native_graalvm](spring_native_graalvm/spring_native_graalvm.md) | module page only |
 | 40 | [spring_boot_4_migration](spring_boot_4_migration/spring_boot_4_migration.md) | module page only |
 
-**Not in this path** (5 of 40, Full Path only): `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_integration`
+**Not in this path** (5 of 40): `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_integration`
 <!-- /study-path-table -->
 
 The Senior Path plus the judgment material a principal engineer needs: which abstraction at what cost, how a service is migrated and rolled back safely, and which framework features to tell a team not to use. The additions are Spring Modulith (module boundaries in one deployable), HATEOAS and REST maturity, Spring Session against stateless JWT, Cloud Config and its refresh failure modes, the servlet Gateway flavour against the reactive one, Spring AI model routing and MCP tool authorization, native image against the JDK AOT cache, and the Boot 3.5 to 4.x migration.

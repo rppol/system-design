@@ -418,7 +418,7 @@ def render_path_block(section, tier, cfg, order):
     skipped = [m for m in seq if m not in set(arr)]
     if skipped:
         names = ", ".join(f"`{m.split('/', 1)[1]}`" for m in skipped)
-        out += ["", f"**Not in this path** ({len(skipped)} of {len(seq)}, Full Path only): {names}"]
+        out += ["", f"**Not in this path** ({len(skipped)} of {len(seq)}): {names}"]
     out.append("<!-- /study-path-table -->")
     return "\n".join(out)
 

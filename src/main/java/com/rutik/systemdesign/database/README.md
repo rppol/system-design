@@ -295,7 +295,7 @@ Every file in the section, in the order of the [Phase Diagram (ASCII)](#phase-di
 | 36 | [database_performance_tuning](database_performance_tuning/database_performance_tuning.md) | 2 files |
 | 37 | [backup_recovery_and_disaster_recovery](backup_recovery_and_disaster_recovery/backup_recovery_and_disaster_recovery.md) | module page only |
 
-**Not in this path** (12 of 40, Full Path only): `mysql_innodb_internals`, `temporal_and_bitemporal_data`, `mongodb_internals`, `search_engines`, `data_warehouse_modeling`, `in_memory_databases`, `lakehouse_and_table_formats`, `newsql_and_distributed_sql`, `database_caching_patterns`, `database_security_and_compliance`, `database_selection_framework`, `polyglot_persistence_patterns`
+**Not in this path** (12 of 40): `mysql_innodb_internals`, `temporal_and_bitemporal_data`, `mongodb_internals`, `search_engines`, `data_warehouse_modeling`, `in_memory_databases`, `lakehouse_and_table_formats`, `newsql_and_distributed_sql`, `database_caching_patterns`, `database_security_and_compliance`, `database_selection_framework`, `polyglot_persistence_patterns`
 <!-- /study-path-table -->
 
 Everything a senior engineer needs for a database-heavy interview and for production work: the storage and concurrency vocabulary, PostgreSQL as the default RDBMS, the NoSQL and analytical stores that come up most, the distributed-systems core, and the operations work that pages you at 3am. It is the Full Path in the same order, with the narrow modules removed.
@@ -349,7 +349,7 @@ Everything a senior engineer needs for a database-heavy interview and for produc
 | 39 | [database_selection_framework](database_selection_framework/database_selection_framework.md) | module page only |
 | 40 | [polyglot_persistence_patterns](polyglot_persistence_patterns/polyglot_persistence_patterns.md) | module page only |
 
-**Not in this path** (5 of 40, Full Path only): `mysql_innodb_internals`, `mongodb_internals`, `search_engines`, `in_memory_databases`, `database_caching_patterns`
+**Not in this path** (5 of 40): `mysql_innodb_internals`, `mongodb_internals`, `search_engines`, `in_memory_databases`, `database_caching_patterns`
 <!-- /study-path-table -->
 
 The Senior Path plus the judgment material a principal engineer needs: which engine and topology at what cost, the migration path off a wrong choice, and the failure modes that appear only at production scale. The additions are temporal and bitemporal data, data warehouse modeling, lakehouse table formats, NewSQL and distributed SQL, security and compliance, the database selection framework, polyglot persistence, and the graph query-language comparison in [graph query languages](graph_databases/graph_query_languages.md).

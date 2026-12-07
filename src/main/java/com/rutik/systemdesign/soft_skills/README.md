@@ -294,7 +294,7 @@ sponsorship, technical strategy, promotions, and the 2026 delta.
 | 26 | [performance_reviews_and_promotions](performance_reviews_and_promotions/performance_reviews_and_promotions.md) | module page only |
 | 27 | [ai_era_engineering_leadership](ai_era_engineering_leadership/ai_era_engineering_leadership.md) | module page only |
 
-**Not in this path** (9 of 27, Full Path only): `scope_impact_and_ownership`, `staff_plus_archetypes`, `business_and_finance_vocabulary`, `leadership_and_org_vocabulary`, `executive_communication`, `influence_without_authority`, `negotiation_for_engineers`, `team_health_and_sustainable_pace`, `interviewing_as_the_interviewer`
+**Not in this path** (9 of 27): `scope_impact_and_ownership`, `staff_plus_archetypes`, `business_and_finance_vocabulary`, `leadership_and_org_vocabulary`, `executive_communication`, `influence_without_authority`, `negotiation_for_engineers`, `team_health_and_sustainable_pace`, `interviewing_as_the_interviewer`
 <!-- /study-path-table -->
 
 <!-- study-path-table principal -->
@@ -321,7 +321,7 @@ sponsorship, technical strategy, promotions, and the 2026 delta.
 | 26 | [performance_reviews_and_promotions](performance_reviews_and_promotions/performance_reviews_and_promotions.md) | module page only |
 | 27 | [ai_era_engineering_leadership](ai_era_engineering_leadership/ai_era_engineering_leadership.md) | module page only |
 
-**Not in this path** (9 of 27, Full Path only): `precise_technical_vocabulary`, `technical_writing_for_engineers`, `upward_and_async_communication`, `giving_and_receiving_feedback`, `difficult_conversations_and_conflict`, `technical_leadership_and_execution`, `cross_functional_collaboration`, `behavioral_interview_systems`, `story_portfolio_and_star_frameworks`
+**Not in this path** (9 of 27): `precise_technical_vocabulary`, `technical_writing_for_engineers`, `upward_and_async_communication`, `giving_and_receiving_feedback`, `difficult_conversations_and_conflict`, `technical_leadership_and_execution`, `cross_functional_collaboration`, `behavioral_interview_systems`, `story_portfolio_and_star_frameworks`
 <!-- /study-path-table -->
 
 ---

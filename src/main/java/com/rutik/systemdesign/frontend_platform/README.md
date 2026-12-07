@@ -217,7 +217,7 @@ approach at what cost, what the failure modes are, and what you tell a team *not
 | 23 | [pwa_service_workers_and_offline](pwa_service_workers_and_offline/pwa_service_workers_and_offline.md) | module page only |
 | 25 | [frontend_delivery_and_observability](frontend_delivery_and_observability/frontend_delivery_and_observability.md) | module page only |
 
-**Not in this path** (11 of 25, Full Path only): `javascript_language_semantics`, `browser_architecture_and_the_rendering_pipeline`, `the_dom_and_web_apis`, `css_layout_and_the_cascade`, `internationalization_and_intl`, `css_animation_and_motion`, `realtime_in_the_browser`, `linting_formatting_and_code_quality`, `images_media_and_fonts`, `accessibility_and_wcag`, `client_storage_and_indexeddb`
+**Not in this path** (11 of 25): `javascript_language_semantics`, `browser_architecture_and_the_rendering_pipeline`, `the_dom_and_web_apis`, `css_layout_and_the_cascade`, `internationalization_and_intl`, `css_animation_and_motion`, `realtime_in_the_browser`, `linting_formatting_and_code_quality`, `images_media_and_fonts`, `accessibility_and_wcag`, `client_storage_and_indexeddb`
 <!-- /study-path-table -->
 
 ---

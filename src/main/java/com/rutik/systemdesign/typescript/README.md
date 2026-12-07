@@ -171,7 +171,7 @@ what build-time price, and what you tell a team *not* to reach for.
 | 12 | [typescript_at_runtime_node_deno_bun](typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md) | module page only |
 | 18 | [testing_typed_code](testing_typed_code/testing_typed_code.md) | module page only |
 
-**Not in this path** (8 of 19, Full Path only): `template_literal_types_and_type_level_programming`, `declaration_files_and_library_authoring`, `the_typescript_compiler_and_type_performance`, `typescript_for_node_and_backend_services`, `typescript_in_large_codebases`, `typed_javascript_and_jsdoc`, `compiler_api_and_codemods`, `typescript_patterns_and_antipatterns`
+**Not in this path** (8 of 19): `template_literal_types_and_type_level_programming`, `declaration_files_and_library_authoring`, `the_typescript_compiler_and_type_performance`, `typescript_for_node_and_backend_services`, `typescript_in_large_codebases`, `typed_javascript_and_jsdoc`, `compiler_api_and_codemods`, `typescript_patterns_and_antipatterns`
 <!-- /study-path-table -->
 
 <!-- study-path-table principal -->
@@ -187,7 +187,7 @@ what build-time price, and what you tell a team *not* to reach for.
 | 17 | [compiler_api_and_codemods](compiler_api_and_codemods/compiler_api_and_codemods.md) | module page only |
 | 19 | [typescript_patterns_and_antipatterns](typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md) | module page only |
 
-**Not in this path** (12 of 19, Full Path only): `typescript_fundamentals_and_tsconfig`, `structural_typing_and_assignability`, `unions_narrowing_and_exhaustiveness`, `generics_and_type_parameters`, `conditional_and_mapped_types`, `template_literal_types_and_type_level_programming`, `classes_decorators_and_resource_management`, `asynchrony_in_the_type_system`, `runtime_validation_and_parse_dont_validate`, `typescript_at_runtime_node_deno_bun`, `typed_javascript_and_jsdoc`, `testing_typed_code`
+**Not in this path** (12 of 19): `typescript_fundamentals_and_tsconfig`, `structural_typing_and_assignability`, `unions_narrowing_and_exhaustiveness`, `generics_and_type_parameters`, `conditional_and_mapped_types`, `template_literal_types_and_type_level_programming`, `classes_decorators_and_resource_management`, `asynchrony_in_the_type_system`, `runtime_validation_and_parse_dont_validate`, `typescript_at_runtime_node_deno_bun`, `typed_javascript_and_jsdoc`, `testing_typed_code`
 <!-- /study-path-table -->
 
 ---

@@ -376,7 +376,7 @@ Every file in the section, from the foundations to the principal material, in th
 | 30 | [event_sourcing_cqrs](event_sourcing_cqrs/event_sourcing_cqrs.md) | module page only |
 | 31 | [stream_processing](stream_processing/stream_processing.md) | module page only |
 
-**Not in this path** (3 of 32, Full Path only): `cell_based_architecture`, `multi_region_and_data_residency`, `data_platform_architecture`
+**Not in this path** (3 of 32): `cell_based_architecture`, `multi_region_and_data_residency`, `data_platform_architecture`
 <!-- /study-path-table -->
 
 Everything a senior engineer needs to pass a system design round and to run the result in production: build it, debug it, and say why it broke. It is the Full Path in the same order, without the three modules whose subject is a cost or architecture decision at organization scale. Each group below says why it is in the Senior Path.

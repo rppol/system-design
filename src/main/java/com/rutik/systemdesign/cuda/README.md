@@ -413,7 +413,7 @@ The complete curriculum in the order above, see [11-Phase Learning Path](#4-11-p
 | 37 | [vulkan_compute_fundamentals](vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | module page only |
 | 39 | [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | module page only |
 
-**Not in this path** (8 of 39, Full Path only): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `multi_gpu_on_amd_rccl_and_xgmi`, `metal_performance_shaders_mlx_and_pytorch_mps`, `metal_profiling_and_debugging`, `vulkan_compute_advanced_and_ecosystem`
+**Not in this path** (8 of 39): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `multi_gpu_on_amd_rccl_and_xgmi`, `metal_performance_shaders_mlx_and_pytorch_mps`, `metal_profiling_and_debugging`, `vulkan_compute_advanced_and_ecosystem`
 <!-- /study-path-table -->
 
 The Senior Path is what a **senior GPU / CUDA / ML-infra interview** probes, anchored on the performance-engineering core. Same learning order, a strict subset of the Full Path. Membership comes from the `<!-- study-paths -->` block above, and order comes from `STUDY_ORDER.cuda` in `game/app.js`.
@@ -468,7 +468,7 @@ The Senior Path is what a **senior GPU / CUDA / ML-infra interview** probes, anc
 | 38 | [vulkan_compute_advanced_and_ecosystem](vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) | module page only |
 | 39 | [gpu_portability_hip_sycl_and_beyond](gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | module page only |
 
-**Not in this path** (5 of 39, Full Path only): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `multi_gpu_on_amd_rccl_and_xgmi`
+**Not in this path** (5 of 39): `gpu_algorithms_sort_sparse_graph_and_search`, `dynamic_parallelism_and_advanced_kernels`, `cute_layout_algebra`, `python_gpu_ecosystem`, `multi_gpu_on_amd_rccl_and_xgmi`
 <!-- /study-path-table -->
 
 The Principal Path is the Senior Path plus the material for platform and fleet decisions. Green contexts set how one GPU is split between workloads. Device-initiated communication (the NCCL device API, GIN, NVSHMEM and DeepEP) decides how an MoE fleet moves tokens between GPUs. The Vulkan ecosystem module covers the one-backend-for-every-edge-device choice (llama.cpp, IREE, ncnn, MoltenVK). MPS, MLX and PyTorch MPS, with the Metal profiler, decide what a model costs on Apple silicon. Three case studies (MoE dispatch, LLM inference on Apple silicon, and one kernel on three vendors) put those decisions into numbers.

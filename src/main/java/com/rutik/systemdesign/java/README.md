@@ -248,7 +248,7 @@ The complete curriculum in the order above — see [8-Phase Learning Path](#8-ph
 | 28 | [structured_concurrency_and_loom](structured_concurrency_and_loom/structured_concurrency_and_loom.md) | module page only |
 | 32 | [jdbc_and_database](jdbc_and_database/jdbc_and_database.md) | module page only |
 
-**Not in this path** (14 of 35, Full Path only): `java_time_datetime`, `functional_programming`, `java_platform_module_system`, `bytecode_and_classfile`, `graalvm_native_image`, `logging`, `annotation_processing`, `build_tools_maven_gradle`, `foreign_function_and_memory_api`, `reactive_programming`, `networking_and_http_client`, `security_and_cryptography`, `grpc_protobuf`, `microservices_patterns`
+**Not in this path** (14 of 35): `java_time_datetime`, `functional_programming`, `java_platform_module_system`, `bytecode_and_classfile`, `graalvm_native_image`, `logging`, `annotation_processing`, `build_tools_maven_gradle`, `foreign_function_and_memory_api`, `reactive_programming`, `networking_and_http_client`, `security_and_cryptography`, `grpc_protobuf`, `microservices_patterns`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior Java interview** actually probes — the language semantics, the JVM "show depth" round, and the concurrency/collections cluster that appears in nearly every screen. Same learning order, a strict subset of the Full Path. Each group says why it earns senior time.
@@ -286,7 +286,7 @@ A ruthless cut to what a **senior Java interview** actually probes — the langu
 | 34 | [grpc_protobuf](grpc_protobuf/grpc_protobuf.md) | module page only |
 | 35 | [microservices_patterns](microservices_patterns/microservices_patterns.md) | module page only |
 
-**Not in this path** (18 of 35, Full Path only): `core_language`, `strings_and_text`, `generics_and_type_system`, `exceptions_and_io`, `json_processing_jackson`, `java8_features`, `java_time_datetime`, `java_streams`, `functional_programming`, `bytecode_and_classfile`, `reference_types_and_cleaners`, `concurrency`, `collections_internals`, `java_memory_model`, `java_interview_patterns`, `foreign_function_and_memory_api`, `networking_and_http_client`, `jdbc_and_database`
+**Not in this path** (18 of 35): `core_language`, `strings_and_text`, `generics_and_type_system`, `exceptions_and_io`, `json_processing_jackson`, `java8_features`, `java_time_datetime`, `java_streams`, `functional_programming`, `bytecode_and_classfile`, `reference_types_and_cleaners`, `concurrency`, `collections_internals`, `java_memory_model`, `java_interview_patterns`, `foreign_function_and_memory_api`, `networking_and_http_client`, `jdbc_and_database`
 <!-- /study-path-table -->
 
 A different cut, not senior-plus-extras. The Principal Path probes the calls that shape a codebase for years: runtime and memory-model choices, the cost of an abstraction at scale, and how a platform team keeps a large service predictable. Roughly half of it is material the Senior Path never covers, and it is usually the smaller list -- depth of judgment, not depth of syllabus.

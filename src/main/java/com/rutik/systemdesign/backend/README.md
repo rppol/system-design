@@ -273,7 +273,7 @@ The complete curriculum in the order above — see [9-Phase Learning Path](#9-ph
 | 55 | [service_mesh_and_service_discovery](service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) | module page only |
 | 56 | [distributed_system_operational_patterns](distributed_system_operational_patterns/distributed_system_operational_patterns.md) | module page only |
 
-**Not in this path** (9 of 56, Full Path only): `graphql`, `latency_budgets_and_slo_math`, `database_types_deep_dive`, `multi_tenancy_and_isolation`, `privacy_engineering_and_data_lifecycle`, `performance_regression_detection`, `chaos_engineering`, `event_sourcing_and_cqrs`, `modular_monolith_and_service_boundaries`
+**Not in this path** (9 of 56): `graphql`, `latency_budgets_and_slo_math`, `database_types_deep_dive`, `multi_tenancy_and_isolation`, `privacy_engineering_and_data_lifecycle`, `performance_regression_detection`, `chaos_engineering`, `event_sourcing_and_cqrs`, `modular_monolith_and_service_boundaries`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior backend engineering interview** actually probes — the protocols, performance levers, database internals, resilience patterns, security, and distributed-systems building blocks that come up in nearly every loop. Same learning order, a strict subset of the Full Path. Each group below says why it earns senior time.

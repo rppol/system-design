@@ -295,7 +295,7 @@ The complete curriculum in the order above — see [5-Phase Learning Path](#4-5-
 | 24 | [virtualization_and_containers_from_first_principles](virtualization_and_containers_from_first_principles/virtualization_and_containers_from_first_principles.md) | module page only |
 | 27 | [distributed_systems_theory](distributed_systems_theory/distributed_systems_theory.md) | module page only |
 
-**Not in this path** (10 of 32, Full Path only): `discrete_math_for_engineers`, `character_encoding_deep_dive`, `spatial_and_persistent_data_structures`, `computer_architecture_and_memory_hierarchy`, `networking_fundamentals`, `database_and_storage_fundamentals`, `cryptography_fundamentals`, `theory_of_computation`, `information_theory_and_compression`, `how_code_runs_compilers_and_interpreters`
+**Not in this path** (10 of 32): `discrete_math_for_engineers`, `character_encoding_deep_dive`, `spatial_and_persistent_data_structures`, `computer_architecture_and_memory_hierarchy`, `networking_fundamentals`, `database_and_storage_fundamentals`, `cryptography_fundamentals`, `theory_of_computation`, `information_theory_and_compression`, `how_code_runs_compilers_and_interpreters`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior software engineering interview** actually probes: the coding-round spine plus the OS core that comes up in systems questions. Same learning order, a strict subset of the Full Path. Each group below says why it earns senior time.

@@ -144,7 +144,7 @@ The Full Path is every module in the order above. The game's **Study** view show
 | 29 | [ai_incident_response_and_reliability](ai_incident_response_and_reliability/ai_incident_response_and_reliability.md) | module page only |
 | 31 | [ml_supply_chain_security](ml_supply_chain_security/ml_supply_chain_security.md) | module page only |
 
-**Not in this path** (4 of 33, Full Path only): `continuous_training_and_refresh_policy`, `ai_governance_and_model_risk_operations`, `ai_cost_engineering_and_unit_economics`, `ml_platform_architecture_and_build_vs_buy`
+**Not in this path** (4 of 33): `continuous_training_and_refresh_policy`, `ai_governance_and_model_risk_operations`, `ai_cost_engineering_and_unit_economics`, `ml_platform_architecture_and_build_vs_buy`
 <!-- /study-path-table -->
 
 The Senior Path is the craft: build the release pipeline, debug the serving stack, and say why a rollout broke. It covers the artifact and release mechanics, pipelines and orchestration, the serving platform and its scaling signals, edge delivery, GPU scheduling, fabric and triage, and the production quality loop.
@@ -166,7 +166,7 @@ The Senior Path is the craft: build the release pipeline, debug the serving stac
 | 32 | [ai_cost_engineering_and_unit_economics](ai_cost_engineering_and_unit_economics/ai_cost_engineering_and_unit_economics.md) | module page only |
 | 33 | [ml_platform_architecture_and_build_vs_buy](ml_platform_architecture_and_build_vs_buy/ml_platform_architecture_and_build_vs_buy.md) | module page only |
 
-**Not in this path** (22 of 33, Full Path only): `mlops_foundations_and_the_ai_lifecycle`, `artifact_versioning_and_lineage`, `dataset_and_label_versioning`, `prompt_lifecycle_and_versioning`, `model_registry_and_packaging`, `agent_tool_and_mcp_server_lifecycle`, `ml_pipelines_and_orchestration`, `model_serving_platforms`, `inference_engine_operations_and_benchmarking`, `lora_adapter_serving_and_lifecycle`, `model_storage_loading_and_cold_start`, `inference_autoscaling_and_capacity_planning`, `progressive_delivery_for_model_servers`, `edge_and_on_device_deployment`, `ai_networking_and_storage_fabric`, `training_infrastructure_operations`, `gpu_observability_and_fleet_health`, `ai_gateway_operations`, `agent_runtime_and_sandbox_fleet_operations`, `decision_models`, `production_quality_monitoring_and_drift`, `ml_supply_chain_security`
+**Not in this path** (22 of 33): `mlops_foundations_and_the_ai_lifecycle`, `artifact_versioning_and_lineage`, `dataset_and_label_versioning`, `prompt_lifecycle_and_versioning`, `model_registry_and_packaging`, `agent_tool_and_mcp_server_lifecycle`, `ml_pipelines_and_orchestration`, `model_serving_platforms`, `inference_engine_operations_and_benchmarking`, `lora_adapter_serving_and_lifecycle`, `model_storage_loading_and_cold_start`, `inference_autoscaling_and_capacity_planning`, `progressive_delivery_for_model_servers`, `edge_and_on_device_deployment`, `ai_networking_and_storage_fabric`, `training_infrastructure_operations`, `gpu_observability_and_fleet_health`, `ai_gateway_operations`, `agent_runtime_and_sandbox_fleet_operations`, `decision_models`, `production_quality_monitoring_and_drift`, `ml_supply_chain_security`
 <!-- /study-path-table -->
 
 The Principal Path is the judgment: which refresh policy, scheduler, quota model or platform stack at what cost, what migration, and what not to build. It is a different cut, not senior plus extras. Six of its 13 files (four module pages and two sub-files) are material the Senior Path never covers.

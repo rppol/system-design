@@ -174,7 +174,7 @@ The complete curriculum in the order above — see [5-Phase Learning Path](#3-5-
 | 19 | [database_sql_and_data_access](database_sql_and_data_access/database_sql_and_data_access.md) | module page only |
 | 21 | [observability_and_opentelemetry](observability_and_opentelemetry/observability_and_opentelemetry.md) | module page only |
 
-**Not in this path** (8 of 27, Full Path only): `the_runtime_and_garbage_collector`, `grpc_and_protobuf_in_go`, `time_io_and_stdlib_essentials`, `reflection_and_unsafe`, `cgo_and_ffi`, `idiomatic_api_and_package_design`, `build_deployment_and_supply_chain`, `go_vs_java_and_python`
+**Not in this path** (8 of 27): `the_runtime_and_garbage_collector`, `grpc_and_protobuf_in_go`, `time_io_and_stdlib_essentials`, `reflection_and_unsafe`, `cgo_and_ffi`, `idiomatic_api_and_package_design`, `build_deployment_and_supply_chain`, `go_vs_java_and_python`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior Go interview** actually probes, anchored on the language mechanics that produce bugs and the concurrency surface that produces outages. Same learning order, a strict subset of the Full Path.
@@ -204,7 +204,7 @@ A ruthless cut to what a **senior Go interview** actually probes, anchored on th
 | 26 | [build_deployment_and_supply_chain](build_deployment_and_supply_chain/build_deployment_and_supply_chain.md) | module page only |
 | 27 | [go_vs_java_and_python](go_vs_java_and_python/go_vs_java_and_python.md) | module page only |
 
-**Not in this path** (14 of 27, Full Path only): `go_fundamentals_and_idioms`, `data_structures_and_memory_layout`, `interfaces_methods_and_embedding`, `errors_and_panics`, `packages_modules_and_tooling`, `channels_and_select`, `context_and_cancellation`, `escape_analysis_and_performance`, `net_http_server`, `http_clients_and_resilience`, `json_and_serialization`, `database_sql_and_data_access`, `time_io_and_stdlib_essentials`, `reflection_and_unsafe`
+**Not in this path** (14 of 27): `go_fundamentals_and_idioms`, `data_structures_and_memory_layout`, `interfaces_methods_and_embedding`, `errors_and_panics`, `packages_modules_and_tooling`, `channels_and_select`, `context_and_cancellation`, `escape_analysis_and_performance`, `net_http_server`, `http_clients_and_resilience`, `json_and_serialization`, `database_sql_and_data_access`, `time_io_and_stdlib_essentials`, `reflection_and_unsafe`
 <!-- /study-path-table -->
 
 A different cut, not senior-plus-extras. The Principal Path probes runtime and organisational judgment rather than language mechanics: what `GOGC` and `GOMEMLIMIT` cost against a container limit, why cgo is a decision you make once for a whole team, what an API contract owes its callers, and when Go is the wrong answer. Roughly half of it is material the Senior Path never covers, and it is the smaller list — depth of judgment, not depth of syllabus.

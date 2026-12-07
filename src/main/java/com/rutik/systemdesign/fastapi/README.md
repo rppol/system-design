@@ -193,7 +193,7 @@ The complete curriculum in the order above — see [3-Phase Learning Path](#3-3-
 | 19 | [caching_and_performance](caching_and_performance/caching_and_performance.md) | module page only |
 | 20 | [api_design_and_versioning](api_design_and_versioning/api_design_and_versioning.md) | 2 files |
 
-**Not in this path** (5 of 21, Full Path only): `routing_and_request_handling`, `configuration_and_settings_management`, `websockets_sse_and_streaming`, `message_queues_and_event_driven`, `security_hardening_and_owasp`
+**Not in this path** (5 of 21): `routing_and_request_handling`, `configuration_and_settings_management`, `websockets_sse_and_streaming`, `message_queues_and_event_driven`, `security_hardening_and_owasp`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior FastAPI / backend interview** actually probes, anchored on the framework core and the production spine. Same learning order, a strict subset of the Full Path. Each group below says why it earns senior time.
@@ -218,7 +218,7 @@ A ruthless cut to what a **senior FastAPI / backend interview** actually probes,
 | 18 | [observability_and_monitoring](observability_and_monitoring/observability_and_monitoring.md) | module page only |
 | 21 | [security_hardening_and_owasp](security_hardening_and_owasp/security_hardening_and_owasp.md) | module page only |
 
-**Not in this path** (13 of 21, Full Path only): `python_api_framework_landscape`, `fastapi_fundamentals_asgi`, `pydantic_v2_deep_dive`, `routing_and_request_handling`, `dependency_injection_in_fastapi`, `middleware_and_lifecycle`, `configuration_and_settings_management`, `websockets_sse_and_streaming`, `testing_fastapi`, `http_clients_and_external_apis`, `message_queues_and_event_driven`, `caching_and_performance`, `api_design_and_versioning`
+**Not in this path** (13 of 21): `python_api_framework_landscape`, `fastapi_fundamentals_asgi`, `pydantic_v2_deep_dive`, `routing_and_request_handling`, `dependency_injection_in_fastapi`, `middleware_and_lifecycle`, `configuration_and_settings_management`, `websockets_sse_and_streaming`, `testing_fastapi`, `http_clients_and_external_apis`, `message_queues_and_event_driven`, `caching_and_performance`, `api_design_and_versioning`
 <!-- /study-path-table -->
 
 A different cut, not senior-plus-extras. The Principal Path probes service-shape judgment rather than framework mechanics: where async actually pays, how a deployment survives a bad release, and which boundaries you refuse to blur. Only `security_hardening_and_owasp` is material the Senior Path never covers, and it is the smaller list -- depth of judgment, not depth of syllabus.

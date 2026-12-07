@@ -185,7 +185,7 @@ Principal is the smaller list, and roughly half of it is material Senior never s
 | 18 | [rendering_strategies_hydration_and_seo](rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md) | module page only |
 | 21 | [testing_and_frontend_ci](testing_and_frontend_ci/testing_and_frontend_ci.md) | module page only |
 
-**Not in this path** (8 of 22, Full Path only): `concurrent_rendering_and_transitions`, `view_transitions_and_animation`, `the_react_compiler`, `client_state_management`, `accessible_component_patterns`, `meta_frameworks_and_routing`, `styling_and_design_systems`, `react_architecture_and_antipatterns`
+**Not in this path** (8 of 22): `concurrent_rendering_and_transitions`, `view_transitions_and_animation`, `the_react_compiler`, `client_state_management`, `accessible_component_patterns`, `meta_frameworks_and_routing`, `styling_and_design_systems`, `react_architecture_and_antipatterns`
 <!-- /study-path-table -->
 
 <!-- study-path-table principal -->
@@ -201,7 +201,7 @@ Principal is the smaller list, and roughly half of it is material Senior never s
 | 19 | [meta_frameworks_and_routing](meta_frameworks_and_routing/meta_frameworks_and_routing.md) | module page only |
 | 22 | [react_architecture_and_antipatterns](react_architecture_and_antipatterns/react_architecture_and_antipatterns.md) | module page only |
 
-**Not in this path** (15 of 22, Full Path only): `react_fundamentals_and_the_render_model`, `hooks_rules_and_the_hook_model`, `typing_react_components`, `effects_and_synchronization`, `refs_and_focus_management`, `context_and_component_communication`, `concurrent_rendering_and_transitions`, `suspense_and_error_boundaries`, `view_transitions_and_animation`, `react_performance_and_profiling`, `forms_and_validation`, `accessible_component_patterns`, `server_components_and_server_functions`, `styling_and_design_systems`, `testing_and_frontend_ci`
+**Not in this path** (15 of 22): `react_fundamentals_and_the_render_model`, `hooks_rules_and_the_hook_model`, `typing_react_components`, `effects_and_synchronization`, `refs_and_focus_management`, `context_and_component_communication`, `concurrent_rendering_and_transitions`, `suspense_and_error_boundaries`, `view_transitions_and_animation`, `react_performance_and_profiling`, `forms_and_validation`, `accessible_component_patterns`, `server_components_and_server_functions`, `styling_and_design_systems`, `testing_and_frontend_ci`
 <!-- /study-path-table -->
 
 ---

@@ -197,7 +197,7 @@ The complete curriculum in the order above. See [6-Phase Learning Path](#3-6-pha
 | 23 | [low_latency_trading_systems](low_latency_trading_systems/low_latency_trading_systems.md) | module page only |
 | 25 | [margin_liquidation_and_derivatives_risk](margin_liquidation_and_derivatives_risk/margin_liquidation_and_derivatives_risk.md) | module page only |
 
-**Not in this path** (7 of 28, Full Path only): `kyc_aml_and_sanctions_screening`, `tax_for_payment_engineers`, `treasury_liquidity_and_fx_operations`, `ccp_clearing_and_settlement`, `crypto_custody_and_onchain_operations`, `regulatory_reporting_and_audit_trails`, `build_vs_buy_and_licensing_strategy`
+**Not in this path** (7 of 28): `kyc_aml_and_sanctions_screening`, `tax_for_payment_engineers`, `treasury_liquidity_and_fx_operations`, `ccp_clearing_and_settlement`, `crypto_custody_and_onchain_operations`, `regulatory_reporting_and_audit_trails`, `build_vs_buy_and_licensing_strategy`
 <!-- /study-path-table -->
 
 The Senior Path is the craft cut: what a senior payments or trading interview probes and what breaks in production. Same learning order, a strict subset of the Full Path.
@@ -229,7 +229,7 @@ The Senior Path is the craft cut: what a senior payments or trading interview pr
 | 27 | [regulatory_reporting_and_audit_trails](regulatory_reporting_and_audit_trails/regulatory_reporting_and_audit_trails.md) | module page only |
 | 28 | [build_vs_buy_and_licensing_strategy](build_vs_buy_and_licensing_strategy/build_vs_buy_and_licensing_strategy.md) | module page only |
 
-**Not in this path** (15 of 28, Full Path only): `money_representation_and_currency`, `psps_acquirers_issuers_and_networks`, `bank_rails_ach_sepa_and_wires`, `real_time_payments_and_open_banking`, `strong_customer_authentication_and_3ds`, `fraud_and_risk_scoring`, `disputes_chargebacks_and_refunds`, `wallets_stored_value_and_payouts`, `subscriptions_billing_and_invoicing`, `tax_for_payment_engineers`, `market_microstructure_and_order_types`, `order_books_and_matching_engines`, `market_data_feeds_and_multicast`, `fix_protocol_and_order_entry`, `low_latency_trading_systems`
+**Not in this path** (15 of 28): `money_representation_and_currency`, `psps_acquirers_issuers_and_networks`, `bank_rails_ach_sepa_and_wires`, `real_time_payments_and_open_banking`, `strong_customer_authentication_and_3ds`, `fraud_and_risk_scoring`, `disputes_chargebacks_and_refunds`, `wallets_stored_value_and_payouts`, `subscriptions_billing_and_invoicing`, `tax_for_payment_engineers`, `market_microstructure_and_order_types`, `order_books_and_matching_engines`, `market_data_feeds_and_multicast`, `fix_protocol_and_order_entry`, `low_latency_trading_systems`
 <!-- /study-path-table -->
 
 The Principal Path is a different cut, not senior plus extras. It probes judgment: what interchange and routing cost, how much PCI scope to accept, what risk appetite a screening threshold encodes, how to fund instant payouts, which failover model keeps an exchange deterministic, who absorbs losses after liquidation, how to split custody keys, what an audit trail must prove, and whether to become a PayFac or hold a license at all. Six of its modules and both sub-files are material the Senior Path never covers, and it is the smaller list.

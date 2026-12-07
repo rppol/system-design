@@ -194,7 +194,7 @@ The complete curriculum in the order above. See [6-Phase Learning Path](#3-6-pha
 | 23 | [databases_sqlx_and_diesel](databases_sqlx_and_diesel/databases_sqlx_and_diesel.md) | module page only |
 | 25 | [observability_tracing_and_opentelemetry](observability_tracing_and_opentelemetry/observability_tracing_and_opentelemetry.md) | module page only |
 
-**Not in this path** (9 of 30, Full Path only): `macros_declarative_and_procedural`, `unsafe_rust_and_undefined_behavior`, `ffi_and_language_interop`, `grpc_with_tonic`, `embedded_rust_and_bare_metal`, `webassembly_and_wasi`, `library_api_design_and_semver`, `build_deployment_and_supply_chain`, `rust_vs_cpp_go_java_and_python`
+**Not in this path** (9 of 30): `macros_declarative_and_procedural`, `unsafe_rust_and_undefined_behavior`, `ffi_and_language_interop`, `grpc_with_tonic`, `embedded_rust_and_bare_metal`, `webassembly_and_wasi`, `library_api_design_and_semver`, `build_deployment_and_supply_chain`, `rust_vs_cpp_go_java_and_python`
 <!-- /study-path-table -->
 
 The Senior Path is the craft cut: what a senior Rust interview probes and what breaks in production. Same learning order, a strict subset of the Full Path.
@@ -224,7 +224,7 @@ The Senior Path is the craft cut: what a senior Rust interview probes and what b
 | 29 | [build_deployment_and_supply_chain](build_deployment_and_supply_chain/build_deployment_and_supply_chain.md) | module page only |
 | 30 | [rust_vs_cpp_go_java_and_python](rust_vs_cpp_go_java_and_python/rust_vs_cpp_go_java_and_python.md) | module page only |
 
-**Not in this path** (17 of 30, Full Path only): `ownership_borrowing_and_raii`, `lifetimes_and_the_borrow_checker`, `enums_pattern_matching_and_type_driven_design`, `collections_and_strings`, `closures_and_iterators`, `smart_pointers_and_interior_mutability`, `macros_declarative_and_procedural`, `threads_send_sync_and_locks`, `async_futures_and_pinning`, `performance_and_zero_cost_abstractions`, `profiling_and_benchmarking`, `web_services_axum_tower_and_hyper`, `serde_and_serialization`, `databases_sqlx_and_diesel`, `grpc_with_tonic`, `observability_tracing_and_opentelemetry`, `embedded_rust_and_bare_metal`
+**Not in this path** (17 of 30): `ownership_borrowing_and_raii`, `lifetimes_and_the_borrow_checker`, `enums_pattern_matching_and_type_driven_design`, `collections_and_strings`, `closures_and_iterators`, `smart_pointers_and_interior_mutability`, `macros_declarative_and_procedural`, `threads_send_sync_and_locks`, `async_futures_and_pinning`, `performance_and_zero_cost_abstractions`, `profiling_and_benchmarking`, `web_services_axum_tower_and_hyper`, `serde_and_serialization`, `databases_sqlx_and_diesel`, `grpc_with_tonic`, `observability_tracing_and_opentelemetry`, `embedded_rust_and_bare_metal`
 <!-- /study-path-table -->
 
 The Principal Path is a different cut, not senior plus extras. It probes judgment: what monomorphization and `dyn` cost, what an error type promises its callers, which MSRV and edition policy a team commits to, how much unsafe code to allow and who reviews it, which runtime to choose, which dependencies to admit, and when Rust is the wrong answer. Six of its modules are material the Senior Path never covers, and it is the smaller list.
