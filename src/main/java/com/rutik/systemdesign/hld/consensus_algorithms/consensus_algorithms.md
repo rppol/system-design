@@ -446,7 +446,7 @@ The five rules above are the entire safety core of Raft replication. Note that t
 
 **Linearizable reads (ReadIndex):** A naive "read from the leader's local state" can return stale data if the leader was just deposed but does not yet know it. Raft's linearizable read protocol: (1) the leader records the current `commitIndex` as `readIndex`; (2) it sends a round of heartbeats and waits for a quorum to confirm it is still leader; (3) it waits until its state machine has applied up to `readIndex`; (4) only then does it serve the read. This costs one heartbeat round-trip (~1ms same-AZ). Leader leases (see §12) optimize this away when clock skew is bounded.
 
-**Membership changes (joint consensus):** Changing the voting set (e.g., 3 → 5 nodes) is dangerous — if old and new configurations were active at once, two disjoint majorities could elect two leaders. Raft uses *joint consensus*: a transitional configuration `C_old,new` requires quorums from *both* the old and the new set for every decision. Once `C_old,new` is committed, the leader switches to `C_new`. etcd exposes this via single-node add/remove (one membership change at a time) to keep the math simple and avoid losing quorum mid-change.
+**Membership changes (joint consensus):** Changing the voting set (e.g., 3 → 5 nodes) is dangerous — if old and new configurations were active at once, two disjoint majorities could elect two leaders. Raft uses *joint consensus*: a transitional configuration `C_old,new` requires quorums from *both* the old and the new set for every decision. Once `C_old,new` is committed, the leader switches to `C_new`. etcd does not expose joint consensus: it allows one single-member add or remove at a time, which is safe without a joint configuration because any majority of the old set and any majority of the new set must overlap.
 
 ```mermaid
 flowchart LR
@@ -559,11 +559,11 @@ The two are complements. DST cannot find a bug in a fault the simulator does not
 
 ## 7. Real-World Examples
 
-**etcd / Kubernetes.** Kubernetes stores *all* cluster state in etcd (a 3-node Raft cluster, typically). Every `kubectl apply` is an etcd write; the Kubernetes API server is stateless and etcd is the single source of truth. Typical write latency is 1–2ms same-AZ. At 5000 nodes with 500 API servers, etcd handles roughly 1000 writes/second. The bottleneck: etcd serializes all writes through the Raft leader — horizontal scaling requires sharding by namespace, which etcd does not do natively (Kine or external sharding proxies fill this gap).
+**etcd / Kubernetes.** Kubernetes stores *all* cluster state in etcd (a 3-node Raft cluster, typically). Every `kubectl apply` is an etcd write; the Kubernetes API server is stateless and etcd is the single source of truth. Typical write latency is 1–2ms same-AZ. At 5000 nodes (the tested limit, with up to 150,000 pods), etcd handles roughly 1000 writes/second. The bottleneck: etcd serializes all writes through the Raft leader, and it does not shard natively. The supported workaround is the API server flag `--etcd-servers-overrides`, which stores one resource type (usually Events) in a separate etcd cluster.
 
-**Apache Kafka ISR / KRaft.** Each partition has a leader broker and a set of In-Sync Replicas (ISR). With `acks=all`, the leader waits for every ISR member to acknowledge before responding to the producer. The controller — elected via ZooKeeper historically, via **KRaft** (Kafka's built-in Raft) in 3.3+ — manages partition leadership. ISR shrinkage (a follower lagging past `replica.lag.time.max.ms`, default 30s) is a classic production alert: under-replicated partitions reduce durability.
+**Apache Kafka ISR / KRaft.** Each partition has a leader broker and a set of In-Sync Replicas (ISR). With `acks=all`, the leader waits for every ISR member to acknowledge before responding to the producer. The controller — elected via ZooKeeper before Kafka 4.0, via **KRaft** (Kafka's built-in Raft, the only mode from 4.0) — manages partition leadership. ISR shrinkage (a follower lagging past `replica.lag.time.max.ms`, default 30s) is a classic production alert: under-replicated partitions reduce durability.
 
-**CockroachDB.** A Multi-Raft architecture: the keyspace is split into ranges (~64MB each), and *each range runs its own 3-node Raft group*. A single cluster can run thousands of Raft groups concurrently. Range splits and merges create and destroy Raft groups dynamically. Leader leases let the Raft leader serve reads locally without a per-read consensus round-trip.
+**CockroachDB.** A Multi-Raft architecture: the keyspace is split into ranges (512 MiB maximum by default), and *each range runs its own 3-node Raft group*. A single cluster can run thousands of Raft groups concurrently. Range splits and merges create and destroy Raft groups dynamically. Leader leases let the Raft leader serve reads locally without a per-read consensus round-trip.
 
 **HashiCorp Consul (and Vault, Nomad).** All three use the `hashicorp/raft` Go library. A 3-node server cluster is the minimum HA deployment. Consul handles service registration, health checks, and KV storage; every write is replicated through Raft to a quorum before acknowledgment.
 
@@ -678,7 +678,7 @@ Randomizing the timeout is the second half of the fix: identical timeouts make e
 
 4. **Kafka ISR data loss with `acks=1`.** With `acks=1` the leader acknowledges before replicating to ISR. If the leader dies before replication completes, the acknowledged write is silently lost. Fix: use `acks=all` with `min.insync.replicas=2` for any data that must not be lost.
 
-5. **Split-brain via long GC pause.** A leader stalled in a GC pause longer than the election timeout is deposed; after the pause it resumes believing it is still the leader. New commits from the new leader arrive with a higher term. Raft resolves this automatically — the old leader sees the higher term and steps down — but monitor GC pause duration and use ZGC (sub-1ms pauses) for latency-sensitive consensus participants.
+5. **Split-brain via long GC pause.** A leader stalled in a GC pause longer than the election timeout is deposed; after the pause it resumes believing it is still the leader. New commits from the new leader arrive with a higher term. Raft resolves this automatically — the old leader sees the higher term and steps down — but monitor GC pause duration and use ZGC (sub-1ms pauses) for JVM-based consensus participants such as ZooKeeper.
 
 6. **Distributed lock without fencing tokens.** Using etcd/ZooKeeper purely as a lock without passing the fencing token to the storage layer reinvents split-brain at the application level: a paused lock holder resumes after its lease expires and writes anyway. The lock service cannot stop it — only the storage layer, by rejecting stale tokens, can. Always thread the fencing token (etcd `mod_revision`, ZooKeeper version) through to the resource being protected.
 
@@ -760,9 +760,9 @@ The old leader (now a Follower) receives `AppendEntries` from the new leader car
 Raft was explicitly designed for understandability (Ongaro, 2014). Paxos describes single-decree consensus; Multi-Paxos — the production form — is underspecified, leaving log structure, leader election, membership changes, and snapshots to the implementer. Raft makes all of these explicit: one leader per term, log entries applied in strict order, an explicit election protocol, and joint-consensus membership changes. Engineers implement Raft correctly far more often than Paxos from the spec alone. The tradeoff: Raft requires a strict leader, while EPaxos achieves higher throughput by allowing leaderless commits.
 
 **Q: What is a leader lease and how does it improve read performance?**
-**Short:** A leader lease lets a Raft leader serve reads locally, skipping the quorum round-trip ReadIndex normally requires.
+**Short:** A leader lease lets a Raft leader serve reads locally, skipping the quorum round-trip ReadIndex needs, at the cost of trusting bounded clock skew.
 
-A leader lease is a time-bound guarantee that no other leader has been elected, letting the current leader serve reads locally without a quorum round-trip. Normally a Raft read requires a ReadIndex quorum check to confirm the leader is still the leader. With a lease, the leader records when it last renewed (lease length < election timeout, adjusted for clock skew); while the lease is valid, it serves reads locally. The risk is clock skew causing an old leader's lease to overlap a new leader's term, returning stale reads. CockroachDB and etcd use leases with carefully bounded clock skew (NTP, or TrueTime-style bounds).
+A leader lease is a time-bound guarantee that no other leader has been elected, letting the current leader serve reads locally without a quorum round-trip. Normally a Raft read requires a ReadIndex quorum check to confirm the leader is still the leader. With a lease, the leader records when it last renewed (lease length < election timeout, adjusted for clock skew); while the lease is valid, it serves reads locally. The risk is clock skew causing an old leader's lease to overlap a new leader's term, returning stale reads. CockroachDB uses leases with a bounded clock offset (500ms maximum by default; a node that exceeds it shuts itself down). etcd serves linearizable reads with ReadIndex by default, and its Raft library offers lease-based reads only as an option.
 
 **Q: How does Kafka's ISR relate to Raft/consensus?**
 **Short:** Kafka's ISR with acks=all is a quorum-replication scheme requiring min.insync.replicas acknowledgments.
@@ -772,7 +772,7 @@ Kafka's In-Sync Replica mechanism is a form of quorum replication, though not te
 **Q: How does Kafka KRaft improve on ZooKeeper?**
 **Short:** KRaft replaces ZooKeeper with a built-in Raft metadata quorum, enabling faster propagation and more partitions.
 
-ZooKeeper was an external dependency for Kafka controller election and metadata. Problems: a separate operational burden, slower metadata propagation (ZooKeeper → controller → brokers), and a scalability ceiling for large clusters (10,000+ partitions). KRaft (stable in Kafka 3.3+, default in 4.0) runs a built-in Raft group among brokers for metadata; a controller quorum of 3–5 nodes holds all metadata. Benefits: single deployment (no ZooKeeper), faster propagation via direct Raft replication, and roughly 10× more partitions per cluster. Kafka 3.x supports both modes; 4.0 drops ZooKeeper.
+ZooKeeper was an external dependency for Kafka controller election and metadata. Problems: a separate operational burden, slower metadata propagation (ZooKeeper → controller → brokers), and a scalability ceiling for large clusters (around 200,000 partitions per cluster). KRaft (production-ready in Kafka 3.3, the only mode from 4.0) runs a built-in Raft group among brokers for metadata; a controller quorum of 3–5 nodes holds all metadata. Benefits: single deployment (no ZooKeeper), faster propagation via direct Raft replication, and roughly 10× more partitions per cluster. Kafka 3.x supports both modes; 4.0 drops ZooKeeper.
 
 **Q: Why does etcd exist — can't Kubernetes just use a regular database?**
 **Short:** etcd exists because Kubernetes needs linearizable reads/writes and a Watch API ordinary databases don't provide.
@@ -782,7 +782,7 @@ Kubernetes needs linearizable reads and writes for cluster state: after the API 
 **Q: How do you size an etcd cluster for a large Kubernetes deployment?**
 **Short:** A 3-node etcd cluster suffices for most Kubernetes deployments; 5 nodes handle very large, high-throughput clusters.
 
-A 3-node etcd cluster (quorum=2, tolerates 1 failure) suffices for most clusters up to ~1000 nodes. For 5000+ nodes with high write throughput: (a) use 5 nodes (quorum=3, tolerates 2 failures); (b) use NVMe SSD — rotational disk causes >100ms fsync latency, triggering spurious elections; (c) dedicate etcd to its own nodes to avoid CPU contention with API servers; (d) set `--heartbeat-interval=100 --election-timeout=1000`; (e) enable compaction and periodic defragmentation to prevent storage bloat; (f) consider namespace-level sharding via Kine for very large clusters.
+A 3-node etcd cluster (quorum=2, tolerates 1 failure) suffices for most clusters up to ~1000 nodes. For 5000+ nodes with high write throughput: (a) use 5 nodes (quorum=3, tolerates 2 failures); (b) use NVMe SSD — rotational disk causes >100ms fsync latency, triggering spurious elections; (c) dedicate etcd to its own nodes to avoid CPU contention with API servers; (d) set `--heartbeat-interval=100 --election-timeout=1000`; (e) enable compaction and periodic defragmentation to prevent storage bloat; (f) for very large clusters, move Events to a separate etcd cluster with the API server's `--etcd-servers-overrides` flag.
 
 **Q: What is the FLP impossibility result?**
 **Short:** FLP proves no deterministic algorithm guarantees both safety and liveness in a fully asynchronous system.
@@ -794,7 +794,6 @@ Fischer, Lynch, and Paterson (1985) proved that in a fully asynchronous system, 
 
 Consensus algorithms are CP: they choose Consistency and Partition-tolerance over Availability. During a network partition, the minority side cannot reach a quorum and therefore refuses writes (and linearizable reads) rather than risk divergence — that refusal is the loss of availability. The majority side stays consistent and available. This is why etcd, ZooKeeper, and Consul become read-only or unavailable in the minority partition: they would rather stop than return a value that might disagree with the other side. See `../cap_theorem/` for the broader framing.
 
----
 **Q: When would you choose PBFT over Raft?**
 **Short:** Choose PBFT over Raft only when nodes may be Byzantine, since Raft tolerates crash faults but not malicious ones.
 
@@ -836,19 +835,19 @@ Jepsen is black-box: it needs no code changes, runs the real binary on real node
 
 ### Design: etcd Cluster for a 5000-node Kubernetes Deployment
 
-**Intuition.** Kubernetes is a giant replicated state machine whose entire truth lives in etcd. Designing this cluster is really about keeping a single Raft leader fast, durable, and never split-brained while 500 API servers and 5000 controllers hammer it.
+**Intuition.** Kubernetes is a giant replicated state machine whose entire truth lives in etcd. Designing this cluster is really about keeping a single Raft leader fast, durable, and never split-brained while a few API servers, 5000 kubelets, and the controllers hammer it.
 
 #### 1. Requirements Clarification
-- 5000 worker nodes, 500 API servers.
+- 5000 worker nodes, 3-5 API server replicas.
 - ~1000 writes/second to etcd (Pod status updates, ConfigMaps, Secrets).
-- Watch API serving ~5000 controllers.
+- Watch API serving 5000 kubelets plus the controllers.
 - 99.99% availability target (≈ 52 min downtime/year).
 - Strong consistency (linearizable reads/writes) is mandatory — stale cluster state causes scheduling bugs.
 
 #### 2. Scale Estimation
 - 1000 writes/s × 86,400 s ≈ 86M writes/day through a single Raft leader.
 - Each write = 1 fsync on the leader + replication to a quorum. fsync budget must stay < 1ms (target 100–300µs on NVMe).
-- Keyspace: hundreds of thousands of objects; with history, etcd DB size must be bounded by compaction (keep under the 8GB default quota).
+- Keyspace: hundreds of thousands of objects; with history, etcd DB size must be bounded by compaction (keep under the 2 GiB default quota, which `--quota-backend-bytes` can raise to the suggested 8 GiB maximum).
 
 ```
 daily_volume = writes/s x 86,400
@@ -898,15 +897,15 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    api(["500 stateless<br/>API servers"])
+    api(["3-5 stateless<br/>API servers"])
 
     subgraph quorum["etcd Raft quorum (CP)"]
-        azA["AZ-a<br/>voter"]
-        azB["AZ-b<br/>voter"]
-        azC["AZ-c<br/>voter"]
+        azA(["AZ-a<br/>2 voters"])
+        azB(["AZ-b<br/>2 voters"])
+        azC(["AZ-c<br/>1 voter"])
     end
 
-    learners(("2 learners<br/>non-voting"))
+    learners(("1 learner<br/>non-voting"))
 
     api -->|"gRPC<br/>linearizable"| quorum
     quorum -.->|"snapshot<br/>catch-up"| learners
@@ -916,12 +915,12 @@ flowchart LR
     class learners frozen
 ```
 - **5-node** etcd cluster: quorum=3, tolerates 2 simultaneous failures.
-- 3 voting members spread across AZ-a, AZ-b, AZ-c; 2 **learners** (non-voting) for DR / fast promotion.
+- 5 voting members spread 2+2+1 across AZ-a, AZ-b, AZ-c; optionally 1 **learner** (non-voting, etcd's default `--max-learners` is 1) in a remote region for DR / fast promotion.
 
 #### 4. Component Deep Dives
 - **Write path:** API server → etcd Leader → replicate to a quorum (2 of 4 Followers) → commit → ACK. Latency dominated by the slowest quorum member's fsync + cross-AZ RTT (~5–10ms cross-AZ).
 - **Read path:** API servers use `resourceVersion` to avoid unnecessary round-trips; ListWatch with an informer cache serves the vast majority of reads from in-memory cache, *not* from etcd. This is the single biggest lever for keeping etcd write-bound rather than read-saturated.
-- **Watch path:** etcd streams events to API-server watch connections; the API server fans out to controller informers, so 5000 controllers do not each open a direct etcd watch.
+- **Watch path:** etcd streams events to API-server watch connections; the API server fans out to controller informers, so 5000 kubelets and the controllers do not each open a direct etcd watch.
 
 Broken→fix: a team ran controllers watching etcd directly (5000 watches) → watch storm + leader CPU saturation + leader elections. Fix: route all watches through the API server's shared informer/watch-cache layer, collapsing 5000 etcd watches into a handful.
 
@@ -933,7 +932,7 @@ Broken→fix: a team ran controllers watching etcd directly (5000 watches) → w
 - This mirrors managed Kubernetes control planes (EKS, GKE, AKS), which run etcd on dedicated, NVMe-backed, AZ-spread nodes and aggressively cache reads in the API server.
 
 #### 7. Technologies & Tools
-- etcd (Raft), NVMe SSD storage, Prometheus (`etcd_server_leader_changes_seen_total`, `etcd_disk_wal_fsync_duration_seconds`), Kine (optional namespace sharding).
+- etcd (Raft), NVMe SSD storage, Prometheus (`etcd_server_leader_changes_seen_total`, `etcd_disk_wal_fsync_duration_seconds`), a separate etcd cluster for Events (`--etcd-servers-overrides`).
 
 #### 8. Operational Playbook
 - **Compaction:** `--auto-compaction-retention=5m` to bound keyspace history.
@@ -945,12 +944,12 @@ Broken→fix: a team ran controllers watching etcd directly (5000 watches) → w
 - Rotational disk → fsync spikes >100ms → constant elections. Fix: NVMe; commit latency dropped to <1ms.
 
 #### 10. Capacity Planning
-- Single Raft leader is the write ceiling (~10k writes/s on good hardware; design for 1000/s with headroom). Past that, shard per-namespace via Kine (SQLite/PostgreSQL backend with a Raft frontend) or reduce write load with server-side apply / patch instead of full-object updates.
+- Single Raft leader is the write ceiling (~10k writes/s on good hardware; design for 1000/s with headroom). Past that, move high-churn resources such as Events to a separate etcd cluster with `--etcd-servers-overrides`, or reduce write load with server-side apply / patch instead of full-object updates.
 
 #### 11. Interview Discussion Points
 - **Why not scale etcd horizontally for writes?** All writes serialize through one Raft leader; you scale by sharding the keyspace, not by adding voters. Adding voters actually *raises* commit latency (larger quorum) while only marginally improving fault tolerance.
-- **AZ-a fails (1 of 5 nodes) — what happens?** etcd keeps quorum (3/5), Kubernetes keeps operating; replace the node and it syncs from a leader snapshot. RTO < 2 minutes.
-- **Two AZs fail (2 of 5) — what happens?** Still exactly quorum (3/5), still available. A third failure would lose quorum and freeze writes — this is the hard ceiling of a 5-node cluster, and why 99.999% control planes spread voters across 3+ failure domains.
+- **AZ-a fails (2 of 5 voters) — what happens?** etcd keeps quorum (3/5), Kubernetes keeps operating; replace the nodes and they sync from a leader snapshot. RTO < 2 minutes.
+- **Two AZs fail — what happens?** At least 3 of 5 voters are gone, so quorum is lost and writes freeze. Two node failures spread across AZs still leave exactly quorum (3/5); a third loses it. A 3-AZ layout survives one AZ, not two, which is why control planes that must survive two zone losses spread one voter each across 5 failure domains.
 - **Why learners?** Non-voting replicas catch up via snapshots without slowing the quorum, then can be promoted on failure. They also serve as fast-restore DR copies in a remote region without adding cross-region latency to the write path.
-- **Why does etcd cap DB size at 8GB by default?** Past a few GB, snapshot transfer to a recovering follower and boot-time replay both slow dramatically, lengthening RTO. The quota forces operators to compact aggressively rather than let the keyspace grow unbounded.
+- **Why does etcd cap DB size (2 GiB by default, 8 GiB suggested maximum)?** Past a few GB, snapshot transfer to a recovering follower and boot-time replay both slow dramatically, lengthening RTO. The quota forces operators to compact aggressively rather than let the keyspace grow unbounded.
 - **What single metric best predicts an etcd outage?** `etcd_disk_wal_fsync_duration_seconds` p99 — when fsync creeps above ~10ms, the leader cannot heartbeat in time, elections begin, and the cluster destabilizes. It is the leading indicator before user-visible latency appears.

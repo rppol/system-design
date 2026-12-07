@@ -20,7 +20,7 @@ See also [Message Queues §"Backpressure and Flow Control"](../message_queues/me
 
 **Why it matters**: A queue does not create capacity — it only trades latency for the *appearance* of capacity, and only up to the point it fills. Once arrivals exceed service rate, no queue size fixes that; the only real choices are to slow the sender down (backpressure) or drop some of the arrivals (shedding). Every other lever — more threads, a bigger connection pool, a longer timeout — pushes the failure to a later point without changing whether `arrival rate > service rate` is true.
 
-**Key insight — order of operations under sustained overload**: once you must shed *some* work, serve the newest requests first, not the oldest. A request that has already waited past its own deadline is worthless to finish — the caller has moved on — but the CPU cycle spent finishing it is not free; it comes out of the budget for a request that could still make its deadline. FIFO under sustained overload spends real capacity completing work nobody wants. LIFO spends it on work that still has a chance (§4.6, §6.6).
+**Key insight — order of operations under sustained overload**: once you must shed *some* work, serve the newest requests first, not the oldest. A request that has already waited past its own deadline is worthless to finish — the caller has moved on — but the CPU cycle spent finishing it is not free; it comes out of the budget for a request that could still make its deadline. FIFO under sustained overload spends real capacity completing work nobody wants. LIFO spends it on work that still has a chance (§5.2, §6.6).
 
 ---
 
@@ -51,7 +51,7 @@ Every TCP connection carries a **receive window**: the number of bytes the recei
 
 ### 4.2 HTTP/2 and gRPC Flow Control
 
-HTTP/2 layers flow control on top of TCP's, at two granularities per RFC 7540: a **per-stream** window and a **per-connection** window, both defaulting to 65,535 bytes and adjusted via `WINDOW_UPDATE` frames as the receiver consumes data. This exists because HTTP/2 multiplexes many logical streams (requests) over one TCP connection — TCP's single window can't express "stream 7 is slow but stream 9 is fine," so HTTP/2 adds its own layer so one slow consumer of one response doesn't have to stall every other stream sharing the connection.
+HTTP/2 layers flow control on top of TCP's, at two granularities per RFC 9113: a **per-stream** window and a **per-connection** window, both starting at 65,535 bytes and adjusted via `WINDOW_UPDATE` frames as the receiver consumes data. This exists because HTTP/2 multiplexes many logical streams (requests) over one TCP connection — TCP's single window can't express "stream 7 is slow but stream 9 is fine," so HTTP/2 adds its own layer so one slow consumer of one response doesn't have to stall every other stream sharing the connection.
 
 gRPC runs directly on HTTP/2 and inherits this flow control unmodified — a gRPC server that is slow to call `onNext()`/read the next message on a streaming RPC causes the client's stream-level window to fill and the client's send calls to block, again with zero application code written to make that happen. Production gRPC implementations (grpc-go, grpc-java, grpc-core) additionally auto-tune the window size upward from the 65,535-byte default using bandwidth-delay-product (BDP) estimation, so high-latency, high-throughput links aren't artificially capped at the RFC default.
 
@@ -88,7 +88,7 @@ A **brownout** deliberately serves a cheaper, degraded version of a response und
 
 ### 4.7 Metastable Failure — Why the Outage Outlives Its Trigger
 
-A **metastable failure** is a state a distributed system falls into where an internal positive feedback loop keeps the system unhealthy even after the original triggering condition is gone, and getting out requires an external intervention (shedding load, restarting instances, or throttling clients) rather than simply waiting. The canonical loop in a request-serving system: a latency spike (deploy, GC pause, a dependency blip) causes some requests to time out; timed-out clients retry; retries add to the arrival rate on top of the original traffic; the added load pushes latency up further, causing more timeouts, which causes more retries. Once the loop is running, removing the original trigger does not break the cycle — the system is now overloaded by its *own* retry traffic, which is self-sustaining at the new, higher arrival rate. This is the retry-amplification mechanic from [Resilience Patterns §12 Q6](resilience_patterns.md#12-interview-questions-with-answers) turned into a system-level state rather than a per-hop multiplier, and it is formalized as its own failure class in the HotOS 2021 paper "Metastable Failures in Distributed Systems" (Bronson, Aghayev, Charapko, Zhu) and its OSDI 2022 follow-up "Metastable Failures in the Wild" (Huang et al.).
+A **metastable failure** is a state a distributed system falls into where an internal positive feedback loop keeps the system unhealthy even after the original triggering condition is gone, and getting out requires an external intervention (shedding load, restarting instances, or throttling clients) rather than simply waiting. The canonical loop in a request-serving system: a latency spike (deploy, GC pause, a dependency blip) causes some requests to time out; timed-out clients retry; retries add to the arrival rate on top of the original traffic; the added load pushes latency up further, causing more timeouts, which causes more retries. Once the loop is running, removing the original trigger does not break the cycle — the system is now overloaded by its *own* retry traffic, which is self-sustaining at the new, higher arrival rate. This is the retry-amplification mechanic from the [Resilience Patterns §12](resilience_patterns.md#12-interview-questions-with-answers) Q&A on it, turned into a system-level state rather than a per-hop multiplier, and it is formalized as its own failure class in the HotOS 2021 paper "Metastable Failures in Distributed Systems" (Bronson, Aghayev, Charapko, Zhu) and its OSDI 2022 follow-up "Metastable Failures in the Wild" (Huang et al.).
 
 ---
 
@@ -248,8 +248,10 @@ The threshold is only correct at the fixed-cost numbers it was derived from; rec
 ### 6.2 HTTP/2 Flow-Control Window in Practice
 
 ```
-Default per RFC 7540: SETTINGS_INITIAL_WINDOW_SIZE = 65,535 bytes,
-applied independently at the per-stream and per-connection level.
+Default per RFC 9113: every stream window and the connection window
+start at 65,535 bytes. SETTINGS_INITIAL_WINDOW_SIZE changes the starting
+size of STREAM windows only. The connection window grows only through
+WINDOW_UPDATE frames on stream 0.
 
 Sequence for one stream, receiver slow to read:
   1. Sender transmits DATA frames; each frame's byte count is
@@ -276,11 +278,15 @@ artificially capped at a window sized for a LAN.
 ### 6.3 Reactive Streams `request(n)` — Demand Accounting
 
 ```java
-// broken: unbounded push overwhelms a slow subscriber, no backpressure
-Flux.interval(Duration.ofMillis(1))     // producer, ~1000 events/sec
-    .subscribe(v -> slowDatabaseWrite(v));  // consumer, ~50 writes/sec possible
-// Reactor buffers the difference internally with an UNBOUNDED default
-// buffer on interval() -- memory grows without limit until OOM.
+// broken: interval() cannot slow down, and the usual "fix" buffers without limit
+Flux.interval(Duration.ofMillis(1))           // producer, ~1000 events/sec, cannot pause
+    .onBackpressureBuffer()                   // UNBOUNDED buffer absorbs the gap
+    .publishOn(Schedulers.boundedElastic())   // hand off to a worker thread
+    .subscribe(v -> slowDatabaseWrite(v));    // consumer, ~50 writes/sec possible
+// Without onBackpressureBuffer(), interval() fails with OverflowException
+// ("Could not emit tick ... due to lack of requests") once publishOn's
+// 256-element prefetch queue is full. With the unbounded buffer, heap
+// grows by ~950 elements/sec until OOM.
 
 // fixed: explicit overflow strategy makes the tradeoff a decision, not an accident
 Flux.interval(Duration.ofMillis(1))
@@ -288,10 +294,11 @@ Flux.interval(Duration.ofMillis(1))
         10_000,                                  // bounded: cap the buffer
         dropped -> log.warn("shed event {}", dropped),
         BufferOverflowStrategy.DROP_OLDEST)       // LIFO-flavored: keep the newest
+    .publishOn(Schedulers.boundedElastic())
     .subscribe(v -> slowDatabaseWrite(v));
 ```
 
-The demand protocol underneath both versions is the same: `subscription.request(n)` tells the publisher exactly how many elements the subscriber is currently prepared to receive, and the publisher is contractually forbidden by the Reactive Streams spec from emitting more than the outstanding requested amount. `onBackpressureBuffer` with an explicit strategy is what turns "the publisher emits faster than demand allows" from a silent unbounded buffer into a bounded one with a declared, observable shedding policy — `DROP_OLDEST` here is the stream-operator equivalent of the LIFO ordering argued for in §4.7/§6.6, keeping the newest data and discarding the stalest.
+The demand protocol underneath both versions is the same: `subscription.request(n)` tells the publisher exactly how many elements the subscriber is currently prepared to receive, and the publisher is contractually forbidden by the Reactive Streams spec from emitting more than the outstanding requested amount. `onBackpressureBuffer` with an explicit strategy is what turns "the publisher emits faster than demand allows" from a silent unbounded buffer into a bounded one with a declared, observable shedding policy — `DROP_OLDEST` here is the stream-operator equivalent of the LIFO ordering argued for in §5.2/§6.6, keeping the newest data and discarding the stalest.
 
 ### 6.4 Bounded Queue + `CallerRunsPolicy` — Broken, Then Fixed
 
@@ -339,29 +346,34 @@ ExecutorService pool = new ThreadPoolExecutor(
 Static bulkhead sizes (§6.4 of the parent module) are a good starting point but go stale the moment the dependency's real latency drifts from the number used to size them. **Adaptive concurrency limiting** — the approach behind Netflix's open-source `concurrency-limits` library — instead adjusts the allowed in-flight count continuously from measured round-trip time, using an algorithm adapted from TCP congestion control:
 
 ```
-Gradient2 (RTT-gradient-based limit adjustment):
+Gradient2 (RTT-gradient-based limit adjustment, as in the library source):
 
-  new_limit = old_limit * (min_RTT / avg_RTT) + sqrt(old_limit)
+  gradient  = max(0.5, min(1.0, longterm_RTT / current_RTT))
+  new_limit = gradient * old_limit + queue_size             (queue_size default 4)
+  limit     = old_limit * (1 - smoothing) + new_limit * smoothing   (smoothing 0.2)
 
-  min_RTT = the best RTT observed recently (a proxy for "uncongested")
-  avg_RTT = the current smoothed average RTT
+  longterm_RTT = a slowly decaying long-run average RTT (the "normal" baseline)
+  current_RTT  = the RTT measured over the latest sample window
 
   Healthy state, latency stable:
-    min_RTT = 20ms, avg_RTT = 22ms, old_limit = 50
-    gradient = 20 / 22 = 0.909
-    new_limit = 50 * 0.909 + sqrt(50) = 45.5 + 7.07 = ~52.5
-    -> limit drifts slightly UP when RTT is close to its best-observed value
+    longterm_RTT = 20ms, current_RTT = 20ms, old_limit = 50
+    gradient  = min(1.0, 20 / 20) = 1.0
+    new_limit = 1.0 * 50 + 4 = 54
+    limit     = 50 * 0.8 + 54 * 0.2 = 50.8
+    -> limit drifts slowly UP while RTT matches its long-run baseline
 
   Degrading state, latency rising:
-    min_RTT = 20ms, avg_RTT = 80ms, old_limit = 50
-    gradient = 20 / 80 = 0.25
-    new_limit = 50 * 0.25 + sqrt(50) = 12.5 + 7.07 = ~19.6
-    -> limit drops by more than half as soon as RTT climbs 4x,
-       automatically shedding concurrency BEFORE a fixed bulkhead's
-       static number would have let the pool fill up on slow calls
+    longterm_RTT = 20ms, current_RTT = 80ms, old_limit = 50
+    gradient  = max(0.5, 20 / 80 = 0.25) = 0.5     (clamped at the floor)
+    new_limit = 0.5 * 50 + 4 = 29
+    limit     = 50 * 0.8 + 29 * 0.2 = 45.8
+    -> each window cuts the limit by ~8% while RTT stays 4x high:
+       limit(k+1) = 0.9 * limit(k) + 0.8, so ten windows take it from
+       50 to ~23, shedding concurrency BEFORE a fixed bulkhead's static
+       number would have let the pool fill up on slow calls
 ```
 
-The `sqrt(old_limit)` term prevents the limit from ever fully collapsing to zero or getting permanently stuck near it — it guarantees a small amount of continued probing room so the limit can climb back up once RTT recovers, the same role TCP's slow-start plays after a congestion event. `concurrency-limits` also ships `VegasLimit` (a delay-based limiter recommended for server-side deployment) and `AIMDLimit` (a pure loss-based limiter, classic additive-increase/multiplicative-decrease, recommended client-side) — Gradient2 is the one worth knowing the arithmetic for because it is the one most often deployed as the default. **Maintenance state, stated honestly**: the library's most recent tagged release is v0.5.4 (December 2024) — it is still the reference open-source implementation of these algorithms and is used as a dependency in production systems, but release activity has slowed; treat it as a stable, largely-finished library rather than one under active weekly development, and expect to read its source rather than its changelog when integrating it.
+The `queue_size` term prevents the limit from ever fully collapsing to zero: even with the gradient pinned at its 0.5 floor, the limit settles at `queue_size / 0.5 = 8`, not 0, which leaves probing room so the limit can climb back once RTT recovers. The 0.5 floor and the 0.2 smoothing factor stop one noisy window from halving the limit in a single step. `concurrency-limits` also ships `VegasLimit` (a delay-based limiter recommended for server-side deployment) and `AIMDLimit` (a pure loss-based limiter, classic additive-increase/multiplicative-decrease, recommended client-side) — Gradient2 is the one worth knowing the arithmetic for because it is the one most often deployed as the default. **Maintenance state, stated honestly**: the library's most recent tagged release is v0.5.4 (December 2025) — it is still the reference open-source implementation of these algorithms and is used as a dependency in production systems, but release activity has slowed; treat it as a stable, largely-finished library rather than one under active weekly development, and expect to read its source rather than its changelog when integrating it.
 
 ### 6.6 LIFO vs. FIFO — Why Order Matters Once You're Already Shedding
 
@@ -521,9 +533,9 @@ The retry budget from [Resilience Patterns §6.6](resilience_patterns.md#66-retr
 
 **War Story — An Unbounded Work Queue Turned a 90-Second Latency Blip Into a Full-Service OOM**
 
-A `pricing-service` accepted incoming HTTP requests on a fixed 20-thread pool, handing each request off to `ExecutorService.submit()` backed by a `LinkedBlockingQueue` with no capacity bound — the default most examples online show, because it "just works" under normal load. A downstream currency-conversion dependency had a routine deploy that degraded its p99 from 20ms to roughly 4 seconds for about 90 seconds while new pods warmed up. `pricing-service`'s 20 threads, each now blocked for up to 4 seconds per call instead of 20ms, could drain only a small fraction of the incoming 500 req/s. Every request that couldn't get a thread queued instead — because the queue had no bound, `submit()` never rejected anything. Over the 90-second window, roughly 500 req/s × 90s ≈ 45,000 requests piled into the queue, each `Runnable` closure retaining a full request context (headers, deserialized body, callback references) at several kilobytes apiece — tens of thousands of them added up to several gigabytes of retained heap on top of the JVM's normal working set. The process OOM-killed roughly 70 seconds into the blip, twenty seconds *before* the triggering deploy had even finished — meaning the dependency had already begun recovering by the time `pricing-service` went down, and it took the deploy pipeline's own health checks down with it as collateral damage, since `pricing-service` served internal price lookups for the deploy tooling's own smoke tests.
+A `pricing-service` accepted incoming HTTP requests on a fixed 20-thread pool, handing each request off to `ExecutorService.submit()` backed by a `LinkedBlockingQueue` with no capacity bound — the default most examples online show, because it "just works" under normal load. A downstream currency-conversion dependency had a routine deploy that degraded its p99 from 20ms to roughly 4 seconds for about 90 seconds while new pods warmed up. `pricing-service`'s 20 threads, each now blocked for up to 4 seconds per call instead of 20ms, could drain only a small fraction of the incoming 500 req/s. Every request that couldn't get a thread queued instead — because the queue had no bound, `submit()` never rejected anything. Over the 90-second window, roughly 500 req/s × 90s ≈ 45,000 requests piled into the queue, each `Runnable` closure retaining a full request context (headers, deserialized body, callback references) at several kilobytes apiece — tens of thousands of them added up to hundreds of megabytes of retained heap on top of a JVM heap already sized close to its normal working set. The process OOM-killed roughly 70 seconds into the blip, twenty seconds *before* the triggering deploy had even finished — meaning the dependency had already begun recovering by the time `pricing-service` went down, and it took the deploy pipeline's own health checks down with it as collateral damage, since `pricing-service` served internal price lookups for the deploy tooling's own smoke tests.
 
-*Fix*: replaced the unbounded `LinkedBlockingQueue` with a bounded `ArrayBlockingQueue(200)` and a `CallerRunsPolicy` rejection handler (§6.4), and added a queue-depth-based shedding check derived from Little's Law against the service's 300ms p99 SLO (§6.1: at the service's ~40 req/s sustainable rate and a 150ms queueing budget, the threshold worked out to roughly `40 * 0.15 = 6` — shed once more than 6 requests are already queued, well before the pool exhausts). The next time the same dependency degraded, `pricing-service`'s queue filled to its bound within the first second, `CallerRunsPolicy` began throttling submission (making the calling I/O threads feel the backpressure directly), and the shedding threshold rejected the excess with a fast `503` instead of queueing it — memory stayed flat, and the service continued serving the requests it had actual capacity for throughout the entire 90-second blip.
+*Fix*: replaced the unbounded `LinkedBlockingQueue` with a bounded `ArrayBlockingQueue(200)` and a `CallerRunsPolicy` rejection handler (§6.4), and added a queue-depth-based shedding check derived from Little's Law against the service's 300ms p99 SLO (§6.1: at the service's 500 req/s arrival rate and a 150ms queueing budget, the threshold worked out to `500 * 0.15 = 75` — shed once more than 75 requests are already queued, well before the 200-slot queue fills). The next time the same dependency degraded, `pricing-service`'s queue filled to its bound within the first second, `CallerRunsPolicy` began throttling submission (making the calling I/O threads feel the backpressure directly), and the shedding threshold rejected the excess with a fast `503` instead of queueing it — memory stayed flat, and the service continued serving the requests it had actual capacity for throughout the entire 90-second blip.
 
 **What it means.** "An unbounded queue in front of a thread pool is not a buffer, it is a way for a latency problem to become a memory problem — and memory problems fail all requests, not just the slow-dependency ones."
 
@@ -548,11 +560,11 @@ The multiplier that made this an outage rather than a slowdown is the one every 
       on top of every other allocation already competing for heap
     -> OOM before the 90s blip even finished
 
-  FIXED, bounded queue (200) + shed threshold (6, from Little's Law)
+  FIXED, bounded queue (200) + shed threshold (75, from Little's Law)
     queue fills to 200 within under 1 second at a 495 req/s deficit
     CallerRunsPolicy engages immediately after that -> submitting
       threads slow down, which throttles ACCEPTANCE of new work
-    shed threshold (6) triggers a 503 well before the queue's own
+    shed threshold (75) triggers a 503 well before the queue's own
       200-item bound is even reached, for anything checked at the
       admission layer rather than the executor layer
     memory footprint: bounded at 200 * ~5KB = ~1MB, flat for the
@@ -567,7 +579,7 @@ The two fixes are doing different jobs and both mattered: the bounded queue capp
 
 | Category | Tools | Notes |
 |----------|-------|-------|
-| Adaptive concurrency limiting | **Netflix `concurrency-limits`** | Vegas, Gradient2, AIMD implementations (§6.5); stable reference library, release cadence has slowed (latest tag v0.5.4, December 2024) — read the source, not the changelog |
+| Adaptive concurrency limiting | **Netflix `concurrency-limits`** | Vegas, Gradient2, AIMD implementations (§6.5); stable reference library, release cadence has slowed (latest tag v0.5.4, December 2025) — read the source, not the changelog |
 | Reactive backpressure | **Project Reactor, RxJava, `java.util.concurrent.Flow`** | Reactive Streams `request(n)` demand protocol (§4.3, §6.3); overflow strategies (`BUFFER`/`DROP`/`LATEST`/`ERROR`) make the shedding tradeoff explicit |
 | Proxy-level admission control | **Envoy overload manager** | Resource monitors (`fixed_heap`, `global_downstream_max_connections`) and overload actions (`stop_accepting_requests`, `disable_http_keepalive`, `reduce_timeouts`, `shrink_heap`); distinct from Envoy's per-instance outlier detection (see [Resilience Patterns §7](resilience_patterns.md#7-real-world-examples)) |
 | Protocol-level flow control | **HTTP/2 (`WINDOW_UPDATE`), gRPC** | Ships by default on every HTTP/2 connection; grpc-go/grpc-java/grpc-core auto-tune the window via BDP estimation |
@@ -596,7 +608,7 @@ A: Start from the SLO's total latency budget (e.g., 250ms p99), subtract the fix
 **Q: What backpressure mechanisms already exist in a typical service-mesh gRPC deployment, without any application code written for them?**
 **Short:** TCP's receive window and HTTP/2's per-stream and per-connection flow-control windows both apply automatically underneath gRPC.
 
-A: Two layers ship by default. TCP's receive window shrinks as a receiving socket buffer fills, stalling the sender at the transport level with a zero window if the application isn't reading fast enough — this predates HTTP entirely and requires no configuration. On top of that, HTTP/2 (which gRPC runs on) adds its own flow control at both the per-stream and per-connection level, defaulting to a 65,535-byte window per RFC 7540 and adjusted via `WINDOW_UPDATE` frames as data is consumed — this exists specifically because HTTP/2 multiplexes many logical RPC streams over one TCP connection, so one slow stream needs to be throttled without stalling every other stream sharing that connection. Both operate with zero lines of application code; the failure mode to watch for is something *inside* the application (an unbounded queue between the gRPC handler and the actual work) absorbing that upstream signal and defeating it.
+A: Two layers ship by default. TCP's receive window shrinks as a receiving socket buffer fills, stalling the sender at the transport level with a zero window if the application isn't reading fast enough — this predates HTTP entirely and requires no configuration. On top of that, HTTP/2 (which gRPC runs on) adds its own flow control at both the per-stream and per-connection level, starting from a 65,535-byte window per RFC 9113 and adjusted via `WINDOW_UPDATE` frames as data is consumed — this exists specifically because HTTP/2 multiplexes many logical RPC streams over one TCP connection, so one slow stream needs to be throttled without stalling every other stream sharing that connection. Both operate with zero lines of application code; the failure mode to watch for is something *inside* the application (an unbounded queue between the gRPC handler and the actual work) absorbing that upstream signal and defeating it.
 
 **Q: Explain the Reactive Streams `request(n)` protocol and how it differs from a push-based stream.**
 **Short:** `request(n)` lets the subscriber pull only as much data as it's ready for, instead of the publisher pushing at its own pace.
@@ -611,7 +623,7 @@ A: `ThreadPoolExecutor` with a `LinkedBlockingQueue` (no capacity argument) neve
 **Q: What is an adaptive concurrency limit, and how does it improve on a statically sized bulkhead?**
 **Short:** An adaptive limit recomputes allowed concurrency continuously from measured latency, instead of using a number fixed at setup time.
 
-A: A statically sized bulkhead (per [Resilience Patterns §6.4](resilience_patterns.md#64-bulkhead-sizing-with-littles-law)) picks a concurrency number once, from Little's Law applied to expected latency and target throughput, and that number stays fixed until someone manually re-tunes it. An adaptive concurrency limit — Netflix's `concurrency-limits` library implements this with algorithms like Gradient2 — instead recomputes the allowed in-flight count continuously from measured round-trip time, adapting a technique from TCP congestion control: the limit rises slightly when current RTT is close to its best recently observed value, and drops sharply when RTT climbs relative to that baseline, before a fixed-size bulkhead would have let the pool fill entirely with slow calls. The tradeoff is complexity — a static number is one line to reason about and alert on, while an adaptive limit has its own tuning surface (smoothing windows, minimum-limit floors) and can itself misbehave (oscillating) if that tuning is off, similar to a mis-tuned circuit breaker.
+A: A statically sized bulkhead (per [Resilience Patterns §6.4](resilience_patterns.md#64-bulkhead-sizing-with-littles-law)) picks a concurrency number once, from Little's Law applied to expected latency and target throughput, and that number stays fixed until someone manually re-tunes it. An adaptive concurrency limit — Netflix's `concurrency-limits` library implements this with algorithms like Gradient2 — instead recomputes the allowed in-flight count continuously from measured round-trip time, adapting a technique from TCP congestion control: the limit rises slowly while current RTT stays close to its long-run average, and falls each window while RTT climbs above that baseline, before a fixed-size bulkhead would have let the pool fill entirely with slow calls. The tradeoff is complexity — a static number is one line to reason about and alert on, while an adaptive limit has its own tuning surface (smoothing windows, minimum-limit floors) and can itself misbehave (oscillating) if that tuning is off, similar to a mis-tuned circuit breaker.
 
 **Q: Under sustained overload, why would you serve requests in LIFO order instead of FIFO?**
 **Short:** Past the point where backlog exceeds the client's deadline, FIFO wastes capacity finishing requests whose callers already gave up.
@@ -646,7 +658,7 @@ A: Classify incoming requests into priority tiers up front — critical path (ch
 **Q: A service has bounded queues and correct shedding thresholds everywhere, but still OOMs under a retry storm. What's missing?**
 **Short:** A per-hop shedding threshold doesn't cap total retry-amplified traffic across the whole call chain — that requires a retry budget.
 
-A: Per-hop bounded queues and shedding thresholds each protect that individual hop from queueing past its own SLO, but they don't prevent the aggregate retry amplification described in [Resilience Patterns §12 Q6](resilience_patterns.md#12-interview-questions-with-answers) and §6.7 here — if each of several hops independently retries on failure, the effective load reaching the deepest dependency can still be `R^N` times the organic rate even though every individual hop is behaving "correctly" by its own local rules. What's missing is a retry budget (§6.6 of the parent module) that bounds retry traffic *in aggregate*, client-wide, rather than per-call — because a healthy-looking per-hop queue depth doesn't tell you that 80% of what's arriving in that queue is retry traffic from hops further upstream, all individually within their own local policy.
+A: Per-hop bounded queues and shedding thresholds each protect that individual hop from queueing past its own SLO, but they don't prevent the aggregate retry amplification described in the retry-amplification Q&A of [Resilience Patterns §12](resilience_patterns.md#12-interview-questions-with-answers) and §6.7 here — if each of several hops independently retries on failure, the effective load reaching the deepest dependency can still be `R^N` times the organic rate even though every individual hop is behaving "correctly" by its own local rules. What's missing is a retry budget (§6.6 of the parent module) that bounds retry traffic *in aggregate*, client-wide, rather than per-call — because a healthy-looking per-hop queue depth doesn't tell you that 80% of what's arriving in that queue is retry traffic from hops further upstream, all individually within their own local policy.
 
 **Q: If TCP, HTTP/2, and Reactive Streams all provide backpressure automatically, why does load shedding still need to exist as a separate mechanism?**
 **Short:** Backpressure only works when every hop in the chain honors it; shedding is what protects a system whose upstream sender either can't or won't slow down.
@@ -665,10 +677,40 @@ A: Backpressure requires cooperation — a sender that receives a "slow down" si
 
 **4. Prefer LIFO (or a bounded-recency policy) for any queue that regularly runs past its deadline-crossing backlog depth** — FIFO is strictly better below that depth and strictly worse above it (§6.6); know which regime the queue actually operates in.
 
-**5. Cap retry traffic with a retry budget before it can compound into a metastable failure** — a system with correct per-hop shedding can still self-sustain an outage through aggregate retry amplification (§6.7, §12 Q11); the budget is the fix that operates at the right scope.
+**5. Cap retry traffic with a retry budget before it can compound into a metastable failure** — a system with correct per-hop shedding can still self-sustain an outage through aggregate retry amplification (§6.7, and the retry-storm Q&A in §12); the budget is the fix that operates at the right scope.
 
 **6. Classify requests by priority before shedding uniformly** — shedding a "recently viewed" widget and shedding a checkout request are not the same decision, and treating them the same wastes the business value shedding exists to protect (§4.4).
 
 **7. Prefer adaptive concurrency limits over a hand-tuned static bulkhead for dependencies whose latency drifts** — the operational cost of tuning an algorithm once is usually lower than the recurring cost of manually re-tuning a static number every time the dependency's behavior changes (§6.5, §8).
 
 **Cross-references:** Related HLD pages: [Scaling Reads and Writes](../scaling_reads_and_writes/scaling_reads_and_writes.md) (queues and shedding as rungs on the write ladder).
+
+---
+
+## 14. Case Study: Flash-Sale Admission Control for a Checkout API
+
+**Scenario.** A retailer runs a 10-minute flash sale. Normal checkout traffic is 800 req/s. The sale pushes arrivals to 4,000 req/s for the first 2 minutes. Each checkout pod runs 40 worker threads at ~25ms service time, so one pod serves `40 / 0.025 = 1,600 req/s`. The fleet has 2 pods (3,200 req/s), and autoscaling adds a pod in ~90 seconds. The SLO is p99 under 300ms, and network plus serialization take ~30ms.
+
+**Capacity math at the peak.**
+
+| Quantity | Value | Basis |
+|---|---|---|
+| Fleet service rate | 3,200 req/s | 2 pods x 40 threads / 0.025 s |
+| Peak arrivals | 4,000 req/s (2,000 per pod) | Stated |
+| Excess | 800 req/s | 4,000 - 3,200 |
+| Queueing budget `W` | 120ms | 300 - 25 - 30 = 245ms, about half kept as margin (§6.1) |
+| Shed threshold per pod | ~240 queued | `L = 2,000 req/s x 0.12 s` |
+| Queue growth per pod with no shedding | 400 req/s | 2,000 arrivals - 1,600 served |
+| Time to reach the threshold | 0.6 s | 240 / 400 |
+
+**Design.**
+
+1. **Edge admission (§4.5).** The gateway tracks queued requests per pod and returns `503` with `Retry-After: 2` once a pod's queue passes 240. A rejection there costs a TLS handshake, not a database transaction.
+2. **Priority classes (§4.4).** There are three classes: `pay` (submit payment), `cart` (add or update a cart line), and `browse` (stock-count refresh). The gateway sheds `browse` at half the threshold (120 queued) and `cart` at the threshold (240). It sheds `pay` only when the executor queue itself is full, because a payment for a reserved order is the most expensive request to lose.
+3. **Bounded executor (§6.4).** Each pod uses `ArrayBlockingQueue(400)` with `AbortPolicy`, mapped to a fast `503`. The bound is the backstop if a request bypasses the gateway check. The design does not use `CallerRunsPolicy` here: the submitting thread is a Netty event-loop thread, and checkout work on that thread would stall every connection on the loop.
+4. **FIFO stays (§6.6).** The client timeout is 2 s, so the deadline-crossing depth is `1,600 x 2 = 3,200` queued per pod. Shedding keeps the queue under 400, far below that depth, so LIFO would change nothing. This is the regime where the LIFO rule does not apply.
+5. **Retry budget in the client SDK (§6.7).** The mobile SDK retries a `503` at most once, with full jitter on top of `Retry-After`. It stops retrying when more than 10% of its calls in the last 30 seconds were retries. Without this cap, 800 req/s of rejections come back as up to 800 req/s of extra arrivals, which is the metastable loop from §6.7.
+
+**What happens at the peak.** In the first 0.6 s, each pod's queue fills to the threshold. After that, the gateway sheds about 800 req/s, mostly `browse`, and accepted checkouts wait at most ~120ms in queue. At ~90 s the third pod joins. The service rate rises to 4,800 req/s, above the 4,000 req/s peak, and shedding stops with no operator action. p99 for accepted `pay` requests stays near `25 + 120 + 30 = 175ms`.
+
+**What this design would not survive.** At a 10,000 req/s peak, shedding would reject 68% of traffic (`6,800 / 10,000`) for 90 seconds, and the retry budget would cap the returning retries but not remove them. Shedding protects capacity and adds none. At that scale, scale the fleet up before the sale opens, or put a virtual waiting room in front of the gateway that admits users at the fleet's service rate.

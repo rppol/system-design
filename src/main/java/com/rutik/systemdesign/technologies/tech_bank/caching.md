@@ -207,12 +207,6 @@ The mechanics are DNS or anycast steering a client to a nearby point of presence
 
 Two wins, and the second is the bigger one: latency falls because bytes travel a shorter distance, and origin load collapses because one fetch serves many hits. Reach for it for anything static, for cacheable dynamic responses, and for TLS termination and attack absorption at the edge. The hard part is invalidation, which is why versioned or content-hashed URLs beat purging; personalized or authenticated responses need a deliberate cache-key design or they simply never cache.
 
-### Cedexis
-**Short:** Multi-CDN traffic steering service that routes users to a CDN by measured performance.
-**Kind:** tech
-**Lang:** *
-**Roles:** caching/http-and-cdn-cache @1
-
 ### Cloud CDN
 **Short:** Google Cloud content delivery network that caches content at Google edge locations behind a load balancer.
 **Kind:** tech
@@ -452,12 +446,6 @@ Reach for it when memoizing per-instance computed state on objects that come and
 **Lang:** *
 **Roles:** caching/http-and-cdn-cache @1
 
-### Nginx proxy_cache
-**Short:** NGINX directive set for an on-disk response cache.
-**Kind:** api
-**Lang:** *
-**Roles:** caching/http-and-cdn-cache @1
-
 ### node-cache
 **Short:** Simple in-memory key-value cache for Node.js with TTL expiry and a small API.
 **Kind:** tech
@@ -487,12 +475,6 @@ Reach for it when memoizing per-instance computed state on objects that come and
 There is nothing to enable. Requests are matched on their leading tokens, and a prefix seen recently and longer than a minimum length is served from cached state rather than recomputed, with the response reporting how many input tokens hit. Because the match is on an exact prefix, everything static -- system prompt, tool definitions, few-shot examples, retrieved documents that do not change -- must come before anything that varies per request, or the prefix diverges on the first differing token and nothing hits.
 
 The gain is a discount on cached input tokens and a shorter time to first token, which matters most for long-context agents and tool loops resending a large preamble every turn. Entries expire after a period of inactivity, so a low-traffic endpoint may never hit. Order the prompt deliberately and read the usage fields rather than assuming: a timestamp or request id accidentally placed near the top silently costs the entire saving.
-
-### Origin shield
-**Short:** Extra cache layer in front of the origin that collapses misses from edge nodes.
-**Kind:** concept
-**Lang:** *
-**Roles:** caching/http-and-cdn-cache @1
 
 ### Otter
 **Short:** Lock-free in-memory cache for Go with S3-FIFO eviction, TTL support and low memory overhead.
@@ -587,12 +569,6 @@ Reach for it when you are consolidating many Redis instances onto one operated p
 **Kind:** api
 **Lang:** python
 **Roles:** caching/semantic-and-llm-cache @1
-
-### request coalescing
-**Short:** Merges concurrent cache misses for one object into a single origin request.
-**Kind:** concept
-**Lang:** *
-**Roles:** caching/http-and-cdn-cache @1
 
 ### Ristretto
 **Short:** Concurrent in-memory cache for Go with TinyLFU admission and cost-based eviction, which keeps hit ratio high under contention.
@@ -757,12 +733,6 @@ Reach for it when Hazelcast is already the clustering layer, particularly embedd
 **Lang:** *
 **Roles:** caching/http-and-cdn-cache @1
 **Link:** https://www.squid-cache.org/
-
-### stale-if-error
-**Short:** Cache-Control extension that serves stale content when the origin errors.
-**Kind:** spec
-**Lang:** *
-**Roles:** caching/http-and-cdn-cache @1
 
 ### TTL
 **Short:** Time-to-live: the expiry stamped on a cache entry, session or idempotency/dedup key so stale state clears itself.

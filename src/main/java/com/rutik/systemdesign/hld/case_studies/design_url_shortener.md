@@ -123,7 +123,7 @@ flowchart LR
 Given a long URL, generate a short unique code of length 7.
 
 ### Option A: Cryptographic Hash (MD5/SHA256)
-```
+```text
 long_url = "https://example.com/very/long/path"
 hash = MD5(long_url)  # = "e3d70bc1b4ece4..."
 short_code = hash[:7] = "e3d70bc"
@@ -137,7 +137,7 @@ short_code = hash[:7] = "e3d70bc"
 - Non-sequential: no natural ordering
 
 ### Option B: Base62 Encoding of Auto-Increment ID
-```
+```text
 alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
             index 0-9 -> '0'-'9',  10-35 -> 'a'-'z',  36-61 -> 'A'-'Z'
 
@@ -219,6 +219,8 @@ sequenceDiagram
 
 **Why this is best**: No collisions, distributed (no single bottleneck), not easily guessable (IDs are non-sequential when interleaved across multiple counter servers), fast.
 
+Interleaving only hides the order across servers. Inside one range the codes are still consecutive, so a scraper that sees `0004c9I` can try `0004c9J`. To meet the "unpredictable IDs" requirement in §1, pass each counter value through a keyed permutation of the ID space (for example a small Feistel cipher over the 62^7 code space, re-encrypting any output that lands past 62^7 - 1) before Base62 encoding. Each input maps to exactly one output, so codes stay collision-free but no longer reveal their neighbors.
+
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -264,7 +266,7 @@ flowchart LR
 
 **Decision: Use 302 for analytics tracking.** This is the expected answer in system design interviews when analytics is a requirement.
 
-```
+```http
 HTTP Request:  GET http://short.url/abc1234
 HTTP Response: HTTP/1.1 302 Found
                Location: https://original-long-url.com/path
@@ -314,7 +316,7 @@ sequenceDiagram
 ### Database Design
 
 ### Why Cassandra?
-- Write-heavy (1,200 new URLs/sec) + read-heavy (116K redirects/sec after cache)
+- Write-heavy (1,200 new URLs/sec) + read-heavy (116K redirects/sec before the cache, ~6K/sec reaching the DB at a 95% hit rate)
 - Simple key-value access pattern (lookup by short_url)
 - No complex joins needed
 - Horizontal scalability across multiple data centers
@@ -399,7 +401,7 @@ SET url:pqr123 "https://example.com" EX 2592000  # 30 days
   - Allocate a 10-20 GB Redis cluster to cache the hot 20% with room to grow
 
 ### Cache-Aside Pattern
-```
+```text
 function getRedirectUrl(short_url):
   1. Try Redis: url = cache.get("url:" + short_url)
   2. If found:
@@ -446,6 +448,8 @@ Multiple Redis cache nodes. When we add or remove a node, how do we redistribute
 - Removing a node: its keys are absorbed by the next clockwise node
 
 **Benefit**: Adding or removing a Redis node invalidates only ~1/N of the cache (not the whole thing).
+
+The ring applies when the application shards keys across independent Redis or Memcached nodes. Redis Cluster does not use a ring: it maps every key to one of 16,384 hash slots (`CRC16(key) mod 16384`) and moves whole slots between nodes when you reshard, which gives the same ~1/N key movement.
 
 ---
 
@@ -564,15 +568,32 @@ RESERVED_WORDS = {
 
 **Lazy deletion**: On every read, check `expires_at`. If expired, return 410 Gone, and mark `is_active = false`.
 
-**Background sweep** (runs nightly):
+**Background sweep** (runs nightly). The obvious query does not work in Cassandra:
 ```sql
--- Query and delete URLs expired more than 30 days ago
+-- Broken: expires_at is not part of the primary key, CQL has no "NOW() - 30 days",
+-- and this filter would need ALLOW FILTERING, which scans every partition in the cluster.
 SELECT short_url FROM url_mapping
 WHERE expires_at < (NOW() - 30 days)
 AND is_active = false
 LIMIT 10000;
--- Delete batch
 ```
+
+Instead, write each expiring URL into an index table keyed by its expiry day, so the sweep reads exactly one partition:
+```sql
+-- Fixed: one partition per day of expiry
+CREATE TABLE urls_by_expiry_day (
+    expiry_day date,
+    short_url  text,
+    PRIMARY KEY (expiry_day, short_url)
+);
+
+-- Nightly job for 2026-12-07: hard-delete URLs that expired 30 days earlier
+SELECT short_url FROM urls_by_expiry_day WHERE expiry_day = '2026-11-07';
+-- then, for each row:
+DELETE FROM url_mapping WHERE short_url = ?;
+```
+
+A simpler option is to write expiring rows `USING TTL` with the TTL set to the seconds until `expires_at` plus the 30-day grace period. Cassandra then removes them on its own, but the 410 Gone window still needs the `expires_at` check on read.
 
 ### Soft Delete vs. Hard Delete
 - **Choice**: Soft delete first (is_active = false), hard delete after 30 days
@@ -605,16 +626,16 @@ stateDiagram-v2
 - Enforce plan limits (free tier: 100 URLs/hour, paid: unlimited)
 
 ### Implementation (Fixed-Window Counter per User)
-```bash
+```python
 # Redis-based rate limiter: INCR + EXPIRE is a FIXED-window counter -- not a
 # token bucket and not a sliding window. It admits up to 2x the limit across a
 # window boundary; use a sorted-set sliding log or a Lua token bucket when that
 # burst matters (see ../rate_limiting/rate_limiting.md).
-function is_rate_limited(user_id, limit=100, window=3600):
+def is_rate_limited(user_id, limit=100, window=3600):
     key = "ratelimit:" + user_id
-    count = redis.INCR(key)
+    count = redis.incr(key)
     if count == 1:
-        redis.EXPIRE(key, window)  # set TTL on first request
+        redis.expire(key, window)  # set TTL on first request
     if count > limit:
         return True  # rate limited
     return False
@@ -641,7 +662,7 @@ function is_rate_limited(user_id, limit=100, window=3600):
 
 ### Cassandra vs. MySQL for URL Storage
 - **Choice**: Cassandra
-- **Reason**: Simple key-value access by short_url, 116K reads/sec post-cache, write-heavy, no complex queries
+- **Reason**: Simple key-value access by short_url, ~6K reads/sec post-cache (116K before it), write-heavy, no complex queries
 - **Trade-off**: No ACID transactions (use Cassandra LWT for custom alias creation)
 
 ### Counter + Base62 vs. Pre-generated Pool
@@ -796,7 +817,7 @@ function is_rate_limited(user_id, limit=100, window=3600):
 
 ### War Story 1: Primary Database Failover Mid-Traffic
 
-**What happened**: The primary database holding the URL mapping table failed (hardware fault) during normal daytime traffic.
+**What happened**: This incident is from the common variant of this design that keeps the URL mapping in MySQL or PostgreSQL instead of Cassandra (Cassandra has no primary to lose). The primary database holding the URL mapping table failed (hardware fault) during normal daytime traffic.
 
 **Impact**:
 - Redirect traffic was unaffected — Redis serves >95% of redirects, and the remaining reads fell back to read replicas.
@@ -965,10 +986,12 @@ A: Tie the cache TTL to `expires_at` and delete lazily in the database, with a n
 A: Don't put the check on the synchronous creation path — publish every newly-created URL to a Kafka topic, and have async consumers check it against the Google Safe Browsing API and an internal phishing classifier. If a URL is flagged within the first few minutes, mark it inactive and serve a warning page on subsequent redirects instead of the destination; if a domain accumulates a high flag rate across many short URLs, blocklist the entire domain and flag the originating account for review.
 
 **Q: Why is consistent hashing needed for the Redis cache layer, and what would happen without it?**
-A: Without it, adding or removing a single Redis node remaps almost every key and effectively wipes the whole cache. Under a naive `hash(key) % N` scheme that is exactly what happens, and (per War Story 2) it can multiply database load by 20x or more for the duration of the rewarm. Consistent hashing with virtual nodes (~150 per physical node) means adding or removing a node only remaps the keys in the affected arc of the hash ring — roughly 1/N of all keys — so the cache stays mostly warm through routine scaling and node failures.
+A: Without it, adding or removing a single Redis node remaps almost every key and effectively wipes the whole cache. Under a naive `hash(key) % N` scheme that is exactly what happens, and (per War Story 2) it can multiply database load by 20x or more for the duration of the rewarm. Consistent hashing with virtual nodes (~150 per physical node) means adding or removing a node only remaps the keys in the affected arc of the hash ring — roughly 1/N of all keys — so the cache stays mostly warm through routine scaling and node failures. Redis Cluster gets the same property from its 16,384 hash slots instead of a ring: resharding moves whole slots, not every key.
 
 **Q: At 10x scale (3B URLs/month, 100B redirects/month), what's the first thing that breaks, and what changes?**
 A: Origin infrastructure cost becomes the binding constraint, and edge cache hit rate becomes the lever that controls it. At ~1M redirects/sec average, even a 99% edge-cache hit rate still sends ~10K requests/sec to origin, so the hit rate has to push toward 99.9%+ via longer TTLs and smarter pre-warming of trending links. The URL table needs sharding (Cassandra handles this natively, but operational complexity grows), counter coordination moves toward a Snowflake-style per-datacenter ID allocation to avoid cross-region coordination, and the analytics pipeline likely moves from a batch-aggregated ClickHouse model to a fully streaming architecture for near-real-time dashboards.
+
+---
 
 ### Numbers to Remember
 - 100M URL creations/day -> ~1,200 writes/sec average, ~3,600/sec peak.

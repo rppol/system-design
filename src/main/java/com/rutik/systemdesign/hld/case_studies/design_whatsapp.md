@@ -34,7 +34,7 @@
 
 ## 2. Scale Estimation
 
-```
+```text
 Users: 3 billion MAU, 2 billion+ daily actives
 Messages: 100 billion/day / 86,400 = ~1.16M messages/sec average
           Peak factor ~3x (evenings across populous timezones): ~3.5M/sec
@@ -204,12 +204,14 @@ sequenceDiagram
     SA->>K: persist message (async)
     SA->>SB: forward message
     SB->>Bob: deliver (WebSocket)
+    K-->>SA: write acked
+    SA-->>Alice: one grey tick (server ACK)
     Bob-->>SB: ACK, delivery tick shown
     SB-->>SA: relay ACK
     SA-->>Alice: update to double tick
 ```
 
-*Persisting to Kafka happens asynchronously alongside forwarding to Bob, so delivery isn't blocked on durability - the tick only advances to double-check once Bob's ACK travels back through both chat servers.*
+*Forwarding to Bob does not wait for the Kafka write, but the server ACK (one grey tick) does. If Chat Server A crashes before that ACK, the message stays in Alice's local send queue and the client replays it (War Story 1). The tick moves to two grey ticks only after Bob's ACK comes back through both chat servers.*
 
 **Message delivery states**:
 ```mermaid
@@ -306,10 +308,10 @@ multi-device means the same message is owed independently to each of a user's de
 each must be able to drain its own queue.
 
 **Why Cassandra?**
-- Write-heavy (65B writes/day)
+- Write-heavy (100B+ message writes/day)
 - No complex queries (lookup by conversation_id + time range)
 - Naturally distributed, no single point of failure
-- TTL for auto-expiry when messages are delivered
+- TTL as a 30-day backstop for devices that never come back (delivered rows are deleted)
 
 ---
 
@@ -512,7 +514,7 @@ WhatsApp implemented the Signal Protocol (formerly TextSecure / Axolotl) globall
 
 #### Key Hierarchy
 
-- **Identity keys** (long-term): Each device generates an Ed25519 identity key pair on first install. Public key uploaded to WhatsApp's server.
+- **Identity keys** (long-term): Each device generates a Curve25519 identity key pair on first install. Public key uploaded to WhatsApp's server.
 - **Signed pre-keys**: Medium-term keys (rotated weekly), signed by the identity key.
 - **One-time pre-keys**: Short-term keys (100+ uploaded at a time; consumed one per new conversation). When stock falls below a threshold, the client uploads more.
 - **Session keys**: Derived per-conversation using the X3DH (Extended Triple Diffie-Hellman) handshake.
@@ -608,10 +610,10 @@ stateDiagram-v2
     Offline --> [*]: last seen written<br/>to User DB
 ```
 
-*Presence is soft state - the Redis TTL, not a persisted record, is the source of truth for "online", so a single missed heartbeat cycle is enough to flip a user to offline.*
+*Presence is soft state. The Redis TTL, not a persisted record, is the source of truth for "online". With a 30-second TTL and a 10-second heartbeat, a user flips to offline after about three missed heartbeats, not one.*
 
 **Redis structure**:
-```
+```text
 Key: presence:{userId}
 Value: {status: ONLINE, lastSeen: timestamp, serverId: ...}
 TTL: 30 seconds
@@ -736,14 +738,14 @@ WhatsApp's choice of Erlang/OTP at its founding (2009) is foundational to unders
 At WhatsApp, each registered phone number maps to a long-lived Erlang process (an `ejabberd` user session). When a message arrives for user X, the routing layer:
 1. Looks up the PID (process ID) of user X's session on whichever server hosts it (via Mnesia distributed table).
 2. Sends an Erlang message `{deliver, MsgPayload}` to that PID.
-3. The session process pushes the message over its WebSocket (or queues it if offline).
+3. The session process pushes the message over its TCP connection (or queues it if offline).
 
 Each server (typically a FreeBSD box with 96GB RAM) handled **2M+ concurrent connections**. In 2012 WhatsApp announced a single server hitting 2M TCP connections — a benchmark few competitors matched.
 
 #### Mnesia → Custom Storage Evolution
 - **Early (2009–2012)**: Mnesia (Erlang's built-in distributed DB) held offline message queues. Excellent for sub-millisecond reads, but a `disc_only_copies` table caps out at **2 GB** — DETS stores file offsets as signed 32-bit integers — and past that limit DETS silently discards the write rather than erroring, so growth had to be handled by table fragmentation.
 - **Mid (2012–2016)**: Sharded Mnesia, then custom on-disk storage built directly on raw block devices (bypassing the file system overhead).
-- **Post-Facebook acquisition**: Migration to RocksDB-based stores and integration with Facebook's TAO/Cassandra infrastructure.
+- **Post-Facebook acquisition**: Migration to RocksDB-based stores on Meta's shared infrastructure.
 
 ### Protocol Internals: From XMPP to Binary Encoding
 
@@ -841,7 +843,7 @@ WhatsApp operates from multiple datacenters globally, with users "homed" to the 
 
 #### Conflict Resolution
 - E2E encryption means messages are immutable ciphertext blobs — no merge conflicts possible.
-- Profile updates (display name, avatar) use **last-writer-wins** with vector clocks tracking the originating region.
+- Profile updates (display name, avatar) use **last-writer-wins** on the write timestamp. LWW needs no vector clock: it picks the later write and drops the other, which is acceptable for a display name.
 - Group membership uses CRDT-like semantics: an "add member" event from region A and "remove member" from region B converge deterministically.
 
 #### Failover Drill: Region Loss
@@ -862,7 +864,7 @@ If the EU region is fully lost (rare — earthquake, cable cut, AWS-style region
 | Cassandra read p99 | > 50ms | Will cascade to chat server timeouts |
 | APNs / FCM push acceptance rate | < 95% | Provider issue; backgrounded users miss notifications |
 | TURN relay CPU utilization | > 70% | Call quality degradation imminent |
-| Erlang process count per node | > 2.5M | Approaching BEAM scheduler limits |
+| Erlang process count per node | > 80% of the `+P` limit | BEAM refuses to spawn past the `+P` process limit (default 1,048,576, so chat nodes start with a higher value) |
 | Cross-DC replication lag | > 500ms | Recent messages may not failover cleanly |
 
 #### Deployment Strategy
@@ -896,12 +898,12 @@ If the EU region is fully lost (rare — earthquake, cable cut, AWS-style region
 - **Edge compute for message routing**: deploy chat servers in 50+ PoPs (vs. 5 DCs today) to reduce p99 latency from 50ms to <15ms globally.
 
 #### Technical Debt
-- **XMPP/ejabberd legacy**: WhatsApp's protocol is XMPP-derived; the verbosity (XML stanzas) wastes bandwidth on mobile. Migration to a custom protobuf-based protocol is ongoing but the long tail of old clients keeps XMPP alive.
+- **XMPP/ejabberd legacy**: the wire protocol is still a token-compressed binary form of XMPP stanzas (§6). The long tail of old clients makes a clean break to a new protocol slow.
 - **Mnesia residuals**: Some metadata paths still hit Mnesia for legacy reasons; migration to RocksDB/Cassandra is multi-year.
 - **Manual capacity planning**: Most scaling decisions are still operator-driven. Modern systems would use ML-based forecasting (Twitter's "Capacity Planner" or Netflix's "Scryer").
 
 #### Future Capabilities
-- **Multi-device E2E without phone**: Currently each linked device requires the phone to be online to bootstrap keys. Migrate to per-device key trees so the phone can be permanently offline.
+- **Phone-free accounts**: linked devices already run without the phone for up to 14 days (§6), but a new companion device is linked by scanning a QR code from the primary phone. Making a desktop or tablet the primary device needs an account-recovery path that does not assume a phone.
 - **Third-party chat interoperability**: required by the EU's Digital Markets Act and now live — WhatsApp opened opt-in one-to-one third-party chats to European users in November 2025, with BirdyChat and Haiket as the first partners; partners must meet WhatsApp's E2E encryption bar. Group interoperability is the remaining obligation, and it is the harder one: sender keys (§4) assume a single provider owns the member list.
 - **On-device AI features**: Smart reply and language translation running locally via a small on-device model (Llama 3.2 1B is the reference-scale example) — avoids server-side plaintext exposure but is constrained by phone compute and battery.
 - **Quantum-resistant cryptography**: the Signal Protocol's post-quantum work has shipped in two stages — PQXDH replaced the classical X3DH handshake with a hybrid X25519 + ML-KEM key agreement, and in October 2025 Signal added the Sparse Post-Quantum Ratchet (SPQR), which combines with the Double Ratchet into a "Triple Ratchet" so that *ongoing* sessions, not just their setup, are quantum-resistant. Meta has a company-wide post-quantum migration underway (published April 2026); adopting the Triple Ratchet is the corresponding step for WhatsApp's E2E layer.
@@ -1050,7 +1052,7 @@ Broadcasting to 1B recipients is inherently expensive regardless of architecture
 You don't: you get per-group ordering, not global ordering, and that is deliberate. Each message gets a server-assigned TIMEUUID (time-ordered) when written to Cassandra, and clients display by that timestamp — occasional reordering across different senders is acceptable and usually invisible to users. For stricter per-group ordering, all messages for a given group are routed to the same Kafka partition, which guarantees they're processed in send order by a single consumer — "good enough" ordering without a global sequencer.
 
 **Q: Why is WhatsApp built on Erlang/OTP, and would you choose it today?**
-Erlang's process model is an unusually good fit for "millions of mostly-idle, long-lived connections". Each Erlang process costs ~2KB of memory versus ~1MB for a JVM thread, so a single 96GB server can host 2M+ concurrent WebSocket sessions, each backed by its own process. The "let it crash" supervision model also means individual session crashes are isolated and self-healing rather than requiring defensive code everywhere. Whether you'd choose it *today* depends on team expertise: Go or Rust with an async runtime can approach similar connection density with a more mainstream hiring pool, but neither matches Erlang's decades-proven hot-code-reload story for zero-downtime deploys across millions of live connections.
+Erlang's process model is an unusually good fit for "millions of mostly-idle, long-lived connections". Each Erlang process costs ~2KB of memory versus ~1MB for a JVM thread, so a single 96GB server can host 2M+ concurrent connections, each backed by its own process. The "let it crash" supervision model also means individual session crashes are isolated and self-healing rather than requiring defensive code everywhere. Whether you'd choose it *today* depends on team expertise: Go or Rust with an async runtime can approach similar connection density with a more mainstream hiring pool, but neither matches Erlang's decades-proven hot-code-reload story for zero-downtime deploys across millions of live connections.
 
 **Q: Walk me through what happens, step by step, when Alice sends her very first message to Bob.**
 This is the X3DH handshake. Alice fetches Bob's identity key, signed pre-key, and one of his one-time pre-keys from the server (Bob doesn't need to be online). Alice computes a shared secret by combining four Diffie-Hellman exchanges between her and Bob's various keys, then sends Bob her identity key, an ephemeral key, and the first encrypted message. Bob, when he comes online, looks up the one-time pre-key Alice consumed, performs the same DH computations to derive the identical shared secret, and decrypts. From here, both sides hold a shared session, and the Double Ratchet takes over for all subsequent messages.
@@ -1059,7 +1061,7 @@ This is the X3DH handshake. Alice fetches Bob's identity key, signed pre-key, an
 Every message is encrypted with a unique key that is derived, used once, and then discarded, so a stolen key state can't unlock the past. The keys come from "ratcheting" forward a chain (RootKey -> ChainKey -> MessageKey), combining a DH ratchet renewed on each direction change with a per-direction symmetric chain ratchet. If an attacker compromises a device and extracts the current key state, they can decrypt messages going forward (until the next DH ratchet step) but *cannot* decrypt previously sent messages, because earlier message keys were already derived and discarded — they aren't recoverable from the current state. This is forward secrecy, and it limits the blast radius of a single compromised device to a narrow window of messages.
 
 **Q: Why is removing a member from a 1024-person group an expensive operation?**
-Group messages use per-member "sender keys" — each member encrypts once with their own sender key, which was distributed point-to-point to every other member at setup, avoiding O(N²) per-message encryption. But when a member is *removed*, every remaining member must rotate their sender key (so the removed member can no longer decrypt future messages — forward secrecy for the group) and re-distribute the new key to every other remaining member. That re-distribution is O(N²) in the group size, which is why WhatsApp batches admin removals rather than processing them synchronously one at a time.
+Group messages use per-member "sender keys" — each member encrypts once with their own sender key, which was distributed point-to-point to every other member at setup, so a message costs one encryption instead of N pairwise ones. But when a member is *removed*, every remaining member must rotate their sender key (so the removed member can no longer decrypt future messages) and re-distribute the new key to every other remaining member. That re-distribution is O(N²) in the group size, which is why WhatsApp batches admin removals rather than processing them synchronously one at a time.
 
 **Q: How do you handle multi-device support given that encryption is per-device?**
 Since the 2021 multi-device rewrite, each linked device (phone, web, desktop) has its own independent Signal Protocol identity. The server maintains a per-user device list, and a sender encrypts N separate copies of each message — one per recipient device, typically 1-4. The phone is no longer required to be online to relay messages to other devices (pre-2021 it was the single source of truth); each device can operate independently for up to 14 days before needing to resync.
@@ -1075,6 +1077,8 @@ Presence is treated as soft, ephemeral state rather than durable state: each onl
 
 **Q: How would you scale this design to 20 billion users (10x growth)?**
 The connection layer scales roughly linearly, going from ~500 to ~5,000 chat servers, each still handling ~2M connections via Erlang/BEAM. Operational complexity (deploys, monitoring, capacity planning) grows non-linearly, though, and would push hard toward more automation. Cassandra clusters would grow from ~200 to ~2,000 nodes per region, where gossip-protocol overhead becomes a real concern and more aggressive re-sharding is needed. Presence would likely move off single-shard Redis to a CRDT-based distributed store to remove per-shard single points of failure, and message routing would push toward edge compute — 50+ points of presence instead of ~5 datacenters — to keep p99 latency under 15ms globally instead of today's ~50ms.
+
+---
 
 ### Numbers to Remember
 

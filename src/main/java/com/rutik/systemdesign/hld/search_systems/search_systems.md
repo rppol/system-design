@@ -481,8 +481,9 @@ system gains query consistency. Documents are **sharded by Git blob object ID**,
 documents evenly and deduplicates identical files, so there are no hot servers for popular
 repositories. Deduplication and delta indexing brought 115 TB of content down to about 28 TB of
 unique content and a 25 TB index. The ingest pipeline publishes around 120,000 documents per
-second, which re-indexes the whole corpus in about 18 hours. On the query side, per-shard p99 is
-on the order of 100 ms, and with one query occupying one core for that time, a 64-core host has
+second. A full pass over 15.5 billion documents would take about 36 hours, and delta indexing
+cuts the documents to crawl by more than half, so the whole corpus re-indexes in about 18 hours. On the query side, per-shard p99 is on the
+order of 100 ms, and with one query occupying one core for that time, a 64-core host has
 an upper bound of about 640 queries per second; results are aggregated, re-sorted, filtered to
 double-check permissions, and only then highlighted.
 

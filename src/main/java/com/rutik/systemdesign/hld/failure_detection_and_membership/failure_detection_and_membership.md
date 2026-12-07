@@ -402,8 +402,8 @@ memberlist's `DefaultLANConfig()`:
 Worked numbers for a 1,000-node cluster: the base suspicion timeout is
 `4 x log10(1000) x 1 s = 12 s`, and Lifeguard may stretch it towards `6 x 12 = 72 s` when no
 other member confirms the suspicion; each update is retransmitted `4 x ceil(log10(1001)) =
-16` times. Per-node load stays at about one probe per second plus five gossip messages per
-second, regardless of N. The WAN profile is far more patient: 3 s probe timeout, 5 s probe
+16` times. Per-node load stays at about one probe per second plus five gossip rounds per second
+(15 messages, 3 random peers per round), regardless of N. The WAN profile is far more patient: 3 s probe timeout, 5 s probe
 interval and a suspicion multiplier of 6.
 
 ### 6.4 Incarnation Numbers
@@ -739,8 +739,8 @@ membership state.
 **Short:** Replicas hash their data into a tree per range, compare hashes top-down, and stream only the leaf ranges whose hashes differ.
 
 Equal subtree hashes mean equal data, so whole subtrees are skipped after one comparison.
-Finding one divergent leaf among 32,768 costs about 15 hash comparisons per level of
-descent, and only that leaf's key range is streamed. The expensive part is building the
+Finding one divergent leaf among 32,768 costs about 2 hash comparisons per level over 15
+levels of descent, so about 30 in total, and only that leaf's key range is streamed. The expensive part is building the
 tree, which requires reading the data to hash it; sub-range and incremental repair reduce
 that cost.
 

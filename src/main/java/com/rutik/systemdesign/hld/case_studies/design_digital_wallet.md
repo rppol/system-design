@@ -255,11 +255,17 @@ public class WalletLedgerService {
             // insufficient funds, so no version check is strictly required
             // for correctness here -- but we still bump `version` for
             // audit/cache-invalidation consistency.
-            jdbc.update("""
+            int credited = jdbc.update("""
                 UPDATE wallets
                 SET balance_minor = balance_minor + ?, version = version + 1
                 WHERE wallet_id = ? AND currency = ?
                 """, amountMinor, toWallet, currency);
+
+            if (credited != 1) {
+                // Missing wallet or wrong currency: throw so the transaction
+                // rolls back the debit above instead of losing the money.
+                throw new WalletNotFoundException(toWallet, currency);
+            }
 
             long fromBalanceAfter = from.balanceMinor() - amountMinor;
             long toBalanceAfter = jdbc.queryForObject(
@@ -371,7 +377,7 @@ public class TransferController {
 }
 ```
 
-The one wallet-specific wrinkle vs. the payment system: **`request_hash`** must include `from_wallet_id`, `to_wallet_id`, `amount_minor`, and `currency` — if a client reuses an `Idempotency-Key` for a *different* recipient or amount (a client bug, e.g., a key generated once and reused across a "send to multiple friends" UI), the hash mismatch must reject loudly (§4.1's `IdempotencyKeyReusedException` pattern), because silently replaying the *first* recipient's transfer for a *different* intended recipient would send money to the wrong person.
+The one wallet-specific wrinkle vs. the payment system: **`request_hash`** must include `from_wallet_id`, `to_wallet_id`, `amount_minor`, and `currency` — if a client reuses an `Idempotency-Key` for a *different* recipient or amount (a client bug, e.g., a key generated once and reused across a "send to multiple friends" UI), the hash mismatch must reject loudly (the `IdempotencyKeyReusedException` pattern in [`./design_payment_system.md`](./design_payment_system.md) §4.1), because silently replaying the *first* recipient's transfer for a *different* intended recipient would send money to the wrong person.
 
 ### 4.3 Concurrency Control — Sequence Diagram and Alternatives
 
@@ -747,7 +753,7 @@ A non-zero `SUM(ledger_entries) - wallets.balance_minor` for any wallet means th
 **Impact**: At that request rate against a single row, the optimistic-lock `version` column became a **write hotspot** — every one of those ~2,000 concurrent transactions/sec read some `version = V`, but by the time each one issued its conditional `UPDATE`, the version had already advanced past `V` (often many times over) due to the sheer concurrency. The overwhelming majority of attempts hit `rowsUpdated == 0` and retried; with `MAX_RETRIES = 3` (§4.1), a large fraction of requests **exhausted all retries and threw `TransferContentionException`**, surfacing to users as "transfer failed, please try again" — for a $5 welcome bonus that the *system* was trying to send *to* them, not the other way around. Users retried manually, multiplying the request rate further. Even *unrelated* read queries against that row (balance checks for the promo dashboard) got slower — not from lock contention, since under MVCC "reading never blocks writing and writing never blocks reading," but because thousands of updates per second to one row leave a long chain of dead row versions that every reader must walk past (dead tuples bloating the heap page in PostgreSQL, undo-log traversal to reconstruct the snapshot in InnoDB), and autovacuum could not keep up with the churn. The promotion had to be paused after 35 minutes, with roughly 60% of intended recipients having received their bonus and the rest needing a manual backfill.
 
 **Fixed**: Two changes, one tactical and one structural:
-1. **Tactical (immediate)**: the promo account was switched to the **per-wallet sharded queue fallback** described in §4.3/§4.5 — all outbound transfers from `wallet_id = PROMO` were routed through a single ordered queue (one consumer, strictly sequential processing), eliminating concurrent writes to that row entirely. Throughput dropped to the queue's sequential processing rate — bounded by per-transfer latency, not by contention, so at §10's ~3-8ms per `transfer()` a single-consumer queue sustains roughly **125-330 transfers/sec** — but **zero requests failed** — they simply queued and were processed in order, each completing in well under the original system's worst-case retry-exhaustion latency.
+1. **Tactical (immediate)**: the promo account was switched to the **per-wallet sharded queue fallback** described in §4.3 — all outbound transfers from `wallet_id = PROMO` were routed through a single ordered queue (one consumer, strictly sequential processing), eliminating concurrent writes to that row entirely. Throughput dropped to the queue's sequential processing rate — bounded by per-transfer latency, not by contention, so at §10's ~3-8ms per `transfer()` a single-consumer queue sustains roughly **125-330 transfers/sec** — but **zero requests failed** — they simply queued and were processed in order, each completing in well under the original system's worst-case retry-exhaustion latency.
 2. **Structural (post-incident)**: a new **"high fan-out sender" wallet flag** was added to the `wallets` schema (§4.1), settable by an internal admin tool. Any wallet flagged this way automatically routes through the per-wallet queue (§4.3's alternative) instead of optimistic locking, and the platform's promo/payroll/bulk-disbursement tooling **requires** this flag to be set before allowing a bulk-send operation to begin — turning "did anyone think about contention" from a per-promotion judgment call into a structural gate.
 
 ### War Story 2: A Missing Idempotency Key Causes a Duplicate P2P Transfer on Client Retry — Broken, Then Fixed

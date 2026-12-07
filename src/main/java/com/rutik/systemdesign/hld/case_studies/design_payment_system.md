@@ -357,10 +357,13 @@ public class LedgerService {
         // Debit the source account. The WHERE clause makes "check balance"
         // and "decrement" a SINGLE atomic statement even though the row is
         // already locked, so the guard cannot be skipped by a caller.
+        // PSP_CLEARING mirrors the CHECK exemption: a capture debits it
+        // below zero (money the PSP now owes us) and that must not fail.
         int debited = jdbc.update("""
             UPDATE accounts
             SET balance_minor = balance_minor - ?, version = version + 1
-            WHERE account_id = ? AND currency = ? AND balance_minor >= ?
+            WHERE account_id = ? AND currency = ?
+              AND (balance_minor >= ? OR account_type = 'PSP_CLEARING')
             """, amountMinor, fromAccount, currency, amountMinor);
 
         if (debited == 0) {
@@ -419,9 +422,9 @@ The end-to-end "charge a customer" flow — **reserve funds -> call PSP -> confi
 
 - **Step 1 (Reserve)**: Payment Orchestrator writes `payments.status = PENDING` and an `outbox` row in one local transaction (§4.4 below). This is the "Try" in TCC terms — no money has moved yet, but the *intent* is durably recorded.
 - **Step 2 (Call PSP)**: The PSP adapter calls Stripe/Adyen with the tokenized payment method and the **same idempotency key**, threaded through as the PSP's own idempotency header (PSPs like Stripe support this natively — §6). This step is the one that can fail for reasons entirely outside our control (card declined, PSP timeout, 3-D Secure challenge) and is the "external network call" that [`../distributed_transactions/distributed_transactions.md`](../distributed_transactions/distributed_transactions.md)'s case study (§14) calls out as needing to live *outside* any database transaction.
-- **Step 3 (Confirm)**: On a `succeeded` PSP response (sync) or settlement webhook (async), the Ledger Service runs the atomic `transfer()` from §4.2, moving funds from `CUSTOMER_RECEIVABLE` to `MERCHANT_PAYABLE` (minus platform fee, which goes to `PLATFORM_FEES`). This is the "Confirm" in TCC terms.
+- **Step 3 (Confirm)**: On a `succeeded` PSP response (sync) or settlement webhook (async), the Ledger Service runs the atomic `transfer()` from §4.2, moving funds from `PSP_CLEARING` (money the PSP now owes us) to `MERCHANT_PAYABLE` (minus platform fee, which goes to `PLATFORM_FEES`). This is the "Confirm" in TCC terms.
 - **Compensation (if Step 2 fails)**: `payments.status = FAILED`, an outbox event `PaymentFailed` is published, and the Order Service's saga step reacts by cancelling the order — no ledger entries were ever written for a failed charge, so there's nothing to "undo" in the ledger itself. This is the cheap case: **failure before Step 3 needs no ledger compensation at all**, because the ledger is the *last* step, not the first.
-- **Compensation (refund, after Step 3 succeeded)**: A refund is a **new transaction**, not an undo of the original — `transfer()` runs again with accounts reversed (`MERCHANT_PAYABLE` -> `CUSTOMER_RECEIVABLE`), producing a *new* pair of ledger entries linked to the original `transaction_id` via a `refund_of` foreign key. The original entries are never modified, preserving the immutable-append-only guarantee (§1 NFR).
+- **Compensation (refund, after Step 3 succeeded)**: A refund is a **new transaction**, not an undo of the original — `transfer()` runs again with accounts reversed (`MERCHANT_PAYABLE` -> `PSP_CLEARING`), producing a *new* pair of ledger entries linked to the original `transaction_id` via a `refund_of` foreign key. The original entries are never modified, preserving the immutable-append-only guarantee (§1 NFR).
 
 This sequencing — **ledger writes happen only after the PSP has confirmed success** — is the single biggest design decision in this case study, and it's why the architecture diagram (§3) places the Ledger Service *after* the PSP Adapter, not before.
 
@@ -844,12 +847,12 @@ WHERE account_id = 42 AND balance_minor >= 8000;
 --   0 rows affected -- Thread B's application code checks
 --   "rows affected == 0" and throws InsufficientFundsException.
 
-RESULT: exactly one withdrawal succeeds. The second is correctly
-rejected. Balance ends at $20, matching the ONE successful $80
-withdrawal from $100.
+-- RESULT: exactly one withdrawal succeeds. The second is correctly
+-- rejected. Balance ends at $20, matching the ONE successful $80
+-- withdrawal from $100.
 ```
 
-**Fix**: `UPDATE accounts SET balance_minor = balance_minor - ? WHERE account_id = ? AND balance_minor >= ?`, checking rows-affected — this is exactly the `transfer()` debit statement in §4.2. (`SELECT ... FOR UPDATE` followed by an application-level check-and-update is an equally valid fix, but the single-statement `UPDATE ... WHERE` is preferred because it cannot be implemented incorrectly — there's no "read" step for application code to get wrong.)
+**Fix**: `UPDATE accounts SET balance_minor = balance_minor - ? WHERE account_id = ? AND balance_minor >= ?`, checking rows-affected — this is the `transfer()` debit statement in §4.2, minus its `PSP_CLEARING` exemption. (`SELECT ... FOR UPDATE` followed by an application-level check-and-update is an equally valid fix, but the single-statement `UPDATE ... WHERE` is preferred because it cannot be implemented incorrectly — there's no "read" step for application code to get wrong.)
 
 ### War Story 3: Webhook Replay Causing a Double-Posted Ledger Entry
 
@@ -893,39 +896,51 @@ withdrawal from $100.
 ## 11. Interview Discussion Points
 
 **Q: How do you prevent double-charging a customer when their client retries a request after a timeout?**
+**Short:** The client sends one Idempotency-Key per payment attempt, and a UNIQUE constraint in the dedup table lets only the first request charge while retries get the cached response.
 A: The client generates a unique `Idempotency-Key` (a UUID) once per logical payment attempt and sends it with every retry of that attempt. The server maintains a dedup table with a UNIQUE constraint on the key — the first request claims the key (via `INSERT`) and proceeds with the charge; any retry with the same key hits a unique-constraint violation, which the server interprets as "I've already handled this" and returns the cached response from the first attempt without contacting the PSP again. The key insight is that the database's UNIQUE constraint, not application-level locking, is what makes this safe under concurrent retries — see §4.1 and War Story 1 (§9) for the full broken-vs-fixed sequence.
 
 **Q: Why use a double-entry ledger instead of just a `balance` column on the accounts table?**
+**Short:** A balance column is a mutable cache with no audit trail, while a double-entry ledger records every movement as an immutable debit and credit pair that sums to zero.
 A: A `balance` column is a mutable cache of "the sum of everything that's happened to this account" with no record of *why* it's the value it is — if a bug double-applies an update or a migration script touches it directly, there's no audit trail to detect or correct the error. A double-entry ledger makes every money movement an immutable, append-only pair of debit/credit rows that sum to zero, so the ledger *is* the source of truth and any derived balance is always reconstructable and verifiable by summing entries (§4.2). The cost is 2x writes per transaction, which is negligible at this system's scale (~232 writes/sec average) compared to the auditability and correctness guarantees gained.
 
 **Q: This system can't use Two-Phase Commit across the order service, the ledger, and the PSP — why not, and what replaces it?**
+**Short:** An external PSP cannot hold a prepared state for a coordinator, and 2PC blocks on coordinator failure, so a saga with idempotent steps and compensations replaces it.
 A: 2PC requires every participant to "prepare" (acquire and hold locks) and then wait for a coordinator's commit/abort decision — but the PSP is a third-party system that cannot be asked to hold an authorization in a "prepared but not committed" limbo state indefinitely, so you literally cannot 2PC an external payment processor. Even ignoring the PSP, 2PC's blocking behavior under coordinator failure (participants hold locks until the coordinator recovers) is a known cause of cascading outages (see [`../distributed_transactions/distributed_transactions.md`](../distributed_transactions/distributed_transactions.md) §10's 45-minute lock-hold incident). The replacement is Saga + Outbox (§4.3/§4.4): each step is a local transaction that commits independently, the PSP call is an isolated, retryable, idempotent step outside any database transaction, and compensations (refunds) are new transactions rather than rollbacks.
 
 **Q: A PSP webhook arrives twice for the same event — how do you avoid processing it twice?**
+**Short:** Claim the webhook's event_id with INSERT ... ON CONFLICT DO NOTHING before any ledger write, and if no row was inserted, return 200 OK and skip the work.
 A: Every PSP webhook event carries a unique `event_id`. The handler atomically claims this ID in a `processed_webhook_events` table via `INSERT ... ON CONFLICT (event_id) DO NOTHING` *before* doing any ledger writes — if the insert affects 0 rows, the event has already been processed, and the handler returns `200 OK` immediately without re-running any business logic. This is the same "claim before processing" pattern as the idempotency-key check (§4.1), applied to inbound events instead of inbound requests. War Story 3 (§9) shows the concrete double-ledger-posting bug this prevents.
 
 **Q: How do you guarantee currency amounts are correct down to the cent across millions of transactions?**
+**Short:** Store every amount as an integer count of minor units, such as cents in a BIGINT, and never as a float or double, whose rounding errors add up across millions of entries.
 A: Store every monetary amount as an **integer in minor units** (cents) — `BIGINT` in the database, `long` in application arithmetic — never `double`/`float`, and never a `NUMERIC`/`BigDecimal` with a variable or unspecified scale. `double` cannot represent most decimal fractions exactly in binary floating point, and while a single transaction's rounding error is invisible, summing millions of them produces a ledger that doesn't balance to zero — exactly what happened in War Story 4 (§9), where ~2.4 billion entries accumulated a four-figure discrepancy over 8 months before reconciliation caught it.
 
 **Q: Walk me through your reconciliation strategy — what does the nightly job actually check, and what does it do when it finds a problem?**
+**Short:** The nightly job matches the PSP settlement report to internal payments, flags mismatches, orphans and unrecorded charges, checks that the ledger sums to zero, and never auto-corrects.
 A: The job downloads the PSP's settlement report for the previous day and cross-references it against the internal `payments` table by PSP reference ID, flagging three categories: amount/status mismatches, "orphans" (we recorded success but the PSP has no matching settlement — possibly a forged webhook), and "unrecorded" (the PSP settled a charge we have no record of). Independently, it verifies the global ledger invariant — `SUM(debits) - SUM(credits) == 0` across all `ledger_entries`. The job **flags discrepancies for human review and never auto-corrects** — any correction goes through the normal `transfer()` code path (§4.2) as a new, audited transaction, reviewed by finance, because an automated "fix" to a financial ledger is itself a risk (§4.5/§8).
 
 **Q: What happens if the outbox relay process crashes in the middle of a batch?**
+**Short:** A row whose UPDATE did not commit is published again after restart, so delivery is at least once and every consumer must be idempotent.
 A: The relay polls unpublished `outbox` rows with `FOR UPDATE SKIP LOCKED`, publishes each to Kafka, then marks it `published_at = now()`. If the process crashes after `kafka.send()` succeeds but before the `UPDATE` commits, that row remains unpublished and is republished on restart (or by another relay instance) — the consumer receives the event a second time. This is *at-least-once* delivery, which is why downstream consumers (Order Service, Notification Service) must be idempotent on `(aggregate_id, event_type)` — at-least-once delivery plus an idempotent consumer equals effectively-once processing, the same principle underlying §4.1's client-facing idempotency keys (§4.4, and [`../distributed_transactions/distributed_transactions.md`](../distributed_transactions/distributed_transactions.md) §6.3/§10 War Story 3).
 
 **Q: Where exactly does this design draw the line between strong consistency and eventual consistency?**
+**Short:** The ledger tables are strongly consistent ACID data, and everything after the outbox, such as webhooks, order status and analytics, is eventually consistent.
 A: The `accounts` and `ledger_entries` tables — the ledger of record — are strongly consistent: every `transfer()` is an ACID transaction on a synchronously-replicated primary, and a merchant's available balance reflects every committed transfer instantly (§5). Everything downstream of the outbox — webhook notifications to merchants, the Order Service marking an order as paid, analytics dashboards, reporting read replicas — is eventually consistent, typically converging within milliseconds to low seconds. The dividing line is precisely "does an incorrect/stale value here let someone take an action that creates a financial inconsistency" — a stale balance could let a merchant over-withdraw; a stale "order paid" notification just means a UI updates a moment late.
 
 **Q: How would you add support for a new payment method or a second PSP?**
+**Short:** Implement the pluggable PSP Adapter interface for the new provider and add routing rules; the ledger, idempotency and outbox logic do not change.
 A: The PSP Adapter (§3) is designed as a pluggable interface — `authorize(token, amount, currency, idempotencyKey) -> AuthResult` and `processWebhook(rawBody, signature) -> WebhookEvent` — implemented once per PSP (Stripe adapter, Adyen adapter). Adding a new PSP means implementing this interface against the new PSP's SDK, registering its webhook signature secret in Vault/KMS, and adding routing logic (e.g., "route EUR transactions to Adyen, USD to Stripe" or "Adyen as failover when Stripe's circuit breaker is open," §8). Critically, the **ledger schema, idempotency-key handling, and outbox pattern are entirely PSP-agnostic** — a new PSP is purely an adapter-layer addition, with zero changes to §4.2-§4.5.
 
 **Q: How do you handle a partial refund?**
-A: A refund — partial or full — is a **new transaction**, not a modification of the original. `transfer()` (§4.2) runs again with the accounts reversed (e.g., `MERCHANT_PAYABLE -> CUSTOMER_RECEIVABLE` for the refunded amount) and a new `transaction_id`, linked to the original via a `refund_of` foreign key on the `payments` table. For a partial refund, the refunded `amount_minor` is simply less than the original charge's `amount_minor` — the ledger entries for the original charge are never touched, so the full history ("charged $100, later refunded $30") remains visible and auditable. The PSP call for the refund itself also carries its own idempotency key, following the exact same pattern as the original charge.
+**Short:** A refund is a new reversed transfer for the refunded amount with its own transaction ID linked to the original, and the original ledger entries are never changed.
+A: A refund — partial or full — is a **new transaction**, not a modification of the original. `transfer()` (§4.2) runs again with the accounts reversed (e.g., `MERCHANT_PAYABLE -> PSP_CLEARING` for the refunded amount) and a new `transaction_id`, linked to the original via a `refund_of` foreign key on the `payments` table. For a partial refund, the refunded `amount_minor` is simply less than the original charge's `amount_minor` — the ledger entries for the original charge are never touched, so the full history ("charged $100, later refunded $30") remains visible and auditable. The PSP call for the refund itself also carries its own idempotency key, following the exact same pattern as the original charge.
 
 **Q: How do you reduce PCI-DSS compliance scope for this system?**
+**Short:** Keep raw card data off your servers by letting the PSP's hosted page or iframe tokenize the card, so your backend only handles tokens and can qualify for SAQ A.
 A: Ensure raw card data (the PAN, CVV, expiry) **never reaches your servers at all**. The card input form is rendered by the PSP's hosted page or embedded iframe/hosted fields (e.g., Stripe Elements, Adyen Drop-in) directly in the client, which tokenizes the card and sends only an opaque token to your backend. Your servers handle tokens, never PANs, which is what qualifies an e-commerce merchant for the shortest self-assessment questionnaire instead of SAQ D ("we store/process/transmit cardholder data," which requires far more extensive controls, audits, and network segmentation). Be current on the detail here: under **PCI DSS v4.0.1**, whose revised SAQ A took effect **1 April 2025**, merchants whose payment page embeds a validated TPSP's iframe/form can use **SAQ A** — but only if they also confirm the page is not susceptible to script attacks, either by applying the Requirement 6.4.3 / 11.6.1 techniques themselves or by obtaining that confirmation from the PSP. Merchants whose own page still influences the payment form beyond a pure redirect/iframe fall to SAQ A-EP. This is why §3's architecture diagram explicitly labels the PSP Adapter as "tokenized card, no raw PAN ever touches us."
 
 **Q: How do you test a payment system without making real charges against a real PSP?**
+**Short:** Use the PSP's sandbox with its test card numbers for end-to-end cases, and mock the PSP Adapter to test the ledger, outbox and idempotency logic quickly.
 A: PSPs provide sandbox/test-mode environments with well-documented "magic" test card numbers that deterministically trigger specific outcomes (successful charge, declined card, insufficient funds, requires 3-D Secure, etc.) without moving real money — Stripe's test mode is the canonical example. For unit and integration tests of the orchestrator/ledger logic itself (independent of the PSP), the PSP Adapter interface (from the "new PSP" question above) is mocked/stubbed so that `transfer()`, the outbox, and idempotency-key logic can be tested deterministically and quickly, with a smaller suite of true end-to-end tests against the PSP's sandbox run less frequently (e.g., nightly) to catch integration drift (API version changes, webhook payload shape changes) without making every CI run dependent on an external service's availability and latency.
 
 ---

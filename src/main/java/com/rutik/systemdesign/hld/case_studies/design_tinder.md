@@ -79,7 +79,7 @@ A 50-mile radius circle is about 20,300 km². At level 7 that is roughly 4 cells
 ### Swipe Storage
 - Swipe record: swiper id 8 B, target id 8 B, action 1 B, timestamp 8 B, overhead: ~**40 bytes**.
 - 2 B swipes/day x 40 B = **80 GB/day** raw; replicated 3x: **240 GB/day**.
-- Likes are kept indefinitely (they can still become matches); passes are kept **90 days** (a product decision: after that, a profile may reappear). Steady state: likes ~29 TB/year raw, passes ~7.2 TB rolling.
+- Likes are kept indefinitely (they can still become matches); passes are kept **90 days** (a product decision: after that, a profile may reappear). Steady state: likes (800 M/day x 40 B = 32 GB/day) ~11.7 TB/year raw, passes (1.2 B/day x 40 B = 48 GB/day) ~4.3 TB rolling over 90 days.
 
 ### Seen-Set Filters
 - Average active user's swipe history used for dedup: **10,000** ids (assumption).
@@ -199,6 +199,7 @@ Deck building is a geo-plus-filter search over profiles; it scales with **active
 
 ```java
 import com.google.common.geometry.*;
+import java.util.*;
 
 /** Offline: build a balanced geoshard mapping from per-cell load scores. */
 public final class GeoshardBuilder {
@@ -596,7 +597,7 @@ public void onUnlike(SwipeEvent e) {              // runs in the pair's single c
 |---|---|---|---|
 | Discovery index layout | One global index | Geosharded indices balanced by load | **Geosharded.** Queries are bounded at 100 miles, and Tinder measured 20x more compute capacity after the change. |
 | Geoshard granularity | Many small geoshards | 40-100 load-balanced geoshards | **Load-balanced, coarse.** Small shards blow up query fan-out (314 shards for a 100-mile circle at 100 sq mi each). |
-| Cell system | Geohash | S2 | **S2.** Equal-area cells at a level, a mature library, and Hilbert ordering for the balancing walk. |
+| Cell system | Geohash | S2 | **S2.** Cells of similar area at one level (the largest is about 2x the smallest), a mature library, and Hilbert ordering for the balancing walk. |
 | Match detection | Read reverse like, then write | Pair-keyed conditional transition, serialized per pair | **Pair-keyed.** Read-then-write fails in both directions: zero matches or two. |
 | Swipe ack | After match detection | After the swipe is durable in the log | **After the log write.** Detection is fast and async; the user should not wait on it. |
 | Seen filter | Exact set per user | Bloom filter, 1% FPR | **Bloom.** 11.7 KB per user; false positives hide a card, which is the safe direction. |

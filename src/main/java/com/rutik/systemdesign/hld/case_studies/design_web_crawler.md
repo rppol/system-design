@@ -51,7 +51,7 @@
 - **Exact set (hash set of URL strings/hashes)**: storing 10 billion URLs as 8-byte hashes in a hash table (with typical 2-3x overhead for open addressing / pointers) costs roughly 10B * (8 bytes * 2.5) = **~200 GB**, and that's *before* accounting for the fact that a naive hash set of strings (rather than fixed-width hashes) would be 5-10x larger still — easily into the **terabyte range**
 - **Bloom filter (probabilistic set)**: for 1 billion elements at a 1% false-positive rate, the optimal bit-array size is:
 
-```
+```text
 m = -n * ln(p) / (ln 2)^2
   = -(1,000,000,000 * ln(0.01)) / (0.6931)^2
   = -(1,000,000,000 * -4.6052) / 0.4805
@@ -296,12 +296,12 @@ Notes on this implementation:
 
 Before a fetcher issues its *first* request to a host, and periodically thereafter, it must fetch and cache that host's `robots.txt`:
 
-- **Fetch**: `GET http://{host}/robots.txt` (a fixed, well-known path per the Robots Exclusion Protocol)
-- **Cache with its own TTL**: robots.txt is cached independently of any individual page's cache policy — typical TTL is 24 hours, since robots.txt changes rarely but a stale "everything disallowed" cache entry could permanently block a host that *un-blocked* itself
+- **Fetch**: `GET {scheme}://{host}[:{port}]/robots.txt`. The path is fixed by the Robots Exclusion Protocol (RFC 9309, September 2022), and each scheme, host and port has its own file, so `https://example.com` and `http://example.com:8080` need separate fetches
+- **Cache with its own TTL**: robots.txt is cached independently of any individual page's cache policy — typical TTL is 24 hours, since robots.txt changes rarely but a stale "everything disallowed" cache entry could permanently block a host that *un-blocked* itself. RFC 9309 says a crawler SHOULD NOT use a cached copy for more than 24 hours unless the file is unreachable
 - **Parse `Disallow` rules**: build a list of path prefixes the crawler must not fetch (e.g., `Disallow: /admin/`, `Disallow: /search?`); before enqueuing *any* URL for this host, check it against these rules and drop it if disallowed
-- **Parse `Crawl-delay`**: if present, this directly sets `crawlDelayMs[host]` in §4.1's frontier (e.g., `Crawl-delay: 5` means at most 1 request every 5 seconds to this host)
+- **Parse `Crawl-delay`**: if present, this directly sets `crawlDelayMs[host]` in §4.1's frontier (e.g., `Crawl-delay: 5` means at most 1 request every 5 seconds to this host). `Crawl-delay` is not part of RFC 9309. Bingbot and Yandex honor it, but Googlebot ignores it and sets its own rate from server response times and errors
 - **Default if absent**: many sites don't specify `Crawl-delay`. Default to a conservative **1 request/sec/host** (`DEFAULT_CRAWL_DELAY_MS = 1000`) — aggressive enough to make progress on large sites, conservative enough not to look like a DoS attack on small ones
-- **robots.txt fetch failure**: if the host is unreachable or returns a 5xx for robots.txt, treat it conservatively — either skip the host temporarily (retry robots.txt later) or fall back to the strictest known default, never assume "no robots.txt means everything is allowed and crawl as fast as possible"
+- **robots.txt fetch failure**: RFC 9309 separates two cases. A 4xx (for example 404) means the file is unavailable, and the crawler may fetch any path, still at the default crawl delay. A 5xx or a network error means the file is unreachable, and the crawler MUST assume complete disallow: skip the host and retry robots.txt later. Never read an unreachable robots.txt as "everything is allowed, crawl as fast as possible"
 
 **Why sharding the frontier by host hash naturally serializes per-host requests, even across machines**: imagine 200 fetcher machines, each running 50 worker threads — 10,000 concurrent fetch slots. Without coordination, if a small site `tinyblog.example` has 30 URLs discovered simultaneously, up to 30 of those 10,000 slots could *all* pick up a `tinyblog.example` URL in the same instant, hitting the site with 30 simultaneous requests — a politeness violation and a likely IP ban (§9, War Story 3). By assigning `consistent-hash(tinyblog.example) -> shard 47`, **all** URLs for `tinyblog.example`, no matter which fetcher machine discovered them, get routed to frontier shard 47's back queue for that host. Only the fetcher workers attached to shard 47 ever dequeue `tinyblog.example` URLs, and they do so through the single `nextAllowedFetchTime[tinyblog.example]` gate in §4.1. The sharding key (host) and the politeness key (host) are the same key — that's the dual benefit explored further in §5.
 
@@ -356,7 +356,7 @@ public class UrlBloomFilter {
             throw new IllegalArgumentException(
                     "needs " + (long) m + " bits; one BitSet holds at most "
                     + Integer.MAX_VALUE + ". Size this filter per frontier shard "
-                    + "(§4.6) or delegate to RedisBloom (§7).");
+                    + "(§4.6) or delegate to Redis BF.* commands (§7).");
         }
         return (int) Math.ceil(m);
     }
@@ -427,15 +427,16 @@ public class UrlBloomFilter {
 
 **Worked example of the false-positive-rate formula**: with `n = 1,000,000,000` URLs and `p = 0.01`:
 
-```
+```text
 m = -n*ln(p) / (ln2)^2 ~= 9.585 * 10^9 bits ~= 1.2 GB
 k = (m/n) * ln2 ~= (9.585) * 0.6931 ~= 6.64 -> round to 7 hash functions
 ```
 
 With `m ~= 9.6` bits/element and `k = 7`, the *actual* false-positive rate after inserting exactly `n` elements is:
 
-```
-p ~= (1 - e^(-k*n/m))^k = (1 - e^(-7*1/9.6))^7 ~= (1 - e^(-0.729))^7 ~= (1 - 0.4824)^7 ~= 0.5176^7 ~= 0.0099
+```text
+p ~= (1 - e^(-k*n/m))^k = (1 - e^(-7*1/9.6))^7 ~= (1 - e^(-0.729))^7
+  ~= (1 - 0.4824)^7 ~= 0.5176^7 ~= 0.0099
 ```
 
 ...which lands right at the targeted ~1%. §9 (War Story 4) covers what happens when `n` grows well past the design value of 1 billion without resizing the filter.
@@ -563,8 +564,8 @@ These three checks run cheaply (string/regex operations and small per-host count
 
 Tying §4.1-§4.5 together: the Frontier, the per-host politeness clocks, the robots.txt cache, and the DNS cache (described next) all need a single, consistent answer to "which shard owns host H?" The system uses **consistent hashing over the registrable domain** (e.g., `news.example.com` and `shop.example.com` might both hash to the *eTLD+1* `example.com` if politeness should be enforced at the organization level, or independently if per-subdomain politeness is acceptable — a configurable choice):
 
-```
-shard_id = consistent_hash(domain) mod num_shards   (with virtual nodes for balance)
+```text
+shard_id = ring.owner(hash(domain))   (first virtual node clockwise on the ring, not hash mod N)
 ```
 
 Each shard is a frontier partition co-located with:
@@ -776,7 +777,7 @@ public class FrontierCheckpoint {
 
 - **Apache Nutch**: the direct open-source successor to the Mercator design philosophy (§6, Mercator), and historically the crawl layer beneath early Lucene/Solr search deployments. Nutch implements the same front-queue/back-queue politeness split (§4.1) and a pluggable-module architecture for protocol handlers (HTTP, FTP), parsers (HTML, PDF, Office formats), and "scoring filters" that compute the importance score driving §4.1's prioritization — Nutch's `generate -> fetch -> parse -> updatedb` cycle is essentially the offline-batch equivalent of this design's continuously-running pipeline, run in discrete passes over a Hadoop cluster rather than as always-on services.
 
-- **Heritrix vs. Apache StormCrawler — two opposite points on the freshness/completeness spectrum**: the Internet Archive's **Heritrix** is an *archival* crawler — its goal is a complete, faithful snapshot of a site at a point in time (every page, every asset, preserved verbatim in WARC files for the Wayback Machine), so it deliberately runs in long, deep, batch-oriented crawl jobs per site rather than continuously balancing freshness against importance. **Apache StormCrawler** (incubating at the ASF, Java 17+), by contrast, is built on a streaming framework (Apache Storm) specifically to minimize the seed-to-fetch latency for *individual* URLs, making it a better fit for "freshness-first" use cases (§1's explicitly out-of-scope streaming-crawl variant) than for planet-scale breadth. Contrasting these two against this design's priority/freshness hybrid (§5) is a useful interview move: it shows the "crawl what matters first" architecture is a deliberate middle point between "crawl everything, slowly and completely" (Heritrix) and "crawl this one thing, as fast as possible" (StormCrawler), not the only valid design.
+- **Heritrix vs. Apache StormCrawler — two opposite points on the freshness/completeness spectrum**: the Internet Archive's **Heritrix** is an *archival* crawler — its goal is a complete, faithful snapshot of a site at a point in time (every page, every asset, preserved verbatim in WARC files for the Wayback Machine), so it deliberately runs in long, deep, batch-oriented crawl jobs per site rather than continuously balancing freshness against importance. **Apache StormCrawler** (an ASF top-level project since 2025, Java 17+), by contrast, is built on a streaming framework (Apache Storm) specifically to minimize the seed-to-fetch latency for *individual* URLs, making it a better fit for "freshness-first" use cases (§1's explicitly out-of-scope streaming-crawl variant) than for planet-scale breadth. Contrasting these two against this design's priority/freshness hybrid (§5) is a useful interview move: it shows the "crawl what matters first" architecture is a deliberate middle point between "crawl everything, slowly and completely" (Heritrix) and "crawl this one thing, as fast as possible" (StormCrawler), not the only valid design.
 
 ---
 
@@ -785,7 +786,7 @@ public class FrontierCheckpoint {
 | Component | Technology | Why |
 |---|---|---|
 | URL Frontier transport | Kafka (custom partitioning) or a custom frontier service | A plain FIFO queue (e.g., SQS) doesn't fit: SQS has no notion of "per-host delay gating" or "priority re-ordering," and its visibility-timeout model doesn't map cleanly onto the front-queue/back-queue split (§4.1). Kafka, partitioned by `consistent_hash(domain)`, gives the sharding-for-politeness property (§5) directly via partition assignment, though the front-queue prioritization and `nextAllowedFetchTime` bookkeeping still need a custom layer (often an in-memory structure per consumer, checkpointed for recovery) |
-| URL/content dedup | Redis with a Bloom filter module (e.g., RedisBloom) | In-memory, sub-millisecond `mightContain`/`add` operations; RedisBloom natively supports the `BF.ADD`/`BF.EXISTS` operations and scalable filters that auto-grow, directly addressing §9's Bloom-saturation war story |
+| URL/content dedup | Redis | In-memory, sub-millisecond `mightContain`/`add` operations; Redis 8 ships Bloom filters in the core server, with `BF.ADD`/`BF.EXISTS` and scalable filters that auto-grow, directly addressing §9's Bloom-saturation war story |
 | Crawled-content metadata | Cassandra / HBase | The historical Nutch/Mercator precedent — wide-column stores handle the access pattern well: write-heavy (every crawled page is a write), keyed by URL or URL-hash, with flexible columns for metadata, content hash, SimHash signature, and outbound-link lists |
 | Raw HTML storage | S3-compatible blob storage (content-addressed by hash) | Cheap, durable, lifecycle-policy-friendly (move cold raw HTML to Glacier-class storage after N days) storage for the ~100 TB/cycle of raw HTML (§2); content-addressing (key = hash of content) gives free deduplication of byte-identical pages across different URLs |
 | JS rendering for SPAs | Headless Chrome (Puppeteer / Playwright) | For sites where the raw HTML response is a near-empty SPA shell, route the URL to a headless-browser fetch pool instead of (or in addition to) the plain HTTP fetcher — far more expensive per page (full browser process, JS execution, network waits), so used selectively, typically triggered by a heuristic (e.g., raw HTML body is suspiciously small relative to the page's `<script>` tag footprint) |
@@ -918,7 +919,7 @@ xychart-beta
 
 For the visited-URL set at **1 billion URLs, 1% target false-positive rate**:
 
-```
+```text
 m = -n*ln(p) / (ln2)^2
   = -(10^9 * ln(0.01)) / (ln2)^2
   ~= 9.585 * 10^9 bits
@@ -926,7 +927,7 @@ m = -n*ln(p) / (ln2)^2
   -> ~9.6 bits/element
 ```
 
-Practical guidance: provision for **2-3x the expected steady-state cardinality** (e.g., size for 2-3 billion URLs, ~2.4-3.6 GB) so that the §9 War Story 4 saturation scenario doesn't occur within the filter's expected operational lifetime, and pair this with the monitoring + scalable-filter mitigation from §9 regardless. Note that this is an *aggregate* budget, not one instance: a filter backed by a Java `BitSet` is capped at `Integer.MAX_VALUE` bits, roughly 224M URLs at p=0.01, so the visited set is held as one filter per frontier shard (§4.6) or in RedisBloom (§7), which is exactly why `UrlBloomFilter` in §4.3 rejects an oversized request instead of silently truncating it.
+Practical guidance: provision for **2-3x the expected steady-state cardinality** (e.g., size for 2-3 billion URLs, ~2.4-3.6 GB) so that the §9 War Story 4 saturation scenario doesn't occur within the filter's expected operational lifetime, and pair this with the monitoring + scalable-filter mitigation from §9 regardless. Note that this is an *aggregate* budget, not one instance: a filter backed by a Java `BitSet` is capped at `Integer.MAX_VALUE` bits, roughly 224M URLs at p=0.01, so the visited set is held as one filter per frontier shard (§4.6) or in Redis 8 Bloom filters (§7), which is exactly why `UrlBloomFilter` in §4.3 rejects an oversized request instead of silently truncating it.
 
 ### Fetcher Fleet Sizing — The Politeness Gotcha
 
@@ -936,7 +937,7 @@ The *real* constraint is per-host politeness, not raw fetcher throughput:
 
 - If the crawler is actively working with, say, 500,000 distinct hosts at any given time, and the *average* `crawlDelayMs` across those hosts is 1 second (the default from §4.2), then the maximum *sustainable* aggregate fetch rate is bounded by:
 
-```
+```text
 max sustainable rate ~= (number of hosts being actively crawled) / (average crawl delay per host)
                        = 500,000 hosts / 1 sec
                        = 500,000 pages/sec (theoretical ceiling from politeness alone)
@@ -978,7 +979,7 @@ A: Exact duplicates are caught cheaply by hashing, but near-duplicates need a si
 A: Score every URL on importance times recrawl urgency, and let the score pick its front-queue priority tier. The score combines (a) an importance estimate — a PageRank-like score based on the link graph, since a page linked from many important pages is more likely to be valuable — and (b) a freshness term based on how long it's been since the last crawl relative to that page's *observed* historical change frequency (§4.1). This score determines which front queue (priority tier) the URL is placed in; the front-to-back router then biases dequeuing toward higher-priority tiers. A page that historically changes hourly (a news homepage) accumulates recrawl urgency much faster than a page that hasn't changed in years (an archived PDF), so it naturally gets recrawled more often without any manual scheduling.
 
 **Q: How do you handle and cache robots.txt?**
-A: Fetch it once per host before the first request and cache the parsed result under its own 24-hour TTL. Before the first fetch to any host, `GET http://{host}/robots.txt`, then parse its `Disallow` rules (filter against these before enqueueing any URL for that host) and its `Crawl-delay` directive (sets `crawlDelayMs[host]` directly, §4.2). Cache the parsed result with its own TTL (commonly 24 hours) — independent of any individual page's caching, since a stale "fully disallowed" robots.txt could permanently block a site that later opened itself up, while a stale "fully allowed" robots.txt could violate a site's newly-added restrictions. If `Crawl-delay` is absent, default to a conservative 1 request/sec/host (`DEFAULT_CRAWL_DELAY_MS = 1000`) rather than assuming an unbounded rate.
+A: Fetch it once per host before the first request and cache the parsed result under its own 24-hour TTL. Before the first fetch to any host, `GET {scheme}://{host}[:{port}]/robots.txt` (RFC 9309), then parse its `Disallow` rules (filter against these before enqueueing any URL for that host) and its `Crawl-delay` directive (sets `crawlDelayMs[host]` directly, §4.2). Cache the parsed result with its own TTL (commonly 24 hours) — independent of any individual page's caching, since a stale "fully disallowed" robots.txt could permanently block a site that later opened itself up, while a stale "fully allowed" robots.txt could violate a site's newly-added restrictions. If `Crawl-delay` is absent, default to a conservative 1 request/sec/host (`DEFAULT_CRAWL_DELAY_MS = 1000`) rather than assuming an unbounded rate. A 4xx on robots.txt means no rules apply, but a 5xx or network error means assume complete disallow until a retry succeeds.
 
 **Q: What happens when the Bloom filter's false-positive rate grows too high, and how do you fix it?**
 A: It starts silently dropping genuinely new URLs, and the only fixes are monitoring insertions against capacity and switching to a layered filter. The rate climbs sharply and non-linearly past the design capacity — §9's War Story 4 saw it go from a designed ~1% to ~68% once cardinality reached ~4x the design point (1B designed, 4B actual). A high false-positive rate means genuinely new URLs get incorrectly classified as "already seen" and silently dropped — no error, no log, just missing coverage. The fix is twofold: monitor *observed insertions vs. designed capacity* per filter and alert well before saturation (e.g., at 75%), and use a scalable/layered Bloom filter (a chain of progressively larger filters, with `mightContain` checking the whole chain) so capacity grows incrementally without a disruptive full rebuild.

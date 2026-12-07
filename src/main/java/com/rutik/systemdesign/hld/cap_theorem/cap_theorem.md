@@ -10,7 +10,7 @@ The CAP Theorem, conjectured by Eric Brewer in his 2000 PODC keynote and formall
 
 The critical insight that is often misunderstood: **network partitions are not optional**. In any real distributed system, network failures will occur. Therefore, partition tolerance is not a choice — it is a requirement. The real tradeoff is always between Consistency and Availability during a partition.
 
-This means the meaningful question is: when a network partition occurs, do you prioritize returning consistent (possibly stale) data or prioritize staying available (even with potentially inconsistent data)?
+This means the meaningful question is: when a network partition occurs, do you prioritize returning consistent data (or an error when that is not possible) or prioritize staying available (even with potentially inconsistent data)?
 
 Why it matters:
 - It directly shapes the architecture of every database, cache, and message queue you build on
@@ -24,7 +24,7 @@ Why it matters:
 
 > **One-line analogy**: CAP theorem is like a bank during a communication outage — you can either refuse all transactions until the network recovers (Consistency), or keep processing with possibly stale balances (Availability). You can't do both simultaneously.
 
-**Mental model**: In a distributed system, network partitions (nodes losing connection to each other) are inevitable. When a partition occurs, your only choice is: stop serving requests to guarantee consistency (CA databases during partition), or keep serving requests with potentially stale data (AP databases). Partition tolerance is not optional — so the real choice is always between C and A when a partition happens.
+**Mental model**: In a distributed system, network partitions (nodes losing connection to each other) are inevitable. When a partition occurs, your only choice is: stop serving requests to guarantee consistency (CP databases during partition), or keep serving requests with potentially stale data (AP databases). Partition tolerance is not optional — so the real choice is always between C and A when a partition happens.
 
 **Why it matters**: CAP theorem explains why no distributed database is perfect. Postgres (CP) gives you consistency but may reject requests during failures. DynamoDB (AP) stays available during failures but may serve stale data. Understanding this tradeoff drives every distributed database choice.
 
@@ -214,7 +214,7 @@ stateDiagram-v2
     Follower --> Follower: heartbeat<br/>received
 ```
 
-*The leader-election state machine behind both Raft (etcd) and ZAB (ZooKeeper): a Follower that stops hearing heartbeats becomes a Candidate, which wins the term by quorum vote or reverts to Follower on a split vote or a higher term. This is exactly the mechanism Q6 describes — "if the leader cannot reach a quorum of followers, it steps down and a new election starts" — and the State pattern named in the LLD cross-perspective below.*
+*The leader-election state machine behind both Raft (etcd) and ZAB (ZooKeeper): a Follower that stops hearing heartbeats becomes a Candidate, which wins the term by quorum vote, starts a new election after a split vote, or reverts to Follower when it sees a current leader or a higher term. This is exactly the mechanism Q6 describes — "if the leader cannot reach a quorum of followers, it steps down and a new election starts" — and the State pattern named in the LLD cross-perspective below.*
 
 ---
 
@@ -314,7 +314,7 @@ Two things fall out. First, only one side can ever have a majority, so split-bra
 
 ### Vector Clocks (AP Conflict Resolution)
 
-Used by DynamoDB (original Dynamo paper), Riak. Each value carries a version vector:
+Used by the original Amazon Dynamo (the 2007 paper, not the DynamoDB service), Riak. Each value carries a version vector:
 - `{ A: 1, B: 0, C: 0 }` — written by node A
 - `{ A: 1, B: 1, C: 0 }` — node B modified A's value
 
@@ -351,11 +351,11 @@ Used by Riak, Redis Enterprise active-active databases, and collaborative-editin
 
 **Apache ZooKeeper (CP)** — Distributed coordination service. Used for leader election, distributed locks, configuration management. Uses ZAB (ZooKeeper Atomic Broadcast) — an atomic broadcast protocol for primary-backup replication. ZAB is often called a Paxos variant, but its authors designed it precisely because Paxos does not guarantee *primary order*: ZAB replicates incremental state changes, so a prefix of one primary's changes must be delivered in order, which Paxos permits to be violated when there are multiple outstanding proposals. During a partition where the leader cannot reach quorum, ZooKeeper stops serving requests. Used by Hadoop, Kafka (older versions).
 
-**etcd (CP)** — Uses Raft consensus. Backbone of Kubernetes control plane. All writes go through the Raft leader. Reads can be stale (linearizable reads are more expensive). Prefers consistency over availability.
+**etcd (CP)** — Uses Raft consensus. Backbone of Kubernetes control plane. All writes go through the Raft leader. Reads are linearizable by default (the leader confirms it is still leader with a ReadIndex quorum round before it answers). A client can ask for a serializable read instead, which one member answers from local state; it is cheaper and can be stale. Prefers consistency over availability.
 
-**Amazon DynamoDB (AP)** — Default: eventual consistency with low latency. Optional: strongly consistent reads (read from a quorum, slower and more expensive). Global Tables (multi-region) are AP — eventual consistency across regions.
+**Amazon DynamoDB (AP)** — Default: eventual consistency with low latency. Optional: strongly consistent reads (read from a quorum, slower and more expensive). Global Tables (multi-region) default to AP, with eventual consistency across regions. Since June 2025 a table can instead be created in multi-Region strong consistency mode, where an acknowledged write is readable from every replica; the mode is fixed at table creation and costs a cross-region round trip on each write.
 
-**MongoDB (tunable, CP by default with majority)** — With `writeConcern: majority` and `readConcern: majority`, provides linearizable reads. Without it, stale secondary reads are possible. Replica sets use Raft-like election. Sharded clusters add complexity.
+**MongoDB (tunable, CP by default with majority)** — With `writeConcern: majority` and `readConcern: majority` in a causally consistent session, it provides causal consistency. Linearizable reads need `readConcern: "linearizable"` on the primary. Without it, stale secondary reads are possible. Replica sets use Raft-like election. Sharded clusters add complexity.
 
 **Google Spanner (CP + external consistency)** — Uses TrueTime (GPS + atomic clocks) to assign globally consistent timestamps. Provides external consistency (stronger than linearizability) across globally distributed data. CP, low latency because of hardware-assisted time.
 
@@ -445,8 +445,8 @@ Last-write-wins assumes accurate clocks. In distributed systems, clocks drift. N
 | Category | Technologies |
 |----------|-------------|
 | CP Databases | HBase, ZooKeeper, etcd, CockroachDB, Spanner, FoundationDB |
-| AP Databases | Cassandra, DynamoDB, CouchDB, Riak, Voldemort |
-| Tunable | MongoDB, Redis (with Sentinel/Cluster), ScyllaDB |
+| AP Databases | Cassandra, DynamoDB, CouchDB, Riak |
+| Tunable | MongoDB, Azure Cosmos DB, Redis (with Sentinel/Cluster), ScyllaDB |
 | Consensus Protocols | Raft (etcd, CockroachDB), Paxos (Spanner), ZAB (ZooKeeper) |
 | CRDT Libraries | Akka Distributed Data, Riak Data Types, Automerge |
 | Distributed Coordination | ZooKeeper, etcd, Consul |
@@ -455,87 +455,87 @@ Last-write-wins assumes accurate clocks. In distributed systems, clocks drift. N
 
 ## 12. Interview Questions with Answers
 
-**Q1: Explain the CAP theorem in plain language.**
+**Q: Explain the CAP theorem in plain language.**
 **Short:** In a network partition, a distributed system must choose between returning consistent or stale-but-available data.
 
 In a distributed system, when a network partition occurs, you can either return consistent data (potentially refusing requests) or stay available (potentially returning stale data). You cannot do both.
 
-**Q2: Is Cassandra CP or AP?**
+**Q: Is Cassandra CP or AP?**
 **Short:** Cassandra is AP by default but offers tunable consistency to behave more like a CP system.
 
 Cassandra is AP by default. It prioritizes availability and partition tolerance, returning potentially stale data during partitions. However, it offers tunable consistency — requesting `QUORUM` reads and writes effectively makes it behave more like a CP system at the cost of availability.
 
-**Q3: What does "eventual consistency" actually mean?**
+**Q: What does "eventual consistency" actually mean?**
 **Short:** Eventual consistency guarantees reads converge to the last written value, with no bound on when.
 
 If no new updates are made to an item, all reads will eventually return the last written value. There is no guarantee on how long "eventually" takes. The system will converge to a consistent state after partitions heal via mechanisms like gossip, read repair, and hinted handoff.
 
-**Q4: Why is partition tolerance non-negotiable?**
+**Q: Why is partition tolerance non-negotiable?**
 **Short:** Partition tolerance is non-negotiable because real networks drop packets and lose connectivity.
 
 Real networks fail. Packets are dropped, cables are cut, availability zones go down. Any distributed system must handle the case where some nodes cannot communicate with others. A system that simply stops working on a partition is not useful in production.
 
-**Q5: What is the PACELC theorem and how does it extend CAP?**
+**Q: What is the PACELC theorem and how does it extend CAP?**
 **Short:** PACELC extends CAP by adding a latency-versus-consistency tradeoff during normal, partition-free operation.
 
 PACELC: if there is a Partition, choose between Availability and Consistency; Else (no partition), choose between Latency and Consistency. It captures the latency-consistency tradeoff that exists in normal operation, which CAP ignores.
 
-**Q6: How does ZooKeeper handle network partitions?**
+**Q: How does ZooKeeper handle network partitions?**
 **Short:** ZooKeeper's ZAB protocol makes a CP choice: it goes unavailable during leader election rather than serve stale data.
 
 ZooKeeper uses the ZAB protocol (leader election + atomic broadcast). If the leader cannot reach a quorum of followers, it steps down and a new election starts. During election, ZooKeeper is unavailable. This is a CP choice: it refuses to serve potentially stale data.
 
-**Q7: How do you implement read-your-own-writes in an AP system?**
+**Q: How do you implement read-your-own-writes in an AP system?**
 **Short:** Read-your-own-writes in an AP system is achieved via sticky sessions or a write-timestamp version token.
 
 Options: (1) Route all reads and writes for a user to the same replica (sticky sessions). (2) Track the write timestamp and refuse to serve reads from replicas that haven't caught up. (3) Use a session token that encodes the write timestamp, and the read includes this as a minimum-version requirement.
 
-**Q8: What are vector clocks and when are they used?**
+**Q: What are vector clocks and when are they used?**
 **Short:** Vector clocks version each update with per-node counters to detect concurrent, conflicting writes.
 
 Vector clocks are a versioning mechanism where each update carries a vector of `{nodeId: counter}` pairs. They allow the system to detect whether two writes are causally related or concurrent. Concurrent writes (neither dominates the other) represent a conflict requiring resolution. Used in DynamoDB's original Dynamo design and Riak.
 
-**Q9: How does Google Spanner achieve CP with low latency globally?**
+**Q: How does Google Spanner achieve CP with low latency globally?**
 **Short:** Spanner achieves globally consistent CP with low latency using TrueTime's bounded clock uncertainty.
 
 TrueTime: Google uses GPS receivers and atomic clocks in every datacenter to bound global clock uncertainty to milliseconds. Spanner assigns commit timestamps within the uncertainty bound, ensuring global consistency without waiting for arbitrary clock synchronization. This hardware investment eliminates most of the latency penalty of CP systems.
 
-**Q10: What consistency guarantees does DynamoDB provide?**
+**Q: What consistency guarantees does DynamoDB provide?**
 **Short:** DynamoDB defaults to eventually consistent reads but offers strongly consistent reads at double the cost.
 
-By default, reads are eventually consistent (may return stale data). Strongly consistent reads are available (cost 2x read capacity units, slightly higher latency). Transactions (TransactGetItems, TransactWriteItems) provide ACID guarantees within a single region.
+By default, reads are eventually consistent (may return stale data). Strongly consistent reads are available (cost 2x read capacity units, slightly higher latency). Transactions (TransactGetItems, TransactWriteItems) provide ACID guarantees within a single region. Global tables replicate across regions eventually by default; a global table created in multi-Region strong consistency mode lets a strongly consistent read in any region see the latest acknowledged write.
 
-**Q11: What is the difference between linearizability and serializability?**
+**Q: What is the difference between linearizability and serializability?**
 **Short:** Linearizability governs single-operation visibility; serializability governs multi-operation transaction ordering.
 
 Linearizability is a consistency model for individual operations — once an operation completes, its effect is immediately visible to all future operations (single-object, single-operation scope). Serializability is a transaction isolation level — concurrent transactions produce results equivalent to some serial execution (multi-object, multi-operation scope). Strict serializability combines both.
 
-**Q12: Why is it wrong to describe a CP database as providing "ACID consistency"?**
+**Q: Why is it wrong to describe a CP database as providing "ACID consistency"?**
 **Short:** CAP consistency means linearizability, while ACID consistency means preserving database invariants, a different concept.
 
 CAP's "C" and ACID's "C" are different concepts that happen to share the same letter. CAP consistency means linearizability — every node sees the same data at the same time — while ACID consistency means a transaction leaves the database satisfying its defined constraints (foreign keys, checks, uniqueness). Section 10 flags this as the most common CAP misconception. A system can be CAP-consistent (globally agreeing on the latest write) while still violating an ACID invariant if the application logic is buggy, and a single-node database can guarantee ACID consistency without ever facing the CAP tradeoff at all, since it has no partition to survive. Name which "C" you mean explicitly in a design discussion — say "linearizable" or "invariant-preserving" instead of the overloaded word "consistent."
 
-**Q13: With N=3 replicas, how do you configure read/write quorums to guarantee strong consistency?**
+**Q: With N=3 replicas, how do you configure read/write quorums to guarantee strong consistency?**
 **Short:** Strong consistency requires read and write quorums where R + W exceeds the replica count N.
 
-Set write quorum W and read quorum R so that R + W > N, which forces every read to overlap the most recent write. With N=3, W=2, R=2 satisfies this since 2+2=4 > 3: Section 5's quorum diagram shows a write to Node A + Node B and a read from Node B + Node C are forced to share Node B, so the read always sees the latest value. If you instead set R=1 to shave read latency, R + W = 3 is no longer greater than N, the overlap guarantee disappears, and a read can land on a replica that has not yet received the write — trading consistency for latency, exactly the "else" branch PACELC describes. Pick the quorum split based on your read/write ratio: a read-heavy workload favors a smaller R for cheaper reads, compensated by a larger W.
+Set write quorum W and read quorum R so that R + W > N, which forces every read to overlap the most recent write. With N=3, W=2, R=2 satisfies this since 2+2=4 > 3: Section 6's quorum diagram shows a write to Node A + Node B and a read from Node B + Node C are forced to share Node B, so the read always sees the latest value. If you instead set R=1 to shave read latency, R + W = 3 is no longer greater than N, the overlap guarantee disappears, and a read can land on a replica that has not yet received the write — trading consistency for latency, exactly the "else" branch PACELC describes. Pick the quorum split based on your read/write ratio: a read-heavy workload favors a smaller R for cheaper reads, compensated by a larger W.
 
-**Q14: What is hinted handoff, and how does it differ from read repair?**
+**Q: What is hinted handoff, and how does it differ from read repair?**
 **Short:** Hinted handoff proactively replays a missed write later; read repair reactively fixes staleness detected at read time.
 
 Hinted handoff temporarily stores a write meant for an unreachable node on another node, then replays it once the target recovers. Read repair instead fixes a stale replica reactively, when a read happens to detect a mismatch between replicas. Both are eventual-consistency convergence mechanisms used by Cassandra and the original Dynamo design (Section 5): hinted handoff repairs write-path gaps proactively without a client ever noticing, while read repair only fires for keys that are actually read afterward. Neither gives a consistency guarantee alone since a hint can be lost if the coordinator crashes before replay, so combine both with a background anti-entropy process (gossip plus Merkle tree comparison) to bound how long a replica can stay silently stale.
 
-**Q15: What is a CRDT, and why does it eliminate the need for explicit conflict-resolution logic?**
+**Q: What is a CRDT, and why does it eliminate the need for explicit conflict-resolution logic?**
 **Short:** A CRDT's merge function mathematically converges to the same result regardless of update order.
 
-A CRDT (Conflict-free Replicated Data Type) is a data structure whose merge operation mathematically converges to the same result regardless of the order updates arrive in. Section 5 lists three: a G-Counter merges by taking the max of each node's count, an OR-Set supports concurrent add/remove without lost updates, and an LWW-Register uses logical timestamps for last-write-wins at the field level. The shopping-cart case study (§15) uses exactly this pattern — each cart is an OR-Set where concurrent adds from two regions both survive the merge as a union, and a "remove wins" rule keeps a deleted item deleted even if another region concurrently touched it. Reach for a CRDT when conflicting concurrent writes are expected and mergeable, such as counters, sets, or flags — they don't help when resolving a conflict requires business logic, like deciding which of two concurrent balance updates is correct.
+A CRDT (Conflict-free Replicated Data Type) is a data structure whose merge operation mathematically converges to the same result regardless of the order updates arrive in. Section 6 lists three: a G-Counter merges by taking the max of each node's count, an OR-Set supports concurrent add/remove without lost updates, and an LWW-Register uses logical timestamps for last-write-wins at the field level. The shopping-cart case study (§14) uses exactly this pattern — each cart is an OR-Set where concurrent adds from two regions both survive the merge as a union, and a "remove wins" rule keeps a deleted item deleted even if another region concurrently touched it. Reach for a CRDT when conflicting concurrent writes are expected and mergeable, such as counters, sets, or flags — they don't help when resolving a conflict requires business logic, like deciding which of two concurrent balance updates is correct.
 
 **Q: How does a distributed system actually detect that a partition has occurred, and why can it never be certain?**
 **Short:** A network partition can never be confirmed with certainty, so systems detect it via timeouts or suspicion scores.
 
-It cannot be certain — on an asynchronous network a partitioned peer and a slow peer both produce silence, so every system guesses with a timeout. Section 5 walks the three mechanisms. A fixed timeout is binary and both ends hurt: too short and a GC pause or a saturated NIC convicts a healthy node, triggering the failover it was meant to prevent; too long and the CP side blocks for the full window. Cassandra's phi accrual detector replaces up/down with a continuous suspicion score fitted to observed heartbeat inter-arrival times, calibrated so `phi = X` means roughly a `10^-X` chance the suspicion is wrong, and convicts above `phi_convict_threshold` (default `8`) — so it becomes patient by itself on a link that is normally jittery. Leader leases then bound the other side: a Raft or ZAB leader serves only while its lease is renewable and must step down otherwise, which is what turns the quorum argument into a wall-clock guarantee. The number that matters operationally is that a CP system's unavailability window is detection time plus election time, and detection almost always dominates — so tune the detector, not the consensus protocol, when the outage window is too long.
+It cannot be certain — on an asynchronous network a partitioned peer and a slow peer both produce silence, so every system guesses with a timeout. Section 6 walks the three mechanisms. A fixed timeout is binary and both ends hurt: too short and a GC pause or a saturated NIC convicts a healthy node, triggering the failover it was meant to prevent; too long and the CP side blocks for the full window. Cassandra's phi accrual detector replaces up/down with a continuous suspicion score fitted to observed heartbeat inter-arrival times, calibrated so `phi = X` means roughly a `10^-X` chance the suspicion is wrong, and convicts above `phi_convict_threshold` (default `8`) — so it becomes patient by itself on a link that is normally jittery. Leader leases then bound the other side: a Raft or ZAB leader serves only while its lease is renewable and must step down otherwise, which is what turns the quorum argument into a wall-clock guarantee. The number that matters operationally is that a CP system's unavailability window is detection time plus election time, and detection almost always dominates — so tune the detector, not the consensus protocol, when the outage window is too long.
 
-**Q16: Why wasn't a Redis distributed lock enough to enforce a non-negative balance invariant on top of an AP database?**
+**Q: Why wasn't a Redis distributed lock enough to enforce a non-negative balance invariant on top of an AP database?**
 **Short:** A Redis lock alone cannot enforce invariants since it can split-brain during the same partition it must survive.
 
 A distributed lock is not a substitute for database-level serializability because it can fail under the same partition the database itself would need to tolerate. The financial-ledger case study's first lessons-learned pitfall hit this directly: during a Redis failover, two concurrent withdrawal requests on the same wallet both acquired what they believed was the lock — a split-brain — and both passed the `balance >= amount` check, producing an overdraft. The fix moved the ledger to Spanner (CP), where `CHECK (balance >= 0)` is enforced transactionally by Paxos consensus rather than by an external lock that can itself partition. Whenever a strong invariant must hold under concurrent writes, enforce it inside the transactional boundary of a CP datastore rather than bolting an application-level lock onto an AP one.
@@ -746,7 +746,7 @@ flowchart LR
 
 5. **CHECK constraint enforces non-negative balance.** Spanner SQL `CHECK (balance >= 0)` rejects writes that would overdraw; application code never bypasses. *Alternative rejected:* application-level check — race window between read and write allows TOCTOU, leading to overdraft under concurrent withdrawals.
 
-6. **Regional read replicas with `EXACT_STALENESS 5s` for non-critical reads.** Account-summary screens (display only) use bounded-stale reads to cut latency from 40ms to 8ms. *Alternative rejected:* always-strong reads — unnecessary cost; user does not perceive 5s staleness on a static summary view.
+6. **Regional read replicas with `EXACT_STALENESS 5s` for non-critical reads.** Account-summary screens (display only) use exact-staleness reads to cut latency from 40ms to 8ms. *Alternative rejected:* always-strong reads — unnecessary cost; user does not perceive 5s staleness on a static summary view.
 
 7. **Explicit accept of higher write latency.** Cross-region transfer p99 is 80ms inside the US multi-region config (`nam3`) and 240ms us-east to eu-west, where the speed of light alone costs most of the budget. Both are accepted as the cost of correctness, and both sit inside the 300ms SLA. *Alternative rejected:* single-region writes with async replication — risk of lost commits on regional failover.
 
@@ -805,11 +805,19 @@ public TransferResult transfer(String from, String to, long amount) {
                 .build(),
             Mutation.newInsertBuilder("LedgerEntries")
                 .set("wallet_id").to(from)
-                .set("delta").to(-amount).build(),
+                .set("entry_id").to(UUID.randomUUID().toString())
+                .set("delta").to(-amount)
+                .set("reason").to("transfer")
+                .set("created_at").to(Value.COMMIT_TIMESTAMP).build(),
             Mutation.newInsertBuilder("LedgerEntries")
                 .set("wallet_id").to(to)
-                .set("delta").to(amount).build(),
+                .set("entry_id").to(UUID.randomUUID().toString())
+                .set("delta").to(amount)
+                .set("reason").to("transfer")
+                .set("created_at").to(Value.COMMIT_TIMESTAMP).build(),
             Mutation.newInsertBuilder("Outbox")
+                .set("outbox_id").to(UUID.randomUUID().toString())
+                .set("created_at").to(Value.COMMIT_TIMESTAMP)
                 .set("event_type").to("transfer")
                 .set("payload").to(Value.json(buildPayload(from, to, amount)))
                 .build()

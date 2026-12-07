@@ -377,6 +377,8 @@ are never counted, because the 24th is never recomputed.
 ```sql
 -- Spark SQL on a lakehouse table partitioned by order_date.
 -- Recompute the last 3 days on every run to absorb late data.
+-- Under the default static mode this statement replaces the WHOLE table.
+SET spark.sql.sources.partitionOverwriteMode = dynamic;
 INSERT OVERWRITE TABLE daily_revenue
 PARTITION (order_date)
 SELECT region, SUM(amount_minor) AS revenue_minor, order_date

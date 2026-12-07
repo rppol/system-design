@@ -243,7 +243,7 @@ sequenceDiagram
 
     Note over SA: SA wakes up, still believes<br/>it owns partition 7, dispatches anyway
     SA->>DB: INSERT execution job 4521, token 42
-    DB-->>SA: REJECTED, 42 is less than last-seen 43
+    DB-->>SA: REJECTED, 42 is not the current token 43
 
     SB->>DB: INSERT execution job 4521, token 43
     DB-->>SB: accepted, dispatch proceeds
@@ -293,18 +293,21 @@ public class ExecutionService {
 
     /**
      * Called immediately before enqueuing a claimed job for execution.
-     * Returns false if the caller's fencing token is stale -- a strictly
-     * higher token has already been recorded for this job's partition,
-     * meaning ownership has moved on since the caller last renewed its
-     * lease -- in which case the caller MUST NOT enqueue the job.
+     * Returns false if the caller's fencing token is stale -- acquireLease()
+     * has since issued a higher token for this job's partition, meaning
+     * ownership has moved on -- in which case the caller MUST NOT enqueue
+     * the job. The owner passes this check for every job it dispatches
+     * under the same lease, because its token still equals the current one.
      */
     @Transactional
-    public boolean recordExecutionStart(long jobId, Instant scheduledFor, long fencingToken) {
+    public boolean recordExecutionStart(UUID jobId, Instant scheduledFor, long fencingToken) {
+        // The UPDATE takes the partition row lock, so it serializes with
+        // acquireLease(): a takeover either commits first (token mismatch) or waits.
         int updated = jdbc.update("""
             UPDATE partition_fencing
             SET last_seen_token = ?
             WHERE partition_id = (SELECT partition_id FROM job_schedule WHERE job_id = ?)
-              AND last_seen_token < ?
+              AND fencing_token = ?
             """, fencingToken, jobId, fencingToken);
 
         if (updated == 0) {
@@ -414,9 +417,10 @@ public class RetryScheduler {
         Duration delay = RetryPolicy.nextDelay(attempt);
         jdbc.update("""
             UPDATE job_execution
-            SET status = 'RETRY_SCHEDULED', attempt = ?, retry_at = now() + ?, error = ?
+            SET status = 'RETRY_SCHEDULED', attempt = ?,
+                retry_at = now() + make_interval(secs => ?), error = ?
             WHERE execution_id = ?
-            """, attempt + 1, delay, errorSummary, executionId);
+            """, attempt + 1, delay.toMillis() / 1000.0, errorSummary, executionId);
     }
 }
 ```
@@ -444,18 +448,20 @@ public class DagResolver {
      * downstream job waiting on forever with no visibility.
      */
     public DagReadiness checkReadiness(Job job, LocalDate logicalRunDate) {
+        Instant dayStart = logicalRunDate.atStartOfDay(ZoneOffset.UTC).toInstant();
+        // scheduled_for is a timestamp, so match the whole logical day, not one instant
         List<DependencyStatus> deps = jdbc.query("""
             SELECT d.upstream_job_id, e.status
             FROM job_dependency d
             LEFT JOIN job_execution e
-              ON e.job_id = d.upstream_job_id AND e.scheduled_for = ?
+              ON e.job_id = d.upstream_job_id
+             AND e.scheduled_for >= ? AND e.scheduled_for < ?
             WHERE d.downstream_job_id = ?
-            """, this::mapDependencyRow, logicalRunDate, job.jobId());
+            """, this::mapDependencyRow, dayStart, dayStart.plus(Duration.ofDays(1)), job.jobId());
 
         for (DependencyStatus dep : deps) {
             if (dep.status() == null) {
-                Duration waited = Duration.between(
-                    logicalRunDate.atStartOfDay(ZoneOffset.UTC).toInstant(), Instant.now());
+                Duration waited = Duration.between(dayStart, Instant.now());
                 return waited.compareTo(DEPENDENCY_WAIT_TIMEOUT) > 0
                     ? DagReadiness.TIMEOUT_ALERT      // upstream never even started
                     : DagReadiness.WAIT;
@@ -544,7 +550,7 @@ public class PauseResumeService {
     private final BackfillService backfillService;
 
     @Transactional
-    public void pause(long jobId) {
+    public void pause(UUID jobId) {
         // next_run_at is deliberately left untouched -- it's the anchor a
         // CATCH_UP resume (below) uses to compute exactly what was missed.
         jdbc.update("""
@@ -553,7 +559,7 @@ public class PauseResumeService {
     }
 
     @Transactional
-    public void resume(long jobId, ResumePolicy policy) {
+    public void resume(UUID jobId, ResumePolicy policy) {
         Job job = findJob(jobId);
         if (policy == ResumePolicy.CATCH_UP) {
             List<Instant> missed = CronExpression.parse(job.cronExpr())
@@ -634,11 +640,11 @@ The default answer for a real system is **buy, not build** — this case study e
 
 ## 6. Real-World Implementations
 
-- **Apache Airflow's multi-scheduler HA model**: Airflow's [Scheduler documentation](https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/scheduler.html) describes an **active/active** design where multiple scheduler processes run against the same shared metadata database with no direct communication between them, relying entirely on the database's row-level locking for coordination — the same shape as this case study's Lease Manager, minus the explicit fencing token, because Airflow leans on the database's own lock semantics (`SELECT ... FOR UPDATE`, and `SKIP LOCKED` where the backing database supports it) rather than an application-level token. The docs recommend at least two schedulers for HA, three for headroom. Multi-scheduler support originated from [AIP-15](https://cwiki.apache.org/confluence/pages/viewpage.action?pageId=103092651), and as of Airflow 3.3 (current stable as of this writing) the design is unchanged in shape, only hardened.
+- **Apache Airflow's multi-scheduler HA model**: Airflow's [Scheduler documentation](https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/scheduler.html) describes an **active/active** design where multiple scheduler processes run against the same shared metadata database with no direct communication between them, relying entirely on the database's row-level locking for coordination — the same shape as this case study's Lease Manager, minus the explicit fencing token, because Airflow leans on the database's own lock semantics (`SELECT ... FOR UPDATE`, and `SKIP LOCKED` where the backing database supports it) rather than an application-level token. The docs recommend at least two schedulers for HA, three for headroom. Multi-scheduler support originated from [AIP-15](https://cwiki.apache.org/confluence/pages/viewpage.action?pageId=103092651), and Airflow 3.4 (released 2026-11-06) keeps the same design, only hardened.
 - **Temporal's durable execution**: per [Temporal's own documentation](https://docs.temporal.io/temporal), a Workflow Execution "executes a Workflow Definition exactly once and to completion... in the presence of arbitrary load and arbitrary failures," achieved by durably logging every step (Workflow started, Activity scheduled, Timer fired, ...) as an **Event History** and having the Worker **replay** that history from the beginning on every recovery, re-deriving state deterministically rather than resuming from a snapshot. Temporal's own documentation is explicit that this exactly-once guarantee covers *workflow* logic; individual **Activities** (the units of actual side-effecting work a workflow calls out to) are at-least-once, and idempotency is the caller's responsibility — the same "exactly-once orchestration, at-least-once effect" split this case study's §5 discusses.
 - **Uber's Cadence, and its fork into Temporal**: Cadence is Uber's own open-source workflow orchestration engine, built by Maxim Fateev and Samar Abbas on lessons from AWS Simple Workflow Service; [Temporal Technologies was founded in 2019 by the same two engineers](https://research.contrary.com/company/temporal-technologies), who forked Cadence's codebase to start the company. The two projects have since diverged in implementation while keeping broadly similar client-SDK shapes — a rare case in this industry of a production system being commercially re-founded from its own fork.
 - **Kubernetes' `CronJob` controller**: per the [Kubernetes documentation](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/), the controller checks, on each reconcile pass, how many scheduled runs it has missed since the last recorded time; `startingDeadlineSeconds` bounds how late a run is allowed to start before it is skipped instead of started (and re-anchors the missed-run count to that window rather than counting forever back to the last successful run), and if **more than 100 runs have been missed** the controller gives up on catching up entirely and logs an error rather than launching a backlog of 100+ Jobs at once. `concurrencyPolicy` (`Allow`/`Forbid`/`Replace`) governs what happens when a new scheduled time arrives while the previous run's Job is still active — directly analogous to this design's DAG readiness check, but for "is my own previous firing still running" rather than an upstream dependency.
-- **AWS EventBridge Scheduler**: per [AWS's quota documentation](https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html), the default quota is **10,000,000 schedules per account per Region** (raisable), with an invocation-throughput quota of **1,000 invocations/second** in most Regions — coincidentally close to this design's own §2 peak estimate — delivered at-least-once, with the documented expectation that targets handle duplicate invocations. It is a fully-managed illustration of exactly the split this case study makes: a massive, cheap `next_run_at`-style schedule store, with exactly-once left to the target's own idempotency.
+- **AWS EventBridge Scheduler**: per [AWS's quota documentation](https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html), the default quota is **10,000,000 schedules per account per Region** (raisable), with an invocation-throughput quota of **1,000 invocations/second** in the larger Regions (500 in the others), about twice this design's ~490/sec average and well below its ~5,900/sec top-of-hour peak (§2), so a platform at this scale would need a quota raise. Delivery is at-least-once, with the documented expectation that targets handle duplicate invocations. It is a fully-managed illustration of exactly the split this case study makes: a massive, cheap `next_run_at`-style schedule store, with exactly-once left to the target's own idempotency.
 - **Google Cloud Scheduler**: [Google's own documentation](https://docs.cloud.google.com/scheduler/docs/overview) states plainly that the service "is designed to provide 'at least once' delivery... in some rare circumstances, it is possible for a job to run multiple times," and explicitly instructs that targets "should be idempotent" as a result — the same guarantee level, stated with unusual directness, that this design's §1 NFR commits to.
 - **Quartz Scheduler's clustering and misfire handling**: Quartz's [clustering documentation](https://www.quartz-scheduler.org/documentation/) uses row-level locking in its `JobStore` for cluster coordination (comparable in spirit to this design's `partition_fencing`), and its **misfire threshold** (`org.quartz.jobStore.misfireThreshold`, default 60,000ms) governs how late a trigger can be before it's considered misfired; the default "smart policy" misfire instruction for a `CronTrigger` is to fire once immediately and resume the normal schedule — one concrete point of contrast with Kubernetes' CronJob, which by default **skips** a badly-missed run rather than catching it up.
 - **Netflix Maestro**: Netflix's workflow orchestrator, described in [Netflix's engineering blog](https://netflixtechblog.com/maestro-netflixs-workflow-orchestrator-ee13a06f9c78), runs "thousands of workflow instances and... half a million jobs daily on average," reaching roughly 2 million jobs on its busiest days — built as a horizontally-scalable, stateless microservice architecture backed by CockroachDB for the strong-consistency layer its own scheduling decisions need, the same architectural split (stateless scan/dispatch tier over a strongly-consistent store) as this case study's §3.
@@ -684,7 +690,7 @@ The default answer for a real system is **buy, not build** — this case study e
 ### Runbook: Safely Backfilling Missed Executions
 
 1. Confirm the gap first — query `job_execution` for the affected job(s) and date range to establish exactly which logical firings are missing, never assume the scheduler's outage window maps 1:1 to missed firings (some may have been caught by the top-of-hour absorption in §2/§9).
-2. Backfill through the **same `reserveRoom`-style atomic path** as a normal firing, not a bulk direct-insert into `job_execution` — each backfilled firing goes through `recordExecutionStart()` (§4.2) with a synthetic fencing token reserved for backfill, so the same `UNIQUE (job_id, scheduled_for)` constraint protects against backfilling a firing that, it turns out, actually did fire during the outage window.
+2. Backfill through the **same atomic path** as a normal firing, not a bulk direct-insert into `job_execution` — each backfilled firing goes through `recordExecutionStart()` (§4.2) with the partition's current lease token (the backfill runs on the node that owns the partition), so the same `UNIQUE (job_id, scheduled_for)` constraint protects against backfilling a firing that, it turns out, actually did fire during the outage window.
 3. Rate-limit the backfill's enqueue rate deliberately — a naive "replay everything missed at once" is itself a self-inflicted thundering herd (§9 War Story 2's mechanism, self-triggered) against the Worker Fleet and any downstream the jobs call.
 4. For DAG jobs, backfill upstream-to-downstream in dependency order, re-running the DAG Resolver's readiness check (§4.4) rather than force-firing downstream jobs — a downstream job backfilled before its upstream is exactly the "ran on incomplete data" failure mode §1 exists to prevent.
 
@@ -853,12 +859,12 @@ The key design point for an interview: **the fencing token and the durable execu
 ## 11. Interview Discussion Points
 
 **Q: Two schedulers both detect a job due at 9:00 AM. Walk through exactly what stops both from executing it.**
-A: Partition ownership (§4.2, §4.6) means only one node holds a live lease on the partition containing that job at any moment, so under normal operation only one node's scan (§4.1) ever claims it. But the lease alone is not the actual safety mechanism — a GC pause can make a node believe it still owns a partition after another node has taken over. The real guarantee is the fencing token: `recordExecutionStart()` accepts a dispatch only if its caller's token is not older than the last-seen token for that partition, so a stale node's write is rejected even though the node itself doesn't know it's stale. A `UNIQUE (job_id, scheduled_for)` constraint on the execution table is the last-resort backstop if two dispatches somehow both pass the fencing check.
+A: Partition ownership (§4.2, §4.6) means only one node holds a live lease on the partition containing that job at any moment, so under normal operation only one node's scan (§4.1) ever claims it. But the lease alone is not the actual safety mechanism — a GC pause can make a node believe it still owns a partition after another node has taken over. The real guarantee is the fencing token: `recordExecutionStart()` accepts a dispatch only if its caller's token still equals the partition's current lease token, so a stale node's write is rejected even though the node itself doesn't know it's stale. A `UNIQUE (job_id, scheduled_for)` constraint on the execution table is the last-resort backstop if two dispatches somehow both pass the fencing check.
 
 **Q: Why is a lease with a TTL not sufficient on its own — what specifically does the fencing token add?**
 A: A lease bounds how long a *silently failed* node (crashed, network-partitioned) can hold a partition hostage before someone else takes over — that's a liveness property. It does nothing for a node that is not dead, just slow: a GC pause, a stalled disk write, or scheduler-thread starvation can make a node act on stale ownership knowledge well after its lease has actually expired and been reassigned. The fencing token converts "is my lease still valid" (a question the stale node cannot answer correctly about itself) into "is my token still the newest" (a question the shared store answers authoritatively, independent of what the stale node believes).
 
-**Q: Why not just use a distributed lock (Redis `SETNX`, a ZooKeeper lock) instead of leases-plus-fencing?**
+**Q: Why not just use a distributed lock (Redis `SET NX`, a ZooKeeper lock) instead of leases-plus-fencing?**
 A: A bare distributed lock has the exact same "GC pause after acquiring" problem — a paused process can hold the lock past its TTL and resume believing it's still safe, which is precisely the scenario Martin Kleppmann's well-known critique of naive Redis locking describes. A lock alone gives you exclusion assuming perfect timing; it does not give you a way to detect and reject a stale holder's actions after the fact. The fencing token is the fix for *any* lease-based exclusion scheme, not specific to this design — the lease decides who is probably safe to act, and the token is what lets a downstream component verify that after the fact, cheaply, without trusting the lease-holder's own judgment about its lease.
 
 **Q: How would you detect that this system had silently double-executed a job in production, before a customer complained?**

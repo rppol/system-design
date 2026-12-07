@@ -162,7 +162,7 @@ sequenceDiagram
 Each message is processed exactly once, even in the presence of failures. This is the hardest guarantee to achieve.
 
 Two approaches:
-1. **Idempotent producers + transactional consumers**: Kafka 0.11+ supports this within a Kafka cluster.
+1. **Idempotent producers + transactional consumers**: Kafka supports this within one cluster (the idempotent producer is on by default since Kafka 3.0; transactions cover read-process-write between Kafka topics).
 2. **Application-level deduplication**: consumers store processed message IDs in a database and skip duplicates.
 
 True exactly-once across heterogeneous systems (queue + database) requires distributed transactions or the outbox pattern.
@@ -781,7 +781,7 @@ RabbitMQ implements the **AMQP** protocol with a flexible routing model:
   - `headers`: routes by message header attributes.
 - **Bindings**: rules connecting an exchange to a queue.
 - **Dead Letter Exchange (DLX)**: messages that cannot be delivered or are rejected are forwarded to a DLX for inspection.
-- **Priority queues**: consumers can assign priority to messages within a queue.
+- **Priority queues**: a classic queue declared with `x-max-priority` delivers higher-priority messages first; the producer sets each message's priority.
 - **Acknowledgment modes**: auto-ack (at-most-once) or manual-ack (at-least-once).
 
 ### SQS Deep Dive
@@ -796,109 +796,107 @@ Amazon SQS is a fully managed queuing service with two variants:
 
 ---
 
----
-
 ## 12. Interview Questions with Answers
 
-**Q1: What is the difference between a message queue and a message broker?**
+**Q: What is the difference between a message queue and a message broker?**
 **Short:** A message queue is a plain FIFO buffer; a broker adds routing, exchanges, and features like DLQs.
 
 A queue is a simple FIFO buffer; a message broker adds routing, exchange logic, protocol support (AMQP), and features like dead letter exchanges and priority queues. RabbitMQ is a broker; SQS is a queue.
 
-**Q2: What is at-least-once delivery and why does it require idempotent consumers?**
+**Q: What is at-least-once delivery and why does it require idempotent consumers?**
 **Short:** At-least-once delivery redelivers on missed ACKs, so consumers must handle duplicate messages safely.
 
 The broker redelivers if no ACK is received before timeout. This can result in duplicate deliveries. Idempotent consumers handle duplicates safely — processing the same message twice has the same effect as processing it once.
 
-**Q3: How does Kafka guarantee message ordering?**
+**Q: How does Kafka guarantee message ordering?**
 **Short:** Kafka only guarantees ordering within a single partition, not across partitions.
 
 Kafka guarantees ordering within a single partition. Assign a consistent partition key (e.g., order ID) so all related messages land in the same partition. Global ordering across partitions is not guaranteed.
 
-**Q4: What is a Dead Letter Queue and when would you use it?**
+**Q: What is a Dead Letter Queue and when would you use it?**
 **Short:** A dead letter queue holds messages that failed processing after max retries, isolating poison messages.
 
 A DLQ holds messages that could not be processed after max retries. Use it to prevent a poison message from blocking the queue, allow manual inspection, and enable replay after fixing the root cause.
 
-**Q5: How does Kafka's consumer group model enable parallel processing?**
+**Q: How does Kafka's consumer group model enable parallel processing?**
 **Short:** Kafka assigns each partition to one consumer per group, so adding consumers up to partition count scales parallelism linearly.
 
 Each partition is consumed by at most one consumer within a group. Adding consumers up to the partition count increases parallelism linearly. Multiple consumer groups each receive all messages independently.
 
-**Q6: How would you scale a message queue system to handle a 10x traffic spike?**
+**Q: How would you scale a message queue system to handle a 10x traffic spike?**
 **Short:** Scale consumers up to partition count, add partitions ahead of time, and autoscale on consumer lag.
 
 Scale consumers horizontally (add instances up to partition count). If more parallelism is needed, increase partition count (pre-plan this). Use auto-scaling based on consumer lag metrics. Kafka's broker layer scales by adding brokers and rebalancing partitions.
 
-**Q7: How do you handle schema changes in a message queue without breaking consumers?**
+**Q: How do you handle schema changes in a message queue without breaking consumers?**
 **Short:** Use a schema registry with backward-compatible changes and deploy new consumers before producers change.
 
 Use a Schema Registry with Avro or Protobuf. Apply backward-compatible changes only (add optional fields). Deploy new consumers before changing producers (consumer-first deployment). Never rename or remove fields without a versioning strategy.
 
-**Q8: What is the visibility timeout in SQS and why does it matter?**
+**Q: What is the visibility timeout in SQS and why does it matter?**
 **Short:** SQS visibility timeout hides a message from other consumers until it's deleted or the timeout expires.
 
 When a consumer reads a message, it becomes invisible to others for the visibility timeout duration. If the consumer does not delete it in time, the message reappears. Set visibility timeout to slightly longer than max expected processing time to avoid duplicate processing.
 
-**Q9: What is Kafka log compaction and when would you use it?**
+**Q: What is Kafka log compaction and when would you use it?**
 **Short:** Kafka log compaction keeps only the latest message per key, ideal for changelog-style state topics.
 
 Log compaction retains only the latest message per key. Older values for the same key are garbage collected. Use it for changelog topics that represent the current state of an entity (e.g., user profile updates), where only the latest state matters.
 
-**Q10: How do you prevent a slow consumer from causing the message queue to grow indefinitely?**
+**Q: How do you prevent a slow consumer from causing the message queue to grow indefinitely?**
 **Short:** Monitor consumer lag, autoscale consumers, apply backpressure, and set message TTL to bound growth.
 
 Monitor consumer lag with alerts. Auto-scale consumers when lag exceeds a threshold. Apply backpressure to producers if lag is critical. Set message TTL so old messages expire rather than accumulating. Implement circuit breakers to stop producing to a queue when consumers are overwhelmed.
 
-**Q11: How would you implement exactly-once processing end-to-end with Kafka?**
+**Q: How would you implement exactly-once processing end-to-end with Kafka?**
 **Short:** Combine Kafka's idempotent producer and transactional API with an outbox pattern on the consumer side.
 
 Use Kafka's idempotent producer (enable.idempotence=true) and transactional API to atomically write to Kafka and commit offsets. For the consumer-to-database leg, use the outbox pattern or transactional writes where the database operation and offset commit are in the same transaction.
 
-**Q12: What happens when a Kafka broker fails?**
+**Q: What happens when a Kafka broker fails?**
 **Short:** A new in-sync replica is elected leader when the broker holding a partition's leader fails.
 
 Kafka replicates each partition across multiple brokers (replication factor, typically 3). One replica is the leader; others are followers. If the leader fails, one of the in-sync replicas (ISR) is elected as the new leader. Producers and consumers reconnect and continue with minimal interruption.
 
-**Q13: Why is `acks=1` dangerous for payment-critical topics even with replication factor 3?**
+**Q: Why is `acks=1` dangerous for payment-critical topics even with replication factor 3?**
 **Short:** acks=1 acknowledges before followers replicate, so a leader crash right after can permanently lose the batch.
 
 With `acks=1` the producer gets an acknowledgment as soon as the partition leader has the write, before any follower replicates it — so a leader crash in that window loses the batch permanently despite RF=3. The Uber case study hit exactly this: producers used `acks=1` "for performance," a broker crashed before replicating a batch, and 800 payment events were lost with no way to recover them. The fix is `acks=all` combined with `min.insync.replicas=2`, which guarantees every acknowledged write is durable on at least 2 of the 3 replicas; the measured cost was only 8ms of added p99 latency. Match the acks setting to the topic's loss tolerance — `acks=1` is fine for disposable metrics, never for money.
 
-**Q14: How do you choose the partition count for a new Kafka topic, and why does over-provisioning hurt?**
+**Q: How do you choose the partition count for a new Kafka topic, and why does over-provisioning hurt?**
 **Short:** Size for maximum expected consumer parallelism with headroom, since partitions can be added but never removed.
 
 Size partitions for your maximum expected consumer parallelism with growth headroom, since consumers in a group can never exceed the partition count and partitions can only ever be added, never removed. The Uber case study picked 96 partitions for a largest consumer group of 16 — roughly 4x headroom — and at 4x peak that still leaves each partition carrying only ~208 events/sec, about 83 KB/s at 400 bytes an event, orders of magnitude under the ~10 MB/s per-partition guideline. Over-provisioning has real costs the module calls out: each partition consumes file handles and controller metadata, and rebalances take longer with more partitions to reassign, so tens of thousands of partitions on a topic actively degrades the cluster. Start with roughly `expected_consumers * 2` to `* 4` and add partitions later if needed — the reverse operation doesn't exist.
 
-**Q15: Why do the Uber pipeline's events carry small deltas instead of the full ride object?**
+**Q: Why do the Uber pipeline's events carry small deltas instead of the full ride object?**
 **Short:** Thin delta events cut network and storage cost dramatically versus embedding the full object on every event.
 
 Embedding full state multiplies network and storage cost by the payload ratio on every single event, while most consumers only need to know what changed. The case study's third pitfall quantifies it: full ride objects (driver profile, route polyline, fare breakdown) made each event ~5 KB, and at 5,000 events/sec that is 25 MB/s of produce traffic, which RF=3 and four consumer groups multiply to roughly 175 MB/s of cluster traffic; slimming events to deltas (`ride_id`, `from_state`, `to_state`, timestamp, minimal context) cut them to ~400 bytes — a 12x network reduction. The tradeoff is that a consumer needing full state must fetch it from the source-of-truth service, adding a read dependency; that's acceptable because only a minority of consumers need it and the ride service is already built for reads. Default to thin events with a stable ID for lookup, and only embed full state when consumers genuinely cannot tolerate the extra fetch.
 
-**Q16: A ride's COMPLETED event was processed before its IN_PROGRESS event — how does that happen with a single partition key, and what fixes it?**
+**Q: A ride's COMPLETED event was processed before its IN_PROGRESS event — how does that happen with a single partition key, and what fixes it?**
 **Short:** Producer retries without idempotence can reorder messages within a partition even under a single key.
 
 Producer retries without idempotence can reorder messages within a partition, because a failed batch is retried while later batches are already in flight. The Uber case study's second pitfall shows the mechanics: a transient broker error made the producer retry IN_PROGRESS, and with multiple in-flight requests the retried message landed behind COMPLETED, breaking the per-ride state machine even though both events shared a partition. The fix is `enable.idempotence=true`, which assigns per-partition sequence numbers so the broker rejects out-of-sequence duplicates and preserves order across retries (while allowing up to 5 in-flight requests per connection). Enable idempotence on any producer whose events form an ordered sequence — per-partition ordering is only guaranteed when retries can't shuffle the queue.
 
-**Q17: A queue is supposed to "absorb spikes" — so what actually happens when consumers stay slower than producers, and how do the brokers differ?**
+**Q: A queue is supposed to "absorb spikes" — so what actually happens when consumers stay slower than producers, and how do the brokers differ?**
 **Short:** A queue defers a capacity deficit rather than solving it, and each broker fails differently once limits are hit.
 
-A: The queue does not remove a capacity deficit, it defers the failure, and each broker fails differently once the deferral runs out. Kafka never rejects a producer for consumer slowness: the log grows until `retention.ms` or `retention.bytes` evicts the oldest segments, at which point a consumer further behind than retention gets an `OffsetOutOfRange` and, under the default `auto.offset.reset`, skips forward — silent data loss rather than an error. RabbitMQ applies real backpressure instead: `x-max-length` / `x-max-length-bytes` with `x-overflow` set to `drop-head` (the default), `reject-publish` or `reject-publish-dlx`, plus broker-wide memory and free-disk alarms that block every publishing connection cluster-wide until the pressure clears (consumers keep running). SQS has no depth limit at all — the queue just grows and you pay for it. The four levers, cheapest first: bound in-flight work per consumer (`max.poll.records`, RabbitMQ channel `prefetch`), autoscale on consumer lag rather than CPU, load-shed or sample low-value events at the producer, and split non-critical high-volume events onto their own topic so shedding is even possible. Alert on the arrival-minus-service gap staying positive and on `lag / service_rate` — "seconds of backlog" — because that is the number directly comparable to your retention window.
+The queue does not remove a capacity deficit, it defers the failure, and each broker fails differently once the deferral runs out. Kafka never rejects a producer for consumer slowness: the log grows until `retention.ms` or `retention.bytes` evicts the oldest segments, at which point a consumer further behind than retention gets an `OffsetOutOfRange` and, under the default `auto.offset.reset`, skips forward — silent data loss rather than an error. RabbitMQ applies real backpressure instead: `x-max-length` / `x-max-length-bytes` with `x-overflow` set to `drop-head` (the default), `reject-publish` or `reject-publish-dlx`, plus broker-wide memory and free-disk alarms that block every publishing connection cluster-wide until the pressure clears (consumers keep running). SQS has no depth limit at all — the queue just grows and you pay for it. The four levers, cheapest first: bound in-flight work per consumer (`max.poll.records`, RabbitMQ channel `prefetch`), autoscale on consumer lag rather than CPU, load-shed or sample low-value events at the producer, and split non-critical high-volume events onto their own topic so shedding is even possible. Alert on the arrival-minus-service gap staying positive and on `lag / service_rate` — "seconds of backlog" — because that is the number directly comparable to your retention window.
 
 **Q: For a live-updating page, how do you choose between polling, SSE, and WebSocket?**
 **Short:** Default to SSE for server-to-client updates, WebSocket only when the client also streams, and polling when the update interval is tens of seconds.
 
-A: Start from direction and dwell time, not from which protocol sounds most real-time. If the flow is one-directional — the server has something new and the client renders it — **SSE** is the default: it is plain HTTP, so it passes proxies and auth headers normally, and the browser reconnects on its own and resends `Last-Event-ID` so you get gap recovery for free. Reach for **WebSocket** only when the client genuinely streams *to* the server too (chat, collaborative editing, games), because a bidirectional socket makes you the owner of a stateful tier: heartbeats, reconnect storms, sticky routing, and rolling upgrades that drop every connection. **Polling** is the right answer more often than candidates expect — if the update interval is 30 seconds or more, or the screen is glanced at rather than dwelt on, it costs a bounded `viewers / interval` request rate and needs no stateful tier at all. The shape most products settle on is hybrid: push for the screen currently open, fetch-on-navigation for everything else. Say the capacity consequence aloud, because it is the real difference: polling scales with request rate, push scales with concurrent viewers.
+Start from direction and dwell time, not from which protocol sounds most real-time. If the flow is one-directional — the server has something new and the client renders it — **SSE** is the default: it is plain HTTP, so it passes proxies and auth headers normally, and the browser reconnects on its own and resends `Last-Event-ID` so you get gap recovery for free. Reach for **WebSocket** only when the client genuinely streams *to* the server too (chat, collaborative editing, games), because a bidirectional socket makes you the owner of a stateful tier: heartbeats, reconnect storms, sticky routing, and rolling upgrades that drop every connection. **Polling** is the right answer more often than candidates expect — if the update interval is 30 seconds or more, or the screen is glanced at rather than dwelt on, it costs a bounded `viewers / interval` request rate and needs no stateful tier at all. The shape most products settle on is hybrid: push for the screen currently open, fetch-on-navigation for everything else. Say the capacity consequence aloud, because it is the real difference: polling scales with request rate, push scales with concurrent viewers.
 
 **Q: How many servers do you need to hold 5 million concurrent push connections?**
 **Short:** Roughly 50-100 JVM-style gateways at 50-100k connections each, or a handful of BEAM or tuned Go nodes at up to a million.
 
-A: Between a handful and about a hundred, depending entirely on the runtime — and the arithmetic matters more than the protocol. An idle connection costs memory, not CPU: budget roughly 10-50 KB per connection on a JVM or Node gateway once socket buffers, TLS state, and per-connection objects are counted, which puts a practical ceiling near 50-100k connections per instance, so 5M needs 50-100 gateways plus headroom. A BEAM runtime (Erlang/Elixir, which is why WhatsApp and Discord are built on it) or a carefully tuned Go or C gateway reaches several hundred thousand to around a million per node, turning the same problem into a handful of machines. Three things move the number: TLS session state, per-connection application state (keep the gateway thin — connection plus subscription set, no business logic), and the file-descriptor and ephemeral-port limits you must raise explicitly. The reason this is the capacity question rather than a detail is that a push tier scales with **concurrent viewers**, not with request rate — traffic can be zero while the fleet is at capacity, so autoscaling on CPU or QPS will size it wrongly in both directions.
+Between a handful and about a hundred, depending entirely on the runtime — and the arithmetic matters more than the protocol. An idle connection costs memory, not CPU: budget roughly 10-50 KB per connection on a JVM or Node gateway once socket buffers, TLS state, and per-connection objects are counted, which puts a practical ceiling near 50-100k connections per instance, so 5M needs 50-100 gateways plus headroom. A BEAM runtime (Erlang/Elixir, which is why WhatsApp and Discord are built on it) or a carefully tuned Go or C gateway reaches several hundred thousand to around a million per node, turning the same problem into a handful of machines. Three things move the number: TLS session state, per-connection application state (keep the gateway thin — connection plus subscription set, no business logic), and the file-descriptor and ephemeral-port limits you must raise explicitly. The reason this is the capacity question rather than a detail is that a push tier scales with **concurrent viewers**, not with request rate — traffic can be zero while the fleet is at capacity, so autoscaling on CPU or QPS will size it wrongly in both directions.
 
 **Q: A push gateway restarts and drops 60,000 connections — what breaks, and how do you design for it?**
 **Short:** All 60,000 clients reconnect at once and the replacement collapses; fix it with jittered backoff plus event-id-based replay of the gap.
 
-A: Two things break, and they compound. First, every dropped client reconnects at the same instant, so the replacement gateway receives 60,000 simultaneous handshakes plus 60,000 subscription re-registrations — the thundering herd, which routinely takes down the very node meant to absorb it and then oscillates. Reconnect with exponential backoff **and full jitter** (`sleep = random(0, min(cap, base * 2^attempt))`); jitter, not backoff, is what actually spreads the wave. Second, every message published during the gap is gone, because a pub-sub fan-out delivers to connections that exist at publish time and nothing buffered the rest — so "realtime" quietly becomes "lossy" in exactly the incident where users are watching. Give every event a monotonic id per topic, keep a short buffer (a Redis stream or a few minutes of a Kafka topic), have the client send the last id it saw on reconnect, and replay the gap before resuming the live stream. Design this path first: a push system's correctness is almost entirely determined by what happens on reconnect, and the happy path is the easy half.
+Two things break, and they compound. First, every dropped client reconnects at the same instant, so the replacement gateway receives 60,000 simultaneous handshakes plus 60,000 subscription re-registrations — the thundering herd, which routinely takes down the very node meant to absorb it and then oscillates. Reconnect with exponential backoff **and full jitter** (`sleep = random(0, min(cap, base * 2^attempt))`); jitter, not backoff, is what actually spreads the wave. Second, every message published during the gap is gone, because a pub-sub fan-out delivers to connections that exist at publish time and nothing buffered the rest — so "realtime" quietly becomes "lossy" in exactly the incident where users are watching. Give every event a monotonic id per topic, keep a short buffer (a Redis stream or a few minutes of a Kafka topic), have the client send the last id it saw on reconnect, and replay the gap before resuming the live stream. Design this path first: a push system's correctness is almost entirely determined by what happens on reconnect, and the happy path is the easy half.
 
 ---
 
@@ -1194,7 +1192,7 @@ Even at four times peak, one partition carries about 208 events/sec — roughly 
 
 5. **Idempotent producer with `enable.idempotence=true`** — Eliminates duplicates on producer retries (one of Kafka's exactly-once primitives).
 
-6. **Exactly-once semantics for the payments consumer** — Uses Kafka transactions: read offset + write to Postgres + commit offset, all in one atomic Kafka-DB transaction (via Debezium-style outbox or KafkaTransactionManager).
+6. **Effectively-once for the payments consumer** — Kafka transactions cannot include a Postgres write, so the consumer writes the charge and the consumed offset (or the event id into a `processed_event_ids` table) in one Postgres transaction. On restart it resumes from the offset stored in Postgres, and a redelivered event hits the unique key and does nothing.
 
 7. **Dead-letter topic per consumer group** — On processing failure (e.g., bad payload), the consumer publishes to `<group>.dlq` and commits the offset. A separate replay tool inspects DLQ messages for manual intervention.
 
@@ -1315,7 +1313,7 @@ That last line is why "events carry deltas, not full state" is a storage decisio
 
 ### Common Pitfalls / Lessons Learned
 
-1. **Fraud consumer lag during demand spikes** — Broken: fraud detection (heavy ML inference) consumed at 800 events/sec while peak was 5,000/sec; lag grew to 2M messages in 30 minutes. Fix: scaled the consumer group from 4 to 16 instances (matching partition count), and offloaded the heaviest ML model to async batch scoring. Lag now stays under 10k messages.
+1. **Fraud consumer lag during demand spikes** — Broken: fraud detection (heavy ML inference) consumed at 800 events/sec while peak was 5,000/sec; lag grew to 2M messages in 30 minutes. Fix: scaled the consumer group from 4 to 16 instances (well under the 96-partition cap), and offloaded the heaviest ML model to async batch scoring. Lag now stays under 10k messages.
 
 **What the formula is telling you.** "Consumer count is not a judgement call — it is arrival rate divided by what one instance can actually do, and if that quotient exceeds your instance count the lag is arithmetic, not bad luck."
 
@@ -1364,7 +1362,7 @@ That last block is the useful habit: lag is an integral, so dividing observed la
 ride_id provides the right granularity: per-ride ordering is preserved (state machine integrity) while different rides parallelize naturally. driver_id would serialize unrelated rides of the same driver and create hotspots on busy drivers. city would create extreme hotspots (NYC traffic dwarfs smaller cities).
 
 **Q2: How do you ensure exactly-once processing for payment events?**
-Use Kafka's transactional API. The payment consumer reads an event, writes the charge to Postgres, and commits the consumer offset — all within a single Kafka transaction (`KafkaTransactionManager` in Spring). If any step fails, the transaction aborts and nothing is committed. Alternatively use the outbox pattern with a `processed_event_ids` table for idempotency.
+Not with Kafka's transactional API alone: a Kafka transaction covers Kafka writes and offset commits, and a Postgres write is outside it. The payment consumer writes the charge and the event id (into a `processed_event_ids` table with a unique key) or the consumed offset in one Postgres transaction. A redelivered event then hits the unique key and does nothing, and a consumer that stores offsets in Postgres resumes from there on restart. Any call to an external payment provider also carries an idempotency key.
 
 **Q3: What happens when a consumer is too slow?**
 Lag grows. Kafka exposes `consumer-lag` metric per partition. Alert when lag exceeds N or when wall-clock lag exceeds T seconds. Mitigations: scale consumer instances up to partition count, increase consumer compute, batch processing, or shed non-critical work. If lag exceeds retention (7 days), oldest messages are lost — the consumer skips ahead to the earliest available offset.

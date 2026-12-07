@@ -38,11 +38,11 @@ This module covers the architectures that solve the availability half (single-re
 
 A system can satisfy residency while failing sovereignty (EU-region AWS/Azure/GCP under GDPR before a Transfer Impact Assessment), and can only satisfy localisation with an offering purpose-built for it (AWS European Sovereign Cloud's independent EU-resident operating entity, or a national player like S3NS in France).
 
-**2. GDPR does not ban international transfers — it gates them.** GDPR Chapter V restricts personal-data transfers outside the EEA unless one of four mechanisms applies, in order of preference: an adequacy decision (as of 2026, the European Commission has issued adequacy decisions for 16 non-EEA jurisdictions, including a Switzerland renewal from January 2024 and a UK decision renewed on 19 December 2025 and valid to 27 December 2031), Standard Contractual Clauses (SCCs) or Binding Corporate Rules as "appropriate safeguards," or a narrow Article 49 derogation. Following the 2020 *Schrems II* ruling, an SCC alone is not sufficient — the exporter must also run a **Transfer Impact Assessment (TIA)** judging whether the importing country's government-surveillance regime undermines the SCC's protections in practice, and add supplementary technical measures (e.g., encryption where the importer holds no plaintext key) if it does. *(Source: EDPB SME data-protection guide, Chapter V.)*
+**2. GDPR does not ban international transfers — it gates them.** GDPR Chapter V restricts personal-data transfers outside the EEA unless one of four mechanisms applies, in order of preference: an adequacy decision (as of 2026, the European Commission has issued adequacy decisions for 16 non-EEA jurisdictions, most recently Brazil on 26 January 2026, including a Switzerland renewal from January 2024 and a UK decision renewed on 19 December 2025 and valid to 27 December 2031), Standard Contractual Clauses (SCCs) or Binding Corporate Rules as "appropriate safeguards," or a narrow Article 49 derogation. Following the 2020 *Schrems II* ruling, an SCC alone is not sufficient — the exporter must also run a **Transfer Impact Assessment (TIA)** judging whether the importing country's government-surveillance regime undermines the SCC's protections in practice, and add supplementary technical measures (e.g., encryption where the importer holds no plaintext key) if it does. *(Source: EDPB SME data-protection guide, Chapter V.)*
 
 **3. The EU-US Data Privacy Framework is live law but is not stable ground to design against in 2026.** The DPF (the current EU-US adequacy mechanism, successor to the invalidated Privacy Shield) remains valid as of mid-2026, but its institutional footing has weakened: the Privacy and Civil Liberties Oversight Board — one of the safeguards the European Commission relied on to certify US "adequacy" — lost its quorum in January 2025 after three of five members were removed, and a June 29, 2026 US Supreme Court ruling (*Trump v. Slaughter*) cast doubt on the independence of the FTC, whose oversight the DPF's enforcement leans on. A challenge to the DPF (*Latombe*) was dismissed by the EU General Court in September 2025, but an appeal is pending before the CJEU, with a ruling expected late 2026 or early 2027. **Design implication:** do not architect a system whose only compliance story is "we rely on the DPF" without a fallback (SCCs + TIA) ready to take over, because this is not the first EU-US transfer framework to be struck down — Safe Harbor and Privacy Shield both were.
 
-**4. The write path is what makes multi-region hard — reads are close to free.** Any read-heavy system can serve reads from the nearest replica cheaply; [CDN](../cdn/cdn.md) is the degenerate, maximally-cached case of exactly this. Writes are the hard part because a write has to be durable *somewhere agreed-upon* before it can be acknowledged, and "agreed-upon" is a distance problem the speed of light does not negotiate on: a synchronous round trip between Virginia and Frankfurt is physically bounded around 70-90ms one-way fiber propagation alone, before any processing.
+**4. The write path is what makes multi-region hard — reads are close to free.** Any read-heavy system can serve reads from the nearest replica cheaply; [CDN](../cdn/cdn.md) is the degenerate, maximally-cached case of exactly this. Writes are the hard part because a write has to be durable *somewhere agreed-upon* before it can be acknowledged, and "agreed-upon" is a distance problem the speed of light does not negotiate on: a synchronous round trip between Virginia and Frankfurt costs about 70-90ms from fiber propagation alone (35-45ms each way), before any processing.
 
 **5. RPO and RTO are the two numbers that decide the architecture, not preferences to state afterward.** RPO decides sync vs. async replication (and therefore whether cross-region latency is paid on every write). RTO decides whether failover can be automatic (health-check-driven, seconds) or must involve a human decision (minutes to hours) — see [Resilience Patterns §4.7](../resilience_patterns/resilience_patterns.md) for the failover-trigger mechanics this module builds on. A design review that names an architecture ("we'll do active-active") without first stating an RPO and RTO number in seconds has picked a solution before stating the problem.
 
@@ -118,36 +118,6 @@ Reads are served from the nearest of many regions against a local (often async, 
 
 Every region accepts both reads and writes for at least some subset of data, with a replication/conflict-resolution layer (§6.2) reconciling concurrent writes to the same record made in different regions. **RPO: 0 under synchronous replication, or the same ~350ms-few-second figure as 4.2 under async** (§6.6). **RTO: seconds**, typically bounded by health-check detection alone (Route 53's ~90s default, per §6.7, or faster with a lower interval) since — unlike 4.2/4.3 — there is no promotion step at all: the surviving region was already accepting writes before the failure. Gives the best latency and availability profile on this list at the highest engineering cost: correctness now depends on getting conflict resolution right, and getting it wrong is silent (§6.2, §12 Q7) rather than loud. **Cost multiple: 2-3x baseline**, per §4.8's worked breakdown, since both regions run full production capacity simultaneously rather than one of them sitting idle.
 
-### 4.8 Worked Example — What "2-3x Cost" Means in Practice
-
-The relative-cost column in the table above hides a real decision: cost is driven far more by *how much of the second region is actually provisioned* than by which strategy is named.
-
-```
-  Baseline: single us-east-1 deployment costing $40,000/month in compute + storage.
-
-  Active-passive, standby provisioned at FULL capacity (the safe default):
-      second region compute+storage  ~ $38,000/month (near-identical footprint)
-      cross-region replication data transfer (async, moderate write volume)
-                                      ~  $2,000/month
-      total                          ~ $80,000/month   -> ~2.0x baseline
-
-  Active-passive, standby provisioned at 30% capacity ("save cost"):
-      second region compute+storage  ~ $12,000/month
-      total                          ~ $54,000/month   -> ~1.35x baseline
-      BUT: this is §10 Pitfall 2 — the 30% figure is a real production
-      incident waiting for its trigger, not a genuine cost optimization
-
-  Geo-partitioned, EU + US each serving their own residents (not redundant
-  copies of each other):
-      EU region compute+storage      ~ $22,000/month (smaller EU user base)
-      US region compute+storage      ~ $40,000/month (unchanged)
-      total                          ~ $62,000/month  -> ~1.55x baseline
-      (cheaper than full active-active because neither region is paying
-       to duplicate the OTHER region's data, only to serve its own)
-```
-
-The lesson: "active-active costs 2-3x" and "geo-partitioned costs 2-2.5x" in the summary table are both real *ranges*, and where a specific design lands inside that range is a capacity-sizing decision, not a property of the strategy name alone — which is exactly why §13's advice is to size for the failover load in writing rather than trust the label.
-
 ### 4.6 Geo-Partitioned (Home-Region per Row)
 
 ```
@@ -183,6 +153,36 @@ It does not by itself solve sovereignty (§3, Principle 1) — the operator of t
 ```
 
 Data (or a user's "home" assignment) migrates to track where the workload actually is — a mobile user's session data moves toward whichever region they're currently closest to, or a tenant's data is relocated after a support ticket establishes their real jurisdiction. **RPO during a migration: effectively 0 for the migrated data**, because a correct migration dual-writes (or synchronously cuts over) rather than accepting any window where a write could land only in the region about to be abandoned. **RTO is really "migration duration,"** not a failure-recovery number — minutes for a single small tenant's row set, hours for a large one, dominated by how much data has to move and how conservative the cutover window is. Lowest steady-state latency achievable, and the only strategy in this list that can correct an initial placement mistake, at the cost of the migration machinery itself becoming a permanent, non-trivial subsystem (in-flight-request handling during migration, consistency during the cutover window, and idempotent re-migration on partial failure). **Cost multiple: 2-3x+ baseline** — full multi-region capacity like active-active, plus the migration-state store and dual-write path as a standing operational cost that never goes away, since new migrations keep happening.
+
+### 4.8 Worked Example — What "2-3x Cost" Means in Practice
+
+The relative-cost column in the table above hides a real decision: cost is driven far more by *how much of the second region is actually provisioned* than by which strategy is named.
+
+```
+  Baseline: single us-east-1 deployment costing $40,000/month in compute + storage.
+
+  Active-passive, standby provisioned at FULL capacity (the safe default):
+      second region compute+storage  ~ $38,000/month (near-identical footprint)
+      cross-region replication data transfer (async, moderate write volume)
+                                      ~  $2,000/month
+      total                          ~ $80,000/month   -> ~2.0x baseline
+
+  Active-passive, standby provisioned at 30% capacity ("save cost"):
+      second region compute+storage  ~ $12,000/month
+      total                          ~ $54,000/month   -> ~1.35x baseline
+      BUT: this is §10 Pitfall 2 — the 30% figure is a real production
+      incident waiting for its trigger, not a genuine cost optimization
+
+  Geo-partitioned, EU + US each serving their own residents (not redundant
+  copies of each other):
+      EU region compute+storage      ~ $22,000/month (smaller EU user base)
+      US region compute+storage      ~ $40,000/month (unchanged)
+      total                          ~ $62,000/month  -> ~1.55x baseline
+      (cheaper than full active-active because neither region is paying
+       to duplicate the OTHER region's data, only to serve its own)
+```
+
+The lesson: "active-active costs 2-3x" and "geo-partitioned costs 2-2.5x" in the summary table are both real *ranges*, and where a specific design lands inside that range is a capacity-sizing decision, not a property of the strategy name alone — which is exactly why §13's advice is to size for the failover load in writing rather than trust the label.
 
 ---
 
@@ -303,7 +303,7 @@ quadrantChart
     "Geo-partitioned": [0.4, 0.65]
 ```
 
-*Cost climbs steeply only once RPO is pushed toward zero (bottom-right region — synchronous active-active) because that is the only region where every write pays cross-region round-trip latency; everything left of it is buying availability, not RPO, and gets there far more cheaply.*
+*Cost climbs steeply only once RPO is pushed toward zero (top-left corner — synchronous active-active) because that is the only placement where every write pays cross-region round-trip latency; everything to its right is buying availability, not RPO, and gets there far more cheaply.*
 
 ---
 
@@ -666,7 +666,7 @@ flowchart LR
 
 ## 11. Technologies & Tools
 
-**AWS** — Route 53 (DNS-based health-check failover, configurable 10s/30s check interval and failure threshold), AWS Global Accelerator (anycast-backed global load balancing), DynamoDB Global Tables (managed active-active, typically sub-2-second cross-region replication lag, published `ReplicationLatency`/`PendingReplicationCount` metrics), Aurora Global Database (primary + up to five secondary regions, sub-second typical replication lag, promotable secondary), S3 Cross-Region Replication, AWS European Sovereign Cloud (launched January 2026, independent EU-resident operating entity — a genuinely different product from "an AWS region located in the EU").
+**AWS** — Route 53 (DNS-based health-check failover, configurable 10s/30s check interval and failure threshold), AWS Global Accelerator (anycast-backed global load balancing), DynamoDB Global Tables (managed active-active, typically sub-2-second cross-region replication lag, published `ReplicationLatency`/`PendingReplicationCount` metrics), Aurora Global Database (primary + up to 10 secondary regions, sub-second typical replication lag, promotable secondary), S3 Cross-Region Replication, AWS European Sovereign Cloud (launched January 2026, independent EU-resident operating entity — a genuinely different product from "an AWS region located in the EU").
 
 **Google Cloud** — Cloud Spanner (multi-region configurations spanning ≥3 regions with a default leader region, secondary read-write region, and witness region; TrueTime-based external consistency; 99.999% published SLA for multi-region configs), Cloud DNS (health-check-driven failover routing policies), Global external Application Load Balancer (anycast-backed), Google Cloud sovereign controls (Data Boundary, and regional-partner offerings such as S3NS in France, qualified to SecNumCloud 3.2).
 
@@ -742,7 +742,7 @@ The DPF's oversight leans on the FTC and the PCLOB, and 2025-2026 developments �
 
 **Q: The EU Data Act added cloud-switching rights in 2025-2026. Why does that matter for a multi-region or sovereign-cloud architecture decision made today?**
 **Short:** It lowers the cost of a future vendor change, so a sovereign-cloud commitment made now is less permanent than it looks.
-Since September 2025 the EU Data Act has required cloud providers to reduce technical switching barriers, with products released after September 2026 required to make customer data accessible by default for export, and provider switching charges banned entirely from January 2027. That doesn't eliminate migration cost or risk, but it changes the calculus of picking a sovereign-cloud vendor today: the commitment is a multi-year one, not a permanent architectural lock-in, and re-evaluation on that horizon is a legitimate part of the plan rather than a hypothetical.
+Since 12 September 2025 the EU Data Act has required cloud providers to remove technical and contractual obstacles to switching, limited switching and data-egress charges to the provider's actual cost during a transition period, and bans those charges entirely from 12 January 2027. That doesn't eliminate migration cost or risk, but it changes the calculus of picking a sovereign-cloud vendor today: the commitment is a multi-year one, not a permanent architectural lock-in, and re-evaluation on that horizon is a legitimate part of the plan rather than a hypothetical.
 
 **Q: A postmortem says "the standby was 20% capacity and fell over the moment it took production load." What's the actual root cause, and what single change fixes it?**
 **Short:** Capacity was sized for steady-state cost, not for the failover load it exists to absorb — size (or explicitly accept degradation) for the real number.

@@ -426,24 +426,6 @@ The pattern: managed runtimes need more processes (their own helper threads) and
 
 **Seccomp inside the namespace ring.** Isolate's manual notes that it does not, in general, limit which operations the program performs; it places the process in namespaces so the objects it can reach are restricted ("it is allowed to create network sockets, but there is nowhere else to connect them to"). A judge adds a seccomp-bpf profile per language on top, which removes kernel attack surface rather than reachable objects: a C++ solution that reads stdin and writes stdout needs a few dozen system calls, not several hundred. A violation kills the program and is reported as `Runtime Error (restricted system call)`, never silently ignored, so a legitimate solution that trips the filter is visible in metrics and the profile can be fixed.
 
-### (i) Worker Host Agent and Slot Lifecycle
-
-The worker host agent is the only long-lived process on a judge host. It leases jobs, prepares boxes, runs the compile and test steps, and reports results. It runs outside every box and holds no database credentials (§3).
-
-| Slot state | Entered when | Leaves when |
-|---|---|---|
-| `IDLE` | Box cleaned, core verified quiet | Agent leases a job |
-| `PREPARING` | Job leased; binary and input copied in | Box ready |
-| `RUNNING` | Sandbox manager started | Meta file written |
-| `CLEANING` | Run finished | Box directory and cgroup removed |
-| `QUARANTINED` | Cleanup failed, or 3 consecutive `XX` statuses | Operator or host replacement |
-
-Three rules keep the agent safe:
-
-1. **Cleanup is verified, not assumed.** After every run the agent checks that the cgroup has no processes left (`pids.current` is 0) and the box directory is empty. A slot that fails the check is quarantined rather than reused, because a surviving process from the last user is exactly the cross-test leak §5 forbids.
-2. **The agent never reads unbounded data from a box.** Output files are opened with a size check against `--fsize`, and the checker streams tokens rather than loading the file.
-3. **Drain before maintenance.** A host leaving the pool stops leasing, lets running jobs finish (at most the wall limit of the longest problem), then exits. Killing the agent mid-job only costs a lease timeout and a retry (§4.b), but in a contest that retry adds 60 s to a participant's verdict.
-
 ### (d) Measuring Time and Memory So Verdicts Repeat
 
 The verdict depends on two numbers, CPU time and peak memory, compared against limits. The engineering problem is that both numbers vary between runs of the same binary on the same input, and a variance of a few percent turns into flipped verdicts for any program close to the limit.
@@ -604,6 +586,24 @@ SSE wins because the stream is one-directional (server to client), carries 3-4 e
 **Rejudge.** A rejudge enqueues every submission of a problem into a fourth lane, `REJUDGE`, with a weight below `RUN`, so a rejudge of 200,000 old submissions never delays live traffic. A rejudge writes a new verdict row linked to the old one rather than overwriting, so a user can see "Accepted, changed to Wrong Answer by rejudge on <date>" and the audit trail survives.
 
 **Plagiarism hook.** After a contest, accepted sources per problem go through a similarity job (token fingerprints). It runs offline from the submission store and never sits on the verdict path.
+
+### (i) Worker Host Agent and Slot Lifecycle
+
+The worker host agent is the only long-lived process on a judge host. It leases jobs, prepares boxes, runs the compile and test steps, and reports results. It runs outside every box and holds no database credentials (§3).
+
+| Slot state | Entered when | Leaves when |
+|---|---|---|
+| `IDLE` | Box cleaned, core verified quiet | Agent leases a job |
+| `PREPARING` | Job leased; binary and input copied in | Box ready |
+| `RUNNING` | Sandbox manager started | Meta file written |
+| `CLEANING` | Run finished | Box directory and cgroup removed |
+| `QUARANTINED` | Cleanup failed, or 3 consecutive `XX` statuses | Operator or host replacement |
+
+Three rules keep the agent safe:
+
+1. **Cleanup is verified, not assumed.** After every run the agent checks that the cgroup has no processes left (`pids.current` is 0) and the box directory is empty. A slot that fails the check is quarantined rather than reused, because a surviving process from the last user is exactly the cross-test leak §5 forbids.
+2. **The agent never reads unbounded data from a box.** Output files are opened with a size check against `--fsize`, and the checker streams tokens rather than loading the file.
+3. **Drain before maintenance.** A host leaving the pool stops leasing, lets running jobs finish (at most the wall limit of the longest problem), then exits. Killing the agent mid-job only costs a lease timeout and a retry (§4.b), but in a contest that retry adds 60 s to a participant's verdict.
 
 ---
 

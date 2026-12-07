@@ -364,10 +364,10 @@ A checkpoint alone only makes the stream processor's **internal** state consiste
 
 ```java
 public class ExactlyOnceFileSink
-        implements TwoPhaseCommittingSink<ClickAggregate, PendingFileCommittable> {
+        implements Sink<ClickAggregate>, SupportsCommitter<PendingFileCommittable> {
 
     @Override
-    public PrecommittingSinkWriter<ClickAggregate, PendingFileCommittable> createWriter(
+    public CommittingSinkWriter<ClickAggregate, PendingFileCommittable> createWriter(
             WriterInitContext context) {
         // buffers writes to a not-yet-visible, in-progress file per checkpoint
         return new BufferedFileWriter(context);
@@ -378,6 +378,12 @@ public class ExactlyOnceFileSink
         // called only after notifyCheckpointComplete -- renames the buffered
         // file into its final, visible path (the "commit")
         return new AtomicRenameCommitter(context);
+    }
+
+    @Override
+    public SimpleVersionedSerializer<PendingFileCommittable> getCommittableSerializer() {
+        // committables are stored in the checkpoint, so a restarted job can finish the commit
+        return new PendingFileCommittableSerializer();
     }
 }
 ```
@@ -478,7 +484,7 @@ The rule of thumb worth carrying into a capacity-planning conversation: RocksDB'
 
 Keyed state (state partitioned by `keyBy`) is not distributed key-by-key — it is distributed via an intermediate layer of **key groups**. Every possible key hashes into one of `maxParallelism` key groups (a value fixed when the job is first deployed), and each parallel task instance owns a contiguous *range* of key groups, not an arbitrary scattered set of individual keys. Rescaling the job (changing its parallelism, e.g., 4 -> 8 task instances) redistributes whole key groups across the new instance count — never individual keys — which is what makes rescaling a bounded, predictable state-redistribution operation instead of an arbitrary reshuffle.
 
-The consequence worth internalizing: `maxParallelism` should be set explicitly and generously up front, because it can only be *lowered* by restarting the job from a savepoint with a full state migration — it is not a value you casually bump later the way you'd bump ordinary parallelism.
+The consequence worth internalizing: `maxParallelism` should be set explicitly and generously up front, because it is written into every checkpoint and savepoint, and a job restored with a different value fails its state-compatibility check. Changing it means rewriting the savepoint offline with the State Processor API — it is not a value you casually bump later the way you'd bump ordinary parallelism.
 
 **The arithmetic, worked.** With `maxParallelism = 128` (a common floor) and every key hashed into one of those 128 key groups, ownership is assigned to task instances by simple integer division of the key-group range:
 
@@ -513,9 +519,9 @@ The consequence worth internalizing: `maxParallelism` should be set explicitly a
   it and is rejected outright
 ```
 
-That ceiling is the concrete reason `maxParallelism` needs deliberate headroom at launch: a job that starts at parallelism 4 and later needs to scale to, say, 200 task instances during a traffic-driven incident discovers the ceiling is fixed — and fixing it means a savepoint restart with a full state migration, which is a far worse time to learn the limit than at initial capacity planning.
+That ceiling is the concrete reason `maxParallelism` needs deliberate headroom at launch: a job that starts at parallelism 4 and later needs to scale to, say, 200 task instances during a traffic-driven incident discovers the ceiling is fixed — and fixing it means stopping the job and rewriting its savepoint offline with the State Processor API, which is a far worse time to learn the limit than at initial capacity planning.
 
-Kafka Streams rescales differently: tasks map 1:1 to input partitions, so adding an instance moves whole tasks and restores their RocksDB state from changelog topics. Since Kafka 4.2 the broker can compute those assignments itself (`group.protocol=streams`, KIP-1071), which makes rebalances faster and steadier than the client-side classic protocol; in 4.2 it supports only the sticky assignor (no warmup tasks), and a classic-to-streams group migration is safe only from 4.2.1.
+Kafka Streams rescales differently: tasks map 1:1 to input partitions, so adding an instance moves whole tasks and restores their RocksDB state from changelog topics. Since Kafka 4.2 the broker can compute those assignments itself (`group.protocol=streams`, KIP-1071), which makes rebalances faster and steadier than the client-side classic protocol. In Kafka 4.4 it supports the built-in sticky assignor, custom assignors and static membership, but not warmup tasks or rack-aware assignment. A classic-to-streams group migration is offline only (stop every member first) and is safe from 4.2.1.
 
 ### 6.6 Backpressure
 
@@ -538,7 +544,7 @@ Backpressure is a **symptom**, and treating it as the problem to fix (rather tha
 
 | Engine | State backend | Exactly-once mechanism | Latency floor | Rescaling story | SQL support | Operational cost | What breaks first under load |
 |---|---|---|---|---|---|---|---|
-| **Apache Flink** | Heap or embedded RocksDB, incremental checkpoints (§6.4) | Barrier-based checkpointing + Sink V2 two-phase commit (§6.2-6.3) | Single-digit ms to low seconds, bound by checkpoint interval | Key-group redistribution via savepoint restart (§6.5) — no live rescale without one | Flink SQL / Table API, full windowed SQL over streams | Highest — dedicated cluster (JobManager/TaskManagers), savepoint discipline, checkpoint/alignment tuning | Checkpoint alignment stalling under sustained backpressure (fixed by unaligned checkpoints, §6.2) |
+| **Apache Flink** | Heap or embedded RocksDB, incremental checkpoints (§6.4) | Barrier-based checkpointing + Sink V2 two-phase commit (§6.2-6.3) | Single-digit ms to low seconds, bound by checkpoint interval | Key-group redistribution on a restart from a checkpoint or savepoint (§6.5); the adaptive scheduler automates the restart, but there is no in-place rescale | Flink SQL / Table API, full windowed SQL over streams | Highest — dedicated cluster (JobManager/TaskManagers), savepoint discipline, checkpoint/alignment tuning | Checkpoint alignment stalling under sustained backpressure (fixed by unaligned checkpoints, §6.2) |
 | **Kafka Streams** | Embedded RocksDB per instance, changelog-topic recovery | `processing.guarantee=exactly_once_v2` (Kafka transactions — [Kafka deep dive](../../backend/kafka_deep_dive/kafka_deep_dive.md)) | Single-digit ms to low seconds | Live rebalance across app instances, no savepoint step; `group.protocol=streams` (production-ready in Kafka 4.2) moves task assignment to the broker, and migrating a classic group is safe from 4.2.1 | ksqlDB, a separate product layered on top | Lower — a library in your app's own deployment, no separate cluster to run | A single hot partition/key, since parallelism is capped at partition count |
 | **Spark Structured Streaming** | Micro-batch state store, RocksDB provider since Spark 3.2 | Write-ahead log + idempotent sinks in micro-batch mode | Seconds in micro-batch; Real-Time Mode (Spark 4.1.0) runs sub-second, single-digit ms for stateless Scala queries | Repartition on a new job submission; no live rescale of a running query | Native Spark SQL / DataFrame API — the deepest SQL story of the four | Moderate — reuses a Spark cluster teams often already run for batch | Micro-batch scheduling overhead once the trigger interval drops toward sub-second |
 | **Cloud-managed** (AWS Managed Service for Apache Flink, GCP Dataflow, Confluent Cloud) | Provider-managed, typically RocksDB-backed underneath | Full, provider-guaranteed, mechanism abstracted away from the user | Single-digit ms to low seconds | Provider-managed autoscaling, abstracted away | Inherits the underlying engine's SQL (Flink SQL, Beam SQL) | Lowest engineering overhead, highest per-unit cost; no cluster to operate, less tuning control | Provider-side quota or scaling limits, not a mechanism you tune directly |
@@ -601,7 +607,7 @@ The choice rarely comes down to raw throughput — all four rows in this table s
 
 ## 11. Technologies & Tools
 
-- **Apache Flink** — the reference engine for this module's mechanics (checkpointing, watermarks, Sink V2, RocksDB state backend); current stable line is Flink 2.x (2.3.0, June 2026), which raised the JVM baseline to Java 17 and reworked disaggregated state management.
+- **Apache Flink** — the reference engine for this module's mechanics (checkpointing, watermarks, Sink V2, RocksDB state backend); current stable line is Flink 2.x (2.3.1, December 2026), which raised the JVM baseline to Java 17 and reworked disaggregated state management.
 - **Kafka Streams** — a Java library (not a cluster) embedded in the application, giving stream-table duality (`KStream`/`KTable`) and exactly-once via `processing.guarantee=exactly_once_v2`; owned in depth by the [Kafka deep dive](../../backend/kafka_deep_dive/kafka_deep_dive.md).
 - **Spark Structured Streaming** — micro-batch streaming on the same engine and DataFrame API as Spark's batch jobs, with a RocksDB-backed state store (since Spark 3.2) for large stateful aggregations; Real-Time Mode (Spark 4.1.0, December 2025, SPARK-53736) adds sub-second processing, down to single-digit ms for stateless queries, with Scala stateless support first.
 - **Apache Beam** — a portable programming model (windowing + watermark + trigger + accumulation, §4.3) that compiles down to a chosen runner (Flink, Spark, Google Cloud Dataflow); useful when the pipeline logic needs to be engine-agnostic.
@@ -642,7 +648,7 @@ No — under a Lambda design (§4.4) this disagreement is expected, not a bug: t
 
 Lambda runs two independent pipelines (a fast, approximate stream path and a slow, exact batch path) reconciled at serving time; Kappa runs one streaming pipeline and achieves "batch reprocessing" by replaying the raw log through that same job (§4.4). The deciding question is whether a downstream consumer needs the result reproducible from raw data with **zero** trust placed in any streaming-layer approximation — a watermark cutoff, a bounded dedup cache, a windowing edge case. Billing and regulatory reporting typically answer yes and earn Lambda's second codepath; a live dashboard or a monitoring metric typically answers no and stays on the cheaper, single-pipeline Kappa path. The [ad-click case study §4.4](../case_studies/design_ad_click_aggregation.md) works this exact decision end to end for a real billing pipeline.
 
-**Q: Walk through how Flink's checkpointing achieves fault tolerance without stopping the stream.**
+**Q: How does Flink's checkpointing achieve fault tolerance without stopping the stream?**
 **Short:** A checkpoint barrier flows through the job graph like a record, and each operator snapshots when it passes.
 
 The checkpoint coordinator injects a **barrier** — a special marker, not a data record — into the stream at the source; the barrier flows through the job graph exactly like a normal record would, and each operator, on receiving it, snapshots its own state to durable storage at that instant, then forwards the barrier downstream (§6.2's diagram). Because the barrier travels with the stream rather than stopping it, upstream operators keep processing new records past the barrier while downstream operators are still catching up to it — the snapshot is a distributed, consistent cut of the whole job graph's state at "the moment the barrier passed," achieved without a global pause. Once every operator, source through sink, has acknowledged its own snapshot for barrier N, the checkpoint is complete, and the job can recover from exactly that point after any single failure.
@@ -660,7 +666,7 @@ A stream (an ordered sequence of facts) and a table (the latest value per key) a
 **Q: Why does rescaling a Flink job redistribute key groups instead of individual keys?**
 **Short:** Keyed state is pre-partitioned into a fixed number of key groups, and rescaling reassigns whole groups, not keys.
 
-Because keyed state was never partitioned key-by-key in the first place — every possible key hashes into one of a fixed number of **key groups** (set by `maxParallelism` when the job is first deployed), and each parallel task owns a contiguous range of those groups. Rescaling from, say, 4 to 8 task instances just reassigns which instances own which ranges of key groups — a bounded, predictable redistribution — rather than recomputing an arbitrary scatter of individual keys across new instances. The direct consequence: `maxParallelism` should be set deliberately and generously at first deployment, because lowering it later requires a full restart from a savepoint with state migration, unlike ordinary parallelism, which can be changed freely within the `maxParallelism` ceiling.
+Because keyed state was never partitioned key-by-key in the first place — every possible key hashes into one of a fixed number of **key groups** (set by `maxParallelism` when the job is first deployed), and each parallel task owns a contiguous range of those groups. Rescaling from, say, 4 to 8 task instances just reassigns which instances own which ranges of key groups — a bounded, predictable redistribution — rather than recomputing an arbitrary scatter of individual keys across new instances. The direct consequence: `maxParallelism` should be set deliberately and generously at first deployment, because changing it later means rewriting the savepoint offline with the State Processor API (a restore with a different value fails), unlike ordinary parallelism, which can be changed freely within the `maxParallelism` ceiling.
 
 **Q: A job's backpressure metric is consistently high — is backpressure itself the bug to fix?**
 **Short:** No — backpressure is the alarm, not the fault; the fix is finding and scaling the actual bottleneck operator it's protecting.
@@ -708,7 +714,7 @@ Because a Kafka transaction's exactly-once guarantee (see the [Kafka deep dive �
 
 - **Default to event time unless the metric is explicitly about the system's own real-time behavior.** Processing time is the exception that needs justifying, not the default (§3).
 - **Always wire a destination for late data, even if it's "do nothing yet."** A side output that's unused today is a monitored, visible gap; no side output at all is a silent, undetectable one (§10).
-- **Set `maxParallelism` deliberately and generously at first deployment.** It can only be lowered later via a full state-migrating restart from a savepoint, unlike ordinary parallelism (§6.5).
+- **Set `maxParallelism` deliberately and generously at first deployment.** Changing it later means rewriting the savepoint offline with the State Processor API, unlike ordinary parallelism (§6.5).
 - **Pair every "close on gap" mechanism (session windows, custom idle logic) with an independent, hard state-TTL backstop.** Never let a single, data-dependent trigger be the only thing bounding state size (§10).
 - **Treat a chronic backpressure metric as a pointer to the true bottleneck, not the fault to silence.** Use per-operator backpressure ratios to find which operator to scale (§6.6).
 - **Design every downstream consumer of a replayable (Kappa) stream as an idempotent upsert by `(window, key)`, from day one.** Retrofitting this after the first replay is how a bug fix turns into a double-counting incident (§10).

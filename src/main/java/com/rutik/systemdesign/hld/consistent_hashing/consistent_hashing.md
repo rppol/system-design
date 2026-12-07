@@ -5,7 +5,7 @@
 **Consistent hashing** is a distributed hashing technique that minimizes the number of keys that need to be remapped when the number of nodes in a distributed system changes (nodes added or removed).
 
 It is a foundational algorithm in:
-- Distributed caches (Memcached, Redis Cluster)
+- Distributed caches (Memcached client libraries such as ketama; Redis Cluster uses a related fixed hash-slot scheme)
 - Distributed databases (Amazon Dynamo, Apache Cassandra, Riak)
 - Load balancers
 - Content delivery networks
@@ -18,7 +18,7 @@ The core insight: by mapping both nodes and keys to the same circular space, onl
 
 > **One-line analogy**: Consistent hashing is like arranging restaurants around a circular city map — when a new restaurant opens (node added), only nearby customers need to change their favorite restaurant, not everyone in the city.
 
-**Mental model**: Naive hashing assigns each key to server `key % N`. When you add a server (N → N+1), every key remaps — massive cache misses and data rebalancing. Consistent hashing maps both keys and servers onto a ring. Each key goes to the nearest server clockwise. Adding a server only moves keys between the new server and its neighbor — only 1/N fraction of keys are affected. Virtual nodes ensure even distribution even with heterogeneous servers.
+**Mental model**: Naive hashing assigns each key to server `key % N`. When you add a server (N → N+1), every key remaps — massive cache misses and data rebalancing. Consistent hashing maps both keys and servers onto a ring. Each key goes to the nearest server clockwise. Adding a server only moves keys between the new server and its neighbor — only about 1/(N+1) of keys are affected. Virtual nodes ensure even distribution even with heterogeneous servers.
 
 **Why it matters**: Consistent hashing enables adding/removing cache nodes (or distributed storage nodes) with minimal disruption. It's used in Cassandra, DynamoDB, Memcached, and CDN routing. Without it, horizontal scaling of caches and distributed storage would cause thundering herds of cache misses on every topology change.
 
@@ -57,7 +57,7 @@ hash(A) = 10 --> 10 % 4 = 2 --> Server 2  (MOVED from Server 1)
 hash(B) = 20 --> 20 % 4 = 0 --> Server 0  (MOVED from Server 2)
 hash(C) = 30 --> 30 % 4 = 2 --> Server 2  (MOVED from Server 0)
 hash(D) = 40 --> 40 % 4 = 0 --> Server 0  (MOVED from Server 1)
-hash(E) = 50 --> 50 % 4 = 2 --> Server 2  (MOVED from Server 2, stayed!)
+hash(E) = 50 --> 50 % 4 = 2 --> Server 2  (stayed on Server 2)
 ```
 
 **Nearly all keys are remapped.** In a distributed cache with millions of keys, this means:
@@ -222,7 +222,7 @@ Removing a node re-homed exactly the keys that pointed at it. Under `% N` that s
             /                    \
            /                      \
    Key K3 (h=80)         Key K1 (h=210)
-   --> goes to Node A     --> goes to Node B
+   --> goes to Node A     --> goes to Node C
           \                       /
            \                     /
             Node D (h=300)  Node C (h=250)
@@ -323,7 +323,7 @@ flowchart LR
     class d2 train
 ```
 
-Only the arc between B and the new Node D — keys in `(100, 150]` — migrates: roughly 1/4 of B's previous keys, matching the theoretical 1/(N+1) bound.
+Only the arc between Node A and the new Node D — keys in `(100, 150]` — migrates, all of it from B: half of B's previous arc `(100, 200]`. With many vnodes the arcs even out, and the move averages the theoretical 1/(N+1) of all keys.
 
 ### Removing a node (failure or decommission):
 
@@ -365,7 +365,7 @@ BEFORE removing Node B:
 
        A           B           C
     (pos:100)   (pos:200)   (pos:300)
-       |     <B>    |     <B>    |
+       |     <B>    |     <C>    |
   ...--+---+---+---+---+---+---+--...
           K1  K2   K3  K4
 
@@ -377,7 +377,7 @@ AFTER removing Node B:
        |          <C>          |
   ...--+---+---+---+---+---+---+--...
           K1  K2   K3  K4
-               ^---^---- K2, K3 now go to C
+          ^---^---- K1, K2 now go to C
 ```
 
 ---
@@ -447,7 +447,7 @@ Ring: -[A1]-[B1]-[C1]-[A2]-[B2]-[C2]-[A3]-[B3]-[C3]-...
 ### Configuring vnode count:
 
 - **Amazon Dynamo**: many tokens per node. The paper's final scheme ("Strategy 3") divides the ring into `Q` equal-sized partitions and gives each of `S` nodes `Q/S` tokens, so vnode count falls out of the cluster size rather than being a fixed constant. The paper does not name a single number.
-- **Apache Cassandra**: configurable via `num_tokens`. The default was 256 through Cassandra 2.x; 4.0 introduced a deterministic token allocator and lowered the default to **16**, which reaches comparable balance with far less repair and gossip overhead.
+- **Apache Cassandra**: configurable via `num_tokens`. The default was 256 through Cassandra 3.x; 4.0 turned on the deterministic token allocator by default (`allocate_tokens_for_local_replication_factor: 3`) and lowered the default to **16**, which reaches comparable balance with far less repair and gossip overhead.
 - **More vnodes**: better load balance, but more overhead (ring size, rebalancing tracking).
 - **Fewer vnodes**: less overhead, but uneven distribution.
 
@@ -506,22 +506,22 @@ When the ring topology changes (node added/removed), only a subset of keys need 
 sequenceDiagram
     participant N as New Node N
     participant Ring as Ring / Coordinator
-    participant P as Predecessor Node
+    participant S as Successor Node
 
     N->>Ring: Announce position P
-    Ring-->>P: New node detected at P
-    P->>P: Identify keys in (pred_of_N, P]
-    P->>N: Transfer owned keys
-    N-->>P: Transfer complete
+    Ring-->>S: New node detected at P
+    S->>S: Identify keys in (pred_of_N, P]
+    S->>N: Transfer owned keys
+    N-->>S: Transfer complete
     N->>N: Begin serving requests<br/>for transferred keys
-    Note over P: Deletes transferred keys<br/>(immediately or lazily via TTL)
+    Note over S: Deletes transferred keys<br/>(immediately or lazily via TTL)
 ```
 
-The predecessor streams only the keys in its own `(predecessor, P]` arc to the new node — every other node on the ring is untouched during the handoff.
+The successor, which owned that arc until now, streams only the keys in `(pred_of_N, P]` to the new node — every other node on the ring is untouched during the handoff.
 
 ### Migration with vnodes:
 
-With vnodes, a new physical node places V virtual nodes on the ring. Each vnode receives keys from a different predecessor. Data migration happens from V different source nodes in parallel.
+With vnodes, a new physical node places V virtual nodes on the ring. Each vnode receives keys from a different previous owner (the successor of its position). Data migration happens from V different source nodes in parallel.
 
 ```mermaid
 flowchart LR
@@ -544,7 +544,7 @@ flowchart LR
     class av1,av2,av3,newNode train
 ```
 
-Each of the new node's 3 vnodes pulls from a different predecessor, so the transfers run concurrently instead of bottlenecking on one source node.
+Each of the new node's 3 vnodes pulls from a different previous owner, so the transfers run concurrently instead of bottlenecking on one source node.
 
 This is a significant advantage: migration bandwidth is distributed across many nodes rather than one overloaded source.
 
@@ -559,6 +559,7 @@ The ring is implemented as a sorted map from integer position to node identifier
 ### Java Pseudocode
 
 ```java
+import java.util.Map;
 import java.util.TreeMap;
 import java.security.MessageDigest;
 
@@ -721,7 +722,7 @@ The Dynamo paper is one of the most influential system design papers. DynamoDB, 
 
 ### Apache Cassandra
 
-Cassandra uses consistent hashing with configurable vnodes (`num_tokens`, default **16** since 4.0; it was 256 in the 2.x era, before the deterministic token allocator arrived). Key choices:
+Cassandra uses consistent hashing with configurable vnodes (`num_tokens`, default **16** since 4.0; it was 256 through 3.x, before the deterministic token allocator became the default). Key choices:
 - Uses the Murmur3 partitioner for **speed**, not for better distribution — MD5's cryptographic strength is unnecessary here and Murmur3 hashes 3-5x faster with comparable uniformity.
 - Token assignment is managed by the Cassandra cluster itself (vnodes).
 - Replication factor (RF) configurable per keyspace; keys replicate to RF consecutive ring owners.
@@ -934,92 +935,90 @@ A network partition leaves each side with a plausible-looking ring covering the 
 
 ## 12. Interview Questions with Answers
 
-**Q1: What is the problem with using `hash(key) % N` for distributed systems?**
+**Q: What is the problem with using `hash(key) % N` for distributed systems?**
 **Short:** Plain hash(key) % N remaps nearly all keys when N changes, triggering a thundering herd of cache misses.
 
 When N changes (node added or removed), nearly all keys remap to different nodes — going from N to N+1 servers moves `N/(N+1)` of them. For a distributed cache this means a thundering herd of cache misses simultaneously hitting the backend database, causing overload and cascading failures.
 
-**Q2: How does consistent hashing solve the remapping problem?**
+**Q: How does consistent hashing solve the remapping problem?**
 **Short:** Consistent hashing maps nodes and keys onto a ring, so adding or removing a node only moves 1/N of the keys.
 
 Both nodes and keys are mapped to the same circular hash space. A key is assigned to the first node clockwise from its hash position. When a node is added, only keys in the arc immediately preceding it move (to the new node). When a node is removed, only its keys move (to the next node). Total disruption is O(1/N) — the theoretical minimum.
 
-**Q3: What happens when a node is added to a consistent hash ring?**
-**Short:** Adding a node to the ring only migrates the keys in the arc between its predecessor and its own position.
+**Q: What happens when a node is added to a consistent hash ring?**
+**Short:** Adding a node to the ring only migrates the keys in the arc between its predecessor and its own position, taken from its successor.
 
-The new node's position on the ring is determined by hashing its ID. It takes ownership of keys in the arc between its predecessor and its position. Only those keys need to migrate from the predecessor to the new node. All other nodes are unaffected.
+The new node's position on the ring is determined by hashing its ID. It takes ownership of keys in the arc between its predecessor and its position. Only those keys need to migrate from the successor (the arc's previous owner) to the new node. All other nodes are unaffected.
 
-**Q4: What are virtual nodes and why are they needed?**
+**Q: What are virtual nodes and why are they needed?**
 **Short:** Virtual nodes give each physical node many ring positions, evening out load that raw hashing would leave uneven.
 
-Virtual nodes (vnodes) are multiple positions on the ring assigned to each physical node. With only a few physical nodes, the ring arc sizes are highly uneven due to hash collisions — one node might own 60% of the ring. Vnodes distribute each physical node's ownership across many small arcs, resulting in even load distribution. ketama, the reference Memcached client implementation, uses 160 points per server.
+Virtual nodes (vnodes) are multiple positions on the ring assigned to each physical node. With only a few physical nodes, the ring arc sizes are highly uneven because positions are placed at random — one node might own 60% of the ring. Vnodes distribute each physical node's ownership across many small arcs, resulting in even load distribution. ketama, the reference Memcached client implementation, uses 160 points per server.
 
-**Q5: What is the time complexity of a lookup in a consistent hash ring?**
+**Q: What is the time complexity of a lookup in a consistent hash ring?**
 **Short:** A consistent-hash ring lookup runs in O(log(N*V)) time via binary search over a sorted ring structure.
 
 O(log(N * V)) where N is the number of physical nodes and V is the number of virtual nodes per physical node. The ring is a sorted data structure (TreeMap / sorted array); lookup uses binary search to find the first node at or after the key's hash position.
 
-**Q6: How do you handle replication in consistent hashing?**
+**Q: How do you handle replication in consistent hashing?**
 **Short:** Replication stores each key on the next R distinct physical nodes clockwise from its primary, the preference list.
 
 Store copies on the next R distinct physical nodes clockwise from the primary — the Dynamo paper calls this set the preference list. For a key mapping to node A with RF=3, the key is also stored on nodes B and C (the next two clockwise), and reads and writes require a quorum of `floor(RF/2) + 1` nodes. Two details bite in practice: with vnodes you must skip successor positions that belong to a physical node already in the set, or your three "replicas" land on one machine; and rack- or AZ-aware placement (Cassandra's NetworkTopologyStrategy) further skips positions in a rack already represented, so the replica set is derived from the ring but is not simply the next R ring entries.
 
-**Q7: What is a hotspot in consistent hashing and how do you mitigate it?**
+**Q: What is a hotspot in consistent hashing and how do you mitigate it?**
 **Short:** A hotspot is one node getting disproportionate traffic from uneven arcs or popularity skew, fixed by vnodes or splitting.
 
 A hotspot occurs when a single node receives disproportionate traffic, either due to uneven ring arc sizes (mitigated by vnodes) or because certain keys are much more popular than others (popularity skew). For popular keys, solutions include: key splitting (appending a shard suffix), maintaining a dedicated hot-key cache tier, or application-level rate limiting.
 
-**Q8: How does consistent hashing compare to Rendezvous hashing?**
+**Q: How does consistent hashing compare to Rendezvous hashing?**
 **Short:** Rendezvous hashing balances load without vnodes but costs O(N) per lookup versus the ring's O(log N).
 
 Both achieve O(1/N) key disruption on node changes. Rendezvous hashing has better natural load balance without needing vnodes, but has O(N) lookup cost (must score all nodes per key). Consistent hashing with vnodes has O(log N) lookup and is preferred for large clusters. Rendezvous hashing suits CDN routing where N is small.
 
-**Q9: Why does Cassandra use Murmur3 instead of MD5 for hashing?**
+**Q: Why does Cassandra use Murmur3 instead of MD5 for hashing?**
 **Short:** Cassandra uses Murmur3 over MD5 purely for speed, since neither offers Cassandra a distribution advantage.
 
 Murmur3 is chosen for speed, not for better distribution — Cassandra documents a 3-5x performance improvement over the MD5-based RandomPartitioner. Both partitioners spread partition keys equally well; MD5 has no clustering bias to fix. What Murmur3 removes is cryptographic work Cassandra never needed: an attacker cannot meaningfully bias partition placement, so paying MD5's cost on every read and write is pure overhead. SHA-1/SHA-256 are slower still for the same non-benefit, which is why no partitioner uses them.
 
-**Q10: How do you handle heterogeneous nodes (different hardware capacities) in a consistent hash ring?**
+**Q: How do you handle heterogeneous nodes (different hardware capacities) in a consistent hash ring?**
 **Short:** Heterogeneous nodes get vnodes assigned proportionally to capacity, so a bigger node owns a bigger arc.
 
 Assign vnodes proportionally to the node's capacity. A node with 2x the RAM and CPU receives 2x the number of virtual nodes, so it naturally owns twice the arc space and handles twice the traffic. This is supported natively in Cassandra via manual token assignment or proportional vnode allocation.
 
-**Q11: How would you implement a consistent hash ring in production? What monitoring would you set up?**
+**Q: How would you implement a consistent hash ring in production? What monitoring would you set up?**
 **Short:** A production ring is a TreeMap keyed by hash position, monitored for per-node arc size and rebalancing time.
 
 Implement using a TreeMap keyed by hash position. Monitor: (a) arc size per physical node — alert if any node owns more than 2x its fair share; (b) actual request distribution vs expected distribution; (c) rebalancing duration when nodes join/leave; (d) key migration throughput. Use Murmur3, 150–256 vnodes, and test ring balance distribution before deploying to production.
 
-**Q12: What happens during a network partition in a consistent hash ring?**
+**Q: What happens during a network partition in a consistent hash ring?**
 **Short:** Consistent hashing only handles data placement, not consistency; partitions still need gossip and quorum reads/writes.
 
 Consistent hashing defines data placement but not consistency guarantees. During a partition, different nodes may disagree on ring membership. Systems like Dynamo/Cassandra use gossip protocols for eventual membership convergence and quorum reads/writes to tolerate node unavailability. The ring itself does not provide consistency — the application layer (quorum, vector clocks, conflict resolution) handles split-brain scenarios.
 
-**Q13: Why would you choose a composite partition key like `(user_id, day_bucket)` over a raw `user_id` or a random UUID for a time-series events table?**
+**Q: Why would you choose a composite partition key like `(user_id, day_bucket)` over a raw `user_id` or a random UUID for a time-series events table?**
 **Short:** A composite key like (user_id, day_bucket) bounds partition size and avoids the scatter-gather cost of a raw UUID key.
 
 A raw `user_id` creates unbounded partitions for power users, while a random UUID scatters every read across the cluster. Without a shared partition key to route on, a UUID-keyed table turns "get this user's events" into a scatter-gather query across every node instead of a single-partition lookup. The Cassandra ring case study's Key Design Decision #3 bounds this by combining `user_id` with a `day_bucket`, capping each partition at roughly one user's daily event volume (~50 KB) — small enough to avoid hotspots, large enough that a "get today's events for this user" query still lands on a single partition. Compute expected partition size at your target retention and write rate before picking the bucket granularity — hourly versus daily buckets change partition size by 24x.
 
-**Q14: A cluster configured with only 8 vnodes per physical node saw one node hold 31% of the data — why, and how do you fix it?**
+**Q: A cluster configured with only 8 vnodes per physical node saw one node hold 31% of the data — why, and how do you fix it?**
 **Short:** Too few vnodes leaves ownership uneven since each node has only a handful of randomly placed ring arcs.
 
 Too few vnodes means each node's ownership is just a handful of randomly-placed arcs, which stay uneven until you have many of them. The consistent-hashing Cassandra case study hit exactly this: 8 vnodes per node was chosen "for faster repair," but one node ended up owning 31% of the ring, hit its disk-IOPS limit, and p99 latency spiked to 200ms. The fix was raising vnode count to 256 — the module's vnode-count chart shows load std dev dropping from 45% at 1 vnode to 3% at 256 — and decommissioning the hot node so the cluster could rebalance, which took roughly 6 hours. Vnode count is a balance-vs-overhead dial: too few causes hotspots like this one, while too many (4096+) increases gossip and repair overhead for diminishing balance gains.
 
-**Q15: How does Redis Cluster's hash-slot design differ from a classic consistent-hash ring?**
+**Q: How does Redis Cluster's hash-slot design differ from a classic consistent-hash ring?**
 **Short:** Redis Cluster uses 16,384 fixed, explicitly assigned hash slots instead of virtual-node ring positions.
 
-Redis Cluster divides the keyspace into a fixed 16,384 hash slots instead of a continuous ring. Each key maps to a slot via `CRC16(key) % 16384`, and each node owns an explicit, administrator-assigned range of slots rather than deriving ownership from virtual-node ring positions. This is simpler to operate — you can query which node owns slot 12182 directly — but it loses the ring's automatic "add a node, only 1/(N+1) of keys move" property, since slot migration is a manual (or externally orchestrated) `MIGRATE` operation per slot. It achieves similar minimal-disruption results to a ring in practice, but through explicit slot ownership rather than hash-position math, trading automation for operational transparency.
+Redis Cluster divides the keyspace into a fixed 16,384 hash slots instead of a continuous ring. Each key maps to a slot via `CRC16(key) % 16384`, and each node owns an explicit, administrator-assigned range of slots rather than deriving ownership from virtual-node ring positions. This is simpler to operate — you can query which node owns slot 12182 directly — but it loses the ring's automatic "add a node, only 1/(N+1) of keys move" property, since slot migration is a manual (or externally orchestrated) operation per slot: `MIGRATE` moves the slot's keys one batch at a time, and Valkey 9.0 adds atomic slot migration that moves a whole slot in one step. It achieves similar minimal-disruption results to a ring in practice, but through explicit slot ownership rather than hash-position math, trading automation for operational transparency.
 
 **Q: What is consistent hashing with bounded loads, and what does the balancing factor actually trade away?**
 **Short:** Bounded-load consistent hashing caps every node near the average load, trading cache locality for balance.
 
 It caps every node at `c = 1 + epsilon` times the cluster's average load, and the walk simply continues clockwise past any node already at its ceiling. Because every client applies the same deterministic rule to the same ring state, they all agree on where an overflowing key lands — no coordination needed. The Hotspot Problem section explains why this is different from the other four fixes: salting, dedicated hot-key tiers and per-key rate limits all require you to *identify* the hot key first, whereas bounded load caps the damage from any key distribution. Mirrokni, Thorup and Zadimoghaddam (arXiv:1608.01350) show the cost is bounded too — node addition or removal moves only `O(1/epsilon^2)` times as many keys as plain consistent hashing for `epsilon <= 1`. The tradeoff is cache locality: a `c` near 1 forces near-perfect balance but constantly spills keys off their natural node, which is exactly the locality the ring existed to provide, so both Envoy (`hash_balance_factor`, typical 120-200) and HAProxy (`hash-balance-factor`, reasonable 125-200) point you at roughly 1.25-1.5. It does not help with a single key hotter than one node's whole capacity — one key is indivisible, so that case still needs salting or a replicated local cache.
 
-**Q16: Salting a hot key spreads its writes across multiple shards — what does that cost you on the read path?**
+**Q: Salting a hot key spreads its writes across multiple shards — what does that cost you on the read path?**
 **Short:** Salting a hot key turns one read into a scatter-gather across every shard the key was split into.
 
 Salting turns one logical key into several physical keys, so a single GET becomes a scatter-gather read across every shard. The Hotspot Problem section's key-splitting fix appends a random suffix before hashing (`hash("celebrity_user_123_" + random_suffix(0, num_shards))`), which requires the application to know the shard count and merge the scattered results back into one value. This moves cost rather than eliminating it: a hot key that used to cost one GET now costs `num_shards` parallel GETs plus an application-side merge, and any change to the shard count means re-salting existing data. Reserve salting for keys specifically detected as hot — the module's dedicated hot-key handling suggests a >1000 req/sec threshold — rather than applying it preemptively, since most keys don't need the scatter-gather overhead it introduces.
-
----
 
 ---
 
@@ -1029,7 +1028,7 @@ Salting turns one logical key into several physical keys, so a single GET become
 With randomly placed tokens, use 150–256 virtual nodes per physical node; more than 256 provides diminishing returns on distribution while increasing ring management overhead. With a deterministic token allocator, start far lower — Cassandra 4.0+ defaults `num_tokens` to 16 for exactly this reason. Either way, tune on the actual standard deviation of key distribution observed in production, not on the default.
 
 ### Replication Factor
-Set replication factor (RF) to 3 for production systems. RF=3 tolerates 2 simultaneous node failures while still achieving a read/write quorum of 2. Never use RF=1 in production.
+Set replication factor (RF) to 3 for production systems. RF=3 keeps a read/write quorum of 2 through one node failure, and keeps the data (but not quorum) through two. Never use RF=1 in production.
 
 ### Hash Function
 Prefer Murmur3 or xxHash over MD5 or SHA-1. The reason is speed, not distribution quality: MD5 spreads keys uniformly, but its cryptographic strength buys you nothing here and costs 3-5x the CPU on a path executed on every lookup. Pick a non-cryptographic hash with good avalanche and a deterministic definition across platforms and language bindings.
@@ -1095,7 +1094,7 @@ Ring:
   [C1_2]-[C2_2]-[C3_2]-...(160 vnodes per node)
 
 Add Node C9 (with 160 vnodes):
-  Each vnode of C9 takes ownership from its predecessor.
+  Each vnode of C9 takes ownership from its successor (the previous owner).
   Expected fraction moved: 1/(8+1) = ~11%
 
 500,000 * 0.11 = 55,000 cache misses/sec
@@ -1108,21 +1107,21 @@ Database comfortably handles this with headroom.
 sequenceDiagram
     participant C9 as New Node C9
     participant RM as Ring Mgmt Service
-    participant Pred as Predecessor Nodes
+    participant Prev as Previous Owners
     participant Cli as Client Libraries
 
     Note over C9: Provisioned, not yet on ring
     C9->>RM: Announce C9 (160 vnodes)
-    RM->>Pred: New vnodes at positions P...
-    Pred->>Pred: Identify keys in (pred_pos, P]
-    Pred->>C9: Replicate owned keys
+    RM->>Prev: New vnodes at positions P...
+    Prev->>Prev: Identify keys in (pred_pos, P]
+    Prev->>C9: Replicate owned keys
     C9-->>RM: Replication verified<br/>for all 160 vnodes
     RM->>RM: Mark C9 active in ring
     RM-->>Cli: Ring view updated (gossip)
-    Note over Pred: Deletes migrated keys<br/>lazily (or on TTL)
+    Note over Prev: Deletes migrated keys<br/>lazily (or on TTL)
 ```
 
-Replication runs per-vnode against each of C9's 160 predecessors; only after every vnode's transfer is verified does the ring management service mark C9 active and gossip the new view to clients.
+Replication runs per-vnode against the previous owner of each of C9's 160 vnodes; only after every vnode's transfer is verified does the ring management service mark C9 active and gossip the new view to clients.
 
 ### Outcome:
 
@@ -1169,8 +1168,6 @@ That is the whole reason this is an availability problem and not a housekeeping 
 ```
 
 Note the second row is still marginally above the 50,000 q/s ceiling on paper — that is exactly why the guidance is to add 1–2 nodes at a time and watch. The arithmetic gives you the size of the risk; it does not remove it.
-
----
 
 ---
 
@@ -1221,8 +1218,8 @@ The coordinator hashes the partition key to a token and routes to the ring posit
 
 ### Key Design Decisions
 
-1. **256 vnodes per physical node** — With 20 nodes × 256 vnodes = 5120 token ranges, std dev of arc size is ~6% of mean. With only 1 vnode per node, std dev would be ~22% — one node would own 30%+ of data.
-   - *Alternative rejected*: 16 vnodes (the Cassandra 4.0+ default). Lower repair amplification but worse balance for clusters this small.
+1. **256 vnodes per physical node** — With 20 nodes × 256 vnodes = 5120 token ranges, std dev of arc size is ~6% of mean. With only 1 vnode per node, std dev would be ~100% of mean, so the largest node would own about 3-4x its 5% fair share.
+   - *Alternative rejected*: 16 vnodes with the token allocator (the Cassandra 4.0+ default). Lower repair amplification, but balance depends on the allocator's replication-factor setting matching every keyspace, and changing `num_tokens` later needs a new-datacenter migration.
 
 2. **Murmur3 partitioner over RandomPartitioner (MD5)** — Murmur3 hashes ~3x faster than MD5 (cryptographic overhead unnecessary). At 80k writes/sec the CPU saving is ~8% per node.
    - *Alternative rejected*: ByteOrderedPartitioner enables range scans but causes catastrophic hot spots on monotonic keys (timestamp, user_id auto-increment).
@@ -1245,7 +1242,7 @@ Token assignment with vnodes (Cassandra `cassandra.yaml`):
 
 ```yaml
 cluster_name: 'event-analytics'
-num_tokens: 16
+num_tokens: 256
 partitioner: org.apache.cassandra.dht.Murmur3Partitioner
 endpoint_snitch: GossipingPropertyFileSnitch
 seed_provider:
@@ -1276,7 +1273,7 @@ CREATE TABLE events.user_events (
                     'compaction_window_unit': 'DAYS'};
 ```
 
-Token-aware client routing (Java DataStax driver):
+Token-aware client routing (Apache Cassandra Java driver):
 
 ```java
 CqlSession session = CqlSession.builder()
@@ -1323,27 +1320,27 @@ session.execute(ps.bind(userId, today, Instant.now(), "click", json));
 
 3. **Hot partition: events keyed only by `date:2024-01-01`** — Broken: a daily-aggregate job wrote all events to a single partition key. That partition grew to 8 GB, compaction blocked the node, write latency spiked. Fix: salt the key with `date:2024-01-01:bucket_<0..15>` to spread writes across 16 partitions, then aggregate downstream.
 
-4. **Cross-AZ replication lag during network blips** — Broken: assumed RF=3 across AZs meant zero data loss. A 30s cross-AZ network blip caused hinted handoff to fill disk on one node, taking it down. Fix: monitor `pending_hints_size`, alert > 1 GB, and tune `max_hint_window_in_ms` (default 3h is too long for large clusters).
+4. **Cross-AZ replication lag during network blips** — Broken: assumed RF=3 across AZs meant zero data loss. A 30s cross-AZ network blip caused hinted handoff to fill disk on one node, taking it down. Fix: monitor `pending_hints_size`, alert > 1 GB, and tune `max_hint_window` (default 3h is too long for large clusters).
 
 ### Interview Discussion Points
 
-**Q1: Why 256 vnodes specifically? Why not 4096?**
+**Q: Why 256 vnodes specifically? Why not 4096?**
 Empirically, 256 vnodes give std dev ~6% on a 20-node cluster — diminishing returns above that. More vnodes increase repair time (more Merkle trees), gossip overhead, and streaming complexity. Cassandra 4.0 lowered default to 16 due to repair-amplification issues, but 256 remains right for clusters that prioritize balance over repair speed.
 
-**Q2: How does Cassandra route a write to the correct replica set?**
-The coordinator computes `token = murmur3(partition_key)`, finds the first vnode clockwise on the ring, and identifies the next RF-1 distinct physical nodes (skipping replicas of the same node) as the replica set. The DataStax client driver replicates this logic so it can send the write directly to a node in the replica set, saving one hop.
+**Q: How does Cassandra route a write to the correct replica set?**
+The coordinator computes `token = murmur3(partition_key)`, finds the first vnode clockwise on the ring, and identifies the next RF-1 distinct physical nodes (skipping replicas of the same node) as the replica set. The Java driver replicates this logic so it can send the write directly to a node in the replica set, saving one hop.
 
-**Q3: What happens when you add a 21st node to a 20-node ring?**
+**Q: What happens when you add a 21st node to a 20-node ring?**
 The new node generates 256 random tokens, gossips them to peers, and streams the data for those tokens from current owners. Only ~1/21 of data moves (the new node's share). Other nodes' data is untouched. Total bootstrap time ~90 min for 500 GB; cluster serves reads/writes throughout.
 
-**Q4: How does rack-awareness (NetworkTopologyStrategy) interact with consistent hashing?**
+**Q: How does rack-awareness (NetworkTopologyStrategy) interact with consistent hashing?**
 After computing the natural replica set from the ring, Cassandra adjusts replica selection to spread copies across racks/AZs. If two consecutive ring positions are in the same rack, it skips to the next ring position in a different rack. This guarantees rack-level fault tolerance without modifying the token ring itself.
 
-**Q5: How would you detect and resolve a hot partition?**
+**Q: How would you detect and resolve a hot partition?**
 Use `nodetool tablehistograms` to find partitions with abnormal size or read count. Set partition-size alerts at 100 MB. To resolve, redesign the partition key (add salt or time bucket), backfill data into new partitions, and dual-write during cutover. Cassandra 4.0+ also exposes per-partition metrics via `system_views`.
 
-**Q6: How does Cassandra handle a permanent node failure?**
+**Q: How does Cassandra handle a permanent node failure?**
 Use `nodetool removenode <host_id>` (or `assassinate` for unreachable nodes). The surviving replicas stream the dead node's ranges to other nodes that become new replicas to maintain RF=3. Hinted handoff covers writes during the gap. Anti-entropy repair (`nodetool repair`) reconciles any divergence afterward.
 
-**Q7: Why does Cassandra use Murmur3 instead of a cryptographic hash?**
+**Q: Why does Cassandra use Murmur3 instead of a cryptographic hash?**
 Speed and distribution quality. Murmur3 is ~3x faster than MD5 with comparable uniformity for the non-adversarial workload of partition keys. Cryptographic resistance is irrelevant — an attacker cannot bias partition placement in a meaningful way. The CPU savings compound at high write rates (80k+/sec).

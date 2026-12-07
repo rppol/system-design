@@ -255,7 +255,7 @@ resource type — §8 works the numbers behind the ~5%/~20% bands above.*
 
 ## 6. How It Works — Detailed Mechanics
 
-### 6.1 The Flagship Broken → Fixed Pair: Redis `SETNX` Lock → Lease + Storage-Enforced Fencing Token
+### 6.1 The Flagship Broken → Fixed Pair: Redis `SET NX PX` Lock → Lease + Storage-Enforced Fencing Token
 
 **BROKEN — a naive distributed lock using only `SET key value NX PX ttl`:**
 
@@ -305,18 +305,20 @@ import uuid
 r = redis.Redis(host="cache.example.internal", port=6379)
 
 LOCK_SCRIPT = """
--- KEYS[1] = lock key, ARGV[1] = holder id, ARGV[2] = ttl ms
+-- KEYS[1] = lock key, KEYS[2] = token counter key, ARGV[1] = holder id, ARGV[2] = ttl ms
 local current = redis.call('GET', KEYS[1])
 if current == false then
     redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
-    return redis.call('INCR', KEYS[1] .. ':token')
+    return redis.call('INCR', KEYS[2])
 end
 return nil
 """
 
 def acquire_lease(resource_id: str, ttl_ms: int = 10_000):
     holder_id = str(uuid.uuid4())
-    token = r.eval(LOCK_SCRIPT, 1, f"lock:{resource_id}", holder_id, ttl_ms)
+    # The {hash tag} puts both keys in one Redis Cluster slot, so the script may touch both.
+    lock_key, token_key = f"lock:{{{resource_id}}}", f"lock:{{{resource_id}}}:token"
+    token = r.eval(LOCK_SCRIPT, 2, lock_key, token_key, holder_id, ttl_ms)
     if token is None:
         return None
     return holder_id, token  # token is monotonically increasing per resource_id
@@ -344,13 +346,13 @@ def process_payout(account_id: str, amount_cents: int) -> None:
 
 ```sql
 -- apply_payout_if_current: the write only succeeds if this token is
--- still the highest one this account has ever accepted. A resumed,
+-- not lower than the highest one this account has ever accepted. A resumed,
 -- long-paused caller with an old token loses this comparison every time.
 UPDATE accounts
 SET balance = :new_balance,
     last_fencing_token = :fencing_token
 WHERE account_id = :account_id
-  AND last_fencing_token < :fencing_token;
+  AND last_fencing_token <= :fencing_token;
 -- 0 rows affected => the caller's lease has been superseded; abort.
 ```
 
@@ -462,8 +464,10 @@ constantly during a flash sale.
 
 **DynamoDB conditional writes in production.** Used pervasively for "create if not exists"
 semantics (idempotent resource creation), optimistic locking on frequently-updated items,
-and distributed lock tables (the `amazon-dynamodb-lock-client` library implements a full
-lease-with-fencing-token lock on top of conditional writes and TTL).
+and distributed lock tables (the `amazon-dynamodb-lock-client` library implements a lease
+lock on top of conditional writes, with a record version number that each heartbeat
+changes; it does not fence the protected resource, so the caller still needs a storage-side
+check like §6.1).
 
 **S3 `If-None-Match` for exactly-once object creation.** Since the 2024 conditional-writes
 launch, pipelines that previously needed an external lock service (or accepted a race) to
@@ -471,14 +475,16 @@ guarantee "only the first writer of this key wins" — checkpoint files, dedup m
 files — can enforce that directly against S3 itself. [Verified: AWS "Amazon S3 now supports
 conditional writes," aws.amazon.com/about-aws/whats-new, August 2024.]
 
-**Postgres advisory locks in job schedulers.** Sidekiq, GoodJob, and River-style Postgres
-job queues use `FOR UPDATE SKIP LOCKED` to let N workers poll one table without contending
+**Postgres advisory locks in job schedulers.** GoodJob, Solid Queue, River, and Oban (all Postgres-backed
+job queues) use `FOR UPDATE SKIP LOCKED` to let N workers poll one table without contending
 on the same row, and advisory locks to guarantee singleton jobs (a nightly report that must
 run on exactly one node) without a separate coordination service.
 
 **etcd leases for leader election and locks.** etcd's lease API (grant, keep-alive, and a
 `mod_revision` that increases on every write) is the fencing-token mechanism underlying
-Kubernetes controller leader-election and `etcd`-backed distributed locks; see
+`etcd`-backed distributed locks. Kubernetes controller leader election uses a
+`coordination.k8s.io` Lease object instead: each renewal is an update guarded by the
+object's `resourceVersion`, which the API server maps to the etcd `mod_revision`; see
 [Consensus Algorithms §6–7](../consensus_algorithms/consensus_algorithms.md) for the
 consensus layer this sits on.
 
@@ -621,9 +627,9 @@ check.
 | etcd | Leases, distributed locks, `mod_revision` fencing | Kubernetes' coordination backbone; see [Consensus Algorithms §7](../consensus_algorithms/consensus_algorithms.md) |
 | ZooKeeper | Ephemeral znodes, sequential znodes, `zxid` fencing | Older but still common in Kafka-adjacent and Hadoop-ecosystem stacks |
 | DynamoDB | `ConditionExpression`, `TransactWriteItems` (100 items / 4MB) | No row locks — every write is conditional or unconditional by design |
-| Amazon S3 | `If-None-Match` / `If-Match` conditional `PutObject`/`CopyObject` | GA since August 2024; bucket-policy enforcement available since November 2024 |
+| Amazon S3 | `If-None-Match` / `If-Match` conditional `PutObject`/`CopyObject` | `If-None-Match` since August 2024, `If-Match` and bucket-policy enforcement since November 2024, `CopyObject` since October 2025 |
 | PostgreSQL | Row locks, `FOR UPDATE SKIP LOCKED`, advisory locks (`pg_advisory_xact_lock`) | `SKIP LOCKED` since 9.5; advisory locks need no extra schema |
-| Redis / Valkey | `SET NX PX`, Lua-scripted lease + token issuance, Redlock | Redis moved off BSD-3 to a dual RSALv2/SSPLv1 license in 2024 and added AGPLv3 as a third option with Redis 8 in 2025; **Valkey** (BSD-3, Linux Foundation fork) is now the default engine for new AWS ElastiCache/MemoryDB clusters and backs Google Cloud Memorystore for Valkey — treat Valkey as the default choice for new managed deployments, with Redis a viable option only where the AGPL terms are acceptable |
+| Redis / Valkey | `SET NX PX`, Lua-scripted lease + token issuance, Redlock | Redis moved off BSD-3 to a dual RSALv2/SSPLv1 license in 2024 and added AGPLv3 as a third option with Redis 8 in 2025; **Valkey** (BSD-3, Linux Foundation fork) is offered by AWS ElastiCache and MemoryDB at a lower price than their Redis OSS engine, and by Google Cloud Memorystore for Valkey. Treat Valkey as the default choice for new managed deployments, with Redis an option where its license terms are acceptable |
 | Apache Kafka | Partition-key ordering (queue-as-lock, §4.7) | One partition = one consumer = natural serialization per key |
 
 ---
@@ -640,7 +646,7 @@ client already acquired the lock and is also writing — both believe they're th
 holder. The fix is for the lock service to issue a monotonically increasing token with
 each grant, and for the *storage layer protecting the resource* — not the lock service —
 to reject any write whose token is lower than the highest one it has already accepted.
-See §6.1 for the worked SETNX-to-fencing fix.
+See §6.1 for the worked `SET NX PX`-to-fencing fix.
 
 **Q: What's wrong with checking "is this locked" in application code and then writing to the database?**
 **Short:** An application-level lock only constrains callers that go through that lock — every other writer bypasses it silently.
@@ -868,8 +874,8 @@ no single storage layer in common.** A single row's atomic conditional write alr
 single-resource contention without the operational cost of etcd/ZooKeeper.
 
 **Prefer Valkey over Redis for new managed-cache deployments** unless the team has
-explicitly cleared Redis's RSALv2, SSPLv1, or AGPLv3 terms. It is the default AWS ElastiCache/MemoryDB and
-Google Cloud Memorystore now provision, and functionally equivalent for every locking
+explicitly cleared Redis's RSALv2, SSPLv1, or AGPLv3 terms. AWS ElastiCache, MemoryDB and
+Google Cloud Memorystore all offer it, and it is functionally equivalent for every locking
 primitive in this module.
 
 **Make every retry loop — optimistic-concurrency retries included — use exponential backoff
@@ -897,7 +903,7 @@ falling over.
 A single row per seat, contended by up to 500,000/50,000 = 10 simultaneous bidders per seat
 on average (and far more than 10 for the handful of best seats), makes even an optimistic
 version-column approach hostile: at that collision rate, §8's `1/(1-p)` formula puts
-expected attempts per successful purchase well into double digits, and every failed attempt
+expected attempts per successful purchase at about 10 for an average seat (p = 0.9) and far more for the best seats, and every failed attempt
 still cost a full round trip to the database. A pessimistic per-seat lock fares no better —
 500,000 simultaneous lock-acquire attempts against 50,000 rows is still 500,000 requests
 hitting the database in the same second, just queued instead of retried.
@@ -946,7 +952,8 @@ an 8-minute hold via the same atomic conditional pattern as §6.2:
 UPDATE seats
 SET status = 'held', held_by = :session_id, held_until = NOW() + INTERVAL '8 minutes',
     fencing_token = fencing_token + 1
-WHERE seat_id = :seat_id AND status = 'available';
+WHERE seat_id = :seat_id AND status = 'available'
+RETURNING fencing_token;  -- the session keeps this as :token_from_hold for checkout
 -- 0 rows affected => seat was already held or sold; show the buyer a fresh seat map
 ```
 
@@ -986,7 +993,7 @@ mechanics themselves.
 | Waiting room admits by token bucket, not FIFO ticket number | Simpler, no need to persist arrival order for 500,000 sessions | Admission order isn't strictly first-come-first-served under bursty arrival |
 | 8-minute hold TTL, not shorter | Real checkout (address, payment) rarely completes faster; a too-short TTL causes routine involuntary hold loss (§10's TTL pitfall) | Legitimately interested buyers can occupy a seat for 8 minutes without paying |
 | Fencing token re-checked at payment commit, not just at hold acquire | Closes the exact GC-pause-style window from §5.1 — a paused checkout tab resuming after expiry must not silently commit | One extra conditional check on the highest-value write in the whole flow |
-| Seat inventory sharded by section, not a single table | 50,000 rows split across sections spreads write contention geographically instead of funneling every hold attempt through one table's lock manager | More complex cross-section "any available seat" queries for flexible buyers |
+| Seat inventory sharded by section, not a single table | 50,000 rows split across sections spreads write contention across partitions instead of funneling every hold attempt through one table's lock manager | More complex cross-section "any available seat" queries for flexible buyers |
 
 ### Metrics and Results (Illustrative)
 

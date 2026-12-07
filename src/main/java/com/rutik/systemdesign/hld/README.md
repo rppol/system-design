@@ -99,7 +99,7 @@ Pick 2-3 components to go deep on (interviewer often guides):
 | [CAP Theorem](cap_theorem/cap_theorem.md) | Consistency, availability, partition tolerance | Intermediate |
 | [Realtime Updates](realtime_updates/realtime_updates.md) | Polling vs SSE vs WebSockets, connection budgets, fan-out, gap-fill and resume | Intermediate |
 | [Message Queues](message_queues/message_queues.md) | Kafka, RabbitMQ, pub/sub, delivery guarantees | Intermediate |
-| [Microservices](microservices/microservices.md) | Service discovery, circuit breaker, saga, CQRS | Advanced |
+| [Microservices](microservices/microservices.md) | Decomposition, bounded contexts, data ownership, inter-service communication | Advanced |
 | [Consistent Hashing](consistent_hashing/consistent_hashing.md) | Hash ring, virtual nodes, Dynamo-style | Advanced |
 | [Rate Limiting](rate_limiting/rate_limiting.md) | Token bucket, sliding window, distributed | Intermediate |
 | [CDN](cdn/cdn.md) | Edge caching, push vs pull, TTL, geographic routing | Intermediate |
@@ -127,21 +127,21 @@ Pick 2-3 components to go deep on (interviewer often guides):
 
 ## Recommended Learning Order
 
-**Phase 1 — Foundations** (start here):
+**Phase 1: Foundations** (start here):
 1. Scalability — understand why distributed systems are needed
 2. Capacity Estimation — QPS, storage, bandwidth and connection math from stated inputs
 3. Load Balancing — how traffic is distributed
 4. Caching — the most impactful optimization
 5. Database Design — SQL vs NoSQL decisions
 
-**Phase 2 — Core Concepts**:
+**Phase 2: Core Concepts**:
 6. CAP Theorem — the fundamental tradeoff
 7. API Design — how components communicate
-8. Realtime Updates — polling vs SSE vs WebSockets, connection budgets, fan-out
-9. Message Queues — async communication patterns
+8. Message Queues — async communication patterns
+9. Realtime Updates — polling vs SSE vs WebSockets, connection budgets, fan-out over pub/sub
 10. Rate Limiting — protecting your system
 
-**Phase 3 — Advanced Topics**:
+**Phase 3: Building Blocks**:
 11. CDN — global content delivery
 12. Large Blobs and Media Pipelines — keep gigabytes off the application servers (presigned, multipart, resumable uploads)
 13. Consistent Hashing — elegant distributed data placement
@@ -156,6 +156,8 @@ Pick 2-3 components to go deep on (interviewer often guides):
 22. Observability — instrumenting and operating what you've built (metrics, logs, traces, SLOs)
 23. Security and Authentication/Authorization — securing the system end-to-end
 24. Resilience Patterns — designing for graceful failure (circuit breakers, bulkheads, retries)
+
+**Phase 4: Distributed-Systems Internals and Platform Architecture**:
 25. Cell-Based Architecture — cells as blast-radius containment, cell routing
 26. Time, Clocks and Ordering — physical vs logical time, HLC, TrueTime-style bounds, last-writer-wins hazards
 27. Failure Detection and Membership — heartbeats, phi accrual, SWIM, membership views, anti-entropy
@@ -165,44 +167,52 @@ Pick 2-3 components to go deep on (interviewer often guides):
 31. Stream Processing — watermarks, windowing, exactly-once, stateful rescaling
 32. Data Platform Architecture — batch vs stream, Lambda vs Kappa, warehouse vs lake vs lakehouse
 
-**Phase 4 — Apply to Case Studies**:
-- [Design Twitter](case_studies/design_twitter.md)
-- [Design Netflix](case_studies/design_netflix.md)
-- [Design Uber](case_studies/design_uber.md)
+**Phase 5: Apply to Case Studies**, in four stages. Each stage needs the modules of the stages before it.
+
+Stage 1, foundation modules only (Phases 1 and 2):
 - [Design URL Shortener](case_studies/design_url_shortener.md)
-- [Design WhatsApp](case_studies/design_whatsapp.md)
-- [Design a Notification System](case_studies/design_notification_system.md)
-- [Design a Payment System](case_studies/design_payment_system.md)
-- [Design Google Docs](case_studies/design_google_docs.md)
-- [Design a Web Crawler](case_studies/design_web_crawler.md)
-- [Design Search Autocomplete (Typeahead)](case_studies/design_search_autocomplete.md)
-- [Design Google Maps](case_studies/design_google_maps.md)
-- [Design a Distributed Key-Value Store](case_studies/design_key_value_store.md)
-- [Design a Distributed Unique ID Generator](case_studies/design_distributed_unique_id.md)
-- [Design a Distributed Message Queue](case_studies/design_distributed_message_queue.md)
-- [Design Object Storage (S3)](case_studies/design_object_storage_s3.md)
-- [Design a Proximity Service](case_studies/design_proximity_service.md)
-- [Design an Ad Click Event Aggregation System](case_studies/design_ad_click_aggregation.md)
 - [Design a Leaderboard](case_studies/design_leaderboard.md)
-- [Design a Digital Wallet](case_studies/design_digital_wallet.md)
-- [Design a Stock Exchange](case_studies/design_stock_exchange.md)
-- [Design a Hotel Reservation System](case_studies/design_hotel_reservation.md)
-- [Design a Metrics Monitoring System](case_studies/design_metrics_monitoring.md)
-- [Design Google Drive](case_studies/design_google_drive.md)
-- [Design a Distributed Job Scheduler](case_studies/design_distributed_job_scheduler.md)
-- [Design an Email Service](case_studies/design_email_service.md)
-- [Design a Flash Sale / Ticketing System](case_studies/design_flash_sale_ticketing.md)
-- [Design a Live Streaming Platform](case_studies/design_live_streaming.md)
-- [Design Nearby Friends](case_studies/design_nearby_friends.md)
-- [Design a Top-K / Heavy-Hitters Service](case_studies/design_top_k_heavy_hitters.md)
-- [Design a Video Upload and Transcoding Pipeline](case_studies/design_youtube_upload_pipeline.md)
+- [Design a Notification System](case_studies/design_notification_system.md)
+- [Design Twitter](case_studies/design_twitter.md)
+- [Design WhatsApp](case_studies/design_whatsapp.md)
+- [Design a Web Crawler](case_studies/design_web_crawler.md)
+
+Stage 2, adds the Phase 3 building blocks:
+- [Design Search Autocomplete (Typeahead)](case_studies/design_search_autocomplete.md)
 - [Design a Distributed Cache](case_studies/design_distributed_cache.md)
-- [Design Instagram Photo Sharing](case_studies/design_instagram_photo_sharing.md)
-- [Design a Local Delivery Service](case_studies/design_local_delivery_service.md)
-- [Design an Online Auction](case_studies/design_online_auction.md)
-- [Design an Online Judge](case_studies/design_online_judge.md)
+- [Design Object Storage (S3)](case_studies/design_object_storage_s3.md)
+- [Design Netflix](case_studies/design_netflix.md)
+- [Design a Video Upload and Transcoding Pipeline](case_studies/design_youtube_upload_pipeline.md)
+- [Design Google Drive](case_studies/design_google_drive.md)
+- [Design a Live Streaming Platform](case_studies/design_live_streaming.md)
+- [Design an Email Service](case_studies/design_email_service.md)
+- [Design Uber](case_studies/design_uber.md)
+- [Design a Proximity Service](case_studies/design_proximity_service.md)
+- [Design Nearby Friends](case_studies/design_nearby_friends.md)
 - [Design Tinder](case_studies/design_tinder.md)
+- [Design Google Maps](case_studies/design_google_maps.md)
+- [Design a Payment System](case_studies/design_payment_system.md)
+- [Design a Digital Wallet](case_studies/design_digital_wallet.md)
+- [Design a Hotel Reservation System](case_studies/design_hotel_reservation.md)
+- [Design a Flash Sale / Ticketing System](case_studies/design_flash_sale_ticketing.md)
+- [Design a Distributed Job Scheduler](case_studies/design_distributed_job_scheduler.md)
+
+Stage 3, adds one or two Phase 4 modules:
+- [Design a Distributed Unique ID Generator](case_studies/design_distributed_unique_id.md)
+- [Design a Top-K / Heavy-Hitters Service](case_studies/design_top_k_heavy_hitters.md)
+- [Design a Metrics Monitoring System](case_studies/design_metrics_monitoring.md)
+- [Design an Online Judge](case_studies/design_online_judge.md)
+- [Design Instagram Photo Sharing](case_studies/design_instagram_photo_sharing.md)
 - [Design Video Conferencing](case_studies/design_video_conferencing.md)
+- [Design Google Docs](case_studies/design_google_docs.md)
+- [Design an Online Auction](case_studies/design_online_auction.md)
+- [Design a Local Delivery Service](case_studies/design_local_delivery_service.md)
+
+Stage 4, builds on several Phase 4 modules:
+- [Design a Distributed Key-Value Store](case_studies/design_key_value_store.md)
+- [Design a Distributed Message Queue](case_studies/design_distributed_message_queue.md)
+- [Design an Ad Click Event Aggregation System](case_studies/design_ad_click_aggregation.md)
+- [Design a Stock Exchange](case_studies/design_stock_exchange.md)
 
 See [case_studies/case_studies.md](case_studies/case_studies.md) for the full learning path, cross-cutting primitives map, and "Design X" interview shortcuts across all 37 case studies.
 
@@ -217,121 +227,122 @@ See [case_studies/case_studies.md](case_studies/case_studies.md) for the full le
      The tier TABLES lower in this file are generated from this block by
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
+     The tiers nest: every file tagged senior also carries principal.
 scalability
-  scalability.md  senior, principal
-load_balancing
-  load_balancing.md  senior
-caching
-  caching.md  senior
-database_design
-  database_design.md  senior
-cap_theorem
-  cap_theorem.md  senior, principal
-api_design
-  api_design.md  senior, principal
-message_queues
-  message_queues.md  senior
-rate_limiting
-  rate_limiting.md  senior
-cdn
-  cdn.md  senior
-consistent_hashing
-  consistent_hashing.md  senior
-database_sharding
-  database_sharding.md  senior, principal
-microservices
-  microservices.md  senior, principal
-distributed_transactions
-  distributed_transactions.md  senior, principal
-observability
-  observability.md  senior, principal
-  continuous_profiling.md  senior
-security_and_auth
-  security_and_auth.md  principal
-resilience_patterns
-  resilience_patterns.md  senior, principal
-  backpressure_and_load_shedding.md  -
-consensus_algorithms
-  consensus_algorithms.md  principal
-event_sourcing_cqrs
-  event_sourcing_cqrs.md  principal
-case_studies
-  design_url_shortener.md              senior
-  design_twitter.md                    senior
-  design_whatsapp.md                   senior
-  design_notification_system.md        senior
-  design_uber.md                       senior
-  design_search_autocomplete.md        senior
-  design_leaderboard.md                senior
-  design_google_docs.md                senior
-  design_google_drive.md               senior
-  design_web_crawler.md                senior
-  design_key_value_store.md            senior
-  design_distributed_unique_id.md      senior
-  design_distributed_message_queue.md  senior
-  design_hotel_reservation.md          senior
-  design_netflix.md                    principal
-  design_google_maps.md                principal
-  design_payment_system.md             principal
-  design_stock_exchange.md             principal
-  design_object_storage_s3.md          principal
-  design_ad_click_aggregation.md       principal
-  design_metrics_monitoring.md         principal
-  design_digital_wallet.md             -
-  design_proximity_service.md          -
-  design_youtube_upload_pipeline.md  senior
-  design_distributed_job_scheduler.md  senior
-  design_flash_sale_ticketing.md  senior
-  design_live_streaming.md  senior, principal
-  design_top_k_heavy_hitters.md  senior, principal
-  design_email_service.md  senior, principal
-  design_nearby_friends.md  senior
-  design_distributed_cache.md  senior
-  design_instagram_photo_sharing.md  senior
-  design_local_delivery_service.md  principal
-  design_online_auction.md  senior, principal
-  design_online_judge.md  senior
-  design_tinder.md  senior
-  design_video_conferencing.md  senior, principal
+  scalability.md                          senior, principal
 capacity_estimation
-  capacity_estimation.md  senior, principal
+  capacity_estimation.md                  senior, principal
+load_balancing
+  load_balancing.md                       senior, principal
+caching
+  caching.md                              senior, principal
+database_design
+  database_design.md                      senior, principal
+cap_theorem
+  cap_theorem.md                          senior, principal
+api_design
+  api_design.md                           senior, principal
+message_queues
+  message_queues.md                       senior, principal
 realtime_updates
-  realtime_updates.md  senior
-geospatial_indexing
-  geospatial_indexing.md  -
-coordination_and_contention
-  coordination_and_contention.md  senior, principal
-cell_based_architecture
-  cell_based_architecture.md  principal
-multi_region_and_data_residency
-  multi_region_and_data_residency.md  principal
-stream_processing
-  stream_processing.md  senior
+  realtime_updates.md                     senior, principal
+rate_limiting
+  rate_limiting.md                        senior, principal
+cdn
+  cdn.md                                  senior, principal
 large_blobs_and_media_pipelines
-  large_blobs_and_media_pipelines.md  senior
+  large_blobs_and_media_pipelines.md      senior, principal
+consistent_hashing
+  consistent_hashing.md                   senior, principal
+database_sharding
+  database_sharding.md                    senior, principal
 scaling_reads_and_writes
-  scaling_reads_and_writes.md  senior, principal
+  scaling_reads_and_writes.md             senior, principal
+geospatial_indexing
+  geospatial_indexing.md                  senior, principal
 search_systems
-  search_systems.md  senior
+  search_systems.md                       senior, principal
+microservices
+  microservices.md                        senior, principal
+distributed_transactions
+  distributed_transactions.md             senior, principal
+coordination_and_contention
+  coordination_and_contention.md          senior, principal
 long_running_tasks_and_workflows
-  long_running_tasks_and_workflows.md  senior
+  long_running_tasks_and_workflows.md     senior, principal
+observability
+  observability.md                        senior, principal
+  continuous_profiling.md                 senior, principal
+security_and_auth
+  security_and_auth.md                    senior, principal
+resilience_patterns
+  resilience_patterns.md                  senior, principal
+  backpressure_and_load_shedding.md       principal
+cell_based_architecture
+  cell_based_architecture.md              principal
 time_clocks_and_ordering
-  time_clocks_and_ordering.md  senior, principal
+  time_clocks_and_ordering.md             senior, principal
 failure_detection_and_membership
-  failure_detection_and_membership.md  principal
+  failure_detection_and_membership.md     senior, principal
+consensus_algorithms
+  consensus_algorithms.md                 senior, principal
+multi_region_and_data_residency
+  multi_region_and_data_residency.md      principal
+event_sourcing_cqrs
+  event_sourcing_cqrs.md                  principal
+stream_processing
+  stream_processing.md                    senior, principal
 data_platform_architecture
-  data_platform_architecture.md  principal
+  data_platform_architecture.md           principal
+case_studies
+  design_url_shortener.md                 senior, principal
+  design_leaderboard.md                   senior, principal
+  design_notification_system.md           senior, principal
+  design_twitter.md                       senior, principal
+  design_whatsapp.md                      senior, principal
+  design_web_crawler.md                   senior, principal
+  design_search_autocomplete.md           senior, principal
+  design_distributed_cache.md             senior, principal
+  design_object_storage_s3.md             principal
+  design_netflix.md                       principal
+  design_youtube_upload_pipeline.md       senior, principal
+  design_google_drive.md                  senior, principal
+  design_live_streaming.md                senior, principal
+  design_email_service.md                 senior, principal
+  design_uber.md                          senior, principal
+  design_proximity_service.md             senior, principal
+  design_nearby_friends.md                senior, principal
+  design_tinder.md                        senior, principal
+  design_google_maps.md                   principal
+  design_payment_system.md                senior, principal
+  design_digital_wallet.md                -
+  design_hotel_reservation.md             senior, principal
+  design_flash_sale_ticketing.md          senior, principal
+  design_distributed_job_scheduler.md     senior, principal
+  design_distributed_unique_id.md         senior, principal
+  design_top_k_heavy_hitters.md           senior, principal
+  design_metrics_monitoring.md            principal
+  design_online_judge.md                  senior, principal
+  design_instagram_photo_sharing.md       senior, principal
+  design_video_conferencing.md            senior, principal
+  design_google_docs.md                   senior, principal
+  design_online_auction.md                senior, principal
+  design_local_delivery_service.md        principal
+  design_key_value_store.md               senior, principal
+  design_distributed_message_queue.md     senior, principal
+  design_ad_click_aggregation.md          principal
+  design_stock_exchange.md                principal
 -->
 ## Learning Paths
 
-This section is exhaustive by design — 32 modules spanning the full architectural-overview curriculum, from scalability fundamentals through consensus algorithms, event sourcing and data platform architecture. That is the right depth for a reference and the wrong shape for someone two weeks from an interview. So there are **three ways through it**; the browser learning game's **Study** view surfaces them as a **Full / Senior / Principal** toggle (Full is the default).
+The section has 32 modules, from scalability fundamentals to consensus, event sourcing and data platform architecture, plus 37 case studies. The browser learning game's **Study** view offers three paths through it as a **Full / Senior / Principal** toggle (Full is the default). The paths nest. Principal holds every Senior file, and Full holds every file.
 
 ### Full Path (32 modules)
 
-The complete curriculum in the order above — see [Recommended Learning Order](#recommended-learning-order). Use it for genuine mastery: all four phases, including the advanced-topics row (consensus algorithms, event sourcing/CQRS, observability, security and auth) and the full run of 37 case studies. Nothing is dropped.
+Every file in the section, from the foundations to the principal material, in the order of [Recommended Learning Order](#recommended-learning-order), with all 37 case studies. Use it for complete coverage. Beyond the Principal Path it adds one file: the Digital Wallet case study, which repeats the ledger and idempotency moves of the Payment System.
 
 <!-- study-path-table senior -->
-### Senior Path (24 modules)
+### Senior Path (28 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -342,28 +353,32 @@ The complete curriculum in the order above — see [Recommended Learning Order](
 | 5 | [database_design](database_design/database_design.md) | module page only |
 | 6 | [cap_theorem](cap_theorem/cap_theorem.md) | module page only |
 | 7 | [api_design](api_design/api_design.md) | module page only |
-| 8 | [realtime_updates](realtime_updates/realtime_updates.md) | module page only |
-| 9 | [message_queues](message_queues/message_queues.md) | module page only |
+| 8 | [message_queues](message_queues/message_queues.md) | module page only |
+| 9 | [realtime_updates](realtime_updates/realtime_updates.md) | module page only |
 | 10 | [rate_limiting](rate_limiting/rate_limiting.md) | module page only |
 | 11 | [cdn](cdn/cdn.md) | module page only |
 | 12 | [large_blobs_and_media_pipelines](large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md) | module page only |
 | 13 | [consistent_hashing](consistent_hashing/consistent_hashing.md) | module page only |
 | 14 | [database_sharding](database_sharding/database_sharding.md) | module page only |
 | 15 | [scaling_reads_and_writes](scaling_reads_and_writes/scaling_reads_and_writes.md) | module page only |
+| 16 | [geospatial_indexing](geospatial_indexing/geospatial_indexing.md) | module page only |
 | 17 | [search_systems](search_systems/search_systems.md) | module page only |
 | 18 | [microservices](microservices/microservices.md) | module page only |
 | 19 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
 | 20 | [coordination_and_contention](coordination_and_contention/coordination_and_contention.md) | module page only |
 | 21 | [long_running_tasks_and_workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | module page only |
 | 22 | [observability](observability/observability.md) | 2 files |
+| 23 | [security_and_auth](security_and_auth/security_and_auth.md) | module page only |
 | 24 | [resilience_patterns](resilience_patterns/resilience_patterns.md) | module page only |
 | 26 | [time_clocks_and_ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | module page only |
+| 27 | [failure_detection_and_membership](failure_detection_and_membership/failure_detection_and_membership.md) | module page only |
+| 28 | [consensus_algorithms](consensus_algorithms/consensus_algorithms.md) | module page only |
 | 31 | [stream_processing](stream_processing/stream_processing.md) | module page only |
 
-**Not in this path** (8 of 32, Full Path only): `geospatial_indexing`, `security_and_auth`, `cell_based_architecture`, `failure_detection_and_membership`, `consensus_algorithms`, `multi_region_and_data_residency`, `event_sourcing_cqrs`, `data_platform_architecture`
+**Not in this path** (4 of 32, Full Path only): `cell_based_architecture`, `multi_region_and_data_residency`, `event_sourcing_cqrs`, `data_platform_architecture`
 <!-- /study-path-table -->
 
-A ruthless cut to what a **senior system design interview** actually probes — the building blocks that assemble into nearly every "design X at scale" question. Same relative order as the Full Path, 8 modules dropped. Each group below says why it earns senior time.
+Everything a senior engineer needs to pass a system design round and to run the result in production: build it, debug it, and say why it broke. It is the Full Path in the same order, without the four modules whose subject is a cost or architecture decision at organization scale. Each group below says why it is in the Senior Path.
 
 | Group | Why it's tested |
 |-------|-----------------|
@@ -376,36 +391,51 @@ A ruthless cut to what a **senior system design interview** actually probes — 
 | Large-Scale Architecture | Service decomposition, bounded contexts, and data ownership — the senior-level "monolith vs microservices, and why" discussion |
 | Cross-Service Consistency & Failure Handling | 2PC/Saga/TCC/outbox for consistency across service boundaries, plus circuit breakers/bulkheads/retries for the "what if this call fails" probe every interviewer asks |
 | Async Work & Ordering | "This takes five minutes, what does the API return?" (job table, polling vs push, workflow engines), and "which write wins?" (clock skew, logical clocks, last-writer-wins) |
+| Location | The Uber, Yelp and nearby-friends questions: geohash, S2 and H3 cells, k-nearest search, and the cell-boundary bug |
+| Security | AuthN vs AuthZ, sessions vs JWT, OAuth2/OIDC flows, and mTLS between services. Every design needs an answer to "who can call this" |
+| Operating the System | Metrics, logs, traces and SLOs, plus continuous profiling to find the function that burns the CPU in production |
+| Cluster Internals | Heartbeats, gossip and phi accrual for "is that node dead", then Raft leader election and quorum sizing for etcd, ZooKeeper and KRaft. The key-value store and message queue case studies need both |
 
 <!-- study-path-table principal -->
-### Principal Path (19 modules)
+### Principal Path (32 modules)
 
 | # | Module | Files |
 |---|--------|-------|
 | 1 | [scalability](scalability/scalability.md) | module page only |
 | 2 | [capacity_estimation](capacity_estimation/capacity_estimation.md) | module page only |
+| 3 | [load_balancing](load_balancing/load_balancing.md) | module page only |
+| 4 | [caching](caching/caching.md) | module page only |
+| 5 | [database_design](database_design/database_design.md) | module page only |
 | 6 | [cap_theorem](cap_theorem/cap_theorem.md) | module page only |
 | 7 | [api_design](api_design/api_design.md) | module page only |
+| 8 | [message_queues](message_queues/message_queues.md) | module page only |
+| 9 | [realtime_updates](realtime_updates/realtime_updates.md) | module page only |
+| 10 | [rate_limiting](rate_limiting/rate_limiting.md) | module page only |
+| 11 | [cdn](cdn/cdn.md) | module page only |
+| 12 | [large_blobs_and_media_pipelines](large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md) | module page only |
+| 13 | [consistent_hashing](consistent_hashing/consistent_hashing.md) | module page only |
 | 14 | [database_sharding](database_sharding/database_sharding.md) | module page only |
 | 15 | [scaling_reads_and_writes](scaling_reads_and_writes/scaling_reads_and_writes.md) | module page only |
+| 16 | [geospatial_indexing](geospatial_indexing/geospatial_indexing.md) | module page only |
+| 17 | [search_systems](search_systems/search_systems.md) | module page only |
 | 18 | [microservices](microservices/microservices.md) | module page only |
 | 19 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
 | 20 | [coordination_and_contention](coordination_and_contention/coordination_and_contention.md) | module page only |
-| 22 | [observability](observability/observability.md) | module page only |
+| 21 | [long_running_tasks_and_workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | module page only |
+| 22 | [observability](observability/observability.md) | 2 files |
 | 23 | [security_and_auth](security_and_auth/security_and_auth.md) | module page only |
-| 24 | [resilience_patterns](resilience_patterns/resilience_patterns.md) | module page only |
+| 24 | [resilience_patterns](resilience_patterns/resilience_patterns.md) | 2 files |
 | 25 | [cell_based_architecture](cell_based_architecture/cell_based_architecture.md) | module page only |
 | 26 | [time_clocks_and_ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | module page only |
 | 27 | [failure_detection_and_membership](failure_detection_and_membership/failure_detection_and_membership.md) | module page only |
 | 28 | [consensus_algorithms](consensus_algorithms/consensus_algorithms.md) | module page only |
 | 29 | [multi_region_and_data_residency](multi_region_and_data_residency/multi_region_and_data_residency.md) | module page only |
 | 30 | [event_sourcing_cqrs](event_sourcing_cqrs/event_sourcing_cqrs.md) | module page only |
+| 31 | [stream_processing](stream_processing/stream_processing.md) | module page only |
 | 32 | [data_platform_architecture](data_platform_architecture/data_platform_architecture.md) | module page only |
-
-**Not in this path** (13 of 32, Full Path only): `load_balancing`, `caching`, `database_design`, `realtime_updates`, `message_queues`, `rate_limiting`, `cdn`, `large_blobs_and_media_pipelines`, `consistent_hashing`, `geospatial_indexing`, `search_systems`, `long_running_tasks_and_workflows`, `stream_processing`
 <!-- /study-path-table -->
 
-A different cut, not senior-plus-extras. The Principal Path probes the tradeoff frame itself: choosing a consistency and partitioning model, sizing the blast radius of each dependency, and defending the design you rejected. Roughly half of it is material the Senior Path never covers, and it is usually the smaller list -- depth of judgment, not depth of syllabus.
+The Senior Path plus the judgment material a principal engineer needs: which approach at what cost, which failure domains, which migration, and what to tell a team not to do. The additions are cell-based architecture (blast-radius sizing), multi-region and data residency (active-active cost and legal limits), event sourcing and CQRS (when the log is worth its cost), data platform architecture (Lambda vs Kappa, warehouse vs lakehouse), and the backpressure and load-shedding deep dive (which work to drop under overload). In the case studies it adds Netflix, Google Maps, Object Storage, Metrics Monitoring, Local Delivery, Ad Click Aggregation and Stock Exchange.
 
 ---
 
@@ -447,16 +477,18 @@ The highest-frequency HLD interview questions mapped to the module that answers 
 
 ## Study Plan
 
-A 6-week plan over the Senior Path. Each week pairs modules with one case study to rehearse the "design X" format.
+A 6-week plan over the Senior Path. Each week covers its modules in learning order and ends with one Senior case study that uses them. The case studies follow the stage order in [case_studies/case_studies.md](case_studies/case_studies.md).
 
 | Week | Focus | Modules | Case study |
 |------|-------|---------|------------|
-| 1 | Foundations | Scalability, Load Balancing, Caching, Database Design | [URL Shortener](case_studies/design_url_shortener.md) |
-| 2 | Core Tradeoffs & Communication | CAP Theorem, API Design, Message Queues | [Distributed Message Queue](case_studies/design_distributed_message_queue.md) |
-| 3 | Protecting the System | Rate Limiting, CDN | [Netflix](case_studies/design_netflix.md) |
-| 4 | Distributed Data Placement | Consistent Hashing, Database Sharding | [Distributed Key-Value Store](case_studies/design_key_value_store.md) |
-| 5 | Large-Scale Architecture | Microservices | [Uber](case_studies/design_uber.md) |
-| 6 | Cross-Service Consistency & Failure Handling | Distributed Transactions, Resilience Patterns | [Payment System](case_studies/design_payment_system.md) |
+| 1 | Foundations | Scalability, Capacity Estimation, Load Balancing, Caching, Database Design | [URL Shortener](case_studies/design_url_shortener.md) |
+| 2 | Core Tradeoffs & Communication | CAP Theorem, API Design, Message Queues, Realtime Updates, Rate Limiting | [Notification System](case_studies/design_notification_system.md) |
+| 3 | Edge, Big Bytes & Data Placement | CDN, Large Blobs and Media Pipelines, Consistent Hashing, Database Sharding, Scaling Reads and Writes | [Video Upload and Transcoding Pipeline](case_studies/design_youtube_upload_pipeline.md) |
+| 4 | Location, Search & Services | Geospatial Indexing, Search Systems, Microservices, Security and Auth | [Proximity Service](case_studies/design_proximity_service.md) |
+| 5 | Cross-Service Consistency & Failure Handling | Distributed Transactions, Coordination and Contention, Long-Running Tasks and Workflows, Observability, Resilience Patterns | [Payment System](case_studies/design_payment_system.md) |
+| 6 | Cluster Internals & Streams | Time, Clocks and Ordering, Failure Detection and Membership, Consensus Algorithms, Stream Processing | [Distributed Key-Value Store](case_studies/design_key_value_store.md) |
+
+For the Principal Path, add a seventh week: Cell-Based Architecture, Multi-Region and Data Residency, Event Sourcing & CQRS, Data Platform Architecture and the backpressure deep dive, with [Ad Click Event Aggregation](case_studies/design_ad_click_aggregation.md) as the case study.
 
 ---
 

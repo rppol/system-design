@@ -201,7 +201,7 @@ ZREM drivers_available "driver_abc"
 - Partition location updates by geographic region (continent/country) across Redis clusters
 - Each Redis instance handles a geographic partition
 - Use Redis Cluster for horizontal scaling
-- Location data in Redis has TTL (expire driver after 30 sec of no update = went offline)
+- Expire a silent driver after 30 sec of no update (= went offline). A member of a geo set cannot carry its own TTL, so keep `driver:{id}` (with `last_update`) under `EXPIRE 30` and run a sweeper every few seconds that `ZREM`s drivers whose key has expired
 
 ---
 
@@ -244,10 +244,13 @@ A rejection or a 10-second timeout doesn't fail the request — it loops back to
 ### Preventing Double-Booking
 - Driver status stored in Redis with compare-and-swap (CAS):
 ```bash
-# Atomic: only set to PENDING if currently AVAILABLE
+# Broken: the status key always exists (it holds AVAILABLE), so NX never succeeds
 SET driver:abc:status PENDING NX EX 15
-# NX = only set if Not eXists (not already set)
-# EX 15 = expire in 15 seconds (auto-release if no response)
+
+# Fixed: claim a separate key that exists only while a request holds the driver
+SET driver:abc:claim req_789 NX EX 15
+# NX = only set if Not eXists, so exactly one racing request gets OK, the rest get nil
+# EX 15 = expire in 15 seconds (auto-release if the driver does not respond)
 ```
 - If two matching requests race to claim the same driver, only one will succeed (Redis is single-threaded for commands)
 
@@ -265,7 +268,7 @@ Dynamically adjust prices to balance supply (drivers) and demand (ride requests)
 
 ### Calculation
 ```
-For each geohash cell (precision 6, ~1 km²) every 5 minutes:
+For each geohash cell (precision 6, ~0.7 km²) every minute:
 
   available_drivers = count of AVAILABLE drivers in cell
   pending_requests  = count of unmatched ride requests in last 5 min in cell
@@ -301,8 +304,8 @@ The multiplier stays flat at 1.0x while supply keeps pace with demand, then step
 - API Gateway reads surge multiplier before showing fare estimate to rider
 
 ### Rider Experience
-- Rider sees surge multiplier and must explicitly confirm ("Prices are 2.0x higher than normal. Confirm?")
-- This confirmation creates a price lock (guaranteed fare won't increase during trip)
+- Rider sees an upfront fare that already includes the surge, with a note that fares are higher because of demand. Uber stopped showing riders the multiplier itself when it moved to upfront pricing in 2016
+- Accepting the upfront fare locks the price. It changes only if the trip changes (new destination, added stop, long detour)
 
 ---
 
@@ -333,16 +336,36 @@ stateDiagram-v2
 - Invalid transitions are rejected (e.g., cannot go from REQUESTED to TRIP_STARTED directly)
 
 ```python
-# Trip state transition (pseudocode)
+# Broken: read-check-write. Two "start trip" taps from a flaky driver app both read
+# DRIVER_ARRIVED, both pass the check, and both save, so the event fires twice.
 def transition_trip(trip_id, new_state, actor_id):
     trip = db.get_trip(trip_id)
     if not is_valid_transition(trip.state, new_state):
         raise InvalidTransitionError
     trip.state = new_state
-    trip.updated_at = now()
-    db.save_trip(trip)  # atomic write
-    kafka.emit("trip_state_changed", {trip_id, new_state, actor_id})
+    db.save_trip(trip)
+    kafka.emit("trip_state_changed", {"trip_id": trip_id, "state": new_state})
 ```
+
+```python
+# Fixed: the check and the write are one conditional update (Cassandra LWT).
+# Only the caller whose expected state still matches gets applied = True.
+TRANSITION = session.prepare(
+    "UPDATE trips SET status = ?, updated_at = toTimestamp(now()) "
+    "WHERE trip_id = ? IF status = ?"
+)
+
+def transition_trip(trip_id, expected_state, new_state, actor_id):
+    if not is_valid_transition(expected_state, new_state):
+        raise InvalidTransitionError
+    result = session.execute(TRANSITION, (new_state, trip_id, expected_state))
+    if not result.was_applied:
+        raise StaleTransitionError  # someone else moved the trip first
+    kafka.emit("trip_state_changed",
+               {"trip_id": str(trip_id), "state": new_state, "actor": actor_id})
+```
+
+The emit after the write can still be lost if the process dies between the two calls. Production designs close that gap with an outbox table or by consuming the database change stream instead of emitting from the request path.
 
 ---
 
@@ -354,7 +377,8 @@ driver:{driver_id}         HASH: {lat, lng, heading, status, last_update}
 trip:{trip_id}             HASH: {rider_id, driver_id, state, pickup, dest, fare}
 drivers_available          Geo sorted set (GEOADD)
 surge:{geohash}            STRING: surge multiplier
-driver:{driver_id}:status  STRING: AVAILABLE | PENDING | ON_TRIP (with TTL)
+driver:{driver_id}:status  STRING: AVAILABLE | PENDING | ON_TRIP
+driver:{driver_id}:claim   STRING: request_id of the matcher holding the driver (SET NX EX 15)
 ```
 
 ### Cassandra (Trip History — Write-Heavy, Distributed)
@@ -417,7 +441,18 @@ CREATE TABLE users (
     rating          DECIMAL(3,2),  -- e.g., 4.87
     ride_count      INTEGER,
     created_at      TIMESTAMP,
-    payment_method  UUID REFERENCES payment_methods(id)
+    default_payment_method_id UUID  -- token id owned by the payments service
+);
+
+-- vehicles comes first: drivers holds a foreign key to it
+CREATE TABLE vehicles (
+    vehicle_id      UUID PRIMARY KEY,
+    driver_id       UUID,
+    make            VARCHAR(50),
+    model           VARCHAR(50),
+    year            INTEGER,
+    plate           VARCHAR(20),
+    tier            TEXT           -- UberX | UberXL | UberBlack
 );
 
 CREATE TABLE drivers (
@@ -429,16 +464,6 @@ CREATE TABLE drivers (
     rating          DECIMAL(3,2),
     total_trips     INTEGER,
     approved_at     TIMESTAMP
-);
-
-CREATE TABLE vehicles (
-    vehicle_id      UUID PRIMARY KEY,
-    driver_id       UUID,
-    make            VARCHAR(50),
-    model           VARCHAR(50),
-    year            INTEGER,
-    plate           VARCHAR(20),
-    tier            TEXT           -- UberX | UberXL | UberBlack
 );
 ```
 
@@ -495,7 +520,7 @@ The escrow subgraph runs on a separate timeline from the main flow: pre-authoriz
 ### Why Escrow/Pre-authorization?
 - Rider may have insufficient funds → catch this upfront, not after the trip
 - Protects driver from unpaid trips
-- Allows dynamic fare adjustments (surge that increases during trip is absorbed by buffer)
+- The buffer covers fare changes the rider causes during the trip (added stop, new destination)
 
 ---
 
@@ -548,7 +573,7 @@ One event fans out to four independent channels; SMS is reached only as a fallba
 ### Map Data Options
 - **Google Maps Platform**: accurate, global coverage, expensive at scale
 - **Mapbox**: cheaper, customizable, good for display
-- **In-house (Uber's approach)**: Uber built their own mapping stack (H3, OSRM, custom routing)
+- **In-house (Uber's approach)**: Uber runs its own map data pipeline and routing engine, and open-sourced H3 for spatial indexing
 
 ### Uber H3: Hexagonal Grid System
 - Uber divides the globe into hexagonal cells at multiple resolutions
@@ -569,6 +594,7 @@ Resolution 13: ~44 m²     hexagons → pickup-point precision
   - Features: origin, destination, time of day, day of week, weather, historical travel times
   - Trained on millions of historical trips
   - Continuously updated as new trip data arrives
+  - Uber's production version is DeepETA, a transformer model that predicts a correction on top of the routing engine's ETA
 
 ---
 
@@ -631,7 +657,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 - **TChannel -> gRPC**: Uber originally built TChannel, a custom RPC protocol with built-in multiplexing and tracing. Most services have since migrated to gRPC for ecosystem compatibility, while keeping the same tracing philosophy: every RPC carries trace context into Jaeger, which Uber also created and open-sourced.
 - **Kafka**: Backbone for location-update ingestion, trip-event streaming, and feeding the data warehouse and fraud-detection pipelines — one of the largest Kafka deployments in the industry (trillions of messages/day across all use cases).
 - **M3**: Uber's open-source metrics platform, purpose-built for the extremely high cardinality of per-city, per-driver, per-H3-cell metrics that a naive Prometheus deployment would choke on.
-- **Mezzanine**: Uber's internal payments platform, abstracting dozens of country-specific payment processors, currencies, and regulatory regimes behind a single "charge the rider, pay the driver" API.
+- **Gulfstream**: Uber's payments platform (since 2016), a set of microservices on Kafka with a double-entry ledger. It hides dozens of country-specific payment processors, currencies, and regulatory regimes behind a single "charge the rider, pay the driver" API.
 
 ### Comparable Systems for Cross-Reference
 
@@ -653,7 +679,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 | User profiles | PostgreSQL / MySQL | Relational queries and ACID guarantees for account data |
 | Surge computation | Kafka Streams | Real-time supply/demand aggregation per H3 cell, refreshed every 60s |
 | Service mesh / RPC | TChannel -> gRPC, Ringpop | RPC with built-in tracing; consistent-hash membership for stateful sharding |
-| Payments | Mezzanine + per-country processors | Single internal API abstracting dozens of payment rails and currencies |
+| Payments | Gulfstream + per-country processors | Single internal API abstracting dozens of payment rails and currencies |
 | Tracing & metrics | Jaeger, M3 | Distributed tracing across hundreds of microservices; high-cardinality metrics at city/H3-cell granularity |
 
 ---
@@ -680,10 +706,9 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 - Payments: routed to specific payment processors per country; transaction records replicated to global ledger.
 
 #### Data Residency
-- **China (Didi era)**: Uber China was operationally separate; data in China only.
 - **EU GDPR**: Trip data of EU users stored in EU.
-- **India**: Recent regulations require local storage; Uber operates Mumbai DC.
-- **Brazil**: LGPD compliance requires local data residency for PII.
+- **India**: the RBI's 2018 payment-data rule requires payment-system data to be stored only in India, so payment records for Indian trips stay in-country.
+- **Brazil**: LGPD does not require local storage, but a transfer of personal data out of Brazil needs a legal basis such as the ANPD's standard contractual clauses.
 
 #### Conflict Resolution
 - Trip state machine is single-writer (only the driver's home region writes to a trip).
@@ -706,7 +731,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 
 #### Deployment Strategy
 - **City-by-city canary**: Deploy new matching algorithm in one mid-tier city (e.g., Pittsburgh) for 1 week before global rollout.
-- **uDeploy / Spinnaker pipelines**: blue/green deployments; automatic rollback on SLO violation.
+- **Up** (Uber's deployment platform, successor to uDeploy): zone-by-zone rollouts with automatic rollback on SLO violation.
 - **Feature flags via Flipr**: enable per-city, per-user-bucket; emergency kill switches for new features.
 - **Shadow mode**: New matching algorithm runs alongside production, results compared offline before traffic shift.
 
@@ -728,11 +753,11 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 #### At 10x Scale (50M Drivers, 250M Rides/Day)
 - Location ingestion at ~5M updates/sec would require migrating from Kafka to a custom UDP-based fan-in (Kafka adds too much overhead per message).
 - DISCO would need to be split: a fast-path "nearby driver lookup" (sub-10ms) + slow-path "optimal assignment" (50ms with ML scoring).
-- Schemaless replacement: TiKV or FoundationDB for global ACID transactions on trip data.
+- Trip state that must be consistent across regions moves to a globally consistent SQL store. Uber already did this for its fulfillment platform, which runs on Google Cloud Spanner.
 - Surge calculation moves from per-minute to per-second granularity using stream processing (Flink with incremental aggregates).
 
 #### Technical Debt
-- **Schemaless**: clever in 2014, but eventually-consistent semantics now constrain product features (e.g., showing real-time trip status across devices).
+- **Schemaless**: clever in 2014, but its append-only, eventually consistent model constrained product features (e.g., showing real-time trip status across devices). That is why Uber built Docstore on top of it and moved fulfillment state to Spanner.
 - **Tchannel RPC** (Uber's RPC framework): being phased out in favor of gRPC, but long migration.
 - **Per-city sharding** breaks down for cross-city trips (long-distance rides, intercity routes). Hacks accumulate.
 - **Maps stack**: Uber built much of its own mapping (Movement, traffic predictions) to avoid Google Maps fees; maintaining this is expensive.
@@ -742,7 +767,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 - **Autonomous vehicles**: Robotaxi integration changes the supply model (no "driver going offline"; vehicles always available subject to range).
 - **Aerial mobility (Uber Elevate, sold to Joby)**: 3D routing, vertiport scheduling.
 - **Predictive pre-positioning**: ML predicts where demand will surge; nudges drivers toward those zones before requests arrive.
-- **Driverless matching**: Real-time bidding marketplace between rider and driver (drivers see fare + ETA + rating, choose to accept or pass).
+- **Driver-choice matching**: Real-time bidding marketplace between rider and driver (drivers see fare + ETA + rating, choose to accept or pass).
 
 ---
 
@@ -775,10 +800,10 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 **Lesson**: A geospatial "nearest driver" index is a derived cache, not a source of truth. Every consumer — matching, ETA display, surge calculation — needs an explicit staleness threshold and a documented degraded-mode behavior, or an index outage silently becomes a correctness bug (the wrong driver shown as "closest").
 
 ### War Story 2: Schemaless / MySQL Shard Failure (Trip Data)
-**Scenario**: One of Uber's Schemaless shards (built on sharded MySQL) loses its master. Schemaless uses semi-sync replication with at least 1 replica acked.
+**Scenario**: One trip-storage shard (a MySQL primary with replicas) loses its primary. The shard runs semi-synchronous replication, so at least 1 replica acks each commit.
 
 **Behavior**:
-- Failover orchestrator (Uber's "Herb" or open-source Orchestrator) promotes a replica within 30–60s.
+- A failover orchestrator (for example the open-source Orchestrator) promotes a replica within 30–60s.
 - In-flight writes are retried by the application layer (idempotent via trip UUID).
 - New trip creations in the affected shard pause for ~1 min.
 - Reads continue from replicas during the gap (read-only mode).
@@ -801,7 +826,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 
 **Original problem**:
 - Geohash cells are rectangular and non-uniform near the poles.
-- Boundary search required querying 9 cells (target + 8 neighbors), still missing diagonal neighbors at corners.
+- Boundary search required querying 9 cells (target + 8 neighbors). The 9 cells cover a square, not a circle: corner cells reach ~1.4x farther than edge cells, so results need a distance post-filter, and a radius larger than one cell still misses drivers.
 
 **Fix with H3**:
 - H3 uses hexagons; each hex has exactly 6 neighbors.
@@ -822,7 +847,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 **Scenario**: Two rider requests come in simultaneously; both DISCO instances independently select the same driver.
 
 **Prevention**:
-- Each driver has a row in Schemaless with a `current_trip_id` and version column.
+- Each driver has a row in the driver-state store (MySQL) with a `current_trip_id` and version column.
 - Assignment uses a compare-and-swap (CAS): `UPDATE drivers SET current_trip_id=X WHERE driver_id=Y AND current_trip_id IS NULL`.
 - Loser of the race retries with a different driver candidate.
 
@@ -842,7 +867,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 ### Trip Storage (Schemaless / MySQL)
 - **25M rides/day** × ~5KB/trip (route polyline, timestamps, pricing, ratings) = **125 GB/day** raw.
 - With RF=3 across multiple DCs: **375 GB/day**.
-- Annual: **~135 TB/year**; 7-year regulatory retention: **~1 PB**.
+- Annual: **~135 TB/year** replicated; 7-year regulatory retention: **~1 PB**.
 - Sharded by trip_id hash across ~100 MySQL shards.
 
 ### Matching Service (DISCO) Throughput
@@ -854,7 +879,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 ### Surge Pricing Computation
 - ~10,000 H3 cells per major city × 600 cities = 6M cells globally.
 - Recomputed every 60s = **~100K cell computations/sec**.
-- Each computation: simple ratio (active drivers / pending requests) → trivial compute.
+- Each computation: simple ratio (pending requests / available drivers) → trivial compute.
 - A small fleet (~20 servers) suffices.
 
 ### Cost Envelope
@@ -883,7 +908,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 A: Ingesting and indexing roughly 375K driver location updates per second (~500K/sec at peak) while keeping "find the nearest available driver" under a few milliseconds. Every other component — matching, surge, ETA — depends on this index being both fast and fresh, so it's the load-bearing piece of the whole design.
 
 **Q: How do you prevent two riders from being matched to the same driver?**
-A: Make the claim a single atomic operation, so "check then assign" can never interleave. That is either a Redis `SET NX` on a `driver:{id}:status` key, or a compare-and-swap update in the trip-storage layer (`UPDATE drivers SET current_trip_id = X WHERE driver_id = Y AND current_trip_id IS NULL`). Whichever request wins the CAS gets the driver; the loser immediately retries with the next-best candidate from its ranked list. The key insight is that "check then assign" is a race condition — the check and the assignment must be a single atomic operation.
+A: Make the claim a single atomic operation, so "check then assign" can never interleave. That is either a Redis `SET NX` on a `driver:{id}:claim` key that exists only while a request holds the driver, or a compare-and-swap update in the trip-storage layer (`UPDATE drivers SET current_trip_id = X WHERE driver_id = Y AND current_trip_id IS NULL`). Whichever request wins the CAS gets the driver; the loser immediately retries with the next-best candidate from its ranked list. The key insight is that "check then assign" is a race condition — the check and the assignment must be a single atomic operation.
 
 **Q: Why not just use a SQL database with a geospatial extension (e.g., PostGIS) for "find nearest drivers"?**
 A: PostGIS answers the query correctly, but the write rate, not the read, is what breaks it. At 1.5M actively-moving drivers with sub-second freshness requirements a relational database becomes a write bottleneck, because every location ping is an UPDATE plus an index-maintenance operation. An in-memory geospatial index (Redis GEO or an H3-keyed hash map) absorbs that write rate and answers nearest-neighbor queries in under a millisecond, with the relational/wide-column store reserved for durable trip and account records that don't change every few seconds.
@@ -895,7 +920,7 @@ A: Geohash cells are rectangular, vary in size near the poles, and have inconsis
 A: Anchor the decision to "what happens if this is wrong for a few seconds." A stale location index means a slightly suboptimal match — annoying but recoverable, so it's eventually consistent. A trip assigned to two drivers, or a payment captured twice, is a correctness and trust failure — so trip-state transitions and payment captures use Cassandra LWT (or Schemaless CAS), accepting the ~10ms Paxos-based latency cost for that guarantee.
 
 **Q: Walk through the trip state machine — what states exist and what guards transitions?**
-A: Typical states are `REQUESTED -> MATCHED -> DRIVER_ARRIVING -> IN_PROGRESS -> COMPLETED` (with `CANCELLED` reachable from the early states). Each transition is guarded by a conditional write (LWT/CAS) keyed on the current state, so a stale or duplicate transition request — e.g., two "trip started" events from a flaky driver app — is rejected rather than double-applied. The state machine is the single source of truth that the rider app, driver app, and payment service all converge on.
+A: The states are `REQUESTED -> DRIVER_ASSIGNED -> DRIVER_ARRIVING -> DRIVER_ARRIVED -> TRIP_STARTED -> TRIP_ENDED -> PAID -> COMPLETED` (with `CANCELLED` reachable from the early states). Each transition is guarded by a conditional write (LWT/CAS) keyed on the current state, so a stale or duplicate transition request — e.g., two "trip started" events from a flaky driver app — is rejected rather than double-applied. The state machine is the single source of truth that the rider app, driver app, and payment service all converge on.
 
 **Q: How does surge pricing actually get computed, and how often does it update?**
 A: A streaming job recomputes the supply/demand ratio per H3 cell roughly every 60 seconds and writes the multiplier to a cache. Concretely, a Kafka Streams job continuously aggregates active-driver-count and pending-request-count per resolution-7 cell (5.16 km² hexagons), and the pricing service reads the cached multiplier on each fare quote. It's a streaming aggregation, not a per-request computation — recomputing from scratch for every ride request would be both slow and prone to showing different riders different prices for the same cell within the same second.
@@ -907,13 +932,15 @@ A: A heartbeat timeout — no location update for ~30-60 seconds — flags the t
 A: Combine a routing engine with an ML correction trained on historical trip telemetry. The routing engine gives a shortest/fastest path on the road graph; actual driver GPS traces give ground-truth travel times per road segment under different times of day, weather, and traffic conditions, which a static routing graph alone can't capture. The ML correction is what gets ETA error down from the 20%+ range of pure routing to Uber's targeted <15% MAPE.
 
 **Q: How do you handle payments across countries with different payment methods and regulations?**
-A: Put a payments-abstraction service (Mezzanine, in Uber's case) between the trip/pricing logic and the actual payment rails. The trip service then always calls one internal API — "authorize", "capture", "refund" — regardless of whether the underlying rail is a credit card processor in the US, a mobile wallet in Kenya, or cash settlement in markets where card penetration is low. Country-specific compliance (KYC, tax withholding, currency conversion) lives inside the abstraction layer, not scattered across trip logic.
+A: Put a payments-abstraction service (Gulfstream, in Uber's case) between the trip/pricing logic and the actual payment rails. The trip service then always calls one internal API — "authorize", "capture", "refund" — regardless of whether the underlying rail is a credit card processor in the US, a mobile wallet in Kenya, or cash settlement in markets where card penetration is low. Country-specific compliance (KYC, tax withholding, currency conversion) lives inside the abstraction layer, not scattered across trip logic.
 
 **Q: How does surge pricing defend against manipulation — e.g., drivers colluding to go offline to trigger surge?**
 A: Anomaly-detect on driver online/offline transition patterns per H3 cell and cap how fast the multiplier can rise. A coordinated mass "go offline" event in a small area produces a statistically unusual signature — many drivers, same cell, same few-minute window — that can be flagged and dampened before it reaches riders. This is a defense-in-depth problem more than a pure algorithm problem — Uber also relies on driver-account-level fraud signals built up over time.
 
 **Q: At 10x scale (250M rides/day), what's the first thing that breaks?**
 A: Kafka-based location ingestion is the first thing that breaks. At ~5M updates/sec, the per-message overhead of Kafka's protocol (even with batching) becomes the dominant cost, pushing toward a custom UDP-based fan-in tier in front of Kafka. The matching service (DISCO) would also need to split into a sub-10ms "candidate lookup" fast path and a separate, slightly slower "optimal assignment" path that can apply heavier ML scoring without blocking the fast path's latency budget.
+
+---
 
 ### Numbers to Remember
 - 25M rides/day, ~9M drivers and couriers, ~1.5M rides-side drivers online at peak.

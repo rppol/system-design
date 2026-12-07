@@ -232,7 +232,7 @@ flowchart LR
 - Score: tweet timestamp (Unix epoch in milliseconds)
 - **Why sorted set**: efficient range queries, automatic ordering, O(log N) insert
 
-```
+```text
 ZADD timeline:user123 1700000001000 tweet_abc
 ZADD timeline:user123 1700000002000 tweet_def
 ZRANGE timeline:user123 0 19 REV   -- latest 20 tweets
@@ -574,7 +574,7 @@ flowchart LR
 Twitter/X's actual production stack (from public engineering blog posts and conference talks) validates the architectural choices above:
 
 - **Manhattan** — Twitter's in-house distributed key-value store (Dynamo-style, tunable consistency) stores tweets, timelines, and the social graph. It replaced a sharded MySQL fleet around 2014 specifically to absorb fan-out write volume that MySQL couldn't shard cleanly.
-- **Redis Cluster** — Precomputed home timelines (the "fan-out on write" result) live in Redis as sorted sets keyed by `user_id`, scored by `tweet_id` (itself time-sortable via Snowflake), capped at 800 entries per user.
+- **Redis Cluster** — Precomputed home timelines (the "fan-out on write" result) live in Twitter's own fork of Redis as per-user lists of tweet IDs (with the author ID and a few flag bits per entry), keyed by `user_id` and capped at 800 entries per user. This design uses a sorted set instead because it makes ordering and trimming explicit.
 - **Snowflake** — Twitter's open-sourced 64-bit ID generator (41-bit timestamp + 10-bit machine ID + 12-bit sequence) gives every tweet a globally unique, roughly time-sortable ID — eliminating a centralized auto-increment counter at 100K+ writes/sec.
 - **Earlybird** — A custom Lucene-based real-time search index that ingests the full tweet firehose and serves search with seconds-level freshness — built because off-the-shelf search engines of that era couldn't meet the real-time indexing SLA. Smaller systems with the same requirement today usually reach for Elasticsearch/OpenSearch directly (as recommended in §5).
 - **Kafka / EventBus** — Powers the fan-out pipeline (tweet created -> fan-out workers -> per-follower timeline writes) and cross-datacenter replication via MirrorMaker.
@@ -583,7 +583,7 @@ Twitter/X's actual production stack (from public engineering blog posts and conf
 **Comparable systems for cross-reference:**
 - **Instagram** faces the same celebrity fan-out problem at similar scale, and splits its stores along the same seam this design does: sharded **PostgreSQL** holds the structured, strongly-consistent data including the follow graph, while **Cassandra** holds the high-volume eventually-consistent workloads (feeds, activity/notification inboxes). Note the direction — the graph is *not* in Cassandra; the fan-out *output* is.
 - **LinkedIn's** feed is served from **Venice**, its open-sourced derived-data platform, which precomputes and serves the offline-computed candidate sets behind the feed and other ranked surfaces. Venice replaced Voldemort, LinkedIn's earlier Dynamo-style store — all Voldemort read-only use cases were migrated by 2018 and Voldemort is no longer developed, so a design citing it today is citing a dead system.
-- **Facebook's** News Feed moved *away* from pure fan-out-on-write toward a primarily pull/rank-at-read-time model (TAO + aggregator services) as the graph grew — the opposite tradeoff from Twitter's hybrid. "It depends on your read/write ratio and follower-count distribution" is a legitimate, defensible interview answer.
+- **Facebook's** News Feed is mostly pull-and-rank at read time: Multifeed leaf servers keep each user's recent actions in memory, and aggregator servers fetch candidates from the leaves for the viewer's friends and rank them per request, with TAO serving the graph. That is the opposite tradeoff from Twitter's hybrid. "It depends on your read/write ratio and follower-count distribution" is a legitimate, defensible interview answer.
 
 ---
 
@@ -598,7 +598,7 @@ Twitter/X's actual production stack (from public engineering blog posts and conf
 | Fan-out pipeline | Kafka + custom fan-out workers | Durable, replayable queue between "tweet created" and "timeline updated" |
 | Inter-service RPC | Finagle (Scala/Netty) | High-throughput async RPC across hundreds of microservices |
 | Media storage | S3-compatible blob store + CDN | PB-scale image/video storage with edge caching |
-| Cross-region replication | Kafka MirrorMaker | Async tweet replication between us-east-1 and eu-west |
+| Cross-region replication | Kafka MirrorMaker | Async tweet replication between us-east and eu-west |
 | Trending computation | Count-Min Sketch + Kafka Streams | Approximate frequency counting at firehose volume without per-term counters |
 
 ---
@@ -623,7 +623,7 @@ Twitter/X's actual production stack (from public engineering blog posts and conf
 - Acceptable because Twitter UX doesn't promise read-your-writes globally (it does promise it within the user's home region via stickiness).
 
 **Conflict Resolution**
-- Tweet content is immutable (no edits historically; edit feature added in 2022 with version vectors).
+- Tweet content is immutable. The edit feature (2022) does not change a stored tweet: each edit creates a new tweet ID, and the versions link through an edit-history list of IDs.
 - Retweet/like counters: eventually consistent via CRDT counter (G-counter).
 - Username availability: globally coordinated via consensus (etcd/ZooKeeper).
 
@@ -652,9 +652,9 @@ Twitter/X's actual production stack (from public engineering blog posts and conf
 - Deployments are continuous: ~50 deploys/day across the microservice fleet at peak.
 
 **On-Call Runbook: Fan-Out Service Backlog**
-1. Check Kafka consumer lag: `kafka-consumer-groups --describe --group fanout-workers`.
+1. Check Kafka consumer lag: `kafka-consumer-groups.sh --bootstrap-server <broker>:9092 --describe --group fanout-workers`.
 2. If lag > 5 min and growing: a celebrity tweet may be amplifying. Look at recent high-follower tweets.
-3. Mitigation: temporarily lower the fan-out cap (e.g., from 100K to 10K) to shed load.
+3. Mitigation: temporarily lower the celebrity threshold (e.g., from 10K to 1K followers) so more accounts move to the pull path and shed fan-out load.
 4. Scale workers: HPA based on Kafka lag metric typically auto-scales, but a manual bump may be needed.
 5. Verify Manhattan write latency isn't the actual bottleneck.
 
@@ -670,7 +670,7 @@ Twitter/X's actual production stack (from public engineering blog posts and conf
 **At 10x Scale (3B MAU, 5B tweets/day)**
 - Manhattan would need re-sharding to 10K+ nodes; gossip overhead becomes prohibitive. Migration to a hierarchical sharding scheme (region -> shard -> micro-shard).
 - Fan-out economics break down further: a pure pull-model timeline (Facebook News Feed style) with aggressive caching would replace push-based fan-out for all users, not just celebrities.
-- Earlybird search would migrate to a distributed inverted-index store like Apache Pinot or ClickHouse for sub-second analytical queries.
+- Search analytics (counts and trends over tweets) would move to a real-time OLAP store like Apache Pinot or ClickHouse for sub-second aggregate queries. Full-text retrieval stays on a Lucene-based engine, because an OLAP store does not do relevance ranking.
 
 **Technical Debt**
 - **Legacy monolith remnants**: in a system this old, admin tooling and internal dashboards are typically the last things off the original monolith, long after the serving path has been decomposed — a debt item that is invisible to users and therefore never prioritized.
@@ -678,8 +678,8 @@ Twitter/X's actual production stack (from public engineering blog posts and conf
 - **Fan-out heuristic constants** (10K-follower threshold) are hand-tuned; an ML-based dynamic threshold per user behavior would improve efficiency.
 
 **Future Capabilities**
-- **Edit window beyond 30 min**: requires versioned tweet storage and view-time resolution; trade-off with retweet semantics (does a retweet show v1 or v2?).
-- **Long-form posts (Notes, 4000+ chars)**: requires different ranking signals because dwell-time is the engagement metric vs. instant scroll.
+- **Edit window beyond 1 hour**: requires versioned tweet storage and view-time resolution; trade-off with retweet semantics (does a retweet show v1 or v2?).
+- **Long-form posts (up to 25,000 chars)**: requires different ranking signals because dwell-time is the engagement metric vs. instant scroll.
 - **End-to-end encrypted DMs**: full rollout requires key management infrastructure similar to WhatsApp's.
 - **AI-generated timeline ranking**: move from heuristic + simple ML to LLM-based "explainable" ranking ("why am I seeing this tweet?").
 
@@ -854,6 +854,8 @@ A: Reverse-chronological is just a Redis sorted set scored by `tweet_id` (which 
 
 **Q: Where does the "10K followers" celebrity threshold come from, and what happens if it's set wrong?**
 A: It's an empirically-tuned constant balancing two costs: set it too low, and too many "almost-celebrity" accounts fall into the slower pull path, degrading their followers' timeline latency; set it too high, and a 9,999-follower account going viral still triggers a ~10K-write fan-out storm per tweet. In production this is a hand-tuned heuristic (called out as technical debt in §8) — at 10x scale, the fix is making it dynamic per-account based on observed follower growth rate and tweet frequency, computed by an offline ML job that periodically reclassifies accounts.
+
+---
 
 ### Numbers to Remember
 - 300M DAU, 100M tweets/day (500M at the capacity-planning scale used in §10)

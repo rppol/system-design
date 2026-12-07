@@ -125,7 +125,7 @@ Event time ------------------------------------------------------------>
 
   Window [12:00-12:01)   Window [12:01-12:02)   Window [12:02-12:03)
   +------------------+   +------------------+   +------------------+
-  | e1 e2 e3    e4    |   | e5  e6     e7     |   | e8   e9          |
+  | e1 e2 e3    e4   |   | e5  e6     e7    |   | e8   e9          |
   +------------------+   +------------------+   +------------------+
                                                             ^
                                                    Processing time "now" = 12:03:45
@@ -300,9 +300,6 @@ public class TumblingWindowAggregator {
     /** Tracks the most advanced event-time seen, used to compute the watermark */
     private volatile Instant maxEventTimeSeen = Instant.EPOCH;
 
-    /** Windows already emitted - guards against re-emitting a closed window */
-    private final Map<Long, Boolean> emittedWindows = new ConcurrentHashMap<>();
-
     public TumblingWindowAggregator(Duration windowSize, Duration watermarkDelay) {
         this.windowSize = windowSize;
         this.watermarkDelay = watermarkDelay;
@@ -361,9 +358,11 @@ public class TumblingWindowAggregator {
             if (watermark.isBefore(windowEnd)) {
                 continue; // window still open - more events may arrive
             }
-            if (emittedWindows.putIfAbsent(key.windowStart(), true) == null) {
-                closed.put(key, entry.getValue().sum());
-                windowCounts.remove(key);
+            // remove() returns null if another emitter already took this key,
+            // so each (window, aggregate key) is emitted exactly once
+            LongAdder done = windowCounts.remove(key);
+            if (done != null) {
+                closed.put(key, done.sum());
             }
         }
         return closed;
@@ -393,7 +392,7 @@ The watermark is the **single dial that trades real-time latency for completenes
 - **Long watermark delay (e.g., 10-15 minutes)**: windows stay open longer, absorbing more reordering and delayed delivery before anything is marked late — at the cost of the real-time aggregate itself being 10-15 minutes behind wall-clock time.
 
 **What happens to a late event** (an event whose window has already closed and been emitted, §4.2's `onLateEvent` callback): it is **not dropped** — it is routed to a **side-output "late events" stream**. Two consumers of that stream:
-1. A **late-correction merge** process can issue a "correction" to the real-time OLAP store — incrementing the already-emitted aggregate for that window by the late event's contribution (most OLAP stores used here, e.g., Druid/Pinot, support mutable/upsertable segments for exactly this purpose).
+1. A **late-correction merge** process can issue a "correction" to the real-time OLAP store — incrementing the already-emitted aggregate for that window by the late event's contribution (Pinot supports upsert tables for exactly this purpose; Druid and ClickHouse take the correction as an extra delta row that the query-time `SUM` adds in).
 2. The **nightly batch job** (§4.4) reads from the raw event data lake directly, which has no watermark concept at all — every event, however late, is present and included in the exact daily aggregate.
 
 This is the core of the "tiered reporting" design that resolves War Story 2 (§9): a short-watermark "pulse" view for monitoring trends in real time, a longer-watermark "corrected" view (further refined by late-correction merges) for advertiser-facing near-final numbers, and the batch-reconciled view as the unconditional final source of truth.
@@ -629,7 +628,7 @@ A naive `SUM()` of the three regional unique-user *estimates* (301,700) overcoun
 - **Metamarkets and Apache Druid**: **Apache Druid** was started in 2011 at **Metamarkets** — an ad-analytics company — by Eric Tschetter, Fangjin Yang, Gian Merlino and Vadim Ogievetsky, precisely to power real-time analytics dashboards over high-volume ad event streams; it was open-sourced in October 2012 and moved to the Apache License in February 2015. The "minute/hour rollup, sub-second group-by queries over time-windowed data" access pattern in §4.5 is Druid's core design target, and Druid remains one of the most widely deployed OLAP stores for exactly this kind of ad-analytics workload.
 - **LinkedIn and Apache Pinot**: LinkedIn built **Apache Pinot** to serve real-time, user-facing analytics (e.g., "who viewed your profile" style features and ad-campaign dashboards) at sub-second query latency over continuously-ingested event streams — Pinot's "real-time + offline table" model is architecturally a direct parallel to this design's Lambda split between the stream-fed real-time OLAP store and the batch-reconciled offline aggregate (§3).
 - **Meta (Facebook) and Scuba**: Meta's internal **Scuba** system is an in-memory, real-time, ad-hoc analytics database used heavily for ad-performance investigation — engineers can slice click/impression data by arbitrary dimension combinations within seconds, illustrating the "fast approximate exploration" half of the real-time-vs-batch tension this design's §3 OLAP layer addresses. The published VLDB 2013 paper describes Scuba ingesting **millions of rows per second and expiring data at the same rate**, holding roughly **70 TB of compressed data across 1,000+ tables entirely in memory** on hundreds of servers — a scale reachable only because old rows age out continuously rather than accumulating.
-- **Apache Flink**: the dominant stream-processing engine for this exact pattern — Flink's **watermark** abstraction (§4.3) is a first-class, built-in concept (`BoundedOutOfOrdernessWatermarks`, side outputs for late data), and Flink's windowing API directly implements tumbling/sliding/session windows (§4.2) with exactly the semantics described here. Flink's `TumblingEventTimeWindows` and `allowedLateness()` configuration map almost one-to-one onto `TumblingWindowAggregator`'s `windowSize` and `watermarkDelay` fields in §4.2.
+- **Apache Flink**: the dominant stream-processing engine for this exact pattern — Flink's **watermark** abstraction (§4.3) is a first-class, built-in concept (`BoundedOutOfOrdernessWatermarks`, side outputs for late data), and Flink's windowing API directly implements tumbling/sliding/session windows (§4.2) with exactly the semantics described here. Flink's `TumblingEventTimeWindows` and `WatermarkStrategy.forBoundedOutOfOrderness()` map almost one-to-one onto `TumblingWindowAggregator`'s `windowSize` and `watermarkDelay` fields in §4.2. Flink's separate `allowedLateness()` keeps a fired window open for late updates, which corresponds to this design's late-correction path (§4.3).
 
 ### Adoption at a Glance
 
@@ -773,7 +772,7 @@ Splitting the global peak (5,000,000 events/sec, §2) across three regions rough
 | EU-West | ~30% (~1.5M events/sec) | ~120-150 |
 | AP-South | ~30% (~1.5M events/sec) | ~120-150 |
 
-Each region provisions its ingestion partitions and stream-processor task slots independently, sized to *its own* regional peak rather than a fraction of one global cluster — this is what makes a regional outage's blast radius proportional to that region's share of traffic rather than all-or-nothing. The global rollup aggregation job (§4.8) is comparatively tiny: its input is hourly rollups (tens of thousands of non-zero `(ad_id, dimension-combo)` rows per region per hour — several orders of magnitude smaller than the per-region minute-rollup volumes below), so the job typically runs as a single periodic batch merging a few GB of rollup data, negligible next to the regional stream-processing fleets.
+Each region provisions its ingestion partitions and stream-processor task slots independently, sized to *its own* regional peak rather than a fraction of one global cluster — this is what makes a regional outage's blast radius proportional to that region's share of traffic rather than all-or-nothing. The global rollup aggregation job (§4.8) is comparatively tiny: its input is hourly rollups (tens of millions of non-zero `(ad_id, dimension-combo)` rows per region per hour, one to two orders of magnitude smaller than the per-region minute-rollup volumes in §2), so the job typically runs as a single periodic batch merging a few GB of rollup data, negligible next to the regional stream-processing fleets.
 
 ### Summary Table
 

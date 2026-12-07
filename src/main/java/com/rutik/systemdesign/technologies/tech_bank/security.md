@@ -390,16 +390,6 @@ Parameters are named on a path hierarchy, typed `String`, `StringList` or `Secur
 
 Reach for it as the default home for configuration and for secrets that do not need managed rotation, since the standard tier is free and every AWS service already integrates with it. Know the ceilings first: standard parameters cap at 4 KB with modest throughput, the advanced tier bills per parameter per month, and there is no built-in rotation because a schedule only invokes your own code. Secrets Manager is the upgrade when rotation is the requirement.
 
-### Azure AD
-**Short:** Microsoft's cloud identity provider (now Entra ID) issuing OIDC/OAuth tokens for SSO, MFA and conditional access.
-**Kind:** tech
-**Lang:** *
-**Roles:** security/authentication-and-identity @1, security/authorization-and-policy @3
-
-A tenant holds users, groups, application registrations and the service principals representing an application inside it, and the service issues OIDC ID tokens and OAuth2 access tokens that applications validate against the tenant's published JWKS, checking `iss`, `aud` and the `roles` or `scp` claims. Conditional access is the distinguishing piece: policy evaluated at sign-in against signals such as device compliance, location and detected risk, which is how step-up authentication gets applied selectively.
-
-It is the default identity provider anywhere Microsoft 365 already runs, because the workforce directory exists and single sign-on becomes a matter of registering an application. The name is now Entra ID, so current portal blades, SDKs and documentation have moved even though `login.microsoftonline.com` and older tooling names remain in wide use; expect to translate between the two while reading.
-
 ### Azure AI Content Safety
 **Short:** Microsoft managed moderation API: severity-scored text/image categories, Prompt Shields and groundedness detection.
 **Kind:** tech

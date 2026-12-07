@@ -45,11 +45,25 @@ Release v1.2.0 (2026-10-07) renamed the project from Envoy AI Gateway to Agent R
 **Lang:** rust
 **Roles:** traffic-edge/api-gateway @1, traffic-edge/proxy-and-load-balancer @2
 
-### Akamai Kona
-**Short:** Akamai edge security product family with a web application firewall and DDoS protection in front of the origin.
+### Akamai App & API Protector
+**Short:** Akamai edge security product that combines a web application firewall, DDoS protection and bot defense in front of the origin.
 **Kind:** tech
 **Lang:** *
 **Roles:** traffic-edge/edge-network-dns-and-waf @1
+
+App & API Protector runs on Akamai's edge network, so attack traffic is absorbed and filtered at the point of presence before it reaches the origin. It replaced Kona Site Defender as Akamai's main WAF product. It adds adaptive rule tuning, API discovery and schema checks, and rate controls per client.
+
+Reach for it when a site already serves from Akamai and needs WAF and DDoS protection at the same edge. Cloudflare and AWS WAF with CloudFront are the usual alternatives. The tradeoff is rule tuning: false positives block real users, so new rules run in alert mode before they block.
+
+### Amazon Application Recovery Controller
+**Short:** AWS service for multi-AZ and multi-Region failover through routing controls, zonal shift and Region switch plans.
+**Kind:** tech
+**Lang:** *
+**Roles:** traffic-edge/rate-limiting-and-resilience @1, cloud/cloud-networking-and-dns @2
+
+Routing controls are on/off switches backed by a highly available cluster that flip Route 53 health checks, so failover does not depend on the control plane of the Region that is failing. Zonal shift moves load-balancer traffic away from one Availability Zone, and zonal autoshift lets AWS do that for you during an AZ event. Region switch plans run a scripted multi-Region recovery with ordered steps.
+
+Reach for it when a cell or Region must fail over by an operator decision in seconds, without a DNS change that waits on the impaired Region. The cost is the cluster fee and the discipline to rehearse the failover, because an untested switch fails when you need it.
 
 ### Amazon VPC Lattice
 **Short:** AWS managed application networking that connects and authorizes services across VPCs and accounts without sidecars.
@@ -1127,12 +1141,6 @@ The trap is that state lives in one JVM: with N replicas the effective limit is 
 Route 53 is authoritative DNS with routing policies attached to record sets: weighted for canaries and gradual shifts, latency-based to send a client to the nearest healthy region, failover backed by health checks, geolocation, and multivalue answers. Health checks probe endpoints independently of the resolver path and pull failing records out of rotation.
 
 That makes it the coarse layer of global traffic management — the level above a load balancer, deciding which region a client resolves to at all. DNS is cached, though: TTLs plus resolvers that ignore them mean failover takes minutes rather than seconds, so anything needing a fast cutover belongs to anycast or a load balancer instead of a record change.
-
-### Route 53 Application Recovery Controller
-**Short:** AWS service for failover routing controls and readiness checks.
-**Kind:** tech
-**Lang:** *
-**Roles:** traffic-edge/rate-limiting-and-resilience @1
 
 ### Sentinel
 **Short:** Name shared by two products: Alibaba's Java flow-control/circuit-breaking library and HashiCorp's policy DSL.

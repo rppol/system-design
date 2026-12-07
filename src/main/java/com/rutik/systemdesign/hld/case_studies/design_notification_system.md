@@ -596,7 +596,7 @@ The fan-out producer's token bucket caps its enqueue rate at the shared 145,000 
 Providers don't deliver synchronously — `sendSms()` / FCM's send call returns a `provider_message_id` meaning "accepted for delivery," not "delivered to the device." Final delivery status arrives later via webhooks:
 
 - **FCM**: delivery receipts are limited (FCM doesn't universally guarantee delivery callbacks), but client SDKs can report "notification received" / "notification opened" back to an analytics endpoint.
-- **APNs**: feedback service / delivery receipts via `apns-push-type` and response status.
+- **APNs**: no delivery receipts. The HTTP/2 response status for each request is the only signal: `200` means APNs accepted the notification, and `410 Unregistered` (with a timestamp) means the device token is dead and must be removed.
 - **Twilio**: status callback webhook (`queued -> sent -> delivered -> failed/undelivered`) posted to a configured URL per message.
 - **SES**: SNS-based notifications for `Delivery`, `Bounce`, `Complaint` events.
 
@@ -738,7 +738,7 @@ mistake — users turn the channel off entirely, which costs more than the summa
 
 - **Uber's notification platform**: Uber sends notifications for trip-status changes (driver assigned, driver arriving, trip started, trip completed, fare receipt) at a scale of **millions of push notifications per day** across rider and driver apps. Uber's architecture historically separates "trip-critical" notifications (driver arrived — must reach the rider within seconds) from "informational" ones (promo codes, ratings reminders) using distinct pipelines with different latency SLAs — directly mirroring the transactional-vs-marketing partitioning in §4.3. Uber also has to handle the geographic reality that a single trip event fans out to notifications across multiple channels (rider push, driver push, SMS fallback if push fails because the app is backgrounded and the OS has killed the push connection).
 
-- **Amazon SNS / Pinpoint**: AWS offers two complementary managed services that map almost directly onto this design's components. **SNS** (Simple Notification Service) is the pub/sub fan-out layer — a single publish to an SNS topic can fan out to SQS queues, Lambda functions, HTTP endpoints, email, and SMS subscribers, structurally similar to the Priority Router fanning out to per-channel Kafka topics in §3. **Pinpoint** (now part of AWS End User Messaging) is the higher-level "notification system" product — it adds the Preference Service layer (per-user channel preferences, quiet hours via "quiet time" settings), templating, segmentation for campaigns, and delivery analytics, which is the exact feature set of §4.2, §4.5, and §4.6. Pinpoint's documented SES integration enforces the same per-account sending-rate quotas described in §2.
+- **Amazon SNS / AWS End User Messaging**: AWS offers managed services that map almost directly onto this design's components. **SNS** (Simple Notification Service) is the pub/sub fan-out layer — a single publish to an SNS topic can fan out to SQS queues, Lambda functions, HTTP endpoints, email, and SMS subscribers, structurally similar to the Priority Router fanning out to per-channel Kafka topics in §3. **AWS End User Messaging** provides the SMS, voice and mobile-push delivery APIs, the managed counterpart of the per-channel workers in §4.4. **Amazon Connect** outbound campaigns and Customer Profiles cover the campaign layer: per-user profile data, templates, segments and delivery analytics, which overlaps §4.2, §4.5, and §4.6. **Amazon SES** enforces the same per-account sending-rate quotas described in §2.
 
 - **Slack's per-channel fan-out**: When a message is posted to a Slack channel with N members, Slack must determine, for each member, whether to send a push notification (based on that member's notification preferences — "all messages," "mentions only," "nothing," each possibly overridden per-channel) and whether they're in a "do not disturb" window (Slack's quiet-hours feature, configurable per user with timezone awareness). For a channel with thousands of members, this is a fan-out of one event into thousands of independent preference evaluations — structurally identical to §4.2's per-user Preference Service filter, just triggered by a chat event instead of an order event. Slack also has to dedupe: a user active on both desktop and mobile shouldn't get a push notification for a message they're already actively viewing in the desktop client — a presence-aware variant of the dedup problem in §4.1.
 
@@ -756,7 +756,7 @@ mistake — users turn the channel off entirely, which costs more than the summa
 | Notification log / status DB | Cassandra or DynamoDB | High write throughput (145K/sec peak), partitioned by `notification_id`, conditional writes for dedup backstop (§4.1) |
 | Push providers | FCM HTTP v1 (Android), APNs (iOS) | Industry-standard mobile push gateways; both are one-request-per-message over pooled HTTP/2 (§2, §4.5) |
 | SMS providers | Twilio, AWS SNS (SMS) | Twilio for primary with number pools; SNS as a secondary/failover path |
-| Email providers | AWS SES, SendGrid | SES primary (cost-efficient at scale), SendGrid as failover (War Story 2) |
+| Email providers | AWS SES, SendGrid | SES primary (cost-efficient at scale), SendGrid as failover (§8 provider outage runbook) |
 | Searchable history | Elasticsearch | Support and ops teams search "did user X receive notification about Y" across the notification log |
 | Scheduler | Redis sorted set (ZADD by send-timestamp) or delayed Kafka topic | Holds scheduled/delayed sends until their send-time, then re-injects into the priority router |
 | Analytics pipeline | Kafka -> Spark/Flink -> Data Warehouse (Snowflake/BigQuery) | Aggregates delivery rates, open rates, bounce rates per template/campaign |
@@ -790,7 +790,7 @@ Following the RED method (Rate, Errors, Duration) — see [`../observability/obs
 
 1. **Detect**: SES error rate alert fires (>25% 5xx/timeouts over 2 minutes) on the `email.transactional` and `email.marketing` workers.
 2. **Confirm**: Check AWS Service Health Dashboard / SES status page to confirm it's a provider-side incident, not a credentials/config issue on our side.
-3. **Failover**: Flip the email channel worker's provider-selection config from SES to SendGrid (pre-configured secondary provider, with its own token-bucket limiter sized to SendGrid's quotas — see War Story 2 for why this must be pre-provisioned, not improvised). This is a config/feature-flag change, not a deploy — target: <5 minutes to execute.
+3. **Failover**: Flip the email channel worker's provider-selection config from SES to SendGrid (pre-configured secondary provider, with its own token-bucket limiter sized to SendGrid's quotas, set up in advance rather than improvised. War Story 2 shows what happens when sends outrun a provider's quota). This is a config/feature-flag change, not a deploy — target: <5 minutes to execute.
 4. **Verify**: Confirm `email.transactional` consumer-group lag stabilizes and provider error rate on SendGrid stays low.
 5. **Backfill**: Messages that failed during the SES outage were re-queued by the retry mechanism (§4.4) — confirm they drain through SendGrid without hitting SendGrid's own rate limits (the token-bucket for SendGrid must be sized for "normal load + SES backlog" temporarily).
 6. **Recovery**: Once SES recovers, decide whether to fail back immediately (lower cost) or stay on SendGrid until end of business day (avoid mid-day provider switches causing additional noise).
@@ -894,21 +894,21 @@ With the 24-hour-TTL `SETNX` claim taken *before* the SES call, the second and t
 
 **What happened**: A marketing campaign targeting 50M Android users for a "Big Sale" push notification was launched. The fan-out producer (a batch job) had no rate limiting of its own — it read all 50M user IDs from the segment table and published to the `push.marketing` Kafka topic as fast as the producer client could serialize and send, which on the provisioned hardware was on the order of **300,000+ messages/sec** for short bursts.
 
-The `push.marketing` consumer group drained this backlog quickly and called FCM's batch-send API at a correspondingly high rate. **FCM began silently dropping a portion of the batch-send requests** — not with a hard error that would trip the circuit breaker, but with partial-failure responses buried inside individual entries of the batch response (some tokens in a 500-token batch reported success, others reported a transient `UNAVAILABLE` with no automatic retry on our side, since the worker's error-handling only checked the top-level HTTP status, which was `200 OK`).
+The `push.marketing` consumer group drained this backlog quickly and called FCM's `sendEach()` in 500-message chunks at a correspondingly high rate. **FCM began silently rejecting a portion of the individual sends** — not with a hard error that would trip the circuit breaker, but with failures buried inside individual entries of the returned `BatchResponse` (some messages in a 500-message call reported success, others reported a transient `UNAVAILABLE` or `QUOTA_EXCEEDED` with no automatic retry on our side, since the worker's error-handling only checked that the SDK call returned without an exception, which it did).
 
-The campaign's actual delivery rate, measured via client-side "notification received" telemetry over the following hours, came in at roughly **68% of the targeted 50M** — about 16M users never received the notification, and there was no alert, because from the worker's point of view, every batch request "succeeded" (`200 OK` at the HTTP level).
+The campaign's actual delivery rate, measured via client-side "notification received" telemetry over the following hours, came in at roughly **68% of the targeted 50M** — about 16M users never received the notification, and there was no alert, because from the worker's point of view, every `sendEach()` call "succeeded" (it returned normally and threw nothing).
 
 **Broken approach** (what was running):
 ```java
-// BROKEN: no producer-side throttling, and only checks the
-// top-level HTTP status -- ignores per-message results inside
-// a batch response.
+// BROKEN: no producer-side throttling, and treats "the call returned"
+// as "every message was sent" -- ignores the per-message results
+// inside the BatchResponse.
 public void sendBatch(List<PushMessage> batch) {
-    FcmBatchResponse response = fcmClient.sendBatch(batch); // up to 500 messages
-    if (response.httpStatus() == 200) {
+    try {
+        BatchResponse response = fcm.sendEach(toFcmMessages(batch)); // up to 500 messages
         statusDb.markSentBatch(batch); // marks ALL 500 as sent, regardless
-                                        // of per-message results inside response
-    } else {
+                                       // of per-message results inside response
+    } catch (FirebaseMessagingException e) {
         retryQueue.enqueue(batch);
     }
 }
@@ -923,26 +923,33 @@ public void sendBatch(List<PushMessage> batch) {
 // FIXED: inspect each per-message result inside the batch response;
 // only mark individually-successful messages as sent, and re-queue
 // the failed ones with backoff.
-public void sendBatch(List<PushMessage> batch) {
-    FcmBatchResponse response = fcmClient.sendBatch(batch);
+public void sendBatch(List<PushMessage> batch) throws FirebaseMessagingException {
+    BatchResponse response = fcm.sendEach(toFcmMessages(batch));
 
     for (int i = 0; i < batch.size(); i++) {
-        FcmMessageResult result = response.results().get(i);
+        SendResponse result = response.getResponses().get(i);
         PushMessage msg = batch.get(i);
 
-        if (result.isSuccess()) {
-            statusDb.markSent(msg.notificationId(), result.providerMessageId());
-        } else if (result.isRetryable()) { // e.g., UNAVAILABLE, INTERNAL
+        if (result.isSuccessful()) {
+            statusDb.markSent(msg.notificationId(), result.getMessageId());
+            continue;
+        }
+        MessagingErrorCode code = result.getException().getMessagingErrorCode();
+        if (code == MessagingErrorCode.UNAVAILABLE
+                || code == MessagingErrorCode.INTERNAL
+                || code == MessagingErrorCode.QUOTA_EXCEEDED) {
             retryQueue.scheduleRetry(msg, backoffWithJitter(msg.attempt()));
         } else { // e.g., UNREGISTERED -- invalid/expired token
-            statusDb.markFailed(msg.notificationId(), result.errorCode());
-            deviceTokenService.markTokenInvalid(msg.deviceToken());
+            statusDb.markFailed(msg.notificationId(), String.valueOf(code));
+            if (code == MessagingErrorCode.UNREGISTERED) {
+                deviceTokenService.markTokenInvalid(msg.deviceToken());
+            }
         }
     }
 }
 ```
 
-**Lesson**: "the call returned successfully" and "all messages in this batch were delivered" are **not the same claim** for any provider with a multi-message API — FCM's `sendEachForMulticast` returns a `BatchResponse` whose per-message `SendResponse` entries each carry their own success flag and error code, and SES (`SendBulkEmail`) and Twilio's bulk APIs are the same shape. Per-item results must be inspected individually; a single aggregate status is never the answer. Combined with producer-side throttling that respects the *system's* sustainable rate (not just "how fast can our Kafka producer serialize messages"), this closed the gap from 68% to >99.5% measured delivery on subsequent campaigns of similar size.
+**Lesson**: "the call returned successfully" and "all messages in this batch were delivered" are **not the same claim** for any provider with a multi-message API — FCM's `sendEach()` and `sendEachForMulticast()` return a `BatchResponse` whose per-message `SendResponse` entries each carry their own success flag and error code, and SES (`SendBulkEmail`) and Twilio's bulk APIs are the same shape. Per-item results must be inspected individually; a single aggregate status is never the answer. Combined with producer-side throttling that respects the *system's* sustainable rate (not just "how fast can our Kafka producer serialize messages"), this closed the gap from 68% to >99.5% measured delivery on subsequent campaigns of similar size.
 
 ---
 
@@ -1046,43 +1053,58 @@ Per Little's Law, `L = λ * W` (number of in-flight items = arrival rate x avera
 ## 11. Interview Discussion Points
 
 **Q: How do you prevent duplicate notifications when your consumers use at-least-once delivery?**
+**Short:** Derive a deterministic notification ID from event, user and channel, claim it with Redis SETNX before the provider call, and back it with a conditional database write.
 A: Compute a deterministic `notification_id = hash(event_id + user_id + channel)` so that redeliveries of the "same" logical event always produce the same key, then use Redis `SETNX` with a 24-hour TTL as an atomic "claim" — only the caller that successfully sets the key proceeds to call the provider; everyone else (redelivered copies after a rebalance, retried producer calls) sees the key already exists and skips the send. Back this with a DB-level conditional write (`IF NOT EXISTS` / `ConditionExpression`) on the same `notification_id` as a second line of defense in case a Redis failover loses a very recent key. War Story 1 (§9) shows what happens without this: triplicate "order shipped" emails during a routine consumer-group rebalance.
 
 **Q: How do you implement quiet hours correctly across timezones, and what's the most common bug?**
+**Short:** Store an IANA timezone name and compute local time at send time; the common bug is a stored UTC offset that goes stale when DST rules change.
 A: Store each user's timezone as an **IANA timezone name** (e.g., `America/Sao_Paulo`), never as a raw UTC offset — then compute `LocalTime.now(ZoneId.of(timezone))` at send-time and compare against the user's `[quiet_start, quiet_end)` window (handling the midnight-wraparound case for windows like `22:00-08:00`). The most common bug is storing a frozen UTC offset captured at account-creation time: when DST rules change (or a country changes its DST policy, as Brazil has done multiple times), the stored offset goes stale and quiet-hours calculations become off by exactly the DST delta — War Story 4 (§9) describes this causing 6am marketing notifications across an entire region. The IANA name is the stable property; the offset is always a derived, point-in-time value.
 
 **Q: A major push provider (FCM or APNs) goes down. What happens to your system, and how do you respond?**
+**Short:** The provider's circuit breaker opens and messages wait durably in Kafka, because no other provider can deliver that platform's push; they drain when the breaker closes.
 A: The circuit breaker for that provider (per §4.4, sharing the state machine defined in `resilience_patterns`) trips to open after the error-rate threshold is crossed, and the worker pool stops sending requests to the dead provider — preventing the thread/connection pool from being consumed by calls that will only time out. Unlike email (SES -> SendGrid failover) or SMS (Twilio -> SNS failover), there is typically **no clean failover for a specific platform's push provider** — if FCM is down, you cannot deliver Android push notifications through APNs. The mitigation is queueing: messages accumulate in `push.transactional`/`push.marketing` (Kafka retains them durably), the breaker periodically half-opens to test recovery, and once FCM recovers, the backlog drains — with the broadcast fan-out math (§4.5) and backpressure-aware pacing ensuring the backlog drain itself doesn't create a secondary throttling event.
 
 **Q: Why push (Kafka -> worker) instead of a poll-based delivery model?**
+**Short:** Polling adds the poll interval to every notification's latency and wastes work when idle, while Kafka consumers get each message as soon as it arrives.
 A: A poll-based model — workers periodically querying a "pending notifications" table — adds the polling interval directly to delivery latency for every single notification (even a 1-second poll interval means every transactional notification incurs up to 1s of pure waiting before processing even starts), and wastes resources continuously polling during quiet periods. A push model (Kafka delivering to consumer groups) has near-zero added latency from the queue itself — workers are notified the instant a message is available — which is essential for the <5s p99 transactional SLA (§1). The trade-off is that push requires more careful consumer-group capacity planning (§10), since an under-provisioned consumer group accumulates lag rather than "naturally" self-throttling the way a slow poller would.
 
 **Q: How do you prioritize transactional notifications over marketing/broadcast traffic?**
+**Short:** Put transactional and marketing traffic on separate Kafka topics with separate consumer groups, so a marketing backlog can never delay a transactional message.
 A: Physical separation at the Kafka topic level — `<channel>.transactional` and `<channel>.marketing` are different topics with different partition counts, different retention settings, and crucially **different consumer groups that scale independently** (§4.3). This isn't just a priority field on a shared queue (which would still let a transactional message get stuck behind millions of marketing messages on the same partition, since Kafka guarantees in-partition ordering) — it's complete infrastructure isolation, so a 100M-user marketing campaign growing `push.marketing` lag to hours has zero effect on `push.transactional`'s <5s p99.
 
 **Q: How would you scale a notification to 100M users without tripping FCM's or Twilio's rate limits?**
+**Short:** Throttle the fan-out producer with a token bucket at the system's sustainable rate and slow it further when consumer lag grows, so 100M sends take about 11.5 minutes.
 A: Throttle at the producer (fan-out) side using the same token-bucket rate limiter that guards individual provider calls (§4.4), capped at the system's overall sustainable peak rate (145,000 msgs/sec in this design) — and additionally make the fan-out producer backpressure-aware, watching the target consumer group's lag and slowing down if a backlog starts building (§4.5). For FCM specifically, note what batching does and does not buy you today: `sendEachForMulticast` accepts 500 messages per call, but since the `/batch` endpoint's 2024 retirement each message is still its own HTTP/2 request, so the win is per-message error handling and connection reuse, not a 500x cut in request rate — size the connection pool for the full message rate. The math: 100,000,000 users / 145,000 msgs/sec ≈ 11.5 minutes to fully drain — comfortably "well under an hour" per the NFR (§1), without exceeding any provider's sustainable rate. War Story 2 (§9) shows the failure mode when this throttling is absent: ~32% of a 50M-user campaign was silently dropped by FCM with no top-level error.
 
 **Q: What's the trade-off between at-least-once delivery with idempotent consumers vs. Kafka's exactly-once semantics (EOS)?**
+**Short:** Kafka EOS cannot make the external provider call idempotent, so you need application-level idempotency anyway, and at-least-once plus that check gives the same result for less cost.
 A: EOS adds real overhead (transactional producers have higher per-write latency, transaction coordinators are an additional failure mode) and only guarantees exactly-once *within Kafka itself* — it does not, and cannot, make the external side effect (calling FCM/Twilio/SES) idempotent, since those are systems Kafka has no visibility into. Since application-level idempotency (§4.1) is therefore mandatory regardless of whether you use EOS, the marginal value of also paying EOS's overhead is small — at-least-once + a Redis `SETNX`-based idempotency check achieves the same user-visible guarantee (no duplicate sends) at lower cost and complexity.
 
 **Q: How do you implement scheduled or delayed sends (e.g., "send 24 hours after signup" or "send at 9am user-local-time")?**
+**Short:** Keep due items in a Redis sorted set by send time, or in tiered delay topics, and compute a user-local send time once at enqueue from the IANA timezone.
 A: Two common mechanisms: (1) a Redis sorted set keyed by send-timestamp (`ZADD scheduled_notifications <unix_ts> <notification_payload>`), with a background poller that periodically `ZRANGEBYSCORE`s for due items and re-injects them into the priority router; or (2) a "delayed Kafka topic" pattern, where a message is written with a target-send-time header and a consumer either holds it (if the delay is short) or re-publishes it to a series of topics with increasing TTLs (tiered delay queues) until it's due. For "9am user-local-time," the scheduled timestamp is computed once at enqueue time using the user's IANA timezone (§4.2) — converting "9am tomorrow in `Asia/Kolkata`" to a UTC instant — so the Scheduler itself only ever deals in absolute UTC timestamps.
 
 **Q: How do you track delivery status when providers report it asynchronously, sometimes minutes later?**
-A: A stateless webhook receiver endpoint accepts provider callbacks (Twilio status callbacks, SES/SNS delivery/bounce/complaint notifications, APNs feedback), validates the provider's signature, looks up the internal `notification_id` via a `provider_message_id -> notification_id` index, and publishes a status-change event to a Kafka topic (§4.6). A consumer updates the Status DB (Cassandra/DynamoDB, partitioned by `notification_id`) with the new status and timestamp. This decouples "the provider told us something" from "our system of record reflects it," so a slow or bursty webhook stream (e.g., a campaign's worth of delivery receipts arriving over several minutes) doesn't block anything on the send path.
+**Short:** A webhook receiver checks each provider callback, maps it to the notification ID and publishes a status event to Kafka, and a consumer then updates the Status DB.
+A: A stateless webhook receiver endpoint accepts provider callbacks (Twilio status callbacks, SES/SNS delivery/bounce/complaint notifications), validates the provider's signature, looks up the internal `notification_id` via a `provider_message_id -> notification_id` index, and publishes a status-change event to a Kafka topic (§4.6). APNs sends no callbacks, so the push worker writes its synchronous per-request HTTP/2 status to the same topic. A consumer updates the Status DB (Cassandra/DynamoDB, partitioned by `notification_id`) with the new status and timestamp. This decouples "the provider told us something" from "our system of record reflects it," so a slow or bursty webhook stream (e.g., a campaign's worth of delivery receipts arriving over several minutes) doesn't block anything on the send path.
 
 **Q: A user opts out of marketing notifications while a 100M-user campaign is mid-flight. What happens to messages already in the pipeline for that user?**
+**Short:** Messages not yet past the preference check are dropped, but messages already queued after it are still sent; the opt-out applies to future sends.
 A: The Preference Service check (§4.2) happens once, early in the pipeline, before the message is placed on a channel-specific Kafka topic — so if the opt-out is recorded *before* that user's message reaches the Preference Service step, it's correctly suppressed. However, if the user's message has *already passed* the Preference check and is sitting in `push.marketing` waiting for a worker, the in-flight message will still be sent — the system does not retroactively scan queues for opted-out users (that would require an expensive scan of potentially millions of in-flight messages for a single user's opt-out). This is an accepted trade-off: the opt-out takes effect for all *future* notifications immediately (preference cache invalidation, §4.2), but a small window of "in-flight at the moment of opt-out" messages may still be delivered — generally acceptable for marketing content, and explicitly *not* acceptable to leave ambiguous for transactional/security categories (which bypass opt-out entirely, §4.2, so this scenario doesn't arise for them).
 
 **Q: How do SLAs differ between transactional and marketing notifications, and how does that show up in the architecture?**
+**Short:** Transactional traffic has a latency SLA of under 5 seconds p99 and marketing has a throughput SLA, so each gets its own topics and differently sized consumer groups.
 A: Transactional notifications (OTP, order updates, security alerts) have a **latency SLA** (<5s p99, §1) because they're time-sensitive and directly tied to a user action the user is actively waiting on. Marketing/broadcast notifications have a **throughput SLA** (100M users in well under an hour, §1) but no meaningful per-message latency requirement — nobody notices if their promotional notification arrives 10 minutes after a campaign "starts." This difference drives the entire topic/consumer-group separation in §4.3: transactional consumer groups are over-provisioned relative to their average load specifically to protect the latency SLA (never queue), while marketing consumer groups are sized for sustained throughput and are allowed to build temporary backlogs measured in minutes-to-hours without violating any SLA.
 
 **Q: How would you test a system like this — what's hard to test, and how do you approach it?**
+**Short:** Use unit tests for dedup, quiet hours and the rate limiter, integration tests against provider sandboxes, and load or chaos tests that replay the section 9 failures.
 A: Three layers: (1) **Unit/component tests** for the dedup logic, preference filter (especially DST/timezone edge cases — War Story 4 is exactly the kind of bug a property-based test sweeping across DST transition dates would catch), and rate limiter (verify token refill math under simulated clock advancement). (2) **Integration tests against provider sandboxes** — FCM, Twilio, and SES all offer test/sandbox modes that accept requests without actually delivering to devices/phones/inboxes, letting you verify the full pipeline (API -> Kafka -> worker -> provider call -> webhook -> Status DB) end-to-end. (3) **Load/chaos testing for the failure modes in §9** — specifically, inject a Kafka consumer-group rebalance mid-load-test and verify zero duplicate sends (catches War Story 1 regressions), and run a broadcast-scale load test against a provider sandbox with artificially low rate limits to verify the token-bucket + backpressure logic correctly throttles rather than silently dropping (catches War Story 2 regressions). The hardest part to test realistically is provider-side partial failures (a batch response where some items succeed and others fail) — this requires either a sophisticated sandbox/mock that can simulate partial-batch failures, or recorded real provider responses replayed in tests.
 
 **Q: Walk through what happens, end-to-end, for a single "order shipped" transactional notification.**
-A: (1) Order Service publishes an `OrderShippedEvent` with a stable `event_id` (e.g., `order_48213_shipped`) to the Notification API, which validates and returns `202 Accepted` after durably writing to an intake topic. (2) The Preference Service checks whether this user has opted into "order updates" on push and email, and whether it's currently within their quiet hours (it's a non-critical transactional category, so quiet hours can defer or downgrade it, §4.2). (3) Assuming it passes, the Idempotency check computes `hash(event_id + user_id + "push")` and `hash(event_id + user_id + "email")` and claims both via Redis `SETNX` (§4.1). (4) The Priority Router places both messages on the `*.transactional` partitions of `push` and `email` topics respectively (§4.3). (5) The Template Service renders the localized "Your order has shipped! Track it here: ..." text for both channels. (6) Each channel worker checks its token-bucket limiter and circuit breaker (§4.4) before calling FCM (push) and SES (email). (7) Both calls return provider message IDs; the Status DB records `sent`. (8) Minutes later, async webhooks from FCM (notification-received telemetry) and SES (delivery notification via SNS) update the Status DB to `delivered`. Total time from step 1 to step 7: well under the 5-second p99 target.
+**Short:** The API accepts the event, preferences and dedup run, the router puts it on transactional topics, workers send through FCM and SES, and receipts later mark it delivered.
+A: (1) Order Service publishes an `OrderShippedEvent` with a stable `event_id` (e.g., `order_48213_shipped`) to the Notification API, which validates and returns `202 Accepted` after durably writing to an intake topic. (2) The Preference Service checks whether this user has opted into "order updates" on push and email, and whether it's currently within their quiet hours (it's a non-critical transactional category, so quiet hours can defer or downgrade it, §4.2). (3) Assuming it passes, the Idempotency check computes `hash(event_id + user_id + "push")` and `hash(event_id + user_id + "email")` and claims both via Redis `SETNX` (§4.1). (4) The Priority Router places both messages on the `*.transactional` partitions of `push` and `email` topics respectively (§4.3). (5) The Template Service renders the localized "Your order has shipped! Track it here: ..." text for both channels. (6) Each channel worker checks its token-bucket limiter and circuit breaker (§4.4) before calling FCM (push) and SES (email). (7) Both calls return provider message IDs; the Status DB records `sent`. (8) Minutes later, the app's client-side "notification received" telemetry (FCM sends no delivery callback) and SES's delivery notification via SNS update the Status DB to `delivered`. Total time from step 1 to step 7: well under the 5-second p99 target.
+
+---
 
 ### Numbers to Remember
 

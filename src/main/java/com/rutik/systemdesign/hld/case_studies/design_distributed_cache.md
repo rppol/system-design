@@ -870,6 +870,8 @@ The delete travels at network speed (tens of milliseconds); replication can lag 
 
 Under `allkeys-lru` in one shared pool, a batch job writing 500M one-off keys pushes everyone's hot keys out, and every team sees its hit ratio fall at once with no owner. Separate pools routed by key prefix isolate memory, let cheap-to-rebuild data skip replicas, let stable-popularity data use LFU, and make hit-ratio regressions attributable to one owner.
 
+---
+
 ### Numbers to Remember
 
 | Fact | Value |

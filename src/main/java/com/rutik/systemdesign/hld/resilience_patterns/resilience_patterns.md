@@ -74,7 +74,7 @@ flowchart LR
     class ok,retry train
 ```
 
-*The circuit breaker is checked first so an already-failing dependency never even reaches the bulkhead or the network; only an idempotent operation is allowed to retry, and that retry loops back through the same breaker check rather than around it (§12 Q9).*
+*The circuit breaker is checked first so an already-failing dependency never even reaches the bulkhead or the network; only an idempotent operation is allowed to retry, and that retry loops back through the same breaker check rather than around it (see the pattern-ordering Q&A in §12).*
 
 ---
 
@@ -216,7 +216,7 @@ stateDiagram-v2
     Closed --> Open: failure rate 50%+<br/>over last 20 calls
     Open --> HalfOpen: 30s cooldown elapsed
     HalfOpen --> Closed: 4+ of 5 trial<br/>calls succeed
-    HalfOpen --> Open: any trial call fails,<br/>restart 30s cooldown
+    HalfOpen --> Open: 2+ of 5 trial<br/>calls fail, restart 30s cooldown
 
     note right of Closed: calls pass through,<br/>failures counted over a<br/>sliding window of 20 calls
     note right of Open: calls fail IMMEDIATELY,<br/>no network call attempted,<br/>wait 30s cooldown
@@ -286,7 +286,7 @@ sequenceDiagram
     D-->>C: fail
     C->>D: attempt 4 (t=1740ms)
     D-->>C: success
-    Note over C,D: 10,000 clients with NO jitter all retry at the exact<br/>same instants (t=100/300/700ms) - a synchronized wave.<br/>Full jitter spreads attempt-1 retries across a 0-200ms window instead.
+    Note over C,D: 10,000 clients with NO jitter all retry at the exact<br/>same instants (t=200/600/1400ms) - a synchronized wave.<br/>Full jitter spreads attempt-1 retries across a 0-200ms window instead.
 ```
 
 *This one client's randomized delays (140ms, 310ms, 90ms, 1200ms) land its retries unevenly at t=140/450/540/1740ms; without jitter, 10,000 clients that failed at the same instant would all retry at exactly the same later instants, recreating the original spike just delayed.*
@@ -670,12 +670,12 @@ degradation: what fraction of the traffic hitting the dependency is retry traffi
 error rate with 3 attempts per call, every individual client is behaving perfectly correctly —
 correct backoff, correct jitter, breaker legitimately still closed at 30% against a 50%
 threshold — and the dependency is nonetheless receiving ~60% more load than the users generated.
-That is Q6's retry amplification arriving through the front door.
+That is the retry amplification from the §12 Q&A on it, arriving through the front door.
 
 A **retry budget** closes it with a third control: a client-side token bucket shared across all
 calls, not per call. Retries spend tokens; successes replenish them; when the bucket empties the
 client stops retrying entirely and returns the first error, while first attempts continue
-unaffected. It is the same token bucket as [Rate Limiting §3](../rate_limiting/rate_limiting.md), turned
+unaffected. It is the same token bucket as [Rate Limiting §4](../rate_limiting/rate_limiting.md), turned
 inward and applied to your own retry traffic.
 
 Two production implementations, both worth knowing by name:
@@ -756,7 +756,7 @@ rate ever reaches its threshold but the retry load is real. Ship both.
 ### Caution / Anti-Patterns
 - **Retrying non-idempotent operations without an idempotency key** — see §10, War Story 4, and [Distributed Transactions §4.6](../distributed_transactions/distributed_transactions.md). This is one of the most common sources of "the resilience pattern caused the incident."
 - **Circuit breakers configured so aggressively they're effectively always open** — if normal traffic regularly produces enough variance to cross the threshold, the breaker spends most of its time open, and the fallback path becomes the *de facto* primary path — often without anyone noticing, because the fallback "works" (just in a degraded way) and doesn't page anyone.
-- **Retrying after the circuit breaker is already open** — a retry policy that doesn't check breaker state will keep attempting calls (and incurring their cost/latency) even though the breaker has already determined those calls are extremely likely to fail. Retries should be the *first* layer; if the breaker is open, fail fast immediately, no retry.
+- **Retrying after the circuit breaker is already open** — a retry policy that doesn't check breaker state will keep attempting calls (and incurring their cost/latency) even though the breaker has already determined those calls are extremely likely to fail. Put the retry outside the breaker so every attempt passes the breaker check, and treat a breaker rejection as not retryable: if the breaker is open, fail fast immediately, no retry.
 
 ---
 
@@ -801,102 +801,102 @@ A `search-service` called an `inventory-availability-service` with a circuit bre
 
 ## 12. Interview Questions with Answers
 
-**Q1: Walk me through the circuit breaker state machine — what triggers each transition?**
+**Q: Walk me through the circuit breaker state machine — what triggers each transition?**
 **Short:** A circuit breaker moves between Closed, Open, and Half-Open based on failure rate, a cooldown timer, and trial-call outcomes.
 
 A: A circuit breaker has three states — Closed, Open and Half-Open — and moves between them on failure rate, a cooldown timer, and the outcome of a small batch of trial calls. In **Closed** (normal) calls pass through and failures are tracked over a sliding window; in **Open** calls fail immediately without attempting the network call, for a fixed cooldown period; in **Half-Open**, after the cooldown, a small number of trial calls are allowed through to test recovery. The Closed -> Open transition fires when the failure rate over the sliding window crosses a threshold (e.g., >=50% of the last 20 calls failed). The Open -> Half-Open transition fires after the cooldown timer expires (e.g., 30 seconds), regardless of whether the dependency has actually recovered — it's a blind probe. From Half-Open, if enough trial calls succeed (e.g., >=4 of 5), it goes back to Closed; if not, it goes back to Open and the cooldown restarts.
 
-**Q2: Why isn't plain exponential backoff enough for retries — why do you need jitter too?**
+**Q: Why isn't plain exponential backoff enough for retries — why do you need jitter too?**
 **Short:** Backoff spaces out one client's retries, while jitter prevents many clients from retrying at the same synchronized instant.
 
 A: Backoff controls how long one client waits; jitter controls whether thousands of clients all wait the same amount and retry at the same instant. Plain exponential backoff spaces out *one client's* retries over time, but if a failure affects many clients simultaneously (a brief outage, a deploy), all of them back off on the *same schedule* and retry at the *same instants* — producing synchronized waves of load that hit the recovering dependency at predictable moments, potentially knocking it back over right as it recovers. Jitter (randomizing the delay, e.g., "full jitter": `random(0, min(cap, base*2^attempt))`) spreads those retries out over a window instead of a point in time, turning a spike into a smoother distribution of load. Backoff controls *how much* delay; jitter controls *whether thousands of clients' delays line up*.
 
-**Q3: How do retries and idempotency relate — why can retries be dangerous?**
+**Q: How do retries and idempotency relate — why can retries be dangerous?**
 **Short:** Retries are only safe when the operation is idempotent, since a lost response can mean the server already succeeded.
 
 A: A retry means the same logical operation might execute more than once, so it is only safe when that operation is idempotent. The original request may have actually succeeded on the server even though the client never received the response (e.g., the response was lost to a network blip after the server completed the work). If the operation is **idempotent** (executing it N times has the same effect as executing it once — e.g., "set quantity to 5"), retries are safe. If it's **not idempotent** (e.g., "create a new charge for $50," "append to a list," "increment a counter"), a retry can duplicate the effect — double-charging a customer, creating duplicate records. The fix is an **idempotency key**: the client generates a unique key per logical attempt (reused across retries of that same attempt), and the server stores `(key -> result)` and returns the cached result on a repeat, turning "at-least-once delivery" into "at-most-once effect." See [Distributed Transactions §4.6](../distributed_transactions/distributed_transactions.md).
 
-**Q4: What's the difference between a bulkhead and a circuit breaker — don't they solve the same problem?**
+**Q: What's the difference between a bulkhead and a circuit breaker — don't they solve the same problem?**
 **Short:** A circuit breaker decides whether to attempt a call at all; a bulkhead bounds the resources a call can consume regardless.
 
 A: They're complementary, not redundant, and solve different problems. A **circuit breaker** is about *whether to attempt a call at all* — it tracks the dependency's recent success/failure rate and stops sending traffic to a dependency that's clearly failing. A **bulkhead** is about *resource isolation* — it ensures that even while calls to a struggling dependency ARE being attempted (before the breaker has tripped, or for a dependency with no breaker at all), those calls can only consume a bounded slice of resources (threads, connections), so they can't starve calls to OTHER, healthy dependencies. In a well-designed system, the bulkhead bounds the *blast radius* of a slow dependency, while the circuit breaker reduces *how often* that blast radius gets exercised at all once a pattern of failure is detected.
 
-**Q5: How does timeout/deadline propagation work across a multi-hop call chain, and why does it matter?**
+**Q: How does timeout/deadline propagation work across a multi-hop call chain, and why does it matter?**
 **Short:** A caller's deadline propagates across hops so each derives its timeout from the budget remaining, not a fixed local value.
 
 A: The original caller's deadline travels with the request as metadata, and every hop derives its own timeout from the budget that is left rather than from a fixed local value. Rather than each service in a call chain having an independent, fixed timeout for its downstream calls, the caller's deadline (e.g., "respond within 1000ms") is propagated as a header carrying a deadline timestamp or remaining-budget value. Each hop computes its own timeout for the NEXT call as "remaining budget minus my own processing overhead," rather than using a fixed value. This matters because without it, a chain of independently "reasonable" timeouts (say, 2 seconds at each of 4 hops) can sum to 8 seconds of backend work for a request whose original caller gave up after 1 second — wasting resources on work nobody is waiting for, and making it impossible to reason about worst-case end-to-end latency from the per-hop configuration alone.
 
-**Q6: Explain "retry amplification" — how can retries make an outage WORSE?**
+**Q: Explain "retry amplification" — how can retries make an outage WORSE?**
 **Short:** Retries multiply through a call chain, so N hops each retrying R times can turn one request into R^N calls downstream.
 
-A: Retries multiply through a call chain, so one client request can arrive at the deepest dependency as R^N calls when each of N hops retries up to R times. With R=3 and N=4, that's up to 3^4 = 81 calls from a single client request. During an actual outage of the deepest dependency, this means the load on that dependency isn't just "the original request rate" — it's amplified by a potentially huge factor, making recovery far harder (the dependency now has to handle 81x the load just to clear the backlog, on top of whatever caused the original problem). The fixes are: (1) circuit breakers — once a hop's breaker is open, it should fail fast rather than retry, capping the amplification at that layer; (2) only the OUTERMOST layer (or none) should retry on certain error classes — inner layers can return errors immediately and let a single outer retry handle it; (3) deadline propagation (Q5) naturally bounds how many retries are even possible within the remaining budget.
+A: Retries multiply through a call chain, so one client request can arrive at the deepest dependency as R^N calls when each of N hops retries up to R times. With R=3 and N=4, that's up to 3^4 = 81 calls from a single client request. During an actual outage of the deepest dependency, this means the load on that dependency isn't just "the original request rate" — it's amplified by a potentially huge factor, making recovery far harder (the dependency now has to handle 81x the load just to clear the backlog, on top of whatever caused the original problem). The fixes are: (1) circuit breakers — once a hop's breaker is open, it should fail fast rather than retry, capping the amplification at that layer; (2) only the OUTERMOST layer (or none) should retry on certain error classes — inner layers can return errors immediately and let a single outer retry handle it; (3) deadline propagation (the previous Q&A) naturally bounds how many retries are even possible within the remaining budget.
 
-**Q7: How would you design the graceful-degradation behavior for a product page if the recommendations service is down?**
+**Q: How would you design the graceful-degradation behavior for a product page if the recommendations service is down?**
 **Short:** Wrap a non-critical dependency in a short timeout and breaker, then render the page without that section on failure.
 
 A: Wrap the recommendations call in a short timeout and a circuit breaker, and on any failure render the page without that section rather than failing the whole page. First, classify the dependency by criticality — recommendations are not on the critical path for "view product, add to cart, check out," so the design goal is "the page loads and is fully usable, just without this one section." Concretely: wrap the recommendations call in a short timeout (e.g., 200ms) and a circuit breaker; on timeout, error, or open breaker, return either (a) a cached/stale set of recommendations from the last successful call (if available and not too old), or (b) simply omit the recommendations section from the rendered page entirely, with no error shown to the user. Critically, this decision should be made BEFORE an incident — if "what does the page look like without recommendations" isn't a tested, intentional design, the actual behavior during an outage might be an exception that fails the *entire* page render, which is exactly the cascading failure this pattern exists to prevent.
 
-**Q8: What is load shedding, and how is it different from rate limiting?**
+**Q: What is load shedding, and how is it different from rate limiting?**
 **Short:** Rate limiting caps one client's share; load shedding rejects requests system-wide when total load exceeds the service's own capacity.
 
 A: Rate limiting (token bucket, sliding window, etc. — see [Rate Limiting](../rate_limiting/rate_limiting.md)) typically enforces a per-client or per-API-key quota, protecting the service from any single caller consuming more than its fair share, regardless of the service's overall load. Load shedding is a *system-wide* response to the service's *own* overload condition — when total incoming load exceeds capacity (regardless of whether any individual client is "over their limit"), the service deliberately rejects a portion of requests, typically chosen by priority (reject low-priority/non-critical requests first), to keep the requests that matter most within acceptable latency. Rate limiting is "is THIS caller within their allowance?"; load shedding is "is the SYSTEM as a whole currently able to handle everything, and if not, what do we sacrifice first?"
 
-**Q9: How should circuit breakers, bulkheads, retries, and timeouts interact — what's the right order/relationship?**
+**Q: How should circuit breakers, bulkheads, retries, and timeouts interact — what's the right order/relationship?**
 **Short:** Layer defenses in a fixed order — timeout, then circuit breaker, then bulkhead, then retry — on every outbound call.
 
 A: Layer them as defense-in-depth in a fixed order on every outbound call: timeout always, then circuit breaker, then bulkhead, then retry. Spelled out: (1) **timeout** — every call has a bounded maximum duration, no exceptions; (2) **circuit breaker** — checked FIRST, before attempting the call at all; if open, fail fast immediately with no network call and no retry; (3) **bulkhead** — if the breaker is closed, the call acquires a slot from the dependency's dedicated pool; if the pool is full, fail fast (this is itself a signal that often should also feed the circuit breaker's failure count); (4) **retry** — only applied to the bulkhead-protected, breaker-gated call, only for idempotent operations, with backoff+jitter, and the retry loop should itself check breaker state between attempts (don't retry into a breaker that just opened). The key relationships: the circuit breaker should ideally open BEFORE the bulkhead is fully exhausted (so failures are detected and short-circuited while there's still spare capacity, not after everything's already stuck), and retries must always respect — not bypass — the circuit breaker's current state.
 
-**Q10: A circuit breaker keeps flapping between Open and Half-Open/Closed during normal operation — what's wrong and how do you fix it?**
+**Q: A circuit breaker keeps flapping between Open and Half-Open/Closed during normal operation — what's wrong and how do you fix it?**
 **Short:** A flapping breaker usually means its sliding window is too small or its failure threshold too low for normal variance.
 
 A: Flapping almost always means the breaker's sliding window is too small or its failure-rate threshold is too low for the dependency's normal background variance. Rapid oscillation between states means the thresholds are tuned for a load/latency profile that doesn't match reality — typically a sliding window that's too small (a handful of failures, which happen even in healthy systems due to normal variance, represent a large percentage of a small window) or a failure-rate threshold that's too low. The fix is to widen the sliding window (e.g., from 5 to 20+ calls) and/or raise the threshold (e.g., from 20% to 50%), tuned against the dependency's *actual observed* failure rate during normal operation (which is rarely exactly 0%) plus margin — not a guessed "round number." A flapping breaker is worse than a correctly-tuned one because it serves the (lower-quality) fallback response far more often than necessary, and if it's wired to an alert, it generates alert fatigue (§10, War Story 3).
 
-**Q11: Should retries respect or ignore the type of error returned?**
+**Q: Should retries respect or ignore the type of error returned?**
 **Short:** Retries should only target transient errors like timeouts or 503s, never client errors like 400 or 404 that will fail identically again.
 
 A: Respect it — not all errors are retryable. Transient errors (connection timeout, 503 Service Unavailable, 429 Too Many Requests with a `Retry-After` hint) are good retry candidates — they often indicate a temporary condition. Errors that indicate the request itself is invalid or will never succeed (400 Bad Request, 401/403 auth failures, 404 Not Found, most 422 validation errors) should NEVER be retried — retrying them wastes resources on a request that's guaranteed to fail again identically, and can mask a real bug (a client retrying a malformed request 3 times instead of surfacing the validation error immediately). A well-designed retry policy classifies errors into "retryable" and "not retryable" categories explicitly, rather than retrying on "any non-2xx response."
 
-**Q12: How would you decide the bulkhead size for a new downstream dependency?**
+**Q: How would you decide the bulkhead size for a new downstream dependency?**
 **Short:** Size a bulkhead with Little's Law — arrival rate times average latency — using normal, not worst-case, numbers.
 
 A: Use Little's Law — bulkhead size equals arrival rate times average latency, so 50 req/s against a 200 ms dependency needs about 10 concurrent slots. Concretely `L = lambda * W`: estimate the dependency's typical response time (`W`, e.g., 200ms) and the throughput you need to sustain calls to it at (`lambda`, e.g., 50 req/s), giving `L = 50 * 0.2 = 10` — a bulkhead of ~10 concurrent slots. Size for NORMAL latency and throughput, not worst-case degraded latency — the entire purpose of the bulkhead is that when latency degrades (say, to 2 seconds), the same 10-slot bulkhead now only sustains ~5 req/s, and the EXCESS load (the other 45 req/s) gets an immediate fallback response rather than queuing behind a growing backlog. In practice, start with the Little's Law estimate, add modest headroom (e.g., 20-30%) for normal variance, and validate/adjust against real traffic and latency data once the dependency is live — initial estimates are rarely exactly right.
 
-**Q13: What's the difference between a connection timeout and a read timeout, and why does the distinction matter?**
+**Q: What's the difference between a connection timeout and a read timeout, and why does the distinction matter?**
 **Short:** A connection timeout bounds establishing the TCP link; a read timeout bounds waiting for the response after it's sent.
 
 A: A connection timeout bounds establishing the TCP/TLS connection; a read timeout bounds waiting for the response after the request has already been sent. The connection timeout should be short (1-3 seconds), because if a host is unreachable or the network path is broken, that fails fast and doesn't depend on the dependency's application-level behavior. A read (response) timeout bounds how long to wait for data *after* the connection is established and the request has been sent — this is the timeout that protects against a dependency that accepted the connection and the request but is slow or hung while processing it, which is a much more common failure mode than "can't connect at all." Conflating the two (or setting only one) is a common source of "no timeout" bugs — many HTTP client libraries default to an infinite read timeout even when a connection timeout is set, which means the connection establishes fine (fast) but the actual response wait is unbounded (§10, War Story 1).
 
-**Q14: Why does a "wait for all N dependencies, fail if any fails" design have worse availability than any of its individual dependencies?**
+**Q: Why does a "wait for all N dependencies, fail if any fails" design have worse availability than any of its individual dependencies?**
 **Short:** Requiring every one of N independent dependencies to succeed multiplies their availabilities together, worsening the aggregate.
 
 A: Because each dependency's imperfect availability compounds multiplicatively against you — the request succeeds only when every one of the N dependencies succeeds simultaneously. The flight-search case study (§14) works the math: 6 airline APIs each at 99% availability gives `0.99^6 ≈ 94.1%` effective availability for the "all-or-nothing" aggregator, even though every individual airline's dashboard looks healthy at 99% — and in practice that meant ~30% of searches returned zero results during the unreliable airlines' degraded windows. Redesigning for partial results inverts the math: the feature is "down" only when it can't reach a UI-acceptable minimum (2-3 of 6 airlines responding), a probability overwhelmingly close to zero under the same independence assumption. Whenever a request fans out to multiple independent dependencies, design the merge step to tolerate missing contributors and surface a "N providers unavailable" indicator, rather than letting the least reliable dependency define the whole feature's availability.
 
-**Q15: What is Envoy's "outlier detection," and how does it differ from an application-level circuit breaker?**
+**Q: What is Envoy's "outlier detection," and how does it differ from an application-level circuit breaker?**
 **Short:** Outlier detection is per-instance circuit breaking in the mesh sidecar, catching one bad pod that an aggregate app-level breaker would miss.
 
 A: Outlier detection is circuit breaking implemented in the service-mesh sidecar, applied per upstream *instance* rather than per logical dependency. As §7 describes, Envoy tracks consecutive errors, success-rate deviation from the cluster mean, and a failure-percentage threshold for each individual endpoint — but never response latency — and temporarily ejects (stops routing to) instances that look unhealthy — which catches the "this one of twenty pods is bad" failure mode an application-level breaker misses entirely, since the app-level breaker aggregates all instances of a dependency into one failure rate where one bad pod out of twenty barely moves the needle. The two are complementary rather than interchangeable: the mesh handles per-instance ejection, retries, and timeouts transparently with zero application code, but it cannot provide what only the application knows — idempotency classification for safe retries and business-aware graceful degradation like "serve cached recommendations" (§11). Use mesh-level resilience as the transparent baseline and keep application-level breakers and fallbacks for the decisions that require business context.
 
-**Q16: In the flight-search case study, why do the historically unreliable airlines get a LOWER circuit-breaker threshold (40%) than the reliable ones (50%)?**
+**Q: In the flight-search case study, why do the historically unreliable airlines get a LOWER circuit-breaker threshold (40%) than the reliable ones (50%)?**
 **Short:** An unreliable dependency needs a lower breaker threshold so it trips before its small bulkhead saturates with slow calls.
 
-A: Because a breaker's threshold must clear the dependency's normal baseline failure rate by a margin that still trips early during a real degradation. The unreliable airlines run ~5% failures even on a good day, and their bulkheads are deliberately small (6 slots versus 15-20); with a 50% threshold, by the time half of a 20-call window had failed, those 6 slots would already be saturated with slow calls — the breaker would trip only after the damage it exists to prevent had occurred. Dropping the threshold to 40% trips the breaker sooner, while bulkhead capacity remains, cutting load on an airline that's already struggling and freeing the aggregator from waiting on calls that are statistically likely to fail (Key Design Decision 3, §14). The general rule from §8's tuning table applies: set each breaker's threshold relative to that dependency's observed normal failure rate plus margin — a single fleet-wide threshold is miscalibrated for every dependency whose baseline differs from the average.
+A: Because a breaker's threshold must clear the dependency's normal baseline failure rate by a margin that still trips early during a real degradation. The unreliable airlines run ~5% failures even on a good day, and their bulkheads are deliberately small (6 slots versus 15); with a 50% threshold, by the time half of a 20-call window had failed, those 6 slots would already be saturated with slow calls — the breaker would trip only after the damage it exists to prevent had occurred. Dropping the threshold to 40% trips the breaker sooner, while bulkhead capacity remains, cutting load on an airline that's already struggling and freeing the aggregator from waiting on calls that are statistically likely to fail (Key Design Decision 3, §14). The general rule from §8's tuning table applies: set each breaker's threshold relative to that dependency's observed normal failure rate plus margin — a single fleet-wide threshold is miscalibrated for every dependency whose baseline differs from the average.
 
-**Q17: Backoff, jitter and a circuit breaker are all correctly configured, and a partially degraded dependency is still drowning in retries — what's missing?**
+**Q: Backoff, jitter and a circuit breaker are all correctly configured, and a partially degraded dependency is still drowning in retries — what's missing?**
 **Short:** A client-wide retry budget caps what fraction of outbound traffic can be retries, something no per-call backoff or breaker bounds.
 
 A: A retry budget — a client-wide cap on how much of your outbound traffic is allowed to be retries, rather than a per-call rule. At a 30% error rate with 3 attempts, every client is behaving correctly (correct backoff, correct jitter, breaker legitimately closed at 30% against a 50% threshold) and the dependency still sees roughly 60% more load than users generated; nothing in §6.1 or §6.2 bounds that ratio. The budget is a token bucket shared across all calls: retries spend tokens, successes replenish them, and when it empties the client stops retrying and returns the first error while first attempts continue untouched. gRPC ships this as `retryThrottling` (failed RPC costs 1 token, success adds `tokenRatio`, retries pause while `token_count <= maxTokens/2`) and the AWS SDK's `standard` mode as a 500-token retry quota that charges 14 for a transient retry and 5 for a throttling retry — asymmetric because a 5xx usually signals a service-wide problem that retrying will not fix. Ship it alongside the breaker rather than instead of it: a breaker is per-dependency and binary, a budget is client-wide and proportional, and only the budget catches a dependency that is failing for some tenants or shards while its aggregate failure rate never crosses any breaker's threshold.
 
-**Q18: What is cell-based architecture, and how is it different from just sharding?**
+**Q: What is cell-based architecture, and how is it different from just sharding?**
 **Short:** A cell is a complete independent copy of the whole stack serving a subset of users, so a failure is capped at 1/n rather than being global.
 
 A: A cell is a full, self-contained instance of the entire stack — compute, data store, cache — serving a fixed subset of users or tenants, with nothing crossing a cell boundary in the request path. Sharding partitions **data** while everything else stays shared: one application tier, one deployment, usually one control plane, so a bad release, a poisoned cache, or a control-plane bug still reaches everyone. Cells partition the **failure domain**, and the arithmetic is the whole point — with `n` cells, an outage that would have been total is now `1/n`. Ten cells turn a site-wide incident into a 10% incident. The secondary benefits are what make teams keep them: a cell is small enough to load-test end to end, and deployments roll cell by cell with a bake between waves, so a bad release is caught at 10% of users rather than 100%. The costs are equally concrete — `n` copies of every operational task, a routing layer that must be simpler and more reliable than everything behind it, and a hard rule that no request may cross a cell. Skip it for single-region products under roughly 100k users, or where there is no natural tenant partition. AWS builds Route 53, S3, and DynamoDB this way; Slack and Salesforce partition customers into pods on the same principle.
 
-**Q19: What is shuffle sharding, and why is it better than assigning each tenant to one cell?**
+**Q: What is shuffle sharding, and why is it better than assigning each tenant to one cell?**
 **Short:** Shuffle sharding gives each tenant a random combination of cells, so the number of isolated failure groups grows combinatorially rather than linearly.
 
 A: Shuffle sharding assigns each tenant a random *combination* of cells rather than a single one, which turns the number of distinct failure groups from `n` into `C(n, k)`. With 8 cells and 2 per tenant there are `C(8,2) = 28` combinations, so two random tenants share both cells with probability 1/28 — about 3.6% — versus 12.5% with plain 8-way sharding. When one tenant goes poison and takes down both of its cells, only the ~3.6% holding the identical pair are fully affected; everyone else loses one of two cells and, provided the client retries against the other, keeps serving. That is the striking part: isolation improves **combinatorially** with cell count while infrastructure cost only grows linearly, so a modest number of cells buys a very large number of failure groups. Two conditions make it work, and both are worth stating: the client (or the router) must retry against the tenant's other cell, otherwise partial isolation buys nothing; and the assignment must be stable per tenant, since re-shuffling on every request would spread the poison everywhere. AWS uses exactly this for Route 53 name-server assignment and for request throttling.
 
-**Q20: You have circuit breakers, retries, timeouts and bulkheads configured — how do you know any of them work?**
+**Q: You have circuit breakers, retries, timeouts and bulkheads configured — how do you know any of them work?**
 **Short:** You do not, until a chaos experiment exercises them; every unexercised resilience configuration is an untested hypothesis.
 
 A: You do not know, and that is the honest answer — every resilience configuration is a belief about what happens during a failure, and beliefs about failure are wrong by default. The timeout that was never exercised is often 30 seconds because nobody changed the client library default; the fallback path throws on a null nobody has hit; the breaker threshold has never met a real partial outage and flaps or never opens. Chaos engineering is the discipline of checking, and the method is four steps: define **steady state** as a business metric (checkout success rate, not CPU), hypothesise it holds through one specific failure, inject that failure at the smallest blast radius that can prove anything, and either confirm the hypothesis or discover the bug on your own terms. Start with exactly the failures the patterns claim to handle — add 500 ms of latency to one dependency and confirm your timeout fires before the client's, return errors and confirm the breaker opens and the degraded response actually renders, terminate an instance and confirm health checks drain it. Run experiments on a schedule with an automatic abort tied to the steady-state metric so the blast radius stays bounded. Tooling is AWS Fault Injection Service, Chaos Mesh or LitmusChaos on Kubernetes, or Gremlin; the practice began with Netflix's Chaos Monkey, and the depth is in [Backend: Chaos Engineering](../../backend/chaos_engineering/chaos_engineering.md).
@@ -936,6 +936,7 @@ A travel-booking platform's flight search feature fans out a single user search 
 - 8,000 searches/minute at peak, each fanning out to 6 airline API calls = ~48,000 outbound calls/minute
 - The platform's own SLA to users: search results returned within **2.5 seconds p99**
 - Airline APIs are wildly heterogeneous: 2 are fast and reliable (p99 ~300ms, >99.9% success), 2 are moderate (p99 ~800ms, ~99% success), and 2 are historically unreliable (p99 ~2-4 seconds, occasional multi-minute outages, ~95% success on a good day)
+- The aggregator runs as 10 instances behind a load balancer; every bulkhead size below is per instance
 - **Current (broken) behavior**: the aggregator calls all 6 airlines with a single shared HTTP client (no per-airline timeout configuration — all use the client's default 30-second timeout), waits for ALL 6 responses (or timeout) before returning anything, and a single airline's failure causes the ENTIRE search to return an error page to the user
 
 ```
@@ -954,7 +955,7 @@ The single most common sizing mistake in a fan-out service is provisioning again
 | fan-out width | Downstream calls per inbound request: `6` airlines |
 | outbound rate | `inbound x fan-out` — the number pools are actually sized against |
 | `lambda` | Arrival rate per second for one airline, in Little's Law terms |
-| `W` | That airline's hold time (its p99 latency or its timeout, whichever binds) |
+| `W` | That airline's hold time: its latency when healthy, its timeout when degraded |
 | `L = lambda x W` | Concurrent slots that airline's bulkhead needs |
 
 **Walk one example.** From the stated peak down to a per-airline pool size:
@@ -963,22 +964,26 @@ The single most common sizing mistake in a fan-out service is provisioning again
   outbound rate = 8,000 searches/min x 6 airlines = 48,000 calls/min
   per second    = 48,000 / 60 = 800 calls/sec across all airlines
   per airline   = 8,000 / 60  = 133 calls/sec     (each search hits each airline once)
+  per instance  = 133 / 10    = 13.3 calls/sec per airline, per aggregator instance
 
-  Little's Law for a FAST airline (p99 ~300ms):
-      L = 133 x 0.3 s = 40 concurrent slots
+  Little's Law for a MODERATE airline (p99 ~800ms, the slow end of the 15-slot pools):
+      L = 13.3 x 0.8 s = 10.6 concurrent slots  -> pool of 15 leaves ~40% headroom
 
-  Little's Law for an UNRELIABLE airline at its 1,200ms timeout:
-      L = 133 x 1.2 s = 160 concurrent slots to never block
+  Little's Law for an UNRELIABLE airline when healthy (mean ~0.4 s):
+      L = 13.3 x 0.4 s = 5.3 concurrent slots   -> pool of 6
 
-  The design deliberately provisions 6, not 160:
+  The same airline degraded, every call held to its 1,200ms timeout:
+      L = 13.3 x 1.2 s = 16 concurrent slots to never block
+
+  The design deliberately provisions 6, not 16:
       6 slots / 1.2 s = 5 calls/sec of capacity
-      133 - 5 = 128 calls/sec hit a full bulkhead and fail fast
+      13.3 - 5 = 8.3 calls/sec per instance hit a full bulkhead and fail fast
 
   Time for a degraded airline to fill its 6-slot pool:
-      6 slots / 133 arrivals per sec = 0.045 s
+      6 slots / 13.3 arrivals per sec = 0.45 s
 ```
 
-That deliberate under-provisioning is the point, and it is the opposite of how pools are usually sized. A pool of 160 would faithfully absorb the degradation — holding 160 threads hostage for 1.2 seconds each. A pool of 6 fills in 45 milliseconds and converts the remaining 128 calls/sec into instant fallbacks, which is what keeps the 2.5s SLA intact while the provider is broken.
+That deliberate under-provisioning is the point, and it is the opposite of how pools are usually sized. A pool of 16 per instance would faithfully absorb the degradation, holding 160 threads across the fleet hostage for 1.2 seconds each. A pool of 6 fills in under half a second and converts the remaining 8.3 calls/sec per instance into instant fallbacks until the breaker opens, which is what keeps the 2.5s SLA intact while the provider is broken.
 
 ### Current (Broken) Architecture
 
@@ -1065,11 +1070,11 @@ flowchart LR
 
 ### Key Design Decisions
 
-1. **Per-airline bulkheads, sized via Little's Law against each airline's OWN latency profile, not a one-size-fits-all pool.** Fast airlines (AA, DL — ~300ms p99, need to sustain ~133 calls/sec at peak: `8000/min / 60 = ~133/sec`) get `L = 133 * 0.3 = ~40`, rounded to a pool of 15-20 with headroom assumptions adjusted for the parallel fan-out pattern (each search holds one slot per airline simultaneously, so pool size also needs to cover concurrent in-flight searches: at 8,000/min = ~133/sec arrivals and ~0.3-1.2s hold time per airline, pools of 15-50 per airline are sized to the SLOWER end of each airline's latency distribution). The two unreliable airlines (X, Y — p99 2-4s, frequently degraded) get smaller pools (6) — when they're healthy, 6 slots at ~1s each comfortably covers their share of the ~133/sec arrival rate's worth of concurrent searches; when they're degraded, the small pool fills FAST and the circuit breaker (next point) takes over quickly.
+1. **Per-airline bulkheads, sized via Little's Law against each airline's OWN latency profile, not a one-size-fits-all pool.** Each of the 10 aggregator instances sees ~13.3 calls/sec per airline at peak (`8000/min / 60 / 10`). Each search holds one slot per airline at the same time, so each pool is sized to the slow end of that airline's latency distribution: the fast and moderate airlines (AA, DL, BA, LH, p99 300-800ms) need `L = 13.3 * 0.8 = ~11` slots at worst and get a pool of 15. The two unreliable airlines (X, Y — p99 2-4s, frequently degraded) get smaller pools (6) — when they're healthy, their ~0.4s mean latency needs `13.3 * 0.4 = ~5` slots, so 6 covers normal traffic; when they're degraded, the small pool fills FAST and the circuit breaker (next point) takes over quickly.
 
 2. **Per-airline timeouts derived from each airline's OWN p99, not a shared default.** Fast/moderate airlines get a 600ms timeout (comfortably above their 300-800ms p99s, with margin). The two unreliable airlines get a 1200ms timeout — generous enough that they're not constantly timing out during normal (if slow) operation, but bounded enough that even in the worst case, they consume at most 1200ms of the aggregator's ~2.2s budget, leaving room for the other 4-5 airlines (called in parallel, so this isn't additive) plus merge/sort/serialize.
 
-3. **Circuit breakers tuned looser for the historically unreliable airlines (40% threshold over 20 calls) than for reliable ones (50% over 20 calls)** — the unreliable airlines' "normal" failure rate is higher (~5% even on a good day) than the reliable airlines' (<0.1%), so a 50% threshold for them would be too lenient (by the time it trips, the bulkhead is likely already strained); a 40% threshold trips faster, sooner reducing load on an airline that's already struggling and freeing the aggregator from waiting on calls that are very likely to fail anyway.
+3. **Circuit breakers tuned tighter for the historically unreliable airlines (40% threshold over 20 calls) than for reliable ones (50% over 20 calls)** — the unreliable airlines' "normal" failure rate is higher (~5% even on a good day) than the reliable airlines' (<0.1%), so a 50% threshold for them would be too lenient (by the time it trips, the bulkhead is likely already strained); a 40% threshold trips faster, sooner reducing load on an airline that's already struggling and freeing the aggregator from waiting on calls that are very likely to fail anyway.
 
 4. **The aggregator's deadline (2.5s SLA) is propagated as the basis for per-airline timeouts, not set independently.** ~0.3s is reserved for merge/sort/response serialization, leaving ~2.2s for the parallel airline calls — but since calls are PARALLEL (not sequential), the per-airline timeout doesn't need to be 2.2s/6; each airline's timeout (600ms or 1200ms, per point 2) is independently bounded well under 2.2s, and the aggregator itself imposes an overall 2.2s "stop waiting and merge whatever's in" cutoff regardless of individual airline timeouts — so even if every airline were (hypothetically) configured with a 2-second timeout, the aggregator wouldn't wait longer than its own 2.2s budget.
 
@@ -1079,9 +1084,9 @@ flowchart LR
 
 | Decision | Alternative considered | Why this choice |
 |----------|------------------------|-------------------|
-| Per-airline bulkhead sizing (varies 6-50 per airline) | One uniform pool size for all 6 airlines | A uniform pool sized for the unreliable airlines' worst case would over-provision threads for the reliable ones (waste); sized for the reliable airlines' typical case would let the unreliable airlines exhaust a shared pool during their frequent degradations (back to the original problem) |
+| Per-airline bulkhead sizing (6 or 15 slots per airline, per instance) | One uniform pool size for all 6 airlines | A uniform pool sized for the unreliable airlines' worst case would over-provision threads for the reliable ones (waste); sized for the reliable airlines' typical case would let the unreliable airlines exhaust a shared pool during their frequent degradations (back to the original problem) |
 | Aggregator-level 2.2s "stop waiting" cutoff, independent of per-airline timeouts | Rely solely on per-airline timeouts (600ms/1200ms) summing implicitly | Per-airline timeouts bound EACH call, but without an aggregator-level cutoff, a bug or misconfiguration in any single airline's timeout could still blow the overall SLA; the aggregator-level cutoff is a backstop that doesn't depend on every per-airline config being correct |
-| Looser circuit breaker threshold (40%) for historically unreliable airlines | Same 50% threshold for all airlines | A 50% threshold for airlines with ~5% baseline failure rate would barely ever trip during a REAL degradation (failure rate would need to reach 50%, well past the point where the bulkhead is already strained); 40% trips earlier, while there's still bulkhead capacity to spare |
+| Tighter circuit breaker threshold (40%) for historically unreliable airlines | Same 50% threshold for all airlines | A 50% threshold for airlines with ~5% baseline failure rate would barely ever trip during a REAL degradation (failure rate would need to reach 50%, well past the point where the bulkhead is already strained); 40% trips earlier, while there's still bulkhead capacity to spare |
 
 ### Metrics & Results (post-rollout)
 

@@ -1930,16 +1930,6 @@ It is what the major managed caching services now offer by default, and most dis
 **Lang:** *
 **Roles:** data-stores/object-and-file-storage @1
 
-### Voldemort
-**Short:** LinkedIn's Dynamo-style distributed key-value store: masterless, eventually consistent, tunable quorum reads and writes.
-**Kind:** tech
-**Lang:** *
-**Roles:** data-stores/key-value-and-embedded @1, data-access/replication-ha-and-backup @3
-
-Voldemort was LinkedIn's implementation of the Dynamo paper: a consistent-hash ring with no primary, per-request quorum settings so each operation chose its own consistency, vector clocks to detect concurrent writes and hand siblings back to the application, hinted handoff and read repair to converge after a failure, and pluggable storage engines — including a read-only store whose files were built by Hadoop jobs.
-
-That last part was its distinctive use: batch-computed data such as recommendations, built offline and swapped into the serving cluster atomically. As something to adopt it is history, since the project is no longer active and the mainstream Dynamo-style options are Cassandra, ScyllaDB and DynamoDB. It stays worth knowing as a clean worked example of quorum tuning and of what it costs to push conflict resolution onto the client.
-
 ### Volt Active Data
 **Short:** In-memory partitioned NewSQL database running stored procedures single-threaded per partition for serializability.
 **Kind:** tech

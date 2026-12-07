@@ -872,6 +872,8 @@ First isolate whether this is a lag problem or a correctness problem: check the 
 **Short:** Neither changes — both are already keyed by mailbox (`user_id`), and a shared mailbox is just a `user_id` with multiple authorized readers.
 Threading (§4.c) operates on the References/In-Reply-To graph within one mailbox's message set regardless of how many humans read that mailbox, so a shared support inbox threads its tickets exactly the same way a personal inbox threads its conversations — the algorithm has no concept of "how many people are looking." The sync cursor (§4.e) is similarly indifferent: `historyId` advances on changes to the mailbox's change log, and every authorized reader's client polls the same cursor sequence, seeing the same change log a personal mailbox's single owner would see. The only new mechanism a shared mailbox actually requires is the ACL check (§4.b, §9) gating who is allowed to open that `user_id`'s connection in the first place — everything downstream of authorization is unmodified.
 
+---
+
 ### Numbers to Remember
 
 - Mailboxes: 1.5B (Gmail's last officially disclosed figure, April 2019 — a floor, not a current count, §2)

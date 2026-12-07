@@ -151,7 +151,7 @@ STORAGE
 BANDWIDTH (egress)
   1,700 QPS x 500 KB           ~ 850 MB/s ~ 6.8 Gbps sustained
   50M views/day x 500 KB       = 25 TB/day egress = 750 TB/month
-  at ~$0.085/GB cloud egress   ~ $64,000/month      <- a CDN is not an optimization here,
+  at AWS tiered list price     ~ $41,000/month      <- a CDN is not an optimization here,
                                                       it is the difference between viable
                                                       and not
 SERVERS
@@ -164,7 +164,7 @@ dominant cost** — so the CDN and the cache-hit-rate target are the load-bearin
 not the application tier. That is what the estimate is for.
 
 **Re-size at 10x before you commit.** Multiply DAU by ten and re-read the four numbers:
-17,000 QPS, 11 PB/year, 68 Gbps, $640k/month egress. If an architecture survives the 10x
+17,000 QPS, 11 PB/year, 68 Gbps, about $380k/month egress. If an architecture survives the 10x
 pass with the same shape and only more instances of each box, it scales. If a box has to
 change *kind* — one Postgres becomes a sharded fleet, one region becomes many — that is
 where the interesting design work is, and naming it is worth more than the estimate itself.
@@ -182,14 +182,14 @@ time so the ratios stick:
 | Compress 1 KB (Snappy) | ~2 us | 33 minutes |
 | SSD random read | ~16 us | 4.4 hours |
 | Read 1 MB sequentially from memory | ~50 us | 14 hours |
+| Read 1 MB sequentially from NVMe SSD | ~200 us | 2.3 days |
 | Round trip within the same datacenter | ~500 us | 5.8 days |
-| Read 1 MB sequentially from SSD | ~1 ms | 11.6 days |
 | Disk seek (spinning) | ~2 ms | 23 days |
 | Read 1 MB sequentially from disk | ~5 ms | 58 days |
 | Round trip California to Netherlands | ~150 ms | 4.8 years |
 
-The two ratios that decide architectures: **memory is roughly 100x faster than SSD and
-10,000x faster than a cross-continent round trip**, which is why a cache hit and a cache miss
+The two ratios that decide architectures: **a memory reference is roughly 100x faster than
+an SSD random read and about a million times faster than a cross-continent round trip**, which is why a cache hit and a cache miss
 are different products; and a **same-datacenter round trip is ~500 us**, which is why a
 request that makes 20 sequential service calls has already spent 10 ms before doing any work
 — the argument for parallel fan-out over a call chain.
@@ -438,7 +438,7 @@ are short of nodes or short of independence.
 - Through the late 2000s Twitter was famous for the "Fail Whale" — the Rails monolith and its single MySQL primary were not horizontally scalable, and the re-architecture ran through roughly 2010-2013
 - Rewrote core systems to be stateless, moved sessions to Memcached
 - Sharded MySQL by user ID to scale the database tier
-- Moved to a timeline fanout architecture with Redis sorted sets to scale feed reads
+- Moved to fanout-on-write home timelines kept in Redis lists to scale feed reads
 
 ---
 
@@ -545,8 +545,8 @@ per day" without "kept for 2 years" does not size anything. Quote every storage 
 ### 11. Ignoring Egress Cost Until the Bill Arrives
 
 Compute and storage are the numbers people estimate; **egress is usually the one that
-dominates** for any media-serving system. At roughly $0.085/GB, 750 TB of monthly cloud
-egress is about $64,000/month — often more than the entire application tier. This is why
+dominates** for any media-serving system. At AWS tiered list prices ($0.09/GB for the first
+10 TB, falling to $0.05/GB past 150 TB), 750 TB of monthly cloud egress is about $41,000/month — often more than the entire application tier. This is why
 "add a CDN" is a capacity decision, not a latency optimization: moving the cache-hit rate
 from 80% to 95% cuts that bill by 75%. Estimate bandwidth as its own axis, in dollars, every
 time.
@@ -573,7 +573,7 @@ time.
 
 ### Database Scaling
 - **ProxySQL / PgBouncer** — Database proxy and connection pooler
-- **Vitess** — MySQL sharding and scaling (used by YouTube)
+- **Vitess** — MySQL sharding and scaling (built at YouTube)
 - **Citus** — PostgreSQL extension for horizontal sharding
 - **Amazon RDS Aurora** — Auto-scaling storage, read replicas, multi-AZ
 
@@ -586,107 +586,107 @@ time.
 
 ## 12. Interview Questions with Answers
 
-**Q1: What is the difference between horizontal and vertical scaling?**
+**Q: What is the difference between horizontal and vertical scaling?**
 **Short:** Vertical scaling upgrades one machine; horizontal scaling adds more machines with no hard upper bound.
 
 Vertical scaling adds resources (CPU, RAM) to one machine. Horizontal scaling adds more machines. Horizontal scaling is preferred for large-scale systems because it has no hard upper bound, enables fault tolerance, and allows cost-efficient auto-scaling.
 
-**Q2: What does it mean for an application to be "stateless," and why does it matter for scalability?**
+**Q: What does it mean for an application to be "stateless," and why does it matter for scalability?**
 **Short:** A stateless application keeps no per-user data in server memory, so any instance can serve any request.
 
 A stateless application stores no per-user data in server memory between requests. All state lives in external stores (databases, caches). This matters because any server instance can handle any request, enabling unrestricted horizontal scaling.
 
-**Q3: How would you scale a read-heavy application?**
+**Q: How would you scale a read-heavy application?**
 **Short:** Add read replicas, a caching layer, a CDN for static assets, and horizontally scale the app tier.
 
 Add read replicas to the database and route reads to them. Add a caching layer (Redis/Memcached) for frequently read data. Use a CDN for static assets. Scale the application tier horizontally with a load balancer.
 
-**Q4: What is database sharding and what problem does it solve?**
+**Q: What is database sharding and what problem does it solve?**
 **Short:** Sharding partitions data across servers by a shard key so no single database has to hold or serve it all.
 
 Sharding partitions data across multiple database servers by a shard key. It solves the problem of a single database being too slow or too full for the workload. Each shard handles a subset of the data, enabling both read and write scaling.
 
-**Q5: What is the CAP theorem and how does it relate to scaling?**
-**Short:** CAP forces a distributed system to pick two of consistency, availability, and partition tolerance, since partitions are unavoidable.
+**Q: What is the CAP theorem and how does it relate to scaling?**
+**Short:** During a network partition a distributed system must give up either consistency or availability, and partitions are unavoidable at scale.
 
-CAP states a distributed system can guarantee only 2 of 3: Consistency, Availability, Partition Tolerance. Since network partitions are unavoidable at scale, systems must choose between strong consistency (CP, e.g., HBase) and high availability (AP, e.g., Cassandra).
+CAP states that when a network partition happens, a distributed system must choose between consistency and availability. It cannot opt out of partition tolerance. Since network partitions are unavoidable at scale, systems must choose between strong consistency (CP, e.g., HBase) and high availability (AP, e.g., Cassandra).
 
-**Q6: How does auto-scaling work in AWS?**
+**Q: How does auto-scaling work in AWS?**
 **Short:** An Auto Scaling Group adds or removes instances when a CloudWatch metric crosses a policy threshold.
 
 Auto Scaling Groups monitor CloudWatch metrics (CPU, network I/O, custom metrics). When a metric breaches a threshold, a scaling policy triggers: add instances (scale out) or remove instances (scale in). New instances launch from an AMI or launch template and register with a load balancer.
 
-**Q7: What is the thundering herd problem and how do you mitigate it?**
+**Q: What is the thundering herd problem and how do you mitigate it?**
 **Short:** A thundering herd hits the database with many simultaneous regeneration requests right after a cache expires.
 
 When a cache expires, many concurrent requests simultaneously hit the database to regenerate the cache, overwhelming it. Mitigate with: mutex locking (only one request regenerates), probabilistic early expiration, or staggered TTLs.
 
-**Q8: How would you design a system to handle 10x its current traffic in 6 months?**
+**Q: How would you design a system to handle 10x its current traffic in 6 months?**
 **Short:** Combine caching, read replicas, horizontal app scaling, async queues, autoscaling, and a CDN — each multiplies capacity.
 
 Profile current bottlenecks. Likely: add caching layer, add read replicas, scale app tier horizontally (if not already), move background jobs to async queues, set up auto-scaling, add a CDN for static assets. Each step gives a multiplier; combined they handle 10x.
 
-**Q9: What is connection pooling and why is it important at scale?**
+**Q: What is connection pooling and why is it important at scale?**
 **Short:** Connection pooling reuses pre-opened database connections instead of paying a new connection's setup cost per request.
 
 Opening a database connection is expensive (auth, network handshake). Connection pooling maintains a pool of pre-opened connections that are reused across requests. Without it, each request opens a new connection — at scale this exhausts the database's connection limit and adds latency.
 
-**Q10: Explain the difference between latency and throughput. Which matters more?**
+**Q: Explain the difference between latency and throughput. Which matters more?**
 **Short:** Latency is time per request and throughput is requests per second, and a system can excel at one while lagging the other.
 
 Latency is time per request (ms). Throughput is requests per second. Both matter: latency for user experience, throughput for capacity. They are not the same — a system can have low latency at low load but poor throughput. Load testing reveals both dimensions.
 
-**Q11: What is the shared-nothing architecture?**
+**Q: What is the shared-nothing architecture?**
 **Short:** In a shared-nothing architecture, independent nodes share no disk or memory, removing contention points that block scaling.
 
 Each node in the cluster is independent — no shared disk, no shared memory. Nodes communicate only via network messages. This maximizes horizontal scalability because there are no contention points. Cassandra and many NoSQL systems use this.
 
-**Q12: How would you scale a global application to serve users across 3 continents?**
+**Q: How would you scale a global application to serve users across 3 continents?**
 **Short:** Deploy to multiple regions behind a latency-based global load balancer and replicate data across them.
 
 Deploy instances in multiple geographic regions (AWS regions or GCP regions). Use a global load balancer (AWS Route 53 latency routing, Cloudflare) to route users to the nearest region. Replicate data across regions (active-active or active-passive). Use a CDN for static content.
 
-**Q13: A rolling deploy disconnects 1M WebSocket clients at once — what happens if they all reconnect immediately, and what's the fix?**
+**Q: A rolling deploy disconnects 1M WebSocket clients at once — what happens if they all reconnect immediately, and what's the fix?**
 **Short:** Synchronized mass reconnects can exceed backend capacity, so clients need jittered exponential backoff to spread the wave.
 
 Immediate reconnects arrive as a single synchronized wave that can exceed the backend's capacity by orders of magnitude, taking down infrastructure that was healthy seconds earlier. The Discord case study's third pitfall shows the blast: 1M simultaneous reconnects each triggered a Cassandra presence-load query, and Cassandra collapsed under 1M QPS — the original naive `on('disconnect', () => connect())` handler caused an 8-minute outage. The fix is two-sided: client-side exponential backoff with jitter (`delay = min(rand(0.5, 1.5) * 2^attempt seconds, 60s)`) spreads the reconnect wave over a full minute instead of one instant, and server-side, the presence cache is warmed in Redis before nodes accept new connections so each reconnect stops costing a cold database query — recovery improved to 95% of clients reconnected within 45 seconds. Build jittered backoff into any client that auto-reconnects, because a fleet of well-meaning clients retrying in lockstep is indistinguishable from a DDoS.
 
-**Q14: Why does adding more app servers sometimes make the database fall over, and what limits total connections at scale?**
+**Q: Why does adding more app servers sometimes make the database fall over, and what limits total connections at scale?**
 **Short:** Each new app server adds its own connection pool, so scaling the app tier multiplies total database connections until the limit is hit.
 
 Every app server holds its own pool of database connections, so scaling the app tier multiplies total connections until the database's limit is exhausted. Common Pitfall 7 gives the arithmetic: 50 app servers each with a modest pool of 20 is already 1,000 connections — often past a Postgres instance's practical limit, where each connection costs server-side memory and context-switching overhead even when idle. This is also why Common Pitfall 5 warns against scaling the application tier without looking at the database: the app tier is stateless and trivially scalable, but every new instance transfers more concurrency pressure onto the stateful tier that can't scale the same way. Put a connection pooler (PgBouncer, ProxySQL) between the app fleet and the database so thousands of app-side connections multiplex over a few dozen real database connections, and treat the total-connection budget as a first-class capacity constraint when sizing auto-scaling limits.
 
-**Q15: In the Discord case study, why does a message to a 500k-member guild fan out to only ~30k recipients?**
+**Q: In the Discord case study, why does a message to a 500k-member guild fan out to only ~30k recipients?**
 **Short:** Fan-out should target only currently connected sessions, since offline members can't receive a push anyway.
 
 Discord fans out to currently connected sessions, not to all members, because pushing to offline members is pure waste — they can't receive a WebSocket write anyway. The case study's second pitfall shows the broken version: looping over all 500k members monopolized the gateway's event loop for 4 seconds, stalling every other message on that node, when only 5-10% of a large guild's members are online at any moment. The fix — presence-filtered fan-out from an in-memory presence map (`presence.online(guild_id)`) — cut 500k writes to ~30k, and pairs with per-session bounded queues (1024 messages, drop-from-head with a resync signal) so a slow client can't cause gateway OOM. When designing any fan-out path, ask what fraction of the nominal audience can actually consume the message right now, and filter to that set before doing the work.
 
-**Q16: Discord's architecture went through four distinct scaling phases — why not build the final actor-model architecture from day one?**
+**Q: The Discord-style case study grows through four scaling phases. Why not build the final actor-model architecture from day one?**
 **Short:** Each architecture fit its own scale, and building the final complex design too early wastes effort on an unproven bottleneck.
 
-Each architecture was the right one for its scale, and the bottleneck that forces the next phase can't be reliably predicted before you hit it. The case study's inflection table shows the progression: a single Go server sufficed to 25k users, sharding the gateway by user_id carried it to 100k (the C10K file-descriptor wall), the Elixir actor model solved per-guild fan-out cost at 100k-5M, and moving member lists to ScyllaDB fixed Cassandra's GC-driven read latency beyond 5M. Building the BEAM actor fleet on day one would have been the "premature optimization" pitfall (Common Pitfall 1) — enormous operational complexity (the tradeoff table rates BEAM ops "Hard") purchased years before any bottleneck justified it, slowing feature development the whole time. Scale architecture in response to measured bottlenecks, but keep the cheap early options open — statelessness and clean sharding keys from day one are what made each of Discord's migrations possible without a rewrite.
+Each architecture was the right one for its scale, and the bottleneck that forces the next phase can't be reliably predicted before you hit it. The case study's inflection table (a design exercise, not Discord's published history) shows the progression: a single Go server sufficed to 25k users, sharding the gateway by user_id carried it to 100k (the C10K file-descriptor wall), the Elixir actor model solved per-guild fan-out cost at 100k-5M, and moving member lists to ScyllaDB fixed Cassandra's GC-driven read latency beyond 5M. Building the BEAM actor fleet on day one would have been the "premature optimization" pitfall (Common Pitfall 1) — enormous operational complexity (the tradeoff table rates BEAM ops "Hard") purchased years before any bottleneck justified it, slowing feature development the whole time. Scale architecture in response to measured bottlenecks, but keep the cheap early options open — statelessness and clean sharding keys from day one are what make each migration possible without a rewrite.
 
-**Q17: You doubled the fleet from 100 to 200 nodes and throughput went DOWN — how is that possible?**
+**Q: You doubled the fleet from 100 to 200 nodes and throughput went DOWN — how is that possible?**
 **Short:** Past a peak node count, coordination overhead in the Universal Scalability Law grows faster than added capacity, so throughput falls.
 
 You entered the retrograde region of the Universal Scalability Law, where the cost of keeping nodes coherent grows faster than the capacity they add. Gunther's model, `C(N) = N / (1 + a(N-1) + b*N*(N-1))`, has two drag terms: contention `a` — work that must serialize, like a single write primary or a shared lock — which grows linearly with N, and coherency `b` — the cost of keeping N copies of state agreed, like cache invalidation chatter, gossip or cross-shard reads — which grows quadratically because every node may have to talk to every other one. With `a = 0.03` and `b = 0.0001`, throughput peaks at `N* = sqrt((1-a)/b) = 98.5` nodes at about 20.2x, and 200 nodes deliver 18.3x — measurably worse than 100 for twice the money. Set `b = 0` and the formula collapses to Amdahl's Law, which merely flattens at `1/a` (33x here); the turn-downward is what distributed coordination adds on top. The fix is never more nodes: shrink `a` by removing the serialization point and shrink `b` by partitioning so nodes do not need to agree, and fit both parameters from two or three real load tests before approving the next capacity purchase.
 
-**Q18: You are given "10 million daily active users" and nothing else — how do you get to a peak QPS number?**
+**Q: You are given "10 million daily active users" and nothing else — how do you get to a peak QPS number?**
 **Short:** Multiply DAU by actions per user per day, divide by 86,400 for average QPS, then multiply by a peak factor of about 3.
 
 Multiply DAU by an assumed actions-per-user-per-day, divide by 86,400 seconds, then apply a peak factor. For 10M DAU at 5 reads per user per day: 50M reads/day, divided by 86,400 gives roughly 580 QPS average, and a 3x peak factor gives about 1,700 QPS — the number you actually size for. Three things make or break this. State the actions-per-user assumption aloud, because it is the one number the interviewer may want to change and everything downstream moves with it. Use peak, never average: traffic follows a daily cycle, and a fleet sized for the mean is roughly 40% short at the evening peak, which is precisely when queueing turns a shortfall into an outage. And pick the peak factor from the product's shape — 3x for a normal consumer diurnal curve, 5-10x when there are scheduled events like a match kickoff, a flash sale, or a daily quest reset. Round aggressively while you do it (86,400 is 100k); a 15% arithmetic error changes nothing, and a 10x error changes the architecture.
 
-**Q19: How much storage does a 10M-DAU photo service need for a year, and what do people forget?**
+**Q: How much storage does a 10M-DAU photo service need for a year, and what do people forget?**
 **Short:** About 1.1 PB, because raw bytes must be multiplied by replication and retention and then padded for index overhead.
 
 Roughly 1.1 PB, and the raw upload volume is only a third of it. Work it forward: 10M DAU at 0.2 uploads per user per day is 2M uploads/day; at 500 KB each that is 1 TB/day of raw bytes; three replicas make it 3 TB/day; over 365 days that is about 1.1 PB. The three things routinely forgotten are all multipliers rather than rounding errors — the **replication factor** (3x is the default assumption, and it multiplies bytes even though it does not multiply write capacity), **index and metadata overhead** (budget 20-40% on top of raw rows for anything stored in a database), and the **retention window**, without which a storage figure means nothing at all. Note what the number then tells you: a petabyte a year is not a database question, it is an object-storage question with a metadata index in front of it — so the estimate has already made an architectural decision before any boxes were drawn.
 
-**Q20: When is a 2x error in an estimate perfectly acceptable, and when is it disqualifying?**
+**Q: When is a 2x error in an estimate perfectly acceptable, and when is it disqualifying?**
 **Short:** A 2x error is fine when it does not change the architecture, and disqualifying when it moves you across a capability boundary.
 
 A 2x error is fine whenever both answers land on the same side of an architectural boundary, and fatal when they straddle one. The estimate exists to choose between designs, not to size a purchase order: 4 servers or 8 is a scaling-group parameter, so being 2x off costs nothing. But 200 GB versus 400 GB straddles nothing while 2 TB versus 20 TB decides single-node Postgres versus a sharded fleet, 500 GB versus 5 TB decides whether the working set fits in RAM, and 5 Gbps versus 50 Gbps decides whether a single region can serve the traffic at all. So the discipline is to notice which boundary you are near and tighten only that number — and to be conservative in the direction that is expensive to be wrong about, since under-provisioning storage is a migration and over-provisioning it is a line item. Order-of-magnitude errors are always disqualifying, which is why carrying units through every step and sanity-checking against a known scale ("this is claiming more photos per day than Instagram") matters more than precision.
 
-**Q21: You estimate 1,700 peak QPS and each node handles 500 QPS — how many nodes do you provision, and why not four?**
+**Q: You estimate 1,700 peak QPS and each node handles 500 QPS — how many nodes do you provision, and why not four?**
 **Short:** Provision eight, because capacity must survive losing an availability zone and must leave headroom above the knee of the latency curve.
 
 Eight, not four, and both extra factors are things a bare division hides. Start with the arithmetic: 1,700 / 500 is 3.4, so four nodes of raw capacity. Then apply failure headroom — if you run across three AZs and must survive losing one, the remaining two-thirds of the fleet has to carry 100% of peak, which means provisioning to roughly 150% of peak. Then apply utilization headroom: a queueing system's latency curve turns sharply upward as utilization approaches 100%, so the practical target is 60-70% utilization at peak, not 95%. Four nodes running at 85% during a normal peak have no room for a deployment, a GC pause, or a retry storm. Eight nodes gives about 4,000 QPS of capacity against 1,700 QPS of peak demand, survives an AZ loss, and leaves room for the traffic to be 50% larger than you guessed. Say the per-node 500 QPS aloud as an assumption too — it comes from a load test, and if you have not run one, it is a guess that everything above inherits.
@@ -908,7 +908,7 @@ The 190 MB-per-node figure is the one that makes the design work: guild state fi
 
 3. **Presence-aware fan-out.** Messages are pushed only to currently connected WebSocket sessions (from in-memory presence map), not to all guild members. *Alternative rejected:* broadcast to all members — a message to a 500k-member guild would trigger 500k WebSocket writes (the message itself is a single Cassandra write either way); only ~30k of those members are online at any time, so 94% of the writes would go nowhere.
 
-4. **WebSocket sticky routing via `Sec-WebSocket-Key` hash.** Gateway LB hashes by user_id to keep the user on the same gateway node, preserving the connection and avoiding session migration. *Alternative rejected:* round-robin WS — every reconnect rebuilds presence state from Cassandra (50ms cold start).
+4. **WebSocket sticky routing by `user_id` hash.** The `Sec-WebSocket-Key` header is random on every handshake, so it cannot pin a user. The gateway LB hashes by user_id to keep the user on the same gateway node, preserving the connection and avoiding session migration. *Alternative rejected:* round-robin WS — every reconnect rebuilds presence state from Cassandra (50ms cold start).
 
 5. **Cassandra for messages, ScyllaDB for the member list.** Messages are an append-heavy, partition-ordered workload a Cassandra-family store fits well; the member-list read path is latency-sensitive and is the first thing to suffer when JVM GC pauses land, so in this exercise it gets its own C++-based store. *Alternative rejected:* a single store — Cassandra's read p99 at 200k QPS exceeded 50ms during compaction.
    - *What Discord actually did was more decisive, and is the published fact worth memorising:* they moved the **message store itself** off Cassandra to ScyllaDB in **May 2022**, going from **177 Cassandra nodes to 72 ScyllaDB nodes** holding trillions of messages (about 9 TB of disk per ScyllaDB node against roughly 4 TB per Cassandra node). ScyllaDB reimplements Cassandra's data model and wire protocol in C++ with a shard-per-core design and no JVM garbage collector, which is exactly the class of latency problem this decision is reacting to. If GC pauses are what is hurting you, replacing the runtime beats tuning it.
@@ -1149,7 +1149,7 @@ Note that this is one of the few optimizations with no tradeoff to name: an offl
 ### Interview Discussion Points
 
 **Q: Why Elixir/Erlang instead of Go or Java?**
-BEAM (Erlang VM) supports millions of lightweight processes with preemptive scheduling and per-process garbage collection — a slow GC in one guild doesn't block others. Go's goroutines share a single GC; a 200ms STW pause stalls all guilds. JVM threads are too heavy (1MB stacks).
+BEAM (Erlang VM) supports millions of lightweight processes with preemptive scheduling and per-process garbage collection — a slow GC in one guild doesn't block others. Go goroutines share one heap and one collector, so GC work in one hot path adds latency to all of them. Discord saw this in its Go Read States service, where forced GC runs every two minutes caused latency spikes, and rewrote that service in Rust in 2020. JVM threads are too heavy (1MB stacks).
 
 **Q: How do you handle a guild with 1M members?**
 The guild actor itself stays on one node. Member-list reads are paginated and cached client-side. Voice/video for that guild use a separate Mediasoup SFU cluster (one SFU per voice channel, not per guild). The actor only fans out to currently-connected sessions, which is typically 5-10% of members.

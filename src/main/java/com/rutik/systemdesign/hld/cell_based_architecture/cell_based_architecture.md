@@ -114,7 +114,7 @@ AWS's Well-Architected guidance frames cell sizing as a genuine three-way tensio
 knob to maximize or minimize:
 
 - **Big enough to fit the largest single workload.** A cell that can't hold your largest tenant
-  forces a special case (a dedicated cell, see §12 Q18) before the fleet has even shipped.
+  forces a special case (a dedicated cell, see §12 Q17) before the fleet has even shipped.
 - **Small enough to test at full scale, and to stay clear of platform limits.** A cell you can
   load-test end to end — because "one cell's worth of traffic" is a number small enough to
   generate in a test environment — is a cell whose failure modes you've actually seen before
@@ -465,13 +465,13 @@ self-inflicted incident stacked on top of the first.
   testable cells trades a single unbounded-size system for `n` bounded, load-tested units, with
   the explicit design goal that "it should be similarly unlikely for a service outage to span
   multiple cells" as it already is for an outage to span multiple AWS Regions.
-- **Route 53 Application Recovery Controller (ARC).** AWS's own operational tooling for
+- **Amazon Application Recovery Controller (ARC).** AWS's own operational tooling for
   cell-adjacent failover: a **routing control** is a simple on/off switch — hosted on a cluster of
   5 redundant Regional API endpoints for availability — that a client flips to redirect traffic
-  from one cell, Availability Zone, or Region to another; a **readiness check** runs continuously
-  (roughly once a minute) to verify a failover target actually has the provisioned capacity to
-  take the traffic before it's needed, rather than discovering that gap during the failover
-  itself.
+  from one cell, Availability Zone, or Region to another. **Zonal shift** moves load-balancer
+  traffic away from one Availability Zone, and **Region switch** runs a pre-built plan that moves
+  a multi-Region application to another Region. Both are rehearsed ahead of time, so a
+  capacity gap shows up in a practice run and not during the real failover.
 - **Slack — cellular architecture forced by a real AZ incident.** After a June 30, 2021 incident
   where intermittent packet loss on a single AWS Availability Zone link degraded message-sending
   for users across *all three* AZs Slack's backend spanned, Slack's engineering team spent roughly
@@ -500,15 +500,15 @@ self-inflicted incident stacked on top of the first.
 | Platform/quota limits | Less likely for any one cell to hit an account or service quota | More likely — a larger cell consumes more of every limit |
 | Testability | Easier and cheaper to load-test a cell at full scale | Harder to fully load-test without an expensive environment |
 | Idle capacity | Less idle headroom per cell (smaller units) | Better economies of scale, more efficient bin-packing |
-| Tenant splitting | A single large tenant may not fit — needs a dedicated cell (§12 Q18) | Easier to fit large tenants without a special case |
+| Tenant splitting | A single large tenant may not fit — needs a dedicated cell (§12 Q17) | Easier to fit large tenants without a special case |
 | Router complexity | Same either way — routing logic doesn't scale with cell count | Same either way |
 
 **Cell count vs. shuffle-sharding isolation** is a separate axis from cell size: for a fixed
 number of cells, choosing a larger `k` (cells per tenant) buys more per-tenant redundancy but
-shrinks `C(n, k)` back down and raises collision probability, while a larger `n` at fixed `k`
+raises the chance that two tenants share at least one cell, while a larger `n` at fixed `k`
 buys combinatorial isolation for linear infrastructure cost (§6.3) — the two knobs are tuned
 independently, and confusing "more cells" with "more shuffle-sharding isolation" is a common
-design-review mistake (§12 Q6).
+design-review mistake (§12 Q5).
 
 ---
 
@@ -598,9 +598,9 @@ design-review mistake (§12 Q6).
 | Category | Tools | Notes |
 |---|---|---|
 | DNS-based cell routing | **Amazon Route 53** | Health-checked DNS records per cell; also the reference implementation of shuffle sharding at scale (§7). |
-| Failover / routing control | **Route 53 Application Recovery Controller (ARC)** | On/off routing controls on a 5-endpoint redundant cluster, plus continuous readiness checks that verify failover-target capacity before it's needed. |
+| Failover / routing control | **Amazon Application Recovery Controller** | On/off routing controls on a 5-endpoint redundant cluster, zonal shift away from one Availability Zone, and Region switch plans for multi-Region failover. |
 | API-layer cell routing | **Amazon API Gateway, Envoy Proxy** | A gateway or sidecar stage inspects the request and forwards to the mapped cell's backend; Envoy/xDS is the mechanism behind Slack's AZ-scoped cellular routing (§7). |
-| Compute-layer cell router | **Amazon EC2 / AWS ECS / EKS + S3** (mapping table) | A thin service holds or fetches a partition-key-to-cell mapping; used when routing logic is too dynamic for a static DNS or gateway rule set, e.g. mid-migration (§4.5). |
+| Compute-layer cell router | **Amazon EC2 / Amazon ECS / Amazon EKS / Amazon S3** (mapping table) | A thin service holds or fetches a partition-key-to-cell mapping; used when routing logic is too dynamic for a static DNS or gateway rule set, e.g. mid-migration (§4.5). |
 | Per-cell compute isolation | **Kubernetes** (one cluster or namespace set per cell, or one AWS account or VPC per cell) | Gives each cell its own blast-radius-relevant boundary at the infrastructure level, not just the application level. |
 | Shuffle-sharding reference implementation | **AWS Route 53 Infima (open source)** | The library AWS itself uses; several shuffle-sharding strategies (simple signature-based, weighted) ready to reuse rather than re-derive. |
 | Chaos / failover validation | **AWS Fault Injection Service, Gremlin** | Used to actually exercise a cell drain or an AZ failure rather than trusting the design on paper — see [Resilience Patterns §12 Q20](../resilience_patterns/resilience_patterns.md) on why an unexercised failover is an untested hypothesis. |
@@ -651,7 +651,7 @@ A: Start from `C(8, 2) = 28` total distinct pairs a tenant can be assigned. The 
 A: The general result is `P(full overlap) = 1 / C(n, k)`, derived by setting `j = k` in the overlap formula (§6.3), since `C(k,k) = 1` and `C(n-k, 0) = 1` collapse the formula to just the reciprocal of the total combination count. The generalization that matters operationally: holding `k` fixed and growing `n`, `C(n, k)` grows combinatorially (roughly proportional to `n^k` for fixed small `k`), so doubling the cell count from 8 to 16 doesn't halve the full-collision probability — it drops it from 1/28 (3.6%) to 1/120 (0.8%), about a 4.3x improvement for only 2x the infrastructure. This asymmetry — isolation growing faster than cost — is the whole economic argument AWS makes for shuffle sharding over either plain sharding or simply running more cells without combination-based tenant assignment.
 
 **Q: What's the N+1 spare-cell rule, and how much extra capacity does it actually cost a fleet?**
-**Short:** Sizing each cell for 1/(n-1) rather than 1/n of peak load absorbs one full cell's loss with zero overload, for roughly n%-of-1 extra capacity.
+**Short:** Sizing each cell for 1/(n-1) of peak instead of 1/n lets the fleet lose one cell with no overload, for about 11% more capacity at n=10.
 
 A: A cell fleet sized with zero headroom — each of `n` cells provisioned for exactly `1/n` of peak load — has a specific failure mode: losing one cell forces the survivors to absorb `1/(n-1)` of peak load each, which for `n=10` is 11.1% versus their provisioned 10%, an 11% overload precisely when the fleet is already down a cell. The N+1 rule, borrowed from N+1 power and cooling redundancy, sizes every cell for `1/(n-1)` of peak load from the start rather than `1/n`, so that losing any single cell lands the survivors exactly at their already-provisioned capacity rather than over it. For `n=10` that costs roughly 11% more capacity across the whole fleet, purchased once, in exchange for guaranteeing that a cell's total failure — the worst moment for it to happen — doesn't cascade into overloading its neighbors on top of the original incident.
 
@@ -673,7 +673,7 @@ A: Four ordered phases, each leaving the system in a state safe to pause in. **C
 **Q: What are the competing forces in choosing a cell's maximum size, and what's the tie-breaker?**
 **Short:** Cell size balances fitting the largest workload, staying testable at full scale, and capturing economies of scale — a tested capacity ceiling breaks the tie.
 
-A: Three forces pull in different directions. A cell must be big enough to fit the largest single tenant or workload it might need to hold, or that tenant needs a special-case dedicated cell (§12 Q18). It must be small enough to load-test at full scale and stay comfortably under platform quota limits — a cell that can never be fully loaded in a test environment loses the "no scaling surprises in production" property that's half the point of capping cell size. And it should be big enough to capture real economies of scale, since more, smaller cells mean more replicas of every dashboard, alert, and runbook to maintain. There's no formula that resolves these automatically; the tie-breaker in practice is a **tested capacity ceiling per cell** — a transaction rate, tenant count, or storage volume validated by an actual load test — held fixed, with new growth adding cells rather than growing existing ones past that number.
+A: Three forces pull in different directions. A cell must be big enough to fit the largest single tenant or workload it might need to hold, or that tenant needs a special-case dedicated cell (§12 Q17). It must be small enough to load-test at full scale and stay comfortably under platform quota limits — a cell that can never be fully loaded in a test environment loses the "no scaling surprises in production" property that's half the point of capping cell size. And it should be big enough to capture real economies of scale, since more, smaller cells mean more replicas of every dashboard, alert, and runbook to maintain. There's no formula that resolves these automatically; the tie-breaker in practice is a **tested capacity ceiling per cell** — a transaction rate, tenant count, or storage volume validated by an actual load test — held fixed, with new growth adding cells rather than growing existing ones past that number.
 
 **Q: Why does cell-based architecture improve overall availability even though it increases the total number of failure events (more cells means more things that can go wrong)?**
 **Short:** Each cell fails independently at 1/n the impact, and smaller, testable cells also fail less often and recover faster, more than offsetting the higher event count.
@@ -693,7 +693,7 @@ A: The isolation math in §6.3 — 42.9% of tenant pairs share only one cell, le
 **Q: A single enterprise tenant's traffic has outgrown what a shared cell can handle — what do you do?**
 **Short:** Give the tenant a dedicated cell sized to it, migrated in with the Clone/Flip/Redirect/Forget sequence rather than growing a shared cell past its tested ceiling.
 
-A: This is exactly the scenario cell sizing (§4.1, §12 Q11) names as one of the three competing forces — a cell has to be big enough to fit the largest single workload, and an enterprise tenant that's outgrown its current cell has become that workload. The answer is a **dedicated cell** sized specifically for that tenant, provisioned like any other cell but with a `k` of 1 (or the tenant's own reserved capacity) rather than sharing space with smaller tenants. Getting the tenant there uses the same Clone/Flip/Redirect/Forget sequence as any other cell migration (§4.5, §12 Q12): clone the tenant's data into the new dedicated cell, verify and flip authority, redirect the router's mapping, then drain and forget the old shared cell's copy. The alternative — growing the shared cell past its tested ceiling to accommodate the one large tenant — reintroduces exactly the "no longer testable at full scale" problem cell sizing exists to prevent, and now every *other* tenant sharing that cell inherits the larger blast radius the oversized cell now represents.
+A: This is exactly the scenario cell sizing (§4.1, §12 Q13) names as one of the three competing forces — a cell has to be big enough to fit the largest single workload, and an enterprise tenant that's outgrown its current cell has become that workload. The answer is a **dedicated cell** sized specifically for that tenant, provisioned like any other cell but with a `k` of 1 (or the tenant's own reserved capacity) rather than sharing space with smaller tenants. Getting the tenant there uses the same Clone/Flip/Redirect/Forget sequence as any other cell migration (§4.5, §12 Q12): clone the tenant's data into the new dedicated cell, verify and flip authority, redirect the router's mapping, then drain and forget the old shared cell's copy. The alternative — growing the shared cell past its tested ceiling to accommodate the one large tenant — reintroduces exactly the "no longer testable at full scale" problem cell sizing exists to prevent, and now every *other* tenant sharing that cell inherits the larger blast radius the oversized cell now represents.
 
 **Q: How do you monitor a fleet of dozens or hundreds of cells without drowning operators in per-cell dashboards?**
 **Short:** Aggregate metrics fleet-wide with per-cell dimensions, and alert on cross-cell deviation from the fleet median rather than per-cell absolute thresholds.
@@ -765,15 +765,15 @@ A load test against a single application-tier + database replica pair finds it c
 3,500 organizations' worth of peak traffic with margin, validated by replaying a real day's traffic
 sampled from 3,500 of the platform's actual (anonymized) organizations. Twelve cells at that size
 comfortably cover the current 40,000 orgs (12 x 3,500 = 42,000) with room for near-term growth,
-and — applying the N+1 rule from §6.4 — each cell is actually provisioned for `1/11` of total
-fleet load (roughly 3,820 orgs' worth of capacity) rather than `1/12`, so that losing any single
+and — applying the N+1 rule from §6.4 — each cell is actually provisioned for `1/11` of the
+42,000-org planned load (roughly 3,820 orgs' worth of capacity) rather than `1/12`, so that losing any single
 cell doesn't overload the remaining eleven.
 
 ### Step 3 — Carve Out the Three Largest Enterprise Customers
 
 The three uptime-penalty enterprise customers are, unsurprisingly, three of the platform's largest
 organizations by traffic volume — each individually large enough to risk crowding out smaller
-tenants if placed in a shared cell. Each gets a **dedicated cell** (§12 Q18), sized to that
+tenants if placed in a shared cell. Each gets a **dedicated cell** (§12 Q17), sized to that
 customer alone with its own headroom, bringing the total to 15 cells: 12 shared cells for the
 remaining ~39,700 organizations and 3 dedicated cells for the largest accounts.
 
@@ -782,8 +782,9 @@ remaining ~39,700 organizations and 3 dedicated cells for the largest accounts.
 Given a routing decision that's stable per organization and rarely changes (outside of an
 occasional migration), the team chooses the **compute-layer + mapping table** shape from §4.2: a
 small stateless service holds a cached copy of the `org_id -> cell` mapping (source of truth in
-DynamoDB, refreshed into local memory every 30 seconds), computed as `hash(org_id) mod 12` for the
-shared cells plus three hard-coded overrides for the dedicated-cell customers. The router does
+DynamoDB, refreshed into local memory every 30 seconds). `hash(org_id) mod 12` picks only the
+initial shared cell for a new org, and the result is then stored per org, so adding a 13th cell
+does not move existing orgs. Three hard-coded overrides cover the dedicated-cell customers. The router does
 exactly one thing — look up the mapping, forward the request — and nothing else; no retries, no
 business logic, matching the design list in §4.2 verbatim.
 
@@ -810,10 +811,10 @@ that batch's traffic is confirmed fully drained.
 
 Post-migration, every release deploys to one shared cell first (a designated canary cell carrying
 a mix of internal test organizations and a small slice of real traffic), bakes for 30 minutes
-against fleet-median error-rate and latency comparisons (§12 Q19), then rolls to 3 more cells, then
+against fleet-median error-rate and latency comparisons (§12 Q18), then rolls to 3 more cells, then
 the remaining 8, then finally the 3 dedicated cells last (since those carry the uptime-penalty
-customers, and by the time their wave ships, the release has already proven itself against 9
-cells' worth of real traffic).
+customers, and by the time their wave ships, the release has already proven itself against all 12
+shared cells' real traffic).
 
 ### Results and Lessons
 

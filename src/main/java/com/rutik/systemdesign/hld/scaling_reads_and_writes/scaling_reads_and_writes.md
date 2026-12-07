@@ -375,19 +375,21 @@ def get_profile(user_id):
 
 **FIX — carry a write position and read only from a replica that has caught up.** PostgreSQL
 exposes the primary's current WAL position through `pg_current_wal_lsn()` and each standby's
-replayed position through `pg_last_wal_replay_lsn()`:
+replayed position through `pg_last_wal_replay_lsn()`. Both return `pg_lsn` text such as
+`0/16B3748`, which does not compare correctly as a string, so subtract `'0/0'::pg_lsn` to get a
+byte offset that compares as a number:
 
 ```python
 def update_bio(user_id, bio, session):
     with primary.transaction() as tx:
         tx.execute("UPDATE users SET bio = %s WHERE id = %s", (bio, user_id))
     # position after commit; store it with the user's session (cookie or token)
-    session["min_lsn"] = primary.query_one("SELECT pg_current_wal_lsn()")[0]
+    session["min_lsn"] = primary.query_one("SELECT pg_current_wal_lsn() - '0/0'::pg_lsn")[0]
 
 def get_profile(user_id, session):
     min_lsn = session.get("min_lsn")
     for replica in replica_pool.shuffled():
-        # replayed_lsn() is pg_last_wal_replay_lsn(), polled every 50 ms per replica
+        # replayed_lsn() is pg_last_wal_replay_lsn() - '0/0', polled every 50 ms per replica
         if min_lsn is None or replica.replayed_lsn() >= min_lsn:
             return replica.query_one("SELECT * FROM users WHERE id = %s", (user_id,))
     return primary.query_one("SELECT * FROM users WHERE id = %s", (user_id,))  # none caught up
@@ -1043,7 +1045,7 @@ the edit, and the stale row is then pinned for the full TTL for every viewer.
 ```python
 def edit_listing(listing_id, fields, session):
     primary.update("listings", listing_id, fields)
-    lsn = primary.scalar("SELECT pg_current_wal_lsn()")
+    lsn = primary.scalar("SELECT pg_current_wal_lsn() - '0/0'::pg_lsn")   # byte offset
     session["min_lsn"] = lsn
     cache.delete(f"listing:{listing_id}")
     cache.set(f"listing_guard:{listing_id}", lsn, ttl=60)    # refill guard for every reader

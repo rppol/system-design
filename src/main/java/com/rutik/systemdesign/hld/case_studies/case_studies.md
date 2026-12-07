@@ -8,105 +8,112 @@ Each follows the 11-section principal template: Requirements Clarification, Scal
 
 ## Quick Start
 
-If you only have time for three, read these first:
+If you only have time for three, read these first. All three need only the foundation modules.
 
 | File | Why |
 |------|-----|
-| [Design Twitter](design_twitter.md) | Canonical fan-out / feed problem. Teaches the write-vs-read fan-out tradeoff that recurs in every social and notification system. |
-| [Design Uber](design_uber.md) | Real-time geo-matching under high write load. Teaches geospatial indexing, quadtrees, and the driver-rider matching loop — the foundation for [Design Google Maps](design_google_maps.md). |
-| [Design a URL Shortener](design_url_shortener.md) | The simplest well-scoped system design problem. Best for understanding how to handle 100:1 read-write ratio and ID generation at scale. |
+| [Design a URL Shortener](design_url_shortener.md) | The simplest well-scoped system design problem. It teaches a 100:1 read/write ratio, ID generation and a cache in front of a key-value store. |
+| [Design Twitter](design_twitter.md) | The canonical fan-out problem. It teaches the write-vs-read fan-out tradeoff that recurs in every social and notification system. |
+| [Design a Notification System](design_notification_system.md) | Queues, per-provider rate limits, retries and idempotency keys in one design. Most later studies reuse that delivery pattern. |
 
-**Next three, once those are done** (from the 2026-11-25 additions): [Design a Distributed Cache](design_distributed_cache.md) for routing, hot keys and invalidation in the tier every other design leans on; [Design Instagram Photo Sharing](design_instagram_photo_sharing.md) for the metadata-plane / byte-plane split behind any media product; and [Design an Online Auction](design_online_auction.md) for a contended per-key total order with a deadline. The other four new studies ([Local Delivery Service](design_local_delivery_service.md), [Online Judge](design_online_judge.md), [Tinder](design_tinder.md), [Video Conferencing](design_video_conferencing.md)) sit in their concern groups below.
+**Next three**, from Stage 2: [Design Uber](design_uber.md) for geo-matching under a high location-write load, [Design a Payment System](design_payment_system.md) for idempotency, sagas and the outbox, and [Design a Distributed Cache](design_distributed_cache.md) for routing, hot keys and invalidation in the tier every other design leans on.
 
 ---
 
 ## Full Learning Path
 
-Grouped by primary engineering concern:
+The case studies run in four stages, ordered by the modules they need. Read them in this order. The game's Case Studies track uses the same order. The "Modules it needs" column names the `hld/` modules each study leans on. In Stages 3 and 4, at least one of them is a Phase 4 module from the [Recommended Learning Order](../README.md#recommended-learning-order).
 
-### Read-Heavy Systems & Caching
+### Stage 1: foundation modules only
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design a URL Shortener](design_url_shortener.md) | Read-heavy with 100:1 read/write ratio, ID generation | Base62 encoding for short IDs, consistent hashing for distributed KV, Bloom filter to avoid DB lookups on 404s, CDN edge caching for 301 redirects, distributed rate limiting for abuse prevention. |
-| [Design Netflix](design_netflix.md) | CDN, video streaming, read scalability | Open Connect CDN architecture, adaptive bitrate streaming, 700+ microservice decomposition with Hystrix/Resilience4j circuit breakers, multi-region active-active deployment. |
-| [Design Search Autocomplete (Typeahead)](design_search_autocomplete.md) | Sub-100ms prefix lookups under massive read amplification | Trie-based prefix index with precomputed top-K, hot-prefix Redis caching with jittered TTLs and single-flight stampede prevention, sharding by `hash(query)` (not prefix) to avoid hot shards, multi-region replication with per-region trending detection, NFKD query normalization and CJK/locale-aware tokenization. |
-| [Design a Leaderboard](design_leaderboard.md) | Real-time ranking at a massive read:write ratio | Redis sorted-set/skip-list internals for O(log N) rank updates; sharding by `hash(playerId)` with a cached global top-N built via k-way merge of per-shard top-K; composite tiebreaker-encoded sort keys for stable ranking; real-time per-shard rank lookups for personal queries vs. cached reads for the global board. |
+These need only Phases 1 and 2: scaling, capacity math, load balancing, caching, database design, CAP, APIs, queues, realtime updates and rate limiting.
 
-### Write-Heavy & Fan-Out Systems
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design a URL Shortener](design_url_shortener.md) | Read-heavy with 100:1 read/write ratio, ID generation | caching, database design, rate limiting | Base62 encoding for short IDs, consistent hashing for distributed KV, Bloom filter to avoid DB lookups on 404s, CDN edge caching for 301 redirects, distributed rate limiting for abuse prevention. |
+| [Design a Leaderboard](design_leaderboard.md) | Real-time ranking at a massive read:write ratio | caching, scalability | Redis sorted-set/skip-list internals for O(log N) rank updates; sharding by `hash(playerId)` with a cached global top-N built via k-way merge of per-shard top-K; composite tiebreaker-encoded sort keys for stable ranking; real-time per-shard rank lookups for personal queries vs. cached reads for the global board. |
+| [Design a Notification System](design_notification_system.md) | Multi-channel fan-out under third-party provider rate limits | message queues, rate limiting | Per-channel Kafka topics (push/SMS/email/in-app); token-bucket rate limiting per provider (FCM/APNs/Twilio/SES); idempotency keys for exactly-once delivery; circuit breakers for provider outages; cost-driven channel selection (push vs SMS economics). |
+| [Design Twitter](design_twitter.md) | Feed fan-out, write amplification vs read amplification | caching, message queues | Fan-out-on-write (push model) vs fan-out-on-read (pull model); celebrity problem; hybrid model; Redis sorted sets for timeline; Snowflake-style distributed ID generation; rate limiting fan-out writes for high-follower accounts. |
+| [Design WhatsApp](design_whatsapp.md) | Real-time messaging, end-to-end encryption, online presence | realtime updates, message queues | WebSocket connection management at Erlang/OTP scale (2M connections/server); Signal Protocol (X3DH handshake + Double Ratchet) for end-to-end encryption; group fan-out via sender keys; last-seen/online presence via Redis TTL; multi-device sync. |
+| [Design a Web Crawler](design_web_crawler.md) | Planet-scale graph traversal under per-host politeness constraints | message queues, rate limiting | URL frontier with priority + politeness queues; consistent hashing by *domain* (not URL) for frontier sharding — solving load balancing and politeness with one mechanism; scalable/layered Bloom-filter dedup; SimHash near-duplicate detection; frontier checkpointing for crash recovery. |
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design Twitter](design_twitter.md) | Feed fan-out, write amplification vs read amplification | Fan-out-on-write (push model) vs fan-out-on-read (pull model); celebrity problem; hybrid model; Redis sorted sets for timeline; Snowflake-style distributed ID generation; rate limiting fan-out writes for high-follower accounts. |
-| [Design WhatsApp](design_whatsapp.md) | Real-time messaging, end-to-end encryption, online presence | WebSocket connection management at Erlang/OTP scale (2M connections/server); Signal Protocol (X3DH handshake + Double Ratchet) for end-to-end encryption; group fan-out via sender keys; last-seen/online presence via Redis TTL; multi-device sync. |
-| [Design a Notification System](design_notification_system.md) | Multi-channel fan-out under third-party provider rate limits | Per-channel Kafka topics (push/SMS/email/in-app); token-bucket rate limiting per provider (FCM/APNs/Twilio/SES); idempotency keys for exactly-once delivery; circuit breakers for provider outages; cost-driven channel selection (push vs SMS economics). |
-| [Design an Email Service](design_email_service.md) | SMTP interop, mailbox storage, and deliverability at Gmail scale | MSA/MTA/MDA delivery chain; metadata/blob split for mailbox storage; References-first threading; per-user inverted index for search; `historyId`/`modseq` cursor sync; SPF, DKIM, and DMARC; layered spam filtering. |
+### Stage 2: core building blocks
 
-### Real-Time & Geo-Distributed
+These add the Phase 3 modules: CDN, large blobs, consistent hashing, sharding, geospatial and search indexes, distributed transactions, coordination, long-running work and resilience. No Phase 4 module is needed. Grouped by concern.
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design Uber](design_uber.md) | Real-time geo-matching, location updates, dynamic pricing | Quadtree / geohash / H3 for driver lookup; high-frequency location write load; surge pricing as a feedback loop; trip state machine with LWT/Paxos consistency; multi-region failover for per-city services. |
-| [Design Google Maps](design_google_maps.md) | Geospatial indexing, route precomputation, live traffic | Geohash vs. Quadtree vs. S2 vs. H3 tradeoffs; Contraction-Hierarchy-based routing with bidirectional search; live traffic-overlay layered on a precomputed graph; tile-pyramid CDN serving; versioned-URL cache invalidation. |
-| [Design a Proximity Service](design_proximity_service.md) | Geo + attribute search at sub-second latency (Yelp/nearby) | Two-phase geo-index + attribute-index search with geohash neighbor-cell expansion; Redis GEO vs. PostGIS vs. Elasticsearch `geo_point` backend tradeoffs; split-TTL caching for "open now" freshness vs. static attributes; dense-vs-sparse adaptive geohash precision; personalization re-ranking layered on top of base ranking. |
-| [Design Nearby Friends](design_nearby_friends.md) | Moving points, mutual consent, and one-to-K location fan-out | Adaptive-interval location ingest; pub/sub fan-out to mutual friends instead of a geo-search query on the hot path; TTL live-location store; geospatial cell-key lookup; ghost mode and precision reduction; client battery budget. |
-| [Design a Local Delivery Service](design_local_delivery_service.md) | Dark-store serviceability and per-store inventory under checkout contention (Gopuff-style) | Address to H3 cell to distribution-centre serviceability table; per-DC availability vs. checkout reservation (hold-with-TTL, broken then fixed); short picks and substitutions; the single-courier constraint on multi-DC carts; promise-time dispatch and a zone controller that sheds load; idempotent inventory events and counter reconciliation. |
-| [Design Tinder](design_tinder.md) | Geo-bounded discovery search plus exactly-once mutual matching | Geosharding the discovery index by S2 cell; geoshard migration as users move; deck building (filter, dedup, rank); match creation as a compare-and-set on the unordered pair `(min(id), max(id))`, broken then fixed; fair exposure and hot profiles; distance without revealing position. |
+#### Search and the cache tier
 
-### Distributed Transactions & Strong Consistency
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design Search Autocomplete (Typeahead)](design_search_autocomplete.md) | Sub-100ms prefix lookups under massive read amplification | search systems, database sharding, caching | Trie-based prefix index with precomputed top-K, hot-prefix Redis caching with jittered TTLs and single-flight stampede prevention, sharding by `hash(query)` (not prefix) to avoid hot shards, multi-region replication with per-region trending detection, NFKD query normalization and CJK/locale-aware tokenization. |
+| [Design a Distributed Cache](design_distributed_cache.md) | A sub-millisecond, sharded cache that is allowed to forget (Memcached / Redis Cluster class) | consistent hashing, coordination and contention, resilience patterns | Key-to-node partitioning and smart-client vs. proxy routing; eviction and memory management; replication and failover; hot keys; fill stampedes and the stale-set race (leases); invalidation and near caching with server-assisted invalidation; resharding and warm-up; multi-region invalidation behind replication lag. Contrasted with the durable, quorum-replicated store in Design a Distributed Key-Value Store (Stage 4). |
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design a Payment System](design_payment_system.md) | Exactly-once charges, double-entry ledger | `Idempotency-Key` for safe retries; saga pattern for multi-step payment flows; outbox pattern for reliable event propagation; double-entry ledger as the system of record; PCI-DSS tokenization; reconciliation against PSP statements. |
-| [Design a Digital Wallet](design_digital_wallet.md) | P2P stored-value transfers, optimistic-locking ledger updates | Double-entry ledger as the system of record for wallet balances; optimistic concurrency control (version column + retry) for concurrent debits on the same account; idempotency keys for client-retried transfers; top-up/withdrawal vs. instant P2P transfer state machines; KYC/AML checks — contrasted with [design_payment_system](design_payment_system.md)'s merchant/PSP focus. |
-| [Design a Hotel Reservation System](design_hotel_reservation.md) | Inventory consistency under concurrent bookings, overbooking prevention | Inventory model keyed by `(hotel_id, room_type, date)`; hold-with-TTL + atomic decrement to close the search-to-book race; booking saga (search -> hold -> pay -> confirm); search-cache staleness tradeoffs during flash sales; sharding inventory by `hotel_id`/region. |
-| [Design an Online Auction](design_online_auction.md) | A contended per-auction total order with a server-clock deadline (eBay-style) | Bid acceptance as compare-and-set on one auction, broken then fixed; second-price proxy bidding with increments; hard vs. soft close decided by server ordering, never the bidder's clock; isolating a hot auction in its final minute; live price fan-out to watchers; idempotent bid retries; settlement from hammer price to payment; shill-bidding hooks. Contrasted with [design_stock_exchange](design_stock_exchange.md)'s continuous two-sided matching. |
+#### Media, storage and delivery
 
-### Low-Latency Matching & Trading Systems
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design Object Storage (S3)](design_object_storage_s3.md) | Durable blob storage at exabyte scale with a separate metadata index | large blobs, consistent hashing, database sharding | Erasure coding (Reed-Solomon 6+3) vs. 3x replication for an 11-nines durability target; metadata index as a sharded KV store decoupled from blob storage; the S3 Dec-2020 shift to strong read-after-write consistency; hashed-prefix key design to avoid sequential-key hotspots; multipart upload and lifecycle tiering. |
+| [Design Netflix](design_netflix.md) | CDN, video streaming, read scalability | CDN, large blobs, microservices | Open Connect CDN architecture, adaptive bitrate streaming, 700+ microservice decomposition with Hystrix/Resilience4j circuit breakers, multi-region active-active deployment. |
+| [Design a YouTube Upload Pipeline](design_youtube_upload_pipeline.md) | Resumable ingest and fan-out transcoding | large blobs, long-running tasks, CDN | Chunked resumable upload, a transcode DAG fanned across renditions, why the pipeline is queue-bound not CPU-bound, and how publish-visibility lags the last rendition. |
+| [Design Google Drive](design_google_drive.md) | File-level sync, content dedup, and conflict resolution at scale | large blobs, caching, security and auth | Content-addressed chunking with cross-account dedup; metadata tree as adjacency-list + closure table for folder hierarchies; file-level "conflicted copy" resolution contrasted with Google Docs' operation-level CRDT/OT; resumable multipart uploads; dual-counter storage-quota accounting (logical usage vs. chunk reference count); two-phase trash/GC. |
+| [Design a Live Streaming Platform](design_live_streaming.md) | Ingest fan-in and CDN fan-out under a live clock | CDN, realtime updates, resilience patterns | RTMP vs. SRT vs. WHIP ingest; real-time transcode ladder; LL-HLS / LL-DASH packaging and the latency budget; segment-boundary thundering herd at the CDN; DVR window; chat fan-out at 1M+ concurrent viewers. |
+| [Design an Email Service](design_email_service.md) | SMTP interop, mailbox storage, and deliverability at Gmail scale | database sharding, search systems, security and auth | MSA/MTA/MDA delivery chain; metadata/blob split for mailbox storage; References-first threading; per-user inverted index for search; `historyId`/`modseq` cursor sync; SPF, DKIM, and DMARC; layered spam filtering. |
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design a Stock Exchange](design_stock_exchange.md) | Deterministic order matching at microsecond latency | Price-time priority matching via per-symbol `TreeMap` price levels + FIFO order queues; single-writer-per-symbol matching engine fed by a sequencer/durable log for determinism and crash replay; market-data dissemination fan-out; pre-trade risk checks; order types (market/limit/IOC/FOK). |
+#### Location
 
-### Real-Time Collaboration
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design Uber](design_uber.md) | Real-time geo-matching, location updates, dynamic pricing | geospatial indexing, realtime updates, microservices | Quadtree / geohash / H3 for driver lookup; high-frequency location write load; surge pricing as a feedback loop; trip state machine with LWT/Paxos consistency; multi-region failover for per-city services. |
+| [Design a Proximity Service](design_proximity_service.md) | Geo + attribute search at sub-second latency (Yelp/nearby) | geospatial indexing, search systems, caching | Two-phase geo-index + attribute-index search with geohash neighbor-cell expansion; Redis GEO vs. PostGIS vs. Elasticsearch `geo_point` backend tradeoffs; split-TTL caching for "open now" freshness vs. static attributes; dense-vs-sparse adaptive geohash precision; personalization re-ranking layered on top of base ranking. |
+| [Design Nearby Friends](design_nearby_friends.md) | Moving points, mutual consent, and one-to-K location fan-out | geospatial indexing, realtime updates | Adaptive-interval location ingest; pub/sub fan-out to mutual friends instead of a geo-search query on the hot path; TTL live-location store; geospatial cell-key lookup; ghost mode and precision reduction; client battery budget. |
+| [Design Tinder](design_tinder.md) | Geo-bounded discovery search plus exactly-once mutual matching | geospatial indexing, coordination and contention | Geosharding the discovery index by S2 cell; geoshard migration as users move; deck building (filter, dedup, rank); match creation as a compare-and-set on the unordered pair `(min(id), max(id))`, broken then fixed; fair exposure and hot profiles; distance without revealing position. |
+| [Design Google Maps](design_google_maps.md) | Geospatial indexing, route precomputation, live traffic | geospatial indexing, CDN, caching | Geohash vs. Quadtree vs. S2 vs. H3 tradeoffs; Contraction-Hierarchy-based routing with bidirectional search; live traffic-overlay layered on a precomputed graph; tile-pyramid CDN serving; versioned-URL cache invalidation. |
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design Google Docs](design_google_docs.md) | Convergent concurrent editing | Operational Transformation vs. CRDTs; the convergence invariant; operation log as event-sourced source of truth; document-to-shard routing via consistent hashing; WebSocket session lifecycle, presence, and cursors. |
-| [Design Google Drive](design_google_drive.md) | File-level sync, content dedup, and conflict resolution at scale | Content-addressed chunking with cross-account dedup; metadata tree as adjacency-list + closure table for folder hierarchies; file-level "conflicted copy" resolution contrasted with Google Docs' operation-level CRDT/OT; resumable multipart uploads; dual-counter storage-quota accounting (logical usage vs. chunk reference count); two-phase trash/GC. |
-| [Design Video Conferencing](design_video_conferencing.md) | Many-to-many real-time media at a few hundred milliseconds one way (Zoom-style) | Mesh vs. MCU vs. SFU topology; signalling and room placement by compare-and-set, broken then fixed; ICE/STUN/TURN NAT traversal; simulcast and SVC layer selection per receiver; two congestion-control loops around the SFU; active-speaker detection; SFU cascading for large meetings; hop-by-hop vs. end-to-end encryption; reconnection and network handover. |
+#### Money and contended inventory
 
-### Large-Scale Crawling & Data Pipelines
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design a Payment System](design_payment_system.md) | Exactly-once charges, double-entry ledger | distributed transactions, resilience patterns, security and auth | `Idempotency-Key` for safe retries; saga pattern for multi-step payment flows; outbox pattern for reliable event propagation; double-entry ledger as the system of record; PCI-DSS tokenization; reconciliation against PSP statements. |
+| [Design a Digital Wallet](design_digital_wallet.md) | P2P stored-value transfers, optimistic-locking ledger updates | distributed transactions, coordination and contention | Double-entry ledger as the system of record for wallet balances; optimistic concurrency control (version column + retry) for concurrent debits on the same account; idempotency keys for client-retried transfers; top-up/withdrawal vs. instant P2P transfer state machines; KYC/AML checks — contrasted with [design_payment_system](design_payment_system.md)'s merchant/PSP focus. |
+| [Design a Hotel Reservation System](design_hotel_reservation.md) | Inventory consistency under concurrent bookings, overbooking prevention | distributed transactions, coordination and contention | Inventory model keyed by `(hotel_id, room_type, date)`; hold-with-TTL + atomic decrement to close the search-to-book race; booking saga (search -> hold -> pay -> confirm); search-cache staleness tradeoffs during flash sales; sharding inventory by `hotel_id`/region. |
+| [Design Flash-Sale Ticketing](design_flash_sale_ticketing.md) | Extreme contention on a tiny hot key | coordination and contention, rate limiting, message queues | Why a single inventory row serializes the whole sale, admission control and virtual queueing ahead of the write path, reservation-then-confirm, and the oversell/undersell tradeoff. |
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design a Web Crawler](design_web_crawler.md) | Planet-scale graph traversal under per-host politeness constraints | URL frontier with priority + politeness queues; consistent hashing by *domain* (not URL) for frontier sharding — solving load balancing and politeness with one mechanism; scalable/layered Bloom-filter dedup; SimHash near-duplicate detection; frontier checkpointing for crash recovery. |
+#### Scheduled work
 
-### Core Infrastructure & Building-Block Services
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design a Distributed Job Scheduler](design_distributed_job_scheduler.md) | Exactly-once triggering under clock skew and restarts | long-running tasks, coordination and contention | Lease-based ownership, the difference between at-least-once firing and exactly-once effect, catch-up storms after an outage, and why a missed-run policy is a product decision. |
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design a Distributed Key-Value Store](design_key_value_store.md) | Tunable consistency under partition (AP system) | Consistent-hash ring with virtual nodes; quorum reads/writes (W+R>N); vector clocks vs. last-write-wins; Merkle-tree anti-entropy and read repair; hinted handoff and gossip-based membership. |
-| [Design a Distributed Unique ID Generator](design_distributed_unique_id.md) | Globally unique, roughly time-ordered IDs with no central bottleneck | Snowflake 64-bit layout (timestamp/datacenter/worker/sequence); worker-ID allocation via ZooKeeper/etcd ephemeral znodes; clock-skew detection and NTP slew vs. step; the time-ordered-ID hotspotting tradeoff. |
-| [Design a Distributed Message Queue](design_distributed_message_queue.md) | Ordered, durable, partitioned event streaming at scale | Topic/partition/offset model and log-structured storage; producer partitioning (key-hash vs. sticky); leader/ISR replication and `acks` tradeoffs; consumer-group rebalancing (eager vs. incremental cooperative); idempotent/transactional exactly-once delivery. |
-| [Design Object Storage (S3)](design_object_storage_s3.md) | Durable blob storage at exabyte scale with a separate metadata index | Erasure coding (Reed-Solomon 6+3) vs. 3x replication for an 11-nines durability target; metadata index as a sharded KV store decoupled from blob storage; the S3 Dec-2020 shift to strong read-after-write consistency; hashed-prefix key design to avoid sequential-key hotspots; multipart upload and lifecycle tiering. |
-| [Design a Distributed Cache](design_distributed_cache.md) | A sub-millisecond, sharded cache that is allowed to forget (Memcached / Redis Cluster class) | Key-to-node partitioning and smart-client vs. proxy routing; eviction and memory management; replication and failover; hot keys; fill stampedes and the stale-set race (leases); invalidation and near caching with server-assisted invalidation; resharding and warm-up; multi-region invalidation behind replication lag. Contrasted with [design_key_value_store](design_key_value_store.md)'s durable, quorum-replicated store. |
+### Stage 3: one or two advanced modules
 
-### Analytics & Real-Time Aggregation Pipelines
+Each of these adds one or two Phase 4 modules (time and ordering, consensus, cell-based architecture, multi-region, event sourcing or stream processing) to the Stage 2 building blocks.
 
-| Case Study | Primary Concern | What It Teaches |
-|------------|----------------|----------------|
-| [Design an Ad Click Event Aggregation System](design_ad_click_aggregation.md) | Real-time + batch aggregation of high-volume event streams | Lambda vs. Kappa streaming architecture; tumbling-window aggregation with watermarks for late events; HyperLogLog mergeable sketches for approximate unique counts; multi-region ingestion with regional rollups merged into global numbers; exact (billing-path) vs. approximate (dashboard-path) counting tradeoffs. |
-| [Design a Metrics Monitoring System](design_metrics_monitoring.md) | Time-series ingestion, storage, and alerting at massive label cardinality | Metric+labels+timestamp+value data model; cardinality = product of label cardinalities (the `user_id`-label trap); pull (Prometheus) vs. push (Datadog/StatsD) ingestion; Gorilla/TSM columnar compression; 3-tier downsampling/retention (15s/15d -> 5m/90d -> 1h/2y); PromQL-style query fan-out; OK -> PENDING -> FIRING -> RESOLVED alert state machine with a "for" duration to suppress flapping. |
-| [Design a Top-K / Heavy-Hitters Service](design_top_k_heavy_hitters.md) | Finding hot items in an unbounded key space with bounded memory | Count-Min Sketch width and depth; Space-Saving / Misra-Gries as the deterministic alternative; sketch-per-minute ring buffer for time windows; merge tier; hot-key skew vs. silent undercounting when partitioning; fast-path / slow-path reconciliation. |
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design a Distributed Unique ID Generator](design_distributed_unique_id.md) | Globally unique, roughly time-ordered IDs with no central bottleneck | time, clocks and ordering, consensus | Snowflake 64-bit layout (timestamp/datacenter/worker/sequence); worker-ID allocation via ZooKeeper/etcd ephemeral znodes; clock-skew detection and NTP slew vs. step; the time-ordered-ID hotspotting tradeoff. |
+| [Design a Top-K / Heavy-Hitters Service](design_top_k_heavy_hitters.md) | Finding hot items in an unbounded key space with bounded memory | stream processing | Count-Min Sketch width and depth; Space-Saving / Misra-Gries as the deterministic alternative; sketch-per-minute ring buffer for time windows; merge tier; hot-key skew vs. silent undercounting when partitioning; fast-path / slow-path reconciliation. |
+| [Design a Metrics Monitoring System](design_metrics_monitoring.md) | Time-series ingestion, storage, and alerting at massive label cardinality | observability, stream processing | Metric+labels+timestamp+value data model; cardinality = product of label cardinalities (the `user_id`-label trap); pull (Prometheus) vs. push (Datadog/StatsD) ingestion; Gorilla/TSM columnar compression; 3-tier downsampling/retention (15s/15d -> 5m/90d -> 1h/2y); PromQL-style query fan-out; OK -> PENDING -> FIRING -> RESOLVED alert state machine with a "for" duration to suppress flapping. |
+| [Design an Online Judge](design_online_judge.md) | Running hostile code fairly and repeatably (LeetCode-style) | long-running tasks, coordination and contention, cell-based architecture | Idempotent, rate-limited submission intake; judge-queue lanes, fairness and fencing; layered sandbox isolation, broken then fixed; measuring CPU time and memory so verdicts repeat; compilation as a separate sandboxed step; test-data distribution and checkers; verdict delivery; contest mode, ranking and rejudge. The trusted-job sibling is [design_distributed_job_scheduler](design_distributed_job_scheduler.md). |
+| [Design Instagram Photo Sharing](design_instagram_photo_sharing.md) | A small transactional metadata plane joined to a huge immutable byte plane | large blobs, CDN, multi-region | Upload sessions and a media state machine that gates publish until every rendition exists; rendition ladder and format negotiation; treating uploads as hostile (EXIF stripping, safety scans); blob layout and storage tiering; signed CDN URLs; feed-entry hydration; deletion and Stories expiry across CDN copies; atomic carousels; multi-region uploads. Feed fan-out itself is left to [design_twitter](design_twitter.md). |
+| [Design Video Conferencing](design_video_conferencing.md) | Many-to-many real-time media at a few hundred milliseconds one way (Zoom-style) | realtime updates, coordination and contention, multi-region | Mesh vs. MCU vs. SFU topology; signalling and room placement by compare-and-set, broken then fixed; ICE/STUN/TURN NAT traversal; simulcast and SVC layer selection per receiver; two congestion-control loops around the SFU; active-speaker detection; SFU cascading for large meetings; hop-by-hop vs. end-to-end encryption; reconnection and network handover. |
+| [Design Google Docs](design_google_docs.md) | Convergent concurrent editing | realtime updates, time, clocks and ordering, event sourcing | Operational Transformation vs. CRDTs; the convergence invariant; operation log as event-sourced source of truth; document-to-shard routing via consistent hashing; WebSocket session lifecycle, presence, and cursors. |
+| [Design an Online Auction](design_online_auction.md) | A contended per-auction total order with a server-clock deadline (eBay-style) | coordination and contention, time, clocks and ordering, event sourcing | Bid acceptance as compare-and-set on one auction, broken then fixed; second-price proxy bidding with increments; hard vs. soft close decided by server ordering, never the bidder's clock; isolating a hot auction in its final minute; live price fan-out to watchers; idempotent bid retries; settlement from hammer price to payment; shill-bidding hooks. Contrasted with the continuous two-sided matching in Design a Stock Exchange (Stage 4). |
+| [Design a Local Delivery Service](design_local_delivery_service.md) | Dark-store serviceability and per-store inventory under checkout contention (Gopuff-style) | geospatial indexing, distributed transactions, multi-region, event sourcing | Address to H3 cell to distribution-centre serviceability table; per-DC availability vs. checkout reservation (hold-with-TTL, broken then fixed); short picks and substitutions; the single-courier constraint on multi-DC carts; promise-time dispatch and a zone controller that sheds load; idempotent inventory events and counter reconciliation. |
 
-### AI-Backed Systems
+### Stage 4: several advanced modules
 
-Roughly half of 2026 general-engineering design loops now include an AI or LLM-backed prompt,
-and none of these live in `hld/` — writing another copy here would duplicate a stronger
-sibling. The `llm/` section already ships its own case studies at the same 11-section principal
-depth. These four are the ones a general system-design interview actually reaches for; read
-them the same way you read the studies above.
+Each of these builds on three or more Phase 4 modules at once. Read them last.
+
+| Case Study | Primary Concern | Modules it needs | What It Teaches |
+|------------|----------------|------------------|----------------|
+| [Design a Distributed Key-Value Store](design_key_value_store.md) | Tunable consistency under partition (AP system) | CAP, consistent hashing, time, clocks and ordering, failure detection, consensus | Consistent-hash ring with virtual nodes; quorum reads/writes (W+R>N); vector clocks vs. last-write-wins; Merkle-tree anti-entropy and read repair; hinted handoff and gossip-based membership. |
+| [Design a Distributed Message Queue](design_distributed_message_queue.md) | Ordered, durable, partitioned event streaming at scale | message queues, consensus, failure detection, event sourcing | Topic/partition/offset model and log-structured storage; producer partitioning (key-hash vs. sticky); leader/ISR replication and `acks` tradeoffs; consumer-group rebalancing (eager vs. incremental cooperative); idempotent/transactional exactly-once delivery. |
+| [Design an Ad Click Event Aggregation System](design_ad_click_aggregation.md) | Real-time + batch aggregation of high-volume event streams | stream processing, data platform, multi-region | Lambda vs. Kappa streaming architecture; tumbling-window aggregation with watermarks for late events; HyperLogLog mergeable sketches for approximate unique counts; multi-region ingestion with regional rollups merged into global numbers; exact (billing-path) vs. approximate (dashboard-path) counting tradeoffs. |
+| [Design a Stock Exchange](design_stock_exchange.md) | Deterministic order matching at microsecond latency | consensus, time, clocks and ordering, failure detection, event sourcing | Price-time priority matching via per-symbol `TreeMap` price levels + FIFO order queues; single-writer-per-symbol matching engine fed by a sequencer/durable log for determinism and crash replay; market-data dissemination fan-out; pre-trade risk checks; order types (market/limit/IOC/FOK). |
+
+### Related: AI-backed systems in `llm/`
+
+`hld/` has no AI-backed case study. The `llm/` section has them at the same 11-section depth. These four are the ones a general system design round asks for. Read them after Stage 2.
 
 | Case Study | Primary Concern | What It Teaches |
 |------------|----------------|----------------|
@@ -115,20 +122,10 @@ them the same way you read the studies above.
 | [Design an LLM inference platform](../../llm/case_studies/design_gpu_inference_platform.md) | GPU fleet economics and serving throughput | Continuous batching, KV-cache memory as the real capacity limit, prefill/decode split, queueing and admission control under a fixed GPU budget, and multi-tenant fairness. |
 | [Design an AI API gateway](../../llm/case_studies/design_llm_gateway.md) | Fronting many models behind one contract | Provider routing and fallback, token-based rate limiting and quota accounting, semantic caching, prompt/response logging with PII handling, and per-tenant cost attribution. |
 
+
 The transfer from this section is direct: an LLM gateway is [rate limiting](../rate_limiting/rate_limiting.md) plus [resilience patterns](../resilience_patterns/resilience_patterns.md) with tokens as the unit instead of requests; RAG is a [search](../../database/search_engines/search_engines.md) and [caching](../caching/caching.md) problem with an expensive tail; and an inference platform is a queueing and capacity problem where the scarce resource is GPU memory rather than CPU or IOPS.
 
 ---
-
-### Media Pipelines & Scheduled Work
-
-| Case Study | Primary Concern | What It Teaches |
-|---|---|---|
-| [Design a YouTube Upload Pipeline](design_youtube_upload_pipeline.md) | Resumable ingest and fan-out transcoding | Chunked resumable upload, a transcode DAG fanned across renditions, why the pipeline is queue-bound not CPU-bound, and how publish-visibility lags the last rendition. |
-| [Design a Distributed Job Scheduler](design_distributed_job_scheduler.md) | Exactly-once triggering under clock skew and restarts | Lease-based ownership, the difference between at-least-once firing and exactly-once effect, catch-up storms after an outage, and why a missed-run policy is a product decision. |
-| [Design Flash-Sale Ticketing](design_flash_sale_ticketing.md) | Extreme contention on a tiny hot key | Why a single inventory row serializes the whole sale, admission control and virtual queueing ahead of the write path, reservation-then-confirm, and the oversell/undersell tradeoff. |
-| [Design a Live Streaming Platform](design_live_streaming.md) | Ingest fan-in and CDN fan-out under a live clock | RTMP vs. SRT vs. WHIP ingest; real-time transcode ladder; LL-HLS / LL-DASH packaging and the latency budget; segment-boundary thundering herd at the CDN; DVR window; chat fan-out at 1M+ concurrent viewers. |
-| [Design Instagram Photo Sharing](design_instagram_photo_sharing.md) | A small transactional metadata plane joined to a huge immutable byte plane | Upload sessions and a media state machine that gates publish until every rendition exists; rendition ladder and format negotiation; treating uploads as hostile (EXIF stripping, safety scans); blob layout and storage tiering; signed CDN URLs; feed-entry hydration; deletion and Stories expiry across CDN copies; atomic carousels; multi-region uploads. Feed fan-out itself is left to [design_twitter](design_twitter.md). |
-| [Design an Online Judge](design_online_judge.md) | Running hostile code fairly and repeatably (LeetCode-style) | Idempotent, rate-limited submission intake; judge-queue lanes, fairness and fencing; layered sandbox isolation, broken then fixed; measuring CPU time and memory so verdicts repeat; compilation as a separate sandboxed step; test-data distribution and checkers; verdict delivery; contest mode, ranking and rejudge. The trusted-job sibling is [design_distributed_job_scheduler](design_distributed_job_scheduler.md). |
 
 ## Cross-Cutting / Shared Primitives
 
@@ -176,165 +173,140 @@ Each case study's `## Cross-References` footer points to deep-dive modules in `b
 
 ```mermaid
 flowchart LR
-    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
-    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef s1    fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
+    classDef s2    fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef s3    fill:#d19a66,stroke:#e67e22,color:#1a1a1a
+    classDef s4    fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef ext   fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    subgraph RH["Read-Heavy and Caching"]
+    subgraph ST1["Stage 1 - foundations only"]
         URL(["URL<br/>Shortener"])
-        NF(["Netflix"])
-        SAC(["Search<br/>Autocomplete"])
         LB(["Leaderboard"])
+        NS(["Notification<br/>System"])
+        TW(["Twitter"])
+        WA(["WhatsApp"])
+        WC(["Web<br/>Crawler"])
     end
 
-    subgraph WF["Write-Heavy and Fan-Out"]
-        TW("Twitter")
-        WA("WhatsApp")
-        NS("Notification<br/>System")
-    end
-
-    subgraph RG["Real-Time and Geo"]
+    subgraph ST2["Stage 2 - core building blocks"]
+        SAC("Search<br/>Autocomplete")
+        DC("Distributed<br/>Cache")
+        OBJ@{ icon: "logos:aws-s3", form: "square", label: "Object<br/>Storage", pos: "b", h: 44 }
+        NF("Netflix")
+        YT("YouTube<br/>Upload")
+        GD("Google<br/>Drive")
+        LIVE("Live<br/>Streaming")
+        EM("Email<br/>Service")
         UB("Uber")
-        GM("Google<br/>Maps")
         PROX("Proximity<br/>Service")
-        LDS("Local<br/>Delivery")
+        NFR("Nearby<br/>Friends")
         TIN("Tinder")
-    end
-
-    subgraph DT["Distributed Transactions"]
+        GM("Google<br/>Maps")
         PAY("Payment<br/>System")
         DW("Digital<br/>Wallet")
         HR("Hotel<br/>Reservation")
-        AUC("Online<br/>Auction")
+        FLASH("Flash-Sale<br/>Ticketing")
+        JOBS("Job<br/>Scheduler")
     end
 
-    subgraph RC["Real-Time Collaboration"]
-        GDOC("Google<br/>Docs")
-        GD("Google<br/>Drive")
-        VC("Video<br/>Conferencing")
-    end
-
-    subgraph CI["Core Infrastructure"]
-        KV("Key-Value<br/>Store")
-        DID("Distributed<br/>Unique ID")
-        MQ("Message<br/>Queue")
-        OBJ@{ icon: "logos:aws-s3", form: "square", label: "Object<br/>Storage", pos: "b", h: 44 }
-        DC("Distributed<br/>Cache")
-    end
-
-    subgraph AN["Analytics and Aggregation"]
-        ADCLK("Ad Click<br/>Aggregation")
+    subgraph ST3["Stage 3 - one or two advanced modules"]
+        DID("Unique ID<br/>Generator")
+        TOPK("Top-K<br/>Heavy Hitters")
         MM("Metrics<br/>Monitoring")
+        OJ("Online<br/>Judge")
+        IG("Instagram<br/>Photo Sharing")
+        VC("Video<br/>Conferencing")
+        GDOC("Google<br/>Docs")
+        AUC("Online<br/>Auction")
+        LDS("Local<br/>Delivery")
     end
 
-    subgraph MP["Media and Scheduled Work"]
-        YT(["YouTube<br/>Upload Pipeline"])
-        JOBS(["Distributed<br/>Job Scheduler"])
-        FLASH(["Flash-Sale<br/>Ticketing"])
-        LIVE(["Live<br/>Streaming"])
-        IG(["Instagram<br/>Photo Sharing"])
-        OJ(["Online<br/>Judge"])
+    subgraph ST4["Stage 4 - several advanced modules"]
+        KV("Key-Value<br/>Store")
+        MQ("Message<br/>Queue")
+        ADCLK("Ad Click<br/>Aggregation")
+        SE("Stock<br/>Exchange")
     end
 
-    SE("Stock<br/>Exchange")
-    WC("Web<br/>Crawler")
     SNOW("Snowflake<br/>Java Impl")
 
-    %% consistent hashing thread
-    URL -->|"consistent<br/>hashing"| TW
+    %% stage 1 into stage 2
+    WC -->|"crawl<br/>corpus"| SAC
     URL -->|"consistent<br/>hashing"| WC
-    URL -->|"consistent<br/>hashing"| GDOC
-
-    %% fan-out thread
-    TW -->|"fan-out<br/>model"| NF
+    URL -->|"cache tier<br/>at depth"| DC
     TW -->|"fan-out<br/>model"| NS
-    TW -->|"Redis<br/>timeline"| WA
+    NS -->|"outbound<br/>delivery"| EM
+    WA -->|"WebSocket<br/>pattern"| UB
+    WA -->|"live<br/>push"| NFR
 
-    %% media and scheduled-work thread
+    %% media and storage
     OBJ -->|"chunked upload<br/>+ multipart"| YT
+    OBJ -->|"blob +<br/>multipart"| GD
     NF -->|"transcode ladder<br/>and CDN delivery"| YT
-    MQ -->|"queue-bound<br/>fan-out"| JOBS
-    HR -->|"inventory hold<br/>under contention"| FLASH
+    NF -->|"CDN<br/>delivery"| LIVE
+    YT -->|"transcode<br/>ladder"| LIVE
 
-    %% real-time / geo thread
-    UB -->|"WebSocket<br/>pattern"| WA
-    UB -->|"WebSocket<br/>pattern"| GDOC
+    %% location
     UB -->|"geo-<br/>indexing"| GM
-    UB -->|"geo-<br/>indexing"| TW
-    GM -->|"geo-index<br/>theory"| PROX
+    UB -->|"location<br/>ingest"| NFR
+    PROX -->|"geo + attribute<br/>search"| TIN
+    UB -.->|"match vs<br/>search"| PROX
+    PROX -.->|"geo-index<br/>theory"| GM
 
-    %% transactional threads
-    PAY -->|"idempotency<br/>+ outbox"| NS
-    PAY -->|"event-<br/>sourcing"| GDOC
+    %% money and contention
     PAY -->|"idempotency<br/>key"| DW
     PAY -->|"saga<br/>pattern"| HR
-
-    %% crawler thread
-    WC -->|"crawl<br/>corpus"| SAC
-
-    %% core infra fan-out
-    KV -->|"hash-ring<br/>primitive"| URL
-    KV -->|"hash-ring<br/>primitive"| WC
-    KV -->|"ring<br/>placement"| OBJ
-    KV -->|"ring<br/>placement"| LB
-    DID -->|"Snowflake<br/>origin"| TW
-    DID -->|"ID<br/>generation"| URL
-    DID -->|"impl deep<br/>dive"| SNOW
-    MQ -->|"partitioned<br/>log"| NS
-    MQ -->|"partitioned<br/>log"| GDOC
-    MQ -->|"exactly-once<br/>outbox"| PAY
-    MQ -->|"ingestion<br/>layer"| ADCLK
-    MQ -->|"ordered<br/>log"| SE
-
-    %% storage thread
-    OBJ -->|"blob +<br/>multipart"| GD
-
-    %% contrasts and echoes (dotted)
-    WC -.->|"rate-limit<br/>echo"| NS
-    KV -.->|"quorum vs<br/>ledger"| PAY
-    DID -.->|"hotspot<br/>problem"| OBJ
-    PROX -.->|"match vs<br/>search"| UB
-    UB -.->|"location<br/>echo"| ADCLK
-    ADCLK -.->|"windowed vs<br/>live"| LB
-    DW -.->|"P2P vs<br/>merchant"| PAY
-    DID -.->|"monotonic<br/>ID echo"| SE
-    ADCLK -.->|"TTL<br/>counters"| HR
+    HR -->|"inventory hold<br/>under contention"| FLASH
     PROX -.->|"split-TTL<br/>echo"| HR
-    ADCLK -.->|"sibling<br/>pipeline"| MM
-    LB -.->|"tiering<br/>parallel"| MM
-    GD -.->|"file vs<br/>op-level"| GDOC
+    WC -.->|"rate-limit<br/>echo"| NS
 
-    %% 2026-11-25 additions
+    %% into stage 3
+    URL -->|"ID generation<br/>in depth"| DID
+    TW -->|"Snowflake<br/>origin"| DID
+    DID -->|"impl deep<br/>dive"| SNOW
+    OBJ -.->|"hotspot<br/>problem"| DID
+    LB -.->|"exact vs<br/>approximate"| TOPK
+    LB -.->|"tiering<br/>parallel"| MM
+    JOBS -->|"queue, lease,<br/>retry"| OJ
     TW -->|"feed<br/>fan-out"| IG
     OBJ -->|"byte<br/>plane"| IG
     YT -->|"rendition<br/>pipeline"| IG
     DC -->|"metadata<br/>cache tier"| IG
-    JOBS -->|"queue, lease,<br/>retry"| OJ
+    WA -->|"signalling over<br/>WebSocket"| VC
+    LIVE -.->|"broadcast vs<br/>many-to-many"| VC
+    WA -->|"WebSocket<br/>sessions"| GDOC
+    PAY -->|"event-<br/>sourcing"| GDOC
+    GD -.->|"file vs<br/>op-level"| GDOC
     FLASH -->|"hot-key<br/>contention"| AUC
     HR -->|"hold-with-<br/>TTL"| AUC
+    TIN -.->|"exactly-once<br/>transition"| AUC
     HR -->|"hold-with-<br/>TTL"| LDS
     FLASH -->|"atomic<br/>decrement"| LDS
     UB -->|"courier<br/>dispatch"| LDS
-    PROX -->|"geo + attribute<br/>search"| TIN
-    KV -.->|"durable vs<br/>may forget"| DC
-    SE -.->|"continuous vs<br/>timed close"| AUC
-    LIVE -.->|"broadcast vs<br/>many-to-many"| VC
-    AUC -.->|"exactly-once<br/>transition"| TIN
 
-    class URL,NF,SAC,LB req
-    class KV,DID,MQ,DC base
-    class PAY,DW,HR,AUC train
-    class UB,GM,PROX,WC,ADCLK,MM,GDOC,GD,LDS,TIN,VC mathOp
-    class TW,WA,NS,SNOW frozen
-    class SE lossN
-    class YT,JOBS,FLASH,LIVE,IG,OJ io
+    %% into stage 4
+    URL -->|"KV store<br/>internals"| KV
+    DC -.->|"may forget<br/>vs durable"| KV
+    PAY -.->|"ledger vs<br/>quorum"| KV
+    NS -.->|"queue user vs<br/>queue builder"| MQ
+    KV -.->|"quorum vs<br/>ISR"| MQ
+    MQ -->|"ingestion<br/>layer"| ADCLK
+    TOPK -->|"mergeable<br/>sketches"| ADCLK
+    MM -.->|"sibling<br/>pipeline"| ADCLK
+    LB -.->|"live vs<br/>windowed"| ADCLK
+    UB -.->|"location<br/>echo"| ADCLK
+    MQ -->|"ordered<br/>log"| SE
+    DID -.->|"monotonic<br/>ID echo"| SE
+    AUC -.->|"timed close vs<br/>continuous"| SE
+
+    class URL,LB,NS,TW,WA,WC s1
+    class SAC,DC,NF,YT,GD,LIVE,EM,UB,PROX,NFR,TIN,GM,PAY,DW,HR,FLASH,JOBS s2
+    class DID,TOPK,MM,OJ,IG,VC,GDOC,AUC,LDS s3
+    class KV,MQ,ADCLK,SE s4
+    class SNOW ext
 ```
 
-Solid arrows point from the case study that originates a pattern to the one that reuses it; dotted arrows mark a contrast, or an independently-arrived-at echo of the same idea, rather than direct reuse. Key-Value Store and Distributed Message Queue (gold, Core Infrastructure) are the busiest hubs, together feeding their hash-ring, ring-placement, and partitioned-log primitives out to nine other case studies; Stock Exchange (red) sits at the end of two of those chains — it consumes the ordered log and the monotonic-ID need but feeds no pattern back out. Among the 2026-11-25 additions, Flash-Sale Ticketing and Hotel Reservation are the sources of the contention thread (hold-with-TTL, atomic decrement) that Online Auction and Local Delivery reuse, and Instagram Photo Sharing is the busiest sink: it reuses Twitter's fan-out, Object Storage's byte plane, the YouTube rendition pipeline and the Distributed Cache tier.
+Solid arrows point from the case study that first teaches a pattern to a later one that reuses it. Dotted arrows mark a contrast, or the same idea reached on its own, rather than direct reuse. Every arrow points forward through the stages, so you can read the map left to right in the order of the Full Learning Path. Payment System and Hotel Reservation are the busiest sources in Stage 2: idempotency, sagas and hold-with-TTL reach Digital Wallet, Flash-Sale Ticketing, Online Auction, Local Delivery and Google Docs. Instagram Photo Sharing is the busiest sink. It reuses the Twitter fan-out, the Object Storage byte plane, the YouTube rendition pipeline and the Distributed Cache tier. Stage 4 takes in the most: Key-Value Store, Message Queue, Ad Click Aggregation and Stock Exchange each combine patterns from two or more earlier stages.
 
 ---
 

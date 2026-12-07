@@ -66,7 +66,7 @@ A saga is a sequence of **local transactions**, each committing independently, w
 - **Orchestration**: a central Saga Orchestrator explicitly calls each service and, on failure, calls compensations in reverse order.
 - **Choreography**: each service publishes an event on completion; the next service reacts to that event. No central coordinator — failure handling is distributed across event listeners.
 
-> This module covers Saga at the decision level (§8, §9) only. The full mechanics — event store, choreography vs. orchestration code, and a worked compensating-transaction example — live in [Event Sourcing & CQRS](../event_sourcing_cqrs/event_sourcing_cqrs.md) (§4 "Saga: Choreography vs Orchestration") and [Microservices](../microservices/microservices.md) (§6.2).
+> This module covers Saga at the decision level (§8, §9) only. The full mechanics — event store, choreography vs. orchestration code, and a worked compensating-transaction example — live in [Event Sourcing & CQRS](../event_sourcing_cqrs/event_sourcing_cqrs.md) (§5 "Saga: Choreography vs Orchestration") and [Microservices](../microservices/microservices.md) (§6.2).
 
 ### 4.4 TCC — Try / Confirm / Cancel
 
@@ -506,7 +506,7 @@ Claiming the key atomically before doing the work closes the race: only the requ
 
 ## 7. Real-World Examples
 
-- **Google Spanner**: cross-shard (cross-Paxos-group) transactions use **Two-Phase Commit** between participant leaders, with **TrueTime** providing globally-ordered commit timestamps. The commit wait is bounded by TrueTime's uncertainty interval ε, which the OSDI 2012 paper describes as "a sawtooth function of time, varying from about 1 to 7 ms over each poll interval" on GPS/atomic-clock-disciplined masters — so ~7ms is the *peak* of that sawtooth, not the typical value, and single-digit milliseconds of commit wait is the price paid for external consistency. This is 2PC done right — but only because all participants are in the same trust domain with sub-millisecond inter-DC latency.
+- **Google Spanner**: cross-shard (cross-Paxos-group) transactions use **Two-Phase Commit** between participant leaders, with **TrueTime** providing globally-ordered commit timestamps. The commit wait is bounded by TrueTime's uncertainty interval ε, which the OSDI 2012 paper describes as "a sawtooth function of time, varying from about 1 to 7 ms over each poll interval" on GPS/atomic-clock-disciplined masters — so ~7ms is the *peak* of that sawtooth, not the typical value, and single-digit milliseconds of commit wait is the price paid for external consistency. This is 2PC done right, because the coordinator and every participant is a Paxos-replicated group inside one trust domain: a leader crash fails over to another replica instead of leaving the other participants in doubt.
 - **AWS DynamoDB Transactions** (`TransactWriteItems`): a 2PC-like protocol limited to **100 unique items / 4 MB per transaction, single AWS region**. The limits exist precisely because 2PC's blocking cost grows with participant count and network distance — AWS bounds both.
 - **Stripe Idempotency Keys**: every `POST` to the Stripe API accepts an `Idempotency-Key` header; Stripe saves the status code and body of the first request under that key and retains it for **at least 24 hours**, after which keys become eligible for automatic removal, returning that saved response — including `500`s — on a repeated key. Stripe recommends a V4 UUID or another random string with sufficient entropy. This is §4.6 in production at massive scale.
 - **Uber Trip Lifecycle Saga**: "Request Trip -> Match Driver -> Start Trip -> Complete Trip -> Charge Rider -> Pay Driver" is a long-running (minutes to hours) saga. A failure at "Charge Rider" triggers compensations that can include "Cancel Trip" and "Notify Driver of Cancellation" — exactly the choreography pattern in §4.3.
@@ -754,97 +754,97 @@ passes code review:
 
 ## 12. Interview Questions with Answers
 
-**Q1: Why does Two-Phase Commit "block," and why is that a problem in practice?**
+**Q: Why does Two-Phase Commit "block," and why is that a problem in practice?**
 **Short:** 2PC blocks because a participant that voted YES must hold locks until the coordinator's decision arrives.
 
 A: After a participant votes YES in the prepare phase, it must hold all acquired locks until the coordinator's commit/abort decision arrives. It cannot unilaterally decide either way, because the coordinator might have received a NO from another participant. If the coordinator crashes after collecting votes but before broadcasting the decision, every participant is stuck holding locks (and database connections) indefinitely until the coordinator recovers. In production this can exhaust connection pools and cause an outage far larger than the original transaction (see §10, War Story 1).
 
-**Q2: What is the "dual write" problem, and how does the Outbox pattern solve it?**
+**Q: What is the "dual write" problem, and how does the Outbox pattern solve it?**
 **Short:** The dual-write problem is unatomic DB-write-plus-message-send; the Outbox pattern makes it one local transaction.
 
 A: The dual write problem is a service updating its database AND publishing a message as two separate operations that cannot be made atomic. There is no way to make "commit the DB transaction" and "send the message" atomic across two different systems, so a crash between them leaves one done and the other not. The Outbox pattern solves this by writing the message as a row in an `outbox` table within the *same local database transaction* as the business write — now there's only one atomic operation (a single-database transaction), and a separate relay process (often Debezium reading the WAL) asynchronously publishes outbox rows to the message broker.
 
-**Q3: What's the difference between Saga orchestration and choreography, and what are the tradeoffs?**
+**Q: What's the difference between Saga orchestration and choreography, and what are the tradeoffs?**
 **Short:** Saga orchestration centralizes control and is traceable; choreography decouples services but hides the overall flow.
 
 A: In orchestration, a central coordinator explicitly invokes each step and, on failure, invokes compensations in reverse order. That is easy to understand and trace, but the orchestrator is a new component that must itself be highly available and is a central point of business-logic coupling. In choreography, each service publishes an event when it completes its step, and other services react to events they care about — fully decoupled, but the overall flow is implicit (spread across N services' event handlers), making it hard to answer "what state is order #123 in right now?" without aggregating events from everywhere.
 
-**Q4: Why is idempotency described as "the foundation" for distributed transactions rather than just a nice-to-have?**
+**Q: Why is idempotency described as "the foundation" for distributed transactions rather than just a nice-to-have?**
 **Short:** Idempotency is foundational because every retry-based resilience pattern relies on retries not duplicating side effects.
 
 A: Every pattern that provides resilience — Saga step retries, Outbox at-least-once delivery, client request retries on timeout — works by re-attempting an operation that *might* have already succeeded. If that operation isn't idempotent, "retry for resilience" becomes "duplicate side effects" (double charges, duplicate emails, oversold inventory). Idempotency keys turn "at-least-once delivery" into "at-most-once effect," which is what callers actually want and what 2PC tries (at much higher cost) to guarantee structurally.
 
-**Q5: When would you actually choose 2PC in a modern system, given its downsides?**
+**Q: When would you actually choose 2PC in a modern system, given its downsides?**
 **Short:** 2PC still fits when all participants share one trust domain and datacenter and strong consistency is mandatory.
 
-A: Choose 2PC only when all participants sit in one trust domain and one datacenter, are few and fixed in number, and strong consistency is a hard requirement. The canonical case is a distributed SQL database's internal cross-shard commit (Spanner, CockroachDB), where sub-millisecond latency keeps the lock-hold window small. You would essentially never hand-roll 2PC across independently-deployed microservices over a WAN; you'd use it (if at all) as an internal mechanism inside a single data platform with a global clock.
+A: Choose 2PC only when all participants sit in one trust domain and one datacenter, are few and fixed in number, and strong consistency is a hard requirement. The canonical case is a distributed SQL database's internal cross-shard commit (Spanner, CockroachDB), where sub-millisecond latency keeps the lock-hold window small. Those engines also make the coordinator and each participant a Paxos or Raft group, so a node crash fails over instead of leaving participants in doubt. You would essentially never hand-roll 2PC across independently-deployed microservices over a WAN; you'd use it (if at all) as an internal mechanism inside a single data platform with a global clock.
 
-**Q6: How does TCC differ from a plain Saga, and when would you prefer it?**
+**Q: How does TCC differ from a plain Saga, and when would you prefer it?**
 **Short:** TCC reserves a resource in a Try phase instead of finalizing it, avoiding the visibility gap a plain Saga leaves.
 
 A: A Saga's compensations run *after* a later step has already failed — there's a window where step 1's effect (e.g., inventory decremented) is fully visible to other transactions before it's compensated. TCC's "Try" phase creates a *reservation* (with a TTL) rather than a final effect — inventory is marked "reserved," not "sold," so other transactions see accurate availability immediately. TCC is preferred whenever the resource being manipulated has a meaningful "held but not finalized" state — inventory holds, payment authorizations, seat/room reservations.
 
-**Q7: A saga's compensation for "ChargeCard $50" is "RefundCard $50" — what's wrong with this, potentially?**
+**Q: A saga's compensation for "ChargeCard $50" is "RefundCard $50" — what's wrong with this, potentially?**
 **Short:** A saga's RefundCard compensation can be wrong if the processor keeps its fee, since a refund is not a true inverse.
 
 A: If the processor keeps its fee on refund, refunding the full $50 makes the business eat that fee, while refunding only the net leaves the customer with an unexplained discrepancy. This is the normal case, not an exotic one: Stripe, for example, does not return the original processing fee when a charge is refunded, and card-scheme fees are typically percentage-plus-fixed (Stripe's standard US online rate is 2.9% + $0.30), so the retained amount scales with the charge rather than being a flat $1.50. Compensations are not automatic inverses — they are separate operations that must be explicitly designed, including how partial costs (fees, restocking charges, non-refundable deposits) are handled and communicated. See §10, War Story 4.
 
-**Q8: How do you handle a saga step that fails permanently (not transiently) partway through?**
+**Q: How do you handle a saga step that fails permanently (not transiently) partway through?**
 **Short:** A permanently failed saga step triggers compensations for all prior steps in reverse, with manual intervention as fallback.
 
 A: First, distinguish transient failures (retry the step itself with backoff) from permanent failures (the step cannot succeed no matter how many times it's retried — e.g., "card declined"). For a permanent failure, the orchestrator runs compensations for all *previously completed* steps, in reverse order. If a *compensation itself* fails permanently, the saga enters a "needs manual intervention" state — this is why production saga systems (Temporal, Camunda) expose a dashboard of stuck workflows and page an on-call engineer; there is no fully-automatic recovery from "the compensation also failed."
 
-**Q9: What is the race condition with idempotency keys, and how do you fix it?**
+**Q: What is the race condition with idempotency keys, and how do you fix it?**
 **Short:** Idempotency keys race unless the key is atomically claimed first, e.g. via an INSERT ... ON CONFLICT DO NOTHING.
 
 A: If two requests with the same *new* idempotency key arrive concurrently, both can check "does this key exist?", both see "no," and both proceed to execute the operation — defeating the purpose. The fix is to atomically *claim* the key before doing any work: `INSERT ... ON CONFLICT (key) DO NOTHING RETURNING key` (or `SET key val NX` in Redis). Only the request that successfully inserts/sets the key proceeds; the other sees 0 rows affected and either waits for the in-progress result or returns the already-completed result.
 
-**Q10: Why does the Outbox pattern require idempotent consumers, even though it "solves" the dual-write problem?**
+**Q: Why does the Outbox pattern require idempotent consumers, even though it "solves" the dual-write problem?**
 **Short:** The Outbox pattern gives at-least-once delivery, not exactly-once, so consumers still must deduplicate events.
 
 A: The outbox relay provides *at-least-once* delivery, not *exactly-once* — if the relay crashes after publishing to Kafka but before marking the outbox row as published, it will republish that row on restart. The Outbox pattern guarantees the event is *never lost*; it does not (and cannot, without distributed transactions of its own) guarantee it's delivered exactly once. Consumers must therefore deduplicate (e.g., by tracking processed event IDs), which is itself an application of the idempotency-key pattern.
 
-**Q11: How would you design reconciliation for a saga-based system to catch the "stuck in inconsistent state" cases?**
+**Q: How would you design reconciliation for a saga-based system to catch the "stuck in inconsistent state" cases?**
 **Short:** Saga reconciliation runs a periodic job that finds stuck in-progress records and resumes or compensates them.
 
 A: Run a periodic batch job that queries for records whose state implies an in-progress saga that's older than the maximum expected duration (e.g., "orders in `PAYMENT_PENDING` for > 1 hour"). For each, check the actual state of all participants (did the payment actually go through? is inventory actually reserved?) and either resume the saga from the correct step or trigger compensations. This job is the safety net for the eventual-consistency window — without it, "eventual" consistency for edge cases becomes "never."
 
-**Q12: Can you achieve "exactly-once" processing in a distributed system at all?**
+**Q: Can you achieve "exactly-once" processing in a distributed system at all?**
 **Short:** True exactly-once processing is impossible without global coordination; systems instead combine retries with idempotency.
 
 A: Not in the sense of "the operation runs exactly one time, period" — that's provably impossible to guarantee without global coordination (which is 2PC, with its costs). What's achievable, and what production systems actually mean by "exactly-once," is **"at-least-once delivery + idempotent processing" = exactly-once *effect***. Kafka's "exactly-once semantics" (EOS) is itself this combination internally (idempotent producers + transactional offset commits), not a violation of the impossibility result.
 
-**Q13: What does Three-Phase Commit fix that Two-Phase Commit doesn't, and why is it rarely used in production despite that?**
+**Q: What does Three-Phase Commit fix that Two-Phase Commit doesn't, and why is it rarely used in production despite that?**
 **Short:** Three-Phase Commit removes 2PC's indefinite blocking but breaks under network partitions, so production avoids it.
 
 A: 3PC adds a pre-commit phase so participants can independently commit if the coordinator crashes after that phase. Pre-commit means every participant has already voted yes, which removes 2PC's indefinite-blocking failure mode under a coordinator crash. The catch, per Section 4.2, is that this guarantee only holds "under non-partitioned failures": if the network partitions a participant away from the rest of the cluster after pre-commit, that isolated participant can independently commit while the majority aborts (or vice versa), producing a genuine inconsistency rather than just a delay. Combined with the extra network round trip on every transaction, this means 3PC trades a real latency cost for a guarantee that silently breaks under exactly the failure mode — network partitions — that distributed systems most need to tolerate; production systems facing this problem jump straight to Saga or TCC instead.
 
-**Q14: Why is there no protocol in this module's blocking-vs-consistency plane that's both strong and non-blocking?**
+**Q: Why is there no protocol in this module's blocking-vs-consistency plane that's both strong and non-blocking?**
 **Short:** No protocol is both strongly consistent and non-blocking under arbitrary failures, per the atomic-commitment impossibility result.
 
 A: That combination is provably impossible to achieve alongside tolerance of arbitrary failures. Section 3's Core Principle 2 ties this to the atomic-commitment impossibility result (Skeen and Stonebraker, 1983: no atomic commit protocol is non-blocking under network partitions), which sits alongside FLP and the same forces behind CAP. The Section 8 quadrant chart shows this empirically: 2PC sits at strong-but-blocking, Saga and Outbox sit at non-blocking-but-eventual, and nothing occupies the "strong and non-blocking" quadrant, because achieving it would require participants to know the global outcome before the coordinator finishes collecting votes — exactly what an arbitrary node or network failure can prevent. TCC and 3PC sit in between not because they've cheated the impossibility result, but because they narrow the blocking window (a bounded TTL instead of an indefinite lock) rather than eliminating it. Treat any vendor or design that claims "strong consistency with zero blocking, tolerant of any failure" as suspect — it has almost certainly narrowed the failure model rather than solved the general problem.
 
-**Q15: Why does DynamoDB cap `TransactWriteItems` at 100 items, 4MB, and a single AWS region?**
+**Q: Why does DynamoDB cap `TransactWriteItems` at 100 items, 4MB, and a single AWS region?**
 **Short:** DynamoDB caps transactions at 100 items and one region to keep its 2PC-like coordination window predictably small.
 
 A: 2PC-style blocking cost grows with both the number of participants and the network distance between them, and AWS bounds both to keep that window predictable. Section 7 frames DynamoDB's transaction API as "a 2PC-like protocol" for exactly this reason: more items means more partitions that must all agree before any can proceed, and a cross-region transaction would add tens to hundreds of milliseconds of coordination latency per operation, multiplying the blocking window. These limits are a direct, productized expression of Section 9's "avoid 2PC across a WAN or multiple regions" guidance — AWS chose to enforce the boundary at the API level rather than let a customer discover it as a production incident. When a workload needs more than 100 items or spans regions, treat that as a signal to redesign around Saga or the Outbox pattern rather than looking for a way around the limit.
 
-**Q16: In the PaySwift redesign, why does the external payment network call happen completely outside any database transaction?**
+**Q: In the PaySwift redesign, why does the external payment network call happen completely outside any database transaction?**
 **Short:** PaySwift's external payment call runs outside the database transaction since a WAN round-trip cannot hold local locks.
 
 A: A third-party network call can take 200-400ms and fail for reasons unrelated to PaySwift's own databases, so wrapping it inside a transaction would hold wallet or ledger locks for that entire round trip. Key Design Decision #3 isolates it as its own retryable step specifically so it can be retried with exponential backoff on transient failure without blocking anything else — made safe to retry via the payment processor's own idempotency-key support (the same mechanism Stripe uses, per Section 7), not by any database mechanism. This is also why 2PC never could have covered this call in the original architecture: you cannot ask an external payment network to participate in your prepare/commit protocol and hold a lock on your behalf, so the original design's "call the external network after the 2PC commits" gap was structural, not a bug — 2PC was the wrong shape for a step involving a party outside your trust domain. Any step that crosses an organizational boundary belongs outside the local transaction, coordinated instead through an idempotent, retryable call plus a saga step that reacts to its outcome.
 
-**Q17: Under heavy contention, would you use optimistic or pessimistic concurrency control?**
+**Q: Under heavy contention, would you use optimistic or pessimistic concurrency control?**
 **Short:** Pessimistic under heavy contention, because optimistic control turns every collision into extra load exactly when the system is already struggling.
 
 A: Pessimistic, and the reason is that the two degrade in opposite directions. Optimistic control reads a version, does the work, and writes only if the version is unchanged — so when collisions are rare it costs nothing at all, which is why it is right for a user editing their own profile. But every collision means the work was wasted and must be retried, so at high contention the failure mode is a retry storm: N writers all lose, all retry, and generate more load than the original attempt. Pessimistic control takes the lock first, so the losers wait quietly instead of amplifying; the cost is a lock held on every operation whether or not anyone else wanted it, plus timeout and deadlock handling. The practical threshold is around a 10% collision rate — below it optimistic wins, above it pessimistic. The better answer in an interview, though, is to reject the premise: the highest-contention cases usually have a third option, either collapsing the check and the write into one atomic conditional statement so no lock exists, or partitioning the resource so the writers stop colliding at all (§4.7).
 
-**Q18: 50,000 people hit "buy" on 200 concert seats at the same instant — how do you prevent overselling?**
+**Q: 50,000 people hit "buy" on 200 concert seats at the same instant — how do you prevent overselling?**
 **Short:** Make the inventory decrement an atomic conditional write, hold seats with a TTL, and put a waiting room in front so arrivals are rate-limited.
 
 A: Three layers, and the first one is the correctness fix while the other two make it survivable. **Correctness:** never read inventory, decide in application code, then write — that check-then-act race is exactly how systems oversell. Make the decrement conditional and atomic, `UPDATE seats SET state = 'held' WHERE seat_id = ? AND state = 'available'`, and treat zero affected rows as "someone beat you". The database decides, not the application. **Reservation:** a buyer needs minutes to enter payment details, so the seat moves to a `held` state with a TTL rather than being sold instantly — TCC's Try/Confirm/Cancel (§4.4), with a sweeper releasing expired holds. This is why every ticketing site shows a countdown. **Admission:** 50,000 simultaneous arrivals against 200 seats means 99.6% of the traffic exists only to be told no, so put a virtual waiting room at the edge that issues queue tokens and admits at the rate the inventory tier can actually serve. That converts an unbounded stampede into a known arrival rate — the only variable that makes the rest sizable. Two supporting details worth volunteering: partition by seat id so contention spreads across rows rather than one, and give the whole onsale its own isolated capacity so it cannot take down the rest of the site.
 
-**Q19: Why is a distributed lock without a fencing token unsafe, even with a perfectly reliable lock service?**
+**Q: Why is a distributed lock without a fencing token unsafe, even with a perfectly reliable lock service?**
 **Short:** A holder can pause past its lease expiry and resume writing, so only a fencing token checked by the storage layer can stop it.
 
 A: Because the lock service can be perfectly correct and still not prevent two writers. Client A acquires the lock with a 10-second lease, then stalls — a GC pause, a hypervisor steal, a slow disk — for 15 seconds. The lease expires, the service correctly grants the lock to client B, and B starts working. Then A wakes up, still believing it holds the lock, and writes. Nothing the lock service does can stop that write, because the write does not go to the lock service; it goes to the storage layer, which has no idea a lock exists. The fix is a **fencing token**: every grant carries a monotonically increasing number, the client passes it with every write, and the storage layer records the highest token it has seen and rejects anything lower. A's stale write arrives with token 33 against a stored high-water mark of 34 and is refused. The general lesson is the one that matters in a design review — the enforcement point must be the component that owns the data, and a lock outside that component is advisory whatever it is called. It is also why Redlock is defensible for efficiency (avoiding duplicate work) and contested for correctness: without fencing, its safety rests on assumptions about clock drift and pause bounds that a real machine does not honour.
@@ -1092,7 +1092,7 @@ Under half a row per cycle means the job is effectively idle and can afford an e
 
 ### Common Pitfalls / Lessons Learned
 
-1. **Initial design forgot the external network call needed its OWN idempotency key, separate from the saga's `transfer_id` format.** The payment processor required keys matching a specific format (`^[a-zA-Z0-9_-]{1,255}$`); the team's UUIDs with certain characters caused silent validation failures on first deploy, treated as permanent failures and triggering unnecessary compensations for ~200 legitimate transfers before being caught in canary.
+1. **Initial design forgot the external network call needed its OWN idempotency key, separate from the saga's `transfer_id` format.** The payment processor required keys matching a specific format (`^[a-zA-Z0-9]{1,32}$`); the team's 36-character hyphenated UUIDs caused silent validation failures on first deploy, treated as permanent failures and triggering unnecessary compensations for ~200 legitimate transfers before being caught in canary.
 
 2. **Debezium's initial snapshot phase replayed the entire `outbox` table's history** on first deployment, causing payments-service to receive ~3 months of historical `FundsDebited` events. Because consumers were already idempotent (by design, per Best Practice #2), this was a non-event operationally — but it did spike Kafka consumer lag alerts for ~20 minutes, which the on-call team initially mistook for an incident. **Lesson: idempotent consumers turn potential incidents into noisy-but-harmless events — but document the expected noise so on-call doesn't page unnecessarily.**
 

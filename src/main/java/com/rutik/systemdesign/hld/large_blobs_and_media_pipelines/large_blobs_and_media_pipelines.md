@@ -465,7 +465,8 @@ def create_upload(user, declared_size, declared_type):
 
 def on_object_created(event):                              # consumer of the storage event
     key = event["key"]
-    head = s3.head_object(Bucket=RAW_BUCKET, Key=key)      # storage's facts, not the client's
+    head = s3.head_object(Bucket=RAW_BUCKET, Key=key,
+                          ChecksumMode="ENABLED")          # storage's facts; returns the checksum
     rows = db.execute(
         "UPDATE assets SET status = 'UPLOADED', actual_size = %s, checksum = %s "
         "WHERE object_key = %s AND status = 'PENDING'",    # idempotent transition

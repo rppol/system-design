@@ -63,11 +63,15 @@ and `../database/lakehouse_and_table_formats/`.
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 32 modules = "Recommended Learning Order")
-plus two curated tiers: **Senior** (24 modules) and **Principal** (19). They are
-different cuts, not nested depths — senior is the craft, principal is the judgment
-(which approach at what cost, what failure domains, what you tell a team *not* to do),
-so principal is usually the smaller list and much of it is material senior never sees.
+`README.md` documents the **Full Path** (all 32 modules and 34 module files, the
+"Recommended Learning Order") plus two curated tiers. The tiers nest (owner rule,
+2026-12-07). **Senior** (28 modules, 29 files) is everything a senior engineer needs for
+interviews and production: build it, debug it, say why it broke. **Principal** (32 modules,
+34 files) is every Senior file plus the judgment material: which approach at what cost,
+what failure domains, what migration, what you tell a team *not* to do. So every file
+tagged `senior` in the block also carries `principal`. Principal adds
+`cell_based_architecture`, `multi_region_and_data_residency`, `event_sourcing_cqrs`,
+`data_platform_architecture` and `resilience_patterns/backpressure_and_load_shedding.md`.
 Membership is declared ONCE per section, in the `<!-- study-paths -->` block in this
 section's `README.md`, naming the files each tier takes; listing a tier joins it, omitting
 the tier opts out, and the module page (`<module>.md`) must always be listed. Order is never declared — it
@@ -77,22 +81,37 @@ markers and emits the gitignored `questions/paths.json`, which the game fetches 
 The tier tables in `README.md` sit between `<!-- study-path-table <tier> -->` markers and
 are **generated** — regenerate with `python3 game/extract.py --write-paths`; a
 hand-edited or stale block fails `extract.py --strict` and the Pages deploy. Case studies
-are tiered in the same README block under `case_studies` (27 senior / 13 principal of
-the 37), driving the Level filter on the game's Case Studies tab. The README
+are tiered in the same README block under `case_studies` (29 senior / 36 principal of
+the 37, nested the same way), driving the Level filter on the game's Case Studies tab. The
+Case Studies track ORDER comes from the link order of the "Full Learning Path" in
+`case_studies/case_studies.md`, which runs in four stages by the modules each study needs
+(foundations only, then Phase 3 building blocks, then one or two Phase 4 modules, then
+several). A row there that links a later case study pulls that study up to its own
+position, so link only to earlier rows. The README
 also carries a Knowledge-Question Map and a 6-week Study Plan (prose; no path impact).
 
 ---
 
 ## Planned / Missing Topics (not yet created)
 
-Nothing is queued right now. The 2026-11-25 gap pass found 14 missing topics and all 14
-were built that day: 7 modules (`large_blobs_and_media_pipelines/`, `scaling_reads_and_writes/`,
+The 2026-12-07 structure review found these gaps (full table with links and tiers in the
+review report). High priority:
+
+| Topic | Kind | Covers | Tiers |
+|-------|------|--------|-------|
+| `cost_aware_architecture/` | module | Cost per request, egress, storage tiers, cache vs replica vs shard cost | principal |
+| `system_migrations/` | module | Strangler fig, dual writes with backfill and shadow reads, cutover and rollback | principal |
+| `sync_and_conflict_resolution/` | module | Offline and multi-device sync, delta sync, CRDT vs OT vs last-writer-wins | senior, principal |
+
+Medium priority: `fan_out_and_feeds/`, `global_traffic_management/`, `availability_engineering/`,
+and the case studies `design_ad_serving_rtb.md` and `design_offline_first_notes_sync.md`.
+
+The 2026-11-25 gap pass found 14 missing topics and all 14 were built that day: 7 modules (`large_blobs_and_media_pipelines/`, `scaling_reads_and_writes/`,
 `search_systems/`, `long_running_tasks_and_workflows/`, `time_clocks_and_ordering/`,
 `failure_detection_and_membership/`, `data_platform_architecture/`) and 7 case studies
 (`design_distributed_cache`, `design_instagram_photo_sharing`, `design_local_delivery_service`,
 `design_online_auction`, `design_online_judge`, `design_tinder`, `design_video_conferencing`).
-This does not mean the section is complete. A later gap pass may find more. Record any new gap
-here before you create its page, and do not link to a page that is only listed here.
+Record any new gap here before you create its page, and do not link to a page that is only listed here.
 
 ---
 

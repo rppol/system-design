@@ -203,8 +203,9 @@ The fix is to route on the **connection ID** rather than the 4-tuple. QUIC lets 
 choose the connection IDs it wants clients to use, so a fleet encodes routing information —
 effectively a backend identifier — into the connection ID it issues. The load balancer then
 parses the connection ID from the QUIC header and forwards on that, and migration becomes a
-non-event because the ID travels with the client. This is the approach the IETF QUIC-LB work
-standardizes, and it is what large CDNs already run.
+non-event because the ID travels with the client. The IETF QUIC-LB Internet-Draft
+(`draft-ietf-quic-load-balancers`, still a draft at revision 22 in October 2026) specifies this
+encoding, and large CDNs already run their own versions of it.
 
 Two further consequences worth naming: **0-RTT resumption** lets a returning client send
 application data in its very first flight, so a backend can receive real requests before any
@@ -487,8 +488,8 @@ One Envoy-specific caveat that decides whether any of this fires: each detector 
 
 ### Cloudflare
 - Cloudflare's global anycast network means the load balancer is geographically distributed
-- A DNS request resolves to the nearest Cloudflare PoP (Point of Presence), not a single server
-- Within each PoP, traffic is distributed to backend servers using least-connections
+- Every PoP (Point of Presence) announces the same anycast IPs, so BGP carries each client to a nearby PoP rather than to a single server
+- Within each data center, Unimog, an XDP-based L4 balancer, spreads connections across servers and shifts weight away from servers whose measured load is high
 - Cloudflare Load Balancer supports active health checks, failover, and geo-steering
 
 ---
@@ -547,7 +548,7 @@ A single load balancer handling all traffic is itself a single point of failure.
 If sticky sessions route all users of a popular account to one server, that server is overloaded while others are idle. The real fix is to make the application stateless.
 
 ### 3. Health Checks That Don't Reflect True Health
-A health check endpoint that returns 200 even when the database is down provides false confidence. Health checks should verify all critical dependencies.
+A health check endpoint that returns 200 even when the instance cannot serve provides false confidence. The opposite error is as common: a deep check that fails whenever a shared dependency fails. If every instance uses the same database and the database goes down, every instance fails its check at the same time and the LB has no healthy backend left. AWS ALB then fails open and routes to all targets anyway, so the check removed nothing. Make the LB health check test what is local to the instance (process responsive, worker pool not exhausted, its own connection pool open), and handle a shared-dependency outage with circuit breakers and degraded responses.
 
 ### 4. Slow Health Check Intervals
 If the health check runs every 60 seconds, a failed server serves bad traffic for up to 60 seconds. Use short intervals (5-10s) with a failure threshold of 2-3 for fast failover.
@@ -579,7 +580,7 @@ Round Robin routes evenly by request count but not by cost. One request that tak
 |------|-------|-------------|
 | Katran (Meta) | L4 | XDP program in the NIC driver path; consistent hashing for backend selection; forwarding never reaches userspace |
 | Cilium | L4 | eBPF replacement for `kube-proxy`; O(1) hash-map service lookup instead of O(n) iptables chains; no per-pod sidecar |
-| IPVS | L4 | In-kernel L4 balancing; the pre-eBPF answer. kube-proxy `ipvs` mode is deprecated since Kubernetes v1.35, off by default from v1.40, and removed in v1.43; `iptables` is the default mode in v1.37 and `nftables` is the successor |
+| IPVS | L4 | In-kernel L4 balancing; the pre-eBPF answer. kube-proxy `ipvs` mode is deprecated since Kubernetes v1.35 and SIG Network plans to remove it in v1.40; `iptables` stays the default mode and `nftables` (GA since v1.33) is the replacement |
 
 ### Cloud Managed Load Balancers
 | Service | Layer | Key Feature |
@@ -602,97 +603,97 @@ Round Robin routes evenly by request count but not by cost. One request that tak
 
 ## 12. Interview Questions with Answers
 
-**Q1: What is the difference between L4 and L7 load balancing?**
+**Q: What is the difference between L4 and L7 load balancing?**
 **Short:** L4 routes on IP/port at the transport layer; L7 routes on URL, headers, and cookies at the application layer.
 
 L4 operates at the TCP/IP layer — it routes based on IP address and port without inspecting request content. L7 operates at the HTTP layer — it can route based on URL path, headers, cookies, and body. L7 is more flexible; L4 is faster.
 
-**Q2: What algorithms do load balancers use to distribute traffic?**
+**Q: What algorithms do load balancers use to distribute traffic?**
 **Short:** Round robin, least connections, IP hash, weighted variants, and consistent hashing, chosen by workload shape.
 
 Round Robin (sequential), Weighted Round Robin, Least Connections, Weighted Least Connections, IP Hash (source affinity), Least Response Time, Random, and Consistent Hashing. The choice depends on whether servers are homogeneous, whether sessions matter, and whether request duration varies.
 
-**Q3: What is a sticky session and when would you use it?**
+**Q: What is a sticky session and when would you use it?**
 **Short:** A sticky session pins a client to one backend server, needed only when session state lives in server memory.
 
 A sticky session (session persistence) routes all requests from a given client to the same backend server. It's needed when the application stores session state server-side (e.g., in memory). The better long-term solution is to make the application stateless, but sticky sessions work as a bridge.
 
-**Q4: How does a load balancer detect that a backend is unhealthy?**
+**Q: How does a load balancer detect that a backend is unhealthy?**
 **Short:** Periodic TCP or HTTP probes mark a backend unhealthy after N consecutive failures and remove it from rotation.
 
 Through health checks — periodic probes (TCP or HTTP) sent to each backend. If a backend fails N consecutive checks, it's marked unhealthy and removed from the rotation. After M consecutive successes, it's marked healthy and traffic resumes.
 
-**Q5: What is SSL termination and why is it done at the load balancer?**
+**Q: What is SSL termination and why is it done at the load balancer?**
 **Short:** SSL termination decrypts HTTPS at the load balancer to offload crypto work and centralize certificates.
 
 SSL termination means the load balancer decrypts HTTPS traffic and forwards plain HTTP to backends. This offloads CPU-intensive cryptographic operations from backend servers, centralizes certificate management, and allows the LB to inspect decrypted content for routing.
 
-**Q6: How do you prevent the load balancer itself from being a single point of failure?**
+**Q: How do you prevent the load balancer itself from being a single point of failure?**
 **Short:** Run multiple load balancer instances active-active or active-passive behind a shared virtual IP or managed service.
 
 Run multiple load balancer instances in active-active (all handle traffic) or active-passive (one standby, promoted on failure) configuration. Use a virtual IP (VIP) with VRRP/HSRP, or use a cloud-managed load balancer (AWS ALB is inherently highly available across AZs).
 
-**Q7: What is connection draining?**
+**Q: What is connection draining?**
 **Short:** Connection draining lets in-flight requests finish on a server being removed before it's taken out of rotation.
 
 Connection draining (deregistration delay) is a grace period during which the load balancer stops sending new requests to a server being removed, but waits for in-flight requests to complete before fully removing it. This enables zero-downtime deployments.
 
-**Q8: Explain the difference between client-side and server-side load balancing.**
+**Q: Explain the difference between client-side and server-side load balancing.**
 **Short:** Server-side routes through a central load balancer; client-side lets each client pick a backend directly.
 
 Server-side: a central load balancer intercepts all traffic and routes it. Client-side: the client (or a sidecar) knows all server instances and makes routing decisions locally. Client-side (used by gRPC's built-in load balancing policies, and by Envoy sidecars in a service mesh) eliminates the central LB hop but requires clients to maintain server lists.
 
-**Q9: How would you design a load balancer for WebSocket connections?**
+**Q: How would you design a load balancer for WebSocket connections?**
 **Short:** WebSocket load balancing needs upgrade support, no idle-connection timeouts, and sticky routing to the established backend.
 
 WebSockets are long-lived connections — once established, traffic flows bidirectionally on the same connection. The load balancer must support WebSocket upgrade (L7 feature) and not close idle connections. Sticky sessions are needed to ensure WebSocket traffic stays on the established backend connection.
 
-**Q10: What is the role of a load balancer in a blue-green deployment?**
+**Q: What is the role of a load balancer in a blue-green deployment?**
 **Short:** The load balancer is the control plane that instantly switches all traffic between blue and green deployments.
 
 In a blue-green deployment, the new version (green) is deployed alongside the old (blue). The load balancer is switched to route traffic to green. If green has issues, the LB is switched back to blue instantly. The load balancer is the routing control plane for zero-downtime deployments.
 
-**Q11: What is consistent hashing and why is it better than simple IP hash for caching?**
+**Q: What is consistent hashing and why is it better than simple IP hash for caching?**
 **Short:** Consistent hashing remaps only K/N keys on a topology change, versus a full remap under simple IP hashing.
 
 Consistent hashing places servers on a virtual ring. Each key maps to the nearest server on the ring. When a server is added or removed, only K/N keys need remapping (K = keys, N = servers), compared to simple hash where all keys remap. This minimizes cache misses when the pool changes.
 
-**Q12: How can an overly aggressive health check turn a brief GC pause into a cascading failure?**
+**Q: How can an overly aggressive health check turn a brief GC pause into a cascading failure?**
 **Short:** An aggressive health check can eject a server mid-GC-pause, shifting load onto peers and triggering the same pauses there.
 
 A health check tuned tighter than the application's normal pause behavior can eject a healthy-but-momentarily-slow server, shifting its load onto the rest of the pool and triggering the same pauses there. The case study's second pitfall shows the chain: a 12-second G1 mixed-GC pause spanned two consecutive 10s health checks (`unhealthy_threshold = 2`, so a pause only has to outlast one interval to trip it), the ALB pulled the instance, traffic spiked on the remaining servers, their JVMs hit GC pauses too, and the failure cascaded. The fix was two-sided — raise `unhealthy_threshold` to 3, which widens the survivable pause to `interval x (N - 1)` = 20 seconds and the full detection window to 30 and have the `/health` endpoint return a tolerant "warming up" 200 for 5 seconds after a GC ends, so the JVM can stabilize before the LB decides. Tune health-check thresholds against your application's real worst-case pause profile, not against an idealized always-responsive server.
 
-**Q13: Why must a load balancer inject an `X-Forwarded-For` header, and what breaks without it?**
+**Q: Why must a load balancer inject an `X-Forwarded-For` header, and what breaks without it?**
 **Short:** Without X-Forwarded-For, backends see only the load balancer's IP, breaking per-client rate limiting and geo-routing.
 
 Without it, every backend sees the load balancer's internal IP as the client IP, because the LB opens its own connection to the backend on the client's behalf. Common Pitfall 6 lists the concrete casualties: per-client rate limiting collapses (all traffic appears to come from one IP), geo-blocking and geo-routing make decisions on the LB's location, and access logs become useless for debugging or abuse investigation. An L7 load balancer fixes this by appending the real client IP to the `X-Forwarded-For` (or `X-Real-IP`) header before forwarding — this is exactly the header-modification step in the module's request-lifecycle sequence. Configure the header at the LB and have backends trust it only from the LB's known IP range, since a client can spoof the same header if it reaches a backend directly.
 
-**Q14: A flash sale drives 80% of traffic to one product page — why do sticky sessions make this worse, and what's the fix?**
+**Q: A flash sale drives 80% of traffic to one product page — why do sticky sessions make this worse, and what's the fix?**
 **Short:** Sticky sessions concentrate a surge onto whichever few servers received the first requests, defeating horizontal scaling.
 
-Sticky sessions pin each user to one server, so a surge of users arriving for the same hot content gets concentrated onto the few servers that received them first instead of spread across the fleet. The case study's first pitfall quantifies this: a TikTok-driven flash sale with cookie stickiness pinned the surge onto 6 servers (12% of the fleet) at 100% CPU while the other 88% sat idle — the sticky-session-defeats-scaling failure that Common Pitfall 2 warns about. The fix replaced cookie stickiness on `/product/*` with consistent hashing on `product_id` via a dedicated NLB, spreading the hot SKU across 12 hash-selected servers while keeping their caches warm — hit rate rose from 41% to 94%. Reserve stickiness for genuinely stateful sessions, and never apply it to read-heavy content paths where cache-warmth hashing on the content key does the job without pinning users.
+Sticky sessions pin each user to one server, so a surge of users arriving for the same hot content gets concentrated onto the few servers that received them first instead of spread across the fleet. The case study's first pitfall quantifies this: a TikTok-driven flash sale with cookie stickiness pinned the surge onto 6 servers (12% of the fleet) at 100% CPU while the other 88% sat idle — the sticky-session-defeats-scaling failure that Common Pitfall 2 warns about. The fix replaced cookie stickiness on `/product/*` with consistent hashing on `product_id` via a dedicated Envoy tier using `ring_hash` (an NLB could not do this, because it hashes only the L4 flow tuple and never sees the URL), spreading the hot SKU across 12 hash-selected servers while keeping their caches warm — hit rate rose from 41% to 94%. Reserve stickiness for genuinely stateful sessions, and never apply it to read-heavy content paths where cache-warmth hashing on the content key does the job without pinning users.
 
-**Q15: When hundreds of new instances boot during an auto-scale event, how do you stop the load balancer from overwhelming them with cold traffic?**
+**Q: When hundreds of new instances boot during an auto-scale event, how do you stop the load balancer from overwhelming them with cold traffic?**
 **Short:** Pre-warm new instances and ramp their traffic share gradually instead of a full load right after the first health check.
 
 Ramp traffic into new instances gradually instead of sending them a full share the instant they pass their first health check. The case study, which scaled from 50 to 487 instances in 14 minutes on Black Friday, uses three layers: hit a `/warmup` endpoint to pre-warm the JVM (JIT compilation, class loading) before registering with the LB, enable the target group's `slow_start = 60s` so the LB linearly ramps each new instance's traffic share over a minute, and pre-initialize connection pools with min-idle connections so the first real requests don't pay lazy-connect latency. Without these, a cold instance receives its full 1/N of peak traffic while still JIT-compiling, its latency spikes, health checks fail, and it gets ejected — wasting the scale-out. Treat instance readiness as "warmed up and ramped," not merely "process started and port open."
 
-**Q16: Why does the case study use three different load-balancing algorithms behind one ALB instead of a single algorithm for everything?**
+**Q: Why does the case study use three different load-balancing algorithms behind one ALB instead of a single algorithm for everything?**
 **Short:** Different traffic classes need different algorithms — round robin for assets, least-connections for APIs, hashing for WebSockets.
 
-Because the three traffic classes have opposite needs, and no single algorithm serves all of them well. Static assets are uniform-cost, so round robin's perfect evenness is optimal; API requests vary 16x in duration (50ms product page to 800ms checkout), so least-connections is needed to stop long requests from piling onto one server — the switch cut server-utilization variance from 35% to 8%; and WebSockets are long-lived (average 30 minutes), so consistent hashing on `user_id` is required to keep a user on the same server across the connection's life. This is the module's evenness-versus-affinity quadrant made operational: round robin and least-connections maximize evenness for stateless tiers, while consistent hashing trades some evenness for the affinity that stateful and cache-warm workloads demand. Match the algorithm to each target group's workload shape — request-cost variance and connection lifetime — rather than standardizing on one default.
+Because the three traffic classes have opposite needs, and no single algorithm serves all of them well. Static assets are uniform-cost, so round robin's perfect evenness is optimal; API requests vary 16x in duration (50ms product page to 800ms checkout), so least-connections is needed to stop long requests from piling onto one server — the switch cut server-utilization variance from 35% to 8%; and WebSockets are long-lived (average 30 minutes), so consistent hashing on `user_id` is required to keep a user on the same server across the connection's life. ALB itself offers only round robin, least outstanding requests and weighted random, so that hashing runs in an Envoy tier behind the ALB. This is the module's evenness-versus-affinity quadrant made operational: round robin and least-connections maximize evenness for stateless tiers, while consistent hashing trades some evenness for the affinity that stateful and cache-warm workloads demand. Match the algorithm to each target group's workload shape — request-cost variance and connection lifetime — rather than standardizing on one default.
 
-**Q17: What is passive health checking (outlier ejection), and why isn't an active `/health` probe enough on its own?**
+**Q: What is passive health checking (outlier ejection), and why isn't an active `/health` probe enough on its own?**
 **Short:** Passive health checking ejects backends based on real response failures, catching bad responses an active probe alone would miss.
 
 Passive health checking ejects a backend based on the real responses it is already returning, rather than on a separate synthetic probe. An active check only proves the backend can answer `GET /health` — a server can pass that in 2ms while returning 503s or 10-second latencies to actual user requests, and between probes the load balancer has no signal at all, so detection has a hard floor of `interval x unhealthy_threshold`. Envoy's outlier detection supplies the missing signal with four triggers: consecutive 5xx, consecutive gateway failure (502/503/504), success rate measured against the cluster mean, and a flat failure-percentage threshold for pools too small for a meaningful mean; AWS exposes a softer form on ALB by combining the `weighted_random` routing algorithm with `anomaly_mitigation`, which shifts traffic share away from anomalous targets instead of removing them. The setting that matters most is `max_ejection_percent`, because a shared-dependency outage makes every backend return 5xx at once and an uncapped ejector would remove the entire fleet. Run both layers — active checks catch a process that is gone, passive checks catch a process that is present and useless.
 
-**Q18: HTTP/3 breaks 4-tuple L4 load balancing — what replaces it?**
+**Q: HTTP/3 breaks 4-tuple L4 load balancing — what replaces it?**
 **Short:** Route HTTP/3 on the QUIC connection ID rather than the 4-tuple, because connection migration changes the client's IP and port mid-connection.
 
-Route on the **QUIC connection ID**, not the 4-tuple. Two properties of QUIC break the classic scheme at once. It runs over UDP, so there is no kernel connection state and no SYN marking the start of a flow — the balancer needs an explicit UDP listener, and a firewall rule permitting only TCP/443 blocks HTTP/3 while HTTP/2 keeps working, which is a nasty way to discover the difference. More fundamentally, QUIC supports **connection migration**: a phone moving from Wi-Fi to cellular keeps the same connection while its source IP and port change, so any hash of the 4-tuple sends the migrated packets to a backend holding none of that connection's state. QUIC solves this by letting the server choose the connection IDs clients present, so the fleet encodes backend routing information into the connection ID it issues, and the balancer parses and forwards on that — the identity now travels with the client, and migration becomes a non-event. This is what the IETF QUIC-LB work standardizes and what large CDNs already run. Two follow-ups worth pre-empting: 0-RTT resumption means a backend can receive application data before any round trip completed, so replay protection for non-idempotent requests is the application's job; and because QUIC carries TLS internally, an L7 proxy must terminate QUIC to see HTTP at all.
+Route on the **QUIC connection ID**, not the 4-tuple. Two properties of QUIC break the classic scheme at once. It runs over UDP, so there is no kernel connection state and no SYN marking the start of a flow — the balancer needs an explicit UDP listener, and a firewall rule permitting only TCP/443 blocks HTTP/3 while HTTP/2 keeps working, which is a nasty way to discover the difference. More fundamentally, QUIC supports **connection migration**: a phone moving from Wi-Fi to cellular keeps the same connection while its source IP and port change, so any hash of the 4-tuple sends the migrated packets to a backend holding none of that connection's state. QUIC solves this by letting the server choose the connection IDs clients present, so the fleet encodes backend routing information into the connection ID it issues, and the balancer parses and forwards on that — the identity now travels with the client, and migration becomes a non-event. The IETF QUIC-LB Internet-Draft specifies this encoding (it is still a draft, not an RFC), and large CDNs already run their own versions of it. Two follow-ups worth pre-empting: 0-RTT resumption means a backend can receive application data before any round trip completed, so replay protection for non-idempotent requests is the application's job; and because QUIC carries TLS internally, an L7 proxy must terminate QUIC to see HTTP at all.
 
-**Q19: Why would you run an eBPF/XDP load balancer instead of iptables or IPVS?**
+**Q: Why would you run an eBPF/XDP load balancer instead of iptables or IPVS?**
 **Short:** eBPF does backend selection with an O(1) hash-map lookup in the NIC driver path, while iptables walks O(n) rules through the full network stack.
 
 Because the packet never has to climb the network stack and the backend lookup stops being linear. With `iptables`, every Service adds rules to a chain that is walked **per packet** — the match cost is O(n) in the number of Services, so a cluster with thousands of them pays a measurable per-packet tax and suffers latency spikes whenever a large deployment triggers a rule reload. An XDP program runs in the NIC driver hook, *before* the kernel even allocates an `sk_buff`, and selects a backend with a single **O(1)** eBPF hash-map lookup; Meta's **Katran** does exactly this, pairing it with Maglev-style consistent hashing so adding or removing a backend barely disturbs existing flows, and forwarding never enters userspace. **Cilium** applies the same idea to Kubernetes by replacing `kube-proxy` outright. The honest limitation is that this is L4: XDP sees packets, not requests, so path routing, header rewriting, and cookie stickiness still need an L7 proxy. The production shape is both tiers — eBPF/XDP absorbing the high-volume L4 hop at the edge, Envoy or Nginx doing L7 behind it.
@@ -702,7 +703,7 @@ Because the packet never has to climb the network stack and the backend lookup s
 ## 13. Best Practices
 
 1. **Always run load balancers in HA pairs.** A single load balancer is a SPOF. Use active-active or deploy behind a managed service.
-2. **Use meaningful health check endpoints.** `/health` should verify DB connectivity, cache availability, and any critical dependencies — not just return 200.
+2. **Use meaningful health check endpoints.** `/health` should prove the instance can serve (process responsive, worker pool not exhausted, its own pools open), not just return 200. Do not fail it on a dependency that every instance shares, or all instances fail together.
 3. **Set aggressive health check intervals.** 5-10 second intervals with a threshold of 2-3 failures for fast failover (30-second detection max).
 4. **Always configure connection draining.** 30-60 second draining period prevents request drops during deployments.
 5. **Pass real client IPs.** Configure `X-Forwarded-For` / `X-Real-IP` headers so backends can log, rate-limit, and geo-filter correctly.
@@ -830,9 +831,9 @@ flowchart LR
 
     ALB -->|"/api/*<br/>Least-Conn"| APITG(API target group<br/>200 instances)
     ALB -->|"static<br/>Round Robin"| STATICTG(Static group<br/>150 instances)
-    ALB -->|"/ws/*<br/>Consistent Hashing"| WSTG(WS target group<br/>150 instances)
+    ALB -->|"/ws/*"| WSTG(Envoy ring hash<br/>150 WS instances)
 
-    APITG --> HOTNLB(Hot-key NLB<br/>hash on product_id)
+    APITG --> HOTNLB(Hot-key Envoy tier<br/>ring hash on product_id)
 
     WSTG -->|"sticky by<br/>user_id hash"| BLUE("Blue Group - current<br/>A B C")
     WSTG -->|"sticky by<br/>user_id hash"| GREEN("Green Group - new ver<br/>A' B' C'")
@@ -846,7 +847,7 @@ flowchart LR
     class GREEN frozen
 ```
 
-*One ALB fans traffic into three algorithm-matched target groups by path; the API tier further concentrates hot-SKU reads through a consistent-hashing NLB, while the WebSocket tier splits into blue (current) and green (new version) groups for zero-downtime deploys.*
+*One ALB fans traffic into three algorithm-matched groups by path. ALB has no hash-based algorithm, so both hashing hops run in Envoy with `ring_hash`: the hot-SKU tier hashes on `product_id`, and the WebSocket tier hashes on `user_id` and splits into blue (current) and green (new version) groups for zero-downtime deploys.*
 
 ### Key Design Decisions
 
@@ -888,13 +889,13 @@ The choice between them is decided by one ratio: how far apart the cheapest and 
 
 That 16x is not a coincidence — under strict alternation Round Robin's worst-case imbalance *is* the duration spread, which is why the metric that moved after the switch was utilization variance (35% to 8%), not throughput. Note also the occupancy line: the same arrival rate needs 16x more concurrent slots when it is checkouts rather than product pages, which is the number that should drive connection-pool and thread-pool sizing behind the load balancer.
 
-3. **Consistent hashing for WebSocket (by `user_id`).** Long-lived (avg 30 min) connections must survive deploys; consistent hashing keeps the same user on the same server until that server leaves the pool. *Alternative rejected:* cookie-based sticky sessions — cookie loss (incognito mode, app reinstall) breaks session affinity.
+3. **Consistent hashing for WebSocket (by `user_id`).** Long-lived (avg 30 min) connections must survive deploys; consistent hashing keeps the same user on the same server until that server leaves the pool. ALB offers only round robin, least outstanding requests and weighted random, so `/ws/*` forwards to an Envoy tier that runs `ring_hash` on a `user_id` header. *Alternative rejected:* cookie-based sticky sessions — cookie loss (incognito mode, app reinstall) breaks session affinity.
 
 4. **Blue/Green deployment with 30s deregistration delay.** New target group registered, traffic shifted via weighted target groups (5% → 50% → 100%), old group deregistered with 30s drain. *Alternative rejected:* rolling deploy in-place — risk of mid-request termination during JVM restart.
 
 5. **Health checks: HTTP `/health`, interval 10s, threshold 2/3.** Health endpoint validates DB connection + Redis + downstream payment service. *Alternative rejected:* TCP-only check — passes even when JVM is in long GC pause and unable to serve traffic.
 
-6. **Hot-key NLB layer for flash-sale SKUs.** A dedicated NLB with consistent hashing routes `/product/{id}` so all reads for one SKU hit a small subset of cache-warm servers. *Alternative rejected:* uniform distribution — cache miss rate climbed to 60% during flash sales as every server cold-loaded the hot SKU.
+6. **Hot-key NLB layer for flash-sale SKUs.** A dedicated Envoy tier with `ring_hash` on `product_id` routes `/product/{id}` so all reads for one SKU hit a small subset of cache-warm servers. An NLB cannot do this: it hashes only the L4 flow tuple and never sees the URL. *Alternative rejected:* uniform distribution — cache miss rate climbed to 60% during flash sales as every server cold-loaded the hot SKU.
 
 7. **Circuit breaker (Resilience4j) at app tier behind LB.** When downstream payment p99 > 1s, breaker opens and ALB receives 503; ALB removes the instance from rotation after 3 consecutive 503s. *Alternative rejected:* LB-only failure detection — slow-but-alive servers continue receiving traffic.
 
@@ -972,7 +973,7 @@ aws elbv2 modify-listener --listener-arn $LISTENER \
 
 - **Peak throughput:** 52,400 req/sec sustained for 6 hours (Black Friday)
 - **p99 latency:** API 178ms, static 38ms, WebSocket connect 95ms
-- **Cache hit rate during flash sales:** improved from 41% to 94% after hot-key NLB
+- **Cache hit rate during flash sales:** improved from 41% to 94% after the hot-key hashing tier
 - **Zero-downtime deploys:** 1,247 deploys YTD, 0 customer-impacting incidents
 - **Server utilization variance:** dropped from 35% to 8% after switch to least-connections
 - **Auto-scale events:** scaled from 50 to 487 instances in 14 minutes during Black Friday surge
@@ -1012,7 +1013,7 @@ The 16-minute figure is the reason the case study also lists predictive/schedule
 
 1. **Sticky session overload on viral product.** A TikTok-driven flash sale sent 80% of traffic to one product page; cookie-based stickiness pinned all those users to 6 servers (12% of fleet), pushing them to 100% CPU while the other 88% sat idle.
    - *Broken:* `stickiness { enabled = true; type = "lb_cookie"; duration = 3600 }`
-   - *Fix:* removed cookie stickiness for `/product/*`, added an NLB with consistent hashing on `product_id` — distributes hot product across 12 servers (a subset chosen by hash ring) while preserving cache warmth.
+   - *Fix:* removed cookie stickiness for `/product/*`, added an Envoy tier with ring hashing on `product_id` — distributes hot product across 12 servers (a subset chosen by hash ring) while preserving cache warmth.
 
 2. **Health-check flapping during GC pause.** A 12-second G1 mixed-GC pause spanned two consecutive 10s health checks, marking the server unhealthy. The LB pulled it out, traffic spiked on remaining servers, triggering more GC pauses — cascading failure.
    - *Broken:* `healthy_threshold = 2; unhealthy_threshold = 2;` (any pause past ~10s trips it)

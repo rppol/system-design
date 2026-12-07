@@ -14,7 +14,7 @@
 - **Browse and Search**: Users can browse catalog, search by title/genre/actor, view details
 - **Recommendations**: Personalized content recommendations on the home screen
 - **Upload (Admin)**: Content team can upload new movies/shows (not end-user uploads)
-- **Billing**: Subscription management, payment processing, plan tiers (Basic, Standard, Premium)
+- **Billing**: Subscription management, payment processing, plan tiers (Standard with ads, Standard, Premium)
 - **User Profiles**: Multiple profiles per account (kids, adults), separate watch history
 - **Continue Watching**: Resume playback from where user left off
 - **Download**: Offline viewing on mobile and tablet (plan-dependent; see the download path at the end of the Adaptive Bitrate Streaming deep dive)
@@ -28,7 +28,7 @@
 - **Scalability**: Handle tens of millions of concurrent streams at peak (§2 works to ~24M)
 
 ### Out of Scope
-- Live streaming (Netflix is primarily on-demand)
+- Live streaming (Netflix runs live events on a separate path, see §8 and [`./design_live_streaming.md`](./design_live_streaming.md); this design covers on-demand)
 - Social features (sharing, reviews)
 - Content licensing and DRM key management details
 
@@ -106,7 +106,7 @@ flowchart TD
     MS --> DS
 
     Studio(["Studio Upload"]) --> RawS3@{ icon: "logos:aws-s3", form: "square", label: "S3<br/>raw bucket", pos: "b", h: 44 }
-    RawS3 --> EncFarm@{ icon: "logos:aws-ec2", form: "square", label: "Encoding Farm<br/>EC2 Spot", pos: "b", h: 44 }
+    RawS3 --> EncFarm@{ icon: "logos:aws-ec2", form: "square", label: "Encoding Farm<br/>idle reserved EC2", pos: "b", h: 44 }
     EncFarm -->|"30+ variants"| Data
 
     class Client,Studio io
@@ -158,7 +158,7 @@ flowchart LR
     class C frozen
     class D train
 ```
-Runs nightly at off-peak hours (2-4 AM local); by the time users wake up the content is already at the edge.
+Runs nightly in each ISP's off-peak fill window (3-6 AM local); by the time users wake up the content is already at the edge.
 
 **Benefits:**
 - Near-zero cache miss rate for popular content
@@ -252,9 +252,9 @@ The client first downloads a **manifest file** that lists all available quality 
 ```
 #EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720
-https://oca1.netflix.com/title123/720p/chunk_001.m4s
+https://oca1.netflix.com/title123/720p/index.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
-https://oca1.netflix.com/title123/1080p/chunk_001.m4s
+https://oca1.netflix.com/title123/1080p/index.m3u8
 ```
 
 **Downloads (offline viewing) — the same pipeline with the adaptation removed.** The Download requirement from §1 reuses every component above and changes exactly two things, which is why it costs so little to support:
@@ -290,7 +290,7 @@ flowchart LR
     Studio([Studio Delivery]) --> Raw@{ icon: "logos:aws-s3", form: "square", label: "S3 Raw<br/>Content Bucket", pos: "b", h: 44 }
     Raw --> Valid(Validation Service<br/>integrity · format · metadata)
     Valid --> Sched(Job Scheduler<br/>splits into parallel jobs)
-    Sched -->|"100s of jobs<br/>in parallel"| Farm@{ icon: "logos:aws-ec2", form: "square", label: "Encoding Farm<br/>EC2 Spot + FFmpeg", pos: "b", h: 44 }
+    Sched -->|"100s of jobs<br/>in parallel"| Farm@{ icon: "logos:aws-ec2", form: "square", label: "Encoding Farm<br/>borrowed EC2 + FFmpeg", pos: "b", h: 44 }
     Farm --> QVal(Quality Validation<br/>PSNR · VMAF scores)
     QVal --> Enc@{ icon: "logos:aws-s3", form: "square", label: "S3 Encoded<br/>Content Bucket", pos: "b", h: 44 }
     Enc --> CDN([CDN Distribution<br/>OCA push or on-demand])
@@ -299,7 +299,7 @@ flowchart LR
     class Valid,QVal mathOp
     class Sched req
 ```
-Spot instances (60-90% cheaper, §5) run the encoding stage; the whole pipeline completes before a title ever reaches Open Connect.
+Idle reserved instances borrowed through Netflix's internal spot market (§5) run the encoding stage; the whole pipeline completes before a title ever reaches Open Connect.
 
 ### Per-Scene Encoding Optimization
 Netflix's innovation: **Variable Bitrate Encoding per Scene Complexity**
@@ -311,7 +311,7 @@ Netflix's innovation: **Variable Bitrate Encoding per Scene Complexity**
 ### Codec Strategy
 - **H.264 (AVC)**: Universal compatibility, older devices
 - **H.265 (HEVC)**: roughly **50% bitrate reduction** at equivalent quality versus H.264 — HEVC's design target, and what published comparisons broadly bear out — on newer devices
-- **AV1**: a further **~20-30% over HEVC** (~30% over VP9), royalty-free, used heavily on mobile
+- **AV1**: a further **~20-30% over HEVC** (~30% over VP9), royalty-free; the Netflix Tech Blog put it at about 30% of Netflix streaming in December 2025, the second most-used codec on the service
 - Netflix encodes all titles in all supported codecs for device-specific serving
 
 ---
@@ -367,7 +367,7 @@ A typical experiment shape — "does autoplaying a trailer on the detail row inc
 - The same title shows different thumbnails to different users
 - ML model predicts which thumbnail a user will click based on:
   - Their watch history (action lover → action scene thumbnail)
-  - Demographic signals
+  - How they engaged with artwork shown to them before (which images drew a play)
 - System tests 10-20 thumbnail candidates per title and learns optimal per user segment
 
 ### Two-Tower Architecture for Recommendations
@@ -392,7 +392,7 @@ flowchart LR
     class UserE,ItemE train
     class Score,Rank mathOp
 ```
-The two towers are trained independently and only meet at the dot product, so user and item embeddings can be precomputed and served from a vector index rather than recomputed per request.
+The two towers are trained jointly but only meet at the dot product, so at serving time user and item embeddings can be computed separately, precomputed and served from a vector index rather than recomputed per request.
 
 ---
 
@@ -480,7 +480,7 @@ quadrantChart
     "Chaos Kong": [0.85, 0.85]
 ```
 
-### Circuit Breaker Pattern (Hystrix)
+### Circuit Breaker Pattern
 ```mermaid
 stateDiagram-v2
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -535,7 +535,7 @@ Fallback for a recommendation-service failure specifically: return a generic "To
 - Netflix's open-source service registry
 - Each service instance registers itself on startup with IP, port, health endpoint
 - Clients query Eureka to find available instances of a dependency
-- Eureka is replicated across all regions for availability
+- Eureka runs as a server cluster in each region; servers replicate registrations peer to peer inside the region, and clients cache the registry so they keep working if Eureka is down
 
 ### API Gateway (Zuul)
 - Single entry point for all client API calls
@@ -595,12 +595,12 @@ Fallback for a recommendation-service failure specifically: return a generic "To
 ### MPEG-DASH vs. HLS
 - **Choice**: Support both
 - **Reason**: MPEG-DASH is the open standard (Netflix prefers it), but HLS is mandatory for Apple devices
-- **Trade-off**: Increased encoding and CDN storage cost (maintain both formats)
+- **Trade-off**: Two manifest formats and two packaging paths; with CMAF (fragmented MP4) segments both manifests point at one set of segment files, so the storage cost is not doubled
 
-### Spot Instances for Encoding
-- **Choice**: AWS EC2 Spot instances for encoding farm
-- **Reason**: 60-90% cost savings; encoding is interruptible (can checkpoint and restart)
-- **Trade-off**: A Spot interruption delays a title's encoding; mitigated by checkpointing
+### Internal Spot Market for Encoding
+- **Choice**: Run the encoding farm on reserved EC2 instances that other services leave idle off-peak (Netflix's "internal spot market", Netflix Tech Blog, 2015), not on public EC2 Spot
+- **Reason**: The reservations are paid for whether used or not, so encoding on them costs close to nothing extra (Netflix reported a peak of about 12,000 unused instances a day and a 210% rise in effective encoding capacity); encoding is interruptible (can checkpoint and restart)
+- **Trade-off**: Borrowed instances are given back when the owning service scales up, which delays a title's encoding; mitigated by checkpointing
 
 ### Microservices vs. Monolith
 - **Choice**: 700+ microservices
@@ -616,7 +616,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 - **Open Connect** — Netflix's purpose-built CDN: custom FreeBSD storage appliances (OCAs) supplied free to ISPs and embedded directly in their networks. Published specs: up to 120 TB and ~200 Gbps for the Storage Appliance, up to 60 TB and ~80 Gbps for the Global Appliance; over a thousand ISP partners, plus open peering at 80+ IXPs in 25+ countries. Netflix states that Open Connect delivers **100% of its video traffic** — the embedded-versus-IXP split is not broken out publicly.
 - **Cassandra** — Stores viewing history, ratings, and "my list" — write-heavy, append-mostly data with no cross-row transactions, sharded with `NetworkTopologyStrategy` and RF=3 per region.
 - **EVCache** — Netflix's Memcached-based caching layer, deployed as a thin read-through cache in front of Cassandra to absorb hot-title read spikes.
-- **Hystrix / Resilience4j** — Circuit-breaker libraries wrapping every inter-service call; when a downstream (e.g., personalization) is slow, the circuit opens and a fallback (e.g., "Recently Watched" instead of "Top Picks for You") is served instantly instead of hanging.
+- **Circuit breakers and adaptive concurrency limits** — Netflix's open-source `concurrency-limits` library and Resilience4j-style circuit breakers wrap inter-service calls; when a downstream (e.g., personalization) is slow, the circuit opens and a fallback (e.g., "Recently Watched" instead of "Top Picks for You") is served instantly instead of hanging.
 - **Zuul** — The edge API gateway that all client requests pass through, handling auth, routing, and dynamic traffic shifting during failover.
 - **Spinnaker** — Netflix's open-sourced continuous-delivery platform; every deploy goes through canary analysis (1% traffic, automated metric comparison) before ramping to 100%.
 - **Chaos Monkey / Chaos Gorilla / Chaos Kong** — Chaos Monkey randomly terminates production instances; Chaos Gorilla takes out an availability zone; Chaos Kong simulates the loss of an entire AWS region. All are expected, planned events, not incidents.
@@ -624,7 +624,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 
 **Comparable systems for cross-reference:**
 - **YouTube/Google** solves CDN distribution with Google Global Cache (GGC) — conceptually similar to Open Connect (ISP-embedded boxes), but layered on Google's existing global backbone rather than built from scratch.
-- **Twitch** (live streaming) faces a fundamentally different problem: near-zero pre-positioning is possible because content is generated in real time, so its CDN strategy leans on transcoding-at-the-edge and low-latency HLS rather than overnight pre-positioning.
+- **Twitch** (live streaming) faces a fundamentally different problem: near-zero pre-positioning is possible because content is generated in real time, so its CDN strategy leans on real-time transcoding as the stream arrives and low-latency HLS rather than overnight pre-positioning.
 - **Disney+/Hulu** run on commercial CDNs (Akamai, Fastly, CloudFront) rather than building their own — a legitimate "buy vs. build" answer for a company without Netflix's decade-plus head start and traffic volume to justify the capex.
 
 ---
@@ -641,7 +641,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 | Event streaming | Apache Kafka | Watch-event ingestion for analytics and recommendation training |
 | Edge gateway | Zuul | Auth, routing, dynamic traffic shifting during regional failover |
 | Service discovery | Eureka | Client-side service registry for the 700+ microservice fleet |
-| Fault tolerance | Hystrix / Resilience4j | Circuit breakers + fallback UI when a dependency degrades |
+| Fault tolerance | Resilience4j / Netflix concurrency-limits | Circuit breakers, adaptive concurrency limits, and fallback UI when a dependency degrades |
 | Continuous delivery | Spinnaker | Canary analysis -> automated gradual rollout |
 | Metrics and anomaly detection | Atlas + Mantis | Billions of time-series metrics; sub-second anomaly detection (SPS) |
 
@@ -655,14 +655,13 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 - **us-east-1** (Virginia): primary historically; serves Americas.
 - **us-west-2** (Oregon): active failover for Americas; pre-warmed for instant takeover.
 - **eu-west-1** (Dublin): serves EMEA.
-- **ap-southeast-1** (Singapore): serves APAC (added later).
 - Each region has a full microservice stack + Cassandra replicas; no single region is critical.
 
 **Cross-Region Cassandra Replication**
 - Cassandra `NetworkTopologyStrategy` with RF=3 in each region.
 - Writes use **LOCAL_QUORUM** (2/3 local replicas) for low latency.
 - Cross-region async replication; typical lag 50-200ms.
-- Read repair and hinted handoff keep eventual consistency strong.
+- Read repair, hinted handoff, and scheduled anti-entropy repair bring lagging replicas back into agreement (eventual consistency).
 
 **Open Connect: ISP-Embedded CDN**
 - Netflix offers OCAs (custom-built FreeBSD storage servers, up to 120 TB each) to ISPs **for free**.
@@ -671,7 +670,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 - Pre-positioning: new content is pushed to OCAs during off-peak hours (3-6 AM local), based on predicted demand from the recommendation system.
 
 **Per-Title Encoding (Dynamic Optimizer)**
-- Traditional CDN: fixed bitrate ladder (e.g., 235/375/560/750/1050/1750/2350/3000 kbps) applied to all titles.
+- Traditional encoding: fixed bitrate ladder (e.g., 235/375/560/750/1050/1750/2350/3000 kbps) applied to all titles.
 - Netflix's innovation: **per-title encoding**. The dynamic optimizer analyzes each title scene-by-scene and picks the optimal bitrate ladder per scene.
 - A high-motion action scene needs more bits; a static dialog scene needs few. Result: **~20% bandwidth reduction** for equivalent quality.
 - The same experimentation machinery runs on artwork: a flagship title's box art is A/B tested across many candidate images per user segment, the personalized-thumbnail mechanism described in §4.
@@ -689,7 +688,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 | SPS (Starts Per Second) deviation from forecast | > 20% | Best leading indicator of system health |
 | Play start failure rate | > 0.1% | Direct revenue impact |
 | Rebuffer ratio | > 0.5% | Streaming quality degradation |
-| Hystrix open circuit count | > 100 services | Cascading failure forming |
+| Open circuit-breaker count | > 100 services | Cascading failure forming |
 | Cassandra p99 read | > 50ms | Cache miss path slow |
 | Open Connect cache hit ratio | < 90% | Bandwidth bill spiking; possibly origin attack |
 | EVCache hit ratio | < 95% | Cassandra load about to spike |
@@ -745,7 +744,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 | Relying on a commercial CDN at Netflix's scale | Bandwidth bill becomes the dominant cost line | Build Open Connect: ISP-embedded OCAs at near-zero marginal egress |
 | Treating video startup as "good enough at 5s" | Users abandon if startup > 2 sec | OCA proximity routing + pre-positioned content + adaptive bitrate |
 | No fallback for new users with no history | Cold-start users get poor/empty recommendations | Content-based filtering + popularity-based fallback rows |
-| On-demand instances for encoding farm | Encoding cost dominates compute spend | EC2 Spot instances (60-90% cheaper) with checkpoint/restart |
+| On-demand instances for encoding farm | Encoding cost dominates compute spend | Borrow idle reserved instances (internal spot market) with checkpoint/restart |
 | No tiering for cold catalog content | High origin S3 load on cache miss | Tiered caching + pre-positioning ahead of new releases |
 | Single hot-table reads against Cassandra | Read overload on popular-title rows | EVCache read-through cache in front of Cassandra |
 | No regional failover plan | A single AWS region outage takes down the service | Multi-region active-active + monthly Chaos Kong drills |
@@ -758,7 +757,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 **Response sequence**:
 1. **Detection** (T+0 to T+60s): Atlas metrics show elevated error rates from us-east-1; Mantis (real-time event stream) confirms cross-AZ failure pattern.
 2. **Traffic shift** (T+60s to T+5min): Zuul (edge gateway) and Denominator (multi-CDN DNS abstraction) reweight traffic to us-west-2 and eu-west-1. DNS TTLs are 60s; most clients shift within 2 min.
-3. **Data tier failover** (T+2min to T+6min): EVCache (Memcached fork) clusters in healthy regions warm from Cassandra; Cassandra remains available because it's multi-region replicated with RF=3 per region.
+3. **Data tier failover** (T+2min to T+6min): EVCache (Memcached-based) clusters in healthy regions warm from Cassandra; Cassandra remains available because it's multi-region replicated with RF=3 per region.
 4. **Personalization degradation** (T+0 to T+30min): Recommendation models for users normally served from us-east are cold in other regions. Users see "popular in your country" lists rather than personalized rows for ~30 minutes.
 
 The four phases overlap rather than run strictly one-after-another — traffic is already shifting while data-tier warm-up is still in progress, and personalization stays degraded long after streaming has recovered:
@@ -806,7 +805,7 @@ sequenceDiagram
 **Scenario**: Compaction storm or GC pause on a Cassandra cluster causes p99 reads to spike from 5ms to 500ms.
 
 **Behavior**:
-- Hystrix circuit breakers (or its successor Resilience4j) open on the calling service.
+- Circuit breakers open on the calling service.
 - Fallback paths kick in: serve from EVCache stale data, or serve a default UI ("Recently Watched" instead of personalized "Top Picks").
 - Cassandra heals: typically within 5–15 minutes for transient compaction storms.
 
@@ -824,7 +823,7 @@ sequenceDiagram
 **TTR**: 1–3 minutes via regional failover.
 
 ### War Story 5: Encoding Pipeline Stalls
-**Scenario**: A new title is uploaded but the encoding pipeline (built on Spinnaker + custom orchestrator) stalls due to a bug in the dynamic-optimizer service.
+**Scenario**: A new title is uploaded but the encoding pipeline (Netflix's Cosmos media-processing platform) stalls due to a bug in the dynamic-optimizer service.
 
 **Behavior**:
 - Title remains in "ingest pending" state; not visible in catalog.
@@ -859,7 +858,7 @@ sequenceDiagram
 
 ### Compute Footprint
 - Microservices: the 700+ services of §4 running on the order of ~100,000 EC2 instances at peak (auto-scaled down off-peak).
-- Encoding fleet: ~300,000 vCPU-hours/day burst on EC2 Spot (60–90% cheaper) for new title encoding.
+- Encoding fleet: ~300,000 vCPU-hours/day burst on borrowed idle reserved instances (internal spot market, already paid for) for new title encoding.
 - Recommendation training: ~5,000 GPU-hours/day on GPU instances.
 
 ### Cost Envelope
@@ -869,7 +868,7 @@ sequenceDiagram
 - Compute on AWS: **~$1B/year** order of magnitude — Netflix confirms it runs the vast majority of its computing on AWS but does not publish the bill.
 - Open Connect (capex): an illustrative fleet of ~15,000 appliances at ~$30K each amortized over 5 years = **~$90M/year capex**, plus ~$50M/year colocation/power.
 - Content licensing/production: Netflix has guided to roughly **$20B for 2026**, up ~10% year over year (separate from infra; included for context).
-- Total infra: **~$1.2B/year** for serving 325M+ memberships ≈ **~$3.7/member/year** — more than an order of magnitude below the ~$17B/year the raw egress bill in this section would have run to.
+- Total infra: **~$1.2B/year** for serving 325M+ memberships ≈ **~$3.7/member/year** — more than an order of magnitude below the ~$16B/year the raw egress bill in this section would have run to.
 
 ---
 
@@ -881,44 +880,58 @@ sequenceDiagram
 3. **High-level architecture** (5 min) — control plane vs. data plane separation.
 4. **Content delivery deep dive** (10 min) — Open Connect CDN, pre-positioning, OCA routing.
 5. **Adaptive streaming** (5 min) — DASH/HLS, quality ladder, client algorithm.
-6. **Transcoding pipeline** (5 min) — parallel encoding, EC2 Spot, quality validation.
+6. **Transcoding pipeline** (5 min) — parallel encoding, internal spot market, quality validation.
 7. **Database and recommendations** (10 min) — Cassandra/MySQL/EVCache split, two-tower ranking, A/B testing.
 
 **Q: What's the central engineering challenge for Netflix, and why does it dominate the architecture?**
+**Short:** Moving about 21 TB/sec of video bytes worldwide without egress becoming the largest cost line, which is why Open Connect shapes the rest of the design.
 A: Delivering ~21 TB/sec of video egress globally without bandwidth becoming the company's largest cost line. Open Connect exists specifically to solve this; nearly every other architectural decision — recommendations, transcoding, multi-region failover — is secondary to "how do we move video bytes cheaply and reliably." If asked to prioritize where to spend your design time, content delivery should get roughly half of it.
 
 **Q: Why did Netflix build its own CDN instead of using a commercial one (Akamai, CloudFront)?**
+**Short:** Commercial egress at about $0.05/GB would cost roughly $3.8M an hour at peak, while ISP-embedded Open Connect appliances turn that into a one-time hardware cost.
 A: At Netflix's volume (~21 TB/sec peak), commercial CDN egress pricing (~$0.05/GB) works out to roughly $3.8M/hour at peak and on the order of $1.4B/month averaged over a realistic duty cycle, versus near-zero marginal cost for ISP-embedded OCAs that Netflix gives away for free (§10). The trade-off is enormous upfront capex — custom hardware, ISP relationship management, and global logistics for a fleet in the tens of thousands of appliances — plus an entire engineering org dedicated to CDN operations. This is only justified at Netflix's traffic volume; smaller streaming services correctly use commercial CDNs (see §6).
 
 **Q: Why two databases (Cassandra + MySQL) instead of one?**
+**Short:** Viewing history is write-heavy and append-mostly, which fits Cassandra, while billing needs ACID transactions, which MySQL gives and Cassandra does not.
 A: Viewing history, ratings, and "my list" are write-heavy and append-mostly with no need for cross-row transactions — a strong fit for Cassandra's linear scalability. Billing and subscriptions need ACID guarantees (a payment must not be partially applied), which Cassandra deliberately doesn't provide, so MySQL handles that. The cost is operating two database systems with different consistency models, backup strategies, and on-call runbooks — accepted because using one database for both would either compromise billing correctness or cripple viewing-history scalability.
 
 **Q: Explain adaptive bitrate streaming beyond "it adjusts quality" — what's actually happening?**
+**Short:** Each title is encoded into a ladder of bitrates cut into 2-10 second chunks, and the client picks each next chunk's quality from measured throughput and buffer depth.
 A: The encoding pipeline produces a "quality ladder" — the same content encoded at multiple bitrate/resolution combinations (235 kbps at 240p up to ~15.6 Mbps for 4K HDR, §4), broken into 2-10 second chunks described in a manifest (MPD for DASH, M3U8 for HLS). The client continuously measures its actual download throughput and buffer health, then requests the next chunk at whichever quality level it estimates it can download faster than it plays back — switching up or down chunk-by-chunk, not stream-wide. Per-title encoding (§8) takes this further: the ladder itself is tuned per title, and even per scene, rather than being one fixed ladder for the whole catalog.
 
 **Q: How does Netflix prepare for a hit show launch with millions of simultaneous new viewers?**
-A: The recommendation/marketing systems generate a demand forecast before release, which feeds the Open Connect pre-positioning pipeline — encoded variants are pushed to OCAs during off-peak hours (3-6am local) in proportion to predicted regional demand, so the bytes are already sitting on ISP-embedded hardware close to viewers when the show drops. The encoding fleet (EC2 Spot) and microservice auto-scaling groups pre-scale based on the same forecast. The signal that a launch is going well or poorly is the SPS metric (§8) — a sudden SPS deviation from forecast is the first thing on-call checks.
+**Short:** A demand forecast drives off-peak pre-positioning of the title onto ISP-embedded appliances and pre-scaling of services, and on-call watches SPS against that forecast.
+A: The recommendation/marketing systems generate a demand forecast before release, which feeds the Open Connect pre-positioning pipeline — encoded variants are pushed to OCAs during off-peak hours (3-6am local) in proportion to predicted regional demand, so the bytes are already sitting on ISP-embedded hardware close to viewers when the show drops. The encoding fleet (borrowed idle capacity) and microservice auto-scaling groups pre-scale based on the same forecast. The signal that a launch is going well or poorly is the SPS metric (§8) — a sudden SPS deviation from forecast is the first thing on-call checks.
 
 **Q: How does Netflix achieve 99.99% uptime despite running 700+ microservices?**
-A: Primarily through designed-in failure tolerance, not failure avoidance: every inter-service call is wrapped in a circuit breaker (Hystrix/Resilience4j) with a fallback response — for example, generic "Top Picks" instead of personalized rows if the recommendation service is slow — so one degraded service doesn't cascade. Multi-region active-active means a full region loss, simulated monthly via Chaos Kong, results in a traffic shift rather than an outage (War Story 1 in §9). The cultural piece matters as much as the technical: Chaos Monkey randomly kills production instances daily, so "my service might lose an instance any minute" is a baseline assumption every team designs for, not an edge case.
+**Short:** Every inter-service call has a circuit breaker or concurrency limiter with a fallback, regions run active-active, and Chaos Monkey and Chaos Kong drills make failure routine.
+A: Primarily through designed-in failure tolerance, not failure avoidance: every inter-service call is wrapped in a circuit breaker or adaptive concurrency limiter with a fallback response — for example, generic "Top Picks" instead of personalized rows if the recommendation service is slow — so one degraded service doesn't cascade. Multi-region active-active means a full region loss, simulated monthly via Chaos Kong, results in a traffic shift rather than an outage (War Story 1 in §9). The cultural piece matters as much as the technical: Chaos Monkey randomly kills production instances daily, so "my service might lose an instance any minute" is a baseline assumption every team designs for, not an edge case.
 
-**Q: A new title's encoding pipeline stalls — walk through detection and recovery.**
+**Q: A new title's encoding pipeline stalls — how do you detect it and recover?**
+**Short:** The title stays in ingest pending and out of the catalog while serving is unaffected, and on-call finds the failing stage, rolls back the deploy, and reprocesses the title.
 A: The title sits in "ingest pending" state and simply doesn't appear in the catalog — existing titles and currently-playing streams are completely unaffected, because encoding is decoupled from serving (War Story 5 in §9). On-call is alerted via the pipeline's own health metrics (titles stuck in a state longer than expected), traces the stall to the failing stage — often the dynamic-optimizer service doing per-title analysis — and rolls back the recent deployment via Spinnaker before reprocessing the title. TTR is 1-4 hours, slow by Netflix standards, but the user-visible impact is *delayed availability* of one title, not a service disruption.
 
 **Q: Why does Netflix support both MPEG-DASH and HLS instead of standardizing on one?**
-A: MPEG-DASH is the open, codec-agnostic standard Netflix prefers internally, but Apple devices (iOS, Safari, AppleTV) only support HLS at the OS level — there's no way around that platform requirement. Supporting both means encoding and storing two manifest formats, and sometimes different segment formats, for every title — roughly doubling CDN storage and encoding-pipeline complexity along that dimension. This is a "the platform constraint isn't yours to negotiate" trade-off — recognizing when a technical decision is externally mandated rather than a design choice is itself a signal of seniority.
+**Short:** DASH is the open standard Netflix prefers, but Apple's native playback stack and FairPlay expect HLS, so Netflix produces both manifests, ideally over shared CMAF segments.
+A: MPEG-DASH is the open, codec-agnostic standard Netflix prefers internally, but Apple's native playback stack (AVFoundation on iOS, iPadOS and tvOS, with FairPlay DRM) expects HLS — there's no way around that platform requirement. Supporting both means producing two manifest formats for every title; with CMAF (fragmented MP4) segments both manifests point at the same segment files, so the cost is a second packaging path, while older setups with separate segment formats roughly doubled CDN storage along that dimension. This is a "the platform constraint isn't yours to negotiate" trade-off — recognizing when a technical decision is externally mandated rather than a design choice is itself a signal of seniority.
 
 **Q: How would you design the recommendation system, at a high level?**
+**Short:** Blend collaborative filtering, content-based filtering for cold start, and a two-tower model whose user and item embeddings meet at a dot product, plus personalized artwork.
 A: It blends collaborative filtering (users who watched X also watched Y), content-based filtering (similar genre/cast/themes — used for cold-start users with no history), and a deep-learning two-tower architecture: one tower embeds the user's history/context, the other embeds candidate titles, and the dot product of the two embeddings produces a ranking score. Personalization extends beyond row ordering to the artwork itself — the same title shows different thumbnail images to different users based on which image historically drove the highest click-through for similar viewers, validated via continuous A/B testing. Roughly 80% of what users watch comes from these recommendations, which is why this subsystem gets equal billing with the CDN in interviews.
 
-**Q: Why use EC2 Spot instances for the encoding fleet, when Spot instances can be reclaimed at any time?**
-A: Encoding is naturally interruptible and checkpointable — if a Spot instance is reclaimed mid-job, the encoder resumes from the last completed scene/segment rather than restarting the whole title, so a reclaim costs minutes, not hours. The 60-90% cost saving on a fleet that burns ~300,000 vCPU-hours/day is enormous in absolute dollars, while the downside (an occasional reclaim-and-resume) is invisible to users since encoding happens well ahead of a title's release. This is the general pattern for when Spot makes sense: the workload must be stateless-or-checkpointable and off the user-facing latency path.
+**Q: Why run the encoding fleet on borrowed idle capacity (Netflix's internal spot market), when that capacity can be taken back at any time?**
+**Short:** Encoding can checkpoint and resume, and Netflix's idle reserved instances are already paid for, so borrowing them costs close to nothing while a reclaim only delays a title.
+A: Encoding is naturally interruptible and checkpointable — if a borrowed instance is reclaimed mid-job because its owning service scales back up, the encoder resumes from the last completed scene/segment rather than restarting the whole title, so a reclaim costs minutes, not hours. Netflix buys reserved instances to cover its daily peak, so off-peak those reservations sit idle and are already paid for; running a fleet that burns ~300,000 vCPU-hours/day on them costs close to nothing extra, while the downside (an occasional reclaim-and-resume) is invisible to users since encoding happens well ahead of a title's release. Public EC2 Spot gives the same trade at a 60-90% discount for a company without spare reservations. This is the general pattern for when spot-style capacity makes sense: the workload must be stateless-or-checkpointable and off the user-facing latency path.
 
 **Q: How does a DRM (license server) outage affect users, and why is the blast radius limited?**
+**Short:** Clients cache the license for the session, so only new play starts fail, about 1.2M of them in a 2-minute outage at 10K starts per second, until DNS failover.
 A: Licenses are cached client-side for the session duration (1-24 hours), so anyone already watching is completely unaffected by a license-server outage — only *new* play starts fail at the license-acquisition step. At ~10K new-play-starts/sec at peak, even a 2-minute regional DRM outage means roughly 1.2M failed play starts before the regionally-replicated DRM service fails over via DNS (TTR 1-3 minutes, War Story 4 in §9). The architectural lesson: separating "is this session allowed to keep playing" (cached, resilient) from "is this new session allowed to start" (live dependency) limits the blast radius of a DRM outage to new starts only.
 
 **Q: At 10x Netflix's current scale (~3.25B subscribers), what breaks first?**
+**Short:** Open Connect's physical logistics break first, then Cassandra's gossip at a few thousand nodes per cluster, while codec efficiency such as AV1 becomes the main bandwidth lever.
 A: Open Connect's physical logistics — growing the appliance fleet tenfold becomes a hardware-supply-chain and ISP-relationship problem before it's a software problem. Cassandra's gossip protocol doesn't scale cleanly past a few thousand nodes per cluster, so the metadata tier would need to move to something like FoundationDB or a hierarchical Cassandra topology. On the bandwidth side, codec efficiency becomes the lever that matters most — moving from H.265 to AV1 (or its successor) yields ~20-30% bandwidth reduction, which at 10x scale is the difference between a feasible and infeasible egress bill even with Open Connect absorbing most of it.
+
+---
 
 ### Numbers to Remember
 - 325M+ paid memberships (Q4 2025), ~24M concurrent streams at peak (an assumption, not a disclosure)
@@ -927,7 +940,7 @@ A: Open Connect's physical logistics — growing the appliance fleet tenfold bec
 - OCA hardware: up to 120 TB / ~200 Gbps (Storage Appliance), up to 60 TB / ~80 Gbps (Global Appliance)
 - 700+ microservices, ~100,000 EC2 instances at peak
 - Per-title encoding: ~20% bandwidth reduction vs. a fixed bitrate ladder
-- Spot instances: 60-90% cheaper than on-demand for encoding (~300K vCPU-hours/day)
+- Encoding on idle reserved instances (internal spot market): near-zero marginal cost (~300K vCPU-hours/day)
 - Total infra cost: ~$1.2B/year order of magnitude (~$3.7/member/year)
 - ~80% of viewing comes from recommendations
 
@@ -939,7 +952,7 @@ A: Open Connect's physical logistics — growing the appliance fleet tenfold bec
 - **Cassandra / wide-column metadata storage** -> [`../../database/wide_column_databases/wide_column_databases.md`](../../database/wide_column_databases/wide_column_databases.md)
 - **EVCache read-through caching in front of Cassandra** -> [`../../backend/caching_strategies_deep_dive/caching_strategies_deep_dive.md`](../../backend/caching_strategies_deep_dive/caching_strategies_deep_dive.md), [`../../database/database_caching_patterns/database_caching_patterns.md`](../../database/database_caching_patterns/database_caching_patterns.md)
 - **700+ microservices, Eureka/Zuul** -> [`../microservices/microservices.md`](../microservices/microservices.md), [`../../backend/microservices_fundamentals/microservices_fundamentals.md`](../../backend/microservices_fundamentals/microservices_fundamentals.md)
-- **Hystrix/Resilience4j circuit breakers** -> [`../../backend/fault_tolerance_patterns/fault_tolerance_patterns.md`](../../backend/fault_tolerance_patterns/fault_tolerance_patterns.md), [`../../spring/spring_cloud_patterns/spring_cloud_patterns.md`](../../spring/spring_cloud_patterns/spring_cloud_patterns.md)
+- **Circuit breakers and fallbacks** -> [`../../backend/fault_tolerance_patterns/fault_tolerance_patterns.md`](../../backend/fault_tolerance_patterns/fault_tolerance_patterns.md), [`../../spring/spring_cloud_patterns/spring_cloud_patterns.md`](../../spring/spring_cloud_patterns/spring_cloud_patterns.md)
 - **Cross-region Cassandra replication (LOCAL_QUORUM)** -> [`../../database/replication_and_high_availability/replication_and_high_availability.md`](../../database/replication_and_high_availability/replication_and_high_availability.md), [`../../database/consistency_models_and_consensus/consistency_models_and_consensus.md`](../../database/consistency_models_and_consensus/consistency_models_and_consensus.md)
 - **Watch-event streaming for analytics/training** -> [`../../backend/kafka_deep_dive/kafka_deep_dive.md`](../../backend/kafka_deep_dive/kafka_deep_dive.md)
 - **Upload, processing and download patterns for large media objects** -> [`../large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md`](../large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md)

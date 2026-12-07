@@ -63,7 +63,7 @@ CDNs provide redundancy. If one PoP fails, traffic is routed to the next closest
 
 > **One-line analogy**: A CDN is like opening local branch offices instead of making everyone drive to headquarters — users get served from the nearest office, reducing both travel time and HQ load.
 
-**Mental model**: Without a CDN, a user in Tokyo requesting images from a US-hosted website waits for a round-trip across the Pacific (~150ms one-way). With a CDN, the same images are cached at a Tokyo edge server — served in <10ms. The CDN's global network of "Points of Presence" (PoPs) caches static content close to users. When the edge cache misses, it fetches from origin once and caches for all subsequent users in that region.
+**Mental model**: Without a CDN, a user in Tokyo requesting images from a US-hosted website waits for a round-trip across the Pacific (~150ms). With a CDN, the same images are cached at a Tokyo edge server — served in <10ms. The CDN's global network of "Points of Presence" (PoPs) caches static content close to users. When the edge cache misses, it fetches from origin once and caches for all subsequent users in that region.
 
 **Why it matters**: CDNs are essential for any globally used service with static assets (images, CSS, JS, videos). They reduce origin server load (99% of static requests never reach origin), improve latency (serve from 10-50ms instead of 150-300ms), and provide DDoS protection (attacks absorbed at edge, far from origin). Netflix serves its 325M+ paid memberships from Open Connect appliances installed in over 1,000 locations inside ISP networks and internet exchanges.
 
@@ -182,8 +182,6 @@ flowchart LR
 ```
 
 *Two regional users hit two different edge PoPs; both fall back to the same backbone and origin only on a cache miss. Major CDNs run hundreds to thousands of such PoPs — e.g. Americas: New York, Los Angeles, São Paulo, Toronto; Europe: London, Frankfurt, Amsterdam, Paris; Asia: Tokyo, Singapore, Mumbai, Sydney (Cloudflare/Akamai scale).*
-
----
 
 ---
 
@@ -536,32 +534,31 @@ Run code at CDN edge nodes, enabling dynamic content generation without a round 
 
 **Cloudflare Workers**
 ```javascript
-// Runs at every Cloudflare PoP worldwide
-addEventListener('fetch', event => {
-  event.respondWith(handleRequest(event.request))
-})
+// Runs at every Cloudflare PoP worldwide (ES module syntax)
+export default {
+  async fetch(request, env, ctx) {
+    // Personalize at the edge without hitting origin
+    const userCountry = request.headers.get('CF-IPCountry')
+    const cachedResponse = await caches.default.match(request)
 
-async function handleRequest(request) {
-  // Personalize at the edge without hitting origin
-  const userCountry = request.headers.get('CF-IPCountry')
-  const cachedResponse = await caches.default.match(request)
+    if (cachedResponse) return cachedResponse
 
-  if (cachedResponse) return cachedResponse
+    const response = await fetch(request)
+    // Cache for 60 seconds at the edge
+    const newResponse = new Response(response.body, response)
+    newResponse.headers.set('Cache-Control', 'public, max-age=60')
 
-  const response = await fetch(request)
-  // Cache for 60 seconds at the edge
-  const newResponse = new Response(response.body, response)
-  newResponse.headers.set('Cache-Control', 'public, max-age=60')
-
-  event.waitUntil(caches.default.put(request, newResponse.clone()))
-  return newResponse
+    ctx.waitUntil(caches.default.put(request, newResponse.clone()))
+    return newResponse
+  }
 }
 ```
 
 **AWS Lambda@Edge**
-- Functions run at CloudFront edge nodes
-- Can modify request/response headers, redirect, A/B test, authenticate
-- Latency: ~1ms overhead vs. origin round trip
+- Functions run at CloudFront regional edge caches, not at every edge location
+- Can modify request/response headers, redirect, A/B test, authenticate, call the network
+- Latency: adds milliseconds per request, more on a cold start
+- For simple header rewrites, CloudFront Functions run at every edge location with a 1ms execution limit
 
 ### Dynamic Caching Strategies
 
@@ -719,7 +716,7 @@ Netflix built its own CDN called Open Connect rather than using commercial CDN p
 | PoPs | 330+ cities, 125+ countries | 750+ PoPs plus 1,140+ embedded PoPs, 15 regional edge caches | 4,300+ PoPs, ~700 cities |
 | Model | Anycast | GeoDNS-based | GeoDNS-based |
 | Edge compute | Workers (V8 isolates) | Lambda@Edge | EdgeWorkers |
-| DDoS protection | Best-in-class, free | Separate Shield service | Enterprise tier |
+| DDoS protection | Unmetered on all plans | Shield Standard included, Shield Advanced paid | Enterprise tier |
 | Pricing | Usage-based + plans | Per-GB + request fees | Enterprise contracts |
 | Origin shield | Yes | Origin Shield (extra cost) | Yes |
 | Best for | All-in-one, SMB to enterprise | AWS ecosystem integration | Large enterprises, media |
@@ -738,7 +735,7 @@ YouTube combines CDN with Adaptive Bitrate Streaming (ABR):
 - Static assets (images, JS bundles) served via Fastly CDN
 - Pull CDN model with long TTLs for versioned assets
 - Edge caching for GitHub Pages sites
-- GitHubs's git protocol traffic goes directly to origin (not cached)
+- GitHub's git protocol traffic goes directly to origin (not cached)
 
 ---
 
@@ -748,7 +745,7 @@ YouTube combines CDN with Adaptive Bitrate Streaming (ABR):
 |---|---|---|
 | Latency for distant users | One round trip per object across the globe (150 ms+ California to Europe) | 10-30 ms to a nearby PoP on a hit |
 | Origin load | 100% of requests | Typically 5-15% (the miss rate) |
-| Egress cost | Full cloud egress at ~$0.085/GB | CDN egress, often 30-60% cheaper, and origin egress drops to the miss rate |
+| Egress cost | Full cloud egress at ~$0.09/GB | CDN egress, often 30-60% cheaper, and origin egress drops to the miss rate |
 | Freshness | Always current | Bounded staleness — a purge is eventually consistent across PoPs |
 | Debuggability | One place to look | Behaviour depends on which PoP a user hit, plus cache-key and header rules |
 | TLS and identity | One certificate you control | The CDN terminates TLS, so it sees plaintext (an actual compliance question) |
@@ -821,96 +818,96 @@ A CDN outage is global and yours to explain. Decide in advance whether the origi
 | General-purpose CDN | Cloudflare, Amazon CloudFront, Fastly, Akamai, Google Cloud CDN, Azure Front Door | Fastly's instant purge (sub-second, globally) and Cloudflare's flat egress pricing are the two differentiators most often decided on |
 | Edge compute | Cloudflare Workers, Fastly Compute, AWS Lambda@Edge / CloudFront Functions, Deno Deploy | CloudFront Functions run in microseconds for header rewriting; Lambda@Edge is heavier but can do full request handling |
 | Purpose-built video / OTT | Netflix Open Connect, Akamai Media Delivery, AWS Elemental MediaPackage | Open Connect is Netflix's own appliance placed inside ISP networks — the extreme end of "move the bytes closer" |
-| Multi-CDN steering | NS1, Cedexis (Citrix ITM), Route 53 | Steer by real-user measurements, not by static weights |
-| Origin protection | Origin shield (Cloudflare / CloudFront), request coalescing, `stale-if-error` | The difference between a cold cache and an origin outage |
-| Edge security | Cloudflare WAF, AWS WAF / AWS Shield Advanced, Akamai Kona | DDoS absorption is a capacity argument for a CDN independent of caching |
-| Self-hosted caching proxy | Varnish, Nginx `proxy_cache`, Apache Traffic Server | The right answer for an internal or single-region cache tier where a global CDN is overkill |
+| Multi-CDN steering | NS1, Amazon Route 53 | Steer by real-user measurements, not by static weights |
+| Origin protection | Cloudflare Tiered Cache | Collapses edge misses into one upper tier, like CloudFront's Origin Shield; with request coalescing and `stale-if-error`, the difference between a cold cache and an origin outage |
+| Edge security | Cloudflare WAF, AWS WAF / AWS Shield Advanced, Akamai App & API Protector | DDoS absorption is a capacity argument for a CDN independent of caching |
+| Self-hosted caching proxy | Varnish, NGINX, Apache Traffic Server | NGINX caches through its `proxy_cache` directive. The right answer for an internal or single-region cache tier where a global CDN is overkill |
 
 ---
 
 ## 12. Interview Questions with Answers
 
-**Q1: What is the difference between a CDN and a regular cache?**
+**Q: What is the difference between a CDN and a regular cache?**
 **Short:** A CDN is a geographically distributed network of edge caches, unlike a single centralized cache server.
 
 A: A regular cache (like Redis or Varnish) is typically a single centralized server. A CDN is a geographically distributed network of caches. CDN reduces latency by serving content from the edge nearest to the user, whereas a single cache still requires crossing the network to the data center. CDNs also provide redundancy, DDoS protection, and edge computing capabilities.
 
-**Q2: What is the difference between Push CDN and Pull CDN? When would you use each?**
+**Q: What is the difference between Push CDN and Pull CDN? When would you use each?**
 **Short:** Push CDN requires proactively uploading content; Pull CDN fetches and caches on first request from origin.
 
 A: Push CDN requires you to proactively upload content to CDN storage; Pull CDN fetches from origin on first request and caches it. Use Push for large static files you know will be requested (game updates, video releases), where first-request performance matters. Use Pull for large content catalogs with unpredictable access patterns, where pre-uploading everything is impractical.
 
-**Q3: How does a CDN handle cache invalidation?**
+**Q: How does a CDN handle cache invalidation?**
 **Short:** CDN cache invalidation is done via TTL expiry, API-based purge, or content-hashed URL versioning.
 
 A: Three main approaches: (1) Wait for TTL expiry — simplest but content can be stale until TTL runs out. (2) API-based purge — call the CDN's purge API to immediately evict specific URLs or cache tags from all PoPs. (3) URL versioning — use content-hashed filenames so new versions have new URLs; old versions expire naturally. URL versioning is the most reliable approach for static assets.
-
-**Q4: How does Anycast routing work in CDN?**
-**Short:** Anycast CDN routing announces one IP from multiple PoPs and lets BGP route users to the nearest one.
-
-A: Anycast assigns the same IP address to servers in multiple locations. Each CDN PoP announces this IP via BGP. The internet's routing protocol automatically routes packets to the "nearest" BGP node (fewest hops). Users in different regions naturally route to their nearest PoP without DNS lookup. This also provides automatic failover — if a PoP goes down, BGP reconverges and traffic flows to the next nearest PoP.
-
-**Q5: How would you design a CDN architecture for a live streaming platform?**
-**Short:** Live-streaming CDN design segments the stream into short HLS chunks cached at the edge with short TTLs.
-
-A: For live streaming: (1) Origin ingest server receives the stream and transcodes it into multiple bitrates. (2) Stream is segmented into small chunks (HLS: .m3u8 manifest + .ts segments, typically 2-6 second chunks). (3) CDN pulls and caches segments with very short TTL (equal to segment duration). (4) Edge caching is shallow — only cache the last N segments since historical segments still get hit. (5) Use CDN with support for chunked streaming to minimize manifest cache lag. (6) Pre-warm edge caches before scheduled events.
-
-**Q6: What is "cache stampede" and how do CDN handle it?**
-**Short:** CDNs prevent cache stampede via request coalescing, probabilistic early expiration, or stale-while-revalidate.
-
-A: Cache stampede (thundering herd) occurs when a popular cached item expires and thousands of requests simultaneously miss the cache and all race to fetch from origin. CDN solutions: (1) Probabilistic early expiration — each request has a small chance of refreshing before TTL expires, spreading revalidation. (2) Request coalescing — when multiple simultaneous misses occur for the same URL, CDN makes only one request to origin and serves the response to all waiting clients. (3) Stale-while-revalidate — serve stale content immediately while one background request refreshes the cache.
-
-**Q7: How does CDN improve TTFB (Time To First Byte)?**
-**Short:** A CDN cuts TTFB by serving from a nearby edge PoP and terminating TLS there instead of at origin.
-
-A: CDN improves TTFB by: (1) Serving from a geographically close PoP — reducing propagation delay from ~150ms transoceanic to <10ms local. (2) TLS termination at the edge — eliminates TLS handshake latency over the WAN. (3) HTTP/2 and HTTP/3 (QUIC) support at edge — multiplexing, 0-RTT resumption. (4) Pre-positioned content — no origin processing delay on cache hits. (5) Persistent connections from edge to origin — avoids TCP handshake overhead for cache misses.
-
-**Q8: What are the tradeoffs of using a CDN for API responses?**
-**Short:** Caching API responses at the CDN cuts origin load but risks staleness and cannot cache user-specific data.
-
-A: Pros: drastically reduces origin load, improves response time for cacheable API responses (search results, product catalogs), natural DDoS protection. Cons: stale data risk if TTL is too long, cache invalidation is complex for mutable resources, user-specific responses cannot be cached in shared edge cache, debugging is harder (need to distinguish CDN vs. origin responses), adds cost per request/GB. Best practice: use CDN for read-heavy, public, cacheable endpoints; bypass CDN for user-specific or write APIs.
-
-**Q9: How would you handle cache poisoning attacks in a CDN?**
-**Short:** Cache poisoning is prevented by normalizing cache keys, validating responses, and correct Vary header use.
-
-A: Cache poisoning occurs when an attacker causes the CDN to cache a malicious response that gets served to all users. Mitigations: (1) Normalize cache keys — strip or normalize query parameters, headers that shouldn't affect cache. (2) Validate responses before caching — don't cache 5xx responses. (3) Use Vary headers correctly — ensure `Vary: Accept-Encoding` doesn't allow different-encoding responses to poison each other. (4) Disable caching for sensitive endpoints. (5) WAF rules to detect and block injection attempts. (6) CDN-level origin verification — only allow known origin IPs.
-
-**Q10: Explain the concept of "Origin Shield" in CDN.**
-**Short:** Origin Shield routes all edge cache misses through one shield node, sharply cutting fan-out to origin.
-
-A: Origin Shield adds an additional caching layer between CDN edge nodes and the origin. Without it, each of hundreds of PoPs might independently request a cache miss from origin, creating a large fan-out. With Origin Shield, all PoP cache misses are routed through a single designated shield node, which is the only one that contacts origin. This dramatically reduces origin traffic (especially for low-traffic content) at the cost of slightly higher latency for shield-miss requests. AWS CloudFront calls this "Origin Shield"; Cloudflare calls it "Tiered Cache" — Smart Tiered Cache picks the single closest upper tier per origin automatically, and Regional Tiered Cache inserts a regional hub between the lower and upper tiers.
-
-**Q11: How do CDNs support HTTPS and certificate management?**
-**Short:** CDNs terminate TLS at the edge and automate certificate issuance and renewal via ACME/Let's Encrypt.
-
-A: CDN terminates TLS at the edge. Modern CDNs handle: (1) Automatic certificate provisioning via Let's Encrypt (ACME protocol). (2) Certificate renewal before expiry. (3) SNI (Server Name Indication) for hosting multiple domains on shared IP. (4) HSTS preloading. (5) Custom certificate upload for Enterprise customers. The connection from CDN edge to origin can be HTTP (if on private network) or HTTPS (end-to-end encryption).
-
-**Q12: What is "stale-while-revalidate" and why is it valuable?**
-**Short:** stale-while-revalidate serves the cached copy instantly while refreshing it asynchronously in the background.
-
-A: `stale-while-revalidate` is a Cache-Control directive: `Cache-Control: max-age=60, stale-while-revalidate=300`. It means: serve the cached version immediately (even if up to 5 minutes stale) while asynchronously fetching a fresh copy in the background. This eliminates cache-miss latency from the user's perspective — they always get an instant response. The background revalidation updates the cache for the next request. Ideal for content that changes infrequently and where slight staleness is acceptable.
-
-**Q13: What is the difference between `max-age` and `s-maxage` in a `Cache-Control` header?**
-**Short:** max-age governs every cache including the browser; s-maxage governs only shared caches like the CDN.
-
-A: `max-age` applies to every cache in the chain, including the browser, while `s-maxage` applies only to shared caches like the CDN and is ignored by browsers. A header like `Cache-Control: s-maxage=86400, max-age=3600` lets the CDN hold an object for 24 hours while the browser only trusts it for 1 hour, so you can push an update via a CDN purge without waiting for millions of individual browser caches to expire. This split matters most for content that changes occasionally but should still be cached aggressively at the edge — pair it with `stale-while-revalidate` from the "Caching at CDN" section for a complete freshness policy. When no `s-maxage` is present, the CDN falls back to `max-age`, so omitting it is not an error, just a missed optimization.
-
-**Q14: How do you cache dynamic content that changes every second without hammering the origin on every request?**
-**Short:** Micro-caching dynamic content for just 1-5 seconds at the edge cuts origin load by orders of magnitude.
-
-A: Use micro-caching — cache the dynamic response at the edge for just 1-5 seconds instead of not caching it at all. The "Dynamic Caching Strategies" section gives the concrete payoff: a page generating 10,000 requests/second with a 1-second micro-cache TTL sends only 1 request/second to origin, a 10,000x cut in origin load with 9,999 of every 10,000 requests never leaving the edge, at the cost of at most 1 second of staleness. This works because most "dynamic" pages (news homepages, trending lists, stock summaries) don't actually need per-request freshness — the perceived staleness window is invisible to users but the origin-load reduction is massive. Combine micro-caching with `stale-while-revalidate` so the very first request after expiry is also served instantly while a background fetch refreshes the cache.
-
-**Q15: What went wrong when an engineer ran a blanket "purge everything" to clear one stale CSS file, and how do you prevent it?**
-**Short:** A blanket cache purge evicts every cached object, not just the intended file, spiking origin traffic.
-
-A: A cache-wide purge clears every cached object, not just the one file you intended to invalidate, so a routine CSS fix can accidentally evict your entire image cache along with it. In the media-platform case study's second lessons-learned pitfall, `cf purge --everything` to clear stale CSS also wiped 200TB of cached images; the next hour saw 500k requests/sec hit origin — exceeding the 500k/sec budget the whole architecture was sized around — and end-user p99 latency rose to 4 seconds. The fix was tag-based purging (`cf purge --tag css:v423`), which clears only the ~200MB of objects carrying that surrogate key and leaves unrelated content untouched. Always scope a purge to a cache tag or URL pattern in production, and reserve "purge everything" for a true full-cache emergency, since its blast radius is every cached byte you have.
 
 **Q: Your origin goes down for ten minutes. Which Cache-Control directive keeps the CDN serving users, and why is `stale-while-revalidate` not it?**
 **Short:** stale-if-error, not stale-while-revalidate, keeps serving stale content when the origin refresh itself fails.
 
 A: `stale-if-error` is the directive that survives an origin outage; `stale-while-revalidate` only covers ordinary expiry. RFC 5861 defines both, and they trigger on different conditions: SWR says "the object expired, serve the stale copy while I refresh in the background", whereas SIE says "the refresh itself failed, keep serving the stale copy anyway" for a stated number of seconds past staleness, where a failure means a request that would produce a 500, 502, 503, or 504. Set only SWR and the very first expiry after the outage starts turns every cached URL into a 5xx, because the background refresh fails and there is no permission to keep the stale bytes. The windows are independent, so `max-age=600, stale-while-revalidate=60, stale-if-error=86400` is a sensible combination — refresh aggressively, but ride out a full day of origin downtime rather than serve an error. The limit to remember is that neither directive helps for a URL the edge has never fetched, which is why cache pre-warming and an origin shield are part of the same availability story.
 
-**Q16: Why would a company run multiple CDN providers simultaneously instead of picking one?**
+**Q: How does Anycast routing work in CDN?**
+**Short:** Anycast CDN routing announces one IP from multiple PoPs and lets BGP route users to the nearest one.
+
+A: Anycast assigns the same IP address to servers in multiple locations. Each CDN PoP announces this IP via BGP. The internet's routing protocol automatically routes packets to the "nearest" BGP node (fewest hops). Users in different regions naturally route to their nearest PoP without DNS lookup. This also provides automatic failover — if a PoP goes down, BGP reconverges and traffic flows to the next nearest PoP.
+
+**Q: How would you design a CDN architecture for a live streaming platform?**
+**Short:** Live-streaming CDN design caches immutable media segments for a long time and gives only the playlist a TTL of about one segment duration.
+
+A: For live streaming: (1) Origin ingest server receives the stream and transcodes it into multiple bitrates. (2) Stream is segmented into small chunks (HLS or DASH over CMAF fMP4 segments, typically 2-6 second chunks, or sub-second parts with LL-HLS). (3) A segment never changes once written, so the CDN caches it with a long TTL. Only the manifest (.m3u8 or .mpd) changes every few seconds, so it gets a short TTL equal to about one segment duration. (4) Edge caching is shallow — only the last N segments matter, since historical segments rarely get hit during a live event. (5) Use CDN with support for chunked streaming to minimize manifest cache lag. (6) Pre-warm edge caches before scheduled events.
+
+**Q: What is "cache stampede" and how do CDNs handle it?**
+**Short:** CDNs prevent cache stampede via request coalescing, probabilistic early expiration, or stale-while-revalidate.
+
+A: Cache stampede (thundering herd) occurs when a popular cached item expires and thousands of requests simultaneously miss the cache and all race to fetch from origin. CDN solutions: (1) Probabilistic early expiration — each request has a small chance of refreshing before TTL expires, spreading revalidation. (2) Request coalescing — when multiple simultaneous misses occur for the same URL, CDN makes only one request to origin and serves the response to all waiting clients. (3) Stale-while-revalidate — serve stale content immediately while one background request refreshes the cache.
+
+**Q: How does CDN improve TTFB (Time To First Byte)?**
+**Short:** A CDN cuts TTFB by serving from a nearby edge PoP and terminating TLS there instead of at origin.
+
+A: CDN improves TTFB by: (1) Serving from a geographically close PoP — reducing propagation delay from ~150ms transoceanic to <10ms local. (2) TLS termination at the edge — eliminates TLS handshake latency over the WAN. (3) HTTP/2 and HTTP/3 (QUIC) support at edge — multiplexing, 0-RTT resumption. (4) Pre-positioned content — no origin processing delay on cache hits. (5) Persistent connections from edge to origin — avoids TCP handshake overhead for cache misses.
+
+**Q: What are the tradeoffs of using a CDN for API responses?**
+**Short:** Caching API responses at the CDN cuts origin load but risks staleness and cannot cache user-specific data.
+
+A: Pros: drastically reduces origin load, improves response time for cacheable API responses (search results, product catalogs), natural DDoS protection. Cons: stale data risk if TTL is too long, cache invalidation is complex for mutable resources, user-specific responses cannot be cached in shared edge cache, debugging is harder (need to distinguish CDN vs. origin responses), adds cost per request/GB. Best practice: use CDN for read-heavy, public, cacheable endpoints; bypass CDN for user-specific or write APIs.
+
+**Q: How would you handle cache poisoning attacks in a CDN?**
+**Short:** Cache poisoning is prevented by normalizing cache keys, validating responses, and correct Vary header use.
+
+A: Cache poisoning occurs when an attacker causes the CDN to cache a malicious response that gets served to all users. Mitigations: (1) Normalize cache keys — strip or normalize query parameters, headers that shouldn't affect cache. (2) Validate responses before caching — don't cache 5xx responses. (3) Use Vary headers correctly — ensure `Vary: Accept-Encoding` doesn't allow different-encoding responses to poison each other. The common attack uses an unkeyed header: the origin reflects a header such as `X-Forwarded-Host` into the response, but the cache key ignores it, so one poisoned response is served to everyone who requests that URL. Strip such headers at the edge or add them to the key. (4) Disable caching for sensitive endpoints. (5) WAF rules to detect and block injection attempts. (6) CDN-level origin verification — only allow known origin IPs.
+
+**Q: Explain the concept of "Origin Shield" in CDN.**
+**Short:** Origin Shield routes all edge cache misses through one shield node, sharply cutting fan-out to origin.
+
+A: Origin Shield adds an additional caching layer between CDN edge nodes and the origin. Without it, each of hundreds of PoPs might independently request a cache miss from origin, creating a large fan-out. With Origin Shield, all PoP cache misses are routed through a single designated shield node, which is the only one that contacts origin. This dramatically reduces origin traffic (especially for low-traffic content) at the cost of slightly higher latency for shield-miss requests. AWS CloudFront calls this "Origin Shield"; Cloudflare calls it "Tiered Cache" — Smart Tiered Cache picks the single closest upper tier per origin automatically, and Regional Tiered Cache inserts a regional hub between the lower and upper tiers.
+
+**Q: How do CDNs support HTTPS and certificate management?**
+**Short:** CDNs terminate TLS at the edge and automate certificate issuance and renewal via ACME/Let's Encrypt.
+
+A: CDN terminates TLS at the edge. Modern CDNs handle: (1) Automatic certificate provisioning via Let's Encrypt (ACME protocol). (2) Certificate renewal before expiry. (3) SNI (Server Name Indication) for hosting multiple domains on shared IP. (4) HSTS preloading. (5) Custom certificate upload for Enterprise customers. The connection from CDN edge to origin can be HTTP (if on private network) or HTTPS (end-to-end encryption).
+
+**Q: What is "stale-while-revalidate" and why is it valuable?**
+**Short:** stale-while-revalidate serves the cached copy instantly while refreshing it asynchronously in the background.
+
+A: `stale-while-revalidate` is a Cache-Control directive: `Cache-Control: max-age=60, stale-while-revalidate=300`. It means: serve the cached version immediately (even if up to 5 minutes stale) while asynchronously fetching a fresh copy in the background. This eliminates cache-miss latency from the user's perspective — they always get an instant response. The background revalidation updates the cache for the next request. Ideal for content that changes infrequently and where slight staleness is acceptable.
+
+**Q: What is the difference between `max-age` and `s-maxage` in a `Cache-Control` header?**
+**Short:** max-age governs every cache including the browser; s-maxage governs only shared caches like the CDN.
+
+A: `max-age` applies to every cache in the chain, including the browser, while `s-maxage` applies only to shared caches like the CDN and is ignored by browsers. A header like `Cache-Control: s-maxage=86400, max-age=3600` lets the CDN hold an object for 24 hours while the browser only trusts it for 1 hour, so you can push an update via a CDN purge without waiting for millions of individual browser caches to expire. This split matters most for content that changes occasionally but should still be cached aggressively at the edge — pair it with `stale-while-revalidate` from the "Caching at CDN" section for a complete freshness policy. When no `s-maxage` is present, the CDN falls back to `max-age`, so omitting it is not an error, just a missed optimization.
+
+**Q: How do you cache dynamic content that changes every second without hammering the origin on every request?**
+**Short:** Micro-caching dynamic content for just 1-5 seconds at the edge cuts origin load by orders of magnitude.
+
+A: Use micro-caching — cache the dynamic response at the edge for just 1-5 seconds instead of not caching it at all. The "Dynamic Caching Strategies" section gives the concrete payoff: a page generating 10,000 requests/second with a 1-second micro-cache TTL sends only 1 request/second to origin, a 10,000x cut in origin load with 9,999 of every 10,000 requests never leaving the edge, at the cost of at most 1 second of staleness. This works because most "dynamic" pages (news homepages, trending lists, stock summaries) don't actually need per-request freshness — the perceived staleness window is invisible to users but the origin-load reduction is massive. Combine micro-caching with `stale-while-revalidate` so the very first request after expiry is also served instantly while a background fetch refreshes the cache.
+
+**Q: What went wrong when an engineer ran a blanket "purge everything" to clear one stale CSS file, and how do you prevent it?**
+**Short:** A blanket cache purge evicts every cached object, not just the intended file, spiking origin traffic.
+
+A: A cache-wide purge clears every cached object, not just the one file you intended to invalidate, so a routine CSS fix can accidentally evict your entire image cache along with it. In the media-platform case study's second lessons-learned pitfall, a `purge_everything` call to the Cloudflare purge API to clear stale CSS also wiped 200TB of cached images; the next hour saw 500k requests/sec hit origin — exceeding the 500k/sec budget the whole architecture was sized around — and end-user p99 latency rose to 4 seconds. The fix was tag-based purging (`POST /zones/{zone_id}/purge_cache` with `{"tags": ["css-v423"]}`), which clears only the ~200MB of objects carrying that surrogate key and leaves unrelated content untouched. Always scope a purge to a cache tag or URL pattern in production, and reserve "purge everything" for a true full-cache emergency, since its blast radius is every cached byte you have.
+
+**Q: Why would a company run multiple CDN providers simultaneously instead of picking one?**
 **Short:** Multi-CDN protects against a single provider's outage and lets each region route to its best-performing CDN.
 
 A: A multi-CDN strategy protects against a single provider's outage and lets you route each region to whichever CDN performs best there. Best Practices item 4 notes that Fastly, Cloudflare, and Akamai have all had major outages — if your entire traffic depends on one vendor, their bad day becomes your outage. Beyond resilience, running multiple providers creates pricing leverage in contract negotiations and lets you compare actual measured latency per region rather than trusting a single vendor's PoP map. The hard part is operational: DNS-based traffic steering (Route 53, NS1) picks the active CDN per request, but cache invalidation must now be synchronized across every provider, multiplying the purge-coordination work.
@@ -1067,8 +1064,6 @@ That last row is the alarm to know: a 95% CHR sitting next to an 83% bandwidth s
 - Segment by content type, URL pattern, and geography
 
 ---
-
----
 ### Cross-Perspective: LLD Connections
 
 **LLD View — Design Patterns That Implement CDN**
@@ -1076,8 +1071,6 @@ That last row is the alarm to know: a 95% CHR sitting next to an 83% bandwidth s
 - **Proxy** — A CDN edge node is a caching Proxy: clients request content from the edge; the edge serves from cache on a hit, or delegates to the origin on a miss and stores the response. Transparent to the client — same URL, different responder.
 - **Decorator** — CDN capabilities (Brotli/gzip compression, image optimization, SSL/TLS termination, bot detection) layer as Decorators on top of the base content delivery without modifying origin servers.
 - **Strategy** — Cache invalidation strategies (TTL-based expiry, event-driven purge, stale-while-revalidate, surrogate keys) and geographic routing strategies (anycast, latency-based, geolocation-based) are interchangeable Strategy implementations per content type.
-
----
 
 ---
 
@@ -1145,49 +1138,49 @@ flowchart LR
 
 6. **Surrogate-key based purge (`Cache-Tag` header).** Each cached object tagged with `product:123, category:shoes, user:42`. Purge by tag instead of URL. *Alternative rejected:* URL-list purge — purging 200k URLs after a deploy takes 40 minutes; tag purge is < 5 seconds.
 
-7. **Wildcard cert + pre-provisioned ACM for white-label domains.** Wildcard `*.imgcdn.example` covers most paths; bespoke customer domains get cert pre-provisioned via Cloudflare for SaaS (issuance < 60s). *Alternative rejected:* per-domain cert at first request — 30-minute propagation delay caused HTTPS failures.
+7. **Wildcard cert + custom-hostname certs for white-label domains.** Wildcard `*.imgcdn.example` covers most paths; bespoke customer domains get cert pre-provisioned via Cloudflare for SaaS (issuance < 60s). *Alternative rejected:* per-domain cert at first request — 30-minute propagation delay caused HTTPS failures.
 
 ### Implementation
 
 Cloudflare Worker for image transformation:
 
 ```javascript
-addEventListener("fetch", (event) => event.respondWith(handle(event.request)));
+const WIDTHS = [320, 640, 800, 1280, 1920];  // unbounded ?w= would explode the cache
 
-async function handle(request) {
-  const url = new URL(request.url);
-  const width = parseInt(url.searchParams.get("w")) || 800;
-  const accepts = request.headers.get("Accept") || "";
-  const format = accepts.includes("image/avif") ? "avif"
-               : accepts.includes("image/webp") ? "webp"
-               : "jpeg";
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const asked = parseInt(url.searchParams.get("w")) || 800;
+    const width = WIDTHS.find((w) => w >= asked) ?? WIDTHS[WIDTHS.length - 1];
+    const accepts = request.headers.get("Accept") || "";
+    const format = accepts.includes("image/avif") ? "avif"
+                 : accepts.includes("image/webp") ? "webp"
+                 : "jpeg";
 
-  // Normalized cache key (strip tracking params)
-  const cacheUrl = new URL(`${url.origin}${url.pathname}?w=${width}&fmt=${format}`);
-  const cacheKey = new Request(cacheUrl.toString(), request);
-  const cache = caches.default;
+    // Normalized cache key (strip tracking params)
+    const cacheUrl = new URL(`${url.origin}${url.pathname}?w=${width}&fmt=${format}`);
+    const cacheKey = new Request(cacheUrl.toString(), request);
+    const cache = caches.default;
 
-  let response = await cache.match(cacheKey);
-  if (response) return response;
+    let response = await cache.match(cacheKey);
+    if (response) return response;
 
-  // Fetch original from tier-2 / origin
-  const original = await fetch(`https://origin.example/${url.pathname}`, {
-    cf: { cacheTtl: 86400, cacheEverything: true }
-  });
+    // One fetch: Cloudflare Image Resizing pulls the original and transforms it
+    const transformed = await fetch(`https://origin.example${url.pathname}`, {
+      cf: {
+        cacheTtl: 86400,
+        cacheEverything: true,
+        image: { width, format, metadata: "none" }   // strip EXIF
+      }
+    });
 
-  // Transform via Cloudflare Images binding
-  const transformed = await fetch(original.url, {
-    cf: {
-      image: { width, format, metadata: "none" }   // strip EXIF
-    }
-  });
-
-  response = new Response(transformed.body, transformed);
-  response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
-  response.headers.set("Cache-Tag", `img:${url.pathname.split("/")[2]}`);
-  event.waitUntil(cache.put(cacheKey, response.clone()));
-  return response;
-}
+    response = new Response(transformed.body, transformed);
+    response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    response.headers.set("Cache-Tag", `img:${url.pathname.split("/")[2]}`);
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    return response;
+  }
+};
 ```
 
 Cache-Control strategy by asset class:
@@ -1297,9 +1290,9 @@ The `$0.021` blended figure reconciles only against the 99.1% combined hit rate,
    - *Broken:* `cacheKey = path` (Host ignored in key)
    - *Fix:* `cacheKey = host + path + normalizedQuery` — include Host in key and validate Host against allowlist before processing.
 
-2. **Purge storm wiped 200TB after a routine deploy.** Engineer ran `cf purge --everything` to clear stale CSS; this also evicted all 200TB of image cache. The next hour saw 500k RPS hitting origin, exceeding the 500k budget and triggering origin throttling. End-user p99 latency rose to 4s.
-   - *Broken:* `cf purge --everything` for any cache change.
-   - *Fix:* `cf purge --tag css:v423` — tag-based purge clears only CSS assets (200MB), leaving images intact. Combined with surrogate-key strategy enforced at deploy time.
+2. **Purge storm wiped 200TB after a routine deploy.** Engineer sent `{"purge_everything": true}` to the zone's `purge_cache` endpoint to clear stale CSS; this also evicted all 200TB of image cache. The next hour saw 500k RPS hitting origin, exceeding the 500k budget and triggering origin throttling. End-user p99 latency rose to 4s.
+   - *Broken:* `{"purge_everything": true}` for any cache change.
+   - *Fix:* `{"tags": ["css-v423"]}` — tag-based purge clears only CSS assets (200MB), leaving images intact. Combined with surrogate-key strategy enforced at deploy time.
 
 3. **HTTPS certificate propagation delay.** Onboarding a new white-label customer (`images.customer.com`) issued a per-domain cert; propagation across every edge city took 30+ minutes. During that window, 12% of edges served HTTPS errors. Customer churn spiked.
    - *Broken:* lazy per-domain cert issuance at first request.
@@ -1311,10 +1304,10 @@ The `$0.021` blended figure reconciles only against the 99.1% combined hit rate,
 For 90% of CDN workloads, CloudFront is the right choice. We chose Cloudflare specifically for: (1) Workers running V8 isolates (1ms cold start vs Lambda@Edge 100ms), (2) 330+ edge cities against CloudFront's 750+ PoPs, but with lower egress price, (3) Cloudflare Images native transform API. The decision is workload-specific.
 
 **Q: How do you handle a viral image causing a hot key?**
-Cloudflare PoPs already shard the cache by hash within a PoP, so a single hot URL hits multiple cache nodes per PoP. For truly extreme cases (a single image at > 100k RPS in one PoP), Cloudflare's Tiered Cache plus Argo Smart Routing front-loads the response into all PoPs proactively.
+Cloudflare PoPs already shard the cache by hash within a PoP, so a single hot URL hits multiple cache nodes per PoP. For truly extreme cases (a single image at > 100k RPS in one PoP), request collapsing turns concurrent misses into one fetch per PoP, and Tiered Cache sends those fetches to an upper-tier PoP, so origin sees about one request per object.
 
 **Q: How do you invalidate a single image globally?**
-For content-addressed URLs, you don't — you publish a new URL. For mutable URLs, `cf purge --url https://...` propagates to every edge city within ~30 seconds via Cloudflare's central control plane. For larger invalidations, use surrogate-key purge to clear groups atomically.
+For content-addressed URLs, you don't — you publish a new URL. For mutable URLs, a single-file purge (`{"files": ["https://..."]}` to the zone's `purge_cache` endpoint) propagates to every edge city in about 150ms at P50 through Cloudflare's Instant Purge pipeline. For larger invalidations, use surrogate-key purge to clear groups atomically.
 
 **Q: What is `stale-while-revalidate` and when should you use it?**
 SWR (RFC 5861) tells the cache to serve stale content immediately while fetching fresh in background. Use for content where staleness is acceptable but availability is critical — product thumbnails, profile avatars. Do NOT use for pricing, security tokens, or personalized content.

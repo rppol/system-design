@@ -457,7 +457,7 @@ Write latency to a well-tuned KurrentDB or PostgreSQL event store: p50 ~1ms, p99
 
 **GitHub Pull Request Timeline**: Every PR event — comment added, review submitted, label assigned, commit pushed, check completed — is an immutable event. The PR timeline UI is a projection that renders events in chronological order. PR history cannot be altered retroactively (short of admin intervention creating a compensating event).
 
-**Confluent Kafka Streams**: Kafka topics function as durable, ordered event logs. KTables are materialized projections over those topics — changelog streams compacted to their latest-key-value state. This is Event Sourcing at platform scale: topics as the event store, KTables as the read model.
+**Kafka Streams (Apache Kafka)**: Kafka topics function as durable, ordered event logs. KTables are materialized projections over those topics — changelog streams compacted to their latest-key-value state. This is Event Sourcing at platform scale: topics as the event store, KTables as the read model.
 
 ---
 

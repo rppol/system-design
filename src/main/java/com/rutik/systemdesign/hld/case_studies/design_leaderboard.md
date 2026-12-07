@@ -174,9 +174,10 @@ Level 1:  HEAD ----> [6200] -> [8700] -> [9100] --> [9500] -> [9800] -> NIL
 Level 0:  HEAD -> [5000] -> [6200] -> [7400] -> [8700] -> [9100] -> [9500] -> [9800] -> NIL
                   (rank 7)   (rank 6)  (rank 5) (rank 4) (rank 3)  (rank 2)  (rank 1)
 
-ZRANK "player_at_9100" -> traverse Level 3 (skip past 9500, overshoots) ->
+ZRANK "player_at_9100" -> traverse Level 3 (next is 9500, overshoots) ->
                           drop to Level 2 (land at 8700, span=4) ->
-                          drop to Level 1, walk to 9100 -> accumulate span -> rank 5
+                          drop to Level 1, walk to 9100 (span=1) -> spans sum to 5 ->
+                          ZRANK returns 4 (0-indexed, ascending); ZREVRANK returns 2 (rank 3)
 ```
 
 #### Java: `SkipListLeaderboard` — A Working In-Memory Implementation
@@ -197,8 +198,8 @@ import java.util.concurrent.ConcurrentSkipListMap;
 /**
  * Single-shard leaderboard backed by a skip-list-ordered map (composite sort
  * key -> playerId) plus a reverse hash map (playerId -> composite key) for
- * O(log N) update-by-player-id. Mirrors the semantics of Redis ZADD/ZRANK/
- * ZRANGE/ZREVRANGE on a ZSET -- with one important exception called out on
+ * O(log N) update-by-player-id. Mirrors the semantics of Redis ZADD/ZREVRANK/
+ * ZRANGE ... REV on a ZSET -- with one important exception called out on
  * getRank(): the JDK skip list does not track ranks, so rank lookup here is
  * NOT the O(log N) Redis delivers.
  */
@@ -374,7 +375,8 @@ public class GlobalTopKMerger {
      * Approximates a player's global rank by adding the player's local rank
      * on its owning shard to the count of entries on OTHER shards whose
      * composite key beats the player's. This requires each shard to expose
-     * a "count entries above key K" operation (O(log N) via headMap, §4.1).
+     * a "count entries above key K" operation (O(rank) here via headMap,
+     * O(log N) on a Redis ZSET via ZCOUNT, §4.1).
      */
     public long approximateGlobalRank(int ownerShardIdx, long playerCompositeKey, int localRank) {
         long globalRank = localRank; // 0-indexed local rank on the owning shard
@@ -403,18 +405,18 @@ Two players who both have **10,000 points** are, from the player's perspective, 
 
 #### Bit-Packing Scheme
 
-A 64-bit composite key is split into a **high bits** region for the score and a **low bits** region for the tiebreaker:
+A ZSET score is an IEEE 754 double, which holds every integer up to `2^53` exactly and rounds above it. So the composite key gets a **53-bit budget**, split into a **high bits** region for the score and a **low bits** region for the tiebreaker:
 
 ```
-Composite Key (64 bits, unsigned):
-+----------------------------------------------+------------------------+
-|              Score (40 bits)                 |  Tiebreaker (24 bits)  |
-|       max value: 2^40 - 1 ~= 1.0995 x 10^12  | max: 2^24 - 1 = ~16.7M |
-+----------------------------------------------+------------------------+
-   bits 63..24                                     bits 23..0
+Composite Key (53 bits, exact in a double):
++--------------------------------+------------------------+
+|        Score (29 bits)         |  Tiebreaker (24 bits)  |
+|  max: 2^29 - 1 = 536,870,911   | max: 2^24 - 1 = ~16.7M |
++--------------------------------+------------------------+
+   bits 52..24                       bits 23..0
 ```
 
-- **Score (high 40 bits)**: supports scores up to ~1.1 trillion — far beyond any realistic game score, with headroom for cumulative-XP-style scores that grow over a player's lifetime.
+- **Score (high 29 bits)**: supports scores up to ~537 million. That covers most match and season scores. A lifetime-XP score that can pass it needs a coarser tiebreaker (minutes instead of seconds frees bits) or a different store. A key above `2^53` does not fail: Redis rounds it to the nearest double, and two neighbouring keys can collapse into one tie.
 - **Tiebreaker (low 24 bits)**: encodes the achievement timestamp **inverted and truncated** — because the sorted set orders by composite-key descending (highest = best rank), and the rule is "earlier timestamp wins ties," the tiebreaker bits must be **larger for earlier timestamps**. This is achieved by computing `tiebreakerBits = MAX_24_BIT - (secondsSinceLeaderboardEpoch & MAX_24_BIT)` — an earlier timestamp (smaller `secondsSinceEpoch`) produces a *larger* `tiebreakerBits` value, which sorts higher within the same score band. `2^24` seconds is ~194 days — within one season (commonly 60-90 days), this provides second-level tiebreaker resolution without collision.
 
 #### Worked Example
@@ -435,12 +437,17 @@ package com.rutik.systemdesign.hld.case_studies.leaderboard;
 public final class CompositeScoreKey {
     private static final int TIEBREAKER_BITS = 24;
     private static final long TIEBREAKER_MASK = (1L << TIEBREAKER_BITS) - 1; // 16,777,215
+    // A ZSET score is a double: keys above 2^53 round, so the score gets 53 - 24 = 29 bits.
+    private static final long MAX_SCORE = (1L << (53 - TIEBREAKER_BITS)) - 1; // 536,870,911
 
     /**
-     * @param score              non-negative score, must fit in (64 - TIEBREAKER_BITS) = 40 bits
+     * @param score              non-negative score, at most MAX_SCORE (29 bits)
      * @param secondsSinceEpoch  seconds since the leaderboard's season epoch
      */
     public static long encode(long score, long secondsSinceEpoch) {
+        if (score < 0 || score > MAX_SCORE) {
+            throw new IllegalArgumentException("score out of 29-bit range: " + score);
+        }
         long tiebreaker = TIEBREAKER_MASK - (secondsSinceEpoch & TIEBREAKER_MASK);
         return (score << TIEBREAKER_BITS) | tiebreaker;
     }
@@ -509,7 +516,7 @@ The in-memory `ZADD` acknowledges the client in sub-millisecond time; the durabl
 
 **Replay time estimate**: a shard holding `100M / 16 shards` ~= **6.25M entries**, replayed at a bulk-load rate of roughly **50,000 `ZADD`s/sec** (bulk loading is typically faster than steady-state mixed read/write traffic, since there's no read contention) -> `6,250,000 / 50,000` = **125 seconds, just over 2 minutes** per shard. During this window, the shard should be marked unavailable and its traffic either queued or served stale-but-available from a replica (§8's runbook covers this explicitly) — a 2-minute gap in one shard's data would otherwise produce visibly incomplete top-N merges (§4.2) for that window.
 
-**The write-behind queue's bounded-loss window**: if a shard crashes **before** its write-behind queue drains, any updates sitting in that queue (at most 100ms or 1,000 entries' worth) are lost — they were acknowledged to clients but never reached the durable store. This is a deliberate, bounded tradeoff: at 50,000 updates/sec system-wide, a 100ms window represents at most ~5,000 updates across all shards, or ~300 updates for a single 16-shard system — a small, bounded blast radius in exchange for not blocking every write on a synchronous disk round-trip. Systems requiring zero write loss would instead make the durable-store write **synchronous** before acknowledging the client — directly trading the sub-millisecond write latency for the durable store's latency (tens of milliseconds), which §5 covers as a design tradeoff.
+**The write-behind queue's bounded-loss window**: if a shard crashes **before** its write-behind queue drains, any updates sitting in that queue (at most 100ms or 1,000 entries' worth) are lost — they were acknowledged to clients but never reached the durable store. This is a deliberate, bounded tradeoff: at 50,000 updates/sec system-wide, a 100ms window represents at most ~5,000 updates across all shards, or ~300 updates for a single shard of a 16-shard system — a small, bounded blast radius in exchange for not blocking every write on a synchronous disk round-trip. Systems requiring zero write loss would instead make the durable-store write **synchronous** before acknowledging the client — directly trading the sub-millisecond write latency for the durable store's latency (tens of milliseconds), which §5 covers as a design tradeoff.
 
 ### 4.6 "Players Around My Rank" — Efficient Windowed Rank Queries
 
@@ -696,7 +703,7 @@ Given a fixed total write QPS and player count, the number of shards `N` is itse
 
 ## 6. Real-World Implementations
 
-- **Redis ZSET commands as the textbook building block**: `ZADD key score member` (insert/update), `ZRANGE key start stop [REV]` (range by rank, with `REV` for descending), `ZRANK key member [WITHSCORE]` (get rank, optionally with score in one round-trip), and `ZREVRANGE key start stop` (legacy descending-range syntax predating the `REV` flag) are the literal API surface this design's `SkipListLeaderboard` (§4.1) mirrors. Redis documents `ZADD` and `ZRANK` as `O(log N)` and `ZRANGE` as `O(log N + M)` — the exact complexities this design relies on throughout §4.
+- **Redis ZSET commands as the textbook building block**: `ZADD key score member` (insert/update), `ZRANGE key start stop [REV]` (range by rank, with `REV` for descending), `ZRANK key member [WITHSCORE]` and `ZREVRANK key member [WITHSCORE]` (get ascending or descending rank, optionally with score in one round-trip) are the literal API surface this design's `SkipListLeaderboard` (§4.1) mirrors. Redis documents `ZADD` and `ZRANK` as `O(log N)` and `ZRANGE` as `O(log N + M)` — the exact complexities this design relies on throughout §4.
 - **Mobile and online games (general architecture pattern)**: large-scale mobile games with global leaderboards (the pattern publicly discussed for titles in the scale class of Candy Crush, Clash of Clans, and Fortnite) commonly combine a **per-shard or per-region in-memory ranking tier** (handling the real-time write volume from local player populations) with **periodic global aggregation** for "world leaderboard" views — precisely the shard-plus-merge structure in §4.2. Regional sharding additionally aligns with these games' regional matchmaking and data-residency requirements, giving the sharding decision a second justification beyond pure throughput.
 - **HackerRank / LeetCode / Kaggle (coding-platform leaderboards)**: competitive-programming and data-science platforms rank participants by a primary metric (problems solved, score, model accuracy) with **submission time as the tiebreaker** — structurally identical to §4.3's composite-key scheme, where "submission time" plays the role of the achievement timestamp. These platforms also showcase **per-contest time-windowed leaderboards** (§4.4) alongside an all-time/global ranking, the same multi-leaderboard-per-player structure as §1's daily/weekly/seasonal requirement.
 - **Steam (game achievement and leaderboard APIs)**: Steam's Leaderboards API (`ISteamUserStats`) provides per-game leaderboards with operations directly analogous to `ZADD` (`UploadLeaderboardScore`), `ZRANGE` (`DownloadLeaderboardEntries` with a global or "around user" range type), and supports multiple leaderboards per game (one per map, mode, or difficulty) — a real-world instance of §1's "per-game leaderboard" requirement, with the "around user" range type matching §4.6's "players around my rank" query exactly.
@@ -751,9 +758,9 @@ What changes is procurement and cost:
 | | Valkey | Redis (8.x) |
 |---|---|---|
 | Licence | BSD-3 (Linux Foundation) | RSALv2, SSPLv1, or AGPLv3 |
-| Managed availability | ElastiCache and MemoryDB (Valkey 9.1), Google Memorystore, and other clouds | ElastiCache "Redis OSS" engine, Redis Cloud |
+| Managed availability | ElastiCache (Valkey 9.1), MemoryDB, Google Memorystore, and other clouds | ElastiCache "Redis OSS" engine, Redis Cloud |
 | Managed price | AWS prices it ~20% below Redis OSS on node-based clusters, ~33% below on serverless | Baseline |
-| Reason to prefer it here | Nothing in this design uses a Redis-only feature | Only if you need RedisJSON/RedisTimeSeries or Redis Enterprise Active-Active CRDT geo-replication |
+| Reason to prefer it here | Nothing in this design uses a Redis-only feature | Only if you need RedisTimeSeries or Redis Enterprise Active-Active CRDT geo-replication |
 
 For this leaderboard the answer is **Valkey**: the design uses only core sorted-set and
 cluster primitives, so the licence and the managed-service price are the only differentiating
@@ -957,51 +964,67 @@ When a game adds a new leaderboard type mid-season (e.g., a new "Weekend Challen
 ## 11. Interview Discussion Points
 
 **Q: Why is Redis ZSET the default answer here, and when does it stop being enough?**
+**Short:** A ZSET gives O(log N) updates and rank lookups plus O(log N + M) range reads, and it stops being enough when one node runs out of memory or write throughput.
 A: A ZSET's skip-list-plus-hash-table structure gives `O(log N)` `ZADD`/`ZRANK` and `O(log N + M)` `ZRANGE` (§4.1) — exactly the operations a leaderboard needs (update score, get rank, get top-N), all on one well-tested, single-node primitive. It stops being enough at two thresholds: **memory** (a 100M-entry ZSET is ~9GB, §10 — beyond a single node's comfortable RAM once you add multiple leaderboard types) and **write throughput** (a single Redis instance's single-threaded command loop tops out around 20,000-30,000 sustained `ZADD`/sec with good latency, §10 — War Story 1 shows what happens past that). Both thresholds are solved the same way: sharding (§4.2).
 
 **Q: How do you compute a global top-K when the leaderboard is sharded?**
+**Short:** Each shard returns its local top-N, with local K equal to the global N, and a periodic k-way heap merge builds the cached global top-N.
 A: Each shard exposes its own local top-K via `ZRANGE`/`getTopN` (§4.1), where **local K must equal the global N** (not `globalN/N_shards`) — otherwise a worst-case hash distribution that clusters many true-top-N players on one shard would cause that shard to under-report (§4.2's worked example). A merger process periodically (every 1-2 seconds) pulls all shards' local top-N and runs a k-way merge using a min/max-heap over per-shard cursors (§4.2's `GlobalTopKMerger`), producing the global top-N in `O(N_shards x globalN x log N_shards)`. The result is cached (§3) so the high read volume never triggers a fresh merge.
 
 **Q: Why does naive tie-breaking cause "rank flicker," and how do you fix it?**
+**Short:** Raw-score ties fall back to incidental ordering that can shift between reads; packing the tiebreaker into the sort key removes every storage-level tie.
 A: If the sort key is just the raw score, two players with identical scores are "tied" at the storage layer, and the storage layer's incidental tiebreak (Redis: lexicographic by member name) has no relationship to the product's documented tiebreaker rule ("earlier achievement wins") — worse, that incidental ordering can appear to change across requests if combined with client-side re-sorting or replica-level ordering differences (War Story 2). The fix is to **encode the tiebreaker into the same sort key as the score** (§4.3's bit-packing: `(score << 24) | invertedTimestamp`) so that two "displayed-tied" players have **different** underlying sort keys — there are no actual ties left for any layer to handle inconsistently, and the ordering becomes fixed at write time.
 
 **Q: How do you answer "show me the 5 players around my rank" efficiently?**
+**Short:** Find the player's local rank on the owning shard with ZRANK, then read a small ZRANGE window there; only players near a shard edge need a second shard.
 A: Locate the player's shard via `hash(playerId)`, get their **local rank** via `ZRANK` (`O(log M)`), then `ZRANGE` a small window around that local rank (`O(log M + windowSize)`) — both operations stay on a single shard for the common case (§4.6). Only when the player's local rank is within `windowSize` of their shard's boundary does the query need to splice in a few entries from an adjacent shard's extremes, which the top-K merger (§4.2) can pre-compute as a byproduct of tracking each shard's min/max composite keys. This means the vast majority of "nearby ranks" queries (§2: ~10,000/sec) never involve cross-shard communication.
 
 **Q: How do you scale write throughput when one global sorted set becomes a bottleneck?**
+**Short:** Shard by hash(playerId) into independent sorted sets on separate instances, so write throughput grows roughly linearly with the shard count.
 A: Shard by `hash(playerId)` into `N` independent sorted sets (§4.2, cross-ref [`./design_key_value_store.md`](./design_key_value_store.md) §4.1 for the consistent-hashing mechanics) — Redis's single-threaded command loop means write throughput scales roughly linearly with shard count, since each shard's commands execute on independent Redis instances/threads. War Story 1 walks through the concrete failure (p99 latency 2ms -> 200ms+ at 75K ops/sec on one instance) and fix (16 shards, ~4,700 ops/sec/shard, restoring 2ms p99).
 
 **Q: What's the time complexity of ZADD, ZRANK, and ZRANGE, and why?**
+**Short:** ZADD and ZRANK are O(log N) because skip-list levels and span counts avoid a linear scan, and ZRANGE is O(log N + M) to find the start and walk M elements.
 A: `ZADD` and `ZRANK` are both `O(log N)` — the skip list's multi-level forward pointers let both insertion/repositioning and rank computation (via per-level span tracking) avoid a full linear scan (§4.1). `ZRANGE key start stop` is `O(log N + M)`: `O(log N)` to navigate to the `start` rank, then `O(M)` to walk the bottom-level list for the `M` requested elements. These bounds are what make a leaderboard's three core operations all sub-millisecond-to-low-millisecond even at 100M entries (`log2(100M)` ~= 27).
 
 **Q: How do you design time-windowed (daily/weekly/seasonal) leaderboards?**
+**Short:** Give each window its own key with a TTL and write every score to all active windows, so every leaderboard keeps the same ZRANK and ZRANGE API.
 A: Use **key-naming with TTL-based expiry** (§4.4) — each window gets its own sorted-set key (`leaderboard:daily:2026-06-12`), created implicitly on the first write of that window and expired/archived after the window closes. Each score update writes to multiple keys (daily + weekly + seasonal + all-time) — a small write-amplification cost (4x `ZADD` calls, each ~40 bytes, §2) that's trivial compared to the simplicity win: every leaderboard type supports the identical `ZRANK`/`ZRANGE`/`getTopN` API with zero special-casing. The alternative — a single sliding-window structure with query-time filtering — breaks the `O(log N)` `ZRANK` guarantee and doesn't match how players think about "today's" leaderboard (calendar-day-aligned, not "my last 24 hours").
 
 **Q: A player's score changes while the global top-K merge is in progress — what happens?**
+**Short:** The update misses the current merge and appears in the next cycle 1-2 seconds later, while the player's own shard rank shows it at once.
 A: The merge (§4.2) reads a **snapshot-like view** of each shard's top-K at the moment it queries that shard — if a player's score changes on shard 5 *after* shard 5 has already been read for this merge cycle but *before* the cycle completes, that update simply **won't be reflected until the next cycle** (1-2 seconds later, §4.2). This is the staleness the design explicitly accepts for global top-N (§5's tradeoff table). Critically, the player's **own** `ZRANK` on their owning shard reflects the update **immediately** (§3's read-your-writes guarantee) — only the *global, merged* view lags, which is invisible to a player checking their own rank.
 
 **Q: How does a leaderboard reset at a season boundary without losing historical data?**
+**Short:** Archive the season key to the durable store as final standings, then start writing to a new season key; no special reset operation is needed.
 A: The season's sorted-set key (e.g., `leaderboard:season:12`) is **archived** to the durable store (§4.5) as "Season 12 Final Standings" — a snapshot of every player's final composite key and rank — and then either left to TTL-expire or explicitly deleted from the in-memory tier. A fresh, empty `leaderboard:season:13` begins accepting `ZADD`s with the first score update of the new season (§4.4) — no special "reset" operation is needed beyond starting to write to a new key name. Players querying "Season 12 results" after the rollover are served from the durable archive, not the (now-deleted) live ZSET — a different code path than live leaderboard queries, but a much lower-traffic one.
 
 **Q: What happens if a player's score *decreases* — is that supported?**
+**Short:** Yes, ZADD moves a member to any new value, higher or lower; the real question is whether the product allows decreases and which sort direction applies.
 A: Yes — `ZADD` simply repositions the member to its new composite-key value (§4.1), regardless of whether that value is higher or lower than before; the skip list doesn't care about direction, only relative order. The product question is *whether* decreases should be allowed at all: for cumulative-XP-style scores, a decrease might represent a penalty (anti-cheat rollback, a disconnection penalty) and is legitimate; for "personal best" style leaderboards (e.g., fastest lap time, where lower is better — note the sort *direction* itself differs), a "decrease" in the underlying score is actually an *improvement* and the composite-key encoding (§4.3) would need its high-bits ordering inverted accordingly. Either way, the mechanics are identical — only the application-level interpretation of "did this update represent an improvement" changes.
 
 **Q: How do you handle a player who appears in the global top-K merge twice, or not at all, due to a race between shard updates and the merge cycle?**
+**Short:** A player cannot appear twice because each player lives on exactly one shard, but can be missing for one cycle if they rose after their shard was read.
 A: A player can never appear **twice** — each player belongs to exactly one shard by `hash(playerId)` (§4.2), and a shard's `getTopN` returns each member at most once. A player **can** transiently be **missing** from a merge cycle's output if their score crossed into top-N territory on their shard *after* that shard was already read for the current cycle — they'll appear in the *next* cycle (1-2 seconds later). This is the same staleness window discussed above, not a distinct correctness bug — the merge is never "wrong," only "as of `T-1to2sec`."
 
 **Q: Why not just use a database with an index on `score` and run `ORDER BY score DESC LIMIT 100` for the top-N?**
+**Short:** At 500K top-N reads per second you need a cache anyway, and a SQL rank lookup needs a COUNT over higher scores with no O(log N) equivalent.
 A: This works for small leaderboards or low read volume, but at the §2 scale (500K top-N req/sec), even a perfectly-indexed `ORDER BY ... LIMIT` query executed half a million times per second would require either an enormous read-replica fleet or a caching layer in front of it — at which point you've reconstructed the Top-N Cache (§3) anyway, just with a slower path to populate it. The bigger issue is **`ZRANK`-equivalent rank lookups**: "what's my rank" via SQL requires `SELECT COUNT(*) FROM leaderboard WHERE score > ?`, which is `O(N)` (or requires a maintained rank column, which itself requires `O(N)` updates whenever a score change shifts other players' ranks) — there's no SQL-native equivalent to a skip list's `O(log N)` rank computation (§5's comparison table).
 
 **Q: Two players are tied at the exact same achievement timestamp (down to the second) — does the tiebreaker scheme still work?**
-A: The 24-bit tiebreaker (§4.3) has **1-second resolution** — two players reaching the same score in the same second would produce the **same composite key**, reintroducing a tie at the storage layer. In practice this is handled by extending the tiebreaker's precision (e.g., using milliseconds and a 34-bit tiebreaker field, adjusting the score field's bit-width accordingly) or by adding a final, guaranteed-unique tiebreaker (player ID itself) as a third encoding tier — the bit-packing approach (§4.3) generalizes to as many tiebreaker levels as needed, as long as the total fits within the sort key's bit width and each level's range is sized to avoid realistic collisions.
+**Short:** No, at 1-second resolution two same-second players get the same key; add a finer timestamp or a unique player-ID tier inside the bit budget.
+A: The 24-bit tiebreaker (§4.3) has **1-second resolution** — two players reaching the same score in the same second would produce the **same composite key**, reintroducing a tie at the storage layer. In practice this is handled by extending the tiebreaker's precision (e.g., using milliseconds and a 34-bit tiebreaker field, which leaves only 19 bits of score inside a Redis double's 53-bit exact-integer range) or by adding a final, guaranteed-unique tiebreaker (player ID itself) as a third encoding tier — the bit-packing approach (§4.3) generalizes to as many tiebreaker levels as needed, as long as the total fits within the sort key's bit width and each level's range is sized to avoid realistic collisions.
 
 **Q: How would you support "friend leaderboards" (rank among just my friends) without redesigning the core system?**
+**Short:** Look up each friend's score with point lookups on the owning shards and sort the small list in application code; the core ranking system does not change.
 A: This is explicitly out of scope (§1) for the core design, but the primitives here compose naturally: fetch the player's friend list (from a separate social-graph service), look up each friend's composite key via the owning shards' hash-table side-structure (`ZSCORE`-equivalent, `O(1)`), and sort the resulting small list (typically tens to low-hundreds of friends) in application code — no leaderboard-side changes needed, because "friend leaderboard" is a **client-side aggregation over a small number of point lookups**, not a new ranking structure. This is a good example of recognizing when a feature *doesn't* need to touch the core sharded ranking system at all.
 
 **Q: What's the failure mode if the shard count `N` needs to change (e.g., from 16 to 32 shards)?**
+**Short:** With modulo hashing nearly every player changes shard; consistent hashing moves only about 1/N_new of keys, and a season boundary is a good time to reshard.
 A: Changing `N` changes `hash(playerId) % N` for every player — without consistent hashing, this remaps nearly every player to a different shard simultaneously, requiring a full data redistribution. The mitigation is the same consistent-hashing-with-virtual-nodes approach used in [`./design_key_value_store.md`](./design_key_value_store.md) §4.1: adding shards only remaps `~1/N_new` of the keyspace rather than nearly all of it. For a leaderboard specifically, a resharding event is also a natural opportunity to do it **at a season boundary** (§4.4) — since seasonal leaderboards reset anyway, the new season can simply launch on the new shard count, with only the all-time leaderboard requiring an online migration.
 
 **Q: How would you extend this design to support a "percentile" display — e.g., "you're in the top 5% of players"?**
+**Short:** Divide the player's global rank by the total player count summed across shards, refreshed on the top-N cache cycle, since percentile tolerates seconds of staleness.
 A: Percentile is a derived statistic from two numbers the design already produces cheaply: the player's global rank (`approximateGlobalRank`, §4.2) and the total player count (`size()` summed across shards, §4.1). `percentile = 100 * (1 - rank / totalPlayers)` — for a player ranked 500,000th out of 100M, that's `100 * (1 - 0.005)` = 99.5th percentile, i.e., "top 0.5%." The only subtlety is *which* `totalPlayers` to use: the count of players who have *ever* recorded a score on this leaderboard (a stable denominator, simple to compute) versus the count of players *currently active this season* (a more meaningful but constantly-shifting denominator) — most products use the former for stability and recompute it on the same cycle as the Top-N cache refresh (§5), since percentile, like global rank, tolerates a few seconds of staleness.
 
 ---

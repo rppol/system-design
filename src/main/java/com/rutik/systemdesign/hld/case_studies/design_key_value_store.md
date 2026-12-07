@@ -135,6 +135,8 @@ The foundational question every request answers first: **given `hash(key)`, whic
 
 **Virtual nodes (vnodes)** solve a second problem: with only one ring-position per physical node, the *size* of the keyspace segment each node owns depends entirely on the random gap between adjacent hash positions — some nodes end up owning much larger segments than others purely by chance, and this gets worse on a heterogeneous cluster where some machines have more capacity than others. By giving each physical node **128-256 virtual positions** scattered around the ring, the law of large numbers smooths out the per-node share to within a few percent of the ideal `1/numNodes`, and a node with double the capacity can simply be assigned twice as many vnodes.
 
+Cassandra 4.0 cut its default `num_tokens` from 256 to 16. With hundreds of random tokens per node, every node shares some range with almost every other node, so any two nodes down at once can take a range below quorum, and repair has to walk many small ranges. Cassandra 4.0 pairs the lower count with a token allocator (`allocate_tokens_for_local_replication_factor`) that places each new node's 16 tokens for even ownership instead of at random. This design keeps 128-256 vnodes to show the smoothing math, but a production Cassandra cluster starts from 16.
+
 ```java
 package com.rutik.systemdesign.hld.case_studies.kvstore;
 
@@ -322,7 +324,7 @@ public class QuorumCoordinator {
             replica -> replicaClient.getFromReplica(replica, key),
             "get");
         if (!fanout.success()) {
-            return ReadResult.failure(fanout.acks(), readQuorum);
+            return ReadResult.failure(fanout.collectedValues(), readQuorum);
         }
         List<VersionedValue> versions = fanout.collectedValues();
         return ReadResult.success(versions); // reconciliation happens one layer up (§4.3)
@@ -361,9 +363,11 @@ public class QuorumCoordinator {
                     // remaining in-flight futures continue on the executor —
                     // their results feed read repair (§4.4) and hinted
                     // handoff (§4.5) bookkeeping rather than being discarded.
-                    return WriteResult.success(acks, replicationFactor);
+                    return WriteResult.success(acks, quorum);
                 }
-            } catch (InterruptedException | ExecutionException e) {
+            } catch (ExecutionException e) {
+                // one replica's RPC threw: count it as a missing ack and keep waiting for the rest
+            } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
             }
@@ -544,7 +548,7 @@ public final class VectorClock {
 }
 ```
 
-In practice, when a `get` returns multiple **CONCURRENT** versions (siblings), the coordinator returns all of them to the application — for many use cases (shopping carts, set-like data) the application can merge siblings semantically (union the cart items), and the *next* write carries a vector clock that is the **merge** of all the siblings' clocks, which causally dominates all of them and collapses the sibling set back to one version. DynamoDB's original design and Riak both expose siblings this way; Cassandra instead defaults to LWW with millisecond timestamps (plus a tie-breaker), trading away sibling-based conflict detection for simplicity (§5).
+In practice, when a `get` returns multiple **CONCURRENT** versions (siblings), the coordinator returns all of them to the application — for many use cases (shopping carts, set-like data) the application can merge siblings semantically (union the cart items), and the *next* write carries a vector clock that is the **merge** of all the siblings' clocks, which causally dominates all of them and collapses the sibling set back to one version. Amazon's original Dynamo (the 2007 paper) and Riak both expose siblings this way; Cassandra instead resolves every conflict with per-cell LWW on microsecond timestamps (ties go to the larger value), trading away sibling-based conflict detection for simplicity (§5).
 
 ### 4.4 Anti-Entropy — Merkle Trees and Read Repair
 
@@ -760,7 +764,7 @@ The practical takeaway for capacity planning (§10): a multi-DC deployment rough
 | Detects true concurrency | Yes — concurrent writes are surfaced as siblings, nothing is silently dropped | No — concurrent writes are resolved by timestamp comparison alone |
 | Failure mode | Sibling explosion if many nodes write the same key without reconciling (requires pruning policy) | **Silent data loss** when clocks are skewed or two writes are truly concurrent (War Story 2, §9) |
 | Application complexity | Higher — application may need to merge siblings | Lower — the store always returns exactly one value |
-| Used by | Original Dynamo paper, Riak | Cassandra (default; can be paired with client-supplied timestamps or, increasingly, hybrid logical clocks) |
+| Used by | Original Dynamo paper, Riak | Cassandra and ScyllaDB (the only resolution mode, per cell; clients may supply their own `USING TIMESTAMP`), DynamoDB global tables in MREC mode |
 
 ### Virtual Nodes vs. Fixed (Single-Token) Partitioning
 
@@ -770,7 +774,7 @@ The practical takeaway for capacity planning (§10): a multi-DC deployment rough
 | Rebalance granularity when adding a node | Many small, scattered range transfers from many existing nodes (§10) | One large contiguous range transfer from a single neighbor |
 | Anti-entropy parallelism | High — hundreds of independent small Merkle-tree ranges per node | Low — one large range per node, harder to parallelize repair |
 | Operational complexity | Slightly higher (more metadata: which physical node owns which of its 256 token ranges) | Simpler mental model (one node = one contiguous range) |
-| Used by | Cassandra (default), DynamoDB (internally), Riak | Early Cassandra versions (pre-1.2 default), some simpler sharded systems |
+| Used by | Cassandra (default since 1.2), Riak (fixed ring partitions), ScyllaDB | Early Cassandra versions (pre-1.2 default), some simpler sharded systems |
 
 ### Sloppy Quorum vs. Strict Quorum
 
@@ -800,7 +804,7 @@ Most Dynamo-lineage systems default to sloppy quorum cluster-wide but expose a p
 | System | Origin | Conflict Resolution | Default Consistency Posture | Notable At-Scale Users |
 |---|---|---|---|---|
 | DynamoDB | Amazon (managed) | LWW (timestamp-based) in global tables' default MREC mode | Eventually consistent by default; strongly consistent reads optional in-Region, MRSC optional across Regions | Amazon retail, countless AWS customers |
-| Cassandra | Facebook (open-source) | LWW (default), pluggable | Tunable per query (`ONE`, `QUORUM`, `ALL`) | Netflix, Apple, Instagram |
+| Cassandra | Facebook (open-source) | LWW per cell (microsecond timestamps) | Tunable per query (`ONE`, `QUORUM`, `ALL`) | Netflix, Apple, Instagram |
 | Riak | Basho (open-source) | Vector clocks + siblings | Tunable `N`/`W`/`R` per bucket | Comcast, legacy Riak deployments |
 | Voldemort | LinkedIn (open-source) | Vector clocks (Dynamo-derived) | Tunable per store | LinkedIn (historically) |
 | ScyllaDB | ScyllaDB Inc. (open-source/commercial) | LWW (Cassandra-compatible) | Tunable per query (Cassandra-compatible) | Discord, Comcast, Samsung |
@@ -968,51 +972,67 @@ This table is the artifact a capacity-planning review actually produces: every r
 ## 11. Interview Discussion Points
 
 **Q: Why is DynamoDB described as "eventually consistent" if it also supports strongly-consistent reads?**
+**Short:** Eventually consistent is the default read and the replication model, while ConsistentRead=true is a per-request choice to pay more latency to read from the partition leader.
 A: "Eventually consistent" describes the *default* and the *underlying replication model*, not an absolute limit on every API call. DynamoDB's `GetItem` defaults to an eventually-consistent read (query one replica, cheaper and lower-latency), but `ConsistentRead=true` routes the read to the partition's current leader, returning the latest acknowledged write at the cost of higher latency and reduced availability if that leader is unreachable. The underlying replication is still asynchronous/quorum-based (§4.2) — "strongly consistent reads" is a *per-request* choice to pay more to talk to the authoritative replica, not a cluster-wide consistency guarantee that overrides the AP design.
 
 **Q: What does `W + R > N` actually guarantee — and what does it NOT guarantee?**
+**Short:** It guarantees every read quorum shares at least one replica with every write quorum, but not linearizability, and sloppy-quorum substitutes can break the overlap.
 A: It guarantees that any read quorum and any write quorum for the same key **share at least one replica in common**, so a `get` is guaranteed to contact at least one node that has the most recent successful `put`'s data (§4.2). It does **not** guarantee linearizability: two reads issued moments apart can still observe different "winners" if a write is still propagating and each read happens to overlap with a different subset of replicas, and it does not protect against **sloppy quorum** substitutions (§4.2) — if a write's `W` acknowledgments came partly from non-designated substitute nodes (because designated replicas were down), a read that only contacts the *designated* replicas might not overlap with that write until hinted handoff completes.
 
 **Q: Sloppy quorum vs. strict quorum — what's the availability/consistency tradeoff?**
+**Short:** A strict quorum counts only the key's designated replicas and fails when too few are up, while a sloppy quorum borrows the next healthy nodes and trades overlap for availability.
 A: A strict quorum only counts acknowledgments from the key's `N` *designated* replicas (per the hash ring, §4.1) — if fewer than `W`/`R` of those specific nodes are reachable, the operation fails outright, even if other healthy nodes exist. A sloppy quorum allows the coordinator to substitute the next healthy node(s) on the ring when designated replicas are down, paired with hinted handoff (§4.5) to later deliver the data to its rightful owner. Sloppy quorum maximizes availability (the operation almost always succeeds if *any* `W`/`R` nodes are reachable) at the cost of temporarily weakening the `W+R>N` overlap guarantee above — strict quorum is the opposite tradeoff, favoring "fail loudly" over "succeed somewhere and reconcile."
 
 **Q: Vector clocks vs. LWW — when does each cause data loss?**
+**Short:** LWW silently drops one of two concurrent or clock-skewed writes, while vector clocks keep both as siblings and lose data only if the application merges them naively.
 A: LWW causes data loss whenever two writes are **truly concurrent** (or appear so due to clock skew, War Story 2) — the timestamp comparison picks one "winner" and the other write's data vanishes with no record it existed. Vector clocks don't lose data in the same way: concurrent writes are detected as **siblings** and both are preserved until explicitly merged (§4.3) — but vector clocks can cause a *different* kind of "loss" if the sibling-resolution policy is naive (e.g., an application that only reads `siblings.get(0)` and ignores the rest is functionally doing LWW anyway, just with extra steps). The practical guidance: LWW is fine for data where losing a rare concurrent write is acceptable (a "last viewed timestamp"); vector clocks (or an LWW variant with HLCs, War Story 2's fix) are needed where every write matters (financial-adjacent fields, anything a user would notice disappearing).
 
 **Q: Why do virtual nodes matter, especially for a heterogeneous cluster?**
+**Short:** Many small vnode positions per node smooth ownership toward 1/numNodes, let bigger machines take more vnodes, and spread rebalance work across many sources.
 A: Without vnodes, each physical node owns exactly one contiguous arc of the hash ring, and the *size* of that arc is essentially random — some nodes get a disproportionately large share of the keyspace purely by chance, creating hotspots. Virtual nodes (§4.1) give each physical node 128-256 small, scattered positions, so the law of large numbers smooths ownership to near-`1/numNodes` regardless of random placement, and a higher-capacity node can simply be assigned more vnodes proportionally. The secondary benefit (§10) is rebalancing smoothness: adding a node redistributes many small chunks from many sources rather than one large chunk from one source.
 
 **Q: Hinted handoff vs. read repair — what's the difference, and do you need both?**
+**Short:** Hinted handoff forwards writes missed during an outage, read repair fixes keys that get read, and you need both plus Merkle-tree anti-entropy for keys neither touches.
 A: Both repair under-replication, but on different triggers and timescales. Hinted handoff (§4.5) is **write-triggered and proactive**: when a designated replica is down at write time, a substitute node holds the data and forwards it the moment the replica recovers — fast, but only covers writes that happened *during* the outage. Read repair (§4.4) is **read-triggered**: whenever a `get`'s replicas disagree, the coordinator pushes the reconciled value to stale replicas — but only for keys that are actually read afterward. Yes, you need both, plus Merkle-tree anti-entropy (§4.4) as the backstop for keys that are neither written-during-an-outage nor read afterward — War Story 1 is what happens when you rely on read repair alone and anti-entropy's cycle time is too slow.
 
 **Q: Walk through the gossip protocol mechanics — how does a node learn that a far-away peer just failed?**
+**Short:** Each node swaps heartbeat state with a few random peers every second, so news of a failure spreads transitively in about O(log N) rounds, a few seconds on 500 nodes.
 A: Each node periodically (e.g., every second) exchanges a compact state summary — `{nodeId: (heartbeatCounter, timestamp, status)}` — with one or a few randomly chosen peers (§4.5). Gossip is **transitive**: if `A` gossips with `B`, `B` now knows everything `A` knew, including `A`'s most recent information about `C`, `D`, etc., even if `B` has never directly gossiped with them. This means information propagates through an `N`-node cluster in roughly `O(log N)` rounds — for a 500-node cluster, a handful of seconds. A node is marked `SUSPECT` when its heartbeat counter hasn't advanced (as observed transitively) for longer than expected, and `DOWN` after a further threshold; production systems often use a Phi Accrual Failure Detector that adapts the threshold to each node's historical heartbeat-timing variance rather than a fixed timeout.
 
 **Q: What's the Merkle-tree repair cost for a vnode range with no divergence vs. one with significant divergence?**
+**Short:** With no divergence the root hashes match and repair costs one hash comparison, while heavy divergence costs time proportional to the divergent data that must stream.
 A: For a range with **no divergence**, the cost is essentially **one hash comparison** — the root hashes of both replicas' Merkle trees match, and the comparison terminates immediately, regardless of how many keys the range contains (§4.4). For a range with **significant divergence** (e.g., after an extended outage), the comparison recurses down the tree wherever hashes differ, and at the leaves, the actual divergent key-value pairs must be **streamed** between replicas — the cost becomes proportional to the *amount of divergent data*, not the total range size. This is why anti-entropy is cheap in steady state (mostly root-hash comparisons) but can spike sharply after an extended outage (§8's repair-storm runbook) — the divergence accumulated during the outage must now be streamed, not just hashed.
 
 **Q: How does the system handle adding a new node to the cluster?**
+**Short:** The new node claims its vnode positions and streams each slice from the old owner, which keeps serving that range until the transfer finishes, so there is no availability gap.
 A: The new node is assigned its share of vnode positions on the ring (§4.1) — for a cluster targeting 256 vnodes/node, the new node "claims" 256 positions, each taking over a small slice of keyspace previously owned by whichever node held the adjacent position. For each claimed slice, the new node streams the relevant data from the node that previously owned it (§10: ~0.6 TB total for a 500-node cluster, in ~256 chunks of ~2.3 GB each). During the transfer, the *old* owner continues serving reads/writes for that range (it remains in the replica set until the transfer completes and gossip propagates the new ownership), so there's no availability gap — the new node simply becomes an additional/replacement replica once it's caught up.
 
 **Q: How does the system handle removing a node — planned decommission vs. unplanned failure?**
+**Short:** A planned decommission streams data out first and keeps N copies, while an unplanned failure leaves ranges at N-1 until the node returns or an operator runs removeNode.
 A: **Planned decommission**: the node streams all the data it owns to the nodes that will take over its vnode ranges *before* leaving the ring, so replication factor `N` is maintained throughout — no window of under-replication. **Unplanned failure**: the node disappears immediately; gossip (§4.5) marks it `DOWN`, sloppy quorum (§4.2) routes its traffic to substitute nodes with hinted handoff (§4.5) queuing writes for it, and the cluster is **under-replicated** (`N-1` instead of `N` for its key ranges) until either the node recovers (hints drain) or an operator runs `removeNode` (§4.1) to permanently reassign its ranges and trigger anti-entropy (§4.4) to bring the new replicas up to `N`.
 
 **Q: What happens if a replica is *permanently* down and nobody runs `removeNode`?**
+**Short:** Its ranges run at N-1 copies indefinitely, so quorums still work but one more failure breaks them, and hints expire, until removeNode restores full replication.
 A: Every key whose replica set includes the dead node is permanently running at `N-1` effective replicas for that slot — quorum operations still work as long as `W`/`R` can be satisfied by the remaining `N-1` (e.g., `N=3, W=2, R=2` still has 2 healthy replicas to draw from), but the **safety margin is gone**: a second failure among that key's remaining replicas now drops below quorum entirely. Hinted handoff (§4.5) will queue writes for the dead node indefinitely (or until the hint TTL expires, after which those writes are simply lost *for that replica* — though still present on the other `N-1`). The operational fix is always the same: `removeNode` (§4.1) reassigns the dead node's vnode ranges to other nodes and triggers anti-entropy to restore full `N`-way replication — leaving a dead node "in the ring" indefinitely is a latent risk that compounds with every additional failure.
 
 **Q: A client reads a key twice in quick succession and gets two different values, neither of which is an error — what's happening?**
+**Short:** It is eventual consistency working as designed: with R less than N, each read can hit a different replica subset before the replicas converge.
 A: This is eventually-consistent reads working as designed (§5, §11's first question). With `R < N` (e.g., `R=2, N=3`), each `get` only needs to query 2 of the 3 replicas, and *which* 2 respond depends on transient latency/load — if the replicas haven't fully converged yet (a write is still propagating, or read repair/anti-entropy hasn't caught up), two different `R`-sized subsets can return two different "most recent" values. This is expected behavior for an AP system and is the direct tradeoff for the availability/latency benefits of `R < N` — applications that cannot tolerate this either use `R = N` (slower, less available, but every read sees every replica) or design for idempotent/commutative operations that are correct regardless of read order.
 
 **Q: How would you extend this design to support secondary indexes (e.g., "find all users with `status = active`")?**
+**Short:** A secondary index is a second key-value mapping kept in sync with the data, so it brings back a multi-key consistency problem and index updates are not atomic with writes.
 A: The pure key-value model (§1) has no native support for this — a secondary index is itself a separate key-value mapping (`indexKey -> set of primary keys`) that must be kept in sync with the primary data, which reintroduces a multi-key consistency problem this design explicitly avoids (§1's out-of-scope). Cassandra's wide-column extension (cross-ref [`../../database/wide_column_databases/wide_column_databases.md`](../../database/wide_column_databases/wide_column_databases.md)) layers secondary indexes and materialized views on top of the same partitioning/replication core (§4.1-§4.2), with the caveat that secondary-index consistency inherits the same eventual-consistency characteristics as everything else — an index update and the primary write it corresponds to are not atomic.
 
 **Q: Compare this design's failure-detection approach to a CP system using ZooKeeper.**
+**Short:** Gossip gives decentralized, eventually consistent membership with no single point of failure, while ZooKeeper gives one consistent answer but is a critical dependency.
 A: This design uses gossip (§4.5) — fully decentralized, every node independently arrives at (eventually consistent) beliefs about every other node's status, with no single source of truth and no single point of failure for membership itself. A CP system (§5) instead relies on a small **consensus-based metadata service** (ZooKeeper for HBase, Chubby for Bigtable, cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)) that maintains an authoritative, strongly-consistent view of which node owns which key range — region-server failure is detected by that service (typically via session timeout on an ephemeral node), and region reassignment is a coordinated, serialized operation. The tradeoff is exactly the CAP tradeoff: gossip has no single point of failure but only provides *eventually* consistent membership views (two nodes can briefly disagree about whether a third is up), while the ZooKeeper-style approach provides a single consistent answer but makes the metadata service itself a (small, carefully-engineered) critical dependency.
 
 **Q: Your monitoring shows hinted-handoff queue depth growing without bound on several nodes — what do you check first?**
+**Short:** First check whether the destination nodes are really down or only slow, then suspect a too-tight handoff throttle or a destination that cannot absorb hint replay.
 A: First, check whether the nodes those hints are *destined for* are actually down or just slow (§8's runbook) — gossip should have marked them `DOWN` if truly unreachable, in which case unbounded queue growth on their neighbors is *expected* during the outage and the question becomes "how long until the hint TTL expires and we lose durability for these writes" (§10). If the destination nodes appear `UP` in gossip but hints aren't draining, suspect a problem with the handoff mechanism itself — e.g., the handoff throttle is set so conservatively that drain rate is slower than accumulation rate even for a healthy destination, or the destination is `UP` for gossip purposes but its storage engine is unable to keep up with the combination of normal traffic plus incoming hint replay (a secondary overload, not the original failure).
 
 **Q: How do you decide what to set N, W, and R to for a new use case on this cluster?**
+**Short:** Start at N=3 with W=R=2 for overlap, shift W and R toward the read or write side to fit the workload, and never let W+R fall to N or below where stale reads matter.
 A: Start from `N=3` as the default (tolerates 1 node failure with `W=R=2` still satisfiable, and 2 failures are rare enough that `N=3` is the standard industry default) unless the data's value justifies more replicas (financial records sometimes use `N=5`). Then choose `W` and `R` based on the read/write ratio and latency sensitivity from §2-style estimation: a write-heavy, latency-sensitive workload (e.g., activity logging) might use `W=1` (fast writes, accept some risk of loss on immediate node failure) with `R=3` to compensate on the read side; a read-heavy workload needing freshness (e.g., inventory counts) might use `W=2, R=2` (the balanced default, guaranteeing overlap per §4.2) or even `W=3, R=1` if writes are rare and reads must be fast. The one combination to avoid is `W+R <= N` for any data where staleness has real consequences — it gives up the overlap guarantee entirely for a latency gain that `W=R=2` with `N=3` usually achieves anyway.
 
 ---

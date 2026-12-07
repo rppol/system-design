@@ -98,7 +98,7 @@ It's tempting to durably log every ingested update the way [Uber](./design_uber.
 ### Client-Side Battery and Network Budget — the Constraint Every Other Case Study in This Section Ignores
 - **Per-device daily update volume**, using §2's motion split against a representative 8 in-motion hours / 16 stationary hours: `8h x 3600s / 30s = 960` in-motion updates + `16h x 3600s / 240s = 240` stationary updates = **~1,200 outbound location updates/day/device**.
 - **Payload size**: lat (8B) + lng (8B) + accuracy (4B) + timestamp (8B) ~= 28 bytes of field data, plus WebSocket frame and TLS record overhead (~20-30 bytes amortized) -> **~55-60 bytes on the wire per update**. Daily outbound: `1,200 x 60B ~= 72 KB/day` — trivial against any mobile data plan.
-- **Inbound (receiving friends' updates)**: with 6 online friends averaging the same motion mix, a connected device receives on the order of **600-800 pushes/day**, another **35-50 KB/day** — combined, the entire feature's data cost is comfortably under 200 KB/day per active device, which is why **bandwidth is never the client-side constraint that matters here — battery is** (§4.g quantifies why).
+- **Inbound (receiving friends' updates)**: with 6 online friends averaging the same motion mix, a device connected all day receives up to `6 x 1,200 = ~7,200` pushes/day before §4.e's suppression drops the ones with no material movement, at most **~430 KB/day** at 60 bytes each. Combined, the entire feature's data cost stays near or under half a megabyte per day per active device, which is why **bandwidth is never the client-side constraint that matters here — battery is** (§4.g quantifies why).
 
 ### Peak vs. Average — Load Is Not Flat Across the Day Either
 §2's 137,500 updates/sec and 825,000 deliveries/sec are 24-hour weighted averages, not a flat rate — the *in-motion* fraction of the connected population is itself diurnal, concentrated in commute windows (roughly 7-9am and 5-7pm local time) rather than spread evenly. If the in-motion share doubles from the assumed 25% to 50% during a commute peak (plausible — far more of the connected population is actually walking or driving during those two hours than at 3am), both the ingest and fan-out figures move with it, since the motion-weighted-average formula in §2 is linear in the in-motion fraction: `0.50 x (1/30) + 0.50 x (1/240) ~= 0.0188` updates/sec/user, **~1.6x** the 24-hour blended average of 0.01146. **Provisioning off the 24-hour average, the same trap [Flash-Sale Ticketing](./design_flash_sale_ticketing.md) §2 calls out for its own edge/CDN tier**, would under-provision the gateway and Pub/Sub tiers for exactly the two-hour windows, twice a day, when this feature is most actively used — commute-time headroom, not the 24-hour average, is the number §10's sizing should actually be checked against.
@@ -116,13 +116,13 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    clientA(["Friend A<br/>mobile client"]) -->|"WS update<br/>30s-4min"| gwA["Connection<br/>gateway<br/>sticky-routed"]
-    gwA --> ingest["Location<br/>ingest service"]
+    clientA(["Friend A<br/>mobile client"]) -->|"WS update<br/>30s-4min"| gwA("Connection<br/>gateway<br/>sticky-routed")
+    gwA --> ingest("Location<br/>ingest service")
     fg[("Friend graph<br/>+ consent")] -.->|"mutual + ghost<br/>mode check"| ingest
     ingest --> store[("Live location<br/>store, TTL<br/>Redis")]
     ingest -->|"PUBLISH<br/>loc:userA"| pubsub{{"Pub/Sub<br/>fan-out"}}
-    pubsub -->|"SUBSCRIBE<br/>loc:userA"| gwB["Connection<br/>gateway<br/>friend B shard"]
-    pubsub -->|"SUBSCRIBE<br/>loc:userA"| gwC["Connection<br/>gateway<br/>friend C shard"]
+    pubsub -->|"SUBSCRIBE<br/>loc:userA"| gwB("Connection<br/>gateway<br/>friend B shard")
+    pubsub -->|"SUBSCRIBE<br/>loc:userA"| gwC("Connection<br/>gateway<br/>friend C shard")
     store -.->|"precision<br/>reduction"| gwB
     store -.->|"precision<br/>reduction"| gwC
     gwB --> clientB(["Friend B<br/>mobile client"])
@@ -261,7 +261,7 @@ public final class AdaptiveLocationScheduler {
 
 The publish call in §4.b does not know or care how many subscribers exist on `loc:{userId}` — that is precisely what makes Pub/Sub the right primitive here rather than, say, a database write each recipient polls: **fan-out cost is paid once, by the broker, proportional to actual online friend-count (§2's ~6 average), not by the publisher iterating a list.**
 
-```
+```text
 PUBLISH loc:userA {"lat":37.7750,"lng":-122.4193,"ts":1735689600,"accuracy":"precise"}
 ```
 
@@ -406,7 +406,7 @@ print(f"self   geohash7={gh_self}   friend geohash7={gh_friend}   true distance=
 
 **Actual output of this script, run as-is:**
 
-```
+```text
 self   geohash7=9q8yyk8   friend geohash7=9q8yykb   true distance=13.0 m
 ```
 
@@ -425,11 +425,14 @@ nine = neighbors(gh_self, PRECISION)
 candidate_ids = [fid for gh in nine for fid in cell_members.get(gh, [])]
 mutual_friends = {"friend_42", "friend_99"}  # this viewer's actual consented friend graph
 result = [(fid, round(dist, 1)) for fid in candidate_ids if fid in mutual_friends and dist <= 100]
+print(f"9-cell block ({len(nine)} cells): {sorted(nine)}")
+print(f"raw candidates across 9-cell block: {candidate_ids}")
+print(f"final result (friend-filtered, radius<=100m): {result}")
 ```
 
 **Actual output:**
 
-```
+```text
 9-cell block (9 cells): ['9q8yyhr', '9q8yyhx', '9q8yyhz', '9q8yyk2', '9q8yyk3', '9q8yyk8', '9q8yyk9', '9q8yykb', '9q8yykc']
 raw candidates across 9-cell block: ['friend_42']
 final result (friend-filtered, radius<=100m): [('friend_42', 13.0)]
@@ -462,7 +465,7 @@ The point of bucketing by default is specifically **anti-triangulation**: a view
 
 ### (g) The Battery Budget — Why the Client Design Is Not an Afterthought
 
-§2 already showed the wire-bandwidth cost of this feature is trivial (well under 200KB/day). The real cost is that **acquiring a GPS fix wakes radios that idle-power modes deliberately keep asleep**, and that wake cost is paid once per fix regardless of how small the resulting payload is — sending 1,200 fixes/day at 60 bytes each is not "1,200 x 60 bytes of battery cost," it is roughly 1,200 radio-wake events, each dominated by acquisition and settling time, not transmission time. This is why the adaptive interval (§4.b) is a battery lever, not a bandwidth one: halving the stationary-state update rate from every 4 minutes to every 8 minutes barely moves §2's already-trivial data usage, but it roughly halves the number of GPS wake events during the 75% of the day this design assumes users are stationary.
+§2 already showed the wire-bandwidth cost of this feature is trivial (about half a megabyte a day at most). The real cost is that **acquiring a GPS fix wakes radios that idle-power modes deliberately keep asleep**, and that wake cost is paid once per fix regardless of how small the resulting payload is — sending 1,200 fixes/day at 60 bytes each is not "1,200 x 60 bytes of battery cost," it is roughly 1,200 radio-wake events, each dominated by acquisition and settling time, not transmission time. This is why the adaptive interval (§4.b) is a battery lever, not a bandwidth one: halving the stationary-state update rate from every 4 minutes to every 8 minutes barely moves §2's already-trivial data usage, but it roughly halves the number of GPS wake events during the 75% of the day this design assumes users are stationary.
 
 Two platform-native mechanisms make the adaptive policy possible without hand-rolled sensor fusion, and this design uses the current, non-deprecated form of each:
 
@@ -628,7 +631,7 @@ It's also worth noting what these five examples *don't* converge on, since a rea
 |---|---|---|
 | Persistent connections | WebSocket via a Netty/Node-based gateway, or a managed service | See [`../realtime_updates/realtime_updates.md`](../realtime_updates/realtime_updates.md) §11 for the full transport comparison; not re-derived here. |
 | Sticky routing | Consistent hash ring over `userId`, per [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md) | Keeps reconnects landing on the same gateway instance where possible, preserving subscription state. |
-| Live-location store | **Valkey** (Linux Foundation fork) or Redis for the TTL hash records (§4.d) | Both AWS ElastiCache and Google Cloud Memorystore default new clusters to Valkey; Redis moved to AGPLv3 as of Redis 8 (May 2025) — the licensing distinction affects procurement, not the `HSET`/`EXPIRE` mechanics this design relies on (see [Flash-Sale Ticketing](./design_flash_sale_ticketing.md) §7 for the same note in more depth). |
+| Live-location store | **Valkey** (Linux Foundation fork) or Redis for the TTL hash records (§4.d) | AWS ElastiCache and Google Cloud Memorystore both offer Valkey as a managed engine, and Redis 8 (May 2025) added AGPLv3 as a license option — the licensing distinction affects procurement, not the `HSET`/`EXPIRE` mechanics this design relies on (see [Flash-Sale Ticketing](./design_flash_sale_ticketing.md) §7 for the same note in more depth). |
 | Fan-out broker | Redis/Valkey Pub/Sub | At-most-once, no backlog for a disconnected subscriber — the correct tradeoff for §5's reasoning; see [`../message_queues/message_queues.md`](../message_queues/message_queues.md) for when a durable-queue alternative would be the right call instead. |
 | Geo cell-key encoding | Geohash (simplicity, string-prefix neighbor lookup) or S2/H3 (uniform-adjacency, per [Uber](./design_uber.md) §7's reasoning for switching) | Either works for §4.e's suppression/precision use — this design doesn't need H3's uniform-neighbor property as urgently as Uber's dispatch matching does, since precision tiers (§4.f) are coarse enough to absorb ordinary geohash corner distortion. |
 | Friend graph / consent store | A relational store (PostgreSQL/MySQL) or a graph-native store, read-through cached | Low write rate (friend adds/removes, consent toggles are rare relative to §2's location-update rate) — optimized for correctness and read latency, not throughput. |
@@ -703,7 +706,7 @@ Splitting privacy/security on-call from the general on-call rotation, rather tha
 
 ## 9. Common Pitfalls & War Stories
 
-Both stories below are **composite, illustrative incidents** — recurring failure patterns across location-sharing systems of this shape, written as concrete narratives with quantified impact derived from this design's own §2/§4 arithmetic, in the same spirit as [Flash-Sale Ticketing](./design_flash_sale_ticketing.md) §9's own disclaimer. §6 above carries this design's sourced, named-company facts; these two do not claim to be verbatim accounts of any single company's specific incident.
+The three stories below are **composite, illustrative incidents** — recurring failure patterns across location-sharing systems of this shape, written as concrete narratives with quantified impact derived from this design's own §2/§4 arithmetic, in the same spirit as [Flash-Sale Ticketing](./design_flash_sale_ticketing.md) §9's own disclaimer. §6 above carries this design's sourced, named-company facts; these three do not claim to be verbatim accounts of any single company's specific incident.
 
 ### War Story 1: The Fixed-Interval Client That Emptied Batteries by Mid-Afternoon
 
@@ -804,75 +807,99 @@ Scaling this same architecture from §2's 12M-concurrent-sharer assumption to a 
 ## 11. Interview Discussion Points
 
 **Q: Why doesn't this design run a "find nearby friends" geo-search the way Uber or a proximity service would?**
+**Short:** The recipient set is already known: it is the sender's online mutual friends, found by a friend-graph lookup at publish time, so no spatial search is needed.
 A: Because the recipient set is already known — it's the sender's mutual, currently-online friend list, resolved by a friend-graph lookup at publish time (§3, §5), not by scanning a spatial index over the whole connected population. A geo-search would answer a question this system never needs to ask, at a cost proportional to the searched population rather than the actual friend-count.
 
 **Q: What's the actual multiplier between ingest QPS and fan-out QPS in this design, and why does it matter for capacity planning?**
+**Short:** About 6x: 137,500 ingested updates/sec become 825,000 pushes/sec, so sizing the Pub/Sub and gateway tiers off ingest under-provisions them sixfold.
 A: §2 derives it as roughly 6x — 137,500 ingested updates/sec become 825,000 delivered pushes/sec, because each update fans out to an average of 6 currently-online mutual friends. It matters because sizing the Pub/Sub and connection tiers off the ingest number alone under-provisions the actual bottleneck tier by that same 6x factor (§10).
 
 **Q: Why is the live-location record TTL-expiring with no durable backstop, unlike the in-memory-fronting-durable-store pattern used elsewhere in this section?**
+**Short:** A friend's current position has no system of record to reconcile against, and logging it durably would cost hundreds of GB to TBs a day for a feature that needs only now.
 A: Two reasons pointing the same direction (§2, §4.d, §5): there is no legitimate need to reconcile a "friend's current position" against a system of record the way flash-sale inventory must reconcile against a durable count, and durably storing continuous location for a private social circle at this volume would run into the hundreds-of-gigabytes-to-terabytes-per-day range (§2's worked arithmetic) for a feature whose product requirement is explicitly "now," not "history."
 
 **Q: Walk through what happens when a friend closes the app without any explicit "I'm leaving" signal.**
+**Short:** Nothing happens at once: the record stops being refreshed, Redis expires it after 10 minutes, and the client then shows last seen instead of a frozen pin.
 A: Nothing happens immediately — their last live-location record (§4.d) simply stops being refreshed. Once 10 minutes pass without a new write, Redis's own `EXPIRE` mechanism removes the key, and the next read for that friend returns empty, which the client displays as "last seen" rather than a frozen, stale pin. The TTL is the correctness mechanism for staleness, not a cleanup optimization.
 
 **Q: Why does the fix for the geohash cell-boundary bug in this design include a friend-graph intersection step that Uber's equivalent fix doesn't need?**
+**Short:** Uber accepts any nearby available driver, but Nearby Friends must surface only people on the viewer's consented friend list, so it adds that filter after the 9-cell fix.
 A: Uber's driver-matching problem has no pre-existing relationship to filter by — any nearby available driver is a valid match. Nearby Friends only ever wants to surface people from an already-known, mutually-consenting friend list, so after the standard 9-cell-block fix ([`../geospatial_indexing/geospatial_indexing.md`](../geospatial_indexing/geospatial_indexing.md) §6, [Uber](./design_uber.md) §9 War Story 4) produces a set of nearby candidates, this design adds one more filter — intersect against the viewer's actual consented friend set — that has no analog in a stranger-matching system.
 
 **Q: Why is the client's update interval adaptive rather than a server-controlled fixed value?**
+**Short:** Only the client can see whether the phone is moving, and a fixed interval either wastes battery while still or is too slow while moving.
 A: Because only the client can observe whether the device is actually moving (§4.g's accelerometer/motion signals) — the server has no equivalent local signal, and a fixed interval tuned for the moving case burns battery unnecessarily during the (empirically larger, per §2's 75%/25% split) stationary case, while a fixed interval tuned for the stationary case is too slow once someone starts moving. §9 War Story 1 shows the measured cost of getting this wrong: roughly 2.4x more GPS-wake events than the adaptive policy produces.
 
 **Q: How does the precision-reduction default in §4.f actually defend against triangulation, given that it's just rounding a number?**
+**Short:** Bucketing removes the precise samples that triangulation needs, so it changes what leaks, while a rate limit alone only slows the leak of exact positions.
 A: Triangulation depends on collecting enough distinct, precise position samples over time to reconstruct a target's real movement — bucketing the displayed distance (§4.f's table) removes the raw material that attack needs, independent of any rate limit on how often the bucketed value can be queried. A rate limit alone would still leak exact positions, just more slowly; bucketing changes what's leaked, not just how fast.
 
 **Q: What stops Redis Pub/Sub's lack of message durability from being a correctness problem, given that a friend could miss a location update entirely?**
+**Short:** Every reconnect re-fetches current state from the live-location store, and each new push supersedes the last, so a missed message never reaches the user.
 A: The design treats every reconnect as "re-fetch current state from the live-location store (§4.d)," never "resume a missed stream" — so a dropped Pub/Sub message during a brief disconnect or a rolling deploy (§9's "Further Pitfalls") is invisible to the end user, because the next successful push (or the next reconnect's fresh read) supersedes whatever was missed. This tradeoff would be wrong for an order or a payment; it's the right one for a value whose only property that matters is "what is it right now."
 
 **Q: A user asks why they can't see where a friend was an hour ago, only where they are now — how do you explain that as a deliberate choice rather than a limitation?**
+**Short:** The live store expires with no durable backstop on purpose: no legitimate need for a friend's trail exists, and logging it would cost about a terabyte a day.
 A: Point to §4.d and §2: the live-location store is TTL-expiring with no durable backstop by design, both because there's no legitimate ongoing need for a friend's historical trail (unlike Uber's per-trip GPS trace, which exists for receipts and disputes) and because the storage cost of logging it (§2's worked arithmetic, upward of a terabyte a day at this design's scale) would be substantial for a feature whose entire value proposition is "right now."
 
 **Q: Why does this design put mutual consent enforcement in the ingest path rather than filtering at read time?**
+**Short:** Enforcing consent at publish means an unauthorized viewer's gateway is never subscribed, so no data is ever delivered and then hidden downstream.
 A: Enforcing at publish time (§4.b's `ingest()`) means an unauthorized viewer's gateway is never subscribed to that channel in the first place (§4.a) — there's no window where the data was technically delivered but supposed to be hidden downstream. §9 War Story 2 is exactly the failure mode of putting a privacy control somewhere other than the single choke point every code path is forced through.
 
 **Q: How would this design change if "nearby friends" needed to support discovering non-friends nearby too (a dating-app-adjacent feature)?**
+**Short:** Recipient discovery becomes a true geo-search over an open population, so the friend-graph fan-out goes and a geo-index query returns to the hot path.
 A: That's explicitly out of scope (§1) because it changes the fundamental shape of the problem: recipient discovery would stop being a known friend-graph lookup and become a genuine geo-search over an open population, closer to [Proximity Service](./design_proximity_service.md)'s architecture than this one's. The live-location store, TTL mechanics, and precision-reduction defaults (§4.d, §4.f) could largely be reused; the friend-graph fan-out (§3, §4.c) could not, and a real geo-index query would need to be added back onto the hot path this design specifically avoided.
 
 **Q: Why choose geohash cell-keys over a heavier spatial database, when the exact same choice (Redis GEO) shows up in Uber and Proximity Service too?**
+**Short:** At 137,500 updates/sec an R-tree would rebalance on every delete-and-reinsert, while a flat cell-key string update is one O(1) overwrite.
 A: The reason converges from a different direction than in the other two case studies: an R-tree-family index (as PostGIS/GiST can be) maintains balancing invariants that make sense at [Proximity Service](./design_proximity_service.md)'s ~6 writes/sec listing-edit rate, but this design's 137,500 updates/sec (§2) would turn every single update into a rebalancing delete-and-reinsert. A flat cell-key string needs no rebalancing at all — recomputing and overwriting the key is the entire cost of an "update," which is the only shape that survives this design's write rate.
 
 **Q: What's the single most consequential number in this design's capacity plan, and why?**
+**Short:** The online-friend-count multiplier of about 6, because it sets the fan-out QPS that every downstream tier is sized against.
 A: The online-friend-count multiplier (§2's derived ~6), because it drives the fan-out QPS that every downstream tier (§10) is actually sized against, not the ingest rate. A product change that raises average mutual-friend-count or online-overlap — even without touching how often people update their location — multiplies fan-out load directly, the same way [Flash-Sale Ticketing](./design_flash_sale_ticketing.md) §11 singles out its admission rate as the one number every other tier's sizing derives from.
 
 **Q: Redis GEORADIUS is described in some older material as the way to do proximity queries — is it still usable in this design?**
+**Short:** It still works but has been deprecated since Redis 6.2.0 in favor of GEOSEARCH, and this design runs no radius query on its hot path anyway.
 A: It's functional but deprecated as of Redis 6.2.0, in favor of `GEOSEARCH` (also introduced in 6.2.0), which subsumes `GEORADIUS`'s circular-search capability and adds box-shaped search via `BYBOX`. This design doesn't run `GEOSEARCH`/`GEORADIUS`-style radius queries on its hot path at all (§3) — its own geohash usage (§4.e) is cell-key string comparison, not a Redis GEO sorted-set radius query — but for a variant that did (e.g., the "discover non-friends nearby" extension above), `GEOSEARCH` would be the current, correct command to reach for.
 
 **Q: Why does "online" need its own dedicated presence registry instead of just checking whether a WebSocket connection object still exists on the gateway?**
+**Short:** A dead phone connection can linger on the gateway without a TCP close, while a heartbeat-refreshed short-TTL presence key fails safe to offline.
 A: A connection can outlive its usefulness on the transport layer — a phone that lost signal mid-session doesn't always trigger a clean TCP close, so "does the gateway still hold a connection object" can say yes well after the user is actually unreachable. A heartbeat-refreshed, short-TTL presence registry (§4.h) fails safe: silence for longer than the TTL defaults to offline, rather than requiring an explicit close signal that an already-dead connection can't reliably send.
 
 **Q: What went wrong in §9 War Story 3, and why wasn't tightening the presence TTL further the obvious fix once flapping was noticed?**
+**Short:** The TTL equaled the heartbeat interval, so one delayed heartbeat flipped users offline, and the fix widened it to 45 seconds against a 25-second heartbeat.
 A: The TTL was already too tight — set equal to the heartbeat interval, so a single delayed heartbeat (ordinary network jitter, not a real disconnect) was enough to expire it. Tightening further would have made flapping worse, not better; the actual fix was widening the TTL relative to the heartbeat interval (§4.h's 45s TTL against a 25s heartbeat) so the registry has margin to absorb routine jitter before concluding a user is actually gone.
 
 **Q: How would you detect that a consent-enforcement bug has leaked a friend's location to an unauthorized viewer, and what would you do about it?**
+**Short:** A background sampler compares live subscriptions with the consent graph, force-unsubscribes any drift, pages privacy on-call, and leaves user disclosure to a human.
 A: Continuous background sampling (§9's `ConsentDriftAuditor`) comparing actual live subscriptions against what the consent graph says should currently exist is the detection mechanism — any subscription that no longer corresponds to a mutual, active consent relationship is a drift, and it should force-unsubscribe immediately and page the dedicated privacy/security on-call (§8's Roles table) rather than wait for a scheduled audit. What happens after containment — whether and how affected users are notified — is explicitly a human policy decision, not something the same automated path should also decide, the same separation [Flash-Sale Ticketing](./design_flash_sale_ticketing.md) §9 draws between its `OversellDetector` stopping the bleeding and a human deciding compensation.
 
 **Q: Why does adoption rate (the 8%-of-DAU assumption in §2) matter more to this design's cost than almost any backend optimization would?**
+**Short:** Adoption is a linear multiplier on connections, ingest, fan-out and heartbeat load, which no gateway tuning or Pub/Sub sharding can change.
 A: Because it's a linear multiplier on every downstream number in §2 and §10 — connection count, ingest QPS, fan-out QPS, presence-heartbeat load all scale directly with how many people actually have the feature turned on, in a way no amount of gateway-instance tuning or Pub/Sub sharding changes. §10's superapp-scale extreme makes the same point from the other direction: scaling the *user base* 10x doesn't 10x the fan-out multiplier (that's a property of usage patterns, not headcount), but scaling *adoption* directly does scale every tier's load 1:1, which is why Meta's own low-adoption-driven shutdown (§6) is as relevant a data point for capacity planning as any server-side benchmark.
 
 **Q: How does the "precision reduction on the served response" design interact with what a client might cache locally, and where can that go wrong?**
+**Short:** Server bucketing controls only new pushes, so after a downgrade from precise sharing the client must also drop its cached exact position.
 A: Bucketing at the server (§4.f) controls what's sent, not what a client already has sitting in local storage from an earlier, more permissive grant — if a friend later downgrades from "precise location" to ordinary bucketed sharing, the server correctly stops sending exact coordinates, but a client that cached the last exact value and never re-renders that friend's pin could keep displaying it. §9's "Further Pitfalls" calls this out directly: a consent downgrade needs to invalidate relevant client-side cache, not just change what new pushes contain.
 
 **Q: This design assumes friend pairs are mostly same-region (§2, §4.i's ~90% figure) — what would you actually measure to validate that assumption in production, and what changes if it's wrong?**
+**Short:** Tag each fan-out event with whether the recipient's region differs from the publisher's, and re-size the relay from that measured ratio if it is well above 10%.
 A: The direct measurement is straightforward — tag every fan-out event at publish time with whether the recipient's presence record (§4.h) reports a different region than the publisher's, and track that ratio continuously rather than trusting the design-time assumption indefinitely. If the real cross-region share is meaningfully higher than assumed — a product with a more globally distributed friend graph than a typical case — §10's "~10% of fan-out volume" sizing for the cross-region relay under-provisions that tier specifically, while the same-region Pub/Sub tier is correspondingly over-provisioned; the fix is re-deriving §10's relay sizing from the measured ratio rather than the assumed one, not a change to the architecture itself.
 
 **Q: This design's write path (§4.b) never checks whether the friend list itself changed between two consecutive updates — could that cause a stale set of recipients to receive a push?**
+**Short:** No, because the online mutual-friend list is resolved fresh from the consent graph and presence registry on every publish, with no cache to go stale.
 A: No, and the reason is what makes `onlineMutualFriendsOf()` (§4.b, §4.h) safe to call fresh on every single publish rather than cached across calls: it's resolved from the live consent graph and presence registry at the moment of that specific publish, not carried over from a previous one. A friend removed a second ago simply isn't in the list `ingest()` resolves this time — there's no stale cached recipient set to go wrong, because there's no cache in that path to begin with; the cost of resolving it fresh every time is a handful of lookups against a small (~15-entry) friend list, cheap enough that caching it would be optimizing a part of the system that was never actually slow.
 
 **Q: If you had to cut one component from this design to ship an MVP faster, which would you cut, and what would you tell stakeholders about the tradeoff?**
+**Short:** Cut the cross-region relay, because those pairs can fall back to last known location, while consent, presence and the TTL store are load-bearing for safety.
 A: The cross-region relay (§4.i) is the one component whose absence degrades gracefully rather than breaks anything — a first version could simply not deliver live updates to a cross-region friend pair (falling back to "last known location, tap to refresh" for that pair specifically) while every same-region pair, the assumed ~90% majority (§2, §4.i), works exactly as designed. Every other component — consent enforcement (§4.b, §4.f), the presence registry (§4.h), and the TTL-expiring live-location store (§4.d) — is load-bearing for correctness or privacy, not a scope-reduction candidate; cutting any of those doesn't ship a smaller MVP, it ships a version of the product with a real safety gap.
 
 **Q: Does the fact that this design holds no durable location history simplify anything about handling a user's data-deletion request?**
+**Short:** Yes, because the TTL-expiring live record is the only place a fix is written, so expiry satisfies deletion without a pipeline into backups or analytics.
 A: Yes, structurally rather than as a bolted-on compliance feature: because §4.d's live-location record is the only place a fix is ever written, and it TTL-expires on its own with no durable backstop (§2, §5), a deletion request is satisfied by that expiry rather than requiring a deletion pipeline that reaches into backups, replicas, and any downstream analytics copies. A design that durably logged every fix (§2's counterfactual storage arithmetic) would need to build and maintain that pipeline as ongoing operational surface; this design never has that surface to maintain in the first place.
 
 **Q: What does the consent-change audit log (§4.f) store, and why doesn't keeping it undermine the "no historical trail" privacy default?**
+**Short:** It stores only when sharing between two user IDs was granted, revoked or changed tier, never a coordinate, so it cannot rebuild anyone's location trail.
 A: It records *when a sharing relationship changed state* — granted, revoked, precision-tier upgraded or downgraded, between which two user IDs — and never a coordinate. That's a categorically different, much smaller kind of record than a location trail: it answers "did I actually turn off sharing with them, and when" without ever reconstructing where either party was at any point, so it satisfies a real accountability need (disputing or investigating a consent-drift finding, §9) without reintroducing the storage-arithmetic or exposure risk §2 and §4.f's precision-reduction argument are built to avoid.
 
 ---

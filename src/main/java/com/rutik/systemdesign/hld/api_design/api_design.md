@@ -159,7 +159,7 @@ The reason these round trips cannot overlap is that they are *dependent*: the cl
     saving                                        = 5,000 ms  (51x)
 ```
 
-The 51x figure is why this pattern gets called a problem rather than an inefficiency. Note though that GraphQL does not delete the work — it moves it server-side, where the same 50 lookups happen inside resolvers. That is precisely the "N+1 problem moves to server" entry in the Section 7 tradeoff table, and why DataLoader-style batching is mandatory rather than optional.
+The 51x figure is why this pattern gets called a problem rather than an inefficiency. Note though that GraphQL does not delete the work — it moves it server-side, where the same 50 lookups happen inside resolvers. That is precisely the "N+1 problem moves to server" entry in the Section 8 tradeoff table, and why DataLoader-style batching is mandatory rather than optional.
 
 ### gRPC Internal Service Communication
 
@@ -280,7 +280,7 @@ flowchart LR
 
 Every user-facing path lands on Authorization Code + PKCE — the client type only changes whether a client secret exists, not the grant. Client Credentials covers machine-to-machine, and the Device Authorization Grant covers input-constrained devices.
 
-**JWT (JSON Web Token)** — self-contained token with header, payload, signature. Stateless verification (server checks signature without DB lookup). Structure: `base64(header).base64(payload).signature`.
+**JWT (JSON Web Token)** — self-contained token with header, payload, signature. Stateless verification (server checks signature without DB lookup). Structure: `base64url(header).base64url(payload).base64url(signature)`.
 
 Payload contains claims: `sub` (subject), `iat` (issued at), `exp` (expiry), `iss` (issuer), custom claims.
 
@@ -439,7 +439,7 @@ Stripe-Signature: t=1492774577,v1=5257a8...
 | API Frameworks (GraphQL) | Apollo Server, Strawberry, Hasura, Pothos |
 | API Frameworks (gRPC) | grpc-go, grpc-java, grpcio, grpc-node |
 | API Gateway | Kong, AWS API Gateway, Apigee, Traefik, Envoy |
-| Documentation | OpenAPI 3.2 (released 2025-09-19), Redoc, Stoplight, GraphQL Playground |
+| Documentation | OpenAPI 3.2 (released 2025-09-19), Redoc, Stoplight, GraphiQL |
 | Testing | Postman, Insomnia, k6, Hurl, Karate |
 | Mocking | WireMock, Mockoon, Microcks |
 | SDK Generation | OpenAPI Generator, Buf (for protobuf) |
@@ -449,95 +449,95 @@ Stripe-Signature: t=1492774577,v1=5257a8...
 
 ## 12. Interview Questions with Answers
 
-**Q1: What is the difference between PUT and PATCH?**
+**Q: What is the difference between PUT and PATCH?**
 **Short:** PUT replaces the entire resource, while PATCH applies a partial update to it.
 
 PUT replaces the entire resource. PATCH applies a partial update. Example: PUT /users/1 requires sending all user fields; PATCH /users/1 can send only `{ "email": "new@example.com" }`.
 
-**Q2: How do you handle API versioning?**
+**Q: How do you handle API versioning?**
 **Short:** URL path, header, and query-parameter versioning are the three common API versioning strategies.
 
 Common strategies: URL path versioning (`/v1/`, `/v2/`), header versioning (`Accept: application/vnd.myapi.v2+json`), and query parameter versioning (`?version=2`). URL path versioning is most visible and commonly used. Always announce the retirement of an old version on the wire before removing it: `Deprecation` (RFC 9745) marks the moment the version became deprecated, and `Sunset` (RFC 8594) gives the date it stops responding.
 
-**Q3: What is the difference between authentication and authorization?**
+**Q: What is the difference between authentication and authorization?**
 **Short:** Authentication verifies identity; authorization verifies what that identity may do.
 
 Authentication verifies identity ("who are you?" — JWT, session cookie). Authorization verifies permission ("are you allowed?" — RBAC, ABAC, scope checks). Both are needed; confusing them is a common security mistake.
 
-**Q4: How would you design a pagination strategy for a high-traffic API?**
+**Q: How would you design a pagination strategy for a high-traffic API?**
 **Short:** Cursor-based pagination stays O(1) per page, unlike OFFSET which rescans all preceding rows.
 
 Use cursor-based pagination instead of offset. Store the cursor as a base64-encoded pointer to the last seen row (ID or timestamp). This ensures stable pages under concurrent writes and is O(1) with a proper index, unlike OFFSET which scans all preceding rows.
 
-**Q5: What is idempotency and why does it matter in API design?**
+**Q: What is idempotency and why does it matter in API design?**
 **Short:** An idempotent operation returns the same result whether it runs once or many times.
 
 An idempotent operation produces the same result whether called once or many times. GET and DELETE are naturally idempotent. POST is not; you add idempotency by accepting a client-provided key that the server uses to deduplicate retries. Critical for payment and order APIs where network failures cause retries.
 
 **Q: How do you send a complex search request: GET with a body, POST /search, or QUERY?**
-**Short:** Never GET with a body (no defined semantics). Use GET parameters while the filter fits a URL, else QUERY (RFC 10008), a safe, cacheable read with a body; POST /search as fallback.
+**Short:** Use GET parameters while the filter fits a URL, the safe and cacheable QUERY method (RFC 10008) when it does not, and POST /search only as a fallback, never GET with a body.
 
 RFC 9110 gives content on a GET no defined semantics, so proxies, CDNs, and client libraries may drop it or reject the request. `POST /search` works everywhere but tells every intermediary the call is unsafe and not idempotent: clients and proxies will not retry it automatically, and shared caches in practice do not store it. `QUERY` (RFC 10008, Proposed Standard, June 2026) is a read with a request body: safe, idempotent, and cacheable, with a cache key that must include the body (a cache may first strip semantically insignificant differences in it). The server advertises support with the `Accept-Query` response header, which lists the accepted query media types, and may return a `Location` URL that repeats the same query as a plain `GET`. Use `GET` with query parameters while the filter fits in a URL, `QUERY` when it does not and your gateway and CDN pass the method through, and `POST /search` only as the fallback when some hop in the path does not support `QUERY`.
 
-**Q6: Explain REST constraints.**
+**Q: Explain REST constraints.**
 **Short:** REST constraints are statelessness, client-server separation, uniform interface, layered system, cacheability, and optional code-on-demand.
 
 Stateless, client-server separation, uniform interface (resource identification, manipulation through representations, self-descriptive messages, HATEOAS), layered system, cacheable, optional code-on-demand.
 
-**Q7: How does GraphQL solve the N+1 problem on the server side?**
+**Q: How does GraphQL solve the N+1 problem on the server side?**
 **Short:** GraphQL's DataLoader batches per-field resolver lookups into one query per event-loop tick.
 
 Using DataLoader: batch individual database lookups that occur during field resolution into a single batched query per tick of the event loop. Instead of 100 separate DB calls to fetch 100 users' avatars, DataLoader fires one `SELECT WHERE id IN (...)` query.
 
-**Q8: What are the tradeoffs of JWT vs opaque session tokens?**
+**Q: What are the tradeoffs of JWT vs opaque session tokens?**
 **Short:** JWTs scale statelessly but cannot be revoked early; opaque tokens can be revoked but need a lookup.
 
 JWTs are stateless (no DB lookup to verify) enabling horizontal scaling, but cannot be invalidated before expiry. Opaque tokens require a DB/cache lookup per request but can be revoked instantly. Hybrid: short-lived JWTs (15 min) + long-lived refresh tokens stored in a revocation store.
 
-**Q9: How would you design rate limiting at the API gateway level?**
+**Q: How would you design rate limiting at the API gateway level?**
 **Short:** API gateway rate limiting typically uses a token bucket or sliding window backed by Redis.
 
 Use a token bucket or sliding window algorithm. Store state in Redis (for distributed rate limiting). Key by IP for unauthenticated endpoints and by user/API key for authenticated ones. Return `429 Too Many Requests` with `Retry-After` and `X-RateLimit-*` headers.
 
-**Q10: What is gRPC and when would you prefer it over REST?**
+**Q: What is gRPC and when would you prefer it over REST?**
 **Short:** gRPC uses Protocol Buffers over HTTP/2 for smaller payloads and bidirectional streaming.
 
 gRPC uses Protocol Buffers over HTTP/2, providing binary serialization (smaller payloads), multiplexed streams, bidirectional streaming, and auto-generated type-safe clients. Prefer it for internal service-to-service communication where latency and throughput matter, or when you need streaming.
 
-**Q11: How do you handle breaking changes in a public API?**
+**Q: How do you handle breaking changes in a public API?**
 **Short:** Breaking API changes are handled by versioning, running versions in parallel, and a deprecation window.
 
 Version the API (introduce `/v2/`). Run both versions in parallel. Set a deprecation date, communicate via docs and the two standardized headers: `Deprecation` (RFC 9745, a Proposed Standard) carries the timestamp the version became deprecated, and `Sunset` (RFC 8594) carries the date after which it stops responding — the Sunset date must not be earlier than the Deprecation one. Give consumers at least 6-12 months to migrate. Use feature flags for gradual migration. Never silently change behavior of an existing version.
 
-**Q12: What is CORS and how does it work?**
+**Q: What is CORS and how does it work?**
 **Short:** CORS lets a server opt browsers into cross-origin requests via the Access-Control-Allow-Origin header.
 
-Cross-Origin Resource Sharing. Browsers block requests from `a.com` to `b.com` unless `b.com` responds with `Access-Control-Allow-Origin: a.com`. Preflight requests (`OPTIONS`) are sent for non-simple requests. Server-side concern, not an API design concern per se, but APIs must handle it for browser clients.
+Cross-Origin Resource Sharing. Browsers block a page on `a.com` from reading a response from `b.com` unless `b.com` responds with `Access-Control-Allow-Origin: a.com`. Preflight requests (`OPTIONS`) are sent for non-simple requests, and the browser sends the real request only if the preflight allows it. Server-side concern, not an API design concern per se, but APIs must handle it for browser clients.
 
-**Q13: How should an API handle an operation that takes 30+ seconds, like generating a report?**
+**Q: How should an API handle an operation that takes 30+ seconds, like generating a report?**
 **Short:** Long-running work should return 202 Accepted with a job ID instead of blocking the HTTP connection.
 
-Return `202 Accepted` immediately with a job ID instead of holding the HTTP connection open, then let the client poll a status endpoint or receive a webhook when the work finishes. Section 10 calls out "synchronous calls for async work" as a common pitfall — blocking `POST /reports` for 30 seconds ties up a server thread or connection per in-flight request, and most client/proxy timeouts (30-60s) will kill the connection before the work completes anyway. The Stripe case study uses this pattern for the card-network leg: `POST /payment_intents` returns `status: processing` immediately, and the client's registered webhook receives `payment_intent.succeeded` asynchronously (Case Study Step 5). Design `GET /jobs/{id}` to return the same resource shape as the webhook payload so clients can use either mechanism interchangeably.
+Return `202 Accepted` immediately with a job ID instead of holding the HTTP connection open, then let the client poll a status endpoint or receive a webhook when the work finishes. Section 10 calls out "synchronous calls for async work" as a common pitfall — blocking `POST /reports` for 30 seconds ties up a server thread or connection per in-flight request, and most client/proxy timeouts (30-60s) will kill the connection before the work completes anyway. The Stripe case study uses this pattern for the card-network leg: confirming a PaymentIntent for a bank debit returns `status: processing` immediately, and the client's registered webhook receives `payment_intent.succeeded` asynchronously (Case Study Step 5). Design `GET /jobs/{id}` to return the same resource shape as the webhook payload so clients can use either mechanism interchangeably.
 
-**Q14: Why is exposing sequential auto-incrementing database IDs in API responses risky?**
+**Q: Why is exposing sequential auto-incrementing database IDs in API responses risky?**
 **Short:** Sequential auto-incrementing IDs let attackers enumerate resources and infer business volume.
 
 Sequential integer IDs let attackers enumerate resources by incrementing the ID in the URL, exposing insecure direct object reference (IDOR) risks. For example, an attacker can iterate `GET /orders/1`, `/orders/2`, `/orders/3` to probe records that lack proper per-resource authorization, and competitors can estimate signup or order volume by diffing IDs over time. Section 10 lists this among the common pitfalls precisely because auto-increment primary keys are the free default most ORMs hand you. The fix is to keep the sequential ID as the internal database primary key for index performance, but expose a UUID, ULID, or opaque hashid as the public-facing resource identifier. Always pair opaque IDs with real authorization checks — an unguessable ID alone is not an access-control mechanism, it just removes the cheapest attack.
 
-**Q15: What problem does an API gateway solve, and what risk does it create as more logic gets pushed into it?**
+**Q: What problem does an API gateway solve, and what risk does it create as more logic gets pushed into it?**
 **Short:** An API gateway centralizes cross-cutting concerns but risks becoming a single point of failure and a logic dump.
 
-An API gateway centralizes cross-cutting concerns — authentication, rate limiting, routing — so individual services don't reimplement them. It acts as a Facade over the service mesh (see Cross-Perspective: LLD Connections). In the REST request lifecycle diagram (§4), the gateway authenticates via JWT and applies a token bucket before the request ever reaches the User Service, meaning all client traffic funnels through one component. The risk is twofold: it becomes a single point of failure that needs its own horizontal scaling and HA setup, and it becomes a dumping ground for business logic — once teams add service-specific transformations, independently deployable services get recoupled at the edge into something close to a monolith. Keep the gateway limited to genuinely cross-cutting concerns and push domain-specific validation back into the owning service.
+An API gateway centralizes cross-cutting concerns — authentication, rate limiting, routing — so individual services don't reimplement them. It acts as a Facade over the service mesh (see Cross-Perspective: LLD Connections). In the REST request lifecycle diagram (§5), the gateway authenticates via JWT and applies a token bucket before the request ever reaches the User Service, meaning all client traffic funnels through one component. The risk is twofold: it becomes a single point of failure that needs its own horizontal scaling and HA setup, and it becomes a dumping ground for business logic — once teams add service-specific transformations, independently deployable services get recoupled at the edge into something close to a monolith. Keep the gateway limited to genuinely cross-cutting concerns and push domain-specific validation back into the owning service.
 
 **Q: How does a webhook receiver prove the request really came from the sender, and how does it stop the same signed request being replayed forever?**
 **Short:** A webhook verifies an HMAC over the raw body and rejects requests outside a short timestamp window.
 
-It verifies an HMAC over the raw body and rejects any request whose signed timestamp falls outside a short tolerance window. Section 5's webhook mechanics use Stripe's scheme as the reference: the `Stripe-Signature` header carries `t=<unix timestamp>,v1=<hex>`, where `v1` is HMAC-SHA256 over the literal string `"<t>.<raw body>"` keyed by the endpoint's signing secret. Two details are load-bearing. First, the HMAC must be recomputed over the exact bytes received — parsing the JSON and re-serializing it changes whitespace or key order and breaks the comparison — and the comparison itself must be constant-time so an attacker cannot use response timing to guess the digest byte by byte. Second, a signature alone only proves authenticity, not freshness: without binding the timestamp into the signed string, a captured POST stays valid forever, which is why the timestamp is part of the signed payload and why Stripe rejects anything more than 5 minutes old by default. A signature check is authentication, not deduplication — you still need the event ID and a seen-set, because retries deliver the same correctly-signed event more than once.
+It verifies an HMAC over the raw body and rejects any request whose signed timestamp falls outside a short tolerance window. Section 6's webhook mechanics use Stripe's scheme as the reference: the `Stripe-Signature` header carries `t=<unix timestamp>,v1=<hex>`, where `v1` is HMAC-SHA256 over the literal string `"<t>.<raw body>"` keyed by the endpoint's signing secret. Two details are load-bearing. First, the HMAC must be recomputed over the exact bytes received — parsing the JSON and re-serializing it changes whitespace or key order and breaks the comparison — and the comparison itself must be constant-time so an attacker cannot use response timing to guess the digest byte by byte. Second, a signature alone only proves authenticity, not freshness: without binding the timestamp into the signed string, a captured POST stays valid forever, which is why the timestamp is part of the signed payload and why Stripe rejects anything more than 5 minutes old by default. A signature check is authentication, not deduplication — you still need the event ID and a seen-set, because retries deliver the same correctly-signed event more than once.
 
-**Q16: What security risk is unique to GraphQL's flexible querying model?**
+**Q: What security risk is unique to GraphQL's flexible querying model?**
 **Short:** GraphQL's flexible queries enable complexity-based denial-of-service via deeply nested fields.
 
-A single GraphQL query can request deeply nested or duplicated fields that fan out into an enormous number of resolver calls — a query-complexity denial-of-service. One request can do the database work of thousands of REST calls. The GraphQL tradeoffs table (§7) already flags that server-side query execution is complex to analyze; that complexity is exactly what an attacker exploits by nesting fields like `friends { friends { friends { ... } } }` a few levels deep. Mitigate with query depth limits, a cost/complexity scoring system that rejects queries above a threshold, per-field resolver timeouts, and persisted queries (allow-listing known query shapes) for public-facing schemas. Never expose an unbounded GraphQL schema to untrusted clients without depth limiting and complexity analysis in front of it.
+A single GraphQL query can request deeply nested or duplicated fields that fan out into an enormous number of resolver calls — a query-complexity denial-of-service. One request can do the database work of thousands of REST calls. The GraphQL tradeoffs table (§8) already flags that server-side query execution is complex to analyze; that complexity is exactly what an attacker exploits by nesting fields like `friends { friends { friends { ... } } }` a few levels deep. Mitigate with query depth limits, a cost/complexity scoring system that rejects queries above a threshold, per-field resolver timeouts, and persisted queries (allow-listing known query shapes) for public-facing schemas. Never expose an unbounded GraphQL schema to untrusted clients without depth limiting and complexity analysis in front of it.
 
 ---
 
@@ -548,7 +548,7 @@ A single GraphQL query can request deeply nested or duplicated fields that fan o
 - Return consistent JSON envelope: `{ "data": {}, "meta": {}, "errors": [] }`
 - Always include pagination metadata: `{ "data": [...], "meta": { "next_cursor": "...", "has_more": true } }`
 - Document every endpoint with an OpenAPI 3.2 description before implementing
-- Use semantic versioning in the path: `/v1/`, `/v2/`
+- Put only the major version in the path: `/v1/`, `/v2/`
 - Provide `Retry-After` headers on `429` and `503` responses
 - Validate and sanitize all inputs server-side — never trust the client
 - Log request IDs (`X-Request-Id`) for distributed tracing
@@ -631,13 +631,13 @@ Core resources: `PaymentIntent`, `Customer`, `PaymentMethod`, `Refund`, `Webhook
 Every `POST /payment_intents` must accept an `Idempotency-Key` header. Store `(key, user_id) -> response` in Redis with 24h TTL. Network retries return the same `PaymentIntent` object without double-charging.
 
 **Step 3 — Versioning**
-Release as `/v1/`. All API keys are pinned to the API version at time of key creation. When `/v2/` launches, existing keys continue to use v1 behavior. Customers opt in to new versions explicitly.
+Release as `/v1/`. Each account is pinned to the dated API version that was current at its first API request. When a new dated version ships, existing accounts keep their pinned behavior. A request can send a `Stripe-Version` header to use another version, and customers upgrade their pinned version explicitly.
 
 **Step 4 — Authentication**
-API keys are `sk_live_...` (secret, server-side only) or `pk_live_...` (publishable, client-side, limited scope). OAuth for platform accounts (Stripe Connect). JWTs issued by Stripe for frontend-to-gateway calls.
+API keys are `sk_live_...` (secret, server-side only) or `pk_live_...` (publishable, client-side, limited scope). OAuth for platform accounts (Stripe Connect). The browser never holds a secret key: it confirms a payment with the publishable key plus the PaymentIntent `client_secret` that the merchant server passes to it.
 
 **Step 5 — Webhooks for Async Events**
-Payment processing is async. `POST /payment_intents` returns immediately with `status: processing`. The client registers a webhook URL. Stripe sends `payment_intent.succeeded` or `payment_intent.payment_failed` events. Webhooks include a `Stripe-Signature` header (HMAC-SHA256) for verification.
+Payment processing is async. Confirming a PaymentIntent for a payment method that settles later (a bank debit such as ACH or SEPA Direct Debit) returns immediately with `status: processing`. The client registers a webhook URL. Stripe sends `payment_intent.succeeded` or `payment_intent.payment_failed` events. Webhooks include a `Stripe-Signature` header (HMAC-SHA256) for verification.
 
 **Step 6 — Rate Limiting**
 Stripe's published global limit is 100 requests/second per account in live mode (25/second in a sandbox), with individual endpoints capped at 25 requests/second unless documented otherwise. Return `429` with `Retry-After: 1` and a `Stripe-Rate-Limited-Reason` header naming which limit was hit. Stripe also uses exponential backoff with jitter in their SDKs.
@@ -664,7 +664,7 @@ All errors return a consistent shape:
 
 ### Problem Statement
 
-Design the `POST /v1/charges` endpoint at Stripe.
+Design the `POST /v1/payment_intents` endpoint at Stripe.
 
 - **Volume:** 1M payment requests/day, 25 req/sec average, 800 req/sec peak (Black Friday)
 - **Reliability:** every successful charge must be charged exactly once; clients retry on any 5xx or timeout
@@ -787,8 +787,9 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         if (ik == null) { chain.doFilter(req, res); return; }
 
         String account = (String) req.getAttribute("account_id");
-        String body = readBody(req);
-        String bodyHash = sha256(body);
+        // the body stream can be read once: cache it so the controller still gets it
+        CachedBodyRequest cached = new CachedBodyRequest(req);
+        String bodyHash = sha256(cached.getBody());
         String key = "idem:" + account + ":" + req.getRequestURI() + ":" + ik;
 
         // Check existing
@@ -823,7 +824,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         // Execute and capture response
         ContentCachingResponseWrapper wrapper = new ContentCachingResponseWrapper(res);
         try {
-            chain.doFilter(req, wrapper);
+            chain.doFilter(cached, wrapper);
             String responseBody = new String(wrapper.getContentAsByteArray());
             redis.hset(key, Map.of(
                 "state", wrapper.getStatus() < 500 ? "SUCCEEDED" : "FAILED",
@@ -831,7 +832,11 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                 "response", responseBody));
             wrapper.copyBodyToResponse();
         } catch (Exception e) {
-            redis.hset(key, "state", "FAILED");
+            // a replay reads status and response, so FAILED must store both
+            redis.hset(key, Map.of(
+                "state", "FAILED",
+                "status", "500",
+                "response", "{\"error\":\"internal_error\"}"));
             throw e;
         }
     }

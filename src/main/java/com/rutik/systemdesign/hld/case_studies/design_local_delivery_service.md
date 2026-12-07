@@ -153,8 +153,6 @@ Every reservation, pick and receipt touches exactly one DC, and a cart is always
 ### Why Serviceability Is Not a Radius Query
 The obvious design is "find DCs within 5 km of the customer" with a geo index. It is wrong twice: a straight-line radius ignores rivers, motorways and one-way systems (a DC 2 km away across a river can be 25 minutes by road), and a radius query per app open puts a geo search on the hottest path. A precomputed drive-time zone rasterised into H3 cells answers both: the zone shape follows the road network, and the lookup is a hash-table read.
 
----
-
 ### Regions and Data Locality
 Each metro is served from the nearest cloud region. Inventory shards are assigned so that a DC's ledger lives in the region closest to it; a checkout in Chicago never crosses to a European region. Serviceability tables are per country and replicated to every region in that country. A region outage takes down the metros it serves, which is acceptable for a local service: there is no meaningful failover for "deliver from a warehouse in Chicago" to a region in another country. See [`../multi_region_and_data_residency/multi_region_and_data_residency.md`](../multi_region_and_data_residency/multi_region_and_data_residency.md).
 
@@ -189,6 +187,8 @@ sequenceDiagram
 ```
 
 *Every step after the reservation is idempotent on the checkout id or the movement id, so a retry at any arrow is safe.*
+
+---
 
 ## 4. Component Deep Dives
 
@@ -455,9 +455,11 @@ public final class ShortPickHandler {
     /** Called by the picker scanner when the bin is empty. Idempotent on movementId. */
     public ShortResult onShort(int dcId, long skuId, long orderId, int missingQty, UUID movementId) {
         int systemOnHand = stockRepo.onHand(dcId, skuId);
-        // Trust the shelf: zero the bin, keep reserved consistent by releasing this order's line.
+        // Trust the shelf: zero the bin. Release every open line for this SKU in the same
+        // transaction first, or CHECK (reserved <= on_hand) rejects the adjustment.
+        List<Long> affectedOrders = ledger.releaseOpenLines(dcId, skuId, "short:" + orderId);
         ledger.append(dcId, skuId, movementId, "ADJUST", -systemOnHand, "short:" + orderId);
-        ledger.release(dcId, skuId, orderId, missingQty);
+        orders.flagForSubstitution(affectedOrders);
         cycleCounts.schedule(dcId, skuId, Priority.HIGH);
         Optional<Long> sub = substitutes.best(dcId, skuId, orderId);
         return sub.map(s -> ShortResult.offer(s)).orElse(ShortResult.refund(skuId, missingQty));
@@ -465,7 +467,7 @@ public final class ShortPickHandler {
 }
 ```
 
-The key rule: **one short pick zeroes the system count for that bin**, not just the one missing unit. If the shelf is empty, every other open reservation for that SKU at that DC is also going to be short, and the next customers should see "sold out" now rather than after their courier leaves. The orders already holding reservations for that SKU are flagged for proactive substitution before picking starts.
+The key rule: **one short pick zeroes the system count for that bin**, not just the one missing unit. If the shelf is empty, every other open reservation for that SKU at that DC is also going to be short, and the next customers should see "sold out" now rather than after their courier leaves. The orders already holding reservations for that SKU lose those holds in the same transaction, because `CHECK (reserved <= on_hand)` would reject a zero `on_hand` under open holds, and they are flagged for proactive substitution before picking starts.
 
 ### (e) Multi-DC Carts and the Single-Courier Constraint
 
@@ -557,13 +559,18 @@ INSERT INTO outbox (event_id, kind, payload)
 VALUES (:move_out_id, 'TRANSFER_SHIPPED', json_build_object('transfer', :transfer_id, 'dst', :dst, 'sku', :sku, 'qty', :qty));
 COMMIT;
 
--- Step 2, at the destination DC shard, only when the van is unloaded and scanned:
+-- Step 2, at the destination DC shard, only when the van is unloaded and scanned.
+-- Insert the movement first: a retried scan inserts nothing, so on_hand is not added twice.
 BEGIN;
-UPDATE stock SET on_hand = on_hand + :received_qty, version = version + 1
-WHERE dc_id = :dst AND sku_id = :sku;
-INSERT INTO stock_movement (dc_id, sku_id, movement_id, kind, qty, ref)
-VALUES (:dst, :sku, :move_in_id, 'TRANSFER_IN', :received_qty, :transfer_id)
-ON CONFLICT DO NOTHING;
+WITH ins AS (
+    INSERT INTO stock_movement (dc_id, sku_id, movement_id, kind, qty, ref)
+    VALUES (:dst, :sku, :move_in_id, 'TRANSFER_IN', :received_qty, :transfer_id)
+    ON CONFLICT DO NOTHING
+    RETURNING qty
+)
+UPDATE stock SET on_hand = on_hand + ins.qty, version = version + 1
+FROM ins
+WHERE stock.dc_id = :dst AND stock.sku_id = :sku;
 COMMIT;
 ```
 
@@ -721,7 +728,7 @@ Both owned-inventory operators above treat the store as the unit of the business
 
 The incidents below are **illustrative composites**; the numbers show the mechanism and its cost.
 
-### War Story 1: The Promotion That Sold 150 Cans From a Shelf of 50
+### War Story 1: The Promotion That Sold 180 Cans From a Shelf of 50
 A national push for a half-price energy drink hit a DC whose checkout reserved lines with read-then-write (§4.c broken). In 90 seconds, **180 checkouts** succeeded against **50 units**. 130 orders went to pickers with an empty bin; 130 refunds, 130 apology credits at $5, and roughly **$1,950** in courier cost for bags that left short, plus a one-star review spike for the metro. Fix: conditional increment in one transaction (§4.c), plus the Redis Lua path for DCs flagged for the promotion.
 
 ### War Story 2: The River

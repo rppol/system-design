@@ -45,7 +45,7 @@ Every read-heavy system in this section — [`./design_netflix.md`](./design_net
 ### Concurrent-Viewer Scale — the Publicly Disclosed High End
 - **JioCinema (Viacom18), IPL 2023 final (CSK v. GT, May 2023)**: **32M+ concurrent viewers**, certified as a Guinness World Record for the most concurrent viewers of a live-streamed event (source: [TechCrunch, "India's JioCinema sets world record with free cricket streaming"](https://techcrunch.com/2023/05/29/jiocinema-concurrent-global-record/); corroborated by [Business Standard](https://www.business-standard.com/cricket/news/jiocinema-breaks-world-record-with-over-32-mn-viewers-during-ipl-final-123053000170_1.html) and [Inc42](https://inc42.com/buzz/jiocinema-breaks-concurrent-viewership-record-during-ipl-2023-final/)).
 - **Disney+ Hotstar, ICC World Cup semifinal (India v. New Zealand, July 2019)**: **25.3M concurrent viewers**, the previous record, unchallenged for nearly four years (source: [The News Minute](https://www.thenewsminute.com/article/hotstar-sees-record-253-million-concurrent-viewers-india-nz-world-cup-semifinal-105256); [Digital TV News](https://www.digitaltvnews.net/?p=33217)).
-- **Disney+ Hotstar, ICC World Cup final (India v. Australia, November 2023)**: **over 50M concurrent viewers**, the record broken again within the same year the JioCinema mark was set (source: [TechCrunch, "India and Australia World Cup final shatters streaming records on Hotstar"](https://techcrunch.com/2023/11/19/india-and-australia-world-cup-final-shatters-streaming-records-on-hotstar/)).
+- **Disney+ Hotstar, ICC World Cup final (India v. Australia, November 2023)**: **59M peak concurrent viewers**, the record broken again within the same year the JioCinema mark was set (source: [ICC, "Biggest Cricket World Cup ever smashes Broadcast and Digital records"](https://www.icc-cricket.com/news/biggest-cricket-world-cup-ever-smashes-broadcast-and-digital-records); [TechCrunch, "India and Australia World Cup final shatters streaming records on Hotstar"](https://techcrunch.com/2023/11/19/india-and-australia-world-cup-final-shatters-streaming-records-on-hotstar/)).
 - **Twitch**: publicly reported figures put peak concurrent viewership at **6M+ across 70,000+ simultaneously live channels** (source: Twitch's own engineering commentary, as summarized in [Twitch's 2021 CDN engineering post, "Low Latency, High Reach"](https://blog.twitch.tv/en/2021/10/25/low-latency-high-reach-creating-an-unparalleled-live-video-streaming-network-at-twitch/)) — a structurally different shape from a single mega-event: many mid-size concurrent streams rather than one audience concentrated on one broadcast.
 - **Netflix, Jake Paul v. Mike Tyson fight (November 2024)**: **over 100M viewers tuned in**, Netflix's largest live event to date, streamed to its then-~280M subscriber base at no extra cost (source: [NBC News](https://www.nbcnews.com/sports/boxing/netflix-streaming-problems-tyson-paul-event-frustration-jokes-rcna180443); [NPR](https://www.npr.org/2024/11/21/nx-s1-5198106/is-video-streaming-infrastructure-up-to-par)). §9 War Story 1 covers what happened to a meaningful slice of that audience.
 
@@ -63,7 +63,7 @@ Every read-heavy system in this section — [`./design_netflix.md`](./design_net
 - Unlike Netflix's Open Connect, which pre-positions the bytes before the request arrives, **none of this can be pre-positioned** — every byte crossing that 20 TB/sec figure was encoded within the last few seconds and has never been requested before. The CDN's entire job here is a live-fill-and-fan-out problem (§4.d), not a cache-hit-rate problem.
 
 ### Segment Cadence and the Herd
-- A **2-second segment cadence with ~0.33-second partial parts** (LL-HLS's recommended part-to-segment ratio, §4.c) means a new part is published roughly **3 times per second**. At 40M concurrent viewers, **each publication event is a synchronized request wave of up to 40M player requests landing within the part's production window** — repeating three times a second, for the length of the broadcast. §4.d exists specifically because this shape has no VOD analog: even Netflix's most-watched season premiere sees its 24M concurrent streams start at scattered times across an evening, not synchronized to a shared clock.
+- A **2-second segment cadence with ~0.33-second partial parts** (the part duration Apple's own LL-HLS example playlists use, §4.c) means a new part is published roughly **3 times per second**. At 40M concurrent viewers, **each publication event is a synchronized request wave of up to 40M player requests landing within the part's production window** — repeating three times a second, for the length of the broadcast. §4.d exists specifically because this shape has no VOD analog: even Netflix's most-watched season premiere sees its 24M concurrent streams start at scattered times across an evening, not synchronized to a shared clock.
 
 ### Live vs. VOD Peak Shape, Side by Side
 Putting this design's working numbers next to [`./design_netflix.md`](./design_netflix.md) §2's directly makes the structural difference concrete, not just asserted in prose:
@@ -268,7 +268,7 @@ The fix costs a small, deliberate quality reduction (a shed rendition, or an occ
 
 Both low-latency protocols solve the same problem the same way: shrink the unit of work a player can fetch from a full multi-second segment down to a sub-second chunk, and let the player start consuming a chunk before the server has finished producing it.
 
-**LL-HLS** is Apple's 2020 extension to HLS, introduced at WWDC that year and now folded into the actively-maintained IETF successor to the original HLS spec (`draft-pantos-hls-rfc8216bis`, currently at revision 22, intended to obsolete RFC 8216 — source: [IETF Datatracker](https://datatracker.ietf.org/doc/draft-pantos-hls-rfc8216bis/)). Five mechanisms work together (source: Apple's WWDC20 sessions [10229](https://developer.apple.com/videos/play/wwdc2020/10229/), [10231](https://developer.apple.com/videos/play/wwdc2020/10231/)):
+**LL-HLS** is Apple's low-latency extension to HLS, announced at WWDC 2019 and revised into its shipping form at WWDC 2020. It is folded into the IETF successor to the original HLS spec (`draft-pantos-hls-rfc8216bis`, revision 22 of May 2026, sent to the RFC Editor and intended to obsolete RFC 8216 — source: [IETF Datatracker](https://datatracker.ietf.org/doc/draft-pantos-hls-rfc8216bis/)). Five mechanisms work together (source: Apple's WWDC20 sessions [10229](https://developer.apple.com/videos/play/wwdc2020/10229/), [10231](https://developer.apple.com/videos/play/wwdc2020/10231/)):
 
 | Mechanism | Tag | What it does |
 |---|---|---|
@@ -293,6 +293,9 @@ Both low-latency protocols solve the same problem the same way: shrink the unit 
 **Sliding playlist-window bookkeeping** — the packager's core job is maintaining a media playlist that always reflects the live edge, with just enough history behind it for the DVR window (§4.e):
 
 ```python
+from datetime import timedelta
+
+
 class LivePlaylistWindow:
     """LL-HLS media playlist state: the live edge's partial segments plus
     a bounded run of full segments behind it for DVR rewind (§4.e)."""
@@ -322,9 +325,11 @@ class LivePlaylistWindow:
             "#EXTM3U",
             f"#EXT-X-TARGETDURATION:{self.SEGMENT_SECONDS}",
             f"#EXT-X-PART-INF:PART-TARGET={self.PART_SECONDS}",
-            "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES",
+            f"#EXT-X-MEDIA-SEQUENCE:{self.segments[0].msn if self.segments else 0}",
+            # PART-HOLD-BACK is REQUIRED once EXT-X-PART-INF appears; 3x the part target
+            f"#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK={3 * self.PART_SECONDS:.3f}",
         ]
-        for seg in self.segments[-6:]:          # only the trailing few need full EXTINF detail
+        for seg in self.segments:               # whole DVR window; only a client _HLS_skip=YES request may trim it via EXT-X-SKIP
             lines.append(seg.to_extinf())
         for part in self.current_parts:
             lines.append(part.to_ext_x_part())
@@ -375,10 +380,11 @@ public final class SegmentRequestCollapser {
         new ConcurrentHashMap<>();
 
     public CompletableFuture<byte[]> fetchSegment(String segmentPath) {
-        return inFlight.computeIfAbsent(segmentPath, path ->
-            originClient.getAsync(path)
-                .whenComplete((body, err) -> inFlight.remove(path)) // clear once resolved either way
-        );
+        CompletableFuture<byte[]> f = inFlight.computeIfAbsent(segmentPath, originClient::getAsync);
+        // attach removal outside computeIfAbsent: a future that is already complete would
+        // run the callback inside the mapping function, and CHM rejects that recursive update
+        f.whenComplete((body, err) -> inFlight.remove(segmentPath, f));
+        return f;
     }
 }
 ```
@@ -531,7 +537,7 @@ quadrantChart
 
 - **Twitch** — ingests broadcaster streams over RTMP, transcodes with a C/C++ and Go pipeline into an ABR ladder, and packages to HLS; a 1080p60 source stream needs roughly **4-6 CPU cores** to transcode into a typical multi-rung ladder (1080p/720p/480p/360p/240p). Delivery runs over Twitch's own private Backbone Network of nearly 100 points of presence, with **98% of all Twitch traffic staying on that private network** rather than crossing the public internet (source: [Twitch, "Low Latency, High Reach: Creating an Unparalleled Live Video Streaming Network at Twitch"](https://blog.twitch.tv/en/2021/10/25/low-latency-high-reach-creating-an-unparalleled-live-video-streaming-network-at-twitch/)).
 - **YouTube Live** — offers three explicit latency tiers a broadcaster chooses before going live, each trading quality/feature support for delay: **Normal** (15-60s delay, all resolutions and features), **Low** (5-15s, most viewers under 10s), and **Ultra-low** (2-5s, most viewers under 5s) — and the setting cannot be changed mid-broadcast (source: [YouTube Help, "Understand live streaming latency"](https://support.google.com/youtube/answer/7444635)).
-- **JioCinema / Disney+ Hotstar** — the two platforms holding the two highest publicly-verified concurrent-viewer counts for any live-streamed event (§2): 32M+ (JioCinema, IPL 2023 final, Guinness World Record) and 50M+ (Hotstar, ICC World Cup final, November 2023), both against a cricket audience concentrated in a single country and largely on mobile networks.
+- **JioCinema / Disney+ Hotstar** — the two platforms holding the two highest publicly-verified concurrent-viewer counts for any live-streamed event (§2): 32M+ (JioCinema, IPL 2023 final, Guinness World Record) and 59M (Hotstar, ICC World Cup final, November 2023), both against a cricket audience concentrated in a single country and largely on mobile networks.
 - **Cloudflare Stream** — publishes LL-HLS glass-to-glass latency "as low as three seconds" through its standard low-latency pipeline, with sub-second latency reachable only by switching the *playback* leg to SRT or RTMPS instead of LL-HLS — an explicit acknowledgment that HTTP-chunked delivery has a latency floor SRT/WebRTC-class transports don't share (source: [Cloudflare Blog, "Cloudflare Stream Low-Latency HLS support now in Open Beta"](https://blog.cloudflare.com/cloudflare-stream-low-latency-hls-open-beta/)).
 - **Mux** — documents distinct latency modes for its live product (a "reduced" latency mode in the 12-20s range and a "low" latency mode as low as ~5s), and its own engineering writing names the segment-boundary thundering herd explicitly as a first-class LL-HLS operational concern, not an edge case (source: [Mux, "An update on Low Latency HLS live streaming"](https://www.mux.com/blog/low-latency-hls-part-2)).
 - **Netflix** — the Jake Paul v. Mike Tyson fight (November 2024) is the platform's own admission that live at this scale is a genuinely different problem than the VOD delivery its architecture (§6, Netflix design) was built around: over 100M viewers tuned in, and roughly **85,000 DownDetector reports** of buffering and outage issues surfaced before and during the broadcast — Netflix acknowledged the issues publicly and stated it was applying what it learned toward its subsequent live NFL broadcasts (source: [NBC News](https://www.nbcnews.com/sports/boxing/netflix-streaming-problems-tyson-paul-event-frustration-jokes-rcna180443); [ESPN](https://www.espn.com/boxing/story/_/id/42418997/netflix-experiences-streaming-delays-leading-tyson-paul-fight); [NPR](https://www.npr.org/2024/11/21/nx-s1-5198106/is-video-streaming-infrastructure-up-to-par)). §9 War Story 1 uses this as its worked example.
@@ -693,9 +699,9 @@ Both incidents involve genuinely large, resourced organizations — the lesson f
 
 ### Sizing the DVR/Cache Footprint (War Story 4, Worked)
 - One rendition of a 2-second segment at a representative single-rendition live bitrate of **~2 Mbps** is `2 Mbps x 2 sec / 8 bits/byte` ≈ **0.5 MB** per segment for that rendition.
-- A **5-rung ABR ladder** (§4.b) multiplies that to roughly **2.5 MB/sec** of new segment data across all renditions combined, for one stream.
-- A **30-minute DVR window** (§4.e's original default) therefore needs `2.5 MB/sec x 1,800 sec` ≈ **4.5 GB** of addressable segment history per stream, comfortably within an edge node's cache capacity alongside many other concurrent streams.
-- Extending that same stream's window to **4 hours** (War Story 4, §9) needs `2.5 MB/sec x 14,400 sec` ≈ **36 GB** — an **8x** increase in footprint for the *one* stream, which is exactly the multiplier that crowded out live-edge segments in the war story once it was applied without re-sizing the cache tier first.
+- A **5-rung ABR ladder** (§4.b) multiplies that to roughly `5 x 0.5 MB / 2 sec` ≈ **1.25 MB/sec** of new segment data across all renditions combined, for one stream.
+- A **30-minute DVR window** (§4.e's original default) therefore needs `1.25 MB/sec x 1,800 sec` ≈ **2.25 GB** of addressable segment history per stream, comfortably within an edge node's cache capacity alongside many other concurrent streams.
+- Extending that same stream's window to **4 hours** (War Story 4, §9) needs `1.25 MB/sec x 14,400 sec` ≈ **18 GB** — an **8x** increase in footprint for the *one* stream, which is exactly the multiplier that crowded out live-edge segments in the war story once it was applied without re-sizing the cache tier first.
 - The lesson generalizes directly into a sizing rule: **DVR footprint scales linearly with window length and ladder width**, so any change to either is a capacity-planning input (§9 War Story 4's fix), not a cost-free product toggle.
 
 ### Worked Sizing Table — a Single 40M-Concurrent-Viewer Mega-Event
@@ -703,7 +709,7 @@ Both incidents involve genuinely large, resourced organizations — the lesson f
 | Tier | Peak load | Sizing basis | Provisioned capacity |
 |---|---|---|---|
 | Ingest (this event) | 1 primary + 1 backup stream | Redundancy, not throughput | Two dedicated, health-checked ingest endpoints |
-| Transcode farm (this event) | Full ABR ladder, isolated (§3, §5) | ~4-6 cores/1080p60 rendition x ladder width x redundancy | A dedicated, isolated fleet, small in absolute terms |
+| Transcode farm (this event) | Full ABR ladder, isolated (§3, §5) | ~4-6 cores per 1080p60 source for the full ladder x redundancy | A dedicated, isolated fleet, small in absolute terms |
 | Origin | Collapsed fetch rate, not raw viewer count | Edge-node count x part cadence (§4.d) | Sized for the collapsed rate, with headroom for a degrading collapse ratio |
 | CDN edge tier | ~20 TB/sec at 40M viewers x ~4 Mbps | Pre-scaled ahead of T-0 (§8), not reactive | Full peak capacity live before kickoff |
 | Chat fan-out bus | Coalesced/sampled delivery rate (§4.f), not raw senders x viewers | Bounded multiple of the coalesced rate | Sized against the mitigation's output, not the naive input |
@@ -711,7 +717,7 @@ Both incidents involve genuinely large, resourced organizations — the lesson f
 Reading this table against [`./design_flash_sale_ticketing.md`](./design_flash_sale_ticketing.md) §10's equivalent table makes the shared thesis explicit: in both designs, **each tier is provisioned against a number that a mitigation upstream has already collapsed**, not against the raw arrival volume — the mitigation itself, not any single tier's raw hardware, is what the capacity plan is really buying.
 
 ### Numbers to Remember
-- Concurrent-viewer records: 25.3M (Hotstar, 2019) -> 32M+ (JioCinema, IPL 2023 final, Guinness World Record) -> 50M+ (Hotstar, World Cup final, Nov 2023)
+- Concurrent-viewer records: 25.3M (Hotstar, 2019) -> 32M+ (JioCinema, IPL 2023 final, Guinness World Record) -> 59M (Hotstar, World Cup final, Nov 2023)
 - Netflix's largest live event: 100M+ tuned in (Tyson v. Paul, Nov 2024), ~85,000 DownDetector reports
 - Twitch: 6M+ peak concurrent viewers across 70,000+ simultaneously live channels; ~4-6 CPU cores per 1080p60 stream for a full ABR ladder
 - LL-HLS/LL-DASH glass-to-glass latency: 2-5s (Apple) / 2-4s (DASH-IF) / "as low as three seconds" (Cloudflare), down from a legacy 20-30s floor
@@ -724,7 +730,7 @@ Reading this table against [`./design_flash_sale_ticketing.md`](./design_flash_s
 *No platform in §6 publishes a per-event infrastructure cost breakdown; the figures below are order-of-magnitude planning estimates built from this design's own sizing above, in the same spirit as [`./design_netflix.md`](./design_netflix.md) §10's equivalent disclaimer.*
 
 - **CDN egress for one 3-hour mega-event** at ~20 TB/sec average-during-broadcast (§2, conservatively assuming the full peak rate holds for a meaningful fraction of the broadcast rather than only its instantaneous peak) and a representative commercial CDN egress rate of $0.02-0.05/GB at high-volume negotiated pricing: `20,000 GB/sec x 10,800 sec x $0.02-0.05/GB` is **on the order of $4M-$11M** for CDN egress alone across the single broadcast — the reason every platform in §6 either negotiates steep volume discounts, operates points of presence on owned/peered infrastructure the way Twitch's Backbone Network does (§6), or both.
-- **Transcode compute for the isolated mega-event fleet** (§10, above) is small by comparison — tens of thousands of CPU-core-hours across a 3-hour broadcast is a low-single-digit-percent fraction of the CDN egress figure, reinforcing §10's framing that **egress, not compute, is the dominant cost line for a live mega-event**, the same conclusion Netflix's own cost breakdown (§10, Netflix design) reaches for steady-state VOD delivery.
+- **Transcode compute for the isolated mega-event fleet** (§10, above) is small by comparison. A few ladders at ~4-6 cores each, doubled for redundancy, come to at most a few hundred CPU-core-hours across a 3-hour broadcast, well under 1% of the CDN egress figure, reinforcing §10's framing that **egress, not compute, is the dominant cost line for a live mega-event**, the same conclusion Netflix's own cost breakdown (§10, Netflix design) reaches for steady-state VOD delivery.
 - **The long-tail transcode bill** (§2's cost-shape discussion) is the inverse case: thousands of small concurrent streams each paying the full per-stream transcode cost (§10) against a tiny fraction of a mega-event's egress — at platform scale, this long tail's *aggregate* compute cost can rival or exceed any single mega-event's transcode cost, even though no individual small stream is expensive, because unlike egress, transcode cost does not amortize with audience size at all (§2).
 
 ---

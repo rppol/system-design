@@ -53,10 +53,11 @@ A metric multiplies out every label combination into a stored time series ([Obse
 | `AsyncGetCallTrace` (HotSpot-internal, unsupported but widely relied upon) | Java frames, callable from a signal handler at any point, not just a safepoint | No |
 | `perf_events` (Linux kernel) | Native frames — JIT-compiled code, C library calls, kernel time | N/A — captures whatever's executing, Java or native |
 | `async-profiler`'s combined mode | Merges `AsyncGetCallTrace` (Java) with `perf_events` (native) into one mixed-mode stack | No |
-| JFR `ExecutionSample` (pre-JDK 25) | Java frames via the JVM's safepoint-based stack walker | Yes — documented, known limitation |
-| JFR `CPUTimeSample` (JDK 25+, JEP 518, "JFR Cooperative Sampling") | Java frames via asynchronous sample requests processed cooperatively at safepoints | Effectively no — designed specifically to close this gap without relying on the unsupported `AsyncGetCallTrace` API |
+| JFR `ExecutionSample` before JDK 25 | Java frames, parsed from a suspended thread at any code location with stack-parsing heuristics | No, but a wrong heuristic result can crash the JVM |
+| JFR `ExecutionSample`, JDK 25+ (JEP 518, "JFR Cooperative Sampling") | The sampler records the thread's program counter and stack pointer, and the thread walks its own stack at its next safepoint | Mostly no: the walk corrects for the safepoint delay, with some bias left inside JVM intrinsics |
+| JFR `CPUTimeSample` (JDK 25+, JEP 509, experimental, Linux only, off by default) | Java frames sampled on the Linux CPU-time timer, built on JEP 518's cooperative mechanism | No |
 
-JEP 518 shipped in JDK 25 (delivered status, 2025) precisely to give the JVM an unbiased, first-class CPU-time sampling event built into the platform, so profilers no longer have to depend on `AsyncGetCallTrace` — an API HotSpot itself documents as unsupported and has periodically threatened to remove. `async-profiler` remains the tool most production JVM continuous-profiling setups actually run today, and its whole reason for existing was working around exactly this bias before the JVM shipped a native fix.
+JDK 25 (2025) delivered two JEPs here. JEP 518 makes JFR's own sampler safe: it stops parsing stacks at arbitrary points with heuristics that could crash the JVM, and walks them only at safepoints while it corrects for the delay. JEP 509 adds an experimental, Linux-only `jdk.CPUTimeSample` event that samples on CPU time, the job `async-profiler` does through the unsupported internal `AsyncGetCallTrace` API. JEP 518 notes that `AsyncGetCallTrace` uses the same risky heuristics with no crash protection. `async-profiler` remains the tool most production JVM continuous-profiling setups actually run today, and its whole reason for existing was getting unbiased Java stacks before the JVM shipped a safe native path.
 
 ### 4.2 CPU-Time vs. Wall-Clock Sampling
 
@@ -73,7 +74,7 @@ A kernel-level eBPF profiler samples every process on a host with zero code chan
 
 ### 4.4 pprof — the De Facto Wire Format
 
-`pprof`, Google's protobuf-based profile format, is the format most profiling tools speak whether or not they say so — a tree of locations, functions, and mappings, plus a set of samples each carrying a stack (a path through that tree) and one or more numeric values (CPU nanoseconds, allocated bytes, sample count). OpenTelemetry's own Profiles signal was deliberately co-designed with the `pprof` maintainers so that data round-trips losslessly between OTLP Profiles and `pprof` with no information loss — a design choice made specifically to avoid orphaning the large existing ecosystem of `pprof`-consuming tooling (flame graph viewers, `go tool pprof`, per-language profilers that already emit it). As of today, OpenTelemetry's Profiles signal remains in **public alpha**, per the project's own current documentation, with explicit guidance that it "should not be used for critical production workloads" yet — treat a production continuous-profiling deployment as running on `pprof`-native tooling directly (Pyroscope, Parca, Datadog, Google Cloud Profiler) rather than waiting on the OTel signal to mature.
+`pprof`, Google's protobuf-based profile format, is the format most profiling tools speak whether or not they say so — a tree of locations, functions, and mappings, plus a set of samples each carrying a stack (a path through that tree) and one or more numeric values (CPU nanoseconds, allocated bytes, sample count). OpenTelemetry's own Profiles signal was deliberately co-designed with the `pprof` maintainers so that data round-trips losslessly between OTLP Profiles and `pprof` with no information loss — a design choice made specifically to avoid orphaning the large existing ecosystem of `pprof`-consuming tooling (flame graph viewers, `go tool pprof`, per-language profilers that already emit it). OpenTelemetry's Profiles signal entered **public alpha** in March 2026, with explicit guidance that it "should not be used for critical production workloads" yet — treat a production continuous-profiling deployment as running on `pprof`-native tooling directly (Pyroscope, Parca, Datadog, Google Cloud Profiler) rather than waiting on the OTel signal to mature.
 
 ### 4.5 Flame Graphs and Differential Flame Graphs
 
@@ -98,20 +99,20 @@ The mechanism that makes "which code caused this slow request" answerable: a pro
 ```
   Merged stacks from 1,000 samples of one request's dominant span:
 
-  ┌────────────────────────────────────────────────────────────┐
-  │ handleCheckoutRequest                              100%     │  <- root, full width
-  ├──────────────────────────┬────────────────────┬────────────┤
-  │ computeShippingOptions   │ chargePayment       │ writeOrder │  <- 55% / 30% / 15%
-  │         55%              │       30%           │    15%     │
-  ├──────────────┬───────────┤                     │            │
-  │ deserialize   │ rateApi   │                     │            │  <- children of the 55%
-  │ AddressList   │ Call      │                     │            │     box, split further
-  │    38%        │   17%     │                     │            │
-  ├───────┬───────┤           │                     │            │
-  │Jackson│ regex │           │                     │            │  <- 25% / 13% inside
-  │readVal│Validat│           │                     │            │     the 38% box
-  │  25%  │  13%  │           │                     │            │
-  └───────┴───────┴───────────┴─────────────────────┴────────────┘
+  ┌─────────────┬───────┐
+  │   Jackson   │ regex │                                         <- 25% / 13% inside
+  │     25%     │  13%  │                                            the 38% box
+  ├─────────────┴───────┼──────────┐
+  │     deserialize     │ rateApi  │                              <- children of the
+  │     AddressList     │   Call   │                                 55% box
+  │         38%         │   17%    │
+  ├─────────────────────┴──────────┼─────────────────┬─────────┐
+  │     computeShippingOptions     │  chargePayment  │  write  │  <- 55% / 30% / 15%
+  │                                │                 │  Order  │
+  │              55%               │       30%       │   15%   │
+  ├────────────────────────────────┴─────────────────┴─────────┤
+  │                handleCheckoutRequest  100%                 │  <- root, full width
+  └────────────────────────────────────────────────────────────┘
 
   x-axis = share of samples (WIDTH ONLY) -- NOT chronological order
   y-axis = call-stack depth, root at the BOTTOM, leaf frames at the TOP
@@ -156,29 +157,30 @@ flowchart LR
 ### 5.3 Differential Flame Graph — Isolating a Regression
 
 ```
-  BEFORE deploy (baseline)          AFTER deploy (regression introduced)
+  BEFORE deploy (baseline)         AFTER deploy (regression introduced)
 
-  ┌─────────────────────────┐       ┌─────────────────────────┐
-  │  handleCheckoutRequest   │       │  handleCheckoutRequest   │
-  ├─────────────┬───────────┤       ├─────────────────┬───────┤
-  │ compute...  │ charge... │       │  compute...      │charge.│
-  │    38%      │    30%    │       │      61%         │  22%  │
-  ├──────┬──────┤           │       ├──────────┬───────┤       │
-  │Jackson│regex │           │       │ Jackson  │ regex │       │
-  │ 25%   │ 13%  │           │       │   26%    │  35%  │       │
-  └──────┴──────┴───────────┘       └──────────┴───────┴───────┘
+  ┌────────┬─────┐                 ┌─────────┬─────────┐
+  │Jackson │regex│                 │ Jackson │  regex  │
+  │  25%   │ 13% │                 │   26%   │   35%   │
+  ├────────┴─────┼────────────┐    ├─────────┴─────────┼───────┐
+  │  compute..   │ charge...  │    │     compute...    │charge.│
+  │     38%      │    30%     │    │        61%        │  22%  │
+  ├──────────────┴────────────┤    ├───────────────────┴───────┤
+  │   handleCheckoutRequest   │    │   handleCheckoutRequest   │
+  └───────────────────────────┘    └───────────────────────────┘
 
   DIFF (after minus before, red = grew, blue = shrank):
 
-  ┌─────────────────────────┐
-  │  handleCheckoutRequest   │
-  ├──────────┬───────────────┤
-  │ compute..│ RED  charge...│  BLUE  (30% -> 22%, relatively smaller
-  │ RED +23% │      -8%      │         only because compute grew)
-  ├──────┬───┤               │
-  │Jackson│regex              │
-  │flat +1│ RED +22%          │  <- the regression: regex validation alone
-  └──────┴───┴───────────────┘     accounts for nearly all the +23% growth
+  ┌────────┬─────┐
+  │Jackson │regex│                <- the regression: regex validation alone
+  │flat +1 │ RED │                   accounts for nearly all the +23 growth
+  │        │ +22 │
+  ├────────┴─────┼────────────┐
+  │  compute..   │ charge...  │
+  │   RED +23    │  BLUE -8   │   <- BLUE: 30% -> 22%, smaller only because
+  ├──────────────┴────────────┤      compute grew
+  │   handleCheckoutRequest   │
+  └───────────────────────────┘
 ```
 
 *Jackson deserialization is flat between the two profiles — it is not the regression. The regex validator inside it grew from 13% to 35% of samples, a +22-point jump that accounts for almost the entire +23-point growth in its parent — the diff isolates the one function that actually changed, out of dozens that share the same call path.*
@@ -246,8 +248,7 @@ no allocation inside it -- the compiler has no obligation to insert a
 safepoint poll on every iteration, and under certain optimization
 levels may not insert one for a long stretch of iterations.
 
-  Safepoint-biased profiler (legacy JVMTI polling, or pre-JDK-25 JFR
-  ExecutionSample):
+  Safepoint-biased profiler (legacy JVMTI GetStackTrace polling):
     the profiler can only capture a stack when the JVM reaches a
     safepoint -- if this loop runs for, say, 50ms between safepoint
     polls, the profiler is BLIND to it for that entire 50ms window,
@@ -256,17 +257,17 @@ levels may not insert one for a long stretch of iterations.
        profile, potentially invisibly so if it never happens to be
        captured across an entire profiling session
 
-  AsyncGetCallTrace-based profiler (async-profiler) or JEP 518's
-  CPUTimeSample (JDK 25+):
-    the sample request is captured asynchronously (a signal handler,
-    or a cooperatively-processed async request) INDEPENDENT of
-    whether the thread is at a safepoint -- the tight loop is sampled
-    in proportion to its actual CPU time, the same as any other code
+  AsyncGetCallTrace-based profiler (async-profiler) or JFR on JDK 25+
+  (JEP 518 cooperative sampling):
+    the sample point is recorded at the moment the timer fires (a
+    signal handler, or a saved program counter and stack pointer),
+    INDEPENDENT of whether the thread is at a safepoint -- the tight
+    loop is sampled in proportion to its actual CPU time
 ```
 
 **What this actually says.** "A biased sampler doesn't just add noise — it structurally cannot see some code at all, so the profile it produces can rank a genuine hotspot below code that merely visits safepoints more often."
 
-This is the specific defect that motivated `async-profiler`'s existence: rather than accept the JVM's own safepoint-gated stack walker, it combines `AsyncGetCallTrace` (unsupported, but capable of sampling at any point) with `perf_events` for native frames. JDK 25's JEP 518 ("JFR Cooperative Sampling") closes the same gap natively — it records sample *requests* asynchronously, then resolves them cooperatively at the next safepoint where the JVM's internal metadata is guaranteed consistent, giving JFR a first-class, unbiased CPU-time sampling event (`CPUTimeSample`) without relying on an unsupported internal API at all.
+This is the specific defect that motivated `async-profiler`'s existence: rather than accept the JVM's own safepoint-gated stack walker, it combines `AsyncGetCallTrace` (unsupported, but capable of sampling at any point) with `perf_events` for native frames. JDK 25's JEP 518 ("JFR Cooperative Sampling") gives JFR a safe version of the same idea. At sample time the sampler thread records only the target's program counter and stack pointer. The target thread then walks its own stack at its next safepoint, where the JVM's metadata is valid, and adjusts the trace for the delay. JEP 509's experimental `CPUTimeSample` event uses this mechanism to sample on Linux CPU time with no unsupported internal API.
 
 ### 6.3 CPU-Time vs. Wall-Clock Sampling — Where They Disagree
 
@@ -295,7 +296,7 @@ WALL-CLOCK profile of the same request:
 | Captures while blocked (I/O, lock, sleep) | No — zero samples during the block | Yes — attributed to the blocking call |
 | Right question | "What's burning CPU / driving compute cost" | "Why did this request actually take this long" |
 | Misleading if used for the other question | Understates latency causes that are pure waiting | Overstates compute cost — a thread parked on `epoll_wait` looks identical in cost terms to one doing real work |
-| Typical availability | `async-profiler -e cpu`, JFR `CPUTimeSample` (JDK 25+) | `async-profiler -e wall` |
+| Typical availability | `async-profiler -e cpu`, JFR `CPUTimeSample` (JDK 25+, experimental, Linux) | `async-profiler -e wall` |
 
 **In plain terms.** "CPU-time sampling answers a cost question; wall-clock sampling answers a latency question, and a profile built for one silently gives a wrong-shaped answer to the other."
 
@@ -391,7 +392,7 @@ This is the mechanism [Observability §12 Q18](observability.md#12-interview-que
 - **Google-Wide Profiling (GWP)** — Google's own continuous, fleet-wide profiling infrastructure, described in Ren, Tune, Moseley, Shi, Rus, and Hundt's "Google-Wide Profiling: A Continuous Profiling Infrastructure for Data Centers" (IEEE Micro, 2010) — one of the earliest published accounts of running always-on sampling profiling across an entire production fleet rather than as an ad-hoc, per-incident tool, and the paper that established much of the "continuous" framing this signal is now built around.
 - **Flame graphs, Brendan Gregg** — invented in 2011 while debugging a MySQL instance consuming roughly 40% more CPU than expected on the Joyent public cloud, when existing profilers produced walls of text too dense to read quickly; published formally in "The Flame Graph" (Communications of the ACM, June 2016) and now implemented by 300+ tools across languages, adopted widely including during Gregg's later tenure at Netflix.
 - **Grafana Pyroscope, Parca (Polar Signals), Datadog Continuous Profiler, Google Cloud Profiler** — the production continuous-profiling backends named in [Observability §11](observability.md#11-technologies--tools); this file is the mechanics underneath what they all implement.
-- **JDK 25 / JEP 518** — the JVM ecosystem's own recent response to safepoint bias: rather than continue relying on the community's `AsyncGetCallTrace`-based workaround, OpenJDK shipped a first-class, unbiased CPU-time sampling event (`CPUTimeSample`) directly into Flight Recorder, delivered in JDK 25 (2025) — evidence that the mechanics in §6.2 are not settled history but an active area the platform itself keeps investing in.
+- **JDK 25 / JEP 518 and JEP 509** — the JVM's own work on safe, unbiased sampling. JEP 518 moved JFR's stack walks to safepoints with a correction for safepoint bias, and JEP 509 added an experimental CPU-time sampling event (`CPUTimeSample`) to Flight Recorder on Linux, both delivered in JDK 25 (2025). The mechanics in §6.2 are an active area the platform itself keeps investing in.
 
 ---
 
@@ -408,12 +409,12 @@ This is the mechanism [Observability §12 Q18](observability.md#12-interview-que
 
 ### Safepoint-Biased vs. Async/Cooperative Stack Capture
 
-| Dimension | Safepoint-biased (legacy JVMTI, pre-JDK-25 JFR) | Async (`AsyncGetCallTrace`) / Cooperative (JEP 518) |
+| Dimension | Safepoint-biased (legacy JVMTI polling) | Async (`AsyncGetCallTrace`) / Cooperative (JEP 518) |
 |-----------|----------------------------------------------------|---------------------------------------------------------|
 | Sample fairness | Systematically skewed toward safepoint-frequent code | Statistically representative of actual CPU time |
 | Dependency | Only supported JVM APIs | `async-profiler`: an unsupported internal API (`AsyncGetCallTrace`); JEP 518: none — first-class JVM feature |
-| Availability | Any JDK version, out of the box | `async-profiler`: any modern JDK via the external tool; native unbiased sampling: JDK 25+ only |
-| Practical status (today) | Legacy behavior, known limitation, documented as such | `async-profiler` is the current production standard; JEP 518 is the emerging native replacement |
+| Availability | Any JDK version, out of the box | `async-profiler`: any modern JDK via the external tool; JFR cooperative sampling: JDK 25+; JFR CPU-time sampling: JDK 25+, experimental, Linux only |
+| Practical status | Legacy behavior, known limitation, documented as such | `async-profiler` is the production standard; JFR's JEP 518 and JEP 509 events are the native path |
 
 ### Ad-Hoc Attach vs. Continuous Profiling
 
@@ -487,10 +488,10 @@ The lesson generalizes past this one library: any regression whose per-request c
 | Category | Tools | Notes |
 |----------|-------|-------|
 | JVM sampling profiler | **async-profiler** | Combines `AsyncGetCallTrace` (Java frames) with Linux `perf_events` (native frames) to avoid safepoint bias (§4.1, §6.2); supports `cpu`, `wall`, `alloc`, and `lock` sampling modes; the current production standard for JVM continuous profiling |
-| JVM native profiling event | **JDK Flight Recorder (JFR)**, `CPUTimeSample` (JDK 25+, JEP 518) | Built into HotSpot, no external agent; Oracle documents the default profile at under 1% overhead; `CPUTimeSample` is the JVM's own unbiased CPU-time event, closing the safepoint-bias gap natively (§4.1, §6.2) |
+| JVM native profiling event | **JDK Flight Recorder (JFR)** | Built into HotSpot, no external agent; Oracle documents the default profile at under 1% overhead; JDK 25 made its `ExecutionSample` walk safe (JEP 518) and added the experimental, Linux-only `CPUTimeSample` event (JEP 509) (§4.1, §6.2) |
 | Continuous profiling backend | **Grafana Pyroscope, Parca (Polar Signals), Datadog Continuous Profiler, Google Cloud Profiler** | Store aggregated pprof-shaped profile data (§4.4, §4.6); Pyroscope's own docs cite roughly 2-5% overhead depending on which profile types are enabled |
 | eBPF whole-machine profiling | **OTel eBPF profiler (donated by Elastic), Grafana `pyroscope.ebpf`, Parca** | Zero-instrumentation, kernel-level; full treatment in [backend: Modern OTel Stack](../../backend/observability_and_monitoring/modern_otel_stack.md), overview in [Observability §12 Q18](observability.md#12-interview-questions-with-answers) |
-| Wire format | **pprof**, **OTLP Profiles** | `pprof` is the de facto standard (§4.4); OTLP Profiles is co-designed for lossless round-trip conversion with it, currently in public alpha per OpenTelemetry's own current documentation |
+| Wire format | **pprof**, **OTLP Profiles** | `pprof` is the de facto standard (§4.4); OTLP Profiles is co-designed for lossless round-trip conversion with it, and has been in public alpha since March 2026 |
 | Visualization | **Flame graphs, differential flame graphs** | Invented by Brendan Gregg (2011); the width-encodes-time, position-encodes-nothing reading rule (§6.4) applies across every implementation |
 
 ---
@@ -500,7 +501,7 @@ The lesson generalizes past this one library: any regression whose per-request c
 **Q: What is safepoint bias, and why does it make a profile wrong rather than merely noisy?**
 **Short:** Safepoint bias means a profiler can only sample at JVM safepoints, systematically over- or under-representing code by how often it hits one.
 
-A: A profiler that can only capture a thread's stack when the JVM is at a safepoint — a pre-arranged, internally-consistent pause point — is blind to any code running between safepoints, no matter how much CPU time that code actually consumes. This is not random noise that averages out with more samples; it's a systematic distortion, because some code paths (loops with frequent safepoint polls) get sampled proportionally more often relative to their actual CPU time, while others (a tight counted loop the JIT didn't insert a poll into for a stretch) get sampled less or not at all. More samples make a biased profile more confidently wrong, not more accurate — the fix has to be a different capture mechanism, not more sampling. `AsyncGetCallTrace`-based tools (`async-profiler`) and JDK 25's JEP 518 `CPUTimeSample` event both solve this by capturing independent of safepoint timing.
+A: A profiler that can only capture a thread's stack when the JVM is at a safepoint — a pre-arranged, internally-consistent pause point — is blind to any code running between safepoints, no matter how much CPU time that code actually consumes. This is not random noise that averages out with more samples; it's a systematic distortion, because some code paths (loops with frequent safepoint polls) get sampled proportionally more often relative to their actual CPU time, while others (a tight counted loop the JIT didn't insert a poll into for a stretch) get sampled less or not at all. More samples make a biased profile more confidently wrong, not more accurate — the fix has to be a different capture mechanism, not more sampling. `AsyncGetCallTrace`-based tools (`async-profiler`) and JFR's JDK 25 cooperative sampling (JEP 518) both solve this by recording the sample point independent of safepoint timing.
 
 **Q: Why do continuous profilers sample instead of instrumenting every method call?**
 **Short:** Instrumenting every call gets an exact call graph at 10-100x+ overhead; sampling trades exactness for an overhead low enough to run always-on.
@@ -543,9 +544,9 @@ A: Sampling overhead is roughly `(samples per second) x (cost per stack capture)
 A: `pprof` is a protobuf-based format — a tree of locations, functions, and mappings, plus samples each carrying a stack and one or more numeric values (CPU time, bytes allocated) — that most existing profiling tools already speak, whether natively or via export. A brand-new competing format would have orphaned the large ecosystem already built around it: flame graph viewers, `go tool pprof`, and every per-language profiler already emitting pprof output. OpenTelemetry instead built its OTLP Profiles data model in direct collaboration with pprof's own maintainers, explicitly guaranteeing that data round-trips losslessly between the two formats — a team already invested in pprof tooling doesn't have to abandon it to also get OTel's cross-signal correlation (linking a profile to the trace and span it occurred during).
 
 **Q: What is the current status of OpenTelemetry's profiles signal, and what does that mean for a production adoption decision today?**
-**Short:** The signal remains in public alpha per OpenTelemetry's own current documentation, and is explicitly not recommended for critical production workloads yet.
+**Short:** The signal entered public alpha in March 2026, and OpenTelemetry explicitly does not recommend it for critical production workloads yet.
 
-A: As of the project's own current documentation, OTel's Profiles signal is in public alpha — it requires a recent OTel Collector version to support, and the project's explicit guidance states it "should not be used for critical production workloads" at this stage; SDK-level in-process profiling APIs and full backend support are both still being built out rather than fully shipped. The practical decision this drives: a production continuous-profiling deployment today should run on the mature, `pprof`-native tooling directly (async-profiler feeding Pyroscope, Parca, or a vendor backend) rather than waiting on or depending on the OTel Profiles signal to reach maturity, while still designing for eventual OTLP export once the signal graduates — the same "evaluate now, adopt at beta/GA" posture [Observability §11](observability.md#11-technologies--tools) already recommends for this signal generally.
+A: OTel's Profiles signal entered public alpha in March 2026 — it requires a recent OTel Collector version to support, and the project's explicit guidance states it "should not be used for critical production workloads" at this stage; SDK-level in-process profiling APIs and full backend support are both still being built out rather than fully shipped. The practical decision this drives: a production continuous-profiling deployment today should run on the mature, `pprof`-native tooling directly (async-profiler feeding Pyroscope, Parca, or a vendor backend) rather than waiting on or depending on the OTel Profiles signal to reach maturity, while still designing for eventual OTLP export once the signal graduates — the same "evaluate now, adopt at beta/GA" posture [Observability §11](observability.md#11-technologies--tools) already recommends for this signal generally.
 
 **Q: A service's aggregate latency metrics look completely healthy, but continuous profiling flags a large CPU-cost regression. How is that possible, and what does it tell you about the limits of metrics-based alerting?**
 **Short:** A per-request cost increase small enough to hide inside normal latency variance can still be large in aggregate across a whole fleet — percentile alerting cannot see it.
@@ -558,9 +559,9 @@ A: Percentile-based alerting (p95/p99) is built to catch outliers — requests m
 A: Start from the question being asked: if the goal is understanding or reducing compute cost, CPU-time sampling is the correct lens, since it only attributes time to code that's actually consuming a core. If the goal is explaining end-to-end request latency, wall-clock sampling is necessary, since it's the only mode that captures time spent blocked on I/O, locks, or downstream calls — time that's very often the actual majority of a request's latency in an I/O-heavy service. A service that is both compute-intensive in parts and I/O-bound in others (a typical web backend calling a database and doing some in-process transformation) benefits from running both simultaneously and comparing — a function that's expensive in the wall-clock profile but cheap in the CPU-time profile is a waiting problem, not a computing problem, and optimizing its code would be wasted effort; the fix belongs on the dependency or the connection pool, not the function itself.
 
 **Q: What was JEP 518 ("JFR Cooperative Sampling"), and why does it matter for the future of JVM profiling?**
-**Short:** JEP 518, delivered in JDK 25, gives JFR a native, unbiased CPU-time sampling event, removing the need to depend on the unsupported AsyncGetCallTrace API.
+**Short:** JEP 518, delivered in JDK 25, makes JFR walk sampled stacks only at safepoints while it corrects for safepoint bias, so sampling no longer risks crashing the JVM.
 
-A: JEP 518 shipped in JDK 25 to give Flight Recorder a first-class, unbiased CPU-time sampling event (`CPUTimeSample`) built directly into the JVM, using a "cooperative" approach — sample requests are recorded asynchronously and then processed at the next safepoint, where the JVM's internal metadata is guaranteed consistent, rather than either walking the stack immediately at an arbitrary point (`AsyncGetCallTrace`'s approach) or waiting for whatever safepoint happens to occur next (the older, biased `ExecutionSample` approach). It matters because it removes profiling tooling's structural dependence on `AsyncGetCallTrace`, an API HotSpot documents as unsupported and has periodically threatened to remove — a native, unbiased sampling primitive built into the platform itself is a more durable foundation than every profiler independently relying on the same unofficial workaround. `async-profiler` remains the dominant tool in production today; JEP 518 is the platform closing the gap that made it necessary in the first place.
+A: JEP 518 shipped in JDK 25 to make Flight Recorder's stack sampling safe without bringing back safepoint bias. Before it, JFR suspended a thread and parsed its stack at an arbitrary code location with heuristics, which avoided bias but could crash the JVM when a heuristic was wrong. With cooperative sampling, the sampler thread records only the target's program counter and stack pointer in a sample request, and the target thread walks its own stack at its next safepoint, where the JVM's metadata is valid, adjusting the trace for the delay. It matters because `AsyncGetCallTrace`, the internal and unsupported API that `async-profiler` uses, relies on the same risky heuristics with no crash protection, and JEP 509's experimental Linux-only `CPUTimeSample` event is built on JEP 518's mechanism to give JFR a safe CPU-time profile. `async-profiler` remains the dominant tool in production; JEP 518 and JEP 509 are the platform building a safe native path to the same unbiased profile.
 
 **Q: Why would a team run continuous profiling for cost optimization even when it has no active performance incident?**
 **Short:** A profile aggregated across a fleet over a billing period directly answers "which function is what fraction of our compute spend," a question metrics and traces cannot answer at all.

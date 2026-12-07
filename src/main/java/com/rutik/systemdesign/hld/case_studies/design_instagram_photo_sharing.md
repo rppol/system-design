@@ -867,6 +867,8 @@ Immutable bytes make cross-region replication conflict-free, so lag is the only 
 
 A year of photos is about 47 billion images and roughly 5 million core-hours to re-encode, so it is a scheduled backfill over weeks, not a migration. Prioritize photos people actually view. Because URLs are content-addressed, no CDN purge is needed: the media row lists the new renditions and hydration starts handing out the new URLs.
 
+---
+
 ### Numbers to Remember
 
 | Fact | Value | Source |
