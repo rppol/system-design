@@ -39,7 +39,7 @@ size, no threadgroup-memory bank count, no TFLOPS number. Apple publishes relati
 on Apple silicon therefore works from three sources: the Metal Feature Set Tables, the Metal
 Shading Language Specification, and measurement in Xcode's GPU tools.
 
-This module is the hardware half of Phase 8. The programming half is
+This module is the hardware half of Phase 9. The programming half is
 [Metal Compute Programming](../metal_compute_programming/metal_compute_programming.md);
 frameworks are in
 [Metal Performance Shaders, MLX and PyTorch MPS](../metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md);

@@ -1318,7 +1318,7 @@ See the [DevOps Master Index](src/main/java/com/rutik/systemdesign/devops/README
 
 ### GPGPU Programming — CUDA, ROCm, Metal, Vulkan
 
-A comprehensive, senior-engineer-level guide to **general-purpose GPU programming**, from the **kernel author's** viewpoint: NVIDIA CUDA as the core path (the SIMT execution model and GPU hardware architecture, the core CUDA programming model, the performance-engineering discipline that dominates senior GPU interviews, advanced execution, the library and Tensor-Core ecosystem, profiling and debugging), then AMD ROCm/HIP, Apple Silicon and Metal, and Vulkan compute at the same altitude, joined by a cross-vendor concept map and portability survey. 39 modules across 10 phases + 13 principal case studies + 5 deep-dive sub-files + 6 cross-cutting files. Code is CUDA C++ + Python (CuPy/Numba/Triton/PyTorch) in Phases 1-6, HIP C++ in Phase 7, MSL + Swift/MLX in Phase 8, GLSL/Slang in Phase 9. Deliberately scoped to cross-reference (not duplicate) the GPU material in `ml/`, `llm/`, `mlops/` and `devops/`.
+A comprehensive, senior-engineer-level guide to **general-purpose GPU programming**, from the **kernel author's** viewpoint: NVIDIA CUDA as the core path (the SIMT execution model and GPU hardware architecture, the core CUDA programming model, the performance-engineering discipline that dominates senior GPU interviews, advanced execution, the library and Tensor-Core ecosystem, profiling and debugging), then AMD ROCm/HIP, Apple Silicon and Metal, and Vulkan compute at the same altitude, joined by a cross-vendor concept map and portability survey. 39 modules across 11 phases + 13 principal case studies + 5 deep-dive sub-files + 6 cross-cutting files. Code is CUDA C++ + Python (CuPy/Numba/Triton/PyTorch) in Phases 1-6, HIP C++ in Phase 8, MSL + Swift/MLX in Phase 9, GLSL/Slang in Phase 10. Deliberately scoped to cross-reference (not duplicate) the GPU material in `ml/`, `llm/`, `mlops/` and `devops/`.
 
 #### Phase 1 — GPU Foundations
 | Module | Key Concepts |
@@ -1353,12 +1353,12 @@ A comprehensive, senior-engineer-level guide to **general-purpose GPU programmin
 | [CUDA Graphs](src/main/java/com/rutik/systemdesign/cuda/cuda_graphs/cuda_graphs.md) | Graph capture, instantiate, launch-overhead reduction, graph update, when it wins |
 | [Multi-GPU Programming & NCCL](src/main/java/com/rutik/systemdesign/cuda/multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md) | P2P, NVLink/NVSwitch, GPUDirect, device selection, NCCL collectives, data/model decomposition |
 | [Dynamic Parallelism & Advanced Kernels](src/main/java/com/rutik/systemdesign/cuda/dynamic_parallelism_and_advanced_kernels/dynamic_parallelism_and_advanced_kernels.md) | Device-side launch, nested parallelism, persistent kernels, producer-consumer, when it helps vs hurts |
-| [Async Data Movement & Warp Specialization](src/main/java/com/rutik/systemdesign/cuda/async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) | cp.async, TMA and multicast, mbarrier phase/parity, `cuda::pipeline`, producer/consumer warp specialization, warpgroups and `wgmma`, clusters and DSMEM, PDL, `tcgen05` and Tensor Memory |
 
 #### Phase 5 — Libraries, Tensor Cores & Ecosystem
 | Module | Key Concepts |
 |--------|-------------|
 | [Tensor Cores & Mixed Precision](src/main/java/com/rutik/systemdesign/cuda/tensor_cores_and_mixed_precision/tensor_cores_and_mixed_precision.md) | WMMA/`mma`, FP16/BF16/TF32/FP8, matrix fragments, loss scaling, cuBLAS/cuDNN TC paths, when TC engages |
+| [Async Data Movement & Warp Specialization](src/main/java/com/rutik/systemdesign/cuda/async_data_movement_and_warp_specialization/async_data_movement_and_warp_specialization.md) | cp.async, TMA and multicast, mbarrier phase/parity, `cuda::pipeline`, producer/consumer warp specialization, warpgroups and `wgmma`, clusters and DSMEM, PDL, `tcgen05` and Tensor Memory |
 | [CuTe Layout Algebra](src/main/java/com/rutik/systemdesign/cuda/cute_layout_algebra/cute_layout_algebra.md) | Layouts (shape:stride), composition, complement, logical divide/product, `local_tile`/partition, swizzles, TiledCopy and TiledMMA, CuTe DSL |
 | [CUDA Math & DNN Libraries](src/main/java/com/rutik/systemdesign/cuda/cuda_math_and_dnn_libraries/cuda_math_and_dnn_libraries.md) | cuBLAS, cuDNN, CUTLASS, cuFFT, cuSPARSE, cuRAND, Thrust; library-vs-custom-kernel; CUTLASS templating |
 | [Python GPU Ecosystem](src/main/java/com/rutik/systemdesign/cuda/python_gpu_ecosystem/python_gpu_ecosystem.md) | CuPy, Numba CUDA, PyCUDA, PyTorch custom CUDA/C++ extensions, `torch.compile`/Inductor, DLPack |
@@ -1370,7 +1370,12 @@ A comprehensive, senior-engineer-level guide to **general-purpose GPU programmin
 | [Profiling & Performance Analysis](src/main/java/com/rutik/systemdesign/cuda/profiling_and_performance_analysis/profiling_and_performance_analysis.md) | Nsight Systems vs Compute, roofline, achieved occupancy, DRAM throughput, warp-stall reasons, guided analysis |
 | [Debugging, Correctness & Numerics](src/main/java/com/rutik/systemdesign/cuda/debugging_correctness_and_numerics/debugging_correctness_and_numerics.md) | cuda-gdb, compute-sanitizer (memcheck/racecheck/synccheck/initcheck), error macros, FP/FMA, determinism, fast-math |
 
-#### Phase 7 — AMD ROCm & HIP
+#### Phase 7 — Cross-Vendor Map
+| Module | Key Concepts |
+|--------|-------------|
+| [Cross-Vendor GPU Concept Map](src/main/java/com/rutik/systemdesign/cuda/cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) | warp / wavefront / SIMD-group / subgroup; shared / LDS / threadgroup / workgroup memory; matrix units; queues; scopes |
+
+#### Phase 8 — AMD ROCm & HIP
 | Module | Key Concepts |
 |--------|-------------|
 | [AMD GPU Architecture: CDNA and RDNA](src/main/java/com/rutik/systemdesign/cuda/amd_gpu_architecture_cdna_and_rdna/amd_gpu_architecture_cdna_and_rdna.md) | MI300X/MI325X/MI355X, RDNA 4, XCD chiplets, wave64 vs wave32, CU/SIMD layout, LDS, MFMA, Infinity Cache, `gfx` targets |
@@ -1379,7 +1384,7 @@ A comprehensive, senior-engineer-level guide to **general-purpose GPU programmin
 | [ROCm Profiling and Debugging](src/main/java/com/rutik/systemdesign/cuda/rocm_profiling_and_debugging/rocm_profiling_and_debugging.md) | rocprofv3, rocprof-compute roofline, ROCm Systems Profiler, rocgdb, amd-smi, counters vs Nsight |
 | [Multi-GPU on AMD: RCCL and xGMI](src/main/java/com/rutik/systemdesign/cuda/multi_gpu_on_amd_rccl_and_xgmi/multi_gpu_on_amd_rccl_and_xgmi.md) | RCCL, xGMI full mesh, per-direction link bandwidth, rocSHMEM, peer access, partition modes |
 
-#### Phase 8 — Apple Silicon & Metal
+#### Phase 9 — Apple Silicon & Metal
 | Module | Key Concepts |
 |--------|-------------|
 | [Apple Silicon GPU Architecture](src/main/java/com/rutik/systemdesign/cuda/apple_silicon_gpu_architecture/apple_silicon_gpu_architecture.md) | Unified memory, TBDR, 32-wide SIMD-groups, threadgroup memory, Dynamic Caching, GPU vs Neural Engine |
@@ -1387,16 +1392,15 @@ A comprehensive, senior-engineer-level guide to **general-purpose GPU programmin
 | [Metal Performance Shaders, MLX and PyTorch MPS](src/main/java/com/rutik/systemdesign/cuda/metal_performance_shaders_mlx_and_pytorch_mps/metal_performance_shaders_mlx_and_pytorch_mps.md) | MPS, MPSGraph, MLX and `mx.fast.metal_kernel`, PyTorch MPS backend, Core ML hand-off |
 | [Metal Profiling and Debugging](src/main/java/com/rutik/systemdesign/cuda/metal_profiling_and_debugging/metal_profiling_and_debugging.md) | Xcode GPU capture, Metal System Trace, shader profiler and cost graph, API and shader validation |
 
-#### Phase 9 — Vulkan Compute
+#### Phase 10 — Vulkan Compute
 | Module | Key Concepts |
 |--------|-------------|
 | [Vulkan Compute Fundamentals](src/main/java/com/rutik/systemdesign/cuda/vulkan_compute_fundamentals/vulkan_compute_fundamentals.md) | Devices and queues, compute pipelines, descriptor sets, push constants, memory types, barriers, timeline semaphores, SPIR-V |
 | [Vulkan Compute Advanced and Ecosystem](src/main/java/com/rutik/systemdesign/cuda/vulkan_compute_advanced_and_ecosystem/vulkan_compute_advanced_and_ecosystem.md) | Subgroups, cooperative matrix, integer dot product, buffer device address, MoltenVK, llama.cpp/IREE/ncnn, RenderDoc |
 
-#### Phase 10 — Cross-Vendor
+#### Phase 11 — Portability Strategy
 | Module | Key Concepts |
 |--------|-------------|
-| [Cross-Vendor GPU Concept Map](src/main/java/com/rutik/systemdesign/cuda/cross_vendor_gpu_concept_map/cross_vendor_gpu_concept_map.md) | warp / wavefront / SIMD-group / subgroup; shared / LDS / threadgroup / workgroup memory; matrix units; queues; scopes |
 | [GPU Portability: HIP, SYCL & Beyond](src/main/java/com/rutik/systemdesign/cuda/gpu_portability_hip_sycl_and_beyond/gpu_portability_hip_sycl_and_beyond.md) | Portability survey: SYCL/oneAPI, OpenCL, WebGPU, ZLUDA/SCALE/chipStar, `hipify`, portability-vs-peak-performance tradeoff |
 
 #### CUDA Case Studies
@@ -1416,7 +1420,7 @@ A comprehensive, senior-engineer-level guide to **general-purpose GPU programmin
 | [Implement GPU Radix Sort and Top-K](src/main/java/com/rutik/systemdesign/cuda/case_studies/implement_gpu_radix_sort_and_top_k.md) | LSD radix sort with stable warp-match ranking, Onesweep decoupled look-back, float key transform, radix select versus warp select for top-k |
 | [Build a GPU ANN Search Kernel](src/main/java/com/rutik/systemdesign/cuda/case_studies/build_a_gpu_ann_search_kernel.md) | CAGRA-style graph walk with a shared-memory visited hash, IVF-PQ scan with the LUT in shared memory, refine with k0 = 4k, single-CTA versus multi-CTA |
 
-See the [GPGPU Master Index](src/main/java/com/rutik/systemdesign/cuda/README.md) for the full 10-phase learning path, the Full/Interview learning paths, the GPU architecture & compute-capability reference, the cross-reference map, and the build-status tracker.
+See the [GPGPU Master Index](src/main/java/com/rutik/systemdesign/cuda/README.md) for the full 11-phase learning path, the nested Full / Senior / Principal paths, the GPU architecture & compute-capability reference, the cross-reference map, and the build-status tracker.
 
 ---
 

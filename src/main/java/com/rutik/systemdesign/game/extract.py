@@ -699,10 +699,8 @@ def check_wiring(questions, strict):
                 o = order.get(sec, [])
                 for tier in TIERS:
                     arr = tier_arrays[tier].get(sec)
-                    # `[]` (not None) for a section whose markers declare no module at
-                    # this tier -- cs_fundamentals and cuda have zero principal
-                    # modules. There is no principal path to document, so
-                    # demanding a Principal heading there was a false alarm.
+                    # A section may declare no module at a tier. There is no path to
+                    # document then, so do not demand a heading for it.
                     if not arr:
                         continue
                     # (1) each tier is an ordered subset of STUDY_ORDER, independently

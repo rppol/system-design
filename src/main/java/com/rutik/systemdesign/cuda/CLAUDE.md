@@ -4,7 +4,7 @@ Section root: `src/main/java/com/rutik/systemdesign/cuda/`
 Global conventions (formatting, templates, Q&A rules): see root `CLAUDE.md`.
 Build manifest / status tracker: `README.md` §8 — check the NEXT UP pointer and per-file status before starting a new module.
 
-This section teaches GPU programming from the **kernel author's** viewpoint. Its scope is **GPGPU programming** (display name "GPGPU Programming"; the folder slug stays `cuda/` because `qid()` hashes `module|question` and a rename would re-key every question and wipe review state): NVIDIA CUDA is the core path (Phases 1-6), and AMD ROCm/HIP (Phase 7), Apple Silicon and Metal (Phase 8) and Vulkan compute (Phase 9) each get their own phase at the same altitude, joined by a cross-vendor phase (Phase 10). Intel oneAPI/SYCL and WebGPU are not separate phases; they stay inside `gpu_portability_hip_sycl_and_beyond`. It deliberately **cross-references** the GPU material in `ml/`, `llm/`, `mlops/` and `devops/` instead of duplicating it — see the non-overlap boundary in `README.md` §2 and the GPU Non-Overlap Boundary below.
+This section teaches GPU programming from the **kernel author's** viewpoint. Its scope is **GPGPU programming** (display name "GPGPU Programming"; the folder slug stays `cuda/` because `qid()` hashes `module|question` and a rename would re-key every question and wipe review state): NVIDIA CUDA is the core path (Part I, Phases 1-6). Part II (Phases 7-11) opens with the cross-vendor concept map (Phase 7), gives AMD ROCm/HIP (Phase 8), Apple Silicon and Metal (Phase 9) and Vulkan compute (Phase 10) their own phase at the same altitude, and closes with the portability survey (Phase 11). Intel oneAPI/SYCL and WebGPU are not separate phases; they stay inside `gpu_portability_hip_sycl_and_beyond`. It deliberately **cross-references** the GPU material in `ml/`, `llm/`, `mlops/` and `devops/` instead of duplicating it — see the non-overlap boundary in `README.md` §2 and the GPU Non-Overlap Boundary below.
 
 ## Scope — unparked 2026-08-04; the factual audit is COMPLETE
 
@@ -85,22 +85,25 @@ landed is exactly what the re-audit was for.
 
 ---
 
-## Module List - 39 Modules (10 Phases)
+## Module List - 39 Modules (11 Phases, 2 Parts)
 
-NVIDIA CUDA is the default platform in Phases 1-6, which every later phase assumes. Phases 7-9 give AMD ROCm/HIP, Apple Metal and Vulkan compute their own modules; Phase 10 holds the cross-vendor concept map and the portability survey (`gpu_portability_hip_sycl_and_beyond`, moved there from Phase 6 on 2026-11-25 with its ids unchanged; its HIP and Metal subsections are a paragraph plus links, and its Q&As are kept, never deleted). Code languages per phase are in Content Rules.
+Part I (Phases 1-6) is NVIDIA CUDA, the default platform that every later phase assumes. Part II (Phases 7-11) is the "beyond NVIDIA" block: the cross-vendor concept map first, because it is the vocabulary bridge that the "On other vendors" tables in Part I link to; then AMD, Apple and Vulkan, each as a delta against Part I; then the portability survey (`gpu_portability_hip_sycl_and_beyond`, its HIP and Metal subsections a paragraph plus links, its Q&As kept, never deleted). Vulkan comes after AMD and Apple because its device limits and its MoltenVK and KosmicKrisp sections use their hardware. Reordered 2026-12-07: `cross_vendor_gpu_concept_map` moved from last to the head of Part II, and `async_data_movement_and_warp_specialization` moved from Phase 4 to Phase 5 after `tensor_cores_and_mixed_precision`, which it builds on. Module ids did not change. Code languages per phase are in Content Rules.
 
 | Phase | Modules |
 |-------|---------|
 | 1 - GPU Foundations | gpu_computing_foundations, gpu_hardware_architecture, cuda_toolkit_and_compilation |
 | 2 - Core CUDA Programming | cuda_programming_model_and_kernels, warps_and_simt_execution, cuda_memory_model_and_hierarchy, memory_management_and_data_transfer |
 | 3 - Performance Engineering (interview core) | memory_coalescing_and_access_patterns, shared_memory_and_bank_conflicts, occupancy_and_launch_configuration, synchronization_and_atomics, parallel_patterns_reduction_scan_histogram, warp_level_primitives_and_cooperative_groups, gpu_algorithms_sort_sparse_graph_and_search |
-| 4 - Advanced Execution & Multi-GPU | streams_events_and_concurrency, cuda_graphs, multi_gpu_programming_and_nccl, dynamic_parallelism_and_advanced_kernels, async_data_movement_and_warp_specialization |
-| 5 - Libraries, Tensor Cores & Ecosystem | tensor_cores_and_mixed_precision, cute_layout_algebra, cuda_math_and_dnn_libraries, python_gpu_ecosystem, triton_and_kernel_dsls |
+| 4 - Advanced Execution & Multi-GPU | streams_events_and_concurrency, cuda_graphs, multi_gpu_programming_and_nccl, dynamic_parallelism_and_advanced_kernels |
+| 5 - Tensor Cores, Libraries & Ecosystem | tensor_cores_and_mixed_precision, async_data_movement_and_warp_specialization, cute_layout_algebra, cuda_math_and_dnn_libraries, python_gpu_ecosystem, triton_and_kernel_dsls |
 | 6 - Profiling & Correctness | profiling_and_performance_analysis, debugging_correctness_and_numerics |
-| 7 - AMD ROCm & HIP | amd_gpu_architecture_cdna_and_rdna, hip_programming_and_porting, rocm_libraries_and_kernel_dsls, rocm_profiling_and_debugging, multi_gpu_on_amd_rccl_and_xgmi |
-| 8 - Apple Silicon & Metal | apple_silicon_gpu_architecture, metal_compute_programming, metal_performance_shaders_mlx_and_pytorch_mps, metal_profiling_and_debugging |
-| 9 - Vulkan Compute | vulkan_compute_fundamentals, vulkan_compute_advanced_and_ecosystem |
-| 10 - Cross-Vendor | cross_vendor_gpu_concept_map, gpu_portability_hip_sycl_and_beyond |
+| 7 - Cross-Vendor Map | cross_vendor_gpu_concept_map |
+| 8 - AMD ROCm & HIP | amd_gpu_architecture_cdna_and_rdna, hip_programming_and_porting, rocm_libraries_and_kernel_dsls, rocm_profiling_and_debugging, multi_gpu_on_amd_rccl_and_xgmi |
+| 9 - Apple Silicon & Metal | apple_silicon_gpu_architecture, metal_compute_programming, metal_performance_shaders_mlx_and_pytorch_mps, metal_profiling_and_debugging |
+| 10 - Vulkan Compute | vulkan_compute_fundamentals, vulkan_compute_advanced_and_ecosystem |
+| 11 - Portability Strategy | gpu_portability_hip_sycl_and_beyond |
+
+Three module pages still name the old phase numbers in their prose: `amd_gpu_architecture_cdna_and_rdna` §1 ("Phase 7"), `apple_silicon_gpu_architecture` §1 ("Phase 8") and `gpu_portability_hip_sycl_and_beyond` §1 (Phases 7-10). Fix them in the next content pass on those files.
 
 **Deep modules requiring 18 Q&As:** memory_coalescing_and_access_patterns, shared_memory_and_bank_conflicts, occupancy_and_launch_configuration, tensor_cores_and_mixed_precision, profiling_and_performance_analysis, hip_programming_and_porting, metal_compute_programming, cross_vendor_gpu_concept_map. All other modules: 15 Q&A floor. In the three multi-vendor deep modules, keep first sentences lexically distinct: warp, wavefront, SIMD-group and subgroup answers cluster, and near-identical openers feed each other's distractor pools.
 
@@ -121,26 +124,14 @@ and NCCL release notes, NVIDIA product pages and blogs, the CUTLASS and DeepEP r
 
 ---
 
-## Learning Paths (Full + Senior)
+## Learning Paths (Full, Senior, Principal: nested)
 
-`README.md` documents the **Full Path** (all 39 modules = "10-Phase Learning Path") plus
-one curated tier: **Senior** (24 modules: the 18 CUDA modules plus `amd_gpu_architecture_cdna_and_rdna`,
-`hip_programming_and_porting`, `apple_silicon_gpu_architecture`, `metal_compute_programming`,
-`vulkan_compute_fundamentals` and `cross_vendor_gpu_concept_map`). **This section has no Principal tier and needs
-none** — no module declares one, `check_wiring()` skips a tier whose markers declare zero
-modules, and adding a Principal heading with no members is a false alarm, not a gap.
-Membership is declared ONCE per section, in the `<!-- study-paths -->` block in this section's
-`README.md`, naming the files each tier takes; listing a tier joins it, omitting the tier
-opts out, and the module page (`<module>.md`) must always be listed. Order is never declared — it comes from
-`STUDY_ORDER.cuda` in `game/app.js`, so a tier is an ordered subset by construction.
-**There is no path array in `app.js` to edit**: `extract.py` walks the markers and emits
-the gitignored `questions/paths.json`, which the game fetches at boot. The Senior table in
-`README.md` sits between `<!-- study-path-table senior -->` / `<!-- /study-path-table -->`
-and is **generated** — regenerate with `python3 game/extract.py --write-paths`; a
-hand-edited or stale block fails `extract.py --strict` and the Pages deploy. The 13 case
-studies are all tagged `-`, so the Case Studies tab shows all of them with no Level
-filter. The README also carries a Knowledge-Question Map and a 5-week Study Plan (prose;
-no path impact).
+**The three cuda paths are NESTED (owner rule, 2026-12-07).** This overrides the root `CLAUDE.md` rule that senior and principal are different cuts. Full is every file. Senior is what a senior GPU engineer needs. Principal is all of Senior plus the principal material: platform choice, portability strategy, cost, and fleet and vendor-lock decisions. So every file tagged `senior` also carries `principal` (`senior, principal`), and a file tagged `principal` alone is principal-only material. A `senior` tag without `principal` is a defect.
+
+`README.md` documents the **Full Path** (all 39 modules, the "11-Phase Learning Path") and two generated tier tables: **Senior** (28 modules) and **Principal** (31 modules: Senior plus `rocm_libraries_and_kernel_dsls`, `vulkan_compute_advanced_and_ecosystem` and `gpu_portability_hip_sycl_and_beyond`, and the sub-file `streams_events_and_concurrency/green_contexts_and_sm_partitioning.md`). Case studies carry tiers too: 6 are `senior, principal`, 3 are `principal` only, 4 are Full only, so the Case Studies tab has a Level filter.
+
+Membership is declared ONCE per section, in the `<!-- study-paths -->` block in this section's `README.md`, naming the files each tier takes; listing a tier joins it, omitting the tier opts out, and the module page (`<module>.md`) must always be listed. Order is never declared. It comes from `STUDY_ORDER.cuda` in `game/app.js`, so a tier is an ordered subset by construction.
+**There is no path array in `app.js` to edit**: `extract.py` walks the markers and emits the gitignored `questions/paths.json`, which the game fetches at boot. The Senior and Principal tables in `README.md` sit between `<!-- study-path-table senior -->` / `<!-- study-path-table principal -->` and `<!-- /study-path-table -->` and are **generated**. Regenerate them with `python3 game/extract.py --write-paths`. A hand-edited or stale block fails `extract.py --strict` and the Pages deploy. The README also carries a Knowledge-Question Map and an 8-week Study Plan (prose, no path impact).
 
 Every module dir MUST also appear in `STUDY_ORDER.cuda` in `game/app.js` at its
 learning-path position, or it sorts to the end of the Study browser.
@@ -155,9 +146,9 @@ Learning-path index: `case_studies/case_studies.md` (mandatory; update with ever
 
 CUDA-native (8): optimize_matrix_multiplication_kernel, implement_high_performance_reduction, build_a_flash_attention_kernel, accelerate_2d_convolution_and_stencil, port_a_cpu_pipeline_to_gpu, optimize_llm_inference_kernels, write_a_blackwell_gemm_with_cute_dsl, optimize_moe_expert_parallel_dispatch
 
-Multi-vendor (3, added 2026-11-25, Phase E in `case_studies.md`): port_an_llm_kernel_to_amd_mi300, run_llm_inference_on_apple_silicon, ship_one_kernel_across_nvidia_amd_and_apple
+Multi-vendor (3, added 2026-11-25, Phase F in `case_studies.md`): port_an_llm_kernel_to_amd_mi300, run_llm_inference_on_apple_silicon, ship_one_kernel_across_nvidia_amd_and_apple
 
-GPU algorithms (2, added 2026-12-06, Phase F in `case_studies.md`): implement_gpu_radix_sort_and_top_k, build_a_gpu_ann_search_kernel
+GPU algorithms (2, added 2026-12-06, Phase B in `case_studies.md`): implement_gpu_radix_sort_and_top_k, build_a_gpu_ann_search_kernel
 
 ---
 
@@ -201,8 +192,8 @@ GPUs appear in five sections at five altitudes. This section owns the **kernel**
 | Training-time hardware use, mixed-precision *training* recipes | `ml/gpu_and_hardware_optimization/` | Writing/optimizing the CUDA kernels themselves |
 | Distributed-training parallelism strategy (ZeRO/FSDP) | `ml/distributed_training/` | NCCL/NVLink and RCCL/xGMI from the kernel-programming viewpoint |
 | GPU cluster operations (Operator, MIG on K8s) | `devops/ml_platform_and_gpu_infrastructure/` | On-device MIG/streams as a programming concern |
-| AMD GPU Operator, AMD device plugin and DRA driver, GPU fleet scheduling on Kubernetes | `mlops/gpu_cluster_scheduling_and_quotas/` (stays in `mlops/`) | ROCm, HIP, rocprof and RCCL as programming tools (Phase 7) |
-| MLX, llama.cpp and Core ML as an edge / on-device runtime *choice* | `llm/small_language_models_and_edge_ai/` (stays in `llm/`) | MLX arrays, `mx.fast.metal_kernel`, MSL and Vulkan kernels as programming tools (Phases 8-9) |
+| AMD GPU Operator, AMD device plugin and DRA driver, GPU fleet scheduling on Kubernetes | `mlops/gpu_cluster_scheduling_and_quotas/` (stays in `mlops/`) | ROCm, HIP, rocprof and RCCL as programming tools (Phase 8) |
+| MLX, llama.cpp and Core ML as an edge / on-device runtime *choice* | `llm/small_language_models_and_edge_ai/` (stays in `llm/`) | MLX arrays, `mx.fast.metal_kernel`, MSL and Vulkan kernels as programming tools (Phases 9-10) |
 
 When a module would restate one of the above, link it and add only the kernel-level angle.
 
@@ -211,7 +202,7 @@ When a module would restate one of the above, link it and add only the kernel-le
 ## Content Rules (CUDA-specific)
 
 - **Dual-language code.** Show CUDA C++ and Python (CuPy / Numba / Triton / PyTorch) side-by-side where both teach the same concept (vector add, reduction, tiled GEMM, coalescing). Use **C++ alone** where the concept is inherently C++ (WMMA/`mma`, PTX/SASS, `__launch_bounds__`, cooperative-group templates). Use **Python alone** where inherently Python (Triton kernels, CuPy raw kernels, PyTorch extensions). Fence with ` ```cpp `/` ```cuda `, ` ```python `, ` ```ptx `.
-- **Code languages per phase.** Phases 1-6: CUDA C++ + Python as above. Phase 7 (AMD): HIP C++ (fence ` ```cpp `) + Python (PyTorch on ROCm, Triton). Phase 8 (Apple): MSL (fence ` ```metal `) + Swift (` ```swift `) or Python (MLX); Swift fences render unhighlighted in the reader, so keep Swift snippets short. Phase 9 (Vulkan): GLSL (` ```glsl `) or Slang (` ```slang `), HLSL (` ```hlsl `) where DXC is the point, + a C++ host. Phase 10: one kernel in all four (CUDA, HIP, MSL, GLSL) where the comparison is the lesson. `game/app.js` `LANG_ALIAS` maps `hip`, `metal`, `msl`, `glsl`, `hlsl` and `slang` to the C++ highlighter.
+- **Code languages per phase.** Phases 1-6: CUDA C++ + Python as above. Phase 8 (AMD): HIP C++ (fence ` ```cpp `) + Python (PyTorch on ROCm, Triton). Phase 9 (Apple): MSL (fence ` ```metal `) + Swift (` ```swift `) or Python (MLX); Swift fences render unhighlighted in the reader, so keep Swift snippets short. Phase 10 (Vulkan): GLSL (` ```glsl `) or Slang (` ```slang `), HLSL (` ```hlsl `) where DXC is the point, + a C++ host. Phases 7 and 11: one kernel in all four (CUDA, HIP, MSL, GLSL) where the comparison is the lesson. `game/app.js` `LANG_ALIAS` maps `hip`, `metal`, `msl`, `glsl`, `hlsl` and `slang` to the C++ highlighter.
 - **Vendor facts are pinned and dated.** Every new vendor module carries a `> **Version anchor (fetched YYYY-MM-DD):** ...` blockquote under the H1 stating only facts fetched from a primary source (AMD ROCm docs and release notes, AMD CDNA white papers and product pages, Apple Developer docs, Metal Feature Set Tables, Apple Newsroom, Khronos registry and spec, GitHub releases). An unverifiable figure is cut, not hedged. Quote link bandwidth per direction or say "bidirectional" (AMD's 128 GB/s per xGMI link and NVIDIA's NVLink totals are both bidirectional sums).
 - **Concrete numbers everywhere.** warp = 32; 128-byte coalesced transaction; 32 shared-memory banks (4 bytes each); 64K 32-bit registers/SM (256 KB); max 1024 threads/block; ~400-800 cycle global-memory latency; HBM3 ~3 TB/s (H100); TF32/BF16/FP8 Tensor-Core paths. No "a few"/"some".
 - **Mandatory BROKEN→FIX** — at least one in §10 and one in §14. Canonical CUDA pairs: uncoalesced→coalesced access; bank-conflict→padded shared array; divergent branch→predicated/warp-aligned; missing `cudaGetLastError`→`CUDA_CHECK` macro; race→`__syncthreads`/atomic.
@@ -234,7 +225,7 @@ Re-check before quoting any Rubin, ROCm or Apple figure in new work.
 | CUTLASS | 4.8.1 stable (2026-10-21); 4.9.0 dev (2026-11-23) adds Rubin low-latency features; CuTe DSL labeled public beta in the 4.8.0 notes | `triton_and_kernel_dsls`, `write_a_blackwell_gemm_with_cute_dsl` |
 | Triton | 3.9.0 (2026-10-27): block pointers removed, E8M0 decoding changed, `tl.atomic_load`/`atomic_store`/`atomic_poll`; AMD gfx10 targets dropped | `triton_and_kernel_dsls`, `rocm_libraries_and_kernel_dsls`, `ship_one_kernel_across_nvidia_amd_and_apple` |
 | NCCL | 2.32.3 cited (2.32.7-1 patch tagged 2026-11-24) | `multi_gpu_programming_and_nccl` |
-| ROCm | ROCm Core SDK 10.2.0 (2026-11-18), HIP 7.17.0; legacy stream installs to `/opt/rocm-7.2`. Every cuda file uses this version | Phase 7 modules, `gpu_portability_hip_sycl_and_beyond`, `port_an_llm_kernel_to_amd_mi300` |
+| ROCm | ROCm Core SDK 10.2.0 (2026-11-18), HIP 7.17.0; legacy stream installs to `/opt/rocm-7.2`. Every cuda file uses this version | Phase 8 modules, `gpu_portability_hip_sycl_and_beyond`, `port_an_llm_kernel_to_amd_mi300` |
 | HIPIFY | CUDA up to 13.2.0 with LLVM 23.1.x (Clang 23.1.5 recommended) | `hip_programming_and_porting` |
 | ROCm libraries | hipBLASLt 1.5.0, rocBLAS 5.8.0, hipBLAS 3.8.0, MIOpen 3.6.2, Composable Kernel 1.3.0, rocWMMA 2.2.2, rocPRIM 4.8.0, hipCUB 4.7.0; AITER v0.1.30 (2026-11-22); PyTorch 2.15.0 validated | `rocm_libraries_and_kernel_dsls` |
 | ROCm tools | ROCprofiler-SDK 1.4.2 (`rocprofv3`), ROCm Compute Profiler 3.10.0, ROCm Systems Profiler 1.10.0 (`rocsys`), ROCgdb 16.3, AMD SMI 27.2.0 | `rocm_profiling_and_debugging` |
@@ -256,7 +247,7 @@ Gaps from the 2026-11-25 AI/infra gap analysis. All six rows were built and wire
 
 | Topic | Planned path | Priority | Note | Status |
 |-------|--------------|----------|------|--------|
-| Async data movement and warp specialization | `async_data_movement_and_warp_specialization/` (Phase 4) | P0 | cp.async to TMA to TMA multicast; mbarrier phase/parity; `cuda::pipeline`; producer/consumer warps; warpgroups and wgmma; clusters and DSMEM; PDL; Hopper vs Blackwell tcgen05/TMEM | DONE |
+| Async data movement and warp specialization | `async_data_movement_and_warp_specialization/` (Phase 5) | P0 | cp.async to TMA to TMA multicast; mbarrier phase/parity; `cuda::pipeline`; producer/consumer warps; warpgroups and wgmma; clusters and DSMEM; PDL; Hopper vs Blackwell tcgen05/TMEM | DONE |
 | CuTe layout algebra | `cute_layout_algebra/` | P1 | Layouts, composition, complement, divide/product, partitioning, swizzles, TiledMMA/TiledCopy, CuTe DSL; builds on the async module | DONE |
 | MPS and GPU sharing | `streams_events_and_concurrency/mps_and_gpu_sharing.md` (sub-file) | P1 | MPS daemon/server/client, per-client SM and memory limits, fault isolation, MPS vs MIG vs time-slicing vs green contexts | DONE |
 | GPU algorithms: sort, sparse, graph, search | `gpu_algorithms_sort_sparse_graph_and_search/` (Phase 3) | P1 | Onesweep radix sort, segmented sort, top-k, CSR/ELL/SELL SpMV/SpMM, frontier BFS, GPU hash tables, CAGRA/IVF-PQ. A partial draft (sections 1-4) was discarded | DONE |
@@ -270,7 +261,7 @@ Gaps from the 2026-11-25 AI/infra gap analysis. All six rows were built and wire
 1. Create `<module_name>/<module_name>.md` — 14-section template; 15 Q&As minimum (18 for the deep modules listed above), ordered by interview frequency (gotchas first). **Prefix every §12 question with `Q: ` inside the bold** (`**Q: <question>?**`) — repo-wide convention (root `CLAUDE.md` → Interview Q&A Rules); `extract.py` strips the label for the MCQ bank.
 2. Follow the CUDA-specific content rules above (dual-language code, concrete numbers, BROKEN→FIX, diagram policy).
 3. Update `README.md` §3 module table AND flip the file's status in the §8 build manifest.
-4. Add the module dir to `STUDY_ORDER.cuda` in `game/app.js` at its learning-path position. Add the module and EVERY file it owns to this section's `README.md` `<!-- study-paths -->` block, tagging each `senior` or `-` (the module page must carry every tier the module is in; this section has no Principal tier). **Never put a block in the module page — content files hold only content**, then run `python3 game/extract.py --write-paths` to regenerate `README.md`'s Senior table. Never hand-edit that table; a stale block fails `--strict`.
+4. Add the module dir to `STUDY_ORDER.cuda` in `game/app.js` at its learning-path position. Add the module and EVERY file it owns to this section's `README.md` `<!-- study-paths -->` block, tagging each `senior, principal`, `principal` or `-` (tiers are nested here, so `senior` never appears without `principal`; the module page must carry every tier the module is in). **Never put a block in the module page — content files hold only content**, then run `python3 game/extract.py --write-paths` to regenerate `README.md`'s Senior and Principal tables. Never hand-edit that table; a stale block fails `--strict`.
 5. Update root `README.md` CUDA phase table and root `CLAUDE.md` CUDA module count.
 6. Re-run `python3 game/extract.py`; confirm `questions/cuda.json` grows.
 
