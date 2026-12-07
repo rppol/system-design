@@ -203,7 +203,7 @@ classDiagram
 
 ## How to Fix It
 
-Apply the **Single Responsibility Principle**: each class should have one reason to change. Decompose the God Object into focused, cohesive classes.
+Apply the **Single Responsibility Principle**: each class should have one reason to change. Decompose the God Object into focused, cohesive classes. The safe mechanics, Extract Class and Move Method under characterization tests, are in [Refactoring](../refactoring/refactoring.md), and the extracted classes get their collaborators through [constructor injection](../dependency_injection_and_testability/dependency_injection_and_testability.md).
 
 ```java
 // Focused service: only handles authentication

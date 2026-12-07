@@ -20,7 +20,7 @@ Define an object that encapsulates how a set of objects interact, promoting loos
 
 **Mental model**: When N components need to communicate with each other, you get N² potential connections — each component knows about all others. A Mediator centralizes communication: components only know about the Mediator, not each other. When Component A wants to interact with B, it tells the Mediator; the Mediator decides what to tell B (and potentially C, D). This reduces N² connections to N connections.
 
-**Why it matters**: Chat room systems (users send to room, room distributes to others), UI dialog boxes (changing one widget affects others through a DialogMediator), event buses (publish/subscribe with central hub) — all use Mediator semantics. MVC's Controller is a Mediator between Model and View.
+**Why it matters**: Chat room systems (users send to room, room distributes to others), UI dialog boxes (changing one widget affects others through a DialogMediator) — both use Mediator semantics. An event bus has the same central hub but holds no coordination rules, so it is Observer with a broker in the middle (see [Observer vs Mediator](../../pattern_comparisons/Observer_vs_Mediator.md)). MVC's Controller is a Mediator between Model and View.
 
 **Key insight**: The tradeoff: Mediator reduces coupling between components but centralizes complexity in the Mediator itself — the Mediator becomes a god object if not designed carefully. Keep the Mediator focused on coordination logic only, not business logic.
 
@@ -185,12 +185,12 @@ PasswordField never references ConfirmPasswordField, SubmitButton, or StatusLabe
 - **Reusable components** — when components should be reusable across contexts but their interactions differ per context.
 - **UI component coordination** — form widgets that affect each other's state (enable/disable, show/hide, validate).
 - **Chat/messaging systems** — users send messages to the room (mediator), which distributes to other users.
-- **Event-driven systems** — a mediator (event bus) routes events between producers and consumers.
+- **Event routing with rules**: a hub that decides which consumer handles each event. A plain event bus that only fans events out by type is Observer with a broker, not a Mediator.
 - **Workflow orchestration** — a workflow engine (mediator) coordinates the execution of workflow steps.
 - **Air traffic control / scheduling** — central coordinator managing competing resource requests.
 
 **Concrete examples:**
-- Spring's `ApplicationEventPublisher` — event bus mediating between publishers and listeners.
+- Spring Integration `MessageChannel` with routers: the router holds the rules that decide which handler runs.
 - Java's `ExecutorService` — mediates between task submitters and worker threads.
 - MVC's Controller — mediates between Model and View.
 - `java.util.Timer` — mediates between timer tasks and the scheduling mechanism.
@@ -448,6 +448,8 @@ public final class OrderMediator {
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Observer vs Mediator](../../pattern_comparisons/Observer_vs_Mediator.md).
+
 | Pattern | Key Difference |
 |---------|---------------|
 | **Observer** | Observer has a one-to-many notification relationship (publisher → subscribers). Mediator has many-to-many coordination (any colleague can trigger interactions). Mediator IS often implemented using Observer internally. |
@@ -558,7 +560,7 @@ A: Directly: a saga orchestrator holds the workflow, calls each service in turn,
 **HLD View — Where Mediator Appears in Distributed Systems**
 
 - **Message broker** — Kafka, RabbitMQ, and AWS SNS are Mediators at infrastructure scale. Producers and consumers never reference each other directly; all communication flows through the broker, which routes messages based on topics, routing keys, or subscriptions.
-- **Event bus** — An internal event bus (Spring's `ApplicationEventPublisher`, Guava `EventBus`) mediates event dispatch within a service: publishers fire events; subscribers handle them without knowing about each other.
+- **Event bus** — An internal event bus (Spring's `ApplicationEventPublisher`, Guava `EventBus`) has the mediator's hub shape: publishers fire events and subscribers handle them without knowing about each other. It holds no coordination rules, so it is Observer with a broker. It turns into a Mediator when routing rules move into it.
 - **API gateway as mediator** — When the API gateway does request aggregation (fan-out to multiple services, collect responses, merge), it acts as a Mediator: the client talks to one endpoint; the gateway coordinates the multi-service conversation.
 - **Service mesh control plane** — The Istio control plane (Istiod) is a Mediator: it pushes routing rules, policy, and certificates to all sidecar proxies without requiring sidecars to communicate directly with each other.
 
@@ -584,9 +586,9 @@ A: Directly: a saga orchestrator holds the workflow, calls each service in turn,
 | Technology | What it gives you | When to reach for it |
 |-----------|-------------------|---------------------|
 | Spring `ApplicationEventPublisher` + `@EventListener` | A container-managed in-process mediator; publishers hold no reference to subscribers, and `@TransactionalEventListener` ties delivery to commit | The default in a Spring application — colleagues stay decoupled with zero extra infrastructure |
-| Guava `EventBus` / `AsyncEventBus` | A standalone mediator with `@Subscribe` handlers, type-based dispatch, and `DeadEvent` for unhandled messages | Existing code that already uses it; Guava's Javadoc recommends against it for new code, so start new non-Spring code on Reactor, RxJava 3, or plain listener interfaces |
+| Guava `EventBus` / `AsyncEventBus` | A standalone event hub with `@Subscribe` handlers, type-based dispatch, and `DeadEvent` for unhandled messages | Existing code that already uses it; Guava's Javadoc recommends against it for new code, so start new non-Spring code on Reactor, RxJava 3, or plain listener interfaces |
 | Spring Integration `MessageChannel` + routers | A mediator with explicit channels, routing rules, transformers, and channel-level monitoring | Coordination logic complex enough to deserve a visible topology |
-| Vert.x event bus | Address-based mediator with point-to-point and pub/sub modes, and clustering across nodes | Event-driven services on the Vert.x runtime |
+| Vert.x event bus | Address-based message hub with point-to-point and pub/sub modes, and clustering across nodes | Event-driven services on the Vert.x runtime |
 | Apache Pekko (or Akka) actors | Message-passing colleagues with supervision hierarchies and per-actor mailboxes | Concurrency-heavy coordination where each colleague must be single-threaded |
 | `java.util.concurrent.Flow` (JDK 9+) / Reactor `Sinks.Many` | A backpressure-aware in-JVM broadcast point | The mediator must not be overrun by a fast producer |
 | Kafka / RabbitMQ | An out-of-process mediator: the broker owns routing and durability | Colleagues are separate services, or messages must survive a restart |

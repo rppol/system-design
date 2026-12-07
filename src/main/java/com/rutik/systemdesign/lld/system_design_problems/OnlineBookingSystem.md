@@ -387,10 +387,10 @@ CREATE TABLE booking_seats (
 
 ## Interview Questions with Answers
 
-**Q: What's the single biggest gap this page names in its own seat reservation design?**
+**Q: What is the biggest gap in a seat reservation stored as a plain `reserved` boolean?**
 **Short:** `Seat.reserved` is a plain boolean with no expiry, so an abandoned checkout holds the seat forever.
 
-The Key insight is explicit: the most common interview miss is ignoring seat lock expiry, and the reference implementation deliberately reproduces that miss — `Seat.reserved` is a boolean flipped by `reserve()`/`release()` with no timestamp attached, so a user who selects a seat and never completes payment holds it for the life of the JVM. Fixing this needs an `expiresAt` field on the reservation plus a cleanup mechanism (a `ScheduledExecutorService` sweep in-process, or a Redis key with a TTL once there's more than one JVM). Naming this gap unprompted, before the interviewer asks "what about someone who abandons checkout," is exactly the signal this page is built to teach.
+The most common interview miss is ignoring seat lock expiry, and the reference implementation on this page deliberately reproduces that miss — `Seat.reserved` is a boolean flipped by `reserve()`/`release()` with no timestamp attached, so a user who selects a seat and never completes payment holds it for the life of the JVM. Fixing this needs an `expiresAt` field on the reservation plus a cleanup mechanism (a `ScheduledExecutorService` sweep in-process, or a Redis key with a TTL once there's more than one JVM). Naming this gap unprompted, before the interviewer asks "what about someone who abandons checkout," is exactly the signal this page is built to teach.
 
 **Q: `BookingService.selectAndBook` and `cancelBooking` are `synchronized` — why does that stop preventing double-booking the moment you add a second service instance?**
 **Short:** `synchronized` guards one JVM's monitor; a second instance has its own monitor and its own race window.
@@ -432,8 +432,8 @@ A bare `SETNX` that acquires the lock, followed by a separate `EXPIRE` call to a
 
 Hardcoding three method calls inside `BookingService` for email, SMS, and loyalty points would tightly couple the booking flow to exactly those three channels, and adding a fourth (push notifications, WhatsApp) would mean editing `BookingService` itself. With `BookingObserver`, `BookingService` calls `notifyObservers()` once and every registered observer reacts independently — the same pattern `LibraryManagement` and `ParkingLot` use for their own notification fan-out, and the natural local analogue of the message-queue fan-out this page's HLD section describes for the same concern at scale.
 
-**Q: `Seat.basePrice` and `Booking.totalAmount` are `double` — what's the fix, and which other files in this section share the same shortcut?**
-**Short:** use `BigDecimal`; the same double-for-money shortcut appears in `ATM.java` and `VendingMachine.java`.
+**Q: `Seat.basePrice` and `Booking.totalAmount` are `double` — what's the fix, and which other LLD problems take the same shortcut?**
+**Short:** Use `BigDecimal`; the same double-for-money shortcut appears in `ATM.java` and `VendingMachine.java`.
 
 Binary floating point cannot exactly represent monetary fractions, so repeated price calculations (per-seat pricing summed into a booking total, across many bookings) can accumulate rounding error that eventually produces a total a cent or two off from what a customer was actually charged. The fix, as `Splitwise.md` demonstrates fully, is `BigDecimal` with a fixed scale and an explicit rounding mode. This page names `ATM.java` and `VendingMachine.java` explicitly as sharing the identical shortcut — all three keep the listings short for the demo, and naming the pattern once you've spotted it in one file is a strong signal you'd catch it in the others too.
 
@@ -442,8 +442,8 @@ Binary floating point cannot exactly represent monetary fractions, so repeated p
 
 `SELECT ... FOR UPDATE` locks the row immediately and makes every other transaction wait, which is simple to reason about and avoids wasted work when contention is low or the locked section is brief — but at high concurrency it serializes transactions and can create queuing delays under load. The version-column approach lets every transaction proceed optimistically and only detects conflict at commit time, which scales better under high concurrency precisely because it doesn't block anyone up front — the tradeoff is that a losing transaction has already done its work and now has to retry, which needs to be a well-defined, user-facing flow rather than a silent failure. The page's own recommendation is optimistic locking for most high-traffic booking systems, reserving pessimistic locking for genuinely short, low-contention critical sections.
 
-**Q: How would you add the seat-lock expiry and cleanup mechanism this page explicitly calls for?**
-**Short:** add an `expiresAt` timestamp to the reservation and a sweep (in-process scheduler or Redis TTL) that releases it.
+**Q: How would you add seat-lock expiry and cleanup to a booking system?**
+**Short:** Add an `expiresAt` timestamp to the reservation and a sweep (in-process scheduler or Redis TTL) that releases it.
 
 The reservation needs to become time-bounded: attach an `expiresAt` to the seat hold when it's created, and add a cleanup mechanism that checks for expired holds and releases them back to `AVAILABLE` — either a `ScheduledExecutorService` running a periodic sweep inside a single-instance design, or, once there's more than one JVM instance (which the `synchronized`-only design cannot survive anyway), a Redis key carrying the seat lock with a native TTL that expires automatically without any sweep logic needed at all. The Redis approach is strictly better once you're distributed, since it doesn't depend on any particular instance staying alive to run its sweep — the expiry is enforced by Redis itself.
 

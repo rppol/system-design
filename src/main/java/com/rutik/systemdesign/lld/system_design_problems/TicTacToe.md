@@ -359,8 +359,8 @@ Template Method requires a shared multi-step algorithm where subclasses override
 
 `VehicleFactory` earns its place in `ParkingLot` because many call sites construct vehicles from a single `VehicleType` enum with uniform arguments — centralizing that mapping genuinely simplifies every caller. Here, there are only two player types, and their constructors take meaningfully different arguments (a move queue for `HumanPlayer`, a strategy object for `AIPlayer`), so direct construction (`new AIPlayer(...)`, `new HumanPlayer(...)`) is already clear and a factory would add an indirection layer without reducing complexity anywhere. This is a deliberate comparison the page draws to show *when* a Factory is and isn't justified, not a gap in this design.
 
-**Q: Why is `GameState` described as a "lightweight enum-driven variant" of State rather than full GoF State?**
-**Short:** the transition logic is simple even though the gating behavior is exactly what State formalizes — a full class hierarchy isn't earned.
+**Q: Why is a tic-tac-toe `GameState` enum a lightweight variant of State rather than full GoF State?**
+**Short:** The transition logic is simple even though the gating behavior is exactly what State formalizes — a full class hierarchy isn't earned.
 
 `GameState` is a plain enum on `TicTacToeGame`, with transitions decided by a simple `if`-based check after each move (win detected, board full, else continue) rather than each state being its own class with its own handler methods. The *gating* behavior — moves accepted only while `IN_PROGRESS`, refused once the game is over — is precisely what the State pattern formalizes, but the *transition logic* itself is simple enough (three conditions, checked once per move) that a full class-per-state hierarchy would be unwarranted ceremony, the same judgment call `RideSharing.md` makes for its transition-table `RideState`.
 

@@ -88,7 +88,7 @@ classDiagram
 2. **Subsequent calls:** Client calls `Singleton.getInstance()` again. The static `instance` field is already set. The method returns the existing object — no new object is created.
 3. **Thread safety (double-checked locking):** In multithreaded environments, two threads could both see `instance == null` and both create objects. The solution is to `synchronize` the creation block and double-check the null condition after acquiring the lock.
 4. **Eager initialization:** Alternatively, initialize the instance at class-load time using a static initializer. The JVM guarantees this is thread-safe.
-5. **Bill Pugh / Initialization-on-demand holder:** Uses a nested static class whose static field is initialized only when the holder class is loaded (which happens only when `getInstance()` is called). This is the preferred Java idiom.
+5. **Bill Pugh / Initialization-on-demand holder:** Uses a nested static class whose static field is initialized only when the holder class is loaded (which happens only when `getInstance()` is called). Use it when the class must extend another class or take constructor arguments. Otherwise the enum Singleton (Effective Java Item 3) is the default.
 
 ---
 
@@ -244,138 +244,9 @@ flowchart LR
 | HikariCP | `HikariDataSource` — intended as a singleton; `maximumPoolSize` defaults to 10 (`DEFAULT_POOL_SIZE`), shared across all threads | HikariCP 5.x–7.x |
 | SLF4J / Logback | `LoggerFactory.getLogger()` returns cached `Logger` singletons keyed by name — effectively per-name singletons | SLF4J 2.0+ |
 
-### Anti-Pattern 1: DCL Without `volatile` — The Classic Production Bug
+### Breaking a Singleton: DCL, serialization, reflection
 
-The double-checked locking (DCL) pattern is broken without `volatile` — on every Java version, not
-just the pre-Java-5 ones. It remains a live source of JVM-level memory visibility bugs today.
-
-```java
-// BROKEN: DCL with the volatile modifier missing — broken on every Java version
-// Illustrative: this shape still turns up in long-lived enterprise codebases.
-public class ConfigRegistry {
-    // BUG: without volatile, JVM may reorder:
-    //   1. Allocate memory for ConfigRegistry
-    //   2. Assign reference to INSTANCE  <-- another thread sees non-null here
-    //   3. Execute ConfigRegistry constructor  <-- but object is not yet initialized!
-    private static ConfigRegistry INSTANCE; // MISSING volatile
-
-    private final Map<String, String> properties;
-
-    private ConfigRegistry() {
-        this.properties = loadFromRemote(); // may take 200ms
-    }
-
-    public static ConfigRegistry getInstance() {
-        if (INSTANCE == null) {              // Thread A: sees null, enters
-            synchronized (ConfigRegistry.class) {
-                if (INSTANCE == null) {
-                    INSTANCE = new ConfigRegistry(); // Thread A: partially constructed
-                    // Thread B: passes first null check, sees non-null INSTANCE
-                    // Thread B: reads default/half-initialized fields (properties == null,
-                    //           numeric fields 0) -- which can surface as a NullPointerException
-                }
-            }
-        }
-        return INSTANCE;
-    }
-}
-```
-
-```mermaid
-sequenceDiagram
-    participant A as Thread A
-    participant F as INSTANCE field
-    participant B as Thread B
-
-    A->>F: read INSTANCE (null)
-    A->>A: enter synchronized block
-    A->>F: 1. allocate memory
-    A->>F: 2. assign reference to INSTANCE
-    Note over F: missing volatile - JVM/CPU may publish the reference before the constructor runs
-    B->>F: read INSTANCE (non-null!)
-    F-->>B: return partially-built object
-    Note over B: reads default/half-initialized state<br/>(can surface as a NullPointerException)
-    A->>F: 3. run constructor body (too late)
-```
-
-*Without `volatile`, the JVM/CPU may reorder step 2 (publishing the reference) ahead of step 3 (running the constructor). Thread B's null-check then sees a non-null `INSTANCE` whose fields are still zeroed, reading a half-built object — the exact race the interview answer below asks you to draw out step by step.*
-
-```java
-// FIX: add volatile to INSTANCE. volatile was always required; what Java 5's JSR-133
-// memory model changed is that volatile is now strong enough to make DCL correct.
-// It prevents the JVM from reordering the assignment before full construction.
-public class ConfigRegistry {
-    private static volatile ConfigRegistry INSTANCE; // volatile guarantees visibility
-
-    private final Map<String, String> properties;
-
-    private ConfigRegistry() {
-        this.properties = loadFromRemote();
-    }
-
-    public static ConfigRegistry getInstance() {
-        if (INSTANCE == null) {
-            synchronized (ConfigRegistry.class) {
-                if (INSTANCE == null) {
-                    INSTANCE = new ConfigRegistry(); // safe: constructor completes before assign
-                }
-            }
-        }
-        return INSTANCE;
-    }
-
-    private static Map<String, String> loadFromRemote() {
-        // Simulates 200ms remote load; only called once
-        return Collections.unmodifiableMap(new HashMap<>());
-    }
-}
-```
-
-### Anti-Pattern 2: Serialization Breaks Singleton
-
-```java
-// BROKEN: Singleton implements Serializable but missing readResolve()
-// Deserialization creates a second instance — seen in distributed caches that
-// serialize session objects to Redis and back.
-public class TokenCache implements Serializable {
-    private static final TokenCache INSTANCE = new TokenCache();
-    public static TokenCache getInstance() { return INSTANCE; }
-
-    // Deserializing this object produces a NEW TokenCache — singleton violated.
-    // Two microservice nodes could end up with divergent caches after failover.
-}
-```
-
-```java
-// FIX: implement readResolve() to enforce singleton contract during deserialization
-public class TokenCache implements Serializable {
-    private static final long serialVersionUID = 1L;
-    private static final TokenCache INSTANCE = new TokenCache();
-
-    private TokenCache() {}
-    public static TokenCache getInstance() { return INSTANCE; }
-
-    // Called by ObjectInputStream after deserialization; return the existing instance.
-    protected Object readResolve() {
-        return INSTANCE;
-    }
-}
-```
-
-### Anti-Pattern 3: Reflection Breaks Singleton
-
-```java
-// BROKEN: no reflection guard — attacker/test can create a second instance
-public class ApiKeyStore {
-    private static final ApiKeyStore INSTANCE = new ApiKeyStore();
-    private ApiKeyStore() {} // private but reflection can bypass this
-}
-
-// Attack:
-Constructor<ApiKeyStore> c = ApiKeyStore.class.getDeclaredConstructor();
-c.setAccessible(true);
-ApiKeyStore second = c.newInstance(); // singleton violated
-```
+A hand-written singleton breaks in three classic ways. DCL without `volatile` lets a second thread see the `INSTANCE` reference before the constructor finishes, so a `ConfigRegistry` like the one above can hand out a `properties` map that is still `null`. A `Serializable` singleton without `readResolve()` gets a new instance from every `readObject()`. Reflection calls the private constructor after `setAccessible(true)`. [Thread-Safe Singleton](../../concurrency_patterns/ThreadSafeSingleton.md) owns the fixes: the five idioms, the race diagrams, and the happens-before rule that makes `volatile` work. The JMM rules themselves are in [Java memory model](../../../java/java_memory_model/java_memory_model.md). The enum form below closes all three holes at once.
 
 **What JEP 500 (JDK 26) changes, and what it does not.** JEP 500, "Prepare to Make Final Mean Final", adds `--illegal-final-field-mutation=allow|warn|debug|deny` with `warn` as the JDK 26 default. It governs deep reflection that writes a `final` field: `Field.setAccessible(true)` still succeeds, but the following `Field.set` (or a setter from `MethodHandles.Lookup.unreflectSetter`) prints `WARNING: Final field f in p.C has been mutated by class ...` once per module, `debug` adds a stack trace per mutation, and `deny` makes `Field.set` throw `IllegalAccessException`. The JEP states that a future release makes throwing the default. Code that must keep doing it opts in with `--enable-final-field-mutation=ALL-UNNAMED` (class path) or `=M1,M2` (named modules), or with the `Enable-Final-Field-Mutation: ALL-UNNAMED` manifest attribute on an executable JAR.
 
@@ -383,7 +254,7 @@ Three consequences for a singleton:
 
 | Attack or idiom | Effect of JEP 500 |
 |-----------------|-------------------|
-| `getDeclaredConstructor().setAccessible(true).newInstance()` (above) | None. Constructor reflection is outside the JEP, so the constructor guard or an enum is still the defense |
+| `getDeclaredConstructor().setAccessible(true).newInstance()` | None. Constructor reflection is outside the JEP, so the constructor guard or an enum is still the defense |
 | Rewriting a field of the live instance, e.g. swapping `INSTANCE.apiKey` where `apiKey` is `private final` | Warns on JDK 26, throws under `deny` and in the release that makes `deny` the default |
 | Resetting `private static final INSTANCE` to `null` in a test teardown | Already blocked: `Field.set` on a `static final` field has always thrown `IllegalAccessException`. Tests that reset a singleton reached for `sun.misc.Unsafe` instead, and JEP 498 (JDK 24) makes those memory-access methods print a warning on first use |
 
@@ -518,7 +389,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Q1{"Tests must mock it, or<br/>multiple tenants need separate instances?"}
-    Q2{"Must survive serialization<br/>or resist reflection attacks?"}
+    Q2{"Must extend a class or<br/>take constructor arguments?"}
     Q3{"Need lazy init with<br/>zero per-call sync cost?"}
     DI(["Use a DI container instead<br/>(Spring/Guice singleton-scoped bean)"])
     ENUM(["Enum Singleton<br/>thread/serialization/reflection-safe"])
@@ -527,8 +398,8 @@ flowchart TD
 
     Q1 -->|"yes"| DI
     Q1 -->|"no"| Q2
-    Q2 -->|"yes"| ENUM
-    Q2 -->|"no"| Q3
+    Q2 -->|"no"| ENUM
+    Q2 -->|"yes"| Q3
     Q3 -->|"yes"| HOLDER
     Q3 -->|"no, eager is fine"| EAGER
 
@@ -538,7 +409,7 @@ flowchart TD
     class HOLDER,EAGER base
 ```
 
-*Reading the migration criteria above as a single decision: testability/multi-tenancy needs route to a DI container, serialization/reflection risk routes to the Enum form, and the remaining lazy-vs-eager choice picks between the holder idiom and a plain static field — the same ordering the "thread-safe Singleton" interview answer walks through.*
+*Reading the migration criteria above as a single decision: testability/multi-tenancy needs route to a DI container, every class that can be an enum takes the Enum form, and a class that must extend another class or take constructor arguments picks between the holder idiom (lazy) and a plain static field (eager) — the same ordering the "thread-safe Singleton" interview answer walks through.*
 
 ---
 
@@ -551,6 +422,8 @@ flowchart TD
 | **Prototype** | Creates new instances by cloning; opposite of Singleton's "one only" constraint. |
 | **Flyweight** | Shares instances to save memory, but can have many shared instances keyed by data; Singleton has exactly one. |
 | **Service Locator** | Often implemented as a Singleton but provides a registry of services rather than a single service. |
+
+Related pages: [Thread-Safe Singleton](../../concurrency_patterns/ThreadSafeSingleton.md) for the five idioms and the memory-model reasoning, [Singleton vs DI Container](../../pattern_comparisons/Singleton_vs_DI_Container.md) for the choice between a static instance and a container bean, and [Singleton Abuse](../../anti_patterns/Singleton_Abuse.md) for the migration from `getInstance()` to constructor injection.
 
 ---
 
@@ -666,7 +539,7 @@ A: The holder idiom gets constant folding because its field is `static final`, b
 
 1. **Prefer enum-based Singleton in Java** — it's the simplest, safest (thread-safe, serialization-safe, reflection-safe) implementation.
 
-2. **Use the Initialization-on-demand holder idiom** for lazy initialization without synchronization overhead:
+2. **Use the Initialization-on-demand holder idiom when the class cannot be an enum** (it must extend another class or take constructor arguments). It gives lazy initialization without synchronization overhead:
    ```java
    private static class Holder {
        static final Singleton INSTANCE = new Singleton();

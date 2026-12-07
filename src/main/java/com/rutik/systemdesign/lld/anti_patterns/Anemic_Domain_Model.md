@@ -197,7 +197,7 @@ Problems visible above:
 
 ## How to Fix It
 
-Move behavior into the domain object. The entity should enforce its own invariants and expose meaningful operations rather than raw setters.
+Move behavior into the domain object. The entity should enforce its own invariants and expose meaningful operations rather than raw setters. The DDD vocabulary for where that behavior lives (entity, value object, aggregate) is in [Architecture Patterns](../architecture_patterns/architecture_patterns.md).
 
 ```java
 // Rich Domain Model: Order knows its own rules

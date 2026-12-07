@@ -5,6 +5,8 @@
 - **Composite**: Builds a tree of objects — treats individual items and groups uniformly (part-whole hierarchy).
 - **Decorator**: Wraps an object to add behavior dynamically — extends responsibility without subclassing.
 
+The pattern pages: [Composite](../structural/composite/composite.md) and [Decorator](../structural/decorator/decorator.md).
+
 ---
 
 ## Intuition

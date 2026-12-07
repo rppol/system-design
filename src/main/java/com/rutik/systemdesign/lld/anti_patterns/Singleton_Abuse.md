@@ -4,7 +4,7 @@
 The Singleton pattern — ensuring a class has only one instance and providing global access to it — is a legitimate creational pattern when used correctly. Singleton Abuse occurs when Singleton is applied to classes that do not genuinely require a single global instance, turning it into a mechanism for managing global mutable state.
 
 The distinction:
-- **Legitimate Singleton**: A class that represents a truly unique resource (e.g., a hardware driver, a connection pool manager).
+- **Legitimate Singleton**: A class where a second instance would be wrong and no test needs a substitute (e.g., `Runtime.getRuntime()`, the handle to the running JVM, or a stateless value such as `String.CASE_INSENSITIVE_ORDER`).
 - **Abused Singleton**: A class that is made Singleton purely for convenience — to avoid passing dependencies explicitly.
 
 ---
@@ -17,7 +17,7 @@ The distinction:
 
 **Why it matters**: Singleton abuse is the primary reason Java enterprise code is untestable. Every `getInstance()` call in production code is a testing obstacle. The fix — Dependency Injection — is only slightly more verbose but dramatically more testable and maintainable.
 
-**Key insight**: Legitimate Singleton use cases are narrow: truly unique hardware resources (hardware clock, GPU device), logging (one log file, one writer), connection pool (one pool per application). Everything else should be injected via constructor or DI framework.
+**Key insight**: Legitimate Singleton use cases are narrow: a handle that is unique by nature (`Runtime.getRuntime()`) or a stateless value with nothing to substitute. A connection pool or a file logger needs one instance per application, but that is singleton *scope*: a DI container builds one and injects it, so a test can pass a fake and an application can hold two pools for two databases. Everything else should be injected via constructor or DI framework.
 
 ---
 
@@ -170,7 +170,7 @@ class UserRepositoryTest {
 2. **Global mutable state**: Singletons are effectively global variables. Any code anywhere can mutate them, making reasoning about state extremely difficult.
 3. **Untestable code**: You cannot substitute a test double (mock) for a Singleton dependency because the dependency is not injected — it is looked up internally.
 4. **Initialization order problems**: Singleton A may depend on Singleton B which may not yet be initialized. This creates fragile, order-dependent startup sequences.
-5. **Thread safety issues**: The basic `if (instance == null)` check is not thread-safe — two threads can both see `null` and both construct. Double-checked locking is the usual patch, and it is correct **only if the instance field is `volatile`**: without `volatile` the publishing write can be reordered relative to the constructor's writes, so a second thread can observe a non-null reference to a partially initialized object and read default or half-written field values. JSR-133 (Java 5) strengthened `volatile` enough to make the volatile form correct, and it has been broken on every Java version without it. An `enum` singleton or a static holder class sidesteps the problem entirely and is the better default when a singleton is genuinely warranted.
+5. **Thread safety issues**: The basic `if (instance == null)` check is not thread-safe — two threads can both see `null` and both construct. Double-checked locking is the usual patch, and it is correct **only if the instance field is `volatile`**: without `volatile` the publishing write can be reordered relative to the constructor's writes, so a second thread can observe a non-null reference to a partially initialized object and read default or half-written field values. JSR-133 (Java 5) strengthened `volatile` enough to make the volatile form correct, and it has been broken on every Java version without it. An `enum` singleton sidesteps the problem entirely and is the better default when a singleton is genuinely warranted, with a static holder class for a class that cannot be an enum. [Thread-Safe Singleton](../concurrency_patterns/ThreadSafeSingleton.md) walks through all five idioms.
 6. **Tight coupling**: Every consumer is coupled directly to the concrete Singleton class.
 7. **Testing interference**: Tests can corrupt shared state, causing order-dependent test failures.
 
@@ -189,7 +189,7 @@ public static DatabaseConnection getInstance() {
 
 ## How to Fix It
 
-Replace Singleton lookups with **Dependency Injection**. The class is constructed once by the DI container and injected wherever needed — you get the "one instance" behavior without the global state problem.
+Replace Singleton lookups with **Dependency Injection**. The class is constructed once by the DI container and injected wherever needed — you get the "one instance" behavior without the global state problem. [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md) covers constructor injection and the composition root in depth.
 
 ```java
 // Step 1: Remove the Singleton mechanism entirely
@@ -302,31 +302,22 @@ classDiagram
 **When Singleton IS appropriate:**
 
 ```java
-// Legitimate Singleton: system-wide logger backed by a file handle
-// Truly should be one instance — multiple would corrupt the log file
-public class ApplicationLogger {
+// Legitimate Singleton: a stateless value. One instance is enough, and a test
+// never needs a substitute, because there is no state to fake.
+public enum CaseInsensitiveOrder implements Comparator<String> {
+    INSTANCE;
 
-    private static final ApplicationLogger INSTANCE = new ApplicationLogger();
-    private final PrintWriter writer;
-
-    private ApplicationLogger() {
-        try {
-            this.writer = new PrintWriter(new FileWriter("app.log", true));
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    public static ApplicationLogger getInstance() {
-        return INSTANCE;
-    }
-
-    public synchronized void log(String message) {
-        writer.println(Instant.now() + " " + message);
-        writer.flush();
+    @Override
+    public int compare(String a, String b) {
+        return a.compareToIgnoreCase(b);
     }
 }
+
+// The JDK does the same: String.CASE_INSENSITIVE_ORDER, Collections.emptyList(),
+// and Runtime.getRuntime(), the one handle to the running JVM process.
 ```
+
+A logger that writes to one file and a connection pool also need one instance per application, but they hold state and I/O that tests replace. Give them singleton scope in the container, not a `getInstance()`. [Singleton vs DI Container](../pattern_comparisons/Singleton_vs_DI_Container.md) shows both end states side by side.
 
 ---
 
@@ -364,7 +355,7 @@ public class ApplicationLogger {
 
 **Q: What is the difference between a legitimate Singleton and Singleton Abuse?**
 **Short:** Legitimate Singleton models a genuinely unique resource; abuse uses it only to avoid passing dependencies explicitly.
-A legitimate Singleton represents a truly unique resource — a hardware driver, a single log file handle, a connection pool manager — where having more than one instance would be actively wrong. Singleton Abuse is applying the same mechanism to classes that have no inherent uniqueness requirement, purely for the convenience of global access instead of constructor injection. `DatabaseConnection` and `AppConfig` in the example are abuse: nothing about them requires exactly one instance, they were just made Singleton to avoid wiring dependencies through constructors.
+A legitimate Singleton represents a resource where a second instance would be actively wrong and no test needs a substitute: the JVM process handle `Runtime.getRuntime()`, or a stateless value such as a `Comparator` constant. A connection pool or a file logger needs one instance per application, which is singleton scope from a DI container, not the Singleton pattern. Singleton Abuse is applying the same mechanism to classes that have no inherent uniqueness requirement, purely for the convenience of global access instead of constructor injection. `DatabaseConnection` and `AppConfig` in the example are abuse: nothing about them requires exactly one instance, they were just made Singleton to avoid wiring dependencies through constructors.
 
 **Q: Why does the basic double-checked-locking Singleton implementation break without `volatile`?**
 **Short:** Without volatile, a thread can see a non-null but only partially constructed instance due to reordering.
@@ -390,9 +381,9 @@ First, remove the private no-arg constructor and `getInstance()` method entirely
 **Short:** JSR-133 (Java 5) strengthened volatile semantics so double-checked locking became correct when the field is volatile.
 Before JSR-133, `volatile` only guaranteed visibility ordering for the volatile variable itself, which was insufficient to prevent a thread from observing a partially-constructed object through double-checked locking. JSR-133 redefined the Java Memory Model so that a `volatile` write happens-before every later read of the same field (release and acquire semantics), which means all writes made before the volatile write (including the constructor's field writes) are visible to any thread that subsequently reads the volatile field as non-null. This is why the double-checked-locking Singleton idiom is correct on modern Java only when the instance field is declared `volatile` — omitting it reintroduces the exact race it was meant to fix.
 
-**Q: Is Singleton ever the right choice, and what's an example from this file?**
-**Short:** Yes — for a resource that genuinely must be unique, like a single file-backed logger.
-`ApplicationLogger` in the example is a legitimate Singleton: it wraps a single `PrintWriter` backed by one file handle, and having multiple instances would genuinely corrupt the log file through concurrent uncoordinated writes. The narrow legitimate cases are truly unique hardware resources (a hardware clock, a GPU device), a single log writer, or a single connection pool per application — everywhere else, dependency injection should be used instead. The distinguishing question is "does uniqueness matter for correctness, or only for convenience?"
+**Q: Is Singleton ever the right choice, and what is an example?**
+**Short:** Yes, when a second instance would be wrong and no test needs a substitute, such as Runtime.getRuntime() or a stateless Comparator constant.
+`Runtime.getRuntime()` is the one handle to the running JVM process, so a second copy would be a lie, and a stateless `Comparator` enum such as `CaseInsensitiveOrder.INSTANCE` has no state for a test to fake. A file logger and a connection pool look similar but are not: an application can need two pools for two databases, and a test needs a fake logger or an in-memory `DataSource`. Those get singleton scope from a DI container, and everywhere else dependency injection should be used instead. The distinguishing question is "does uniqueness matter for correctness, or only for convenience?"
 
 **Q: How does Singleton relate to the Dependency Inversion Principle?**
 **Short:** Singleton violates DIP because consumers depend directly on a concrete global class instead of an abstraction.
@@ -406,7 +397,7 @@ In projects predating widespread Spring/Guice/Dagger adoption, or in codebases w
 **Short:** Multiple Singletons calling other Singletons multiplies hidden dependencies and initialization-order fragility.
 When `GameManager`, `AudioManager`, and `InputManager` are all Singletons that call each other's `getInstance()` internally, the hidden-dependency problem compounds: tracing what any one of them actually needs requires following a chain of static lookups through several classes. Initialization order becomes especially fragile here, since Singleton A's constructor might trigger Singleton B's lazy construction, which might in turn call back into A before A has finished constructing — a scenario that DI's explicit composition root avoids entirely by constructing dependencies in a known, deterministic order.
 
-**Q: How would you explain the testing problem shown in this file's `UserRepositoryTest` example?**
+**Q: Why does a test of a `UserRepository` that calls `DatabaseConnection.getInstance()` internally always hit the real database?**
 **Short:** The test always hits the real production database because there's no way to inject a mock connection.
 `new UserRepository()` internally calls `DatabaseConnection.getInstance()` and `AppConfig.getInstance()`, so the test has no constructor parameter through which to supply a mock — every test run either fails without a real database available or silently exercises production infrastructure. After refactoring to constructor injection, the same test can call `new UserRepository(mockDb, mockConfig)` and verify behavior without touching any real infrastructure. This single example captures why Singleton Abuse is described as "the primary reason Java enterprise code is untestable."
 

@@ -212,7 +212,7 @@ This is precisely the moment named in the tradeoffs table at the top of this fil
 
 A magic number is specifically a literal standing in for a decision — a threshold, a limit, a unit-bearing quantity — with its meaning recoverable only by inference from context. `for (int i = 0; i < n; i++)` uses numbers but encodes no decision; `if (retries > 5)` uses the same kind of token to encode a business rule about how many retries are acceptable, and that is the one that needs a name. The test is never "is this a literal," it is "could this value plausibly need to change or be misread independently of the surrounding code."
 
-**Q: According to this file's own tradeoffs-table framing, what is the actual moment the cost of a magic number lands?**
+**Q: At what moment does the cost of a magic number actually land?**
 **Short:** When a tuning change is made and it silently applies to some call sites but not the duplicated copies elsewhere.
 
 The short-term payoff (no naming decision, no extra line) is real and immediate. The cost is deferred until someone needs to change the value's meaning — at that point they typically find and fix only the copy they are looking at, and every other duplicate of the same literal keeps the old value with no compiler error, no test failure, and no visible signal that the codebase now disagrees with itself about what the rule is.

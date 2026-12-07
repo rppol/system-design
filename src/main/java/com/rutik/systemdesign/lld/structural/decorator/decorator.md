@@ -485,6 +485,8 @@ The original implementation embedded retry and metrics directly inside `BaseHttp
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Composite vs Decorator](../../pattern_comparisons/Composite_vs_Decorator.md) and [Decorator vs Proxy](../../pattern_comparisons/Decorator_vs_Proxy.md).
+
 | Pattern | Intent | Key Difference |
 |---------|--------|----------------|
 | **Decorator** | Add responsibilities dynamically | Same interface in and out; wraps a single object to add behavior |
@@ -511,10 +513,10 @@ The original implementation embedded retry and metrics directly inside `BaseHttp
 
 A: Decorator adds behavior to an object instance at runtime by wrapping it in another object with the same interface. Inheritance adds behavior to all instances of a class at compile-time. Decorator avoids subclass explosion by composing behaviors rather than inheriting them, and allows mixing and matching at runtime.
 
-**Q: How does Decorator differ from Proxy?**
-**Short:** Decorator and Proxy share identical structure; Decorator adds behavior while Proxy controls access — intent is the difference.
+**Q: Decorator and Proxy have the same structure. How do you tell from the code alone which one a wrapper is?**
+**Short:** A Decorator always forwards the call and changes what it does, while a Proxy may skip, delay or block the call but returns what the real object would.
 
-A: Both wrap an object implementing the same interface. The intent differs: Decorator adds new behavior (I/O buffering, encryption); Proxy controls access (lazy loading, security, remote delegation). In practice the structural difference is identical; intent is what separates them.
+A: Read the forwarding method. If it always calls the wrapped object and adds work around the result, such as buffering or encryption, it is a Decorator. If it can return without calling the real object (a cache hit, a failed permission check) or delays creating it (lazy loading), it is a Proxy. Both wrap an object implementing the same interface. The intent differs: Decorator adds new behavior (I/O buffering, encryption); Proxy controls access (lazy loading, security, remote delegation). In practice the structural difference is identical; intent is what separates them. The full comparison is in [Decorator vs Proxy](../../pattern_comparisons/Decorator_vs_Proxy.md).
 
 **Q: Give a real example of Decorator in the Java SDK.**
 **Short:** BufferedInputStream and DataInputStream are Decorators wrapping InputStream, each layering one added responsibility.

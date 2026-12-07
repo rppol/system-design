@@ -464,6 +464,8 @@ A monolith was being decomposed into services. The legacy `BillingFacade` had `@
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Decorator vs Proxy](../../pattern_comparisons/Decorator_vs_Proxy.md).
+
 | Pattern | Purpose | Key Difference |
 |---------|---------|----------------|
 | **Decorator** | Adds behavior to an object dynamically | Decorator adds *new functionality*; Proxy *controls access* to existing functionality. Decorator is applied to behavior; Proxy is applied to access/lifecycle. |

@@ -48,7 +48,7 @@ These rules hold for all five patterns. Each pattern applies them to a different
 
 | Pattern | Intent | Real Java Example | When to Use | Key Pitfall |
 |---------|--------|-------------------|-------------|-------------|
-| Singleton | One instance, globally accessible | `Runtime.getRuntime()`, `Collections.emptyList()` | Shared resource (connection pool, config, logger) | Global mutable state; untestable without DI; multi-classloader breaks it |
+| Singleton | One instance, globally accessible | `Runtime.getRuntime()`, `Collections.emptyList()` | A resource that is one per process by nature (`Runtime`, a hardware handle). A pool or logger gets singleton scope from a DI container instead | Global mutable state; untestable without DI; multi-classloader breaks it |
 | Factory Method | Define creation interface; subclasses decide | `Collection.iterator()`, `DocumentBuilderFactory.newDocumentBuilder()` | Creating one of several related types; subclass controls concrete type | "Factory explosion" — too many subclasses for each type |
 | Abstract Factory | Create families of related, compatible objects | `SSLContext` (socket factory + engine), `java.sql.Connection` (`createStatement`/`prepareStatement`/`createBlob`) | Cross-platform UIs, pluggable infrastructures | Adding a new product type requires modifying all factories |
 | Builder | Construct complex object step by step | `HttpRequest.newBuilder()`, `Stream.Builder`, `Locale.Builder` | Many optional constructor parameters; immutable objects with optional fields | Builder itself becomes complex when the object has required/optional mix |
@@ -325,10 +325,10 @@ Questions ordered by interview frequency — gotchas and traps first, then inter
 
 Singleton introduces global mutable state that any class can reach without declaring the dependency. That makes code hard to test (you can't inject a test double), hard to reason about (hidden coupling), and thread-unsafe if the state is mutable. The fix is dependency injection — inject the single instance via constructor, letting the DI container manage its lifecycle. The instance is still effectively singleton in scope, but the dependency is now explicit and injectable.
 
-**Q: Thread-safe Singleton: DCL + volatile, enum, or Holder idiom — which is correct?**
-**Short:** All three are correct in Java 5+, but enum is preferred since it handles serialization and reflection automatically.
+**Q: You need to control how many instances of a class exist. When is a static factory with cached instances a better fit than a Singleton?**
+**Short:** A static factory that returns cached instances controls the count without promising exactly one, so callers keep working when one becomes several.
 
-All three are correct in Java 5+, but enum is the preferred idiom (Effective Java Item 3): it handles serialization automatically, prevents reflection-based instantiation, and requires no volatile. The Holder idiom (`static class Holder { static final X INSTANCE = new X(); }`) achieves lazy initialization via class-loading semantics without synchronization overhead. DCL + volatile is correct but verbose. Never use DCL without volatile — without it, the JVM's instruction reordering can publish a partially-constructed instance.
+Effective Java Item 1 calls these instance-controlled classes: the class decides how many objects exist, and a static factory is the gate. A Singleton is the strict case of exactly one, with callers that depend on that promise. `Boolean.valueOf` returns one of two cached objects, and `Integer.valueOf` caches the values from -128 to 127 and builds new objects for the rest. Callers only depend on the method, so the class can later return one instance per tenant, or a new instance, and no caller changes. Pick a Singleton only when a second instance would be a bug, such as one `Runtime` per JVM. If you do, the enum form is the default (Item 3), and the [Singleton page](singleton/singleton.md) shows the idioms.
 
 **Q: What is the "Cloneable problem" in Java, and how does Prototype avoid it?**
 **Short:** Cloneable is a marker interface with no real contract; Object.clone() does a shallow copy and throws a checked exception.
@@ -350,8 +350,8 @@ Effective Java Item 2 argues that the telescoping constructor pattern — one co
 
 Static factory method (Item 1) is naming a static method `of()`, `from()`, `valueOf()`, `newInstance()`, etc. to create instances — `LocalDate.of(2024, 1, 1)`, `Optional.of(x)`, `List.of(...)`. Benefits: descriptive names, ability to return cached instances, can return a subtype. GoF Factory Method is a class-hierarchy pattern: a base class defines a `createProduct()` method that subclasses override to vary the concrete product type. These are unrelated patterns that share a naming similarity.
 
-**Q: How does Spring use the Prototype pattern?**
-**Short:** Spring's @Scope(prototype) re-runs bean construction on every getBean() call rather than cloning an existing instance.
+**Q: A singleton bean needs a fresh stateful helper on every call. Why does injecting a prototype-scoped bean not work, and what do you use instead?**
+**Short:** The singleton gets one prototype instance at injection time and keeps it, so inject ObjectProvider<T> and call getObject() for each use.
 
 Spring borrows the name but not the mechanism: `@Scope("prototype")` re-runs construction from the bean definition on every `getBean()` call rather than cloning an existing instance. Beans are singleton-scoped by default. This is used for stateful beans that must not be shared (e.g., a per-request helper with mutable state). Gotcha: injecting a prototype bean into a singleton bean breaks the prototype behavior — the singleton holds one reference, so the prototype is only created once. Fix: inject `ObjectProvider<T>` and call `getObject()` each time, or use `@Lookup` method injection. Injecting the whole `ApplicationContext` also works, but it turns the class into a service locator.
 
@@ -370,10 +370,10 @@ When the object has 2–3 non-optional parameters and no future extensibility re
 
 They share a motivation but not a mechanism: both avoid re-paying expensive initialization, yet a pool recycles the same instances while Prototype copies a template into a fresh object. An object pool keeps pre-initialized objects, leases them to callers, and resets each one to a known baseline state on return. `HikariCP` connection pooling, thread pool reuse, and Netty `ByteBuf` pooling all work this way — none of them clone a prototype. Where the patterns meet is that "reset to baseline" needs a definition of the baseline, and a prototype instance is one way to express it.
 
-**Q: What is the Holder idiom for Singleton and why does it work without synchronization?**
-**Short:** The Holder idiom puts the instance in a private static nested class, relying on the JVM's own class-init lock for thread safety.
+**Q: When do you pick the Holder idiom over the enum Singleton, and why does it need no synchronization?**
+**Short:** Pick Holder when the class must extend another class or take constructor arguments; the JVM's class-init lock then makes it thread-safe.
 
-It puts the instance in a private static nested class, so the JVM's own class-initialization guarantees provide laziness and thread safety for free.
+An enum cannot extend a class, so Holder is the choice when the singleton must extend a base class, or when its constructor takes arguments read from configuration. Otherwise the enum is the default (Effective Java Item 3). Holder puts the instance in a private static nested class, so the JVM's own class-initialization guarantees provide laziness and thread safety for free.
 
 ```java
 public class Singleton {
@@ -385,7 +385,7 @@ public class Singleton {
 }
 ```
 
-The JVM guarantees that a class's static initializers run exactly once, on first active use, under a per-class initialization lock (JLS §12.4.2). `Holder` is not initialized until `getInstance()` first reads `Holder.INSTANCE` — providing lazy initialization. Because the JVM takes that initialization lock for you and the completed initialization happens-before every later read, no explicit synchronization and no `volatile` are needed. This is the preferred Singleton implementation after enum.
+The JVM guarantees that a class's static initializers run exactly once, on first active use, under a per-class initialization lock (JLS §12.4.2). `Holder` is not initialized until `getInstance()` first reads `Holder.INSTANCE` — providing lazy initialization. Because the JVM takes that initialization lock for you and the completed initialization happens-before every later read, no explicit synchronization and no `volatile` are needed.
 
 **Q: Prototype deep copy vs shallow copy — what breaks with shallow?**
 **Short:** Shallow copy shares mutable field references between original and copy, so mutating one silently mutates the other.

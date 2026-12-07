@@ -29,7 +29,7 @@
 
 **Why it matters**: Thread safety is invisible until it causes a production bug — often intermittent, hard to reproduce. Understanding the five thread-safe Singleton implementations (eager, synchronized method, DCL + volatile, Bill Pugh holder, enum) is a core Java concurrency interview topic.
 
-**Key insight**: The Bill Pugh Holder Idiom is the best pure Java solution — lazy initialization via inner class, no synchronization overhead, thread-safe by JVM class loading guarantees. Enum Singleton is best when serialization safety also matters.
+**Key insight**: The enum Singleton is the default (Effective Java Item 3): the JVM makes it thread-safe, serialization-safe and reflection-safe. When the class cannot be an enum, the Bill Pugh Holder Idiom gives lazy initialization through a nested class, with no synchronization overhead, because the JVM's class-loading lock makes it thread-safe.
 
 ---
 
@@ -100,8 +100,8 @@ Both threads get different instances. All state managed by the "singleton" is no
 \* Only with `volatile` keyword — without it, DCL is broken.
 \*\* Enum constants are created when the enum class is initialized, and the JVM initializes a class on first use (JLS 12.4.1), so `INSTANCE` is built on the first access to the enum, not at JVM start. It is less lazy than Holder only when other static members of the enum are touched first.
 
-**Recommendation for most cases: Bill Pugh Holder Idiom (production Java code)**
-**Recommendation when serialization/reflection matters: Enum Singleton**
+**Default: Enum Singleton** (Effective Java Item 3). It is thread-safe, serialization-safe and reflection-safe with no extra code, and an enum can implement any number of interfaces.
+**Use the Holder idiom when the class cannot be an enum:** it must extend another class or take constructor arguments. Add `readResolve()` and a constructor guard if it is `Serializable` or exposed to reflection.
 
 `LazyConstant` (preview, JEP 531 in JDK 27, earlier `StableValue` in JDK 25) is a JDK API for the same lazy, once-only init: it works for instance fields as well as static ones, needs no holder class per field, and is constant-folded in a `static final` field, which DCL's `volatile` field never is. It needs `--enable-preview`; see [Singleton](../creational/singleton/singleton.md) for the comparison table.
 
@@ -115,24 +115,23 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Start(["Need a thread-safe singleton"]) --> Q1{"Need lazy<br/>initialization?"}
-    Q1 -->|no| Eager["Eager Initialization"]
-    Q1 -->|yes| Q2{"Serialization or<br/>reflection attacks a concern?"}
-    Q2 -->|yes| Q3{"Must extend a class or<br/>implement several interfaces?"}
-    Q3 -->|yes| Holder2["Holder Idiom +<br/>readResolve + ctor guard"]
-    Q3 -->|no| EnumS["Enum Singleton"]
-    Q2 -->|no| Q4{"getInstance() called<br/>millions of times/sec?"}
-    Q4 -->|yes| Holder["Bill Pugh Holder Idiom<br/>(default recommendation)"]
-    Q4 -->|no| Sync["Synchronized Method<br/>(rarely called only)"]
+    Start(["Need a thread-safe singleton"]) --> Q1{"Must extend a class or<br/>take constructor arguments?"}
+    Q1 -->|no| EnumS["Enum Singleton<br/>(default)"]
+    Q1 -->|yes| Q2{"Need lazy<br/>initialization?"}
+    Q2 -->|no| Eager["Eager Initialization"]
+    Q2 -->|yes| Holder["Bill Pugh Holder Idiom"]
+    Eager --> Q3{"Serializable or exposed<br/>to reflection?"}
+    Holder --> Q3
+    Q3 -->|yes| Guard["Add readResolve +<br/>constructor guard"]
 
     class Start io
-    class Q1,Q2,Q3,Q4 mathOp
-    class Eager,Sync base
-    class Holder,Holder2 train
+    class Q1,Q2,Q3 mathOp
+    class Eager base
+    class Holder,Guard train
     class EnumS frozen
 ```
 
-A decision guide synthesizing the table above: most production code lands on the Bill Pugh Holder Idiom, serialization/reflection concerns push you toward Enum Singleton (or Holder with extra guards when you cannot use an enum), and Eager/Synchronized cover the narrow edge cases.
+A decision guide built from the table above: start from the enum, and move to the Holder idiom (lazy) or eager initialization only when the class must extend another class or take constructor arguments. Those two then need `readResolve()` and a constructor guard if serialization or reflection can reach them. The synchronized method is correct but takes a lock on every call, so it is not on the chart.
 
 ---
 
@@ -372,7 +371,8 @@ For enums, `Constructor.newInstance()` throws `IllegalArgumentException` for enu
 
 - When the instance must be built from runtime arguments or replaced in tests: the JVM creates enum constants with fixed arguments, and mocking frameworks cannot subclass an enum.
 - When the class needs to extend another class (enums implicitly extend `java.lang.Enum`).
-- When the class needs to implement multiple interfaces and you want to avoid the enum syntax for clarity.
+
+Implementing several interfaces is not a reason to avoid an enum: an enum can implement any number of interfaces.
 
 ---
 

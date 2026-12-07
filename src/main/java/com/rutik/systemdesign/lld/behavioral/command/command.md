@@ -21,7 +21,7 @@ Encapsulate a request as an object, thereby allowing parameterization of clients
 
 **Why it matters**: Command enables undo/redo (text editors, Photoshop), transactional operations (rollback on failure), job queues (thread pool workers execute queued Commands), macro recording (record sequence of Commands), and remote procedure calls (send Command objects over network). Java's Runnable is essentially a Command without undo.
 
-**Key insight**: The crucial enabler of undo is storing pre-execution state in the Command object (or as a Memento). Without state capture, `undo()` can't reverse the operation. This is why Command and Memento often appear together in text editors and document applications.
+**Key insight**: The crucial enabler of undo is storing pre-execution state in the Command object (or as a Memento). Without state capture, `undo()` can't reverse the operation. This is why Command and [Memento](../memento/memento.md) often appear together in text editors and document applications.
 
 ---
 
@@ -644,11 +644,13 @@ public class DocumentCommandInvoker {
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Chain of Responsibility vs Command](../../pattern_comparisons/ChainOfResponsibility_vs_Command.md) and [Command vs Strategy](../../pattern_comparisons/Command_vs_Strategy.md).
+
 | Pattern | Key Difference |
 |---------|---------------|
 | **Strategy** | Strategy replaces an interchangeable algorithm (how to do something). Command encapsulates a complete request (what to do, to whom, and how to undo). |
 | **Chain of Responsibility** | CoR routes a request to the right handler. Command encapsulates the request itself. They are complementary: CoR can route Command objects. |
-| **Memento** | Memento captures state for undo. Command captures the operation for undo. They work together — Command triggers an action, Memento saves state to reverse it. |
+| **[Memento](../memento/memento.md)** | Memento captures state for undo. Command captures the operation for undo. They work together — Command triggers an action, Memento saves state to reverse it. |
 | **Observer** | Observer notifies multiple listeners reactively. Command is a proactive, parameterizable action request. |
 | **Template Method** | Template Method defines algorithm steps in a base class. Command encapsulates a single operation without constraining its internal structure. |
 | **Composite** | MacroCommand is a Composite applied to the Command pattern — a Command composed of other Commands. |

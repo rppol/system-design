@@ -578,6 +578,8 @@ The durable point is the ratio between an in-process factory call and a network 
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Factory Method vs Abstract Factory vs Builder](../../pattern_comparisons/Factory_vs_AbstractFactory_vs_Builder.md).
+
 | Pattern | How It Differs from Abstract Factory |
 |---------|--------------------------------------|
 | **Factory Method** | Creates one object type; uses inheritance. Abstract Factory creates multiple related object types; uses composition. |

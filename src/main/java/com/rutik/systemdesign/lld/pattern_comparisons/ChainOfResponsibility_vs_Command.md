@@ -5,6 +5,8 @@
 - **Chain of Responsibility (CoR)**: Passes a request along a chain of handlers; each handler decides to process or forward it.
 - **Command**: Encapsulates a request as an object; an invoker triggers execution on a known receiver.
 
+The pattern pages: [Chain of Responsibility](../behavioral/chain_of_responsibility/chain_of_responsibility.md) and [Command](../behavioral/command/command.md).
+
 ---
 
 ## Intuition

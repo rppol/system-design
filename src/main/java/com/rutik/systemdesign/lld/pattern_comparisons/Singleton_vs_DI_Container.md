@@ -274,6 +274,8 @@ class ReportServiceTest {
 
 Same responsibility, same "one config, shared everywhere" outcome in production — but the DI version's `AppConfig` constructor is public and takes its path as a parameter, so the test controls exactly which file gets loaded instead of silently depending on whatever `config.properties` happens to contain in the working directory the test runs from.
 
+The step-by-step migration from the first version to the second is in [Singleton Abuse](../anti_patterns/Singleton_Abuse.md). Constructor injection and the composition root that builds `AppConfig` once are covered in [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md).
+
 ---
 
 ## Real-World Examples

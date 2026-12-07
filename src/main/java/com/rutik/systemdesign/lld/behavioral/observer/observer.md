@@ -898,6 +898,8 @@ this one covers raw dispatch throughput and the cost of the data structures behi
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Observer vs Mediator](../../pattern_comparisons/Observer_vs_Mediator.md).
+
 | Pattern | Similarity | Key Difference |
 |---|---|---|
 | **Mediator** | Both decouple objects | Mediator centralizes all communication through one object; Observer distributes notification directly from Subject to all Observers. |

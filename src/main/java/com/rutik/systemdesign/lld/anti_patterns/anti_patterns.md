@@ -119,7 +119,7 @@ Removing an anti-pattern is the same three steps every time: detect it, pin its 
 
 **Step 2: pin behavior.** Write characterization tests that record what the code does today, right or wrong. They are the safety net for every later step. A known bug gets a test that asserts the buggy output, plus a ticket. Fixing behavior and fixing structure in the same commit hides which one broke a test.
 
-**Step 3: refactor in small steps.** Each anti-pattern has a named refactoring that removes it:
+**Step 3: refactor in small steps.** Each anti-pattern has a named refactoring that removes it. [Refactoring](../refactoring/refactoring.md) teaches the catalogue, and [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md) covers the constructor parameter and composition root that remove Singleton Abuse and Service Locator:
 
 | Anti-Pattern | Refactoring |
 |---|---|

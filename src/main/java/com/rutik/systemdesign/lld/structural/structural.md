@@ -253,15 +253,15 @@ Q&As are ordered by interview frequency: gotchas and traps first, then internal 
 
 ---
 
-**Q: Decorator vs Proxy: they have exactly the same structure — what distinguishes them?**
-**Short:** Proxy controls access transparently for the caller; Decorator adds behavior the caller explicitly composes.
+**Q: One wrapper adds retries to an HTTP client, another blocks calls from users without a role. Which structural pattern is each?**
+**Short:** The retry wrapper adds behavior, so it is a Decorator; the role check decides whether the call happens at all, so it is a Protection Proxy.
 
 Proxy controls access to the real object transparently: the client doesn't know or care it's talking to a proxy; the proxy decides whether and how to forward the call (lazy init, security check, remote forwarding). Decorator adds behavior the client explicitly requests: the client constructs the decorator stack itself (`new BufferedReader(new FileReader(path))`). Intent is the difference: Proxy = access control; Decorator = behavior extension. In Spring, `@Transactional` adds a transaction Proxy the client is unaware of; wrapping an `OutputStream` in a `GZIPOutputStream` is a Decorator the caller chose.
 
 ---
 
-**Q: Adapter vs Bridge: one retrofits, the other is designed upfront — why does it matter?**
-**Short:** Adapter retrofits two already-existing incompatible interfaces; Bridge is designed upfront to prevent that need.
+**Q: What does a codebase full of Adapters tell you, compared with one built around a Bridge?**
+**Short:** Many Adapters mark seams where legacy and new code met after the fact, while a Bridge marks a variation someone planned for up front.
 
 If you design an Adapter, it means you already have two incompatible things and you're gluing them together. The existence of an Adapter is often a sign of an architectural seam between legacy and new code. Bridge requires upfront foresight: you recognize that an abstraction (e.g., "rendering") will have multiple implementations (e.g., OpenGL, DirectX) and you architect the hierarchy to avoid N×M subclasses. Adapter = reactive; Bridge = proactive. In practice, most developers reach for Adapter far more often than Bridge.
 
@@ -334,13 +334,6 @@ A remote proxy represents an object that lives in a different JVM or address spa
 **Short:** Facade is the wrong choice when clients still need full, unrestricted access to the underlying subsystem.
 
 When the subsystem needs to remain fully accessible to some clients. Facade simplifies for the common case but doesn't prevent direct access — so you end up with two APIs (the facade and the raw subsystem). If different clients need different subsets of the subsystem, a Facade that tries to serve all of them becomes a God Class. Alternative: use distinct Facades for distinct client types (a `CustomerFacade` vs `AdminFacade`), or use Adapter per client type to present exactly the right interface.
-
----
-
-**Q: Object adapter vs class adapter in Java — which do you use and why?**
-**Short:** Object adapter, which delegates via composition, is preferred in Java over the more restrictive class adapter.
-
-Use the object adapter: it holds a reference to an adaptee instance and delegates, so it can adapt any subclass of the adaptee. Both variants compile in Java — a class adapter is written `class Adapter extends Adaptee implements Target`, which is legal because `Target` is an interface (Java only forbids inheriting from two *classes*). What Java's single class inheritance costs you is flexibility, not legality: a class adapter is bound to exactly one adaptee class, cannot adapt a subclass instance handed to it at runtime, cannot adapt a `Target` that is itself a class, and leaks the adaptee's whole public API through the adapter. In Java, default to object adapter; reach for a class adapter only when you also want to override adaptee behaviour.
 
 ---
 

@@ -504,6 +504,8 @@ public class PaymentController {
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Command vs Strategy](../../pattern_comparisons/Command_vs_Strategy.md), [Strategy vs State](../../pattern_comparisons/Strategy_vs_State.md), and [Template Method vs Strategy](../../pattern_comparisons/Template_vs_Strategy.md).
+
 | Pattern | Similarity | Key Difference |
 |---|---|---|
 | **State** | Both use interchangeable class families; both delegate behavior | State drives its own transitions; Context behavior evolves over time. Strategy is selected by the client and doesn't change itself. State knows about Context; Strategy typically doesn't. |
@@ -519,9 +521,9 @@ public class PaymentController {
 **Short:** Strategy defines a family of interchangeable algorithms behind a common interface that a Context delegates to.
 A: Define a family of algorithms (e.g., payment methods, sorting approaches, compression codecs), put each in its own class behind a common interface, and make them interchangeable. The Context holds a reference to a Strategy and delegates the algorithmic work. The client selects which strategy to use. Classic example: `Comparator` in Java's sort.
 
-**Q: What's the difference between Strategy and Template Method?**
-**Short:** Template Method varies algorithm steps via inheritance, while Strategy injects a whole algorithm object via composition.
-A: Template Method uses inheritance — the base class defines the algorithm skeleton and abstract methods for the steps; subclasses fill in the steps. It's a compile-time decision. Strategy uses composition — the algorithm is an object injected into the Context; it's a runtime decision. Effective Java recommends preferring Strategy (composition) over Template Method (inheritance) for algorithm variation.
+**Q: How do you rewrite a Template Method hierarchy as a Strategy?**
+**Short:** Move the overridden steps into a Strategy interface, keep the skeleton in one final class that holds the strategy, and turn each subclass into a strategy implementation.
+A: Three steps. Extract the abstract step methods into an interface, make the base class concrete and `final` with a constructor that takes that interface, and move each subclass's overrides into one implementation of it. Callers then pass the strategy in instead of choosing a subclass. The two patterns differ in exactly this way: Template Method uses inheritance — the base class defines the algorithm skeleton and abstract methods for the steps; subclasses fill in the steps. It's a compile-time decision. Strategy uses composition — the algorithm is an object injected into the Context; it's a runtime decision. Effective Java recommends preferring Strategy (composition) over Template Method (inheritance) for algorithm variation.
 
 **Q: Is a lambda a Strategy?**
 **Short:** Yes, any Java functional interface like Comparator or Predicate is effectively a Strategy implementable by a lambda.

@@ -3,6 +3,8 @@
 
 All three are creational patterns that hide object construction from the client. They differ in **complexity**, **what they create**, and **how much the client participates in construction**.
 
+The pattern pages: [Factory Method](../creational/factory_method/factory_method.md), [Abstract Factory](../creational/abstract_factory/abstract_factory.md), and [Builder](../creational/builder/builder.md).
+
 ---
 
 ## Intuition
@@ -334,7 +336,7 @@ System.out.println(margherita);
 **Q: When would you choose Builder over Factory?**
 **Short:** Choose Builder when an object has many optional parameters or multi-step construction; choose Factory for single-step creation.
 
-> Use Factory (any variant) when you need a single-step creation of an object and the client doesn't need to configure individual parts. Use Builder when the object has many optional parameters, when construction is multi-step, or when you want to prevent invalid intermediate states. The rule of thumb: if a constructor would need more than 3-4 parameters, consider Builder.
+> Use Factory (any variant) when you need a single-step creation of an object and the client doesn't need to configure individual parts. Use Builder when the object has many optional parameters, when construction is multi-step, or when you want to prevent invalid intermediate states. The rule of thumb: if a constructor would need four or more parameters, consider Builder (Effective Java Item 2).
 
 **Q: What is the difference between Factory Method and Abstract Factory?**
 **Short:** Factory Method is a class-based override that produces one product, while Abstract Factory is an injected object that produces a related family.
@@ -351,25 +353,25 @@ System.out.println(margherita);
 
 Factory Method answers "I need one object, but the exact class varies" — a single method call, single product. Abstract Factory answers "I need several related objects that must be consistent with each other" — still one call per product, but coordinated across a family. Builder answers "I need one complex object assembled across many steps" — the product count is one, but the construction is spread over multiple calls. Counting products and counting construction steps resolves the choice faster than reasoning about class diagrams.
 
-**Q: Why does the Key Differences table list "Consistency guarantee: None" for Factory Method but "Products from same family fit together" for Abstract Factory?**
+**Q: Why does Factory Method give no consistency guarantee, while Abstract Factory guarantees that products from one family fit together?**
 **Short:** Factory Method produces one independent product with nothing to be inconsistent with; Abstract Factory's whole job is cross-product consistency.
 
 A single `ConcreteCreator.createProduct()` call has no sibling products in the same operation to be consistent WITH — there's nothing to guarantee. `AbstractFactory.createButton()` and `AbstractFactory.createCheckbox()` called on the SAME concrete factory instance are guaranteed to belong to the same family (both Windows-style or both Mac-style) precisely because one factory object is responsible for the whole set — that cross-product guarantee is the entire reason Abstract Factory exists over calling several independent Factory Methods.
 
-**Q: What does it mean structurally that Abstract Factory is "often a collection of Factory Methods behind an interface"?**
+**Q: In what sense is Abstract Factory a collection of Factory Methods behind an interface?**
 **Short:** Each createX() method on an AbstractFactory is itself a Factory Method; Abstract Factory just groups several of them under one object.
 
-`WinFactory.createButton()` and `WinFactory.createCheckbox()` are each, individually, ordinary Factory Methods — a single method that returns a family-consistent concrete type. What makes the whole thing an Abstract Factory rather than two unrelated Factory Methods is that both methods live on the same factory interface and the same concrete implementation, so swapping `WinFactory` for `MacFactory` swaps every product in the family simultaneously. This is why the file states Abstract Factory implementations "internally use Factory Methods to create each product type."
+`WinFactory.createButton()` and `WinFactory.createCheckbox()` are each, individually, ordinary Factory Methods — a single method that returns a family-consistent concrete type. What makes the whole thing an Abstract Factory rather than two unrelated Factory Methods is that both methods live on the same factory interface and the same concrete implementation, so swapping `WinFactory` for `MacFactory` swaps every product in the family simultaneously. That is why an Abstract Factory implementation internally uses one Factory Method per product type.
 
-**Q: Why is the Director in Builder described as optional, and what does skipping it cost you?**
+**Q: Why is the Director in Builder optional, and what does skipping it cost you?**
 **Short:** The Director just encapsulates common build recipes; skipping it means the client calls builder steps directly and owns the sequencing.
 
-`Director.construct(builder)` exists purely to capture a reusable sequence of builder calls — "always build a house this way" — so multiple clients don't duplicate that sequencing logic. Calling `builder.buildPartA()` then `buildPartB()` then `getResult()` directly from client code works exactly the same functionally; you simply lose the reuse of a named, shared construction recipe, and each call site must independently get the step order right. This is why the Common Confusion Points note "You can call builder methods directly from the client — the Director just encapsulates common recipes."
+`Director.construct(builder)` exists purely to capture a reusable sequence of builder calls — "always build a house this way" — so multiple clients don't duplicate that sequencing logic. Calling `builder.buildPartA()` then `buildPartB()` then `getResult()` directly from client code works exactly the same functionally; you simply lose the reuse of a named, shared construction recipe, and each call site must independently get the step order right. So the client can call builder methods directly, and the Director only encapsulates the common recipes.
 
-**Q: Per the "rule of thumb" in this file, at what constructor parameter count should you start considering Builder?**
-**Short:** Consider Builder once a constructor would need more than three or four parameters.
+**Q: At what constructor parameter count should you start considering Builder?**
+**Short:** Consider Builder once a constructor would need four or more parameters, the threshold Effective Java Item 2 gives.
 
-The stated rule of thumb is explicit: "if a constructor would need more than 3-4 parameters, consider Builder." Below that threshold, a plain constructor or a small set of overloaded constructors stays perfectly readable; above it, telescoping constructors (`new Pizza(size, cheese, peppers, olives, ...)`) become error-prone because callers can easily transpose same-typed arguments. Builder's named `buildX()` calls make each parameter's purpose explicit at the call site, which is what actually fixes the readability problem, not just the parameter count itself.
+Effective Java Item 2 says a builder is worth its extra code once there are about four or more parameters. Below that threshold, a plain constructor or a small set of overloaded constructors stays perfectly readable; above it, telescoping constructors (`new Pizza(size, cheese, peppers, olives, ...)`) become error-prone because callers can easily transpose same-typed arguments. Builder's named `buildX()` calls make each parameter's purpose explicit at the call site, which is what actually fixes the readability problem, not just the parameter count itself.
 
 **Q: Why can't Factory Method (in any variant) prevent invalid intermediate object states the way Builder can?**
 **Short:** Factory Method returns a fully-formed object in one call, so there's no intermediate state to validate between steps.
@@ -396,8 +398,8 @@ Testing code that depends on an `AbstractFactory` typically means injecting a te
 
 Constructing a SQL query with `.select("*").from("users").where("age > 18").orderBy("name")` mirrors the `DocumentBuilder` chain `.setTitle().addSection().build()` from `PatternCombinations.md` exactly — each call configures one optional part of a single complex object (the query), and the final call materializes it. Factory Method has no equivalent notion of incremental configuration; it would only apply if the choice being made was "which KIND of query object class to instantiate," not "how to progressively assemble one query's clauses."
 
-**Q: How does the file's guidance distinguish "you don't know the exact class to create" (Factory Method) from "you need a whole family of classes" (Abstract Factory)?**
-**Short:** Factory Method varies which ONE class gets created; Abstract Factory varies which SET of related classes gets created together.
+**Q: Which word in a requirement tells you to move from Factory Method to Abstract Factory?**
+**Short:** The word family: if swapping implementations swaps one class it is Factory Method, and if it swaps a coordinated set of classes it is Abstract Factory.
 
 Factory Method's guidance is "you don't know upfront what class needs to be created" — singular, one product whose concrete type is decided by a subclass. Abstract Factory's guidance is "you need to create families of related or dependent objects that must be used together" — plural, a coordinated set. The word "family" is the load-bearing distinction: if swapping implementations means swapping ONE class, it's Factory Method; if it means swapping an entire coordinated SET, it's Abstract Factory.
 

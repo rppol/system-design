@@ -650,7 +650,7 @@ flowchart LR
 
 **Q: What is the Iterator pattern and why does Java use it?**
 **Short:** Iterator lets Java traverse any collection uniformly via hasNext()/next() without exposing its internal structure.
-A: Iterator provides a uniform way to traverse collections without exposing their internal structure. Java uses it so that arrays, linked lists, trees, and hash sets are all traversable with identical `hasNext()`/`next()` code, and for-each loops work with any `Iterable`.
+A: Iterator provides a uniform way to traverse collections without exposing their internal structure. Java uses it so that arrays, linked lists, trees, and hash sets are all traversable with identical `hasNext()`/`next()` code, and for-each loops work with any `Iterable`. The enhanced for-each desugars to `Iterator<T> it = collection.iterator(); while (it.hasNext()) { T e = it.next(); ... }`. Because the traversal state lives in the iterator, several iterators can walk one collection at once, each with its own cursor. A structural change made outside `Iterator.remove()` trips the `modCount` check and throws `ConcurrentModificationException`; use `Iterator.remove()`, copy the collection first, or use a concurrent collection such as `CopyOnWriteArrayList`.
 
 **Q: Does `reversed()` on a `SequencedCollection` copy the collection?**
 **Short:** No, reversed() returns a live view in reverse order, so it costs O(1) to create and writes through it change the original collection.

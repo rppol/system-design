@@ -455,8 +455,8 @@ Sliding Window Log stores every request's timestamp in a per-client deque so it 
 
 At a 1,000 req/min limit, Sliding Window Log needs 1,000 timestamps × 8 bytes = 8,000 bytes per client; scaled to 1,000,000 clients that's 8,000,000,000 bytes, roughly 8GB, just for the timestamp deques. Token Bucket needs only two fields per client (a `double` and a `long`, 16 bytes total) regardless of the configured limit, so the same fleet costs 1,000,000 × 16 bytes = 16MB. That 500x gap is the concrete, quantified reason the "exact" algorithm loses in production despite being provably correct — and it's a lower bound, since the real `ArrayDeque<Long>` implementation costs more per entry than the 8-byte floor (see the next question).
 
-**Q: Why is the real per-entry cost of `ArrayDeque<Long>` higher than the "8 bytes per timestamp" figure used in the memory table?**
-**Short:** boxed `Long` objects cost ~24-32 bytes each with object-header overhead, not the 8-byte primitive `long` floor.
+**Q: Why does a sliding-window log in an `ArrayDeque<Long>` cost far more than 8 bytes per timestamp?**
+**Short:** Boxed `Long` objects cost ~24-32 bytes each with object-header overhead, not the 8-byte primitive `long` floor.
 
 The 8-byte figure assumes a primitive `long[]`, but the implementation stores boxed values in an `ArrayDeque<Long>`, where each entry is a full `Long` object — a 12-byte header padded to a 24-byte object, plus the array slot holding a reference to it — landing around 28 bytes with compressed oops or 32 without, roughly 3.5-4x the primitive floor. This means the "500x gap" figure computed from the 8-byte floor is itself conservative — it's a lower bound on how badly Sliding Window Log loses, not an upper one. The practical fix is a `long[]` ring buffer per client instead of a boxed `ArrayDeque<Long>`, which recovers the primitive-array memory cost while keeping the same eviction logic.
 
@@ -476,7 +476,7 @@ With `capacity = 5` and `refillRate = 1 token/sec`, idling 5 seconds computes `t
 If a denied request left `lastRefillTimestamp` unchanged, the *next* call — allowed or denied — would compute `elapsedMs` from the older, stale timestamp, effectively crediting the client for time that was already accounted for once but never actually converted into tokens because the request that measured it was denied. Updating the timestamp on every call, regardless of outcome, ensures elapsed time is measured and consumed exactly once, matching the lazy-refill design's core invariant: every millisecond of idle time is counted toward exactly one future refill calculation, never zero and never twice.
 
 **Q: Why is `RateLimiterFactory` called a Simple Factory and not GoF Factory Method?**
-**Short:** it's one static method switching on an enum, not an overridable instance method deferred to a subclass.
+**Short:** RateLimiterFactory has one static method that switches on the algorithm enum, not an overridable instance method deferred to a subclass.
 
 `RateLimiterFactory.create(RateLimiterType, RateLimiterConfig)` centralizes construction by switching on an enum — the same shape as `ParkingLot`'s `VehicleFactory` and `RideSharing`'s `VehicleFactory` — which is a Simple Factory, a pattern not actually in the GoF catalogue. GoF's Factory Method instead defers the decision of *what* to instantiate to an overridable method on a subclass, and Abstract Factory produces families of related products together; neither describes a static switch statement. This page states outright that calling this "Factory Method" in an interview is "a cheap point to lose" — precision on pattern naming is graded.
 

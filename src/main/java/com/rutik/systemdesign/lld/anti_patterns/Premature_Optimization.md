@@ -439,11 +439,11 @@ A trading firm spent three weeks hand-rolling an open-addressing hash table and 
 **Short:** Adding Redis before profiling proves DB latency is the bottleneck introduces cache invalidation complexity and consistency bugs.
 Unlike a purely wasted-effort optimization, premature caching is described as often causing subtle correctness issues that are harder to debug than the performance problem it was meant to solve — once a cache is in place, every write path must correctly invalidate or update it, and a missed invalidation path produces stale data that's served silently and incorrectly. The lesson mirrors the LLD-level advice: profile first, prove that database read latency is genuinely the measured bottleneck, and only then accept the invalidation-complexity cost that caching introduces.
 
-**Q: Why does the file's relevance-scoring bit-flag logic have a silent correctness bug on top of being unreadable?**
+**Q: How can bit-flag packing in a relevance score hide a silent correctness bug on top of being unreadable?**
 **Short:** The description-match branch does `score |= 0`, a no-op, so description matches never actually contribute to the score.
 The bit-flag packing intends to combine exact-match, prefix-match, contains-match, and description-match signals into one score, but the description branch is written as `if (desc.contains(normalizedQuery)) score |= 0;` — bitwise-OR with zero is always a no-op, so this line does nothing regardless of whether the condition is true. The bug is a direct consequence of the optimization's unreadability: a straightforward `score += 1` would have made the same mistake immediately visible, while the bit-flag version hid it well enough that nobody caught it before the refactor rewrote it correctly as `if (description.contains(query)) score += 1;`.
 
-**Q: What review-time red flags does this file recommend for catching premature optimization before merge?**
+**Q: Which review-time red flags catch premature optimization before merge?**
 **Short:** Any bitwise trick or hand-rolled data structure without a cited benchmark, and any "faster" claim without measurement data.
 Reviewers should challenge any bitwise trick without a cited benchmark justifying it, any hand-rolled data structure substituted for a standard library equivalent without a profiling justification, any comment claiming something is "faster" with no measurement backing the claim, and any substitution of a standard library call with a custom implementation absent evidence the standard one was actually a bottleneck. These four checks map directly onto the nine numbered optimizations in the violation example — none of which cited a benchmark, because none of them were ever measured.
 

@@ -419,6 +419,8 @@ Month 1: introduce `AuthProvider` interface; ship `LdapAuthProviderAdapter` as t
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Adapter vs Bridge vs Facade](../../pattern_comparisons/Adapter_vs_Bridge_vs_Facade.md).
+
 | Pattern | Intent | Key Difference |
 |---------|--------|----------------|
 | **Adapter** | Make incompatible interfaces work together | Changes the interface of an existing object |
@@ -445,7 +447,7 @@ A: The Adapter pattern converts one interface to another that a client expects. 
 **Q: What's the difference between Class Adapter and Object Adapter?**
 **Short:** Class Adapter uses inheritance to extend the adaptee; Object Adapter uses composition and is preferred in Java.
 
-A: Class Adapter uses inheritance — `class Adapter extends Adaptee implements Target`, which does compile in Java whenever Target is an interface (the common Java case); GoF call it multiple inheritance because in C++ Target is a class as well. Object Adapter uses composition, holding an Adaptee reference — the preferred approach in Java because one adapter works for every adaptee subclass, the adaptee can be swapped or mocked at runtime, and the adaptee's public API is not re-exported through the adapter.
+A: Class Adapter uses inheritance — `class Adapter extends Adaptee implements Target`, which does compile in Java whenever Target is an interface (the common Java case); GoF call it multiple inheritance because in C++ Target is a class as well. Object Adapter uses composition, holding an Adaptee reference — the preferred approach in Java because one adapter works for every adaptee subclass, the adaptee can be swapped or mocked at runtime, and the adaptee's public API is not re-exported through the adapter. A class adapter also cannot adapt a `Target` that is itself a class. Reach for it only when you also want to override some of the adaptee's behavior.
 
 **Q: How does Adapter differ from Facade?**
 **Short:** Adapter reconciles two incompatible interfaces; Facade creates a new simplified interface over a complex subsystem.

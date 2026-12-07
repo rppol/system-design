@@ -373,10 +373,10 @@ Strategy encapsulates an algorithm to be used right now — sort this list using
 
 ---
 
-**Q: Template Method vs Strategy: both vary part of an algorithm — which and when?**
-**Short:** Template Method varies behavior through inheritance; Strategy varies it through composition, which Effective Java prefers.
+**Q: When should you convert a Template Method hierarchy into Strategy, and when should you leave it alone?**
+**Short:** Convert when subclasses need to mix steps, swap them at runtime, or be tested alone; leave it when a framework forces inheritance or the steps make no sense apart.
 
-Template Method uses inheritance: the abstract base class defines the algorithm skeleton and calls hook methods that subclasses override. Strategy uses composition: the context holds a strategy reference that can be swapped at runtime without changing the context class. Effective Java Item 18 prefers composition (Strategy) over inheritance (Template Method): inheritance creates tight coupling to the base class, makes the subclass fragile when the base changes, and makes unit testing harder because a test cannot swap out the inherited parent. Prefer Template Method only when the framework forces it (e.g., `HttpServlet`) or when the hook methods form a cohesive algorithm that makes no sense separated from the skeleton.
+The signals to convert are a subclass that wants steps from two siblings, a step that must change at runtime, or a test that needs to replace one step. Template Method uses inheritance: the abstract base class defines the algorithm skeleton and calls hook methods that subclasses override. Strategy uses composition: the context holds a strategy reference that can be swapped at runtime without changing the context class. Effective Java Item 18 prefers composition (Strategy) over inheritance (Template Method): inheritance creates tight coupling to the base class, makes the subclass fragile when the base changes, and makes unit testing harder because a test cannot swap out the inherited parent. Prefer Template Method only when the framework forces it (e.g., `HttpServlet`) or when the hook methods form a cohesive algorithm that makes no sense separated from the skeleton.
 
 ---
 
@@ -384,13 +384,6 @@ Template Method uses inheritance: the abstract base class defines the algorithm 
 **Short:** It becomes an antipattern without a terminal handler, letting unmatched requests silently fall off the chain.
 
 Chain of Responsibility breaks down in three ways. First, silent drops: no default/terminal handler exists, so unmatched requests fall off the end of the chain without error — a bug that is almost impossible to detect in logs. Second, ordering bugs: handlers are assembled in the wrong order (authentication check placed after business logic, or a logging handler placed before auth so it logs unauthenticated requests). Third, dynamic chain construction that makes ordering non-deterministic. Fix: always include a terminal handler that either processes or explicitly rejects; make chain order part of explicit configuration; write an integration test that sends an unrecognized request and asserts on the rejection.
-
----
-
-**Q: How does Java's Iterator protocol implement the Iterator pattern?**
-**Short:** Java's enhanced for-each loop desugars into calls on `hasNext()` and `next()`, the textbook Iterator pattern.
-
-`java.util.Iterator` with `hasNext()` and `next()` is a textbook Iterator. Java's enhanced for-each desugars to: `Iterator<T> it = collection.iterator(); while (it.hasNext()) { T e = it.next(); ... }`. The pattern separates traversal state from the collection, so you can have multiple concurrent iterators over the same collection, each with its own cursor. The primary pitfall is `ConcurrentModificationException`: if the collection is structurally modified (add/remove) while iterating, the iterator detects the modification via a `modCount` check and throws. Fix: use `Iterator.remove()` (the only safe remove during iteration), copy the collection before iterating, or use a concurrent collection such as `CopyOnWriteArrayList`.
 
 ---
 

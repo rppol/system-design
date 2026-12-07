@@ -4,6 +4,8 @@
 - **Template Method**: Defines the *skeleton* of an algorithm in a base class; subclasses override specific steps (uses inheritance).
 - **Strategy**: Defines a *family of algorithms*; the client injects the desired implementation (uses composition).
 
+The pattern pages: [Template Method](../behavioral/template_method/template_method.md) and [Strategy](../behavioral/strategy/strategy.md).
+
 ---
 
 ## Intuition
@@ -408,8 +410,8 @@ Any change to `DataProcessor`'s base class — say, adding a new mandatory step 
 
 `CsvDataProcessor extends DataProcessor` uses up Java's one inheritance slot, so if `CsvDataProcessor` also needed to extend some other useful base class, it couldn't — it would need to refactor to interfaces or composition instead. A class implementing `ProcessingStrategy` has no such constraint since interfaces can be implemented alongside any class hierarchy, and Java permits implementing multiple interfaces freely. This "multiple inheritance concerns" row is a real practical cost of Template Method in Java specifically.
 
-**Q: How does the hybrid example in this file combine Template Method and Strategy, and why does it keep validate()/audit() fixed?**
-**Short:** The hybrid keeps validate() and audit() as fixed base-class steps while delegating the variable middle steps to an injected Strategy.
+**Q: How can one design combine Template Method and Strategy, and which steps stay fixed in the base class?**
+**Short:** A final base-class method keeps invariant steps like validate() and audit() fixed and delegates the variable middle steps to an injected Strategy.
 
 The hybrid `DataProcessor.process()` is still `final` and still enforces a strict order — `validate()`, then the strategy's three steps, then `audit()` — but the middle steps are delegated to whichever `ProcessingStrategy` was injected at construction rather than being subclass overrides. `validate()` and `audit()` stay in the base class because they're invariant across every variant (every pipeline must validate config and write an audit log), while the domain-specific read/process/save logic is exactly what benefits from runtime swappability. This gets Template Method's enforced skeleton and Strategy's runtime flexibility in one design.
 
@@ -418,7 +420,7 @@ The hybrid `DataProcessor.process()` is still `final` and still enforces a stric
 
 Adding an XML pipeline under Template Method means creating `XmlDataProcessor extends DataProcessor` and overriding the required abstract steps, inheriting the fixed skeleton automatically. Adding it under Strategy means creating `XmlProcessingStrategy implements ProcessingStrategy` and registering/injecting it wherever strategies are selected — no inheritance, no automatic skeleton, since the Context must call all three steps itself. Both are roughly the same amount of new code; the difference is whether the new class extends a base class or merely implements an interface, which determines whether Java's single-inheritance slot gets consumed.
 
-**Q: Why is Factory Method described as "a specialization of Template Method for object creation"?**
+**Q: Why is Factory Method a specialization of Template Method for object creation?**
 **Short:** Factory Method fixes the overall creation flow in a base class while letting subclasses override which concrete object gets created.
 
 A `Creator` base class defines `someOperation()` as fixed logic that calls the overridable `createProduct()` — subclasses like `ConcreteCreator` only decide WHICH product class gets instantiated, while the surrounding operation's structure is inherited unchanged. That's the exact same shape as Template Method: a fixed skeleton (`someOperation()`) with one or more overridable steps (`createProduct()`). This is why Factory Method is grouped as Template Method applied specifically to the "which class do I instantiate" problem.

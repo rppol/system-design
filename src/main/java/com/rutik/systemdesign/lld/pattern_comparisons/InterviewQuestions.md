@@ -35,7 +35,7 @@ _These test whether you know what patterns are, what problems they solve, and ca
 **Q: What is the Singleton pattern? How do you make it thread-safe?**
 **Short:** Singleton gives a class one instance and a global access point, made thread-safe via double-checked locking, a holder class, or an enum.
 
-Singleton ensures that a class has only one instance and provides a global access point to it. Naive implementation: lazy initialization with a private constructor and a static `getInstance()` method — not thread-safe. Thread-safe approach 1: synchronize the entire `getInstance()` method (simple but slow — every call acquires a lock). Thread-safe approach 2: double-checked locking with `volatile` keyword (fast in the common case; the `volatile` prevents instruction reordering). Thread-safe approach 3: Initialization-on-demand holder (Bill Pugh idiom) — a private static inner class holds the instance; JVM class loading guarantees thread safety with zero synchronization overhead. Thread-safe approach 4: Enum singleton — the simplest, handles serialization and reflection attacks automatically.
+Singleton ensures that a class has only one instance and provides a global access point to it. Naive implementation: lazy initialization with a private constructor and a static `getInstance()` method — not thread-safe. Thread-safe approach 1: synchronize the entire `getInstance()` method (simple but slow — every call acquires a lock). Thread-safe approach 2: double-checked locking with `volatile` keyword (fast in the common case; the `volatile` prevents instruction reordering). Thread-safe approach 3: Initialization-on-demand holder (Bill Pugh idiom) — a private static inner class holds the instance; JVM class loading guarantees thread safety with zero synchronization overhead. Thread-safe approach 4: Enum singleton — the simplest and the default choice (Effective Java Item 3), handles serialization and reflection attacks automatically.
 
 Follow-up: What are the downsides of Singleton? How do you test code that uses a Singleton?
 
@@ -77,12 +77,14 @@ Follow-up: What is the difference between Decorator and Proxy?
 
 ---
 
-**Q: What is the Builder pattern? When should you use it over a constructor?**
-**Short:** Builder separates constructing a complex object from its representation, avoiding telescoping constructors with many parameters.
+**Q: What is the Builder pattern? When should you use it over a constructor or a factory?**
+**Short:** Builder constructs a complex object step by step, and it pays off at four or more parameters, many of them optional, where constructors telescope.
 
 Builder separates the construction of a complex object from its representation, allowing the same process to create different representations. Use when: an object has many optional parameters, when construction involves multiple steps, or when you need to enforce a valid final state. Avoids "telescoping constructors" (many overloaded constructors with different parameter combinations). Fluent Builder (method chaining) is common in modern Java: `new Pizza.Builder().size(LARGE).cheese().pepperoni().build()`. Director (optional): encapsulates a construction sequence; useful when the sequence is reused.
 
-Follow-up: What is the difference between Builder and Abstract Factory?
+Constructor: fine for objects with few, required parameters and no complex validation. Static factory method: good for objects with few parameters; can cache instances and have descriptive names, but still suffers from many parameters. Builder: use when there are four or more parameters (the Effective Java Item 2 threshold), many of which are optional; when construction involves validation across multiple fields; when you need immutable objects with many fields; when construction order matters. Builder vs Factory: Factory returns an existing type hierarchy (polymorphism); Builder constructs one complex object step by step. They are orthogonal: a Factory can use a Builder internally. Immutability benefit: `build()` validates and returns an immutable Product; the Builder itself is mutable during construction.
+
+Follow-up: What is the difference between Builder and Abstract Factory? How does the Builder pattern enable immutable objects?
 
 ---
 
@@ -205,7 +207,7 @@ public class Singleton {
 }
 ```
 
-JVM guarantees class initialization is thread-safe. Lazy loading happens because `Holder` is not loaded until `getInstance()` is first called. No explicit synchronization needed. Holder idiom is preferred: simpler, guaranteed correct by the JVM spec, no `volatile` overhead. Enum singleton is the simplest of all and handles serialization automatically.
+JVM guarantees class initialization is thread-safe. Lazy loading happens because `Holder` is not loaded until `getInstance()` is first called. No explicit synchronization needed. Holder idiom is preferred: simpler, guaranteed correct by the JVM spec, no `volatile` overhead. Both are for a class that cannot be an enum. Otherwise the enum singleton is the default (Effective Java Item 3): it is the simplest of all and handles serialization automatically.
 
 Follow-up: How would you handle serialization (readResolve) and reflection attacks on a non-enum Singleton?
 
@@ -217,15 +219,6 @@ Follow-up: How would you handle serialization (readResolve) and reflection attac
 Basic design: `EventBus` or `Subject` maintains a `List<Observer>`; calls `notify()` on each for each event. Problem: slow observer blocks the event loop; fast observers must wait. Solution 1: Asynchronous notification — dispatch each observer's `update()` call on a thread pool (`ExecutorService`). Observers run concurrently, but you lose ordering guarantees. Solution 2: Event queue per observer — each observer has an inbox queue; a dedicated thread drains it. Provides back-pressure by bounding queue size (drop or block on overflow). Solution 3: Reactive streams (Project Reactor, RxJava) — built-in back-pressure, error handling, and threading. Dead-letter queue for observers that throw exceptions — log and continue notifying others. Consider weak references for observers to prevent memory leaks if observers forget to unregister.
 
 Follow-up: How do you ensure ordering guarantees with async notifications?
-
----
-
-**Q: When would you use Builder over a Constructor or Factory?**
-**Short:** Builder is best for four or more parameters, optional fields, or multi-step construction where a plain constructor gets unwieldy.
-
-Constructor: fine for objects with few, required parameters and no complex validation. Static factory method: good for objects with few parameters; can cache instances and have descriptive names, but still suffers from many parameters. Builder: use when there are 4+ parameters, many of which are optional; when construction involves validation across multiple fields; when you need immutable objects with many fields; when construction order matters. Builder vs Factory: Factory returns an existing type hierarchy (polymorphism); Builder constructs one complex object step by step. They are orthogonal: a Factory can use a Builder internally. Immutability benefit: `build()` validates and returns an immutable Product; the Builder itself is mutable during construction.
-
-Follow-up: How does the Builder pattern enable immutable objects?
 
 ---
 
@@ -274,10 +267,10 @@ Follow-up: Can a class be both a Proxy and a Decorator? (Yes — a caching proxy
 
 ---
 
-**Q: When would you use Mediator vs Observer?**
-**Short:** Observer suits one-to-many broadcast with independent reactions, while Mediator suits many-to-many coordination needing central control.
+**Q: A checkout page has a coupon field, a shipping selector and an order total, and each change can affect the others. Do you wire them with Observer or Mediator?**
+**Short:** Mediator, because the widgets change each other in both directions, and one CheckoutMediator keeps those rules in a single class instead of in every widget.
 
-Observer: best for one-to-many broadcast where the subject does not need to know observer details. Loose coupling between publisher and subscribers. Mediator: best for many-to-many communication where objects need to coordinate with each other but should not reference each other directly. Centralized control. Practical distinction: in a chat room, Observer = users subscribe to a broadcast channel; Mediator = all UI components (text box, send button, user list) communicate through a `ChatMediator` that orchestrates interaction. Observer scales well when all observers react independently. Mediator is better when the interaction logic is complex and involves multiple back-and-forth calls. Anti-pattern risk: Mediator can become a God Object if it accumulates too much logic.
+Observer: best for one-to-many broadcast where the subject does not need to know observer details. Loose coupling between publisher and subscribers. Mediator: best for many-to-many communication where objects need to coordinate with each other but should not reference each other directly. Centralized control. Here a coupon can make some shipping options free, a shipping choice can change which coupons apply, and both change the total, so the interaction is many-to-many with back-and-forth calls: each widget tells a `CheckoutMediator` what changed and the mediator updates the others. The same split shows in a chat room: Observer = users subscribe to a broadcast channel; Mediator = all UI components (text box, send button, user list) communicate through a `ChatMediator` that orchestrates interaction. Observer scales well when all observers react independently. Anti-pattern risk: Mediator can become a God Object if it accumulates too much logic. The full comparison is in [Observer vs Mediator](Observer_vs_Mediator.md).
 
 Follow-up: How would you test a Mediator with many colleagues?
 
@@ -339,15 +332,6 @@ Follow-up: What SOLID principle does this refactoring enforce? (Open/Closed Prin
 Each middleware is a handler: it processes the request and either produces a response or calls `next.handle(request)` to pass it down the chain. Examples: authentication middleware checks the token; if valid, passes to authorization; then to rate limiter; then to the business logic handler. Configuration: chain is assembled at startup; each handler only knows about the next one. Short-circuit: a handler can produce a response without calling next (e.g., auth failure returns 401 immediately). This is exactly how Express.js middleware, Java Servlet Filters, and ASP.NET Core middleware pipelines work.
 
 Follow-up: How do you handle response post-processing in a middleware chain (e.g., adding response headers after the business logic runs)?
-
----
-
-**Q: When should you use Abstract Factory vs Factory Method?**
-**Short:** Use Factory Method for one product with a subclass-decided implementation; use Abstract Factory for a family of related products.
-
-Factory Method: defines one method for creating one product; subclasses override it. One level of abstraction. Abstract Factory: defines an interface with multiple factory methods for creating a family of related products. Ensures product compatibility. Rule of thumb: if you need one type of product and want subclasses to decide the implementation, use Factory Method. If you need multiple related products that must be used together (a product family), use Abstract Factory. Example: a UI toolkit — `WindowsFactory` creates `WindowsButton` + `WindowsTextBox`; `MacFactory` creates `MacButton` + `MacTextBox`. Mixing them would look wrong. Abstract Factory ensures you always get a consistent set. Abstract Factory is often implemented using multiple Factory Methods.
-
-Follow-up: How would you add a new product type to an Abstract Factory? (Add a new factory method to the interface — this forces updates to all ConcreteFactory implementations, which is a known drawback.)
 
 ---
 

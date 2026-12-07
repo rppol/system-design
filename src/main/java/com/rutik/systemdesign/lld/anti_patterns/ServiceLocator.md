@@ -169,7 +169,7 @@ class OrderServiceTest {
 
 ## How to Fix It
 
-Replace Service Locator calls with **Constructor Injection**. All dependencies are declared in the constructor — they are explicit, compile-time-checked, and injectable with test doubles.
+Replace Service Locator calls with **Constructor Injection**. All dependencies are declared in the constructor — they are explicit, compile-time-checked, and injectable with test doubles. [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md) covers constructor injection, the composition root, and test doubles in depth.
 
 ```java
 // Refactored: constructor injection — dependencies are explicit and visible
@@ -403,7 +403,7 @@ Before Spring's DI and CDI matured, patterns like JNDI lookups (`InitialContext.
 **Short:** Developers avoid adding constructor parameters by reaching for a registry — but that hides a design smell instead of fixing it.
 When a class accumulates many dependencies, adding each one as a constructor parameter feels increasingly awkward, so developers reach for `ServiceLocator.get()` instead to avoid the growing parameter list. But a class needing many dependencies is usually itself a symptom of insufficient decomposition — the constructor-parameter "problem" is a visible warning sign that Service Locator conveniently hides rather than a nuisance to engineer around. The better fix is usually to split the class (the same SRP-based fix used for God Objects), not to make its dependencies invisible.
 
-**Q: In the vs-DI comparison table, why is "compile error or startup failure" listed as strictly better than "runtime exception"?**
+**Q: Why is a missing dependency that fails at compile time or at startup strictly better than one that throws at runtime?**
 **Short:** Failures that happen earlier and more deterministically are cheaper to diagnose and can't reach production silently.
 A compile error is caught before the code is even committed; a DI container's startup failure is caught the moment the application boots, before any user traffic is served. A Service Locator's runtime `IllegalStateException` can occur at any time after deployment — potentially in production, on a rarely-exercised code path, hours or days after the change that introduced it. The earlier and more deterministic the failure point, the smaller the blast radius and the shorter the feedback loop for the developer who introduced the bug.
 

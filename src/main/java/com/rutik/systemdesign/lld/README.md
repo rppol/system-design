@@ -224,6 +224,7 @@ Build your design vocabulary before patterns.
 8. [Law of Demeter](design_principles/LawOfDemeter.md)
 9. [GRASP and Connascence](design_principles/GRASP.md)
 10. [Principles Beyond SOLID](design_principles/PrinciplesBeyondSolid.md) - Tell-Don't-Ask, CQS, Fail-Fast, Parse Don't Validate
+11. [Dependency Injection and Testability](dependency_injection_and_testability/dependency_injection_and_testability.md) - constructor injection, seams, test doubles. The pattern and anti-pattern pages use constructor injection and the composition root from here on
 
 ### Phase 2: Creational Patterns
 Learn how to construct objects safely and flexibly.
@@ -278,10 +279,9 @@ Know what to avoid, then how to remove it safely.
 3. [Refactoring](refactoring/refactoring.md) - code smells and the steps that remove them under test
 
 ### Phase 7: Application Structure
-Wire the classes together and draw the module boundaries.
+Draw the module boundaries.
 
-1. [Dependency Injection and Testability](dependency_injection_and_testability/dependency_injection_and_testability.md) - constructor injection, seams, test doubles
-2. [Architecture Patterns](architecture_patterns/architecture_patterns.md) - layered, hexagonal, clean and onion; the dependency rule
+1. [Architecture Patterns](architecture_patterns/architecture_patterns.md) - layered, hexagonal, clean and onion; the dependency rule
 
 ### Phase 8: Concurrency Patterns
 Thread safety and parallel design.
@@ -374,7 +374,7 @@ structural
   proxy/proxy.md          senior, principal
   facade/facade.md        senior, principal
   composite/composite.md  senior, principal
-  bridge/bridge.md        principal
+  bridge/bridge.md        senior, principal
   flyweight/flyweight.md  -
 behavioral
   behavioral.md                                       senior, principal
@@ -386,7 +386,7 @@ behavioral
   chain_of_responsibility/chain_of_responsibility.md  senior, principal
   iterator/iterator.md                                senior, principal
   mediator/mediator.md                                senior, principal
-  memento/memento.md                                  -
+  memento/memento.md                                  senior, principal
   visitor/visitor.md                                  principal
   interpreter/interpreter.md                          -
   null_object/null_object.md                          -
@@ -397,11 +397,11 @@ pattern_comparisons
   Singleton_vs_DI_Container.md              senior, principal
   Adapter_vs_Bridge_vs_Facade.md            senior, principal
   Decorator_vs_Proxy.md                     senior, principal
-  Composite_vs_Decorator.md                 -
+  Composite_vs_Decorator.md                 senior, principal
   Strategy_vs_State.md                      senior, principal
   Template_vs_Strategy.md                   senior, principal
   Command_vs_Strategy.md                    senior, principal
-  ChainOfResponsibility_vs_Command.md       -
+  ChainOfResponsibility_vs_Command.md       senior, principal
   Observer_vs_Mediator.md                   senior, principal
   Visitor_vs_PatternMatching.md             principal
   DecisionFlowchart.md                      senior, principal
@@ -457,7 +457,7 @@ system_design_problems
   TicTacToe.md               -
   ConnectFour.md             -
   SnakeAndLadder.md          -
-  FileSystem.md              -
+  FileSystem.md              senior, principal
   OrderMatchingEngine.md     principal
   OnlineStockBrokerage.md    principal
   FeedGenerator.md           principal
@@ -480,10 +480,9 @@ Principal holds every Senior file, and Full holds every file.
 
 Every file in the section, from the basics to the principal material, in the order of
 [Recommended Learning Order](#recommended-learning-order). Use it for complete coverage. It
-adds the files no interview tier needs: Flyweight, Memento, Interpreter, Null Object,
-Specification, three anti-patterns that a code review catches on sight, two narrow
-comparisons, and the problems that repeat a modelling move an earlier problem already
-teaches.
+adds the files no interview tier needs: Flyweight, Interpreter, Null Object, Specification,
+three anti-patterns that a code review catches on sight, and the problems that repeat a
+modelling move an earlier problem already teaches.
 
 <!-- study-path-table senior -->
 ### Senior Path (13 modules)
@@ -493,16 +492,16 @@ teaches.
 | 1 | [oop_and_uml_foundations](oop_and_uml_foundations/oop_and_uml_foundations.md) | module page only |
 | 2 | [solid_principles](solid_principles/solid_principles.md) | 6 files |
 | 3 | [design_principles](design_principles/design_principles.md) | 5 files |
-| 4 | [creational](creational/creational.md) | 6 files |
-| 5 | [structural](structural/structural.md) | 6 files |
-| 6 | [behavioral](behavioral/behavioral.md) | 9 files |
-| 7 | [pattern_comparisons](pattern_comparisons/pattern_comparisons.md) | 11 files |
-| 8 | [anti_patterns](anti_patterns/anti_patterns.md) | 5 files |
-| 9 | [refactoring](refactoring/refactoring.md) | module page only |
-| 10 | [dependency_injection_and_testability](dependency_injection_and_testability/dependency_injection_and_testability.md) | module page only |
+| 4 | [dependency_injection_and_testability](dependency_injection_and_testability/dependency_injection_and_testability.md) | module page only |
+| 5 | [creational](creational/creational.md) | 6 files |
+| 6 | [structural](structural/structural.md) | 7 files |
+| 7 | [behavioral](behavioral/behavioral.md) | 10 files |
+| 8 | [pattern_comparisons](pattern_comparisons/pattern_comparisons.md) | 13 files |
+| 9 | [anti_patterns](anti_patterns/anti_patterns.md) | 5 files |
+| 10 | [refactoring](refactoring/refactoring.md) | module page only |
 | 11 | [architecture_patterns](architecture_patterns/architecture_patterns.md) | module page only |
 | 12 | [concurrency_patterns](concurrency_patterns/concurrency_patterns.md) | 8 files |
-| 13 | [system_design_problems](system_design_problems/system_design_problems.md) | 19 files |
+| 13 | [system_design_problems](system_design_problems/system_design_problems.md) | 20 files |
 <!-- /study-path-table -->
 
 Everything a senior engineer needs to build a design, review it, and debug it: the
@@ -512,14 +511,14 @@ and the repeat problems removed.
 
 | Group | Why it is in the Senior Path |
 |-------|------------------------------|
-| Foundations | UML is the notation of every LLD round. SRP, OCP and LSP violations are the standard "what is wrong with this class" opener. Composition over Inheritance, Law of Demeter and Tell-Don't-Ask are the review comments a senior writes every week |
-| Creational Patterns | Thread-safe Singleton (DCL plus `volatile`), Factory Method vs Abstract Factory vs Builder, and the shallow-copy bug in Prototype |
-| Structural Patterns | Adapter, Decorator, Proxy, Facade and Composite. Decorator vs Proxy and Adapter vs Facade test whether you reach for inheritance by default |
-| Behavioral Patterns | Strategy, Observer, State, Command, Template Method, Chain of Responsibility, Iterator and Mediator. Most "design X" problems resolve to two or three of these |
+| Foundations | UML is the notation of every LLD round. SRP, OCP and LSP violations are the standard "what is wrong with this class" opener. Composition over Inheritance, Law of Demeter and Tell-Don't-Ask are the review comments a senior writes every week. Constructor injection and test seams come next, because the pattern and anti-pattern pages use them |
+| Creational Patterns | Thread-safe Singleton (enum by default, and why DCL needs `volatile`), Factory Method vs Abstract Factory vs Builder, and the shallow-copy bug in Prototype |
+| Structural Patterns | Adapter, Decorator, Proxy, Facade, Composite and Bridge. Decorator vs Proxy, Composite vs Decorator and Adapter vs Facade test whether you reach for inheritance by default |
+| Behavioral Patterns | Strategy, Observer, State, Command, Template Method, Chain of Responsibility, Iterator, Mediator and Memento (the undo snapshot that Command builds on). Most "design X" problems resolve to two or three of these |
 | Pattern Comparisons | Strategy vs State, Template vs Strategy, Command vs Strategy, Singleton vs DI container. Interviewers ask why this pattern and not that one |
 | Anti-Patterns and Refactoring | God Object, Singleton Abuse, Service Locator and Circular Dependencies, then the refactoring steps that remove them under test |
-| DI, Architecture, Concurrency | Constructor injection and test seams, the hexagonal dependency rule, and the thread-safety idioms a 3am incident needs |
-| System Design Problems | 18 of the 30 problems, from Vending Machine and Parking Lot to Payment Processor and Pub-Sub. Each one combines the patterns above under a time limit |
+| Architecture, Concurrency | The hexagonal dependency rule and the thread-safety idioms a 3am incident needs |
+| System Design Problems | 19 of the 30 problems, from Vending Machine and Parking Lot to Payment Processor and Pub-Sub. File System is the one problem that uses Composite and Iterator. Each one combines the patterns above under a time limit |
 
 <!-- study-path-table principal -->
 ### Principal Path (13 modules)
@@ -529,22 +528,22 @@ and the repeat problems removed.
 | 1 | [oop_and_uml_foundations](oop_and_uml_foundations/oop_and_uml_foundations.md) | module page only |
 | 2 | [solid_principles](solid_principles/solid_principles.md) | 6 files |
 | 3 | [design_principles](design_principles/design_principles.md) | 9 files |
-| 4 | [creational](creational/creational.md) | 6 files |
-| 5 | [structural](structural/structural.md) | 7 files |
-| 6 | [behavioral](behavioral/behavioral.md) | 10 files |
-| 7 | [pattern_comparisons](pattern_comparisons/pattern_comparisons.md) | 13 files |
-| 8 | [anti_patterns](anti_patterns/anti_patterns.md) | 9 files |
-| 9 | [refactoring](refactoring/refactoring.md) | module page only |
-| 10 | [dependency_injection_and_testability](dependency_injection_and_testability/dependency_injection_and_testability.md) | module page only |
+| 4 | [dependency_injection_and_testability](dependency_injection_and_testability/dependency_injection_and_testability.md) | module page only |
+| 5 | [creational](creational/creational.md) | 6 files |
+| 6 | [structural](structural/structural.md) | 7 files |
+| 7 | [behavioral](behavioral/behavioral.md) | 11 files |
+| 8 | [pattern_comparisons](pattern_comparisons/pattern_comparisons.md) | 15 files |
+| 9 | [anti_patterns](anti_patterns/anti_patterns.md) | 9 files |
+| 10 | [refactoring](refactoring/refactoring.md) | module page only |
 | 11 | [architecture_patterns](architecture_patterns/architecture_patterns.md) | module page only |
 | 12 | [concurrency_patterns](concurrency_patterns/concurrency_patterns.md) | 8 files |
-| 13 | [system_design_problems](system_design_problems/system_design_problems.md) | 23 files |
+| 13 | [system_design_problems](system_design_problems/system_design_problems.md) | 24 files |
 <!-- /study-path-table -->
 
 The Senior Path plus the judgment material a principal engineer needs: which approach at
 what cost, what a design costs to unwind, and what to tell a team not to do. The additions
-are DRY, KISS, YAGNI and GRASP with connascence (where a principle stops helping), Bridge
-and Visitor with the Visitor vs pattern-matching migration, Pattern Combinations, the
+are DRY, KISS, YAGNI and GRASP with connascence (where a principle stops helping), Visitor
+with the Visitor vs pattern-matching migration, Pattern Combinations, the
 team-scale anti-patterns (Anemic Domain Model, Golden Hammer, Premature Optimization, Lava
 Flow), and the problems whose hard part is a failure mode: Online Auction, Order Matching
 Engine, Online Stock Brokerage and Feed Generator.
@@ -590,11 +589,11 @@ A 6-week plan over the Senior Path. Each week pairs the theory with one problem 
 
 | Week | Focus | Modules | Practice problem |
 |------|-------|---------|-------------------|
-| 1 | Foundations | [OOP and UML Foundations](oop_and_uml_foundations/oop_and_uml_foundations.md), [SOLID Principles](solid_principles/solid_principles.md), [Design Principles](design_principles/design_principles.md) | skim [Vending Machine](system_design_problems/VendingMachine.md), the cleanest state machine, to see the vocabulary applied before the individual patterns |
+| 1 | Foundations | [OOP and UML Foundations](oop_and_uml_foundations/oop_and_uml_foundations.md), [SOLID Principles](solid_principles/solid_principles.md), [Design Principles](design_principles/design_principles.md), [Dependency Injection and Testability](dependency_injection_and_testability/dependency_injection_and_testability.md) | skim [Vending Machine](system_design_problems/VendingMachine.md), the cleanest state machine, to see the vocabulary applied before the individual patterns |
 | 2 | Creational and Structural Patterns | [Creational Patterns](creational/creational.md), [Structural Patterns](structural/structural.md) | [Parking Lot](system_design_problems/ParkingLot.md): Factory (spot type) and Strategy (pricing), the most common LLD opener |
 | 3 | Behavioral Patterns | [Behavioral Patterns](behavioral/behavioral.md): Strategy, Observer, State, Command, Template Method, Chain of Responsibility, Iterator, Mediator | [Ride Sharing](system_design_problems/RideSharing.md): Strategy (fare), Observer (status), Factory (vehicle), State (ride lifecycle) |
 | 4 | Pattern Comparisons, Anti-Patterns, Refactoring | [Pattern Comparisons](pattern_comparisons/pattern_comparisons.md), [Anti-Patterns](anti_patterns/anti_patterns.md), [Refactoring](refactoring/refactoring.md) | [ATM](system_design_problems/ATM.md): justify State and Command (with rollback) behind a Facade, and name the anti-patterns a naive transaction flow invites |
-| 5 | DI, Architecture, Concurrency | [Dependency Injection and Testability](dependency_injection_and_testability/dependency_injection_and_testability.md), [Architecture Patterns](architecture_patterns/architecture_patterns.md), [Concurrency Patterns](concurrency_patterns/concurrency_patterns.md) | [LRU Cache](system_design_problems/LRUCache.md) then [Cache Manager](system_design_problems/CacheManager.md): a thread-safe wrapper, then lock striping |
+| 5 | Architecture, Concurrency | [Architecture Patterns](architecture_patterns/architecture_patterns.md), [Concurrency Patterns](concurrency_patterns/concurrency_patterns.md) | [LRU Cache](system_design_problems/LRUCache.md) then [Cache Manager](system_design_problems/CacheManager.md): a thread-safe wrapper, then lock striping |
 | 6 | Apply: System Design Problems | [System Design Problems](system_design_problems/system_design_problems.md) | timeboxed 30-minute runs through the other Senior problems with the [interview shortcuts](case_studies/case_studies.md) |
 
 ---

@@ -420,10 +420,10 @@ const STUDY_ORDER = {
     "java/networking_and_http_client","java/jdbc_and_database","java/security_and_cryptography","java/grpc_protobuf","java/microservices_patterns",
   ],
   lld: [
-    "lld/oop_and_uml_foundations","lld/solid_principles","lld/design_principles",
+    "lld/oop_and_uml_foundations","lld/solid_principles","lld/design_principles","lld/dependency_injection_and_testability",
     "lld/creational","lld/structural","lld/behavioral",
     "lld/pattern_comparisons","lld/anti_patterns","lld/refactoring",
-    "lld/dependency_injection_and_testability","lld/architecture_patterns","lld/concurrency_patterns","lld/system_design_problems",
+    "lld/architecture_patterns","lld/concurrency_patterns","lld/system_design_problems",
   ],
   llm: [
     "llm/foundations_and_architecture","llm/tokenization_and_embeddings","llm/embeddings_and_similarity_search","llm/faiss_deep_dive",

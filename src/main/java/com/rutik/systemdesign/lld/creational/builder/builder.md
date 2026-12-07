@@ -256,6 +256,8 @@ sequenceDiagram
 
 ## 14. Comparison with Factory Patterns
 
+Side-by-side comparison: [Factory Method vs Abstract Factory vs Builder](../../pattern_comparisons/Factory_vs_AbstractFactory_vs_Builder.md).
+
 | Aspect | Builder | Factory Method | Abstract Factory |
 |--------|---------|----------------|------------------|
 | **Focus** | HOW a complex object is constructed step-by-step | WHICH class to instantiate | WHICH family of related objects to create |

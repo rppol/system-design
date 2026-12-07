@@ -321,7 +321,7 @@ Golden Hammer occurs when a developer or team over-applies a familiar technology
 **Short:** Standardization reduces operational burden for genuinely similar problems; a hammer ignores problem fit entirely.
 Healthy standardization means a team consistently uses PostgreSQL for its various relational, transactional workloads because those workloads genuinely share the same shape — this reduces operational burden, deepens expertise, and is a deliberate, fit-based choice. Golden Hammer is applying that same PostgreSQL expertise to a graph traversal problem or time-series ingestion where the data model and access patterns are fundamentally different. The test is whether the justification is "we evaluated this against the requirement and it fits" versus "we already know how to use it."
 
-**Q: Why does the SQL recursive-CTE shortest-path example in this file fail at scale?**
+**Q: Why does a SQL recursive CTE for social-graph shortest paths fail at scale?**
 **Short:** The recursive CTE performs a full recursive table scan whose candidate paths grow exponentially with depth.
 The recursive term expands every row into up to `b` children per level, so the CTE materializes up to `b^d` candidate rows for average friend count `b` and depth cap `d`. At a depth cap of 6 and an average of 100 friends per user, that's `100^6 = 10^12` candidate paths — a number that makes the query catastrophic well before reaching realistic social-graph scale. The right tool, an in-memory BFS on an adjacency list, is `O(V + E)` — linear in graph size rather than exponential in path depth, which is why it scales where the SQL approach cannot.
 
@@ -345,7 +345,7 @@ A fitness function converts "is this the right tool?" from a subjective, familia
 **Short:** Wrapping a simple Point object in a Factory pattern when zero polymorphism is ever needed.
 The file's second example shows a team that just learned the Factory pattern applying it to constructing a simple `Point(x, y)` value object — building a `PointFactory` interface, a `CartesianPointFactory` implementation, and a `PointFactoryProvider` singleton wrapper, none of which is needed because there is no variation in how a `Point` is constructed. The fix is simply `new Point(3.0, 4.0)`. This shows Golden Hammer isn't limited to choosing the wrong database — it applies equally to over-applying design patterns learned recently, without asking whether the polymorphism the pattern provides is actually needed.
 
-**Q: Why is "we already use X" an insufficient justification in an architecture review, according to this anti-pattern?**
+**Q: Why is "we already use X" an insufficient justification in an architecture review?**
 **Short:** Familiarity is not fit — the review should require the tool be justified against the problem's characteristics.
 "We already use X" describes organizational convenience, not technical suitability — it says nothing about whether X's data model, consistency guarantees, or performance profile actually match the problem at hand. The prevention strategy explicitly calls for challenging this justification in architecture reviews by requiring that a proposed tool's fit be argued from the problem's read/write ratio, data model, scale, and query patterns, not from what the team happens to already operate. A tool can pass this bar and still be "the one we already use" — the point is that familiarity alone must not be the deciding argument.
 

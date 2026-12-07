@@ -600,6 +600,8 @@ flowchart LR
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Template Method vs Strategy](../../pattern_comparisons/Template_vs_Strategy.md).
+
 ### Template Method vs Strategy
 | Aspect | Template Method | Strategy |
 |---|---|---|

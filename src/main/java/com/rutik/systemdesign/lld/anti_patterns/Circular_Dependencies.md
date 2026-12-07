@@ -302,6 +302,8 @@ Cycles are often symptoms of misplaced responsibilities. If `UserService` needs 
 
 ## Refactored Solution
 
+Both solutions below end in constructor injection with no cycle in the object graph; [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md) covers that wiring and the composition root.
+
 ```java
 // =========================================================================
 // SOLUTION 1: Introduce a shared event/mediator to break the cycle
@@ -592,7 +594,7 @@ Adding `@Lazy` to one side of the injection makes Spring inject a lazy-resolutio
 **Short:** It only emerges from the aggregate of import statements and constructor parameters across multiple files.
 `UserService`'s file shows it importing and depending on `OrderService` — that alone looks like an ordinary one-directional dependency. Only when you also read `OrderService`'s file and see it importing and depending on `UserService` does the cycle become apparent. This is why the anti-pattern is described as insidious: no single file "looks wrong" in isolation, and detecting the cycle requires either tracing across files manually or using tooling like ArchUnit's `beFreeOfCycles()` or a jQAssistant cycle query that analyzes the whole dependency graph at once.
 
-**Q: What is the fundamental design signal a circular dependency is telling you, according to this file's Key Insight?**
+**Q: What design signal is a circular dependency sending you?**
 **Short:** It is a design-boundary problem, not a coding problem — a shared concept was never extracted into its own module.
 The fix is almost always to extract the shared concept that both classes depend on into a third module, breaking the cycle by introducing the abstraction that was missing — not to rearrange imports or add workarounds like `@Lazy`. In the worked example, `getUserTier()` living in `UserService` but really depending on `OrderService` data was the actual signal: the responsibility was misplaced, and moving it into a new `UserTierService` that sits above both (and that nothing depends back on) resolved the cycle by fixing the underlying misplaced logic, not by hiding it.
 
@@ -612,7 +614,7 @@ If `ConfigB.BASE_TIMEOUT` were written as `static final int BASE_TIMEOUT = 100;`
 **Short:** Robert C. Martin's ADP states the package dependency graph must have no cycles, enforceable via ArchUnit's beFreeOfCycles().
 ADP is an architectural rule: the dependency graph of packages in a system must be a DAG, with no cycles at all. It's enforced in this file's example via ArchUnit's `slices().matching("com.example.(*)..").should().beFreeOfCycles()`, which fails a build the moment two packages form a cycle. This turns architectural discipline from a rule people are expected to remember into a fitness function that runs automatically on every CI build, catching new cycles before they're merged rather than relying on manual review to spot them.
 
-**Q: What is JDepend, and why does this file specifically warn against adding it to a new build?**
+**Q: What is JDepend, and why should you not add it to a new build?**
 **Short:** JDepend's last release, 2.10 in 2020, knows nothing about JPMS modules, so ArchUnit's beFreeOfCycles() test is the cycle gate to add instead.
 JDepend is the tool most older blog posts still reference for detecting package cycles, but its last release (2.10, March 2020) only added support for Java 8 class files, and it has no awareness of the Java Platform Module System. ArchUnit's `slices().matching(...).should().beFreeOfCycles()` is the modern replacement: it runs as a plain JUnit test in the normal build, so a new cycle fails CI like any other test. SonarQube's older Package Tangle Index and Dependency Structure Matrix metrics are no help either, because they were dropped in SonarQube 5.2.
 
@@ -624,9 +626,9 @@ Structuring packages by feature (`com.example.order`, `com.example.user`) means 
 **Short:** Each table's row needs the other to exist first, so you need a nullable FK column plus a later update, or a constraint deferred until commit.
 If Table A has a foreign key to Table B and Table B has a foreign key to Table A, inserting a new row into either table first would violate the other table's foreign key constraint, since the referenced row doesn't exist yet — you cannot insert both simultaneously in a single atomic statement in most systems. The typical workaround is making one of the foreign key columns nullable, inserting both rows with that column null, then updating it afterward — an application-level two-phase workaround for a schema-level cycle that mirrors the same "there is no valid order" problem circular class dependencies cause at startup. PostgreSQL and Oracle offer a cleaner option: declare one constraint `DEFERRABLE INITIALLY DEFERRED`, insert both rows in one transaction, and the database checks the constraint at commit. MySQL checks foreign keys immediately, so there the nullable-column workaround is the usual answer.
 
-**Q: What is the difference between Solution 1 (domain event) and Solution 2 (extracted interface) in this file, and how do you choose?**
+**Q: To break a cycle between two services, when do you publish a domain event and when do you extract an interface?**
 **Short:** Choose the event when the caller needs no return value; choose the interface when the caller needs a synchronous answer back.
-Solution 1 (`ApplicationEventPublisher` + `@EventListener`) fits `notifyUserOfOrderConfirmation()`, a fire-and-forget notification where `OrderService` doesn't need anything back from whoever handles the event. Solution 2 (extracting `UserLookup` as an interface `UserService` implements) fits `createOrder()`'s need to validate a user exists before proceeding — that's a synchronous check requiring an actual return value, which an async event can't easily provide. The file's decision flowchart makes this the single branch point: does the caller need a value back, yes or no.
+Solution 1 (`ApplicationEventPublisher` + `@EventListener`) fits `notifyUserOfOrderConfirmation()`, a fire-and-forget notification where `OrderService` doesn't need anything back from whoever handles the event. Solution 2 (extracting `UserLookup` as an interface `UserService` implements) fits `createOrder()`'s need to validate a user exists before proceeding — that's a synchronous check requiring an actual return value, which an async event can't easily provide. The decision comes down to one branch point: does the caller need a value back, yes or no.
 
 **Q: In the fixed design, why can `UserTierService` depend on both `UserService` and `OrderService` without recreating the cycle?**
 **Short:** Nothing depends back on UserTierService, so adding it as a new node above both keeps the graph a DAG instead of a cycle.

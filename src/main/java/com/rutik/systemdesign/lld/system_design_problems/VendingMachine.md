@@ -95,7 +95,7 @@ classDiagram
     VendingMachine o-- VendingMachineState : delegates to
 ```
 
-All five concrete states realize `VendingMachineState` and hold a back-reference to their `VendingMachine` context; the context itself holds only a single `currentState` pointer, so reassigning that one field — not a growing `if/else` — is the entire transition. The five state instances are created once in the constructor and reused for the life of the machine (Flyweight; see the Patterns Used table below).
+All five concrete states realize `VendingMachineState` and hold a back-reference to their `VendingMachine` context; the context itself holds only a single `currentState` pointer, so reassigning that one field — not a growing `if/else` — is the entire transition. The five state instances are created once in the constructor and reused for the life of the machine. Each machine builds its own five, so this is object reuse, not Flyweight (see the Patterns Used table below).
 
 One field in that diagram is a deliberate demo shortcut, and you should be the one to point it out: `balance` is a `double`. Binary floating point cannot represent 0.10 or 0.25 exactly, so a run of coin insertions accumulates drift and an `==` comparison against a price eventually fails. Real money is `BigDecimal` or a `long` count of cents. The same shortcut is in `ATM.java` and `OnlineBookingSystem.java` — it keeps the listings short, and naming it is a cheap point in an interview.
 
@@ -136,9 +136,9 @@ Each state class handles its own behavior. Adding `MaintenanceState` means creat
 | Pattern | Where | Why |
 |---------|-------|-----|
 | **State** | All 5 states | Each state encapsulates behavior for that state |
-| **Flyweight** | State objects | The five state instances are created once in the `VendingMachine` constructor and reused for the life of the machine — no allocation per transition |
+| **Reused state objects** (not Flyweight) | State objects | The five state instances are created once in the `VendingMachine` constructor and reused for the life of the machine — no allocation per transition. Each holds a reference to its own machine and nothing is shared between machines, so this is not Flyweight |
 
-Singleton is **not** used here, and deliberately: `VendingMachine` has an ordinary public constructor taking an `Inventory`, so a test (or a bank of machines in one process) can hold several independent machines. "One machine per physical unit" is a fact about the hardware, not a reason to make the class globally unique. Compare `ParkingLot`, where the Singleton earns its place because every entry and exit must funnel through one coordinator.
+Singleton is **not** used here, and deliberately: `VendingMachine` has an ordinary public constructor taking an `Inventory`, so a test (or a bank of machines in one process) can hold several independent machines. "One machine per physical unit" is a fact about the hardware, not a reason to make the class globally unique. Compare `ParkingLot`, where interviewers expect a Singleton by convention. The argument is just as weak there, and an injected `ParkingLotSystem` is the stronger answer.
 
 ---
 
@@ -206,9 +206,9 @@ This double-dispatch is the entire point of `VendingMachine.dispense()` always r
 ## Interview Questions with Answers
 
 **Q: Why store state objects as fields on VendingMachine?**
-**Short:** the five state instances are stateless, so sharing them (Flyweight) avoids per-transition allocation.
+**Short:** Each machine builds its five state objects once and reuses them, so a transition is a field assignment and never an allocation.
 
-State objects are stateless — they only have a reference back to the machine context. Sharing them (Flyweight) avoids creating new objects on every transition.
+State objects hold no data of their own, only a reference back to their machine. Building them once per machine and reusing them avoids creating new objects on every transition. They are not shared between machines, so this is object reuse, not Flyweight.
 
 **Q: Why not use an enum for states?**
 **Short:** a Java enum can carry per-constant methods, but its constants are JVM-wide singletons, so they cannot hold a machine reference and all states share one file.
@@ -236,19 +236,19 @@ In `HasMoneyState.selectProduct()` — the state that has context about balance.
 Binary floating point cannot represent decimal fractions like 0.10 or 0.25 exactly, so a sequence of coin insertions (`balance += 0.25` repeated many times) accumulates rounding error, and an `==` comparison of `balance` against a product's price can eventually fail even when the "real" amounts match. The fix is `BigDecimal` for all monetary fields, or representing balance as a `long` count of cents and avoiding floating point entirely. This is a deliberate demo shortcut the page names explicitly — the same shortcut appears in `ATM.java` and `OnlineBookingSystem.java`, and naming it unprompted is a cheap, easy point to score in an interview.
 
 **Q: Why is `VendingMachine` NOT a Singleton, unlike `ParkingLot`?**
-**Short:** many independent physical machines can coexist in one process; "one lot" doesn't hold for vending.
+**Short:** Several independent machines can coexist in one process and a test needs fresh ones, so the VendingMachine class keeps a public constructor.
 
-`VendingMachine` has an ordinary public constructor taking an `Inventory`, so a test — or a bank of machines running in one process — can hold several independent instances simultaneously. "One machine per physical unit" is a fact about the hardware, not a reason to make the class itself globally unique in software; a vending operator's back-office system plausibly manages dozens of machine objects at once. `ParkingLot`'s Singleton earns its place for the opposite reason: every entry and exit in one physical lot must funnel through one coordinating instance to keep ticket counters and spot state consistent, and there's exactly one lot per `ParkingLotSystem` instance by definition. Reaching for Singleton by pattern-matching on "there's one of these in real life" without checking whether the *software* needs global uniqueness is the trap this comparison is meant to catch.
+`VendingMachine` has an ordinary public constructor taking an `Inventory`, so a test — or a bank of machines running in one process — can hold several independent instances simultaneously. "One machine per physical unit" is a fact about the hardware, not a reason to make the class itself globally unique in software; a vending operator's back-office system plausibly manages dozens of machine objects at once. `ParkingLot` uses a Singleton because interviewers expect it there, but the same reasoning applies: one coordinating instance per lot keeps ticket counters and spot state consistent, and an injected instance gives that without global state. Reaching for Singleton by pattern-matching on "there's one of these in real life" without checking whether the *software* needs global uniqueness is the trap this comparison is meant to catch.
 
 **Q: What happens if `insertCoin()` is called while the machine is in `DISPENSING`?**
 **Short:** `DispensingState` rejects every external action with "Please wait" until dispensing finishes internally.
 
 Per the Valid and Invalid Transitions table, `DISPENSING` rejects any external action — `insertCoin`, `selectProduct`, `refund` all print "Please wait" and do nothing, because the only legitimate call during this state is the internal, self-triggered `dispense()` that completes the transaction and transitions to `IDLE`. This matters because a real vending machine is physically dispensing a product during this window — accepting more coins or a refund request mid-mechanism would corrupt either the balance or the physical dispensing sequence. The State pattern makes this trivial to enforce: `DispensingState` simply doesn't implement any behavior for those calls beyond a rejection message, with zero risk of a stray `if` statement in `HasMoneyState` accidentally allowing it.
 
-**Q: Why is Flyweight applied to the state objects specifically, and not to something else in this design?**
-**Short:** the five state objects hold no data except a final back-reference to their machine, so each machine creates them once and reuses them on every transition.
+**Q: Is reusing the five vending-machine state objects an example of Flyweight?**
+**Short:** No, each machine builds its own five state objects that hold a reference to it, so nothing is shared; Flyweight would share one set and pass the machine in.
 
-Flyweight applies when many logical "occurrences" of an object can share one physical instance because they carry no per-occurrence data — exactly the case here, since a `HasMoneyState` object holds no fields of its own, only a reference back to its owning `VendingMachine` context. All five state instances are created once in the constructor and reused for the entire life of the machine, so transitioning states is a pointer reassignment (`currentState = productSelectedState`), never an allocation. This is distinct from `Inventory` or `Item`, which genuinely hold per-machine, per-product data (stock counts, prices) and therefore cannot be shared — Flyweight only pays off for the state objects because, unlike inventory, their only field is the final reference to their machine, and every value they read (balance, selected item, stock) lives on that machine. Each machine still gets its own five instances. Sharing one set across all machines, the textbook Flyweight form, would need the machine passed as a method parameter instead of held as a field.
+Flyweight applies when many logical "occurrences" of an object share one physical instance because they carry no per-occurrence data. Here a `HasMoneyState` object holds no fields except a final reference to its owning `VendingMachine`, and each machine builds its own five instances in the constructor, so nothing is shared between machines. That is object reuse: transitioning states is a pointer reassignment (`currentState = productSelectedState`), never an allocation, and every value a state reads (balance, selected item, stock) lives on its machine. `Inventory` and `Item` genuinely hold per-machine, per-product data (stock counts, prices) and cannot be reused even that way. Sharing one set across all machines, the textbook Flyweight form, would need the machine passed as a method parameter instead of held as a field, which is how [Flyweight](../structural/flyweight/flyweight.md) and [State](../behavioral/state/state.md) describe shared state objects.
 
 **Q: How would you add a `MaintenanceState` without changing any of the five existing state classes?**
 **Short:** create one new class implementing `VendingMachineState`; existing states and the context stay untouched.

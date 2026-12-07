@@ -150,7 +150,8 @@ public class Singleton {
     }
 }
 
-// PREFERRED: Holder idiom — lazy, thread-safe, no volatile needed
+// ALSO CORRECT: Holder idiom, for a class that cannot be an enum (it must extend
+// another class or take constructor arguments). The enum singleton is the default.
 public class Singleton {
     private static class Holder {
         static final Singleton INSTANCE = new Singleton();
@@ -280,25 +281,7 @@ Java 21 virtual threads (`Thread.ofVirtual().start(...)`) are cheap enough (~few
 - Read-Write Lock semantics: virtual threads can still race on shared mutable state. `ReentrantReadWriteLock` is still necessary.
 - Producer-Consumer backpressure: if consumers are CPU-bound, having 10,000 virtual threads producing work they cannot process still causes memory pressure. Bounded `BlockingQueue` backpressure remains essential.
 
-**Caution:** a virtual thread still pins its carrier when it blocks inside a **native frame** — a JNI call, a Foreign Function & Memory upcall, class resolution, or a class initializer. Those are the surviving pinning cases; `synchronized` is not one of them, so choose between `synchronized` and `java.util.concurrent.locks` on the merits of the problem (JEP 491, JDK 24). Diagnose the remainder with the `jdk.VirtualThreadPinned` JFR event, which now reports both the reason and the carrier thread.
-
-### Scoping data and tasks instead of pooling them
-
-Cheap threads change what the surrounding structure should be, and two APIs carry that:
-
-- **`ScopedValue`** (final in Java 25, JEP 506) replaces `ThreadLocal` for sharing immutable data down a call chain. `ScopedValue.where(CONTEXT, ctx).run(task)` binds a value for exactly the dynamic extent of `run`, so it is unbound on return — there is nothing left to leak into the next task that reuses the thread, which is precisely the `ThreadLocal` hazard the pooling patterns on this page have to guard against manually.
-- **`StructuredTaskScope`** (a preview API through JDK 27, where JEP 533 is its seventh preview; JEP 543 makes it final in JDK 28, due in March 2027) makes fan-out/fan-in a single unit of work: fork subtasks inside a `try`-with-resources scope, `join()` once, and the scope guarantees every subtask has finished or been cancelled before the block exits. It is the structural answer to the orphaned-subtask and lost-cancellation failure modes that raw `ExecutorService.submit()` leaves to the caller.
-
-```java
-static final ScopedValue<RequestContext> CONTEXT = ScopedValue.newInstance();
-
-ScopedValue.where(CONTEXT, ctx).run(() -> {
-    // every callee on this thread reads CONTEXT.get(); nothing outlives the run()
-    handle();
-});
-```
-
-On JDK 25 to 27, `StructuredTaskScope` needs `--enable-preview`, and its API changed between previews (the JDK 27 shape is the one JDK 28 makes final); `ScopedValue` does not and is safe to adopt in production on Java 25. Do not describe them as having the same maturity. Deep coverage of both lives in [`java/structured_concurrency_and_loom/`](../../java/structured_concurrency_and_loom/structured_concurrency_and_loom.md); this section is the design-pattern view.
+**Caution:** a virtual thread still pins its carrier in a few native-frame cases, but `synchronized` no longer pins it since JDK 24 (JEP 491). Two newer APIs change the patterns on this page. `ScopedValue` (final in Java 25) removes the `ThreadLocal` leak that a thread pool has to guard against. `StructuredTaskScope` (preview through JDK 27) makes a fan-out one unit of work, so no subtask outlives its caller. [Modern Java Concurrency](modern_java_concurrency.md) owns the pinning list, the JFR diagnosis, and both APIs in depth.
 
 ---
 
@@ -405,7 +388,7 @@ Without `volatile`, the JVM may reorder the instructions: `instance = new Single
 **Q: Enum Singleton vs Holder idiom vs DCL + volatile — which is "correct" and when do you use each?**
 **Short:** Prefer an enum singleton, use the Holder idiom when the class cannot be an enum, and keep DCL with volatile for lazily initialized instance fields.
 
-Enum (Effective Java Item 3) is the definitive answer: thread-safe by JVM guarantee, handles serialization and reflection attacks automatically, and is the simplest. Holder idiom (`private static class Holder`) is the preferred choice when enum is not possible (e.g., the class has to extend another class, or a framework must subclass or proxy it). DCL + volatile is correct but verbose. Its real use is lazy initialization of an instance field, where a static holder class does not apply (Effective Java Item 83). In practice: enum if possible; Holder if you need a class-based singleton.
+Enum (Effective Java Item 3) is the definitive answer: thread-safe by JVM guarantee, handles serialization and reflection attacks automatically, and is the simplest. Holder idiom (`private static class Holder`) is the preferred choice when enum is not possible (e.g., the class has to extend another class or take constructor arguments, or a framework must subclass or proxy it). DCL + volatile is correct but verbose. Its real use is lazy initialization of an instance field, where a static holder class does not apply (Effective Java Item 83). In practice: enum if possible; Holder if you need a class-based singleton.
 
 ---
 
@@ -465,10 +448,10 @@ Look for: (1) mutable shared fields accessed from multiple threads without synch
 
 ---
 
-**Q: What still pins a virtual thread to its carrier, and what should you do about it?**
-**Short:** Only native frames pin now — JNI or FFM upcalls, class loading and class initializers; `synchronized` stopped pinning in Java 24.
+**Q: You replace a fixed thread pool with one virtual thread per task. What now limits the load on the database, and how do you bound it?**
+**Short:** Nothing limits it by default, so guard the scarce resource with a Semaphore sized to it, such as the connection pool size.
 
-Native frames are the surviving cause: a JNI call or a Foreign Function & Memory upcall that blocks, blocking while resolving a symbolic reference to a class, and blocking inside or waiting on a class initializer. `synchronized` is no longer one of them — JEP 491 (JDK 24) changed the JVM so a monitor is tracked against the virtual thread rather than its carrier, so a virtual thread now unmounts when it blocks acquiring a monitor, while holding one, or inside `Object.wait()`. That removed the blanket "prefer `ReentrantLock` over `synchronized`" advice: pick between them on the merits — `synchronized` where it is practical because it is less error-prone, `ReentrantLock` when you need `tryLock` with a timeout, interruptibility, fairness, or a `Condition`. To find the remainder, record the `jdk.VirtualThreadPinned` JFR event, which now reports both the pinning reason and the carrier identity; the old `jdk.tracePinnedThreads` system property was removed by the same JEP and setting it does nothing.
+A fixed pool of 50 platform threads also capped database calls at 50 at a time, as a side effect nobody wrote down. With `Executors.newVirtualThreadPerTaskExecutor()`, 10,000 requests become 10,000 threads that all ask for a connection at once. Most of them then wait out HikariCP's `connectionTimeout` (30 seconds by default) and fail, or they overload a downstream API. JEP 444 says to limit concurrency with a construct made for it, such as a `Semaphore`, and not by pooling virtual threads. Acquire a permit before the call and release it in `finally`. Size the permits to the resource: the connection pool size, or the downstream rate limit. A bounded `BlockingQueue` is the Producer-Consumer form of the same bound. The pinning cases and the virtual-thread APIs are in [Modern Java Concurrency](modern_java_concurrency.md).
 
 ---
 

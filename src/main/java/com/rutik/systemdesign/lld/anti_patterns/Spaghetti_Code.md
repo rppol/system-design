@@ -513,7 +513,7 @@ Spaghetti Code describes code whose control flow is so tangled and unstructured 
 **Short:** 100+ line methods, 4+ levels of nesting, boolean flag variables, and cyclomatic complexity above 15.
 Watch for methods exceeding 100-200 lines performing multiple unrelated operations, nesting depth of 4 or more levels (if inside if inside for inside try), and boolean flag variables like `isValid`, `shouldSend`, `hasFailed` used to control flow across distant parts of a method. Cyclomatic complexity scores above 15 on individual methods, vague method names like `doEverything()` or `process()`, and comments explaining what the code does line-by-line (a sign the code cannot speak for itself) round out the list. The example `processOrder()` method scores 32 by Checkstyle's counting and has 6+ levels of nesting.
 
-**Q: Why is `processOrder()` in this file's example "untestable in isolation"?**
+**Q: Why is a 175-line `processOrder()` that does validation, inventory, payment and notifications untestable in isolation?**
 **Short:** Testing any one concern requires providing valid data for all seven others, since there's no seam between them.
 To test "what happens when inventory is insufficient," you must also supply a valid payment token, a real database connection, and a working mail client, because validation, inventory, payment, persistence, email, SMS, and loyalty points are all sequential steps inside one 175-line method with no separation. There is no seam where a single concern — like the inventory check — can be exercised without also exercising the six others. The refactored `OrderProcessingService` fixes this by making each concern an injectable interface that can be mocked independently.
 
@@ -533,7 +533,7 @@ The refactored `OrderProcessingService.processOrder()` calls `validator.validate
 **Short:** New engineers can't build a mental model when a method violates every principle of readable design at once.
 A new engineer presented with a 175-line method mixing seven unrelated concerns, six levels of nesting, and boolean flags controlling flow across distant parts of the method cannot build a coherent mental model of what the code does, because the method violates separation of concerns, naming clarity, and linear readability all at once. This is distinct from merely "unfamiliar code" — even an experienced engineer new to the codebase faces the same wall, which is why the anti-pattern is described as making the codebase "appear hostile and discourage contribution."
 
-**Q: What CI-enforceable limits does this file recommend to prevent Spaghetti Code, and what are typical thresholds?**
+**Q: Which CI-enforceable limits help prevent Spaghetti Code, and what are typical thresholds?**
 **Short:** Cyclomatic complexity capped around 10 per method, and method length capped around 40-80 lines.
 Checkstyle's `CyclomaticComplexity` module can enforce a maximum (e.g., `max` value of 10) and fail the build on violation. Method length limits are typically set to warn at 40 lines and fail at 80, since methods longer than 30-50 lines are themselves a code smell independent of complexity score. Both checks are meant to catch the growth pattern early — before a method reaches the 175-line, complexity-32 state of the example — rather than relying on developers noticing on their own.
 

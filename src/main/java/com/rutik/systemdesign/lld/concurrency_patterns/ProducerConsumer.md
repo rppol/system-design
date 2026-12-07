@@ -260,10 +260,10 @@ A: Drain time for a full queue grows to the total slot count divided by the drai
 
 ---
 
-**Q: Why does the Implementation Comparison table mark wait()/notifyAll() as "never in production"?**
+**Q: Why should hand-written wait()/notifyAll() buffer code never reach production?**
 **Short:** It's error-prone and verbose compared to BlockingQueue, which handles the same coordination safely and cleanly.
 
-A: Hand-rolled `wait()`/`notifyAll()` requires getting the synchronized block, the while-loop re-check, and the choice between `notify()` and `notifyAll()` all correct simultaneously, and getting any one wrong produces an intermittent, hard-to-reproduce bug. `BlockingQueue` implementations solve the identical coordination problem internally, tested and correct, with a two-method API (`put`/`take`). The comparison table's guidance is blunt for a reason: there is essentially no production scenario where hand-written wait/notify buffer code is the right call over `BlockingQueue`.
+A: Hand-rolled `wait()`/`notifyAll()` requires getting the synchronized block, the while-loop re-check, and the choice between `notify()` and `notifyAll()` all correct simultaneously, and getting any one wrong produces an intermittent, hard-to-reproduce bug. `BlockingQueue` implementations solve the identical coordination problem internally, tested and correct, with a two-method API (`put`/`take`). The guidance is blunt for a reason: there is essentially no production scenario where hand-written wait/notify buffer code is the right call over `BlockingQueue`.
 
 ---
 

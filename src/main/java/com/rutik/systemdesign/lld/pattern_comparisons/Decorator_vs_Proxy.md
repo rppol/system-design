@@ -3,6 +3,8 @@
 
 Both Decorator and Proxy wrap a target object and implement the same interface. The structural similarity is almost perfect. The difference is in **intent** and **who manages the wrapped object's lifecycle**.
 
+The pattern pages: [Decorator](../structural/decorator/decorator.md) and [Proxy](../structural/proxy/proxy.md).
+
 ---
 
 ## Intuition
@@ -419,15 +421,15 @@ The Key Differences table's "Client awareness" row states the client assembles t
 
 A caching Decorator would technically work — wrap the real object, check a cache, return a stored value or delegate — but naming it a Decorator misrepresents its intent: it isn't enhancing what the operation does, it's deciding WHETHER the expensive operation runs at all, which is squarely a Proxy's access-management responsibility. Naming it correctly as a Caching Proxy also signals to future maintainers that swapping the underlying implementation should be transparent, whereas "Decorator" implies stackable behavior addition that isn't really what caching does.
 
-**Q: In the Key Differences table, why does "Change to subject's behavior" read differently for Decorator versus Proxy?**
-**Short:** Decorator's row reads "Extends/adds behavior," while Proxy's reads "Usually does not change core behavior."
+**Q: How does the effect on the subject's behavior differ between Decorator and Proxy?**
+**Short:** Decorator extends or adds to what the subject does, while a Proxy usually leaves the core behavior unchanged and controls the call around it.
 
 This is the most direct summary of the entire comparison: a `BufferedReader` genuinely changes what reading gives you (buffered chunks instead of raw reads), while a `java.lang.reflect.Proxy`-based AOP interceptor generally still returns exactly what the real method would have returned — it just wraps the invocation with cross-cutting concerns like logging or transactions. When you're unsure which pattern you're looking at, checking whether the wrapped method's actual RESULT changes (Decorator) versus whether only the circumstances of the CALL change (Proxy) is a fast, concrete test.
 
-**Q: Why does the Java Standard Library table list Collections.synchronizedList() as Decorator rather than Proxy, even though it's "controlling" concurrent access?**
+**Q: Why is Collections.synchronizedList() a Decorator rather than a Proxy, even though it controls concurrent access?**
 **Short:** It adds new behavior — thread-safe synchronization — around every method, rather than deciding whether the call happens at all.
 
-`Collections.synchronizedList(list)` wraps every method call with a `synchronized` block, which is new behavior layered onto the list's normal operations — the list still does exactly what it did before, just now safely under concurrent access, matching Decorator's "Extends/adds behavior" row rather than Proxy's access-gating role. It doesn't decide whether to skip, delay, or reject the underlying call the way a Protection or Virtual Proxy would; it always delegates, just with an added synchronization wrapper around the delegation.
+`Collections.synchronizedList(list)` wraps every method call with a `synchronized` block, which is new behavior layered onto the list's normal operations — the list still does exactly what it did before, just now safely under concurrent access, which is Decorator's job of adding behavior rather than Proxy's access-gating role. It doesn't decide whether to skip, delay, or reject the underlying call the way a Protection or Virtual Proxy would; it always delegates, just with an added synchronization wrapper around the delegation.
 
 **Q: How would you defend classifying java.lang.reflect.Proxy as the "purest" form of the Proxy pattern in Java?**
 **Short:** It generates a dynamic stand-in implementing an interface entirely through reflection, with total control over whether/how each call proceeds.
@@ -439,7 +441,7 @@ This is the most direct summary of the entire comparison: a `BufferedReader` gen
 
 Ask what breaks if the wrapper is removed and the client calls the real object directly: if the answer is "nothing is missing except some access control, caching, or lazy initialization," the class is functioning as a Proxy no matter what it's named. If instead removing it means the client genuinely gets a DIFFERENT result — no more buffering, no more encryption — it's correctly a Decorator. This "what breaks on removal" test is a fast, concrete way to catch a misnamed class in review.
 
-**Q: Why does the Proxy Variants table separate Remote Proxy from Virtual Proxy even though both "stand in" for something not immediately present?**
+**Q: Why are Remote Proxy and Virtual Proxy separate variants, even though both stand in for something not immediately present?**
 **Short:** Remote Proxy stands in for an object in a different address space; Virtual Proxy stands in for an object that's merely expensive to create locally.
 
 A Remote Proxy (an RMI stub or gRPC client stub) represents an object that physically lives on a different machine or process, and every call involves network marshaling regardless of cost — the "not present" is about location. A Virtual Proxy represents an object that exists locally but is expensive to construct — like `HighResolutionImage`'s disk load — and the "not present" is purely about deferred timing, with no network boundary involved at all. Both defer full access to the real object, but for structurally different reasons, which is why the table lists them as separate variants rather than one.

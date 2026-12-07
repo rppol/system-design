@@ -5,6 +5,8 @@
 - **Command**: Encapsulates a *request* as an object — enables queuing, logging, and undo/redo.
 - **Strategy**: Encapsulates an *algorithm* as an object — enables runtime algorithm switching.
 
+The pattern pages: [Command](../behavioral/command/command.md) and [Strategy](../behavioral/strategy/strategy.md).
+
 ---
 
 ## Intuition
@@ -491,10 +493,10 @@ Command's only structural requirement is `execute()`/`undo()`; internally it's f
 
 Because a stateless `SortStrategy` has no per-call fields, the exact same instance can be handed to many concurrent `Sorter` contexts without coordination. A `CutCommand`, once constructed and executed, holds mutable per-invocation state (`cutText`) that isn't safe to share or reuse concurrently without synchronization — each execution effectively needs its own Command instance. This is a direct consequence of the state-vs-stateless distinction, and it matters when designing command queues that may be processed by a thread pool.
 
-**Q: Why is "Invoker ≠ Context" an important distinction even though both hold a reference to an interface?**
-**Short:** The Invoker manages execution history and undo; the Context simply forwards calls with no history tracking.
+**Q: A team adds an undo history to a Strategy Context by pushing each strategy it runs onto a stack. Why does undo still not work?**
+**Short:** A strategy keeps no record of what it changed, so the stack only says which algorithm ran, not how to reverse it; reversible steps need Command objects.
 
-Both `TextEditor` (Invoker) and `Sorter` (Context) hold a single field pointing at an interface and delegate work to it, which is why the two patterns look almost identical structurally. But `TextEditor.executeCommand()` also pushes onto a `history` stack, giving it responsibilities — sequencing, undo — that `Sorter.sort()` never needs. Naming them differently in the two patterns (Invoker vs Context) reflects that the Invoker actively orchestrates a sequence of reversible operations, while the Context is a passive pass-through.
+Both `TextEditor` (Invoker) and `Sorter` (Context) hold a single field pointing at an interface and delegate work to it, which is why the two patterns look almost identical structurally. The difference is what the delegate remembers. `SortStrategy.sort(data)` is stateless: it rearranges the array and keeps nothing, so a stack of strategies can only replay "QuickSort ran here" and has no prior order to restore. A Command captures its receiver and the state it needs to reverse itself, such as the deleted text and its position, so `TextEditor` can pop it and call `undo()`. Once a Context needs a history, the objects it stores have become Commands, and the class should be renamed and reshaped as an Invoker that orchestrates a sequence of reversible operations.
 
 **Q: If a payment system needs both "choose a payment method" and "log every transaction for refund," which pattern handles which concern?**
 **Short:** Strategy picks the payment method algorithm; Command wraps the transaction so it can be logged and reversed (refunded).

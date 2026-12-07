@@ -3,6 +3,8 @@
 
 Both Observer and Mediator address communication between multiple objects. Observer creates a direct publish-subscribe relationship between objects. Mediator introduces a central hub to eliminate direct dependencies between objects.
 
+The pattern pages: [Observer](../behavioral/observer/observer.md) and [Mediator](../behavioral/mediator/mediator.md).
+
 ---
 
 ## Intuition
@@ -114,7 +116,7 @@ Every component's `doAction()` calls `mediator.notify(this, "event")` and knows 
 2. **Mediator can use Observer internally**: A common implementation has components fire events that the mediator subscribes to.
 3. **Observer can lead to update storms**: Observers can themselves be subjects, causing cascading updates. Mediator avoids this by centralizing all logic.
 4. **Mediator can become a God Object**: If the mediator knows too much about components' internals, it becomes a maintenance burden. Keep components responsible for their own state.
-5. **Event bus vs Observer**: A global event bus is a special case of Mediator, not Observer — it decouples publishers from subscribers completely.
+5. **Event bus vs Mediator**: A global event bus is Observer with a broker in the middle. It looks like Mediator because of the hub, but it holds no coordination logic: it fans each event out to the subscribers registered for its type, and publishers and subscribers know only the bus.
 
 ---
 
@@ -449,7 +451,7 @@ class Button {
 >
 > A chat room is the classic example: if users had direct references to each other, adding one user would require updating all others. The mediator (chat room) absorbs all that complexity.
 
-**Q: Why does the Key Differences table describe Observer's communication topology as "one-to-many" but Mediator's as "many-to-many"?**
+**Q: Why is Observer's communication topology one-to-many while Mediator's is many-to-many?**
 **Short:** One Subject notifies many Observers in Observer; in Mediator, any of many components can trigger any other through the hub.
 
 `Subject.notifyObservers()` loops over its own observer list and pushes updates outward — the direction and the source are fixed, always from the one subject to its many listeners. `ConcreteMediator.notify(sender, event)` instead accepts calls FROM any component and can route TO any other component, meaning both source and destination vary per call — that's the "many-to-many" shape. This is why Observer fits a single event source with multiple reactors, while Mediator fits a set of peers that all need to potentially trigger each other.
@@ -474,20 +476,20 @@ If `ConcreteObserver1` reacts to an update by mutating its own state and is itse
 
 If `ConcreteMediator.notify()` starts making decisions based on deep internal knowledge of each component's state — rather than just routing "component X did Y" to the components that care — the Mediator accumulates responsibilities that rightfully belong to the individual components, and every change to any component's behavior risks touching the shared Mediator class. The corrective principle from the Common Confusion Points is to keep components responsible for their own state and keep the Mediator's job strictly to coordination — knowing WHO to notify, not WHAT the notified components should do internally.
 
-**Q: How does a global event bus relate to Mediator rather than Observer, according to this file?**
-**Short:** An event bus is described as a special case of Mediator, since it fully decouples publishers from subscribers through a central router.
+**Q: Is a global event bus an Observer or a Mediator?**
+**Short:** It is Observer with a broker in the middle: the bus fans each event out to its subscribers but holds no coordination logic, which a Mediator adds.
 
-The Common Confusion Points state directly: "A global event bus is a special case of Mediator, not Observer — it decouples publishers from subscribers completely." A plain Observer still has the Subject holding a direct reference to its observer list, so the subject knows exactly who's listening. An event bus goes further: publishers and subscribers never reference each other at all, only the bus itself — matching Mediator's promise that components "only know the Mediator interface" rather than any structural coupling to their eventual notification targets.
+A plain Observer has the Subject holding its observer list directly, so the subject knows exactly who is listening. An event bus moves that list into a broker: publishers post to the bus, subscribers register with it, and neither references the other. Guava `EventBus` and Spring's `ApplicationEventPublisher` work this way. The central hub makes it look like a Mediator, but a Mediator holds the rules for how its components interact ("when the checkbox is ticked, enable the Submit button") and calls specific components. A bus only fans an event out by type and does not decide what any subscriber does. Once routing rules move into the bus ("send orders above $10,000 to the fraud check first"), it is turning into a Mediator.
 
 **Q: How should a Kafka topic be classified, Observer or Mediator, given it also decouples producers from consumers?**
 **Short:** Neither in the GoF sense: it is broker-based publish-subscribe, closest to the event-bus case, and consumers pull records instead of being notified.
 
-The Real-World Mapping table lists a Kafka topic as broker-based pub/sub. Producers append records to a topic partition on the broker, and consumers poll the broker for records at their own pace and track their own offsets. No subject holds a list of observers and calls `update()` on them, so the GoF Observer push model does not apply. Producers and consumers never reference each other, only the broker, which matches this file's event-bus rule ("a special case of Mediator"). This is a nuanced boundary case worth noting: decoupling publishers from subscribers alone doesn't make something a classic Mediator either — what matters is whether there's an active hub making routing DECISIONS (Mediator) versus a durable log that consumers read (pub/sub).
+A Kafka topic is broker-based pub/sub. Producers append records to a topic partition on the broker, and consumers poll the broker for records at their own pace and track their own offsets. No subject holds a list of observers and calls `update()` on them, so the GoF Observer push model does not apply. Producers and consumers never reference each other, only the broker, which matches the event-bus case: Observer with a broker in the middle. This is a nuanced boundary case worth noting: decoupling publishers from subscribers alone doesn't make something a classic Mediator either — what matters is whether there's an active hub making routing DECISIONS (Mediator) versus a durable log that consumers read (pub/sub).
 
-**Q: What does the note "setState() may be called by the active State itself" in an unrelated pattern have in common with Mediator's "notifies via" edge?**
-**Short:** Both diagrams show a participant that can trigger side effects back through the coordinating object it was called by, not just downward.
+**Q: A component handles a Mediator call by calling the Mediator again. What can go wrong, and how do you stop it?**
+**Short:** The calls can loop, A notifies B and B notifies A, so skip events that change nothing or queue them until the current handler returns.
 
-Similar to how a State object can call back into its Context to trigger a transition, `BaseComponent --> Mediator : notifies via` shows components initiating calls back INTO the coordinator, not just receiving calls FROM it. In Mediator, this bidirectionality is the whole point — `Component1.doAction()` triggers `mediator.notify()`, which the mediator may use to trigger `Component2`'s behavior in response, making the mediator both a receiver and a dispatcher, never a one-way broadcaster like a plain `Subject`.
+In a dialog, ticking a checkbox makes the mediator update a text field, the text field's change event goes back to the mediator, and the mediator updates the checkbox again. Each step is correct alone, but together they recurse until a `StackOverflowError`, or they run in an order nobody planned. The State pattern has the same shape when the active state calls `setState()` on its context: the call returns through the object that called it. Three fixes, from simplest: have each component ignore a set that does not change its value, keep a re-entrancy flag in the mediator so a nested `notify()` is dropped or deferred, or put events on a queue and process them after the current handler returns.
 
 **Q: Why is UI dialog coordination (checkbox enabling a button) a canonical Mediator use case rather than Observer?**
 **Short:** Multiple UI widgets need to react to and trigger each other's state, which is many-to-many coordination, not one subject broadcasting.
@@ -499,12 +501,12 @@ If checking a checkbox should enable a text field, and typing in that text field
 
 If tracing what happens after one event has become difficult because dozens of objects both publish and subscribe to each other with no central visibility, introducing a Mediator that all those objects report to — rather than reporting to each other — recovers a single place where the full routing logic can be read and reasoned about. This trades Observer's minimal coupling for Mediator's centralized (but explicit) coordination, which is the right tradeoff once the "who reacts to what" question can no longer be answered by reading any single class.
 
-**Q: Why does the Key Differences table describe Mediator's complexity growth as risking a "god object" while Observer's is merely "linear"?**
+**Q: Why does adding participants grow an Observer setup linearly but push a Mediator toward a god object?**
 **Short:** Adding observers scales linearly with no shared bottleneck; adding components to a Mediator concentrates all new routing logic in one class.
 
 Adding a new `ConcreteObserver` to a `Subject` costs exactly one new class implementing `update()`, with no change required to the Subject or any existing observer — genuinely linear growth. Adding a new component to a Mediator-coordinated system, by contrast, usually means the `ConcreteMediator.notify()` method itself grows a new branch or case to handle routing involving the new component, so the mediator's own complexity compounds with every addition — which is exactly how a Mediator can slide into becoming a God Object if left unchecked.
 
-**Q: In what sense is Observer described as "primarily one-way" while Mediator is "bidirectional"?**
+**Q: In what sense is Observer primarily one-way while Mediator is bidirectional?**
 **Short:** A Subject pushes updates outward to Observers, who rarely push state back to change the Subject; Mediator routes freely in both directions.
 
 `Subject.notifyObservers()` establishes a fixed direction: state flows from the subject outward to each observer's `update()` call, and observers typically only read from the subject, rarely writing back to trigger new subject behavior. In Mediator, `Component1.doAction()` can trigger `mediator.notify()`, which can then trigger `Component2.doAction()`, which can trigger further mediator calls — any component can be both the initiator and the target of coordination, with no fixed "publisher" role the way Observer's Subject has.
@@ -525,7 +527,7 @@ Facade provides one simplified entry point over several subsystem objects that r
 
 | System | Pattern | Why |
 |--------|---------|-----|
-| Event bus (Spring `ApplicationEventPublisher`) | Mediator-like | Fully decouples publishers and subscribers |
+| Event bus (Spring `ApplicationEventPublisher`, Guava `EventBus`) | Observer with a broker | Fans events out by type and holds no coordination logic |
 | UI data binding | Observer | View observes ViewModel state |
 | React useState + useEffect | Observer | Component re-renders when state changes |
 | Air traffic control | Mediator | Planes don't communicate directly |

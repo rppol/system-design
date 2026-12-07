@@ -347,7 +347,7 @@ In the train wreck, each dot lands on a genuinely different object — `A`, then
 **Short:** OrderService must know Order has a Customer, Customer has an Address, and Address has a city field.
 `order.getCustomer().getAddress().getCity()` requires `OrderService` to understand three layers of object structure it has no direct relationship with, purely to extract one string. If `Address` is later refactored to wrap city inside a `Location` object, `OrderService` breaks even though the behavior it actually needs — get the city for an order — never changed. The liability is that a refactor deep in the object graph ripples outward to code that shouldn't have needed to know about that layer at all.
 
-**Q: How does the compliant fix in the module resolve the OrderService violation, and what does OrderService end up depending on?**
+**Q: How does a Demeter-compliant fix resolve an `OrderService` that reaches through order, customer and address, and what does `OrderService` end up depending on?**
 **Short:** Order and Customer each add a delegate method, so OrderService calls only `order.getCustomerCity()`.
 `Order` gets a `getCustomerCity()` method that internally calls `customer.getCity()`, and `Customer` gets a `getCity()` method that internally calls `address.getCity()` — each class only reaches into its own immediate field. `OrderService` now calls exactly one method on exactly one immediate friend, `Order`, and has no knowledge that `Customer` or `Address` even exist. The internal structure of `Customer` and `Address` can now change freely without ever touching `OrderService`.
 
@@ -359,13 +359,13 @@ The formal rule permits calls on `this`, on objects passed as parameters to the 
 **Short:** Testing the calling class in isolation requires mocking an entire chain of intermediate objects, not just the one you care about.
 To test `OrderService.getShippingLabel()` under the violating version, you must construct or mock a `Customer` that itself returns a working `Address` that itself returns a city — three layers of setup for one assertion. Under the compliant version, you mock only `Order` and stub its single `getCustomerCity()` method, since `OrderService` never reaches past its immediate friend. Elaborate mock-chain setup in a test is itself a diagnostic signal that the production code under test is violating the Law of Demeter.
 
-**Q: Why does the module say a method name like `getCustomerAddressCity()` is itself a symptom of a Demeter violation?**
+**Q: Why is a method name like `getCustomerAddressCity()` itself a symptom of a Demeter violation?**
 **Short:** A method name describing what it navigates through, rather than what it does, reveals the caller is doing too much traversal.
 A well-designed delegate method describes a piece of behavior or data the object legitimately owns, like `getCustomerCity()` on `Order`. A name that spells out the traversal path — `getCustomerAddressCity` — reveals that the caller (or the class exposing this method) is thinking in terms of object-graph navigation rather than in terms of a cohesive responsibility. Spotting this naming pattern is one of the concrete detection heuristics the module lists for finding violations.
 
-**Q: How do JPA/Hibernate lazy-loading problems connect to the Law of Demeter, according to the module?**
+**Q: How do JPA/Hibernate lazy-loading problems connect to the Law of Demeter?**
 **Short:** A chain through lazy JPA associations is both a Demeter violation and, inside a loop, the source of N+1 queries; a fetch join or projection fixes the queries.
-When a service reaches through `order.getCustomer().getAddress()` on lazy-loaded JPA entities, each hop can trigger a separate database query, and doing that inside a loop over N orders produces the classic N+1 query problem. The module treats this as a concrete instance of the same underlying issue: the service is navigating through objects it doesn't have a direct relationship with, and the ORM's lazy-loading behavior makes the cost of that navigation immediately visible as extra queries. The two fixes are separate: a delegate method or Tell, Don't Ask removes the coupling but still walks the same lazy associations, so the queries need a fetch join, an entity graph or a DTO projection that loads the data in one statement.
+When a service reaches through `order.getCustomer().getAddress()` on lazy-loaded JPA entities, each hop can trigger a separate database query, and doing that inside a loop over N orders produces the classic N+1 query problem. This is a concrete instance of the same underlying issue: the service is navigating through objects it doesn't have a direct relationship with, and the ORM's lazy-loading behavior makes the cost of that navigation immediately visible as extra queries. The two fixes are separate: a delegate method or Tell, Don't Ask removes the coupling but still walks the same lazy associations, so the queries need a fetch join, an entity graph or a DTO projection that loads the data in one statement.
 
 **Q: How do Domain-Driven Design aggregate boundaries enforce the Law of Demeter?**
 **Short:** External code may only call the aggregate root; it cannot reach directly into the aggregate's child entities.
@@ -375,7 +375,7 @@ In DDD, an aggregate's root entity is the sole entry point external code is allo
 **Short:** Clients talk only to the gateway; they never need to know which downstream services exist or how to reach them.
 A client that called individual downstream services directly would need to know the existence, location, and API of every one of those services — the equivalent of a train-wreck chain at the system level. Routing everything through a gateway means the client has exactly one immediate friend, and the gateway (not the client) owns the knowledge of how to reach and coordinate the downstream services. This is explicitly the Law of Demeter applied to the client-service boundary rather than to object references.
 
-**Q: Why does the module call event-driven decoupling (Order Service publishing OrderPlaced, Inventory Service reacting) a Law-of-Demeter pattern?**
+**Q: Why is event-driven decoupling (Order Service publishing OrderPlaced, Inventory Service reacting) a Law-of-Demeter pattern?**
 **Short:** Publishing an event avoids Order Service needing to know about or call Inventory Service directly.
 In a direct-call design, Order Service would need to know Inventory Service exists and how to invoke it — a dependency reaching past its own concerns. By publishing an `OrderPlaced` event instead, Order Service only "talks to" the event bus, its immediate collaborator, and never needs any knowledge of who reacts to the event or how. This reduces coupling between distant parts of the system exactly the way a delegate method reduces coupling between distant objects in the OrderService/Customer/Address example.
 

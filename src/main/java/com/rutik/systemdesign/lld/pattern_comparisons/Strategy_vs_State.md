@@ -3,6 +3,8 @@
 
 Both patterns delegate behavior to a separate object and look nearly identical in their class diagrams. The key difference lies in **who controls transitions** and **what the pattern is trying to solve**.
 
+The pattern pages: [Strategy](../behavioral/strategy/strategy.md) and [State](../behavioral/state/state.md).
+
 ---
 
 ## Intuition
@@ -365,17 +367,17 @@ sequenceDiagram
 
 State's class diagram carries a dashed arrow from `ConcreteStateA` to `ConcreteStateB` annotated "may transition to," showing that a state implementation can construct or reference a sibling state and hand it to `Context.setState()`. Strategy's diagram has no equivalent edge — `ConcreteStrategyA` and `ConcreteStrategyB` never reference each other, because strategies are independent and interchangeable, not participants in a lifecycle. If you're staring at a diagram trying to tell the two apart, that one arrow (or its absence) is the fastest confirming detail.
 
-**Q: Why does the note "setState() may be called by the active State itself" only appear on the State diagram's Context, never Strategy's?**
+**Q: Why does a State object call setState() on its Context, while a Strategy never calls setStrategy()?**
 **Short:** State objects are expected to drive their own transitions by calling back into the Context; Strategy objects never call setStrategy().
 
-`Context.setState()` in the State pattern is designed to be invoked from WITHIN a `ConcreteState`'s own `handle(context)` method — the currently active state decides when it's time to move to the next one and makes that call itself. `Context.setStrategy()` in Strategy is exclusively an EXTERNAL call made by client code; a `ConcreteStrategy.execute()` implementation has no reason and no expectation to ever call `context.setStrategy()` on itself. This directionality difference — who initiates the switch — is the semantic core of "who drives the switch" from the Key Differences table.
+`Context.setState()` in the State pattern is designed to be invoked from WITHIN a `ConcreteState`'s own `handle(context)` method — the currently active state decides when it's time to move to the next one and makes that call itself. `Context.setStrategy()` in Strategy is exclusively an EXTERNAL call made by client code; a `ConcreteStrategy.execute()` implementation has no reason and no expectation to ever call `context.setStrategy()` on itself. This difference in who initiates the switch is the core distinction between the two patterns.
 
-**Q: In the vending machine example implied by this file, why does Idle transitioning to HasMoney after insertCoin() count as State, not Strategy?**
+**Q: In a vending machine, why does Idle moving to HasMoney after insertCoin() count as State, not Strategy?**
 **Short:** The transition is triggered by an event (insertCoin) and decided by the pattern itself, not chosen externally by client code.
 
 If the vending machine's current state object decides, upon receiving `insertCoin()`, to construct a `HasMoneyState` and hand it to the context via `setState()`, that's the state governing its own lifecycle progression based on an event — nobody outside the machine is choosing to "switch to HasMoney mode." Contrast this with a Strategy-based sorter, where the CLIENT explicitly calls `sorter.setStrategy(new QuickSortStrategy())` — an external decision, not an internal reaction to an event. Event-driven, self-governed transitions are State's signature; externally-chosen swaps are Strategy's.
 
-**Q: Why is the media player Play/Pause/Stop example in this file described as "wrong fit" when solved with Strategy?**
+**Q: Why is Strategy the wrong fit for a media player with Play, Pause and Stop?**
 **Short:** Because play/pause/stop form a lifecycle, and with Strategy the client must swap the mode by hand after every event or the player's mode goes stale.
 
 A Strategy-based media player leaves the mode switch to the client: after `pressPlay()` on `PausedStrategy`, the player stays in `PausedStrategy` until the client remembers to call `setStrategy(new PlayingStrategy())`. Forget that call and a second `pressPlay()` prints "Resuming..." again, and `pressPause()` prints "Already paused" while the music plays. Strategy has no concept of "which strategy is valid right now", so nothing ties the current mode to what actually happened. State naturally enforces this, since each `ConcreteState` (Playing, Paused, Stopped) only exposes the transitions that are actually valid from that phase, and illegal calls can be rejected or ignored by the specific state object handling them. The file uses this contrast specifically to show why picking the "structurally similar" pattern without checking intent produces a design that silently accepts invalid operations.
@@ -400,12 +402,12 @@ A `ConcreteState` that only implements `handle()` without ever calling `context.
 
 Selecting PayPal over a credit card is an external, one-time choice made by the user (or client code) for a specific transaction — `PayPalStrategy` never decides to hand control to `CreditCardStrategy` mid-transaction, and there's no notion of "the payment method progresses through phases." This is the clean Strategy case the file references: independent, client-chosen algorithms with zero cross-awareness, contrasted directly against the vending machine's self-governing state progression.
 
-**Q: What does "mutability" mean as a distinguishing factor between Strategy and State, per the Common Confusion Points?**
+**Q: What does mutability mean as a distinguishing factor between Strategy and State?**
 **Short:** A Strategy's algorithm field is set once by the client and rarely changes mid-operation; a State's field changes continuously as the system runs.
 
 `sorter.setStrategy(new QuickSortStrategy())` is typically called once, perhaps at construction or configuration time, and the same strategy instance handles every subsequent `sort()` call until explicitly reconfigured — a relatively static assignment. A vending machine's `state` field, by contrast, is expected to change on nearly every user interaction (insert coin, select item, dispense, return to idle) — continuous, ongoing mutation driven by the system's own operation is the normal case for State, not the exception.
 
-**Q: In the "Same Problem Solved Both Ways" section's Strategy version (marked wrong fit), what specifically breaks if two operations are called out of order?**
+**Q: In a media player built with Strategy instead of State, what specifically breaks if two operations are called out of order?**
 **Short:** The mode never updates itself: if the client skips setStrategy() after pressPlay(), the player still acts paused, so a second pressPlay() prints "Resuming..." again.
 
 Because `Sorter`-style Strategy contexts hold only a reference to the currently selected strategy with no notion of "what's currently allowed," the media-player-as-Strategy design depends on the client calling `setStrategy()` after every event. In the example, `player.pressPlay()` on `PausedStrategy` prints "Resuming...", but the field still holds `PausedStrategy`, so the next `pressPlay()` resumes again and `pressPause()` reports "Already paused" — there's no structural guard against operation sequences that don't make sense. This is exactly what the file's "wrong fit" framing highlights: the code compiles and superficially works, but the pattern provides zero protection against invalid state sequences, which State would naturally enforce through each state only implementing its own legal responses.

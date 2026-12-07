@@ -485,7 +485,7 @@ The first time a piece of logic is written, writing it directly — even if you 
 **Short:** WET ("Write Everything Twice"/"We Enjoy Typing") is the direct opposite of DRY, tolerating duplicated logic across the codebase.
 DRY (Don't Repeat Yourself) says every piece of knowledge should have a single, authoritative representation in a system. WET code is the opposite: the same logic — like email and phone validation — is independently reimplemented in `UserRegistrationService`, `CheckoutService`, and `SupportTicketService` in this file's example, each with slightly different regex patterns that have silently diverged. The name is a deliberately ironic backronym, since "We Enjoy Typing" is obviously not actually a goal — it names the failure mode people fall into, not an endorsed practice.
 
-**Q: In the example, why did the same phone-validation bug persist in two of three services after being fixed in one?**
+**Q: Why does a phone-validation bug fixed in one service persist in two others that copied the code?**
 **Short:** The fix was applied where the bug was reported, and the engineer had no way of knowing (or forgot) the logic was duplicated elsewhere.
 The phone regex bug was fixed in `UserRegistrationService` v2.3, but `CheckoutService` had copied the validation block six months earlier from an IDE cache that predated the fix, and `SupportTicketService` copied from `CheckoutService` three months after that — carrying the bug forward a second time. Because there was no single source of truth for "what does phone validation mean," nobody could confirm the fix had propagated everywhere it needed to, and the bug silently persisted in two of the three services for the full duration until the next audit.
 
@@ -513,7 +513,7 @@ IntelliJ's built-in Analyze > Locate Duplicates and SonarQube's Copy-Paste Detec
 **Short:** Copied tests carry the same assumptions as the copied code, so they pass or fail together and add test count without adding coverage.
 If the implementation is duplicated across three services, the corresponding tests are typically duplicated too — three near-identical test classes verifying near-identical logic. This inflates the test count and gives the impression of thorough coverage, but the copies share one set of assumptions, so they pass or fail together: the phone regex bug passed all three test copies, because none of them tried an international number, and the extra copies added no chance of catching it. Testing the shared `ContactValidator` abstraction once, instead of testing three copies of the logic it replaces, gives equivalent or better real coverage with far less test code.
 
-**Q: What is the "Regulatory Compliance Failure" scenario in this file, and what does it illustrate about copy-paste risk?**
+**Q: How can copy-pasted deletion logic turn into a regulatory compliance failure?**
 **Short:** Deletion logic copy-pasted across nine classes meant an update reached only seven, leaving two in violation of a regulator's retention policy.
 A financial firm's data retention policy update required changing deletion logic that had been copy-pasted across nine data management classes; engineers updated seven, and two classes continued retaining data beyond the legal limit, resulting in a regulatory fine and a full codebase audit. This illustrates that copy-paste risk isn't purely a maintainability inconvenience — when the duplicated logic is compliance-critical, a missed copy has direct legal and financial consequences, not just engineering overhead.
 
@@ -525,9 +525,9 @@ Because the 8 copies had silently diverged over 3 years of independent, uncoordi
 **Short:** Duplicated Terraform modules or Dockerfile layers across environments mean a security fix must be applied in every copy, and one is inevitably missed.
 Infrastructure configuration duplicated across dev, staging, and prod (rather than parameterized modules) means a security group rule fix must be applied in a dozen places, with the same "at least one gets missed" dynamic as application code. Copy-pasted Dockerfile layers instead of a shared base image mean OS-level CVEs require patching each service's Dockerfile individually rather than updating one base image — the exact same DRY-violation shape, just at the infrastructure-as-code layer instead of the application layer.
 
-**Q: What review-culture change does this file recommend to normalize catching copy-paste before merge?**
+**Q: What review-culture change helps catch copy-paste before merge?**
 **Short:** Make "I recognize this logic from another class — it should be extracted" a normal, expected code review comment.
-Rather than relying solely on automated CPD tooling, the file recommends normalizing a specific reviewer question during code review: "Is this the first time this logic is written?" Treating recognition of duplicated logic as a legitimate and expected review comment — on par with flagging a bug — catches copies at the moment they're introduced, before they've had time to diverge into three separately-buggy versions the way the file's motivating example did.
+Rather than relying solely on automated CPD tooling, normalize a specific reviewer question during code review: "Is this the first time this logic is written?" Treating recognition of duplicated logic as a legitimate and expected review comment — on par with flagging a bug — catches copies at the moment they're introduced, before they've had time to diverge into three separately-buggy versions the way the file's motivating example did.
 
 **Q: How does "Duplicated API error handling" across microservices create a client-facing problem, not just an internal one?**
 **Short:** Each service independently formats errors, retry headers, and rate-limit codes, producing inconsistent behavior clients must handle case-by-case.

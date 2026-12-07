@@ -447,6 +447,8 @@ The team started with `EmailHtmlSender`, `EmailPlainSender`, `SmsPlainSender` â€
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Adapter vs Bridge vs Facade](../../pattern_comparisons/Adapter_vs_Bridge_vs_Facade.md).
+
 | Pattern | Intent | Key Difference |
 |---------|--------|----------------|
 | **Bridge** | Decouple abstraction from implementation for independent variation | Both sides are designed to vary; chosen upfront |

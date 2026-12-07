@@ -382,7 +382,7 @@ Since `OrderService` hardcodes `new EmailNotificationService()` and `new MySQLOr
 **Short:** `OrderService` depends only on the `NotificationService` interface, so any new implementing class plugs in without any change to it.
 Because `OrderService` never names `EmailNotificationService` directly — only the `NotificationService` interface — adding `SlackNotificationService` or a `CompositeNotificationService` that fans out to multiple channels requires writing only the new class. Whoever wires up the application (the composition root) chooses which implementation to inject; `OrderService`'s own source code is unchanged. This is the module's concrete demonstration of the Open/Closed Principle riding on top of programming to interfaces.
 
-**Q: What is the module's decision rule for choosing an interface versus an abstract class?**
+**Q: What is the decision rule for choosing an interface versus an abstract class?**
 **Short:** Default to interfaces; reach for an abstract class only when you have shared implementation to offer.
 Interfaces suit purely behavioral contracts with no shared state, cases where a class needs multiple unrelated contracts, and capabilities that cut across an existing hierarchy. Abstract classes suit cases with a genuine IS-A relationship in a closed hierarchy, shared state or initialization logic, or when you're enforcing an algorithm skeleton via Template Method. The module states the practical default explicitly: default to interfaces, and only step up to an abstract class when you actually have implementation, not just contract, to share.
 
@@ -394,7 +394,7 @@ Interfaces suit purely behavioral contracts with no shared state, cases where a 
 **Short:** The client holds a reference to the Strategy interface type, so any concrete strategy can be swapped in without client changes.
 If the client held a reference to a concrete strategy class instead of the `Strategy` interface, swapping payment methods or sorting algorithms would require changing the client's field type and its instantiation code. Because the client only knows the interface, any class implementing it — a new payment method, a new sorting algorithm — can be substituted at the composition point with zero change to the client's logic. The module lists this as one of several patterns whose flexibility collapses entirely without this principle underneath it.
 
-**Q: Why does the module say "the interface IS the seam that makes patterns work," and what does that mean concretely for Decorator?**
+**Q: Why is the interface the seam that makes patterns work, and what does that mean concretely for Decorator?**
 **Short:** A Decorator only works because it implements the same interface as the object it wraps, letting callers treat both identically.
 A `BufferedInputStream` wrapping a `FileInputStream` only functions as a drop-in enhancement because both implement `InputStream` — the caller holding an `InputStream` reference cannot tell, or need to care, whether it's talking to the raw stream or three layers of decorators. If code depended on the concrete `FileInputStream` type instead, no decorator could be substituted transparently. This is the general shape the module attributes to every GoF pattern in its table: the interface is what makes objects of different concrete classes interchangeable to the client.
 
@@ -422,7 +422,7 @@ If application code called the LaunchDarkly SDK directly everywhere a flag check
 **Short:** It fans a single `sendConfirmation()` call out to multiple channels while itself satisfying the same `NotificationService` interface.
 `CompositeNotificationService` holds a `List<NotificationService>` and, on `sendConfirmation()`, forwards the call to every service in that list — meaning it can wrap Email, Slack, and any future channel behind one object that itself looks like an ordinary `NotificationService` to `OrderService`. This demonstrates that programming to an interface composes: because the interface is the contract, an aggregator of several implementations can itself implement that same contract and be indistinguishable from a single implementation to any caller. It is also a live instance of the Composite pattern the module's own table lists as depending on this principle.
 
-**Q: In the class diagram sequence the module builds, why does `OrderService` end up with arrows only to two interfaces rather than to five concrete classes?**
+**Q: After programming to interfaces, why does an `OrderService` depend on two interfaces rather than on five concrete classes?**
 **Short:** Because every concrete collaborator — Email, Slack, Composite, MySQL, PostgreSQL — satisfies one of exactly two interfaces `OrderService` depends on.
 `OrderService` declares dependencies on `NotificationService` and `OrderRepository` only; `EmailNotificationService`, `SlackNotificationService`, `CompositeNotificationService`, `MySQLOrderRepository`, and `PostgreSQLOrderRepository` all sit below those two interfaces without `OrderService` ever referencing them by name. The diagram makes visible what "program to interface" buys structurally: five interchangeable concrete classes were introduced across the compliant example, and `OrderService`'s own dependency count never grew past two.
 

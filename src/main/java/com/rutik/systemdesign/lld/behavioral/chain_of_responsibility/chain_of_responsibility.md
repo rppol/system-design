@@ -524,6 +524,8 @@ order.get(0).setNext(order.get(1)).setNext(order.get(2));
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Chain of Responsibility vs Command](../../pattern_comparisons/ChainOfResponsibility_vs_Command.md).
+
 | Pattern | Key Difference |
 |---------|---------------|
 | **Decorator** | Also chains objects, but Decorator always calls the next (wrapping behavior), whereas CoR may stop the chain. Decorator focuses on adding behavior, CoR on routing/processing. |

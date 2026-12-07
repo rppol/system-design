@@ -25,7 +25,7 @@ Method. The concurrency column describes the reference implementation, not the p
 | Elevator System | [ElevatorSystem.md](ElevatorSystem.md) | State (STOPPED/MOVING/MAINTENANCE), Strategy (FCFS/SCAN dispatch), Observer (arrival notifications) | Yes | None — single-threaded simulation |
 | Library Management | [LibraryManagement.md](LibraryManagement.md) | Builder (`Book.Builder`), Iterator (`BookCatalog implements Iterable`), Observer (notifications) | No | None |
 | Chess Game | [ChessGame.md](ChessGame.md) | Command (move + undo stack), Observer (game events), Singleton (board) | Yes (turn + game-over) | None |
-| Vending Machine | [VendingMachine.md](VendingMachine.md) | State (IDLE/HAS_MONEY/PRODUCT_SELECTED/DISPENSING/OUT_OF_STOCK), Flyweight (shared state objects) | Yes (primary) | None |
+| Vending Machine | [VendingMachine.md](VendingMachine.md) | State (IDLE/HAS_MONEY/PRODUCT_SELECTED/DISPENSING/OUT_OF_STOCK), state objects reused per machine | Yes (primary) | None |
 | ATM | [ATM.md](ATM.md) | State (IDLE/CARD_INSERTED/PIN_VERIFIED/TRANSACTION/OUT_OF_CASH), Command (transaction + rollback log), Facade | Yes | None |
 | Online Booking System | [OnlineBookingSystem.md](OnlineBookingSystem.md) | Builder (`Movie`, `Show`), Strategy (5 pricing rules), Observer (email/SMS/loyalty) | Yes (seat status) | `synchronized` booking — single-JVM only |
 | Ride Sharing | [RideSharing.md](RideSharing.md) | Strategy (fare), Observer (ride status), Simple Factory (vehicle tier), enum transition table (ride lifecycle) | Yes | None |

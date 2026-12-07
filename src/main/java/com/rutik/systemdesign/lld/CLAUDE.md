@@ -229,8 +229,8 @@ count, and `lld` should go up by exactly what you wrote.
 
 `README.md` documents the **Full Path** (all 13 modules and 113 files, the "Recommended
 Learning Order") plus two curated tiers. The tiers nest (owner rule, 2026-12-07). **Senior**
-(13 modules, 79 files) is everything a senior engineer needs: write the pattern, spot the
-misuse, debug it. **Principal** (13 modules, 95 files) is every Senior file plus the judgment
+(13 modules, 84 files) is everything a senior engineer needs: write the pattern, spot the
+misuse, debug it. **Principal** (13 modules, 99 files) is every Senior file plus the judgment
 material: which decomposition at what cost, what a design costs to unwind, what you tell a
 team *not* to do. So every file tagged `senior` in the block also carries `principal`. All 13
 modules sit in both tiers, so the cut lives in the *file* lists. Membership is

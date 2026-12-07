@@ -104,6 +104,8 @@ The violation made visible: `UserService` (high-level policy) holds direct refer
 
 ### Solution: Refactored Code (DIP Compliant)
 
+The `Application` class below is the composition root. [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md) covers constructor injection and composition roots in depth.
+
 ```java
 // ABSTRACTIONS: interfaces owned conceptually by the high-level module
 
@@ -265,7 +267,7 @@ These are related but distinct concepts:
 | **Dependency Injection** | A technique — pass dependencies from outside rather than constructing them internally |
 | **IoC Container** | A framework that automates DI (Spring, Guice, CDI) |
 
-DIP tells you *what* to depend on (abstractions). DI tells you *how* to supply those dependencies (injection). You can follow DIP without a container by using manual constructor injection, as shown above.
+DIP tells you *what* to depend on (abstractions). DI tells you *how* to supply those dependencies (injection). You can follow DIP without a container by using manual constructor injection, as shown above. The DI techniques themselves, with and without a container, are in [Dependency Injection and Testability](../dependency_injection_and_testability/dependency_injection_and_testability.md).
 
 ---
 
@@ -584,7 +586,7 @@ A: Conventionally, a low-level module (say, a MySQL client library) defines its 
 
 ---
 
-**Q: How does DIP make UserService trivially unit-testable, per the InMemoryUserRepository example?**
+**Q: How does DIP let you unit-test a UserService without a real database?**
 **Short:** An in-memory UserRepository implementation lets tests run without any real database or network dependency.
 
 A: Because `UserService` depends only on the `UserRepository` interface, a test can construct it with a ten-line `InMemoryUserRepository` backed by a `HashMap` instead of a real MySQL instance. The test asserts on an in-memory map's contents and a captured list of "sent" emails, with no schema, no container, and no network call — the whole test suite runs in milliseconds. Without DIP, the same test would need a live database and SMTP server just to exercise one business rule.
@@ -612,7 +614,7 @@ A: `OrderService`'s constructor declares dependencies on `OrderRepository`, `Pay
 
 ---
 
-**Q: What's the dependency direction shown by the layered-architecture flowchart in this module?**
+**Q: Under DIP, which way do the dependencies point in a layered architecture?**
 **Short:** Dependencies point inward — infrastructure implements domain interfaces, and the domain never imports infrastructure.
 
 A: Presentation depends on the Application layer, which depends only on Domain Interfaces (repository/gateway interfaces) — arrows all point inward, toward the domain. The Infrastructure layer sits outside that chain and *implements* the domain interfaces rather than being depended upon; the arrow from Infrastructure to Domain Interfaces is "implements," not "depends on" in the usual sense. The domain never imports a JPA class, a REST client, or an SMTP library — it only ever imports its own interfaces.

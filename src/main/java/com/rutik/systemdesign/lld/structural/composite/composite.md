@@ -448,15 +448,17 @@ The build tool originally had a flat `List<Task>` executed sequentially. As the 
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Composite vs Decorator](../../pattern_comparisons/Composite_vs_Decorator.md).
+
 | Pattern | Intent | Key Difference |
 |---------|--------|----------------|
 | **Composite** | Represent part-whole hierarchies uniformly | Specifically for tree structures; operations propagate down the tree |
 | **Decorator** | Add responsibilities to objects | Wraps a single object (chain, not tree); doesn't represent hierarchy |
-| **Iterator** | Traverse a collection | Traversal mechanism only; doesn't define the structure |
-| **Visitor** | Separate algorithm from structure | Used to add operations to a Composite tree without modifying it |
+| **[Iterator](../../behavioral/iterator/iterator.md)** | Traverse a collection | Traversal mechanism only; doesn't define the structure |
+| **[Visitor](../../behavioral/visitor/visitor.md)** | Separate algorithm from structure | Used to add operations to a Composite tree without modifying it |
 | **Chain of Responsibility** | Pass a request along a chain | Linear chain, not a tree; focus on who handles the request |
 
-**Composite + Visitor** is a very common combination: Composite defines the tree structure; Visitor adds operations to traverse and process the tree without modifying the node classes.
+**Composite + Visitor** is a very common combination: Composite defines the tree structure; Visitor adds operations to traverse and process the tree without modifying the node classes. [File System](../../system_design_problems/FileSystem.md) applies this to one tree: directories and files as a Composite, an Iterator for `find`, and a Visitor once the operations multiply.
 
 **Composite vs. Decorator:** Both use recursive composition, but Composite builds trees (children can be many) while Decorator wraps a single object to add behavior.
 

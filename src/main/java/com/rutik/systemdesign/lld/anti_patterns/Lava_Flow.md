@@ -436,8 +436,8 @@ On August 1, 2012, Knight's SMARS order router still held Power Peg code that ha
 **Short:** It was invoked by a cron job defined in an XML scheduler file in a different repository, invisible to the IDE's caller search.
 An IDE's "find usages" only sees callers within the codebase it's indexing — it cannot see a cron job's XML scheduler configuration living in an entirely separate repository that invokes the method by name at runtime. The team deleted the method confidently after an IDE-only search found no callers, and the next morning overnight batch reconciliation failed silently, leaving thousands of orders stuck. This is exactly why the archaeological-dig process also requires a production log search — a cross-repository or reflection-based caller is invisible to static analysis but shows up in logs if it ever actually ran.
 
-**Q: What is the difference between `@Deprecated` code with a removal date and the deprecated code in this file's violation example?**
-**Short:** A removal date and ticket number create an enforceable lifecycle; the example's `@Deprecated` methods have neither and never get removed.
+**Q: What is the difference between `@Deprecated` code with a removal date and a bare `@Deprecated` with no plan?**
+**Short:** A removal date and ticket number create an enforceable lifecycle, while a bare `@Deprecated` has neither, so the method is never removed.
 `processOrderLegacy()` in the violation example is marked `@Deprecated` with a comment saying "left here because the batch job might still call it (nobody checked)" — there is no removal date, no ticket reference, and no plan, so the deprecation is purely decorative and the method persists indefinitely. The prevention strategy is to always attach a removal date and ticket number using `@Deprecated(since = "2026-07", forRemoval = true)` with a Javadoc `@deprecated` pointing to the replacement and citing a tracking ticket, turning "deprecated" from a permanent label into a scheduled, enforceable event.
 
 **Q: Why is a "500-line class where 300 lines are inert" still a 500-line cognitive burden, not a 200-line one?**
@@ -448,7 +448,7 @@ You cannot skip the 300 dead lines just because they're unused — you have to r
 **Short:** A deprecated method invocable via reflection, serialization, or a forgotten cron job can still be a live attack surface.
 Static "no callers found" analysis only sees direct method calls in the indexed codebase — it cannot rule out invocation via reflection, deserialization of an old payload format, or an external scheduler referencing the method by name (as in the Phantom Batch Job scenario). A security audit must therefore cover dead code paths as thoroughly as live ones, because "nobody calls this" is an unverified assumption, not a proven fact, and the "Resurrected Vulnerability" scenario shows a commented-out authentication bypass being mistaken for a useful local-dev shortcut and merged back into production.
 
-**Q: Why does the file insist on deleting dead code outright rather than commenting it out?**
+**Q: Why should you delete dead code outright rather than comment it out?**
 **Short:** Version control already IS the history — commented-out code just duplicates that history inline where it costs ongoing attention.
 `git log` and `git blame` already preserve every version of a file including deleted code, so commenting a block out and leaving it in the source provides no historical value that version control doesn't already give you — it only adds permanent visual clutter that every future reader has to mentally filter out. The "COMMENTED-OUT GRAVEYARD" block in the violation example is a direct illustration: three dead private methods preserved as comments, occupying space and attention for zero benefit, when `git log -p` could recover them in seconds if ever actually needed.
 
@@ -472,7 +472,7 @@ The scenario quantifies a cost that's usually invisible because it's distributed
 **Short:** It creates a reversible, monitored intermediate step — code stays present but inert, so a break can be caught and reverted cheaply.
 Rather than deleting a code path outright and hoping nothing depended on it, gating it behind a feature flag set to `false` keeps the code physically present (so re-enabling it is instant) while making it inert in production — if something breaks during the monitoring period, the fix is flipping the flag back, not a rushed revert-and-redeploy. Only after a full release cycle passes with nothing breaking does the file recommend deleting the flag and the dead code path together, converting an irreversible action into a reversible experiment first.
 
-**Q: What is the difference in cost between the SOC 2 audit scenario and the Onboarding scenario in this file?**
+**Q: How does the cost of Lava Flow during a SOC 2 audit differ from its cost during onboarding?**
 **Short:** Onboarding cost is steady, distributed toil; the audit cost was a hard six-week external delay triggered by undocumented code.
 The Onboarding Time Sink is a chronic, distributed cost — 3 days per new hire, absorbed continuously as normal (if wasteful) engineering activity. The SOC 2 audit failure is an acute, concentrated cost: auditors required documentation for every code path touching PII, the team could not explain 30% of a data-processing class due to undocumented legacy code, and the entire audit was delayed six weeks while engineers reverse-engineered their own system. Both trace back to the same root cause — undocumented, unexplained code — but the audit scenario shows how that same debt can suddenly become a hard business blocker rather than a background tax.
 

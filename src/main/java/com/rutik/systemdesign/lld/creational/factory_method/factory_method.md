@@ -497,6 +497,8 @@ Phase 4 (move to DI framework): Once the team has Spring Boot 4.x, `@Bean` metho
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Factory Method vs Abstract Factory vs Builder](../../pattern_comparisons/Factory_vs_AbstractFactory_vs_Builder.md).
+
 | Pattern | How It Differs from Factory Method |
 |---------|------------------------------------|
 | **Abstract Factory** | Creates families of related objects; Factory Method creates one type of object. Abstract Factory often uses Factory Methods internally. |

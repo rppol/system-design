@@ -458,6 +458,8 @@ The two axes that decide Visitor's fit — operation count and element-hierarchy
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Visitor vs Pattern Matching](../../pattern_comparisons/Visitor_vs_PatternMatching.md).
+
 ### Visitor vs Iterator
 | Aspect | Visitor | Iterator |
 |---|---|---|

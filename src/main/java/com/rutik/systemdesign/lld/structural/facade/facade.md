@@ -416,6 +416,8 @@ A 5-year-old order service had grown an `OrderManager` god-object (3,800 LoC, 78
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Adapter vs Bridge vs Facade](../../pattern_comparisons/Adapter_vs_Bridge_vs_Facade.md).
+
 | Pattern | Purpose | Key Difference |
 |---------|---------|----------------|
 | **Adapter** | Converts an interface into another interface a client expects | Adapter makes *incompatible* interfaces work together; Facade *simplifies* an existing interface |

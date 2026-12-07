@@ -566,6 +566,8 @@ flowchart LR
 
 ## 15. Comparison with Similar Patterns
 
+Side-by-side comparison: [Strategy vs State](../../pattern_comparisons/Strategy_vs_State.md).
+
 | Pattern | Similarity | Key Difference |
 |---|---|---|
 | **Strategy** | Both use a family of interchangeable classes | Strategy is chosen by the *client* and is usually stateless; State is chosen by the *State/Context* and drives transitions. State objects know about the Context. |

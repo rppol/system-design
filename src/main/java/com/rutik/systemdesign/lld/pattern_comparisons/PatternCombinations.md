@@ -490,7 +490,7 @@ Mixing all creation patterns for one object adds confusion. Pick the simplest th
 
 ## Interview Questions with Answers
 
-**Q: Why is "Singleton + Dependency Injection" listed as an anti-combination rather than a normal pairing?**
+**Q: Why is Singleton plus Dependency Injection an anti-combination rather than a normal pairing?**
 **Short:** Hand-rolled Singletons are hard to mock and replace, while a DI container's managed singleton scope is both injectable and mockable.
 
 Hand-rolled Singletons (a private constructor plus a static `getInstance()`) couple every caller directly to one concrete class, which makes substituting a test double or a per-tenant instance nearly impossible without reworking the class itself. DI frameworks like Spring or Guice already provide managed singleton scope that gives you the same "one instance" guarantee while remaining fully injectable and mockable in tests. The guidance is explicit: avoid hand-rolled Singletons entirely once a DI framework is in play, letting the container own the lifecycle instead.
@@ -520,12 +520,12 @@ In the `TextEditor` example, `executeCommand()` pushes a `Memento` capturing the
 
 `EnemyFactory.registerPrototype("GOBLIN", new Goblin(50, 10, Speed.FAST))` is set up once; every subsequent `factory.create("GOBLIN")` call clones that prototype rather than re-running whatever expensive setup (asset loading, stat computation) originally constructed it. This matters at scale — spawning 100 goblins via `new Goblin(...)` 100 times repeats all that initialization, while cloning a single pre-built prototype 100 times is comparatively cheap. The Factory in this combination hides the cloning mechanism behind a familiar `create(type)` call, so client code looks identical to a plain factory.
 
-**Q: In the Spring Framework pattern map, why is ApplicationContext described as "Factory Method + Singleton" rather than just Factory Method?**
+**Q: Why is Spring's ApplicationContext Factory Method plus Singleton rather than just Factory Method?**
 **Short:** The container both creates beans (Factory Method) and, by default, ensures each bean has exactly one instance (Singleton scope).
 
 `ApplicationContext` (backed by a Bean Factory) is responsible for instantiating beans on request — the Factory Method half — but Spring's default bean scope is singleton, meaning the container also guarantees that a `getBean()` call for a given bean name returns the same instance every time, which is the Singleton half. Neither pattern alone fully describes the behavior: dropping "Singleton" would miss that repeated lookups return the same object, and dropping "Factory Method" would miss that the container decides how to construct beans in the first place.
 
-**Q: Per the Spring pattern map, why is AOP aspect weaving classified as Proxy rather than Decorator?**
+**Q: Why is Spring AOP aspect weaving Proxy rather than Decorator?**
 **Short:** AOP intercepts and controls method invocation transparently, matching Proxy's intent, not Decorator's behavior-adding intent.
 
 Spring AOP generates a proxy object around a bean and intercepts every method call to apply advice (transactions, security checks, logging) before or after the real method runs — the client calls the bean as normal and is unaware a proxy sits in between, which is Proxy's defining transparency. It isn't classified as Decorator because the intent is controlling and intercepting invocation (often without changing what the method fundamentally does), not layering new, client-visible behavior the way stacking I/O decorators does.

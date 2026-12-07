@@ -31,7 +31,7 @@ Problems grouped by the dominant engineering concern they exercise:
 
 | Problem | Dominant Concern | File | Core Patterns |
 |---------|-----------------|------|--------------|
-| Vending Machine | FSM design — 5 states, clean transitions | [VendingMachine.md](../system_design_problems/VendingMachine.md) | State, Singleton (machine), Flyweight (shared state objects) |
+| Vending Machine | FSM design — 5 states, clean transitions | [VendingMachine.md](../system_design_problems/VendingMachine.md) | State, state objects reused per machine (no Singleton, no Flyweight) |
 | ATM | FSM + transaction integrity | [ATM.md](../system_design_problems/ATM.md) | State, Command (execute + rollback), Facade |
 | Elevator System | Complex FSM + scheduling algorithm | [ElevatorSystem.md](../system_design_problems/ElevatorSystem.md) | State, Observer (floor requests), Strategy (SCAN/FCFS) |
 | Ride Sharing | Ride lifecycle FSM with rejected-transition handling | [RideSharing.md](../system_design_problems/RideSharing.md) | State (ride lifecycle), Strategy (fare), Observer (status), Factory (vehicle) |
@@ -117,7 +117,6 @@ Patterns column in Section 2 lists the patterns for every other problem:
 | Iterator | — | — | Primary | — | — | — | — | — | — | — | — | — |
 | Decorator | — | — | — | — | — | — | — | — | Primary | Supporting | — | — |
 | Facade | — | — | — | — | — | Supporting | — | — | — | — | — | — |
-| Flyweight | Supporting | — | — | — | — | — | — | — | — | — | — | — |
 
 **Legend**: Primary = the pattern is the main architectural decision; Supporting = the pattern
 appears as a secondary component.
@@ -133,7 +132,7 @@ own write-up. **Ride Sharing** has a six-state lifecycle but no GoF State: `Ride
 is a `switch` inside an enum — a guarded transition table, not a class per state — because the states
 carry legality rules and no behaviour of their own. **Vending Machine** rejects Singleton outright so
 that a test can hold several independent machines; "one machine per physical unit" is a fact about the
-hardware, not a reason for global uniqueness. **Parking Lot** has no State pattern either — a spot is
+hardware, not a reason for global uniqueness, and its five reused state objects are not Flyweight because nothing is shared between machines. **Parking Lot** has no State pattern either — a spot is
 occupied or free, which is a boolean, not a state machine.
 
 ---

@@ -27,7 +27,9 @@ clean architecture exist specifically to enforce it. This module is the LLD-leve
 treatment of that rule and the vocabulary that lives inside it; see
 [Anemic Domain Model](../anti_patterns/Anemic_Domain_Model.md) for the failure mode of
 having the right *shape* of domain layer with none of the *behavior* the rule was
-protecting, and [`hld/microservices`](../../hld/microservices/microservices.md) for the
+protecting (entities that hold only fields, getters and setters, while service classes
+hold every business rule, so nothing stops a caller from putting an entity in an invalid
+state), and [`hld/microservices`](../../hld/microservices/microservices.md) for the
 same dependency-direction question applied to service boundaries instead of class
 boundaries.
 
