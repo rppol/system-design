@@ -603,10 +603,10 @@ SLI (Service Level Indicator) is the actual measured metric — e.g., 99.95% of 
 
 MDC is ThreadLocal, so it does not propagate across thread switches automatically. When using `CompletableFuture.supplyAsync()` or `@Async`, the new thread has a blank MDC. Solution: copy MDC context explicitly. Create a wrapper: `Map<String, String> context = MDC.getCopyOfContextMap(); CompletableFuture.supplyAsync(() -> { MDC.setContextMap(context); try { return doWork(); } finally { MDC.clear(); } })`. Spring's `TaskDecorator` interface allows configuring a thread pool to automatically copy MDC: implement `TaskDecorator` and set it on the `ThreadPoolTaskExecutor`.
 
-**Q: What is the coordinated omission problem in performance monitoring?**
-**Short:** Coordinated omission is when a slow-waiting load tool under-samples slow periods, making the system look faster than it is.
+**Q: Does coordinated omission affect production latency metrics, or only load tests?**
+**Short:** Real users arrive on their own schedule, so production has no throttling load generator, but a timer that starts in your handler still misses every queue in front of it.
 
-When measuring latency, if the system under test is too slow, the measurement tool may wait before sending the next request. This makes the system appear faster than it is because slow requests prevent new requests from piling up. Real users do not wait — they keep arriving regardless. Tools like wrk2 and Gatling use a constant arrival rate to avoid this. When analyzing latency percentiles from load tests, verify the test tool was sending at a constant rate, not waiting for each response before sending the next.
+In a load test, a closed-model generator waits for each response and so stops sending during a stall, which hides the slow period. In production, users keep arriving whatever your latency is, so that throttling does not happen. A related gap remains. A server-side histogram usually starts its timer when the handler starts, so it misses time spent in the load balancer, the TCP accept queue and the thread pool's work queue. During a stall those queues are where the requests wait, and the server metric looks fine while users see seconds. A client that sends through a fixed connection pool has the same blind spot on its side. So measure latency at more than one place: at the load balancer or the client, and in the handler, and alert on the difference. The load-test side of the problem is taught in [Load and Performance Testing](../load_and_performance_testing/load_and_performance_testing.md).
 
 **Q: How would you instrument a Kafka consumer for observability?**
 **Short:** Instrument a Kafka consumer with lag tracking, header-propagated trace context, and topic/partition/offset fields in MDC.

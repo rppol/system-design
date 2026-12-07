@@ -381,6 +381,8 @@ HttpClient client = HttpClient.newBuilder().build();
 
 Redis clients, gRPC, and mainstream JDBC drivers enable TCP_NODELAY by default — MySQL Connector/J exposes it as the `tcpNoDelay` connection property, documented default `true` since 5.0.7. The 40ms symptom therefore comes from the clients that do *not* set it: hand-rolled socket code, and HTTP clients whose channel options were never configured (the Netty case in Section 14).
 
+[OS & I/O Performance](../os_and_io_performance/os_and_io_performance.md) covers the diagnosis side: the bimodal histogram with a mode at exactly 40 ms, the `tcpdump` that confirms it, and a war story where the same stall came from a hand-rolled binary protocol.
+
 ### 6.4 Half-Open Connections
 
 A half-open connection occurs when one end of a TCP connection has closed but the other does not know. Common cause: network partition, process crash without graceful close, idle connection through a stateful firewall that expired the state.

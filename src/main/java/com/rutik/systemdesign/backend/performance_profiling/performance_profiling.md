@@ -1,5 +1,7 @@
 # Performance Profiling
 
+> **See also:** [Off-CPU & eBPF Analysis](../off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) for time a thread spends blocked, which an on-CPU profile cannot show; [Performance Engineering Method](../performance_engineering_method/performance_engineering_method.md) for deciding what to profile before you attach a profiler.
+
 ## 1. Concept Overview
 
 Performance profiling is the process of measuring where a Java application spends its time and memory. Without profiling, performance optimization is guesswork — you risk optimizing hot code that is not the bottleneck, or missing a subtle memory leak that only manifests after days of operation. Production-safe profiling is the art of gathering performance data without significantly impacting the running system.
@@ -452,7 +454,7 @@ jstack's automatic deadlock detector flags exactly this pattern — each thread 
 Take a 30-60 second CPU profile with async-profiler (`-e cpu`), or on JDK 25+ on Linux a JFR recording with `jdk.CPUTimeSample` enabled. Generate a flamegraph. The widest frames near the top of stacks are the CPU hotspots. Look for business logic (your code) vs framework code vs GC. If GC is wide, investigate allocation rate. If serialization or parsing is wide, optimize the data format. If a specific method is wide, inspect it for inefficiencies (unnecessary object creation, redundant computation, unoptimized algorithms).
 
 **Q: What is safepoint bias and why does it matter?**
-**Short:** Safepoint bias hides CPU-intensive tight loops from profilers that only sample at JVM safepoints; async-profiler samples from a signal instead.
+**Short:** A profiler that samples only at JVM safepoints never sees time inside a tight loop with no safepoint poll, so the hottest loop can look idle.
 
 Traditional JVM profilers (VisualVM, JProfiler with some modes) take stack samples only at JVM safepoints — points where the JVM can pause all threads (method boundaries, loop back-edges, before allocations). Tight loops without safepoints appear to consume zero CPU in these profiles. async-profiler walks the stack from a signal handler (HotSpot VMStructs by default since 4.2), so it can sample at any point in execution, including inside tight loops. Safepoint bias matters when you have CPU-intensive tight loops — traditional profilers will incorrectly show them as not consuming CPU.
 

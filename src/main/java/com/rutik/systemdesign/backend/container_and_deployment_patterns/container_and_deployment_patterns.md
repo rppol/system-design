@@ -226,7 +226,7 @@ spec:
         app: order-service
         version: "1.2.3"
     spec:
-      terminationGracePeriodSeconds: 60   # must be > Spring's graceful timeout
+      terminationGracePeriodSeconds: 60   # must be > Spring's graceful timeout (see below)
 
       containers:
         - name: order-service
@@ -287,6 +287,8 @@ spec:
                 seconds: 10  # kubelet sleeps; distroless images have no /bin/sleep for exec
 ```
 
+The 60 s grace period is one budget that the preStop sleep, Spring's `timeout-per-shutdown-phase` drain and every `@PreDestroy` hook share. [Distributed System Operational Patterns](../distributed_system_operational_patterns/distributed_system_operational_patterns.md) walks through that budget step by step under "Graceful Shutdown".
+
 **What the numbers are telling you.** "Every probe is really a stopwatch — `failureThreshold × periodSeconds` is the only number that matters, and each of the three probes is buying a different guarantee with it."
 
 Probes are usually tuned by adjusting whichever field looks wrong. The right way to read them is as three independent time budgets whose *products* must line up with three different realities: how slow startup can legitimately be, how long a hung process may keep running, and how long a sick pod may keep receiving traffic.
@@ -319,6 +321,20 @@ two lets startup be generous (5 minutes, once) while liveness stays aggressive (
 forever). Note the readiness period is deliberately shorter than liveness: pulling a pod out of
 rotation is cheap and reversible, restarting one is not, so you want to detect "unhealthy"
 faster than you conclude "dead."
+
+**Probe lifecycle**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Starting
+    Starting --> NotReady: startup probe passes<br/>(failureThreshold 30 x 10s = 5 min max)
+    NotReady --> Ready: readiness probe passes<br/>(warm-up done)
+    Ready --> NotReady: readiness fails 3x<br/>(pod removed from Service endpoints)
+    NotReady --> Restarting: liveness fails 3x<br/>(JVM deadlocked)
+    Ready --> Restarting: liveness fails 3x<br/>(JVM deadlocked)
+    Restarting --> Starting: container restarted
+```
+*Before the startup probe passes, liveness and readiness are not evaluated. After that, a readiness failure only pulls the pod out of the Service endpoint list, while a liveness failure restarts the container. That is why a database check never belongs in liveness: a database outage would restart every pod at once.*
 
 ### Pod Disruption Budget
 
@@ -586,11 +602,11 @@ Do NOT set CPU limits on JVM applications unless absolutely necessary — CFS (C
 
 **CPU limits causing latency spikes**: A team set `cpu: limit: 500m` on a Spring Boot service. Under moderate load, the service experienced p99 latency spikes of up to 100ms, tied to the 100ms CFS period. A 500m limit grants 50ms of CPU time per period, so once the threads use that quota, they wait for the next period and `container_cpu_cfs_throttled_periods_total` climbs. The JVM's GC, JIT compilation, and request handling would occasionally need more than 500m CPU for a brief burst, causing throttling. Fix: remove CPU limits entirely; use CPU requests only. CPU requests ensure scheduling fairness; limits add throttling that hurts latency-sensitive services.
 
-**Memory limit set too low causing OOM**: A team set `memory: limit: 512Mi` but did not set `MaxRAMPercentage`. The JVM defaulted to allocating 25% of total host RAM (e.g., 8GB) for heap = 2GB heap in a 512Mi container. The container was OOM-killed repeatedly. Fix: always set `-XX:MaxRAMPercentage=75.0 -XX:+UseContainerSupport` on containerized JVMs. This tells the JVM to use 75% of the container's memory limit for heap, not the host's total RAM.
+**Memory limit set too low causing OOM**: A team moved a service from a VM to Kubernetes and kept `-Xmx2g` from the VM start script, under `memory: limit: 512Mi`. An explicit `-Xmx` overrides the JVM's container-aware default, so the heap could grow to 2 GB inside a 512 MiB cgroup, and the kernel OOM-killed the container under load, again and again. Fix: remove `-Xmx` and set `-XX:MaxRAMPercentage=75.0`, so the heap is 75% of the container limit and the rest stays free for metaspace, thread stacks and direct buffers. `-XX:+UseContainerSupport` is on by default since JDK 10 (and 8u191), so it only documents intent. Without `MaxRAMPercentage` the default heap is 25% of the container limit, which wastes memory but does not cause the OOM.
 
 **HPA scale-to-zero on CPU alone**: A team set `minReplicas: 0` on an HPA whose only metric was CPU utilization, and the API server rejected the object. CPU and memory come from running pods, so at zero replicas there is nothing to measure and no signal to scale back up. Fix: drive the 0-to-1 step from an object or external metric that exists without the pods, such as broker lag or queue depth. For HTTP services, add a buffering layer (KEDA HTTP add-on, Knative activator), because a Service does not hold requests while no pod is ready.
 
-**No preStop sleep with rolling update**: During a rolling update, old pods received connection refused errors for 2-3 seconds after shutdown. iptables rules from kube-proxy take time to propagate to load balancers. The pod stopped accepting connections before all load balancers were updated. Fix: add `lifecycle.preStop.sleep.seconds: 10` (stable since Kubernetes 1.34, runs in the kubelet so it works on distroless images with no shell or `/bin/sleep`), which delays SIGTERM by 10 seconds and gives iptables propagation time.
+**No preStop sleep with rolling update**: During a rolling update, old pods received connection refused errors for 2-3 seconds after shutdown. iptables rules from kube-proxy take time to propagate to load balancers. The pod stopped accepting connections before all load balancers were updated. Fix: add `lifecycle.preStop.sleep.seconds: 10` (5 to 10 s is the usual range, sized to your measured endpoint propagation time; stable since Kubernetes 1.34, runs in the kubelet so it works on distroless images with no shell or `/bin/sleep`), which delays SIGTERM by 10 seconds and gives iptables propagation time.
 
 **Blue-green with database migrations**: A team deployed a new service version with additive DB migrations (new columns) alongside the blue-green deployment. After switching to green, they ran `ALTER TABLE` to remove the columns that blue required. In the next incident, they rolled back to blue — but blue was reading columns that no longer existed. Fix: use expand-contract pattern for DB migrations; never run destructive migrations until the old version is fully decommissioned.
 
@@ -629,6 +645,16 @@ A multi-stage build uses multiple `FROM` instructions in a Dockerfile, each crea
 
 CPU requests are used by the scheduler to find a node with sufficient available CPU — the pod is guaranteed this amount. CPU limits are enforced by CFS (Completely Fair Scheduler) cgroups at runtime: if a container exceeds its limit within a CFS period (100ms), it is throttled until the next period. For JVM applications, GC and JIT compilation cause brief CPU spikes. With a CPU limit set too low, these spikes trigger throttling, causing latency spikes visible as high p99 latency. Best practice for latency-sensitive JVM services: set CPU requests (for scheduling fairness) but omit CPU limits. Set memory limits always (prevent unbounded growth; OOM kill is predictable and recoverable via restart).
 
+**Q: What is the difference between liveness and readiness probes?**
+**Short:** Liveness failure restarts the container; readiness failure only removes the pod from load-balancer endpoints.
+
+Liveness determines if the process is alive — failure triggers a container restart. Check only that the JVM is running and not deadlocked: `GET /actuator/health/liveness` returning 200 is sufficient. Readiness determines if the service is ready to accept traffic — failure removes the pod from the Service's endpoints (no new requests). Check all dependencies: DB connectivity, cache availability, any required warmup. The critical distinction: if a database goes down, all pods should fail readiness (removed from LB, no new traffic) but pass liveness (not restarted). If liveness was tied to DB health, all pods would restart simultaneously, potentially causing a cascading failure.
+
+**Q: What is the startup probe in Kubernetes and when should you use it?**
+**Short:** Startup probes gate liveness and readiness until a slow-starting app finishes booting, avoiding premature restarts.
+
+The startup probe prevents liveness and readiness probes from interfering with slow-starting applications. Before the startup probe succeeds, liveness and readiness probes are not evaluated. Configure `failureThreshold * periodSeconds` to cover the maximum possible startup time (Spring Boot cold start: 10-30 seconds). Once the startup probe succeeds, it is no longer checked — liveness and readiness take over. Without a startup probe, you would set `initialDelaySeconds=60` on liveness, meaning if the JVM hangs after startup, Kubernetes waits 60 seconds before restarting. With a startup probe, liveness reacts immediately after startup completes.
+
 **Q: How should you size JVM heap in a Kubernetes container?**
 **Short:** Enable container-aware JVM flags and cap the heap at roughly 75% of the container's memory limit.
 
@@ -650,7 +676,7 @@ Blue-green is preferred when: you need instant rollback capability (switch selec
 HPA (Horizontal Pod Autoscaler) queries the metrics API (CPU from metrics-server, custom metrics from Prometheus Adapter or KEDA) every 15 seconds, calculates the desired replica count, and adjusts. Formula: `desiredReplicas = ceil(currentReplicas * (currentMetric / targetMetric))`. Common pitfalls: (1) flapping — CPU oscillates around the target, causing constant scale up/down; fix with `stabilizationWindowSeconds=300` for scale-down. (2) Slow reaction — the default scale-up behavior already uses a 0s stabilization window and allows the larger of 100% or 4 pods per 15s, so most delay comes from metric lag and pod start time; for bursty traffic, cut start time and raise the `behavior.scaleUp` policy limits. (3) Scale-down thrashing during rolling updates — temporarily inflated pod count confuses HPA; HPA should not overlap with deployment rollouts. (4) Not working with Karpenter/cluster autoscaler — HPA must add replicas before cluster autoscaler can add nodes; configure adequate pending pod time.
 
 **Q: What is the 12-factor app methodology and which factors are most important for containerized Java services?**
-**Short:** For containerized Java services, the most critical 12-factor rules are env-based config, statelessness, disposability, dev/prod parity, and logs as streams.
+**Short:** Config from the environment, no local state, fast start with clean SIGTERM handling, and logs to stdout matter most, because Kubernetes moves and restarts pods without notice.
 
 The 12-factor app is a methodology for building cloud-native applications. The most critical factors for containerized Java services: Factor III (Config via environment variables — no config in image; inject via Kubernetes ConfigMap/Secret), Factor VI (Processes — stateless; store session in Redis, not in-memory), Factor IX (Disposability — fast startup for rapid scaling; graceful shutdown for zero-downtime deploys), Factor X (Dev/Prod parity — use Testcontainers to have dev/test match production infrastructure), Factor XI (Logs as streams — write to stdout/stderr; let the container platform capture and ship logs). These directly affect deployment reliability, scalability, and operability.
 
@@ -685,14 +711,24 @@ Choose canary when you want gradual, metrics-gated exposure at roughly 1.2x reso
 A distroless image has no shell and no package manager, so you lose the ability to exec in and debug interactively inside a running container. The image base table in §4 lists `gcr.io/distroless/java25-debian13` at roughly 75MB versus 180MB for `eclipse-temurin:25-jre` — the size difference comes almost entirely from stripping bash, apt, curl, and every other userland binary an attacker could otherwise use once inside, which also shrinks the CVE surface Trivy has to scan. Cloudflare's approach in §7 is the model for operating without shell access: all debugging happens through structured logs, metrics, and traces, or an ephemeral debug container attached to the pod's process namespace, rather than exec-ing directly into the running container. The tradeoff is a steeper learning curve for teams used to interactive debugging, but it removes an entire class of container-escape and credential-theft techniques that depend on a shell being present.
 
 **Q: What is the startup ordering guarantee for Kubernetes init containers versus native sidecar containers?**
-**Short:** Init containers finish fully before any container starts, while native sidecars reach Ready before the main container starts and then keep running.
+**Short:** Each one-shot setup step must exit before the next one and before the app runs, while a native sidecar only has to start and then runs beside the app for the pod's life.
 
-Init containers run one at a time to full completion strictly before any regular or sidecar container starts, and native sidecars then start and reach Ready before the main container's own startup begins. Classic init containers, used for one-shot setup like a DB-migration Job, execute sequentially in listed order, and a failing one blocks the pod indefinitely since the main containers never start at all. Kubernetes 1.29+ native sidecars are declared as `initContainers` with `restartPolicy: Always`, so a native sidecar starts, and Kubernetes waits for its readiness probe if it has one, before regular containers start, but then keeps running alongside them rather than exiting — solving the pre-1.29 problem where a legacy sidecar like the Fluentd container in the operational-patterns module had no ordering guarantee and could still be starting when the app began emitting logs it needed to ship. Before 1.29, teams worked around this with a startup script polling the sidecar's health endpoint; native sidecars make that workaround unnecessary.
+Init containers run one at a time to full completion strictly before any regular or sidecar container starts, and native sidecars then start, and pass their startup probe if they have one, before the main container's own startup begins. Classic init containers, used for one-shot setup like a DB-migration Job, execute sequentially in listed order, and a failing one blocks the pod indefinitely since the main containers never start at all. Kubernetes 1.29+ native sidecars are declared as `initContainers` with `restartPolicy: Always`, so a native sidecar starts, and Kubernetes waits for its startup probe to pass if it has one, before regular containers start, but then keeps running alongside them rather than exiting — solving the pre-1.29 problem where a legacy sidecar like the Fluentd container in the operational-patterns module had no ordering guarantee and could still be starting when the app began emitting logs it needed to ship. Before 1.29, teams worked around this with a startup script polling the sidecar's health endpoint; native sidecars make that workaround unnecessary.
 
 **Q: Should secrets be injected as environment variables or mounted as files in a Kubernetes pod, and why?**
-**Short:** Mounted secret volumes are generally safer than environment variables, which can leak into process listings, logs, and crash dumps.
+**Short:** Files are usually safer, because environment values are inherited by child processes and end up in crash dumps and logged environments, while a file is read only when the app asks.
 
 Mounted secret volumes are generally safer than environment variables, because env vars are visible in process listings, crash dumps, and child-process environments by default. The Secret YAML in §6 shows `DB_PASSWORD` and `JWT_SECRET` as `valueFrom.secretKeyRef` environment variables, which is convenient and matches the 12-factor config-via-environment principle, but any code path that logs the full environment can leak the secret into logs or APM traces. A mounted secret volume writes the value to a tmpfs file, the same pattern as the Vault-agent sidecar in the operational-patterns module, that the application reads explicitly at startup — it does not appear in `/proc/pid/environ`, is not inherited by child processes, and can be rotated in place without a pod restart if the app re-reads it periodically. Many teams land on a compromise: environment variables for low-sensitivity config and mounted volumes specifically for credentials, paired with etcd encryption-at-rest so the base64-encoded Secret object is not effectively plaintext in the cluster's datastore.
+
+**Q: What goes wrong when a startup probe's failureThreshold is too tight for a service running database migrations at boot?**
+**Short:** A startup probe budget sized for normal boot time can kill the container mid-migration during a slow deploy.
+
+A startup probe sized for a normal cold start restarts the container mid-migration, because Flyway or Liquibase can hold the process in a not-yet-ready state far longer than a typical boot. The startup probe in the §6 Deployment allows `failureThreshold: 30` at `periodSeconds: 10`, a 5-minute budget sized for ordinary Spring Boot cold start; a schema migration touching a multi-million-row table can easily run 6-8 minutes, well past that budget. When the probe finally fails, Kubernetes kills and restarts the container without rolling back the partially applied migration, so the new container boots into a half-migrated schema, and Flyway's checksum validation can then refuse to proceed at all. Fix: size `failureThreshold * periodSeconds` to comfortably exceed the worst observed migration time, or run migrations in an init container or a one-shot Job that completes before the main container's startup probe begins evaluating.
+
+**Q: Why is setting both initialDelaySeconds on a liveness probe and a separate startupProbe usually redundant?**
+**Short:** A startupProbe already gates when liveness begins evaluating, making a nonzero initialDelaySeconds mostly redundant.
+
+The two settings solve the same problem in incompatible ways, and only the startup probe actually adapts to real startup time. `initialDelaySeconds` on `livenessProbe` is a fixed guess — Kubernetes waits that many seconds before the first check regardless of whether the app was ready in 5 seconds or still not ready after 55; the Deployment YAML in §6 leaves `initialDelaySeconds` unset (0) on liveness because a `startupProbe` already handles that delay dynamically, checking every `periodSeconds` until it passes or `failureThreshold` is exhausted. Leaving a nonzero `initialDelaySeconds` alongside a `startupProbe` is usually harmless but redundant, since the startup probe already gates when liveness begins evaluating, though a short `initialDelaySeconds` paired with a generous startup budget can mask which setting actually explains an observed restart. The clean pattern: set `initialDelaySeconds: 0` on both liveness and readiness once a startup probe exists, and let it own the entire cold-start grace period.
 
 ---
 

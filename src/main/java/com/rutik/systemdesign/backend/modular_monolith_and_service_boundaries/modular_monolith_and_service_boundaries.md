@@ -117,7 +117,7 @@ Design every in-process call **as if it might become remote**: coarse-grained, i
 | CQRS read model | owners publish events; a view store is pre-joined | high-traffic screens that join many owners |
 | GraphQL federation | a gateway plans queries across subgraphs | many teams, many clients, a schema-first culture |
 
-The gateway and BFF mechanics are in [API Gateway Patterns](../api_gateway_patterns/api_gateway_patterns.md), and CQRS read models in [Event Sourcing and CQRS](../event_sourcing_and_cqrs/event_sourcing_and_cqrs.md). The boundary rule here is simpler: **composition code holds no business rules**. A BFF that decides discount eligibility has become a second, unowned billing module.
+The gateway and BFF mechanics are in [API Gateway Patterns](../api_gateway_patterns/api_gateway_patterns.md), CQRS read models in [Event Sourcing and CQRS](../event_sourcing_and_cqrs/event_sourcing_and_cqrs.md), and GraphQL schemas, resolvers and federation in [GraphQL](../graphql/graphql.md). The boundary rule here is simpler: **composition code holds no business rules**. A BFF that decides discount eligibility has become a second, unowned billing module.
 
 ---
 

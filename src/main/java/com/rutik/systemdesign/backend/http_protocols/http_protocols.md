@@ -6,6 +6,8 @@ HTTP (Hypertext Transfer Protocol) is the application-layer protocol underpinnin
 
 HTTP/1.1 added persistent connections and chunked transfer but remained fundamentally serial. HTTP/2 multiplexed requests over a single TCP connection, compressed headers, and introduced server push. HTTP/3 moved to QUIC, eliminating TCP's head-of-line blocking. TLS evolved from SSL 3.0 through TLS 1.3, with the 1.3 handshake reducing latency by one full round trip.
 
+> **See also:** [TCP/IP Deep Dive](../tcp_ip_deep_dive/tcp_ip_deep_dive.md) for slow start, congestion control and TCP head-of-line blocking; [UDP & QUIC](../udp_and_quic/udp_and_quic.md) for the transport under HTTP/3: 0-RTT, connection migration and the CPU cost of QUIC.
+
 ---
 
 ## 2. Intuition
@@ -480,7 +482,7 @@ Browser support from caniuse.com; site adoption from W3Techs, July 2026 (W3Techs
 
 **HTTP/2**: Use for all modern APIs. The single-connection model with HPACK compression reduces bandwidth and improves latency for mobile clients. To get critical sub-resources to the client early, use `<link rel="preload">` or a 103 Early Hints response — no major browser implements HTTP/2 or HTTP/3 push.
 
-**HTTP/3**: Use for public-facing endpoints serving mobile or high-latency users. Requires infrastructure support (UDP on port 443). Fall back gracefully to HTTP/2. Not needed for internal service-to-service communication on reliable networks.
+**HTTP/3**: Use for public-facing endpoints serving mobile or high-latency users. Requires infrastructure support (UDP on port 443). Fall back gracefully to HTTP/2. [UDP & QUIC](../udp_and_quic/udp_and_quic.md) explains when HTTP/3 costs more CPU than HTTP/2 and when to choose HTTP/2 instead. Not needed for internal service-to-service communication on reliable networks.
 
 **TLS 1.3**: Use for all new deployments. Disable TLS 1.0 and 1.1 — RFC 8996 (BCP 195) says they MUST NOT be used or negotiated. PCI DSS does not name a TLS version; it requires "strong cryptography" and its FAQ states that SSL and early TLS (TLS 1.0/1.1) do not qualify, which is what forces TLS 1.2 or higher in card environments. TLS 1.2 is acceptable but should be upgraded.
 

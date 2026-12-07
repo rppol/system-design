@@ -499,10 +499,10 @@ UDP adds port numbers (multiplexing — distinguishing applications on the same 
 
 DNS queries and responses typically fit in a single datagram. A DNS query takes 1 RTT over UDP — just the network round-trip time. TCP would add at least 1 RTT for the handshake before any data flows. For millions of DNS lookups per second, the latency and state overhead of TCP is unacceptable. Large DNSSEC responses use TCP as a fallback.
 
-**Q: What is the head-of-line blocking problem in HTTP/2 over TCP?**
-**Short:** A single lost TCP segment stalls every HTTP/2 stream on that connection until it is retransmitted.
+**Q: Does QUIC remove all head-of-line blocking?**
+**Short:** It removes blocking across streams, but a lost packet still stalls its own stream, a QPACK reference can wait for a header insert, and a single-stream transfer gains nothing.
 
-HTTP/2 multiplexes many streams over a single TCP connection. If a TCP segment is lost, TCP's in-order delivery guarantee stalls all streams — even those whose data arrived successfully — until the lost segment is retransmitted and received. HTTP/3 over QUIC solves this: each QUIC stream is independent, so a lost packet only stalls the stream it belongs to.
+QUIC removes the transport-level case that HTTP/2 over TCP has, where one lost segment stalls every stream on the connection ([HTTP Protocols](../http_protocols/http_protocols.md) covers that problem). Three kinds of blocking remain. First, data inside one stream is still delivered in order, so a lost packet stalls the stream it carried until the retransmission arrives. Second, QPACK header compression can block a stream: a header block that refers to a dynamic-table entry must wait until the encoder stream delivers that insert. The decoder limits this with `SETTINGS_QPACK_BLOCKED_STREAMS`, and an encoder that wants no blocking can use only acknowledged entries. Third, a workload with one stream, such as a single large download, has no other streams to keep moving, so QUIC gives it no HoL benefit at all. Connection-level flow control can also stall every stream when one slow stream holds the shared window.
 
 **Q: How does QUIC achieve 0-RTT connection establishment?**
 **Short:** QUIC reuses a cached session ticket from an earlier handshake to send application data in the very first packet.

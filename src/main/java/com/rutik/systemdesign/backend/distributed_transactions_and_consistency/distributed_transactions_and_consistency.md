@@ -211,9 +211,7 @@ public void placeOrder(Order order) {
 }
 ```
 
-A separate **relay process** polls the `outbox_events` table and publishes to the broker, then marks records as published (or deletes them). The relay guarantees at-least-once delivery; consumers must be idempotent.
-
-**CDC alternative**: Change Data Capture tools (Debezium) tail the database write-ahead log (WAL/binlog) and stream row changes to Kafka without polling. This avoids polling overhead and captures changes with sub-second latency, but adds operational complexity (Kafka Connect cluster, connector configuration, schema registry).
+A separate relay reads the unpublished rows and publishes them to the broker, either by polling the table or by tailing the WAL with a CDC tool such as Debezium. Delivery is at-least-once, so consumers must be idempotent. [Messaging Patterns](../messaging_patterns/messaging_patterns.md) owns the outbox mechanics: the table schema, the polling relay, the Debezium connector and how to choose between them. In a saga, the outbox carries each command or event that moves the saga to its next step (see §6.1).
 
 ### 4.5 Transactional Inbox (Idempotent Consumer)
 
@@ -223,14 +221,7 @@ When a service receives an event, it must process it exactly once. At-least-once
 
 **Pattern**: before processing, attempt to insert the message's idempotency key into an `inbox_events` table within the same transaction that applies the business operation. If the insert fails (duplicate key), skip processing. If both succeed, commit atomically.
 
-```sql
-CREATE TABLE inbox_events (
-    idempotency_key VARCHAR(64) PRIMARY KEY,
-    received_at     TIMESTAMP NOT NULL,
-    processed_at    TIMESTAMP
-);
--- The PRIMARY KEY is already a unique index; a second one only doubles the write cost
-```
+In a saga, a participant can key the inbox on the saga ID plus the step name, so a command that the orchestrator resends after a timeout is also caught. The inbox table, the consumer code and the retention rules are in [Messaging Patterns](../messaging_patterns/messaging_patterns.md).
 
 ### 4.6 Idempotency Keys for API Requests
 
@@ -397,118 +388,43 @@ Debezium tails the WAL/binlog directly instead of polling the outbox table, so t
 
 ## 6. How It Works — Detailed Mechanics
 
-### 6.1 Outbox Pattern with Spring / JPA
+### 6.1 Saga Commands Through the Outbox
+
+Every orchestrator handler in §6.2 changes the saga state and sends the next command. If `send()` published straight to the broker, each handler would be a dual write: a failure between the two leaves the saga state and the commands on the broker out of step. So the `CommandGateway` writes the command to the outbox, inside the transaction the handler already holds.
 
 ```java
-// OutboxEvent entity
-@Entity
-@Table(name = "outbox_events")
-public class OutboxEvent {
-
-    @Id
-    private UUID id;
-
-    @Column(nullable = false)
-    private String eventType;
-
-    @Column(nullable = false, columnDefinition = "TEXT")
-    private String payload;
-
-    @Column(nullable = false)
-    private Instant createdAt;
-
-    @Column(nullable = false)
-    private boolean published;
-
-    @Column
-    private Instant publishedAt;
-
-    // standard constructors, getters, setters
+// BROKEN: publish inside the handler's transaction
+@Transactional
+public void onInventoryReserved(UUID sagaId) {
+    OrderSaga saga = sagaRepository.findById(sagaId).orElseThrow();
+    saga.setState(OrderSagaState.INVENTORY_RESERVED);
+    kafkaTemplate.send("payment-commands", sagaId.toString(),
+        toJson(new ChargePaymentCommand(sagaId, saga.getOrderId())));
+    // send fails after commit: state saved, command lost, saga stuck
+    // commit fails after send: payment charged for a state that was never saved
 }
 
-// Service layer — atomic write of domain entity + outbox record
-@Service
-@RequiredArgsConstructor
-public class OrderService {
-
-    private final OrderRepository orderRepository;
-    private final OutboxEventRepository outboxRepository;
-    private final ObjectMapper objectMapper;
-
-    @Transactional  // single DB transaction — both writes commit or both roll back
-    public Order placeOrder(PlaceOrderRequest request) {
-        Order order = new Order(request.getCustomerId(), request.getItems());
-        orderRepository.save(order);
-
-        OutboxEvent outboxEvent = new OutboxEvent();
-        outboxEvent.setId(UUID.randomUUID());
-        outboxEvent.setEventType("OrderCreated");
-        outboxEvent.setPayload(serialize(order));
-        outboxEvent.setCreatedAt(Instant.now());
-        outboxEvent.setPublished(false);
-        outboxRepository.save(outboxEvent);
-
-        return order;
-    }
-
-    private String serialize(Object obj) {
-        try {
-            return objectMapper.writeValueAsString(obj);
-        } catch (JsonProcessingException e) {
-            throw new RuntimeException("Serialization failed", e);
-        }
-    }
-}
-
-// Relay process — polls outbox and publishes to broker
-@Slf4j
+// FIX: the gateway only inserts an outbox row; the relay publishes after commit
 @Component
 @RequiredArgsConstructor
-public class OutboxRelay {
+public class OutboxCommandGateway implements CommandGateway {
 
-    private final OutboxEventRepository outboxRepository;
-    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final OutboxEventRepository outbox;
+    private final ObjectMapper json;
 
-    @Scheduled(fixedDelay = 500)  // poll every 500ms
-    @Transactional
-    public void publishPendingEvents() {
-        List<OutboxEvent> pending = outboxRepository
-            .findTop100ByPublishedFalseOrderByCreatedAtAsc();
-
-        for (OutboxEvent event : pending) {
-            try {
-                // Since spring-kafka 3.0 send() returns CompletableFuture<SendResult>,
-                // not the removed ListenableFuture — there is no addCallback(). Block
-                // here on purpose: the "published" flag must be set inside THIS
-                // transaction, so it cannot be set from an async producer thread.
-                kafkaTemplate.send("domain-events", event.getId().toString(), event.getPayload())
-                    .get(5, TimeUnit.SECONDS);
-
-                event.setPublished(true);      // managed entity — flushed on commit
-                event.setPublishedAt(Instant.now());
-            } catch (Exception ex) {
-                // Leave published = false; the next poll retries. At-least-once by design.
-                log.error("Failed to publish event {}, will retry next poll", event.getId(), ex);
-            }
-        }
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY) // fail fast if a caller has no transaction
+    public void send(SagaCommand command) {
+        outbox.save(new OutboxEvent(
+            UUID.randomUUID(),
+            command.sagaId().toString(),            // partition key: one saga stays in order
+            command.getClass().getSimpleName(),
+            json.valueToTree(command)));
     }
 }
 ```
 
-```sql
--- Outbox table DDL
-CREATE TABLE outbox_events (
-    id          UUID        PRIMARY KEY,
-    event_type  VARCHAR(100) NOT NULL,
-    payload     TEXT        NOT NULL,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    published   BOOLEAN     NOT NULL DEFAULT FALSE,
-    published_at TIMESTAMPTZ
-);
-
-CREATE INDEX idx_outbox_unpublished ON outbox_events (created_at)
-    WHERE published = FALSE;
-```
+`Propagation.MANDATORY` turns a missing `@Transactional` on a handler into an exception at the first call, instead of a silent dual write. Using the saga ID as the partition key keeps the commands of one saga in order on the broker. The outbox table, the polling relay and the Debezium alternative are in [Messaging Patterns](../messaging_patterns/messaging_patterns.md).
 
 ### 6.2 Saga Orchestrator with Explicit State Machine
 
@@ -604,41 +520,9 @@ public class OrderSagaOrchestrator {
 }
 ```
 
-### 6.3 Idempotent Consumer with Transactional Inbox
+### 6.3 Idempotent Saga Participant
 
-```java
-@Slf4j
-@Service
-@RequiredArgsConstructor
-public class InventoryEventConsumer {
-
-    private final InboxRepository inboxRepository;
-    private final InventoryService inventoryService;
-
-    @KafkaListener(topics = "domain-events", groupId = "inventory-service")
-    @Transactional
-    public void handle(ConsumerRecord<String, String> record) {
-        String idempotencyKey = record.topic() + "-" + record.partition() + "-" + record.offset();
-
-        // Cheap fast path for an obvious redelivery. It is NOT the safety mechanism:
-        // check-then-insert is a race. The PRIMARY KEY on idempotency_key is what
-        // actually prevents double-processing — a concurrent duplicate fails the
-        // save() below with DataIntegrityViolationException and rolls this transaction back.
-        if (inboxRepository.existsByIdempotencyKey(idempotencyKey)) {
-            log.info("Duplicate event, skipping: {}", idempotencyKey);
-            return;
-        }
-
-        // Record the inbox entry and apply business logic in one transaction
-        inboxRepository.save(new InboxEvent(idempotencyKey, Instant.now()));
-        DomainEvent event = deserialize(record.value());
-
-        if ("OrderCreated".equals(event.getType())) {
-            inventoryService.reserve(event.getOrderId(), event.getItems());
-        }
-    }
-}
-```
+Each participant receives saga commands at least once: the relay can publish a row twice, and the orchestrator resends a command after a timeout. So each participant runs the transactional inbox: it inserts a dedup key into an inbox table in the same transaction as its business write, and a duplicate fails the primary key and is skipped. For saga commands, use `sagaId + step` as the key, not `topic-partition-offset`, because a resend from the orchestrator is a new record at a new offset. The consumer code, the race in check-then-insert and the inbox retention rules are in [Messaging Patterns](../messaging_patterns/messaging_patterns.md).
 
 ### 6.4 Broken 2PC vs. Saga Compensation
 
@@ -969,15 +853,15 @@ A saga replaces distributed atomic commits with a sequence of local transactions
 
 In a choreography saga, each service reacts to domain events published by the previous step, with no central coordinator. The workflow emerges from event subscriptions. In an orchestration saga, a central orchestrator explicitly sends commands to each service and receives replies, maintaining the workflow state in a persistent state machine. Choreography favors loose coupling and suits simpler linear flows with 3–4 steps. Orchestration suits complex workflows with many branches, conditional paths, and compensation sequences, because all business logic is in one place and much easier to debug and monitor. That is why complex payment and order-fulfillment workflows usually end up orchestrated — and why AWS Prescriptive Guidance publishes saga *orchestration* (on Step Functions) as its reference pattern for transactions spanning several service-owned databases.
 
-**Q: Why is dual write dangerous and how does the transactional outbox pattern solve it?**
-**Short:** The outbox pattern writes the entity and its event in one local transaction, avoiding the inconsistency a crash between two separate writes causes.
+**Q: Why must a saga orchestrator save its state change and its next command in one local transaction?**
+**Short:** If the state commit and the command publish are two writes, a failure between them leaves the saga stuck or sends a command for a state that was never saved.
 
-Dual write means writing to a database and publishing to a message broker in two separate operations. Any crash between them leaves the two systems inconsistent — the DB committed but the event never published, or the event was published but the DB write was rolled back. The outbox pattern solves this by writing both the domain entity and an `outbox_events` record in a single local ACID database transaction. A separate relay process reads the unpublished outbox records and publishes them to the broker, then marks them published. Because the relay publishes at-least-once and consumers are idempotent, the system achieves effectively-once processing: delivery is still at-least-once, but each event's effect is applied exactly once.
+Each saga transition is a dual write: the orchestrator saves the new state and sends the next command. If it publishes to the broker directly, a failure after the commit loses the command and the saga waits forever in a state that nobody will move, and a failure after the publish sends a command (charge the card) for a state that rolled back. The fix is the transactional outbox: the command goes into an outbox table in the same local transaction as the state change, and a relay publishes it after the commit. Delivery becomes at-least-once, so each participant must deduplicate on saga ID plus step. The relay mechanics (polling or CDC) are in [Messaging Patterns](../messaging_patterns/messaging_patterns.md). §6.1 shows the outbox-backed command gateway.
 
-**Q: What is Change Data Capture (CDC) and how does Debezium work?**
-**Short:** Debezium tails a database's WAL or binlog to publish row-level changes to Kafka, avoiding the need to poll an outbox table.
+**Q: What are compensatable, pivot and retriable steps, and why does the order of saga steps matter?**
+**Short:** Steps before the pivot can be undone, the pivot is the point of no return, and steps after it must be retried until they succeed because nothing can compensate them.
 
-CDC captures every insert, update, and delete from a database by tailing its write-ahead log or binary log — the same log the database uses for replication. Debezium connects as a logical replication client to PostgreSQL — using `pgoutput`, which PostgreSQL 10+ ships natively, or the Protobuf-emitting `decoderbufs` plugin — or as a binlog consumer for MySQL. It reads row-level change events and publishes them to Kafka topics. This means applications do not need to poll an outbox table; Debezium sees each change as the WAL is decoded, so end-to-end lag is bounded by flush plus network rather than by a poll interval. It requires no application code changes for the outbox emit step — only the outbox table structure matters.
+Chris Richardson's saga model sorts steps into three kinds. A compensatable step has an undo action (reserve inventory, release inventory). The pivot step is the go or no-go point: once it commits, the saga must finish, so it is often the step that cannot be undone or is the most likely to fail (charge the card). A retriable step comes after the pivot and must always succeed in the end, so it is retried with backoff and never compensated (send the confirmation, update the read model). The order matters because a step that cannot be undone must not run before a step that can still fail. Put validation and reservations first, the pivot in the middle, and side effects such as emails last. A saga that sends the email in step 2 and charges the card in step 3 must send a second "your order was cancelled" email each time the charge fails.
 
 **Q: What makes a compensating transaction "approximately correct" rather than a true rollback?**
 **Short:** A compensating transaction reverses business effect with a new forward operation, but some side effects like a sent email cannot truly be undone.
@@ -989,10 +873,10 @@ A true database rollback is a physical undo: the exact bytes written are removed
 
 An idempotency key is a client-generated unique identifier (typically UUID v4) attached to a mutating request. The server uses this key to detect and deduplicate retries, returning the original response without reprocessing. Keys should be scoped per operation type (not reused across different endpoint types). They should be stored with the operation's result in a single atomic transaction. Expiry should match the retry window: 24 hours for payment APIs (matching typical client retry timeouts), 7 days for long-running workflows. After expiry, the same key can be used for a genuinely new request. Keys stored without TTL cause unbounded table growth.
 
-**Q: What is the difference between at-least-once, at-most-once, and exactly-once delivery, and how do you achieve each in Kafka?**
-**Short:** Kafka achieves exactly-once internally via idempotent producers and transactions, but exactly-once with external systems needs a transactional inbox.
+**Q: What is the difference between at-least-once, at-most-once, and exactly-once delivery, and why does exactly-once stop at the edge of the broker?**
+**Short:** Kafka transactions make a read-process-write loop exactly-once only inside Kafka, so a write to a database or an HTTP call still needs an idempotent consumer.
 
-At-most-once delivery means messages may be lost but are never duplicated; achieved by committing consumer offsets before processing (`enable.auto.commit=true` with short intervals, or manual pre-processing commit). At-least-once means messages are never lost but may be duplicated; achieved with `acks=all`, `retries=MAX_INT`, and committing offsets only after successful processing. Exactly-once within Kafka is achieved with idempotent producers (`enable.idempotence=true` — enabled by default since Kafka 3.0 when no conflicting config is set; it stamps a producer ID and per-partition sequence number so the broker discards a retried duplicate) and Kafka transactions (`transactional.id`, `isolation.level=read_committed`). End-to-end exactly-once with external systems (databases) requires the transactional inbox pattern because Kafka transactions do not span external systems.
+At-most-once means a message may be lost but is never duplicated: the consumer commits its position before it processes. At-least-once means a message is never lost but may be duplicated: the consumer commits only after processing succeeds, so a crash between the two replays the message. Exactly-once means each message has its effect one time. Kafka can give this inside the cluster, with an idempotent producer and transactions that commit the output records and the consumer offsets together. A Kafka transaction cannot include a database row, a payment API call or an email, so for a saga step that writes outside Kafka the guarantee falls back to at-least-once. The step must then be idempotent, which is the job of the transactional inbox (§4.5). The producer and consumer settings for each mode are in [Kafka Deep Dive](../kafka_deep_dive/kafka_deep_dive.md).
 
 **Q: How do you handle a saga that is stuck in the compensating state?**
 **Short:** Alert on sagas stuck compensating past a threshold, give operators a console to retry or mark FAILED, and never silently drop compensation failures.
@@ -1004,20 +888,20 @@ First, all compensation commands must be sent to queues with configured dead-let
 
 Causal consistency guarantees that if operation B is causally dependent on operation A (B happened after A, and B's author saw A's result), then all observers see A before B. It is not sufficient when independent concurrent writes must be reconciled — causal consistency does not impose an order on causally unrelated operations. Example: if user A and user B both independently update their profile photos at the same time, causal consistency does not guarantee all nodes see these updates in the same order. For applications requiring a global total order of operations (financial ledgers, counter increments), linearizability or sequential consistency is required, at higher latency cost.
 
-**Q: How does the transactional inbox prevent double-processing in a Kafka consumer?**
-**Short:** The consumer inserts the message key into an inbox table alongside the business write in one transaction, so redeliveries hit a unique-constraint skip.
+**Q: What should a saga participant do when the compensation for a step arrives before the step itself?**
+**Short:** Record that the step was cancelled and do nothing else, so the late forward command finds the marker and is rejected instead of applied.
 
-The consumer inserts the message's idempotency key into an `inbox_events` table inside the same transaction as the business write, so a redelivery hits the unique constraint and is skipped. The key is derived from topic + partition + offset. If the insert succeeds and the business operation succeeds, both commit atomically. If the message is redelivered (consumer rebalance, retry), the insert fails with a unique constraint violation; the consumer catches this exception and skips processing. Because the inbox insert and business operation are in the same local transaction, there is no window where one can commit without the other.
+This happens when the orchestrator times out a step and starts compensating while the forward command is still delayed in a queue or a retry. If the participant treats "release inventory for saga 42" as a no-op because nothing is reserved, the delayed "reserve inventory for saga 42" then arrives and reserves stock that no saga will ever release. The fix is to store a cancellation marker for `sagaId + step` when a compensation finds no forward effect, in the same table the inbox uses. When the forward command arrives, the participant sees the marker and skips it, then replies so the orchestrator can close the step. The compensation stays idempotent and the forward step becomes safe to deliver late.
 
 **Q: Why are sagas described as ACD, and how do microservices deal with their lack of isolation?**
 **Short:** Sagas keep Atomicity, Consistency and Durability but expose intermediate state, so services use semantic locking or optimistic versioning to compensate for lost isolation.
 
 Sagas are called ACD because they keep Atomicity, Consistency and Durability but drop Isolation. Each step is a local transaction that commits immediately, so intermediate state is visible to other requests before the saga finishes. Unlike a database transaction running at SERIALIZABLE isolation, there is no saga-level isolation. This creates anomalies: a second request might read the inventory reservation made in step 2 of a saga, but the saga later compensates step 2 (reverses the reservation). The second request made a decision based on state that no longer exists — a "dirty read" at the saga level. Mitigations include: semantic locking (reserving records with a PENDING status that other operations treat as unavailable), optimistic locking with version numbers, and commutative operations that are safe to reorder.
 
-**Q: Compare the operational complexity of Debezium CDC outbox vs. polling outbox.**
-**Short:** Polling outbox needs only a scheduled job, while Debezium CDC needs Kafka Connect infrastructure but removes the poll interval from latency.
+**Q: Should a saga orchestrator call participants over synchronous HTTP or send commands through a broker?**
+**Short:** Send commands through an outbox and a broker, because a synchronous call inside a saga step is a dual write and couples the saga to every participant being up.
 
-The polling outbox is simpler to operate: one scheduled job, no external infrastructure beyond the existing DB and broker. It introduces polling latency (500ms to 5s typical), load on the DB with repeated queries, and potential for stale reads if the partial index is not properly maintained. Debezium CDC requires Kafka Connect infrastructure — distributed mode with more than one worker, since two is the documented minimum for fault tolerance, and a replication factor of 3 on the `connect-configs`/`connect-offsets`/`connect-status` internal topics, which is the number Confluent's own production examples use (do not confuse that replication factor with a worker count) — plus connector management, schema registry for Avro/Protobuf serialization, WAL retention configuration (PostgreSQL `wal_level=logical`, `max_replication_slots`, `max_wal_senders`), and slot lag monitoring (unbounded WAL growth if the slot consumer falls behind). In exchange, Debezium removes the poll interval from the latency budget entirely, adds no polling load on the DB, and supports any table change not just the outbox. Choose polling for simplicity and low volume; choose CDC for latency-sensitive, high-volume, or multi-table change capture.
+A synchronous HTTP call from inside an orchestrator transaction has the same failure as a direct broker publish: the call can succeed while the local commit fails, or the reverse, and a timeout does not tell you which side effect happened. It also couples the saga to each participant being up at that moment, so one slow service blocks every saga thread waiting on it. Commands through an outbox and a broker survive a participant outage: the command waits in the queue and the saga resumes when the participant returns. If a participant only offers HTTP (a payment provider, for example), save the intent first, make the call from a worker outside the saga transaction, send an idempotency key so a retry cannot charge twice, and feed the result back as a reply event. The relay choice for the outbox, polling or CDC, is in [Messaging Patterns](../messaging_patterns/messaging_patterns.md).
 
 **Q: What is semantic locking in the context of sagas, and give a concrete example?**
 **Short:** Semantic locking marks a record with a pending status field so concurrent sagas treat it as unavailable without a database-level lock.

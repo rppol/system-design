@@ -79,21 +79,21 @@ The three columns run independently top-to-bottom (Phase 1/4/7, Phase 2/5/8, Pha
      `python3 game/extract.py --write-paths`. A file on disk that is missing from this
      block, or listed here and absent from disk, FAILS `extract.py --strict`.
 osi_model_and_networking
-  osi_model_and_networking.md  -
+  osi_model_and_networking.md  senior, principal
 tcp_ip_deep_dive
   tcp_ip_deep_dive.md  senior, principal
 udp_and_quic
-  udp_and_quic.md  -
+  udp_and_quic.md  senior, principal
 http_protocols
   http_protocols.md  senior, principal
-  transport_security_frontier.md  senior, principal
+  transport_security_frontier.md  principal
 rest_api_design
   rest_api_design.md  senior, principal
 grpc_and_protobuf
   grpc_and_protobuf.md  senior, principal
   connect_and_browser_rpc.md  senior, principal
 graphql
-  graphql.md  -
+  graphql.md  principal
 websockets_and_sse
   websockets_and_sse.md  senior, principal
 performance_profiling
@@ -127,7 +127,7 @@ backend_security_owasp
   backend_security_owasp.md  senior, principal
 auth_and_authorization_systems
   auth_and_authorization_systems.md  senior, principal
-  authorization_frontier.md  senior, principal
+  authorization_frontier.md  principal
 privacy_engineering_and_data_lifecycle
   privacy_engineering_and_data_lifecycle.md  principal
 backend_testing_strategies
@@ -137,7 +137,7 @@ load_and_performance_testing
 chaos_engineering
   chaos_engineering.md  principal
 event_driven_fundamentals
-  event_driven_fundamentals.md  principal
+  event_driven_fundamentals.md  senior, principal
 kafka_deep_dive
   kafka_deep_dive.md  senior, principal
 rabbitmq_deep_dive
@@ -148,14 +148,14 @@ event_sourcing_and_cqrs
 messaging_patterns
   messaging_patterns.md  senior, principal
 microservices_fundamentals
-  microservices_fundamentals.md  principal
+  microservices_fundamentals.md  senior, principal
 modular_monolith_and_service_boundaries
   modular_monolith_and_service_boundaries.md  principal
 api_gateway_patterns
-  api_gateway_patterns.md  principal
+  api_gateway_patterns.md  senior, principal
   gateway_api_and_modern_proxies.md  principal
 service_mesh_and_service_discovery
-  service_mesh_and_service_discovery.md  principal
+  service_mesh_and_service_discovery.md  senior, principal
   ambient_mesh_and_workload_identity.md  principal
 distributed_system_operational_patterns
   distributed_system_operational_patterns.md  senior, principal
@@ -198,7 +198,7 @@ latency_budgets_and_slo_math
 tail_latency_and_fan_out
   tail_latency_and_fan_out.md  senior, principal
 queueing_theory_for_capacity
-  queueing_theory_for_capacity.md  principal
+  queueing_theory_for_capacity.md  senior, principal
 benchmarking_methodology
   benchmarking_methodology.md  senior, principal
 off_cpu_and_ebpf_analysis
@@ -221,12 +221,14 @@ This section is exhaustive by design — 56 modules across 9 phases, from OSI-la
 The complete curriculum in the order above — see [9-Phase Learning Path](#9-phase-learning-path). Use it for genuine mastery: every networking layer (OSI, TCP/IP, UDP/QUIC), the full API surface (GraphQL, WebSockets/SSE, file uploads), the twelve-module performance-engineering cluster, database migrations, search integration and the full database-types survey, privacy engineering, the six testing and quality modules, event sourcing/CQRS, batch jobs, messaging patterns, webhooks and email delivery, modular monoliths, service mesh, and container/deployment patterns. Nothing is dropped.
 
 <!-- study-path-table senior -->
-### Senior Path (40 modules)
+### Senior Path (47 modules)
 
 | # | Module | Files |
 |---|--------|-------|
+| 1 | [osi_model_and_networking](osi_model_and_networking/osi_model_and_networking.md) | module page only |
 | 2 | [tcp_ip_deep_dive](tcp_ip_deep_dive/tcp_ip_deep_dive.md) | module page only |
-| 4 | [http_protocols](http_protocols/http_protocols.md) | 2 files |
+| 3 | [udp_and_quic](udp_and_quic/udp_and_quic.md) | module page only |
+| 4 | [http_protocols](http_protocols/http_protocols.md) | module page only |
 | 5 | [rest_api_design](rest_api_design/rest_api_design.md) | module page only |
 | 6 | [grpc_and_protobuf](grpc_and_protobuf/grpc_and_protobuf.md) | 2 files |
 | 8 | [api_contracts_and_schema_governance](api_contracts_and_schema_governance/api_contracts_and_schema_governance.md) | module page only |
@@ -234,6 +236,7 @@ The complete curriculum in the order above — see [9-Phase Learning Path](#9-ph
 | 10 | [file_upload_and_media_handling](file_upload_and_media_handling/file_upload_and_media_handling.md) | module page only |
 | 11 | [performance_engineering_method](performance_engineering_method/performance_engineering_method.md) | module page only |
 | 13 | [tail_latency_and_fan_out](tail_latency_and_fan_out/tail_latency_and_fan_out.md) | module page only |
+| 14 | [queueing_theory_for_capacity](queueing_theory_for_capacity/queueing_theory_for_capacity.md) | module page only |
 | 15 | [benchmarking_methodology](benchmarking_methodology/benchmarking_methodology.md) | module page only |
 | 16 | [performance_profiling](performance_profiling/performance_profiling.md) | module page only |
 | 17 | [off_cpu_and_ebpf_analysis](off_cpu_and_ebpf_analysis/off_cpu_and_ebpf_analysis.md) | module page only |
@@ -251,11 +254,12 @@ The complete curriculum in the order above — see [9-Phase Learning Path](#9-ph
 | 30 | [rate_limiting_in_depth](rate_limiting_in_depth/rate_limiting_in_depth.md) | module page only |
 | 32 | [observability_and_monitoring](observability_and_monitoring/observability_and_monitoring.md) | 2 files |
 | 33 | [backend_security_owasp](backend_security_owasp/backend_security_owasp.md) | module page only |
-| 34 | [auth_and_authorization_systems](auth_and_authorization_systems/auth_and_authorization_systems.md) | 2 files |
+| 34 | [auth_and_authorization_systems](auth_and_authorization_systems/auth_and_authorization_systems.md) | module page only |
 | 36 | [backend_testing_strategies](backend_testing_strategies/backend_testing_strategies.md) | module page only |
 | 37 | [load_and_performance_testing](load_and_performance_testing/load_and_performance_testing.md) | module page only |
 | 38 | [workload_characterization_and_load_modelling](workload_characterization_and_load_modelling/workload_characterization_and_load_modelling.md) | module page only |
 | 40 | [performance_incident_playbook](performance_incident_playbook/performance_incident_playbook.md) | module page only |
+| 42 | [event_driven_fundamentals](event_driven_fundamentals/event_driven_fundamentals.md) | module page only |
 | 43 | [kafka_deep_dive](kafka_deep_dive/kafka_deep_dive.md) | module page only |
 | 44 | [rabbitmq_deep_dive](rabbitmq_deep_dive/rabbitmq_deep_dive.md) | 2 files |
 | 46 | [durable_execution_and_workflows](durable_execution_and_workflows/durable_execution_and_workflows.md) | module page only |
@@ -263,34 +267,40 @@ The complete curriculum in the order above — see [9-Phase Learning Path](#9-ph
 | 48 | [messaging_patterns](messaging_patterns/messaging_patterns.md) | module page only |
 | 49 | [webhooks_and_event_delivery](webhooks_and_event_delivery/webhooks_and_event_delivery.md) | module page only |
 | 50 | [email_and_notification_delivery](email_and_notification_delivery/email_and_notification_delivery.md) | module page only |
+| 51 | [microservices_fundamentals](microservices_fundamentals/microservices_fundamentals.md) | module page only |
 | 53 | [container_and_deployment_patterns](container_and_deployment_patterns/container_and_deployment_patterns.md) | module page only |
+| 54 | [api_gateway_patterns](api_gateway_patterns/api_gateway_patterns.md) | module page only |
+| 55 | [service_mesh_and_service_discovery](service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) | module page only |
 | 56 | [distributed_system_operational_patterns](distributed_system_operational_patterns/distributed_system_operational_patterns.md) | module page only |
 
-**Not in this path** (16 of 56, Full Path only): `osi_model_and_networking`, `udp_and_quic`, `graphql`, `latency_budgets_and_slo_math`, `queueing_theory_for_capacity`, `database_types_deep_dive`, `multi_tenancy_and_isolation`, `privacy_engineering_and_data_lifecycle`, `performance_regression_detection`, `chaos_engineering`, `event_driven_fundamentals`, `event_sourcing_and_cqrs`, `microservices_fundamentals`, `modular_monolith_and_service_boundaries`, `api_gateway_patterns`, `service_mesh_and_service_discovery`
+**Not in this path** (9 of 56, Full Path only): `graphql`, `latency_budgets_and_slo_math`, `database_types_deep_dive`, `multi_tenancy_and_isolation`, `privacy_engineering_and_data_lifecycle`, `performance_regression_detection`, `chaos_engineering`, `event_sourcing_and_cqrs`, `modular_monolith_and_service_boundaries`
 <!-- /study-path-table -->
 
 A ruthless cut to what a **senior backend engineering interview** actually probes — the protocols, performance levers, database internals, resilience patterns, security, and distributed-systems building blocks that come up in nearly every loop. Same learning order, a strict subset of the Full Path. Each group below says why it earns senior time.
 
 | Group | Why it's tested |
 |-------|-----------------|
-| Protocols & API Design | HTTP/2 vs /3, TLS handshakes, idempotency, versioning, and REST-vs-RPC tradeoffs open almost every backend screen |
-| Performance Engineering | Pool sizing formulas, cache stampede, and thread-pool sizing are the "why is prod slow at 3 AM" questions every senior candidate must answer |
+| Networking, Protocols & API Design | MTU black holes, NAT port exhaustion, DNS TTLs, L4 vs L7 load balancers, HTTP/2 vs /3, TLS handshakes, idempotency, versioning, and REST-vs-RPC tradeoffs open almost every backend screen |
+| Performance Engineering | Pool sizing formulas, cache stampede, thread-pool sizing, and why latency climbs fast past 80% utilization are the "why is prod slow at 3 AM" questions every senior candidate must answer |
 | Database Engineering | B+tree/MVCC internals, N+1 detection, and 2PC-vs-Saga are the deepest, highest-frequency backend-specific probes |
 | Resilience & Observability | Circuit breaker states, token bucket vs sliding window, and metrics/logs/traces separate "writes code" from "operates a system" |
 | Security | OWASP Top 10, JWT/OAuth2 internals, and RBAC vs ABAC are near-universal, regardless of company or stack |
 | Testing & Quality | Spring test slices, Testcontainers, contract tests, coordinated omission and performance-incident triage are the day-to-day test and on-call skills |
-| Event-Driven Architecture | The outbox, DLQ replay, poison pills, Kafka EOS and rebalancing, and workflow determinism in a durable-execution engine are what break first in an async pipeline |
-| Operating Services | Graceful shutdown on Kubernetes, correlation IDs across async hops, feature-flag kill switches and rollout strategies are what you debug during a bad deploy |
+| Event-Driven Architecture | Events vs commands, schema compatibility modes, the outbox, DLQ replay, poison pills, Kafka EOS and rebalancing, and workflow determinism in a durable-execution engine are what break first in an async pipeline |
+| Operating Services | Service decomposition basics, gateway and service discovery mechanics, graceful shutdown on Kubernetes, correlation IDs across async hops, feature-flag kill switches and rollout strategies are what you debug during a bad deploy |
 
 <!-- study-path-table principal -->
-### Principal Path (53 modules)
+### Principal Path (56 modules)
 
 | # | Module | Files |
 |---|--------|-------|
+| 1 | [osi_model_and_networking](osi_model_and_networking/osi_model_and_networking.md) | module page only |
 | 2 | [tcp_ip_deep_dive](tcp_ip_deep_dive/tcp_ip_deep_dive.md) | module page only |
+| 3 | [udp_and_quic](udp_and_quic/udp_and_quic.md) | module page only |
 | 4 | [http_protocols](http_protocols/http_protocols.md) | 2 files |
 | 5 | [rest_api_design](rest_api_design/rest_api_design.md) | module page only |
 | 6 | [grpc_and_protobuf](grpc_and_protobuf/grpc_and_protobuf.md) | 2 files |
+| 7 | [graphql](graphql/graphql.md) | module page only |
 | 8 | [api_contracts_and_schema_governance](api_contracts_and_schema_governance/api_contracts_and_schema_governance.md) | module page only |
 | 9 | [websockets_and_sse](websockets_and_sse/websockets_and_sse.md) | module page only |
 | 10 | [file_upload_and_media_handling](file_upload_and_media_handling/file_upload_and_media_handling.md) | module page only |
@@ -340,11 +350,9 @@ A ruthless cut to what a **senior backend engineering interview** actually probe
 | 54 | [api_gateway_patterns](api_gateway_patterns/api_gateway_patterns.md) | 2 files |
 | 55 | [service_mesh_and_service_discovery](service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) | 2 files |
 | 56 | [distributed_system_operational_patterns](distributed_system_operational_patterns/distributed_system_operational_patterns.md) | module page only |
-
-**Not in this path** (3 of 56, Full Path only): `osi_model_and_networking`, `udp_and_quic`, `graphql`
 <!-- /study-path-table -->
 
-The Principal Path is the whole Senior Path plus the judgment calls a staff backend engineer owns: which protocol and consistency model a system can afford, how it degrades under partial failure, and what you tell a team **not** to build. It leaves out only `osi_model_and_networking`, `udp_and_quic` and `graphql`.
+The Principal Path is the whole Senior Path plus the judgment calls a staff backend engineer owns: which protocol and consistency model a system can afford, how it degrades under partial failure, and what you tell a team **not** to build. It holds all 56 modules and every file in the section. The nine modules that Senior leaves out are judgment material: GraphQL against REST and gRPC, latency budgets, the database-types survey, multi-tenancy, privacy engineering, regression detection, chaos engineering, event sourcing and service boundaries.
 
 ---
 
@@ -383,15 +391,15 @@ The highest-frequency backend *knowledge* questions mapped to the module that an
 
 ## Study Plan
 
-A 5-week plan over the Senior Path. Each week pairs modules with one case study to rehearse the "design X" format.
+A 5-week plan over a subset of the Senior Path. Each week pairs Senior modules with one Senior case study to rehearse the "design X" format. For the principal capstones, add [Design a Microservices Migration](case_studies/design_microservices_migration/design_microservices_migration.md) and [Design an Event-Driven Order System](case_studies/design_event_driven_order_system/design_event_driven_order_system.md) after week 5.
 
 | Week | Focus | Modules | Case study |
 |------|-------|---------|------------|
 | 1 | Protocols & API Design | HTTP Protocols, REST API Design, gRPC & Protobuf | [Design a Booking System](case_studies/design_booking_system/design_booking_system.md) (idempotency keys + optimistic concurrency) |
 | 2 | Performance Engineering | Connection Pooling Deep Dive, Caching Strategies Deep Dive, Async & Concurrency Patterns | [Design a Feed Service](case_studies/design_feed_service/design_feed_service.md) (Redis caching + fan-out under concurrent load) |
 | 3 | Database & Distributed Transactions | Database Internals & Indexing, Query Optimization, Distributed Transactions & Consistency | [Design a Payment Processor](case_studies/design_payment_processor/design_payment_processor.md) (Saga orchestration + outbox pattern) |
-| 4 | Resilience, Observability & Security | Fault Tolerance Patterns, Rate Limiting In Depth, Observability & Monitoring, Backend Security & OWASP, Auth & Authorization Systems | [Design a Microservices Migration](case_studies/design_microservices_migration/design_microservices_migration.md) (circuit breakers, rate limits, and auth translation guard the cutover) |
-| 5 | Event-Driven Architecture & Operating Services | Kafka Deep Dive, Messaging Patterns, Durable Execution & Workflows, Distributed System Operational Patterns | [Design an Event-Driven Order System](case_studies/design_event_driven_order_system/design_event_driven_order_system.md) (Kafka EOS + CQRS + outbox + DLQ capstone) |
+| 4 | Resilience, Observability & Security | Fault Tolerance Patterns, Rate Limiting In Depth, Observability & Monitoring, Backend Security & OWASP, Auth & Authorization Systems | [Design a Rate Limiter Service](case_studies/design_rate_limiter_service/design_rate_limiter_service.md) (Redis Lua token bucket, fail-open vs fail-closed per caller class, per-tenant tiers) |
+| 5 | Event-Driven Architecture & Operating Services | Kafka Deep Dive, Messaging Patterns, Durable Execution & Workflows, Distributed System Operational Patterns | [Design a Webhook Delivery Service](case_studies/design_webhook_delivery_service/design_webhook_delivery_service.md) (outbox dispatch, retry ladders, dead letters, per-endpoint isolation) |
 
 ---
 
@@ -403,7 +411,7 @@ The **Q&As** column is the module total: the module page plus every deep-dive su
 
 | Module | Topic | Q&As | Difficulty |
 |--------|-------|------|------------|
-| [OSI Model & Networking](osi_model_and_networking/osi_model_and_networking.md) | 7 layers, TCP/IP mapping, packet encapsulation, ARP, NAT, MTU | 15 | Intermediate |
+| [OSI Model & Networking](osi_model_and_networking/osi_model_and_networking.md) | 7 layers, TCP/IP mapping, packet encapsulation, ARP, NAT, MTU | 19 | Intermediate |
 | [TCP/IP Deep Dive](tcp_ip_deep_dive/tcp_ip_deep_dive.md) | 3-way handshake, congestion control, TIME_WAIT, socket tuning | 19 | Advanced |
 | [UDP & QUIC](udp_and_quic/udp_and_quic.md) | UDP characteristics, QUIC 0-RTT, HTTP/3, DTLS | 18 | Intermediate |
 | [HTTP Protocols](http_protocols/http_protocols.md) | HTTP/1.1 vs /2 vs /3, TLS 1.3, ALPN, SNI, HSTS; `transport_security_frontier.md` | 34 | Intermediate |
@@ -497,7 +505,7 @@ The **Q&As** column is the module total: the module page plus every deep-dive su
 |--------|-------|------|------------|
 | [Microservices Fundamentals](microservices_fundamentals/microservices_fundamentals.md) | Decomposition, bounded contexts, data ownership, strangler fig | 15 | Intermediate |
 | [Modular Monolith & Service Boundaries](modular_monolith_and_service_boundaries/modular_monolith_and_service_boundaries.md) | Boundary vs deployment unit, enforcing module boundaries, data ownership, API composition and BFF, co-change analysis, when and how to extract a service | 18 | Expert |
-| [Container & Deployment Patterns](container_and_deployment_patterns/container_and_deployment_patterns.md) | 12-factor, Docker multi-stage, Kubernetes strategies, HPA, PDB | 16 | Advanced |
+| [Container & Deployment Patterns](container_and_deployment_patterns/container_and_deployment_patterns.md) | 12-factor, Docker multi-stage, Kubernetes strategies, health probes, HPA, PDB | 20 | Advanced |
 | [API Gateway Patterns](api_gateway_patterns/api_gateway_patterns.md) | Gateway responsibilities, BFF, Spring Cloud Gateway, Kong; `gateway_api_and_modern_proxies.md` | 31 | Advanced |
 | [Service Mesh & Service Discovery](service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) | Istio/Envoy, mTLS, service discovery mechanisms, health probes; `ambient_mesh_and_workload_identity.md` | 33 | Advanced |
 | [Distributed System Operational Patterns](distributed_system_operational_patterns/distributed_system_operational_patterns.md) | Bulkhead, sidecar, ACL, correlation ID, feature flags, graceful shutdown | 19 | Advanced |
@@ -565,14 +573,14 @@ Concrete numbers appear throughout modules. Quick reference:
 
 | Topic | Number |
 |-------|--------|
-| TCP TIME_WAIT | 2*MSL = 60–240s; tcp_tw_reuse=1 to recycle |
+| TCP TIME_WAIT | 60s on Linux (hardcoded `TCP_TIMEWAIT_LEN`); 2*MSL = 240s per RFC 9293; tcp_tw_reuse=1 to recycle |
 | HikariCP pool formula | (core_count * 2) + effective_spindle_count |
 | Kafka linger.ms default | 5 ms; raise to 10-50 ms for throughput |
 | Kafka batch.size default | 16384 bytes (16 KB) |
 | Kafka max.poll.records | 500 |
 | Kafka acks default | all, with idempotence on by default |
 | Circuit breaker defaults | failureRateThreshold=50%, waitDurationInOpenState=60s, slidingWindowSize=100 |
-| HTTP/2 max concurrent streams | 100 (default SETTINGS_MAX_CONCURRENT_STREAMS) |
+| HTTP/2 max concurrent streams | No initial limit on SETTINGS_MAX_CONCURRENT_STREAMS; RFC 9113 recommends at least 100; nginx default 128 |
 | gRPC max message size | 4 MB receive (default); unlimited send |
 | Redis default max connections | 10,000 |
 | k6 common API SLO | p99 < 200ms |

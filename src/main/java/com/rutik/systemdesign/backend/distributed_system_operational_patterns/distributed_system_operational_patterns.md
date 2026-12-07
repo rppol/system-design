@@ -125,111 +125,7 @@ flowchart TD
 
 ### Bulkhead with Resilience4j
 
-```java
-@Configuration
-public class BulkheadConfig {
-
-    @Bean
-    public ThreadPoolBulkheadRegistry bulkheadRegistry() {
-        // Thread pool bulkhead for Payment service calls
-        ThreadPoolBulkheadConfig paymentConfig = ThreadPoolBulkheadConfig.custom()
-            .maxThreadPoolSize(10)
-            .coreThreadPoolSize(5)
-            .queueCapacity(20)              // queue 20 requests when all threads busy
-            .keepAliveDuration(Duration.ofMillis(20))
-            .build();
-
-        // Thread pool bulkhead for Inventory service calls (separate pool)
-        ThreadPoolBulkheadConfig inventoryConfig = ThreadPoolBulkheadConfig.custom()
-            .maxThreadPoolSize(10)
-            .coreThreadPoolSize(5)
-            .queueCapacity(10)
-            .build();
-
-        return ThreadPoolBulkheadRegistry.of(Map.of(
-            "paymentService", paymentConfig,
-            "inventoryService", inventoryConfig
-        ));
-    }
-}
-
-@Service
-@RequiredArgsConstructor
-public class OrderService {
-
-    private final PaymentClient paymentClient;
-    private final ThreadPoolBulkheadRegistry bulkheadRegistry;
-
-    public CompletableFuture<PaymentResult> processPayment(PaymentRequest request) {
-        // (name, configName): bulkhead(name) alone would use the default config
-        ThreadPoolBulkhead paymentBulkhead = bulkheadRegistry.bulkhead("paymentService", "paymentService");
-
-        // decorateSupplier returns Supplier<CompletionStage<T>>, and get() throws
-        // BulkheadFullException synchronously when the pool and queue are full
-        try {
-            return ThreadPoolBulkhead.decorateSupplier(paymentBulkhead,
-                    () -> paymentClient.charge(request))
-                .get()
-                .toCompletableFuture();
-        } catch (BulkheadFullException e) {
-            return CompletableFuture.completedFuture(PaymentResult.degraded("Payment service busy"));
-        }
-    }
-}
-```
-
-#### Sizing those numbers instead of guessing them
-
-The three knobs above are not independent — together they set exactly how much Payment traffic
-can be alive at once, and Little's Law tells you what that number should be:
-
-```
-bulkhead capacity      = maxThreadPoolSize + queueCapacity
-required concurrency   = call_rate x call_latency        (Little's Law)
-sustained throughput   = maxThreadPoolSize / call_latency
-```
-
-**Put simply.** "A bulkhead is sized in *concurrent calls*, not in requests per second — and
-concurrent calls is your call rate multiplied by how long the dependency takes." That
-multiplication is the whole point: the same 200 RPS needs 10 threads against a fast dependency
-and 40 against a slow one, so a bulkhead sized off traffic volume alone is wrong by whatever
-factor the dependency's latency happens to be.
-
-| Symbol | What it is |
-|--------|------------|
-| `maxThreadPoolSize` | Threads that can be *executing* a Payment call. `10` above |
-| `queueCapacity` | Calls allowed to *wait* for a thread. `20` for payment, `10` for inventory |
-| capacity | `max + queue`. Past this, `BulkheadFullException` fires immediately |
-| `call_rate` | Calls per second this service makes to that one dependency |
-| `call_latency` | Round-trip seconds per call. The dependency's p95, not its p50 |
-
-**Walk one example.** 200 RPS of orders, each making one Payment call:
-
-```
-                        healthy Payment        degraded Payment
-                        (50 ms per call)       (200 ms per call)
-  ---------------------------------------------------------------
-  required concurrency   200 x 0.050 = 10       200 x 0.200 = 40
-  configured threads              10                     10
-  verdict                    exactly fits         4x over capacity
-
-  Capacity of the configured pool = 10 threads + 20 queued = 30 in flight.
-  Sustained throughput of 10 threads at 200 ms = 10 / 0.2 = 50 calls/s.
-  So at 200 RPS arriving and 50/s draining, the 20-slot queue fills in
-  20 / (200 - 50) = 0.13 s, and everything after that fails fast.
-```
-
-That fail-fast is the bulkhead working, not breaking: the alternative is 200 threads of the
-Tomcat pool all parked on a 200ms Payment call, at which point the *order listing* endpoint —
-which never touches Payment — starts timing out too. The bulkhead trades "Payment is degraded"
-for "everything is degraded."
-
-**Why under-sizing produces fake outages.** Run the same arithmetic at a real peak of 12
-concurrent calls against `maxThreadPoolSize = 10`: `(12 - 10) / 12 = 16.7%` of perfectly healthy
-Payment requests get rejected, and the dashboard shows a 16.7% availability drop that Payment
-Service had nothing to do with. Measure actual peak concurrency from traces and size to
-`12 x 1.2 = 14.4`, i.e. 15 threads — and alert on `BulkheadFullException` rate separately from
-downstream 5xx, or you cannot tell a self-inflicted rejection from a real dependency failure.
+[Fault Tolerance Patterns](../fault_tolerance_patterns/fault_tolerance_patterns.md) owns the bulkhead: the semaphore and thread pool configs, how to choose between them, and how to size a pool from `call_rate x call_latency`. In this module the bulkhead is the resource partition behind the other patterns. Give each downstream dependency its own `ThreadPoolBulkhead` (Payment and Inventory in separate pools), catch `BulkheadFullException` at the call site, and return a degraded answer, so a slow Payment Service fills only the payment pool and the order listing endpoint keeps its Tomcat threads.
 
 ### Sidecar Pattern in Kubernetes
 
@@ -549,6 +445,8 @@ The community Unleash provider (`dev.openfeature.contrib.providers:unleash`) is 
 
 ### Graceful Shutdown
 
+[Container & Deployment Patterns](../container_and_deployment_patterns/container_and_deployment_patterns.md) owns the pod lifecycle and the probes. This section covers the application side: what Spring Boot and your `@PreDestroy` hooks do inside the termination budget.
+
 ```java
 // Spring Boot 4.1 — graceful shutdown is the default for every embedded server.
 // Set server.shutdown=immediate to opt out; tune the grace period with:
@@ -687,7 +585,7 @@ Do NOT use too many feature flags simultaneously — each flag doubles the code 
 
 ## 10. Common Pitfalls
 
-**Forgetting preStop hook in Kubernetes**: Without a preStop sleep, Kubernetes sends SIGTERM at the same time as removing the pod from Service endpoints. iptables rules take 1-2 seconds to propagate. During this window, the load balancer continues routing traffic to the terminating pod, which immediately closes connections. Active requests get connection reset errors. Fix: add `preStop: sleep 5` to allow iptables to propagate before the process starts shutting down.
+**Forgetting preStop hook in Kubernetes**: Without a preStop sleep, Kubernetes sends SIGTERM at the same time as removing the pod from Service endpoints. iptables rules take 1-2 seconds to propagate. During this window, the load balancer continues routing traffic to the terminating pod, which immediately closes connections. Active requests get connection reset errors. Fix: add a preStop sleep of 5 to 10 seconds (5 s in §6), sized to your measured endpoint propagation time, so iptables updates finish before the process starts shutting down.
 
 **Strangler fig with shared database**: A team extracted the Inventory service but left it reading from the monolith's database to avoid data migration work. Now two services share one DB — the worst anti-pattern. When the monolith does a schema migration, the Inventory service breaks. Fix: data must move with the service; use CDC (Debezium) to sync data from monolith DB to inventory DB during the transition period, then cut over.
 
@@ -719,15 +617,15 @@ Do NOT use too many feature flags simultaneously — each flag doubles the code 
 
 ## 12. Interview Questions with Answers
 
-**Q: What is the bulkhead pattern and how does it differ from a circuit breaker?**
-**Short:** A bulkhead isolates resources per dependency to limit blast radius, while a circuit breaker detects and stops calls to a failing one.
+**Q: Why must you not retry in both the application and its ambassador or sidecar proxy?**
+**Short:** Retries at two layers multiply, so three app attempts through a proxy that also tries three times send nine calls to a dependency that is already failing.
 
-The bulkhead pattern isolates resources to prevent a failure in one area from exhausting resources needed by other areas. In software, this means separate thread pools or connection pools per downstream service. If one dependency is slow, only its thread pool fills up; other dependencies remain available. A circuit breaker monitors failure rates for a specific dependency and opens (stops sending requests) when the failure rate exceeds a threshold. They complement each other: circuit breakers detect and stop failures, bulkheads limit the blast radius when failures do occur. Use both: circuit breaker for fast failure detection, bulkhead for resource isolation.
+An ambassador or a mesh sidecar often has its own retry policy, and the application client has one too. The attempts multiply: 3 attempts in the app times 3 attempts in the proxy is 9 calls per user request, and each hop in a call chain multiplies again. When the dependency is slow because it is overloaded, this turns a small error rate into a retry storm that keeps it down. Pick one layer to retry, usually the proxy for idempotent calls because the policy is then the same for every language, and set the other layer to one attempt. Keep the timeouts in step too: the app timeout must be longer than the proxy's total retry time, or the app gives up while the proxy is still retrying. [Fault Tolerance Patterns](../fault_tolerance_patterns/fault_tolerance_patterns.md) covers retry budgets and backoff with jitter.
 
 **Q: What is the strangler fig pattern and what are the key implementation steps?**
 **Short:** The strangler fig pattern routes traffic through a facade to gradually extract functionality into new services until the monolith is decommissioned.
 
-The strangler fig pattern incrementally replaces a monolith by building new functionality as separate services and routing traffic to them, gradually strangling the monolith. Steps: (1) introduce a facade (API gateway or reverse proxy) in front of the monolith — all traffic routes through it to the monolith initially; (2) identify the first bounded context to extract (choose high-value, low-coupling); (3) build the new service independently with its own data store; (4) route specific paths/features to the new service via the gateway; (5) migrate data using CDC sync during the parallel-run period; (6) cut over and decommission monolith code. Critical: each step must be independently rollbackable (change routing back at the gateway).
+The strangler fig pattern incrementally replaces a monolith by building new functionality as separate services and routing traffic to them, gradually strangling the monolith. Steps: (1) introduce a facade (API gateway or reverse proxy) in front of the monolith — all traffic routes through it to the monolith initially; (2) identify the first bounded context to extract (choose high-value, low-coupling); (3) build the new service independently with its own data store; (4) route specific paths/features to the new service via the gateway; (5) migrate data using CDC sync during the parallel-run period; (6) cut over and decommission monolith code. Critical: each step must be independently rollbackable (change routing back at the gateway). [Microservices Fundamentals](../microservices_fundamentals/microservices_fundamentals.md) defines the pattern and how to pick the first service to extract.
 
 **Q: What is an anti-corruption layer (ACL) and when do you need it?**
 **Short:** An ACL translates a legacy or external system's model into your domain model, keeping foreign concepts out of your codebase.
@@ -804,15 +702,15 @@ Kubernetes and Spring Boot run six ordered steps: SIGTERM plus endpoint removal,
 
 Choose a sidecar when the concern must deploy on its own schedule or span multiple languages, and a library when it needs in-process, sub-millisecond access to app state. A shared library, a Java JAR for MDC correlation-ID filters, say, is compiled into the application, so every service must bump its dependency version and redeploy to pick up a fix — with 15 teams on one codebase, as in the case study in §14, that is 15 separate deploys for one logging bug fix. A sidecar (the Fluentd or config-sync containers in §6) ships as its own container image with its own release cadence and can be upgraded fleet-wide by bumping one image tag, no application code touched, and it works identically whether the main container is Java, Go, or Python. The cost is resource overhead — a sidecar reserves its own CPU and memory requests per pod, multiplied across the whole fleet — so infrastructure plumbing goes in a sidecar while anything needing shared in-process data structures stays a library.
 
-**Q: What is the sizing formula for a thread pool bulkhead, and why does under-sizing cause false failures?**
-**Short:** Size a bulkhead to measured peak concurrent calls plus roughly 20% headroom, or it rejects healthy requests as if the dependency failed.
+**Q: How do you keep data consistent during a strangler-fig migration when the monolith and the new service need the same data?**
+**Short:** Give each entity one writer at a time, sync a read copy to the other side with CDC, compare reads in shadow mode, then flip the writer for that entity in one step.
 
-Size a thread pool bulkhead to expected peak concurrent calls to that dependency plus roughly 20 percent headroom, not to the calling service's total request rate. The Resilience4j configuration in §6 sets `maxThreadPoolSize=10` and `coreThreadPoolSize=5` for the payment bulkhead with `queueCapacity=20`, meaning at most 30 payment calls can be in flight or queued before `BulkheadFullException` fires, regardless of how much spare JVM capacity exists for other work. If real concurrent demand for Payment Service peaks at 12 rather than 10, the bulkhead rejects healthy requests as if Payment Service itself were failing, which surfaces in dashboards as a self-inflicted availability drop rather than a true dependency outage. The fix is measuring actual peak concurrency from production traces rather than guessing, sizing to that peak plus 20% headroom, and alerting separately on bulkhead-full rejections versus real downstream errors.
+Two writers for one row is the failure to avoid: the monolith and the new service both update `inventory`, and the last write wins without either side knowing. Keep one writer per entity at any moment. At the start the monolith owns the data and CDC (Debezium on the monolith's binlog or WAL) streams changes into the new service's own store, so the new service can serve reads. Run the new read path in shadow mode and compare its answers with the monolith's until the mismatch rate is near zero. Then move write ownership in one step, per entity type or per tenant, and reverse the CDC direction if monolith code still reads the data. Rollback is the same flip in the other direction, which is why the gateway route and the write owner must change together.
 
-**Q: When should you use a semaphore bulkhead instead of a thread pool bulkhead?**
-**Short:** Use a semaphore bulkhead for cheap concurrency capping on fast calls, and a thread pool bulkhead to isolate the caller from a slow dependency.
+**Q: Where should an anti-corruption layer live, and what goes wrong when the translation leaks into the domain?**
+**Short:** Put the ACL at the edge of the bounded context that consumes the legacy system, so legacy codes and shapes never reach domain classes and the legacy system can be replaced in one place.
 
-Use a semaphore bulkhead when call latency is low and you just want to cap concurrency cheaply, and a thread pool bulkhead when you need true isolation from a slow dependency. A semaphore bulkhead wraps the call with `Semaphore.tryAcquire()` on the caller's own thread — no new thread is created, so overhead is a handful of nanoseconds per call, but a hanging call still occupies one of the caller's own request-handling threads until it times out. A thread pool bulkhead submits the call to a dedicated executor, so if Payment Service hangs for 30 seconds, only the payment pool's threads block; the caller's own request thread returns immediately with a `CompletableFuture` and stays free to serve other requests. For a service on virtual threads, semaphore bulkheads are usually enough since a stuck virtual thread costs kilobytes, not a full platform-thread stack; for a traditional 200-thread Tomcat pool, the extra hop of a thread pool bulkhead is worth it to protect that limited budget.
+The ACL belongs to the consuming bounded context, as an adapter and translator module at its edge: a client for the legacy API, a translator that maps legacy records to domain objects, and a facade that the domain calls. When several services consume the same legacy system, a separate translation service can hold the ACL once, but each consumer still owns its own domain model. The leak looks harmless at first: one handler checks `status == "X7"` because the legacy system uses that code for "on hold". Six months later the legacy codes are in validation rules, reports and events, and replacing the legacy system means changing every service that copied them. Test the ACL with recorded legacy responses, including the odd ones (nulls, padded strings, codes that changed meaning), because that is where the translation breaks.
 
 ---
 

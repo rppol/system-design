@@ -21,7 +21,7 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 
 | Module | Topic | Q&As |
 |--------|-------|------|
-| `osi_model_and_networking/` | 7 layers, TCP/IP mapping, packet encapsulation, ARP, NAT, MTU | 15 |
+| `osi_model_and_networking/` | 7 layers, TCP/IP mapping, packet encapsulation, ARP, NAT, MTU | 19 |
 | `tcp_ip_deep_dive/` | 3-way handshake, congestion control, TIME_WAIT, socket tuning | 19 |
 | `udp_and_quic/` | UDP characteristics, QUIC 0-RTT, HTTP/3, DTLS | 18 |
 | `http_protocols/` | HTTP/1.1 vs /2 vs /3, TLS 1.3, ALPN, SNI, HSTS; `transport_security_frontier.md` (post-quantum TLS, ECH, QUIC multipath, cert-lifetime compression) | 34 |
@@ -115,7 +115,7 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 |--------|-------|------|
 | `microservices_fundamentals/` | Decomposition, bounded contexts, data ownership, strangler fig | 15 |
 | `modular_monolith_and_service_boundaries/` | Boundary vs deployment unit, enforced module boundaries, data ownership, API composition, when and how to extract a service | 18 |
-| `container_and_deployment_patterns/` | 12-factor, Docker multi-stage, Kubernetes strategies, HPA, PDB | 16 |
+| `container_and_deployment_patterns/` | 12-factor, Docker multi-stage, Kubernetes strategies, health probes, HPA, PDB | 20 |
 | `api_gateway_patterns/` | Gateway responsibilities, BFF, Spring Cloud Gateway, Kong; `gateway_api_and_modern_proxies.md` | 31 |
 | `service_mesh_and_service_discovery/` | Istio/Envoy, mTLS, service discovery mechanisms, health probes; `ambient_mesh_and_workload_identity.md` | 33 |
 | `distributed_system_operational_patterns/` | Bulkhead, sidecar, ACL, correlation ID, feature flags, graceful shutdown | 19 |
@@ -125,7 +125,7 @@ inventory and `STUDY_ORDER.backend` — all three list the same 56 modules.
 ## Learning Paths (Full + Senior + Principal)
 
 `README.md` documents the **Full Path** (all 56 modules = the "9-Phase Learning Path")
-plus two curated tiers: **Senior** (40 modules) and **Principal** (53). The tiers nest
+plus two curated tiers: **Senior** (47 modules) and **Principal** (all 56; it adds the judgment modules to Senior). The tiers nest
 (owner rule, 2026-12-07): senior is the craft (build it, debug it at 3am), and principal
 is every senior file plus the judgment material (which approach at what cost, what you
 tell a team *not* to do). So every file tagged `senior` in the block also carries

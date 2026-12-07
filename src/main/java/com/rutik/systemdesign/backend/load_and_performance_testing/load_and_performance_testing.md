@@ -1,5 +1,7 @@
 # Load and Performance Testing
 
+> **See also:** [Workload Characterization & Load Modelling](../workload_characterization_and_load_modelling/workload_characterization_and_load_modelling.md) for what traffic mix and arrival pattern to replay; [Benchmarking Methodology](../benchmarking_methodology/benchmarking_methodology.md) for how to compare two runs and tell a real change from noise; [Tail Latency & Fan-Out](../tail_latency_and_fan_out/tail_latency_and_fan_out.md) for what still goes wrong once the measurement is honest.
+
 ## 1. Concept Overview
 
 Performance testing is the practice of applying synthetic load to a system to measure behavior under known conditions — throughput, latency percentiles, error rate, and resource utilization. Load testing validates behavior under expected production load. Stress testing finds the breaking point. Soak testing reveals slow degradation over hours. Spike testing measures resilience to sudden traffic bursts. Performance tests answer "how does the system behave?" while functional tests answer "does the system behave correctly?"

@@ -12,7 +12,7 @@ The core patterns covered here are:
 - **Timeout Hierarchy** — enforce explicit time limits at every integration boundary
 - **Fallback** — return a degraded but acceptable response when the primary path fails
 
-> **See also:** [Email & Notification Delivery](../email_and_notification_delivery/email_and_notification_delivery.md) for the circuit breaker behind an email provider router; [Modular Monolith & Service Boundaries](../modular_monolith_and_service_boundaries/modular_monolith_and_service_boundaries.md) for the timeouts, retries and breaker a module gains when it is extracted into a service.
+> **See also:** [Email & Notification Delivery](../email_and_notification_delivery/email_and_notification_delivery.md) for the circuit breaker behind an email provider router; [Modular Monolith & Service Boundaries](../modular_monolith_and_service_boundaries/modular_monolith_and_service_boundaries.md) for the timeouts, retries and breaker a module gains when it is extracted into a service; [Rate Limiting In Depth](../rate_limiting_in_depth/rate_limiting_in_depth.md) for load shedding at the server; [Chaos Engineering](../chaos_engineering/chaos_engineering.md) for how to prove a breaker trips under real faults; [Service Mesh & Service Discovery](../service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) for the mesh side of circuit breaking and outlier detection.
 
 ---
 
@@ -490,6 +490,15 @@ The queue is the term people add for comfort and regret later. A queue does not 
 throughput at all — it is fixed at `threads / latency` — it only converts rejection into
 latency. Set `queueCapacity` to zero if you would rather shed load than serve 600 ms responses.
 
+**Size from concurrency, not from request rate.** The threads a dependency needs are
+`call_rate x call_latency`, using the dependency's p95, not its p50. At 200 rps a 50 ms
+dependency needs 10 threads and a 200 ms dependency needs 40, so a pool sized from traffic alone
+is wrong by the latency factor. Under-sizing looks like an outage that is not there: with a real
+peak of 12 concurrent calls against `maxThreadPoolSize = 10`, `(12 - 10) / 12 = 16.7%` of healthy
+calls get `BulkheadFullException`, and the dashboard shows a 16.7% availability drop that the
+dependency did not cause. Measure peak concurrency from traces, add about 20% (12 x 1.2 = 14.4,
+so 15 threads), and alert on bulkhead rejections apart from downstream 5xx.
+
 ### Composing All Patterns Together
 
 ```mermaid
@@ -893,10 +902,10 @@ The circuit breaker throws `CallNotPermittedException` immediately, without maki
 
 Set `minimumNumberOfCalls` high enough that the circuit breaker does not trip on the first few calls during startup. A common mistake is deliberately lowering it to 1 or 2 on the theory that faster tripping is safer, which causes the circuit to open immediately if the first health-check call to a warming-up service fails (Resilience4j's own default is 100, so this is always a hand-made mistake). For services that take 10–30 seconds to warm up, combine: a startup health gate (don't accept traffic until the service is ready), a higher `minimumNumberOfCalls` (e.g., 50), and `waitDurationInOpenState` long enough for the downstream service to fully start (e.g., 90s vs. default 60s).
 
-**Q: What is the Bulkhead pattern's relationship to Amdahl's Law?**
-**Short:** Bulkheads enforce explicit capacity partitions so one saturated integration can't become the system-wide bottleneck.
+**Q: How do you size a thread pool bulkhead, and why does under-sizing cause false failures?**
+**Short:** Size a bulkhead to measured peak concurrent calls plus about 20% headroom, or it rejects healthy requests as if the dependency failed.
 
-Amdahl's Law states that parallelism is limited by the sequential portion of a program. In the context of bulkheads, if one integration's thread pool is saturated, the overall system throughput is limited by that bottleneck regardless of how many threads other components have. Bulkheads enforce explicit capacity partitions so that one slow integration cannot capture more than its allotted share of resources. This is directly analogous to Amdahl's sequential bottleneck — without bulkheads, one synchronous dependency can serialize all requests through a single bottleneck.
+Size a thread pool bulkhead to the peak number of concurrent calls to that one dependency, which is its call rate times its p95 latency, plus about 20 percent headroom. Do not size it from the calling service's total request rate. The thread pool config in §6 sets `maxThreadPoolSize=10` with `queueCapacity=20`, so at most 30 calls can be running or queued before `BulkheadFullException` fires, however much spare capacity the JVM has. If real demand peaks at 12 concurrent calls, the bulkhead rejects about 17% of healthy requests, and dashboards show a self-inflicted availability drop that looks like a dependency outage. Measure peak concurrency from production traces, size to that peak plus 20%, and alert on bulkhead-full rejections apart from real downstream errors, so you can tell the two apart.
 
 **Q: What is the difference between a fallback and a compensating transaction?**
 **Short:** A fallback substitutes an immediate alternative response, while a compensating transaction undoes a previously committed operation.

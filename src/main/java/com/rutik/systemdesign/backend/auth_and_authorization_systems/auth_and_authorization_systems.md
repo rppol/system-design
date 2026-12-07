@@ -1,5 +1,7 @@
 # Authentication and Authorization Systems
 
+> **See also:** [Backend Security & OWASP](../backend_security_owasp/backend_security_owasp.md) for broken access control and the other OWASP risks around auth; [API Gateway Patterns](../api_gateway_patterns/api_gateway_patterns.md) for validating JWTs at the gateway.
+
 ---
 
 ## 1. Concept Overview

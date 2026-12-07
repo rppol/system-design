@@ -715,7 +715,7 @@ echo never | sudo tee /sys/kernel/mm/transparent_hugepage/defrag
 
 ### 6.9 Network Stack Latency
 
-**The 40 ms stall, broken and fixed.** This is the single most common "the network is mysteriously slow" bug in production.
+**The 40 ms stall, broken and fixed.** This is the single most common "the network is mysteriously slow" bug in production. [TCP/IP Deep Dive](../tcp_ip_deep_dive/tcp_ip_deep_dive.md) owns the mechanism (§6.3, Nagle's algorithm) and has a case study where a shared Netty config turned `TCP_NODELAY` off. This section covers how to recognize the stall and fix the write pattern.
 
 ```java
 // BROKEN -- write-write-read on a Nagle-enabled socket.

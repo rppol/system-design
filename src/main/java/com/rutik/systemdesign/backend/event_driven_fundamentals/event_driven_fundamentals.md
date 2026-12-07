@@ -1,5 +1,7 @@
 # Event-Driven Fundamentals
 
+> **See also:** [Kafka Deep Dive](../kafka_deep_dive/kafka_deep_dive.md) and [RabbitMQ Deep Dive](../rabbitmq_deep_dive/rabbitmq_deep_dive.md) for the two brokers; [Messaging Patterns](../messaging_patterns/messaging_patterns.md) for the outbox, the inbox, DLQs and schema evolution in practice.
+
 ---
 
 ## 1. Concept Overview
@@ -327,12 +329,18 @@ public void onOrderPlaced(OrderPlacedIntegrationEvent event) {
 BACKWARD COMPATIBILITY (new schema can read data written with old schema)
   Old schema:  { "orderId": "123", "amount": 100 }
   New schema:  { "orderId": "123", "amount": 100, "currency": "USD" }  ← added with default
-  Rule: ONLY add new optional fields with defaults. NEVER remove required fields.
+  Rule: you may add optional fields with defaults and delete fields.
+        Deploy consumers first (Schema Registry default mode).
 
 FORWARD COMPATIBILITY (old schema can read data written with new schema)
   New schema produces: { "orderId": "123", "amount": 100, "currency": "USD", "region": "US" }
   Old consumer reads:  { "orderId": "123", "amount": 100 }  ← ignores unknown "region" field
   Rule: consumers must tolerate and IGNORE unknown fields.
+        Never delete a field that has no default. Deploy producers first.
+
+FULL COMPATIBILITY (both directions)
+  Rule: add or delete only optional fields with defaults.
+        Producers and consumers can deploy in any order.
 ```
 
 ```java
@@ -349,6 +357,8 @@ public class OrderPlacedIntegrationEvent {
 ### Documenting the Contract — AsyncAPI 3.1
 
 Compatibility rules only bind if the contract is written down somewhere a machine can check.
+[API Contracts & Schema Governance](../api_contracts_and_schema_governance/api_contracts_and_schema_governance.md)
+owns AsyncAPI and the CI gates that check it; this section gives the event-side summary.
 OpenAPI describes a request/response API; **AsyncAPI** is its event-driven counterpart, and the
 current release is **3.1.0** (2026-01-31), a non-breaking minor over 3.0.0 whose one specification
 change is a **ROS 2 protocol binding**. The version to know is 3.0, because that is where the
@@ -648,9 +658,9 @@ An envelope must carry an identity, a type, a timestamp, the subject aggregate, 
 This is the principle of forward compatibility. When a producer adds a new field to an event schema, old consumers that have not yet been deployed with the new schema must not break. Jackson's `@JsonIgnoreProperties(ignoreUnknown = true)` and Avro's schema evolution rules both support this. If consumers throw on unknown fields, every schema change requires coordinated simultaneous deployment of all consumers before the producer, which defeats the purpose of decoupled services.
 
 **Q: What is the difference between backward and forward schema compatibility?**
-**Short:** Backward compatibility lets new schemas read old data by adding only optional fields, while forward compatibility lets old consumers ignore new fields.
+**Short:** Backward lets a consumer on the new schema read old data, so consumers deploy first; forward lets an old consumer read new data, so producers deploy first.
 
-Backward compatibility means the new version of a schema can read data written with the old schema — achieved by only adding optional fields with defaults, never removing required fields. Forward compatibility means the old version of a schema can read data written with the new schema — achieved because consumers ignore unknown fields. Full compatibility (FULL mode in Schema Registry) requires both. In practice, always aim for FULL compatibility for integration events.
+Backward compatibility means the new version of a schema can read data written with the old schema. In Confluent Schema Registry, BACKWARD allows you to delete fields and to add optional fields with defaults, and you deploy consumers before producers. Forward compatibility means the old version of a schema can read data written with the new schema, achieved because consumers ignore unknown fields. FORWARD allows you to add fields and to delete only optional fields, and you deploy producers first. Full compatibility (FULL mode in Schema Registry) requires both, so you can add or delete only optional fields with defaults, and producers and consumers can deploy in any order. In practice, use BACKWARD (the registry default) when you control the rollout and deploy consumers first, and use FULL for an integration event whose producers and consumers deploy in no fixed order.
 
 **Q: What is event storming and when do you use it?**
 **Short:** Event storming is a collaborative workshop where teams map domain events on a timeline using color-coded sticky notes.

@@ -1,5 +1,7 @@
 # Database Internals & Indexing
 
+> **See also:** [Query Optimization](../query_optimization/query_optimization.md) for reading plans, fixing N+1 queries and choosing the index a slow query needs.
+
 ## 1. Concept Overview
 
 Understanding how databases store and retrieve data is essential for writing efficient queries, designing appropriate indexes, and diagnosing performance problems. Modern relational databases (PostgreSQL, MySQL) are built on a foundation of B+trees for indexes, Write-Ahead Logging (WAL) for durability, and Multi-Version Concurrency Control (MVCC) for isolation. Knowing these internals transforms you from a developer who runs EXPLAIN and hopes for the best into one who can predict query behavior and design schemas for performance.
@@ -507,24 +509,24 @@ WAL is a durability mechanism: every database modification is first written to t
 MVCC (Multi-Version Concurrency Control) stores multiple versions of each row — one for the current state and old versions for active transactions that read an earlier snapshot. When a row is updated, the old version (with xmax set to the updating transaction ID) coexists with the new version (with xmin set to the same). Readers choose which version to see based on their transaction snapshot. Since readers access old versions, they never block writers who create new versions. The tradeoff: dead row versions accumulate until VACUUM reclaims them.
 
 **Q: What is the difference between an Index Scan and an Index Only Scan?**
-**Short:** An Index Scan fetches matching rows from the heap, while an Index Only Scan answers the query entirely from the index.
+**Short:** An Index Scan reads each matching row from the heap, while an Index Only Scan skips the heap for every page the visibility map marks all-visible.
 
 An Index Scan traverses the B+tree to find row pointers, then fetches each matching row from the heap file (potentially random I/O). An Index Only Scan satisfies the query entirely from the index — no heap fetch. This requires: (1) all columns in the SELECT list are in the index (covering index); (2) the visibility map confirms the heap page is all-visible (so the planner does not need to check MVCC visibility from the heap). Index Only Scans are dramatically faster for large result sets that hit many heap pages.
 
-**Q: What is a covering index and when should you create one?**
-**Short:** A covering index holds every column a query needs, enabling an index-only scan that skips the heap entirely.
+**Q: What is a covering index, when should you create one, and how does it differ from a partial index?**
+**Short:** A covering index stores every column a query reads, which allows an index-only scan, while a partial index stores only the rows that match a WHERE condition.
 
-A covering index includes all columns needed by a query — the key columns (in the B-tree order) plus any additional columns via INCLUDE. When an index-only scan is possible, the database reads only the index (sequential), not the heap (random I/O). Create covering indexes for high-frequency queries with a predictable column set. Trade-off: larger indexes with more write overhead. In PostgreSQL, use INCLUDE for non-key columns: `CREATE INDEX ON orders(user_id, status) INCLUDE (amount, created_at)`.
+A covering index includes all columns needed by a query — the key columns (in the B-tree order) plus any additional columns via INCLUDE. When an index-only scan is possible, the database reads only the index (sequential), not the heap (random I/O). Create covering indexes for high-frequency queries with a predictable column set. Trade-off: larger indexes with more write overhead. In PostgreSQL, use INCLUDE for non-key columns: `CREATE INDEX ON orders(user_id, status) INCLUDE (amount, created_at)`. A partial index indexes only a subset of rows (rows matching a WHERE condition). Example: `CREATE INDEX ON users(email) WHERE deleted_at IS NULL` — indexes only non-deleted users. Reduces index size and is only used by queries that include the partial index's condition. The two choices are orthogonal: covering decides which columns the index holds, partial decides which rows. You can have a partial covering index: `CREATE INDEX ON orders(user_id, created_at) INCLUDE (amount) WHERE status = 'active'`.
 
 **Q: What is table bloat and how is it caused?**
 **Short:** Table bloat is dead row versions from updates and deletes that VACUUM has not yet reclaimed.
 
 Table bloat is the accumulation of dead row versions (from UPDATEs and DELETEs) that have not been reclaimed by VACUUM. MVCC keeps dead versions until no active transaction can see them. Until VACUUM runs, dead rows remain in the heap and indexes, wasting space and slowing sequential scans. Bloat causes: slow sequential scans (scanning dead rows), slow index scans (more pages), wasted disk space. Prevention: ensure autovacuum is tuned aggressively for busy tables (smaller scale_factor thresholds).
 
-**Q: What is the difference between a partial index and a covering index?**
-**Short:** A partial index covers only rows matching a WHERE condition, while a covering index includes every column a query needs.
+**Q: What is a HOT update in PostgreSQL and why does it matter for write-heavy tables?**
+**Short:** A heap-only tuple update writes the new row version on the same page and touches no index, which only works when no indexed column changes and the page has free space.
 
-A partial index indexes only a subset of rows (rows matching a WHERE condition). Example: `CREATE INDEX ON users(email) WHERE deleted_at IS NULL` — indexes only non-deleted users. Reduces index size and is only used by queries that include the partial index's condition. A covering index includes all columns needed by a query to enable index-only scans. These are orthogonal — you can have a partial covering index: `CREATE INDEX ON orders(user_id, created_at) INCLUDE (amount) WHERE status = 'active'`.
+Every PostgreSQL UPDATE writes a new row version. Normally each index on the table then gets a new entry that points at it, so a table with six indexes pays six index writes per update, plus the WAL for each. A HOT (heap-only tuple) update skips all of that: when no indexed column changes and the new version fits on the same heap page, PostgreSQL chains the new version from the old one inside the page, and the indexes keep pointing at the old line pointer. Two levers raise the HOT rate. Do not index a column that changes often (an `updated_at` or a counter) unless a query needs it, and lower the table's `fillfactor` (for example to 80 or 90) so pages keep free space for new versions. Check the result with `n_tup_hot_upd` against `n_tup_upd` in `pg_stat_user_tables`.
 
 **Q: How does the query planner decide between Seq Scan and Index Scan?**
 **Short:** The planner picks whichever plan its cost model estimates as cheaper, based on table stats, selectivity, and page-cost settings.

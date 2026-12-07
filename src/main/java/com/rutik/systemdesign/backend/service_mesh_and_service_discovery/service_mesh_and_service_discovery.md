@@ -344,89 +344,12 @@ spec:
 # kube-proxy maintains iptables rules: ClusterIP -> random healthy pod
 ```
 
-### Health Check Design Patterns
+### Health Checks and Discovery
 
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: order-service
-spec:
-  template:
-    spec:
-      containers:
-        - name: order-service
-          image: order-service:1.0.0
-          ports:
-            - containerPort: 8080
-          # Startup probe: generous timeout for slow JVM startup
-          # Replaces initial delay for liveness; prevents premature restarts
-          startupProbe:
-            httpGet:
-              path: /actuator/health/liveness
-              port: 8080
-            failureThreshold: 30    # 30 * 10s = 5 minutes max startup time
-            periodSeconds: 10
+Discovery only routes to pods that pass readiness: the EndpointSlice controller adds a pod to a Service's endpoints when its readiness probe passes and removes it when the probe fails, and kube-proxy on every node (or istiod, over EDS, for every sidecar) follows those endpoints. [Container & Deployment Patterns](../container_and_deployment_patterns/container_and_deployment_patterns.md) owns the liveness, readiness and startup probes, their budgets and the probe Q&As. Two parts are specific to a mesh:
 
-          # Liveness: is the JVM alive? NEVER check external deps here
-          # A DB being down should NOT restart the pod — just remove from LB
-          livenessProbe:
-            httpGet:
-              path: /actuator/health/liveness
-              port: 8080
-            initialDelaySeconds: 0  # startup probe handles delay
-            periodSeconds: 10
-            failureThreshold: 3     # 3 consecutive failures -> restart
-
-          # Readiness: is the service ready for traffic?
-          # Check DB connectivity, cache warmup, etc.
-          readinessProbe:
-            httpGet:
-              path: /actuator/health/readiness
-              port: 8080
-            periodSeconds: 5
-            failureThreshold: 3     # 3 consecutive failures -> remove from Service
-```
-
-**Kubernetes Probe Lifecycle**
-
-```mermaid
-stateDiagram-v2
-    [*] --> Starting
-    Starting --> NotReady: startup probe passes<br/>(failureThreshold 30 x 10s = 5 min max)
-    NotReady --> Ready: readiness probe passes<br/>(DB reachable, cache warm)
-    Ready --> NotReady: readiness fails 3x<br/>(pod removed from Service endpoints)
-    NotReady --> Restarting: liveness fails 3x<br/>(JVM deadlocked)
-    Ready --> Restarting: liveness fails 3x<br/>(JVM deadlocked)
-    Restarting --> Starting: container restarted
-```
-*Before the startup probe passes, liveness and readiness are not evaluated at all; once running, a readiness failure only pulls the pod out of the Service's endpoint list (no restart) while a liveness failure restarts the container — the distinction the database-connectivity-in-liveness pitfall in §10 gets wrong.*
-
-```java
-// Spring Boot Actuator health endpoints
-// /actuator/health/liveness — Kubernetes liveness check
-// /actuator/health/readiness — Kubernetes readiness check
-
-@Component
-public class DatabaseReadinessIndicator implements HealthIndicator {
-
-    private final DataSource dataSource;
-
-    @Override
-    public Health health() {
-        try (Connection conn = dataSource.getConnection()) {
-            conn.isValid(1); // 1 second timeout
-            return Health.up().build();
-        } catch (SQLException e) {
-            // readiness fails -> pod removed from LB -> no new traffic
-            // liveness remains passing -> pod NOT restarted
-            return Health.down()
-                .withDetail("database", "Connection failed: " + e.getMessage())
-                .build();
-        }
-    }
-}
-```
+- **Probe rewrite.** With a sidecar, the injector rewrites each HTTP probe so the kubelet calls istio-agent on port 15020 (`/app-health/<container>/livez`), and the agent calls the app inside the pod. The kubelet has no mesh certificate, so without the rewrite `STRICT` mTLS rejects its probes (see the §10 pitfall).
+- **Two health signals.** Readiness is one cluster-wide answer from the kubelet. Envoy `outlierDetection` is a per-caller answer: each sidecar ejects a host from its own load-balancing pool after the errors that sidecar saw. A pod can be Ready and ejected by some callers at the same time.
 
 ### Eureka Client-Side Discovery (Spring Cloud)
 
@@ -560,20 +483,15 @@ For liveness probes: NEVER check external dependencies (database, cache, downstr
 
 A service mesh is a dedicated infrastructure layer for service-to-service communication. It solves: (1) mTLS between services without code changes (zero-trust security), (2) centralized retry/timeout/circuit breaker policy applied uniformly, (3) uniform metrics and proxy-generated trace spans for all service calls (the app must still forward trace-context headers so the spans join into one trace), (4) traffic control (canary releases, A/B testing, traffic mirroring) at the infrastructure level. Without a mesh, each service implements these concerns differently or not at all. The mesh uses a sidecar proxy (Envoy) injected into each pod; iptables rules redirect all pod traffic through the sidecar, making it transparent to applications.
 
-**Q: What is the difference between liveness and readiness probes?**
-**Short:** Liveness failure restarts the container; readiness failure only removes the pod from load-balancer endpoints.
-
-Liveness determines if the process is alive — failure triggers a container restart. Check only that the JVM is running and not deadlocked: `GET /actuator/health/liveness` returning 200 is sufficient. Readiness determines if the service is ready to accept traffic — failure removes the pod from the Service's endpoints (no new requests). Check all dependencies: DB connectivity, cache availability, any required warmup. The critical distinction: if a database goes down, all pods should fail readiness (removed from LB, no new traffic) but pass liveness (not restarted). If liveness was tied to DB health, all pods would restart simultaneously, potentially causing a cascading failure.
-
 **Q: What is the difference between client-side and server-side service discovery?**
 **Short:** Client-side discovery has the client query a registry and load balance itself; server-side puts that behind a load balancer.
 
 In client-side discovery, the service queries a registry (Eureka, Consul) for available instances and performs load balancing itself using a client-side library (Spring Cloud LoadBalancer). The client knows about all instances and can implement sophisticated routing (zone-aware, latency-based). The downside is logic in every service and a tightly coupled registry. In server-side discovery, the client makes a request to a load balancer or DNS name; the load balancer queries the registry. The client is simpler but there is an extra network hop. Kubernetes Services are a form of server-side discovery using iptables or nftables rules at the node level, which adds minimal latency.
 
 **Q: How does Istio implement circuit breaking without code changes?**
-**Short:** Istio's DestinationRule outlierDetection ejects an unhealthy upstream instance at the Envoy sidecar level.
+**Short:** A DestinationRule sets two Envoy features: connectionPool limits that cap concurrent connections and requests, and outlierDetection that ejects an unhealthy upstream host.
 
-Istio's `DestinationRule` `outlierDetection` configuration implements circuit breaking at the Envoy sidecar level. You configure: `consecutiveGatewayErrors` (how many consecutive 502, 503 or 504 responses before ejecting an instance; `consecutive5xxErrors` counts every 5xx), `interval` (how often to evaluate), `baseEjectionTime` (how long to eject for), and `maxEjectionPercent` (max percentage of instances to eject simultaneously). When Envoy detects that a specific upstream instance is returning errors, it stops routing traffic to that instance for the ejection period, then re-admits it. This works for any service regardless of language or framework.
+Istio's circuit breaking lives in a `DestinationRule` `trafficPolicy` and has two separate parts, both enforced by the Envoy sidecar. The first is `connectionPool`: limits such as `tcp.maxConnections`, `http.http1MaxPendingRequests`, `http.http2MaxRequests` and `http.maxRetries`. These are Envoy's per-cluster concurrency ceilings, and a request over the limit fails at once with a 503. Nothing measures a failure rate. The second is `outlierDetection`, which ejects a host that keeps failing. You configure `consecutiveGatewayErrors` (how many consecutive 502, 503 or 504 responses before ejecting an instance; `consecutive5xxErrors` counts every 5xx), `interval` (how often to evaluate), `baseEjectionTime` (how long to eject for), and `maxEjectionPercent` (max percentage of instances to eject simultaneously). When Envoy sees that a specific upstream instance returns errors, it stops routing traffic to that instance for the ejection period, then re-admits it. Neither part is the CLOSED, OPEN and HALF_OPEN state machine of an in-process breaker. This works for any service regardless of language or framework. [Fault Tolerance Patterns](../fault_tolerance_patterns/fault_tolerance_patterns.md) §8 compares the two models.
 
 **Q: What is mTLS in a service mesh and why is it important?**
 **Short:** mTLS means both client and server present certificates, giving mutual authentication plus in-cluster encryption.
@@ -584,11 +502,6 @@ Mutual TLS (mTLS) means both the client and server authenticate each other using
 **Short:** xDS is the API Istiod uses to push listener, route, cluster, and endpoint configuration to Envoy sidecars.
 
 xDS (x Discovery Service) is the API between Istio's control plane (Istiod) and Envoy sidecar proxies. It consists of several sub-APIs: LDS (Listener Discovery Service) configures what ports Envoy listens on; RDS (Route Discovery Service) configures routing rules (VirtualService); CDS (Cluster Discovery Service) defines upstream service clusters (DestinationRule); EDS (Endpoint Discovery Service) provides healthy endpoint lists for each cluster. Istiod watches Kubernetes Service and Pod resources, merges Istio CRD configurations (VirtualService, DestinationRule), and pushes the derived xDS configuration to all relevant Envoy proxies. This is how a change to a VirtualService takes effect across all pods within seconds without restart. The protocol's own semantics — aggregated versus separate streams, resource dependency ordering, Delta versus state-of-the-world, and what happens when a route arrives before its cluster — belong to the data plane and are covered in [`technologies/envoy_proxy`](../../technologies/envoy_proxy/envoy_proxy.md).
-
-**Q: What is the startup probe in Kubernetes and when should you use it?**
-**Short:** Startup probes gate liveness and readiness until a slow-starting app finishes booting, avoiding premature restarts.
-
-The startup probe prevents liveness and readiness probes from interfering with slow-starting applications. Before the startup probe succeeds, liveness and readiness probes are not evaluated. Configure `failureThreshold * periodSeconds` to cover the maximum possible startup time (Spring Boot cold start: 10-30 seconds). Once the startup probe succeeds, it is no longer checked — liveness and readiness take over. Without a startup probe, you would set `initialDelaySeconds=60` on liveness, meaning if the JVM hangs after startup, Kubernetes waits 60 seconds before restarting. With a startup probe, liveness reacts immediately after startup completes.
 
 **Q: How do you perform a progressive canary rollout using Istio VirtualService traffic weights?**
 **Short:** Shift traffic weight to the canary subset in steps, watching error rate and latency gates before each increase.
@@ -625,15 +538,25 @@ Self-preservation mode stops Eureka from expiring instance registrations when to
 
 The JVM caches successful DNS lookups for a fixed 30 seconds by default and ignores the DNS record's own TTL entirely, so a client keeps sending traffic to an old IP after the hostname behind it has moved. The knob is the `networkaddress.cache.ttl` **security** property (set in `java.security` or via `java.security.Security.setProperty`) — it is not a `-D` system property, which is why the usual `-Dnetworkaddress.cache.ttl=5` on the command line silently does nothing. Negative lookups are cached separately for 10 seconds by `networkaddress.cache.negative.ttl`, which is the one that bites during a failover: the client resolves while the new endpoint is still unpublished, caches the failure, and keeps failing after DNS is already correct. This hurts most with a database endpoint or internal load balancer that fails over to a new IP — connection pools keep reconnecting to the dead address until the cache entry expires. Fix: set `networkaddress.cache.ttl` explicitly to a few seconds for endpoints that fail over, and prefer Kubernetes Service ClusterIPs, a stable virtual IP backed by iptables rather than a DNS-cached hostname, for in-cluster discovery.
 
-**Q: What goes wrong when a startup probe's failureThreshold is too tight for a service running database migrations at boot?**
-**Short:** A startup probe budget sized for normal boot time can kill the container mid-migration during a slow deploy.
+**Q: Why does a long-lived gRPC connection defeat load balancing behind a Kubernetes ClusterIP Service, and how do you fix it?**
+**Short:** kube-proxy picks a backend once per TCP connection, and HTTP/2 sends every call over one connection, so each client sticks to one pod and new pods get no traffic.
 
-A startup probe sized for a normal cold start restarts the container mid-migration, because Flyway or Liquibase can hold the process in a not-yet-ready state far longer than a typical boot. The startup probe in §6 allows `failureThreshold: 30` at `periodSeconds: 10`, a 5-minute budget sized for ordinary Spring Boot cold start; a schema migration touching a multi-million-row table can easily run 6-8 minutes, well past that budget. When the probe finally fails, Kubernetes kills and restarts the container without rolling back the partially applied migration, so the new container boots into a half-migrated schema, and Flyway's checksum validation can then refuse to proceed at all. Fix: size `failureThreshold * periodSeconds` to comfortably exceed the worst observed migration time, or run migrations in an init container or a one-shot Job that completes before the main container's startup probe begins evaluating.
+A ClusterIP Service is L4 load balancing: kube-proxy's iptables or nftables rules choose a backend pod when a TCP connection opens. gRPC runs on HTTP/2, which multiplexes every call over one long-lived connection. So each client pod sends all its calls to the one server pod it connected to, and pods added by a scale-out get nothing until clients reconnect. There are three fixes. Use a headless Service (`clusterIP: None`) so DNS returns every pod IP, and set the gRPC client's `round_robin` load-balancing policy so it opens a connection to each pod. Or set a maximum connection age on the server so clients reconnect and spread out every few minutes. Or put a mesh sidecar in the path, because Envoy balances HTTP/2 per request, not per connection.
 
-**Q: Why is setting both initialDelaySeconds on a liveness probe and a separate startupProbe usually redundant?**
-**Short:** A startupProbe already gates when liveness begins evaluating, making a nonzero initialDelaySeconds mostly redundant.
+**Q: Why can an application fail its first outbound calls right after a sidecar-injected pod starts?**
+**Short:** The app container can start before the Envoy sidecar is ready, and the iptables redirect sends its first calls to a proxy that is not listening yet.
 
-The two settings solve the same problem in incompatible ways, and only the startup probe actually adapts to real startup time. `initialDelaySeconds` on `livenessProbe` is a fixed guess — Kubernetes waits that many seconds before the first check regardless of whether the app was ready in 5 seconds or still not ready after 55; the health-check YAML in §6 sets `initialDelaySeconds: 0` specifically because a `startupProbe` already handles that delay dynamically, checking every `periodSeconds` until it passes or `failureThreshold` is exhausted. Leaving a nonzero `initialDelaySeconds` alongside a `startupProbe` is usually harmless but redundant, since the startup probe already gates when liveness begins evaluating, though a short `initialDelaySeconds` paired with a generous startup budget can mask which setting actually explains an observed restart. The clean pattern: set `initialDelaySeconds: 0` on both liveness and readiness once a startup probe exists, and let it own the entire cold-start grace period.
+The init step installs iptables rules that send all outbound traffic to Envoy on port 15001. If the app container starts first and calls a dependency at boot (a config server, a database, a cache warm-up), the call goes to a proxy that has not finished starting or has no configuration from istiod yet, and it fails with a connection refused or a 503. Startup code that does not retry then crashes, and the pod restarts once or twice before it comes up. The fix is to make the app wait for the proxy: set `holdApplicationUntilProxyStarts: true` in the proxy config (mesh-wide or per pod), or run the proxy as a native sidecar, where the kubelet starts it and waits for its startup probe before the app container starts. Retrying at boot is still good practice, because the dependency itself can be down.
+
+**Q: How does a new pod become reachable through a Kubernetes Service, and why can a caller still reach a pod that is shutting down?**
+**Short:** Endpoints change when readiness changes, but every node and every sidecar applies the change on its own schedule, so for a few seconds some callers still route to the old pod.
+
+When a pod passes its readiness probe, the EndpointSlice controller adds its IP to the Service's EndpointSlices. kube-proxy on each node watches those slices and rewrites its iptables or nftables rules, and in a mesh istiod pushes the new endpoints to each sidecar over EDS. Each of these watchers applies the change on its own, so there is no instant when the whole cluster agrees. On shutdown, the pod is removed from the endpoints at the same moment it receives SIGTERM, and nodes that have not caught up keep sending it new connections for a second or more. That is why a pod needs a preStop sleep before it stops accepting connections. [Container & Deployment Patterns](../container_and_deployment_patterns/container_and_deployment_patterns.md) covers the preStop sizing and the termination budget.
+
+**Q: How is Envoy outlier detection different from a failing readiness probe?**
+**Short:** Readiness removes a pod for every caller based on the kubelet's check, while outlier detection lets each caller's sidecar eject a host based only on the errors that sidecar saw.
+
+A failing readiness probe is one cluster-wide decision: the kubelet runs the probe, the pod leaves the Service endpoints, and no caller routes to it. Outlier detection is a per-caller decision: each Envoy sidecar counts the errors it receives from each upstream host and ejects that host from its own pool for `baseEjectionTime` multiplied by the number of times it has been ejected. So a pod that passes `/actuator/health/readiness` but returns 503s on one route can be ejected by the callers that use that route and still serve everyone else. Outlier detection reacts to real traffic, which a health endpoint may not exercise, but it needs traffic to learn. `maxEjectionPercent` caps how much of the pool one caller can eject, so a bad deploy that fails every host does not leave the caller with no hosts at all. Use both: readiness for "this pod cannot serve", and outlier detection for "this pod fails for me".
 
 ---
 

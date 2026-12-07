@@ -1,5 +1,7 @@
 # Chaos Engineering
 
+> **See also:** [Fault Tolerance Patterns](../fault_tolerance_patterns/fault_tolerance_patterns.md) for the timeouts, retries, breakers and bulkheads that an experiment tests; [Performance Incident Playbook](../performance_incident_playbook/performance_incident_playbook.md) for the triage steps an experiment rehearses.
+
 ## 1. Concept Overview
 
 Chaos engineering is the practice of intentionally introducing failures into a system to verify that it can withstand turbulent conditions in production. It is not random destruction — it is a disciplined, hypothesis-driven experiment. You define what "normal" looks like (steady-state), hypothesize that the system will remain normal under a specific fault condition, inject that fault, observe, and learn. The goal is to discover weaknesses before they become incidents.

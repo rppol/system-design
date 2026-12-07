@@ -12,7 +12,7 @@ Cluster metadata lives inside Kafka itself, in KRaft (Kafka Raft Metadata) mode.
 
 **This module targets Kafka 4.x** (latest feature release: 4.4.0, October 2026). Every default quoted below is the Kafka 4.x default — several are commonly misremembered (`acks` is `all`, `enable.idempotence` is `true`, `linger.ms` is `5`).
 
-> **See also:** [Privacy Engineering & Data Lifecycle](../privacy_engineering_and_data_lifecycle/privacy_engineering_and_data_lifecycle.md) for erasure in Kafka (compacted-topic tombstones, bounded retention); [Search Integration Patterns](../search_integration_patterns/search_integration_patterns.md) for an ordered, idempotent consumer that feeds a search index.
+> **See also:** [Event-Driven Fundamentals](../event_driven_fundamentals/event_driven_fundamentals.md) for events, commands and schema compatibility modes; [Messaging Patterns](../messaging_patterns/messaging_patterns.md) for the outbox, DLQs and schema evolution; [RabbitMQ Deep Dive](../rabbitmq_deep_dive/rabbitmq_deep_dive.md) for the broker you compare Kafka with; [Privacy Engineering & Data Lifecycle](../privacy_engineering_and_data_lifecycle/privacy_engineering_and_data_lifecycle.md) for erasure in Kafka (compacted-topic tombstones, bounded retention); [Search Integration Patterns](../search_integration_patterns/search_integration_patterns.md) for an ordered, idempotent consumer that feeds a search index.
 
 ---
 
