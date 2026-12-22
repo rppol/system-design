@@ -95,3 +95,5 @@ The market is thin, so apply for full-stack posts too.
 - [Airbnb, techinterview.org](https://www.techinterview.org/post/3233476842/airbnb-interview-guide/) (guide, 2026-12)
 - [Amazon frontend](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/front-end-engineer) (official, 2026-12)
 - [SignalFire State of Talent](https://www.signalfire.com/blog/signalfire-state-of-talent-report-2026) (data, 2026-12)
+
+Next: [Staff](../top/staff.md)

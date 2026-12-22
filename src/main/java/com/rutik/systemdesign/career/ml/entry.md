@@ -74,15 +74,15 @@ Tasks:
 
 ## When to apply
 
-1. Start after "Put it in service" and one passed coding day.
-2. For backend posts, do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md). For data posts, practice SQL with [Data engineer](../side/data.md).
-3. In another job, ask to work near the ML team.
+1. If you are a student, first read "When to apply" in [Backend: new graduate](../backend/entry.md) for internships and dates.
+2. Start after "Put it in service" and one passed coding day.
+3. For backend posts, do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md). For data posts, practice SQL with [Data engineer](../side/data.md).
+4. In another job, ask to work near the ML team.
 
 ## Why people stop here
 
 - An interviewer finds a leak.
 - The work ends in a notebook.
-
 
 ## Sources
 

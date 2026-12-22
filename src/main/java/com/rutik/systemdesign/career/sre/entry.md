@@ -115,8 +115,9 @@ docker run -d --name outage --add-host app:127.0.0.1 --tmpfs /data:size=32m -p 1
 
 ## When to apply
 
-1. Apply for backend posts too, and do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md). In one US count, 2.9% of platform posts were for beginners, the lowest share.
-2. Start after "Delete it" and one passed coding day.
+1. If you are a student, first read "When to apply" in [Backend: new graduate](../backend/entry.md) for internships and dates.
+2. Apply for backend posts too, and do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md). In one US count, 2.9% of platform posts were for beginners, the lowest share.
+3. Start after "Delete it" and one passed coding day.
 
 ## Sources
 

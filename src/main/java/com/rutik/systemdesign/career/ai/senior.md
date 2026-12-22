@@ -87,3 +87,5 @@ If you like to work with customers, read [Forward deployed engineer](../side/for
 - [AI engineer interviews, techinterview.org](https://www.techinterview.org/post/3233476824/ai-engineer-interview-rag-agents-evals/) (guide, 2026-12)
 - [AI engineer guide, Aced](https://www.aced.io/blog/ai-engineer-interview-questions) (guide, 2026-12)
 - [Anthropic applied AI post](https://job-boards.greenhouse.io/anthropic/jobs/5057647008) (official, 2026-12)
+
+Next: [Staff](../top/staff.md)
