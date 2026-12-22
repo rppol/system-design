@@ -18,12 +18,12 @@ function deckLen() {
 }
 const estMinutes = (n) => Math.max(1, Math.round(n * 0.5));   // ~30s/question, matches the original 10q/~5min ratio
 const SECTION_LABELS = {
-  backend: "Backend Engineering", book: "Book Summaries",
-  cs_fundamentals: "CS Fundamentals", cuda: "GPGPU Programming", database: "Databases", devops: "DevOps & Cloud", fintech: "Payments & Trading",
-  go: "Go", hld: "High-Level Design", java: "Java", lld: "Low-Level Design",
-  llm: "LLM Engineering", ml: "Machine Learning", mlops: "MLOps & ML Infra", python: "Python", rust: "Rust", fastapi: "FastAPI", spring: "Spring",
-  technologies: "Technologies", soft_skills: "Soft Skills & Leadership",
-  typescript: "TypeScript", frontend_platform: "Frontend Platform", react: "React",
+  backend: "Backend engineering", book: "Book summaries",
+  cs_fundamentals: "CS fundamentals", cuda: "GPU programming", database: "Databases", devops: "DevOps and cloud", fintech: "Payments and trading",
+  go: "Go", hld: "High-level design", java: "Java", lld: "Low-level design",
+  llm: "LLM engineering", ml: "Machine learning", mlops: "MLOps and ML infra", python: "Python", rust: "Rust", fastapi: "FastAPI", spring: "Spring",
+  technologies: "Technologies", soft_skills: "Soft skills and leadership",
+  typescript: "TypeScript", frontend_platform: "Frontend platform", react: "React",
 };
 
 // Per-section visual identity for the reader: a One-Dark-band accent (readable on
@@ -64,12 +64,12 @@ const sectionIdentity = (path) => SECTION_IDENTITY[(path || "").split("/")[0]] |
 
 // Study picker groups, in display order. A section missing here lands in "Other".
 const SECTION_GROUPS = [
-  ["System Design", ["hld", "lld", "backend", "database", "cs_fundamentals"]],
-  ["Backend Languages", ["java", "spring", "python", "fastapi", "go", "rust"]],
+  ["System design", ["hld", "lld", "backend", "database", "cs_fundamentals"]],
+  ["Backend languages", ["java", "spring", "python", "fastapi", "go", "rust"]],
   ["Frontend", ["typescript", "frontend_platform", "react"]],
   ["AI and ML", ["ml", "llm", "mlops", "cuda"]],
   ["Infrastructure", ["devops", "technologies"]],
-  ["Domains and Career", ["fintech", "soft_skills", "book"]],
+  ["Domains and career", ["fintech", "soft_skills", "book"]],
 ];
 function sectionGroups() {
   const secs = state.index.sections, grouped = SECTION_GROUPS.flatMap(([, ss]) => ss);
@@ -78,7 +78,7 @@ function sectionGroups() {
     .filter(([, ss]) => ss.length);
 }
 // Two-tone subject artwork from assets/pictograms.svg. ui.css colours each family.
-const PG_FAMILY = { "Backend Languages": "lang", Frontend: "front", "AI and ML": "ai", Infrastructure: "infra", "Domains and Career": "domain" };
+const PG_FAMILY = { "Backend languages": "lang", Frontend: "front", "AI and ML": "ai", Infrastructure: "infra", "Domains and career": "domain" };
 function pictogram(id, cls = "") {
   const group = SECTION_GROUPS.find(([, ss]) => ss.includes(id));
   const fam = group && PG_FAMILY[group[0]];
