@@ -198,15 +198,13 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ctrl["Controller"] --> svc["Service method\nsomeMethod()"]
-    svc --> proxy["AOP Proxy\n(created by @EnableMethodSecurity)"]
+    ctrl["Controller\ncalls someMethod()"] --> proxy["AOP Proxy\n(created by @EnableMethodSecurity)"]
     proxy --> pam["Check @PreAuthorize\nbefore the method runs"]
     pam --> spel{"SpEL expression\nhasRole('ADMIN') and\n#user.tenantId ==\nauthentication.tenantId"}
     spel -->|"false"| ade["Access denied"]
-    spel -->|"true"| ok(["Real method runs"])
+    spel -->|"true"| ok(["Service method runs\nsomeMethod()"])
 
     class ctrl io
-    class svc train
     class proxy base
     class pam,spel mathOp
     class ade lossN

@@ -750,12 +750,13 @@ flowchart TD
     Client["storefront (25k req/sec)"] --> App["@Cacheable('catalog') / @Cacheable('pricing')"]
     App -->|"hit 98.5%"| Redis
     App -->|"miss 1.5% / early-refresh on hot keys"| DB[("ProductRepository (DB)")]
-    DB -->|"@CachePut('catalog') on create\n@CacheEvict on update"| Redis
+    DB -->|"result stored"| Redis
+    Write["Catalog write"] -->|"@CachePut on create\n@CacheEvict on update"| Redis
 
     Redis@{ icon: "logos:redis", form: "square", label: "Redis<br/>catalog TTL=1h, pricing TTL=5m", pos: "b", h: 44 }
 
     class Client io
-    class App req
+    class App,Write req
     class DB frozen
 ```
 

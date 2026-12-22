@@ -588,13 +588,13 @@ flowchart LR
     complicated(("Complicated")) -->|"sense, analyze,<br/>respond"| compR["Bring in expert<br/>analysis, then act"]
     complex(("Complex")) -->|"probe, sense,<br/>respond"| complexR["Run small,<br/>safe-to-fail<br/>experiments"]
     chaotic(("Chaotic")) -->|"act, sense,<br/>respond"| chaoticR["Stabilize first,<br/>analyze after"]
-    confused(("Confused /<br/>Disorder<br/>(centre)")) -.->|"which domain<br/>are we even in?"| clear
+    confused(("Confused /<br/>Disorder<br/>(centre)")) -.->|"which domain<br/>are we even in?"| confusedR["Break it into parts,<br/>place each in a domain"]
 
     class clear good
     class complicated info
     class complex warn
     class chaotic bad
-    class confused accent
+    class confused,confusedR accent
     class clearR good
     class compR info
     class complexR warn
@@ -631,6 +631,7 @@ flowchart LR
     stream -.-> collab
     stream -.-> xaas
     platform -.-> xaas
+    subsys -.-> xaas
     enabling -.-> facil
 
     class stream good

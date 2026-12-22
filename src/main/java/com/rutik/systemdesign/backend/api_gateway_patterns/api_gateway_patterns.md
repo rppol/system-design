@@ -895,7 +895,7 @@ flowchart LR
         os("OrderSvc")
         ps("PaySvc")
         cs("CatalogSvc")
-        more("...32 more")
+        more("...31 more")
     end
 
     net --> SVC

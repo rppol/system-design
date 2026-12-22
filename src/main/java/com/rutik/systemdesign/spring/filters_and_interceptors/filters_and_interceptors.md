@@ -135,14 +135,15 @@ sequenceDiagram
     F2->>DS: chain.doFilter()
     DS->>DS: Handler Mapping resolves route
     DS->>I1: preHandle()
-    I1->>I2: preHandle()
-    I2->>H: invoke handler method
-    H-->>I2: postHandle()
-    I2-->>I1: postHandle()
-    I1-->>DS: view resolution
-    DS-->>I2: afterCompletion()
-    I2-->>I1: afterCompletion()
-    I1-->>F2: return (reverse order)
+    DS->>I2: preHandle()
+    DS->>H: invoke handler method
+    H-->>DS: result
+    DS->>I2: postHandle()
+    DS->>I1: postHandle()
+    DS->>DS: view resolution
+    DS->>I2: afterCompletion()
+    DS->>I1: afterCompletion()
+    DS-->>F2: return
     F2-->>F1: return
     F1-->>C: HTTP Response
 ```
@@ -883,13 +884,14 @@ sequenceDiagram
     TF->>Sec: chain.doFilter()
     Sec->>DS: chain.doFilter()
     DS->>AI: preHandle() - read traceId, open audit record
-    AI->>OC: createOrder()
+    DS->>OC: createOrder()
     OC->>Inv: WebClient call (injects X-Trace-Id)
     OC->>Pay: WebClient call (injects X-Trace-Id)
     Inv-->>OC: response
     Pay-->>OC: response
-    OC-->>AI: afterCompletion() - close audit record, record outcome + duration
-    AI-->>TF: return through chain
+    OC-->>DS: return
+    DS->>AI: afterCompletion() - close audit record, record outcome + duration
+    DS-->>TF: return through chain
     TF-->>Client: HTTP Response with X-Trace-Id header, MDC cleared
 ```
 

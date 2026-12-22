@@ -214,7 +214,7 @@ flowchart TD
     end
 
     reflect -->|"analyzer can't follow"| dropped["Plugin dropped"]
-    hint["Register a hint\nhints.reflection()\n.registerType(Plugin.class,\nINVOKE_DECLARED_CONSTRUCTORS)"] -.->|"fix"| kept["Plugin kept\nback inside the circle"]
+    hint["Register a hint\nhints.reflection()\n.registerType(Plugin.class,\nINVOKE_DECLARED_CONSTRUCTORS)"] -.->|"fix"| kept["Plugin kept\nback in the closed world"]
 
     class main,ent io
     class ctl,svc,repo,reflect frozen

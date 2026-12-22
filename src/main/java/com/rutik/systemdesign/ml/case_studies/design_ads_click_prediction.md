@@ -123,7 +123,8 @@ flowchart TD
     end
     TD --> EMB
     SIG --> PLATT
-    REL --> INF
+    SIG -->|"model"| INF
+    REL -->|"a, b"| CALS
     RANK --> MO
 
     class LOG,REQ,RANK io

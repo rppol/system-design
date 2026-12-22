@@ -139,11 +139,11 @@ flowchart TD
 
     subgraph GW["API Gateway (Spring Cloud GW)"]
         Tracing["1. TracingFilter\ninjects trace/span IDs\n(order HIGHEST_PRECEDENCE)"]
-        Auth["2. AuthFilter\nvalidates JWT\n(order 0)"]
-        Metrics["3. MetricsFilter\nrecords counters/timers\n(order HIGHEST+1)"]
+        Metrics["2. MetricsFilter\nrecords counters/timers\n(order HIGHEST+1)"]
+        Auth["3. AuthFilter\nvalidates JWT\n(order 0)"]
         Logging["4. LoggingFilter\ntimes request, logs\n(order LOWEST)"]
         RouteFilters["RouteFilters\nRateLimiter, CircuitBreaker,\nRewritePath, AddHeader"]
-        Tracing --> Auth --> Metrics --> RouteFilters
+        Tracing --> Metrics --> Auth --> Logging --> RouteFilters
     end
 
     Internet --> Tracing
@@ -154,9 +154,7 @@ flowchart TD
     UserSvc --> ProductSvc["Product Svc"]
     PaymentSvc --> NotificationSvc["Notification Svc"]
 
-    RouteFilters -. "response: doFinally" .-> Metrics
-    Metrics -. "response: then" .-> Logging
-    Logging -. "response" .-> Internet
+    RouteFilters -. "response, back through the filters" .-> Internet
 
     class Internet req
     class Tracing,Auth,Metrics,Logging,RouteFilters base
