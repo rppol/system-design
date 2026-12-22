@@ -71,7 +71,7 @@
 "2enj119r1mv-r2": {"entry":"map-pin","cache":"scene:cache","reuse":"recycle","walk":"list-numbers","zip":"archive","zipHit":"magnifying-glass","ff":"folder","store":"floppy-disk"},
 "2f7l7drxhzt-r2": {"AL":"arrows-left-right","LB":"scene:array","AP":"arrows-left-right","RB":"scene:array","D":"scene:twopointers","ML":"broom"},
 "2ftz72yzn59-r2": {"fastapi":"scene:api","client":"browser","step1":"file-text|1","step2":"scene:chunks|1","step3":"table|1","step4":"brackets-curly|1","response":"scene:response|9"},
-"2h2dumilsm-r2": {"Urls":"link","Sem":"scene:slots","W1":"scene:worker","W2":"scene:worker","W3":"scene:worker","Res":"rows"},
+"2h2dumilsm-r2": {"Urls":"link","Sem":"number-square-three","W1":"scene:worker","W2":"scene:worker","W3":"scene:worker","Res":"rows"},
 "3duhhctngq-r2": {"s1":"clock","s2":"empty","s3":"clock","f1":"copy","f2":"toggle-right","f3":"clock","f4":"clock"},
 "3hjon8o7m4-r2": {"Readable":"eye","RW":"arrows-merge","Writable":"pencil-simple","Any":"scene:class"},
 "3jtbs59bpw-r2": {"Q":"eye","Idx":"list-numbers","L":"scene:array","Ends":"arrows-left-right","DQ":"scene:twopointers","Key":"key","D":"scene:buckets","S":"brackets-curly","Order":"scales","H":"scene:pqueue","Sorted":"steps","B":"magnifying-glass","Count":"hash","C":"chart-bar","DD":"scene:groups"},

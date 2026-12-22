@@ -49,7 +49,7 @@
 "1qn49annq6d-r2": {"CR":"scene:request","SVC":"scene:service","MGR":"scene:layers","L1Q":"memory","RET":"scene:response","L2Q":"scene:cache","PROM2":"upload-simple","DB":"database","POP":"pencil-simple","PROM1":"upload-simple","CP":"pencil-simple","EV":"broom","PUB":"megaphone","CH":"broadcast","I1":"broom","I2":"broom","I3":"broom"},
 "1qw74wl2qpg-r2": {"IFACE":"scene:class","HSPF":"factory","RCA":"plug","WCA":"plug","RTA":"plug","RC":"paper-plane-right","RT":"paper-plane-right","WC":"waves","CHRF":"plugs-connected|1","CHC":"plugs-connected|1","APACHE":"globe","JDKH":"globe","SIMPLE":"globe","NETTY":"scene:eventloop"},
 "1r3ds81ft9w-r2": {"CtorSig":"scene:class","CtorReq":"list-checks","CtorFinal":"lock-key","CtorTest":"test-tube","FieldSig":"scene:class","FieldHidden":"eye-slash","FieldTest":"x-circle"},
-"1r436bg42w7-r2": {"R":"scene:request","T":"scene:threads|1","H":"scene:slots|1","D":"database|1"},
+"1r436bg42w7-r2": {"R":"scene:request","T":"scene:threads|1","H":"scene:slotsfull|1","D":"database|1"},
 "1sf8agxpyvg-r2": {"user":"browser","ctl":"scene:api","svc":"scene:service","rag":"magnifying-glass","none":"empty","route":"signpost","bud":"coins","fb":"parachute","claude":"brain","openai":"brain","emb":"scene:vector","pg":"scene:vectordb"},
 "1t9vq5lbuik-r2": {"A":"bell","B":"broadcast","C":"check-circle","D":"x-circle"},
 "1tfx8wh5hh-r2": {"git":"git-branch","cs":"sliders","pub":"megaphone","topic":"scene:broker","inst1":"scene:server","inst2":"scene:server","instn":"scene:server"},
