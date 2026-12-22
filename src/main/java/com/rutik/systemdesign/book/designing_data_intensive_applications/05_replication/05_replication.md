@@ -175,7 +175,8 @@ A user submits data, then reads it back from a lagging follower and sees it *mis
 like data loss. **Read-your-writes consistency** guarantees a user always sees their *own*
 updates (no promise about others'). Techniques: read things the user may have modified from the
 leader (e.g. their own profile); track the timestamp/log-position of the user's last write and
-only read from a follower at least that current; route the user's reads to the same replica.
+only read from a follower at least that current; for one minute after the user's last update,
+make all their reads from the leader.
 
 ### Monotonic reads
 
@@ -799,7 +800,7 @@ It guarantees that the set of replicas a write touched and the set a read consul
 
 **Q: Explain read-your-writes consistency and how you'd implement it.**
 **Short:** Read-your-writes consistency guarantees a user always sees their own just-made updates.
-Read-your-writes (read-after-write) consistency guarantees that a user always sees updates they themselves just made, though not necessarily other users' updates, preventing the alarming "I submitted it but it's gone" experience caused by reading a lagging follower. You implement it by reading anything the user might have modified from the leader (e.g. their own profile), or by tracking the log position/timestamp of the user's last write and only serving their reads from a follower that has caught up to it, or by pinning the user's reads to the replica they wrote to.
+Read-your-writes (read-after-write) consistency guarantees that a user always sees updates they themselves just made, though not necessarily other users' updates, preventing the alarming "I submitted it but it's gone" experience caused by reading a lagging follower. You implement it by reading anything the user might have modified from the leader (e.g. their own profile), or by tracking the log position/timestamp of the user's last write and only serving their reads from a follower that has caught up to it, or by making all their reads from the leader for one minute after their last update.
 
 **Q: What is monotonic reads, and what anomaly does it prevent?**
 **Short:** Monotonic reads guarantees a user never sees data move backward in time across successive reads.

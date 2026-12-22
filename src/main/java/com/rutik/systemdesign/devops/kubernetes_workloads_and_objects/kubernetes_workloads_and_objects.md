@@ -681,8 +681,8 @@ Use a Deployment for stateless workloads: Pods are interchangeable (random name 
 Readiness answers "can this pod serve traffic now?" — failure removes it from Service endpoints (no restart). Liveness answers "is this pod permanently broken?" — failure restarts the container. Startup answers "has it finished booting?" — it holds off liveness checks until the app is up, preventing slow-starting apps from being killed mid-boot. Conflating readiness and liveness causes either dropped traffic or restart storms.
 
 **Q: How does a zero-downtime rolling update work?**
-**Short:** With `maxUnavailable: 0, maxSurge: 1`, the controller creates one new ready Pod before terminating an old one, so full capacity keeps serving throughout.
-With `strategy: RollingUpdate` and `maxUnavailable: 0, maxSurge: 1`, the controller creates one new Pod (surge), waits for its readiness probe to pass, then terminates one old Pod — repeating until all are new. Because old Pods stay in the Service until new ones are Ready (gated by readiness), there's always the full capacity of ready Pods serving traffic, so no requests are dropped.
+**Short:** With `maxUnavailable: 0, maxSurge: 1`, the controller creates one new ready Pod before terminating an old one, so capacity never drops, and old Pods must drain on SIGTERM to lose no requests.
+With `strategy: RollingUpdate` and `maxUnavailable: 0, maxSurge: 1`, the controller creates one new Pod (surge), waits for its readiness probe to pass, then terminates one old Pod — repeating until all are new. Because old Pods stay in the Service until new ones are Ready (gated by readiness), there's always the full capacity of ready Pods serving traffic. Readiness only gates Pods that join, so to drop no requests the old Pods also need a `preStop` sleep and an app that drains on SIGTERM.
 
 **Q: How do Services find their Pods, and what is an EndpointSlice?**
 **Short:** A Service's label selector drives the EndpointSlice controller to list ready Pod IPs, and kube-proxy routes the Service's virtual IP to those addresses.

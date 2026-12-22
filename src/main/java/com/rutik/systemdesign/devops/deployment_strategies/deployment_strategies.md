@@ -13,7 +13,7 @@ How you *release* a new version determines your blast radius when (not if) a dep
 Deployment strategies control *how traffic moves from the old version to the new*:
 
 - **Recreate** — kill all old, start all new. Downtime; simplest. (Only for non-prod or maintenance windows.)
-- **Rolling update** — replace instances incrementally (Kubernetes default). Zero downtime with readiness gates; both versions serve simultaneously during the roll.
+- **Rolling update** — replace instances incrementally (Kubernetes default). Zero downtime with readiness gates and graceful shutdown; both versions serve simultaneously during the roll.
 - **Blue-green** — run two full environments (blue=current, green=new); switch all traffic at once; instant rollback by switching back. Doubles resources during cutover.
 - **Canary** — route a small % of traffic to the new version, observe, then gradually increase. Limits blast radius; needs metric analysis.
 - **Feature flags** — deploy code dark, then enable per-cohort at runtime (decouples deploy from release).
@@ -178,7 +178,8 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}   # add a ready pod before removing an old one
-# Zero-downtime IF readiness probes gate traffic (see kubernetes_workloads_and_objects).
+# Zero-downtime IF readiness probes gate traffic and old pods shut down gracefully
+# (see kubernetes_workloads_and_objects).
 ```
 
 ### Argo Rollouts canary with automated analysis
@@ -502,7 +503,7 @@ flowchart LR
 - **Argo Rollouts / Flagger**: the Kubernetes-native equivalents — automated canaries gated on real-time error-rate and latency from Prometheus, promoting or rolling back without human intervention. This is the progressive-delivery standard on Kubernetes today.
 - **Feature flags at scale** (LaunchDarkly, Flagsmith, Unleash): companies deploy dozens of times a day with risky changes shipped dark and rolled out per cohort, decoupling deploy cadence from release decisions.
 - **Blue-green for databases/stateful cutovers**: teams run a parallel green environment, smoke-test it, then switch DNS/router — with the blue kept warm for instant rollback.
-- **Kubernetes rolling updates**: the default for stateless services; with readiness probes and `maxUnavailable: 0` it's zero-downtime out of the box (see [kubernetes_workloads_and_objects](../kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md)).
+- **Kubernetes rolling updates**: the default for stateless services; with readiness probes and `maxUnavailable: 0` the number of ready pods never drops. To also lose no requests, each old pod needs graceful shutdown. A short `preStop` sleep lasts until load balancers stop sending it traffic, then the app finishes its open requests on SIGTERM (see [kubernetes_workloads_and_objects](../kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md)).
 
 ---
 
@@ -597,7 +598,7 @@ rules:
 
 **Q: Compare rolling, blue-green, and canary.**
 **Short:** Rolling replaces instances incrementally at low cost but slow rollback, blue-green switches all traffic instantly at 2x resource cost, and canary shifts traffic gradually with metric gates.
-Rolling replaces instances incrementally (zero downtime with readiness gates, cheap, but blast radius grows as the roll proceeds and rollback means rolling back). Blue-green runs two full environments and switches all traffic at once — instant rollback by switching back, at ~2x resource cost during cutover and 100% blast radius at the switch. Canary routes a small % of traffic to the new version first, limiting blast radius and enabling metric-gated promotion, at the cost of needing traffic-splitting and metric analysis.
+Rolling replaces instances incrementally (zero downtime with readiness gates and graceful shutdown, cheap, but blast radius grows as the roll proceeds and rollback means rolling back). Blue-green runs two full environments and switches all traffic at once — instant rollback by switching back, at ~2x resource cost during cutover and 100% blast radius at the switch. Canary routes a small % of traffic to the new version first, limiting blast radius and enabling metric-gated promotion, at the cost of needing traffic-splitting and metric analysis.
 
 **Q: You mirror production traffic to v2 before release. What can still go wrong for real users?**
 **Short:** Mirrored writes run for real, so a shadowed POST can charge a card or send an email twice, and the extra load hits shared downstream services; shadow reads only or stub v2's dependencies.
@@ -661,7 +662,7 @@ Under GitOps, the desired state (including the Rollout/canary spec) lives in Git
 
 **Q: In a Kubernetes rolling update, what do `maxUnavailable` and `maxSurge` control?**
 **Short:** `maxUnavailable` bounds how many pods can be down at once and `maxSurge` bounds extra pods above the desired count, with `maxUnavailable: 0` guaranteeing capacity never drops.
-They bound how many pods can be down at once (`maxUnavailable`) and how many extra pods can run above the desired count (`maxSurge`) during the rollout. Setting `maxUnavailable: 0` guarantees capacity never drops below the desired replica count, since Kubernetes must start a new, ready pod (via `maxSurge: 1`) before terminating an old one — the mechanism behind a zero-downtime rolling update. Neither field alone prevents a broken new pod from receiving traffic, though; that guarantee comes from readiness probes gating when a pod joins the Service's endpoints. Set both explicitly and pair them with readiness probes rather than relying on Kubernetes' rolling-update defaults.
+They bound how many pods can be down at once (`maxUnavailable`) and how many extra pods can run above the desired count (`maxSurge`) during the rollout. Setting `maxUnavailable: 0` guarantees capacity never drops below the desired replica count, since Kubernetes must start a new, ready pod (via `maxSurge: 1`) before terminating an old one — the mechanism behind a zero-downtime rolling update. Neither field alone prevents a broken new pod from receiving traffic, though; that guarantee comes from readiness probes gating when a pod joins the Service's endpoints. Set both explicitly and pair them with readiness probes and graceful shutdown (a `preStop` sleep and a SIGTERM drain, so an old pod finishes its open requests) rather than relying on Kubernetes' rolling-update defaults.
 
 **Q: In Argo Rollouts blue-green, what do `previewService`, `activeService`, and `scaleDownDelaySeconds` do?**
 **Short:** `activeService` sends production traffic to the live version while `previewService` lets the new version be smoke-tested first, and `scaleDownDelaySeconds` keeps old pods warm after promotion for instant rollback.
@@ -679,7 +680,7 @@ A canary can pass because its small traffic slice happened to miss the specific 
 
 ## 13. Best Practices
 
-- Default to **rolling** for stateless services (readiness probes + `maxUnavailable: 0`); upgrade to **canary/progressive delivery** for high-stakes services.
+- Default to **rolling** for stateless services (readiness probes + `maxUnavailable: 0` + graceful shutdown); upgrade to **canary/progressive delivery** for high-stakes services.
 - **Gate promotion on metrics** (error rate, latency, KPIs) with automated rollback — not on time alone.
 - Keep a **fast, tested rollback** (blue-green switch, canary shift-to-zero, flag toggle).
 - **Route a canary per user** when pages or workflows span several requests, and keep the affinity cookie shorter than the rollout.

@@ -654,9 +654,9 @@ WebSockets are long-lived connections — once established, traffic flows bidire
 In a blue-green deployment, the new version (green) is deployed alongside the old (blue). The load balancer is switched to route traffic to green. If green has issues, the LB is switched back to blue instantly. The load balancer is the routing control plane for zero-downtime deployments.
 
 **Q: What is consistent hashing and why is it better than simple IP hash for caching?**
-**Short:** Consistent hashing remaps only K/N keys on a topology change, versus a full remap under simple IP hashing.
+**Short:** Consistent hashing remaps only about K/N keys on a topology change, while simple IP hashing remaps most of them.
 
-Consistent hashing places servers on a virtual ring. Each key maps to the nearest server on the ring. When a server is added or removed, only K/N keys need remapping (K = keys, N = servers), compared to simple hash where all keys remap. This minimizes cache misses when the pool changes.
+Consistent hashing places servers on a virtual ring. Each key maps to the nearest server on the ring. When a server is added or removed, only K/N keys need remapping (K = keys, N = servers), compared to simple hash where most keys remap. This minimizes cache misses when the pool changes.
 
 **Q: How can an overly aggressive health check turn a brief GC pause into a cascading failure?**
 **Short:** An aggressive health check can eject a server mid-GC-pause, shifting load onto peers and triggering the same pauses there.
@@ -1038,7 +1038,7 @@ Route 53 health checks detect the failed regional ALB endpoint in ~30s and remov
 ALB load-balances gRPC natively: set the target group's protocol version to `GRPC` (or `HTTP2`), which requires an HTTPS listener, a `forward` action, and `instance`/`ip` targets, and give the health check a `/package.service/method` path plus the gRPC status codes that count as healthy. The ALB then parses each call and routes by package, service, and method, so per-call balancing works instead of pinning every call to one long-lived HTTP/2 connection. The alternative is NLB plus client-side load balancing via gRPC's `round_robin` policy with xDS discovery from Envoy, which is what you want when you also need per-endpoint outlier ejection.
 
 **Q: Why consistent hashing over modulo hashing for the cache tier?**
-Modulo hashing (`server = hash(key) % N`) reshuffles ~all keys when N changes (scale-out, server failure). Consistent hashing reshuffles only `1/N` of keys. At 200 servers, scale-out moves 0.5% of keys vs 100% with modulo.
+Modulo hashing (`server = hash(key) % N`) reshuffles most keys when N changes (scale-out, server failure). Consistent hashing reshuffles only `1/N` of keys. At 200 servers, scale-out moves 0.5% of keys vs 99.5% with modulo.
 
 **Q: How do you handle LB itself becoming a SPOF?**
 ALB is regionally redundant by design — AWS runs it across all AZs. For multi-region failover, Route 53 health checks + DNS failover. For belt-and-suspenders, some teams run dual LBs (ALB + CloudFront) so a full ALB regional outage still has CloudFront paths.

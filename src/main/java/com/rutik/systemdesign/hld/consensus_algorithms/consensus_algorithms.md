@@ -22,7 +22,7 @@ For deterministic replicated state machines in an exchange (the sequencer, journ
 
 ## 2. Intuition
 
-**One-line analogy:** Consensus is like a jury reaching a unanimous verdict — every juror (node) may have partial information, some may be slow or absent, and you need to agree on one decision that the court accepts, even if a few jurors are replaced mid-trial.
+**One-line analogy:** Consensus is like a committee that decides by majority vote: every member (node) may have partial information and some may be slow or absent, but once more than half agree, the decision stands, even if a few members are replaced later.
 
 **Mental model:** The fundamental problem — given N nodes that can fail or be slow, how do we make a decision that at least a quorum (majority) agrees on, such that once committed, the decision is never rolled back even if some nodes crash and rejoin? Consensus algorithms formalize the guarantee that committed values are permanent.
 

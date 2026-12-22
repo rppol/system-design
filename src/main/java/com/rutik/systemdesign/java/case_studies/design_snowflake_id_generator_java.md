@@ -654,22 +654,17 @@ periodically. K-ordered IDs only help if insertion order respects the sort.
 
 ---
 
-**Pitfall 6: VM snapshot restore jumps the clock back by minutes, not milliseconds**
-Runbook 1 (§8) assumes NTP-scale drift — single-digit to tens of milliseconds. A
-hypervisor-level event is a different animal: restoring a VM from a snapshot, or
-resuming one after a host live-migration pause, can present the guest clock with a
-backward jump of seconds to minutes the instant the guest resumes, because the guest's
-clock was frozen at snapshot time while wall-clock time kept moving during migration.
-`MAX_CLOCK_SKEW_MS = 5` is not a "widen the threshold" situation here — a jump of that
-size means the generator should not wait, it should refuse to issue IDs until an
-operator (or an automated clock-sanity check) confirms the guest clock has resynced,
-because waiting out a multi-minute backward jump would itself stall every caller for
-minutes. **Fix:** treat any backward jump beyond a small multiple of
-`MAX_CLOCK_SKEW_MS` as a distinct alarm from ordinary NTP drift — page on it rather than
-looping in `waitForNextMs`, and gate the instance out of the load balancer until
-`chronyc tracking` reports sync. Cloud providers that support live VM migration
-(evacuation before host maintenance) are the common trigger; a generator that only
-tested against NTP-scale skew in staging will not have exercised this path.
+**Pitfall 6: A VM snapshot restore reuses timestamps, and the skew check cannot see it**
+Runbook 1 (§8) covers a clock that steps back under a running process. Restoring a VM from a
+memory snapshot is a different case. The clock and the process memory both return to the
+moment of the snapshot, so `lastTimestamp` goes back too. `now < lastTimestamp` is never true
+and nothing throws. Until the clock is corrected, `nextId()` runs again through milliseconds
+that it used after the snapshot was taken, with the same node id, and it returns IDs that are
+already in the database. The later correction moves the clock forward, which is harmless.
+**Fix:** treat a restored instance as a new node. Give it a new node id before it issues an ID,
+and keep it out of the load balancer until `chronyc tracking` reports sync. A second VM started
+from the same snapshot needs its own node id for the same reason. A larger `MAX_CLOCK_SKEW_MS`
+does not help, because the check has nothing to compare with.
 
 ---
 
@@ -887,17 +882,14 @@ the system, not swapping one class's `waitForNextMs` method; it is the right too
 you need distributed transaction ordering (CockroachDB's actual use case), not a
 drop-in upgrade for a standalone `nextId()` call.
 
-**Q: The generator waits out clock skew up to 5 ms — what happens if a VM snapshot restore jumps the clock back by 90 seconds?**
-The 5 ms tolerance is sized for NTP-scale correction, not for a hypervisor event, so the
-generator correctly throws `ClockMovedBackwardException` rather than looping in
-`waitForNextMs` for 90 seconds — which is the right behavior, because silently waiting
-out a multi-minute jump would stall every caller on that node for the same 90 seconds.
-The operational response is different from ordinary NTP drift too: rather than widening
-`MAX_CLOCK_SKEW_MS`, treat a jump of that magnitude as a distinct page — pull the
-instance from the load balancer and wait for `chronyc tracking` (or the platform's clock
-sync signal) to confirm resync before returning it to service. This is common on cloud
-platforms that live-migrate VMs ahead of host maintenance, and it is a path worth
-testing explicitly rather than assuming NTP-scale test coverage exercises it.
+**Q: The generator waits out clock skew up to 5 ms. What happens if a VM is restored from a 90-second-old memory snapshot?**
+The skew check does not fire, and the generator can repeat up to 90 seconds of IDs. The restore
+takes `lastTimestamp` back together with the clock, so `now < lastTimestamp` stays false while
+`nextId()` runs through milliseconds that it used before the restore. This differs from a clock
+that steps back 90 seconds under a running process: there `lastTimestamp` is still ahead, and
+the generator throws `ClockMovedBackwardException` and does not stall every caller for 90
+seconds. After a restore, give the instance a new node id and wait for `chronyc tracking` to
+report sync before it takes traffic.
 
 ---
 

@@ -58,8 +58,8 @@ Every optimizer on this page is a variation on that one sentence. Momentum chang
     4    0.5120     0.2621        +1.0240          -0.1024        0.4096
     5    0.4096     0.1678        +0.8192          -0.0819        0.3277
 
-  Loss fell 1.0000 -> 0.1678 across five steps, and each step is 20% shorter
-  than the last. Nobody shrank the step by hand -- the gradient shrinks as the
+  Loss fell 1.0000 -> 0.1074 (0.3277^2) across five steps, and each step is 20%
+  shorter than the last. Nobody shrank the step by hand -- the gradient shrinks as the
   minimum nears, so the algorithm brakes automatically on its own approach.
 ```
 

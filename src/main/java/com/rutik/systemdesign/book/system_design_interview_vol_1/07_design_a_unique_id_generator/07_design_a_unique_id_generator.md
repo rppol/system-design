@@ -726,7 +726,7 @@ reality:
   standard remedy is **NTP (Network Time Protocol)**, which continuously nudges each machine's clock
   toward a reference time.
 - **What "clock going backward" means for ordering.** NTP corrections, virtual-machine live
-  migrations, and leap-second smears can all step a machine's clock *backward*. When that happens,
+  migrations, and leap seconds can all step a machine's clock *backward*. When that happens,
   Snowflake's contract is violated: a new ID could get a timestamp lower than an already-issued one,
   breaking the "ordered by date" promise and, if the sequence collides in that reused millisecond,
   producing a **duplicate**. This is the deep reason the algorithm's branch (1) refuses to generate

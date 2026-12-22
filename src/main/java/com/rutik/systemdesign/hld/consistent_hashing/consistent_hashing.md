@@ -18,7 +18,7 @@ The core insight: by mapping both nodes and keys to the same circular space, onl
 
 > **One-line analogy**: Consistent hashing is like arranging restaurants around a circular city map — when a new restaurant opens (node added), only nearby customers need to change their favorite restaurant, not everyone in the city.
 
-**Mental model**: Naive hashing assigns each key to server `key % N`. When you add a server (N → N+1), every key remaps — massive cache misses and data rebalancing. Consistent hashing maps both keys and servers onto a ring. Each key goes to the nearest server clockwise. Adding a server only moves keys between the new server and its neighbor — only about 1/(N+1) of keys are affected. Virtual nodes ensure even distribution even with heterogeneous servers.
+**Mental model**: Naive hashing assigns each key to server `key % N`. When you add a server (N → N+1), `N/(N+1)` of the keys remap (75% for 3 → 4) — massive cache misses and data rebalancing. Consistent hashing maps both keys and servers onto a ring. Each key goes to the nearest server clockwise. Adding a server only moves keys between the new server and its neighbor — only about 1/(N+1) of keys are affected. Virtual nodes ensure even distribution even with heterogeneous servers.
 
 **Why it matters**: Consistent hashing enables adding/removing cache nodes (or distributed storage nodes) with minimal disruption. It's used in Cassandra, DynamoDB, Memcached, and CDN routing. Without it, horizontal scaling of caches and distributed storage would cause thundering herds of cache misses on every topology change.
 
@@ -60,7 +60,7 @@ hash(D) = 40 --> 40 % 4 = 0 --> Server 0  (MOVED from Server 1)
 hash(E) = 50 --> 50 % 4 = 2 --> Server 2  (stayed on Server 2)
 ```
 
-**Nearly all keys are remapped.** In a distributed cache with millions of keys, this means:
+**Most keys are remapped** (here 4 of 5). In a distributed cache with millions of keys, this means:
 - A thundering herd of cache misses simultaneously.
 - All traffic hits the backend databases at once.
 - Potential system-wide outage during scaling events.
@@ -212,26 +212,18 @@ Removing a node re-homed exactly the keys that pointed at it. Under `% N` that s
 ### Visual representation:
 
 ```
-                      0
-                   /     \
-              2^32/4       |
-                /          |
-               /    Ring   |
-              /            |
-           Node A (h=90)   Node B (h=200)
-            /                    \
-           /                      \
-   Key K3 (h=80)         Key K1 (h=210)
-   --> goes to Node A     --> goes to Node C
-          \                       /
-           \                     /
-            Node D (h=300)  Node C (h=250)
-                \               /
-                 \             /
-                  \           /
-            Key K2 (h=280)
-            --> goes to Node D
-                  2^32
+  Clockwise from the top. Not to scale.
+
+                         0 = 2^32
+                        /        \
+  Key K3 (h=320)       /          \       Node A (h=90)
+  --> goes to Node A  |            |
+                      |    Ring    |
+  Node D (h=300)      |            |      Node B (h=200)
+                      |            |
+  Key K2 (h=280)       \          /       Key K1 (h=210)
+  --> goes to Node D    \        /        --> goes to Node C
+                      Node C (h=250)
 ```
 
 ### Step-by-step lookup:
@@ -829,7 +821,7 @@ A third family worth knowing is **Maglev hashing** (Google), which replaces the 
 ### When to Use
 
 - **The backend holds per-key state** — a cache tier, a sharded database, a stateful session or connection tier. This is the whole point: a mapping that survives resize.
-- **The node set changes** — autoscaling, rolling deploys, spot-instance churn, or node failure. If nodes come and go, plain `hash(key) % N` remaps ~100% of keys every time.
+- **The node set changes** — autoscaling, rolling deploys, spot-instance churn, or node failure. If nodes come and go, plain `hash(key) % N` remaps most keys every time.
 - **Node count is large** — the ring's O(log N) lookup and the 1/N disruption bound both get *better* relative to alternatives as N grows into the hundreds or thousands.
 - **You need deterministic, coordination-free routing** — every client computes the same answer from the same membership view, with no lookup service in the request path.
 - **Replica placement follows placement** — "next K nodes clockwise" gives you replica sets for free, which is why Dynamo-lineage stores are built on it.
@@ -924,9 +916,9 @@ A network partition leaves each side with a plausible-looking ring covering the 
 ## 12. Interview Questions with Answers
 
 **Q: What is the problem with using `hash(key) % N` for distributed systems?**
-**Short:** Plain hash(key) % N remaps nearly all keys when N changes, triggering a thundering herd of cache misses.
+**Short:** Plain hash(key) % N remaps most keys when N changes, triggering a thundering herd of cache misses.
 
-When N changes (node added or removed), nearly all keys remap to different nodes — going from N to N+1 servers moves `N/(N+1)` of them. For a distributed cache this means a thundering herd of cache misses simultaneously hitting the backend database, causing overload and cascading failures.
+When N changes (node added or removed), most keys remap to different nodes — going from N to N+1 servers moves `N/(N+1)` of them. For a distributed cache this means a thundering herd of cache misses simultaneously hitting the backend database, causing overload and cascading failures.
 
 **Q: How does consistent hashing solve the remapping problem?**
 **Short:** Consistent hashing maps nodes and keys onto a ring, so adding or removing a node only moves 1/N of the keys.

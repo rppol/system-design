@@ -498,7 +498,7 @@ Decode phase (generating output, one token at a time):
 Why only Q is "live":
   The new token asks: "Given everything that came before (K_cache),
   what should I attend to?" The K and V of previous tokens never change —
-  that's why they can be cached. Only the new token's Q changes each step.
+  that's why they can be cached. Each step computes Q, K and V for the new token only.
 ```
 
 This asymmetry is fundamental: K and V can be cached because past context doesn't change; Q cannot because each new token asks a different "question."
@@ -988,7 +988,7 @@ Decode: generating each subsequent token
   Token 2 "is":       Q[9] × (K[0:10], V[0:10]) → "the"    [cached K/V reused]
   Token 3 "the":      Q[10] × (K[0:11], V[0:11]) → "capital" [...]
   ...
-  (Only one new token's Q computed each step; all previous K,V reused from cache)
+  (Each step computes Q, K and V for one new token; all previous K,V reused from cache)
 ```
 
 ### Speculative Decoding Timeline
@@ -1401,7 +1401,7 @@ A: During decode, each token generation requires loading all model weights from 
 
 **Q: What is the KV cache and why is it important?**
 **Short:** The KV cache stores past keys and values so decoding needs only O(n) work instead of O(n^2), at the cost of hundreds of kilobytes of GPU memory per token.
-A: The KV cache stores the key and value tensors computed for each token during the prefill phase. During decoding, each new token only needs to compute its own query, then attend to all cached K, V tensors. Without KV cache, you'd recompute K and V for all past tokens at every decoding step — O(n²) work for a length-n response. With KV cache, it's O(n) total. The trade-off: KV cache consumes significant GPU memory (320KB per token for LLaMA 3 70B in BF16; at 8K context and 100 concurrent users, that is 256GB just for KV — more than the model weights).
+A: The KV cache stores the key and value tensors computed for each token during the prefill phase. During decoding, each step computes the query, key and value of the new token only, appends its key and value to the cache, then attends to all cached K, V tensors. Without KV cache, you'd recompute K and V for all past tokens at every decoding step — O(n²) work for a length-n response. With KV cache, it's O(n) total. The trade-off: KV cache consumes significant GPU memory (320KB per token for LLaMA 3 70B in BF16; at 8K context and 100 concurrent users, that is 256GB just for KV — more than the model weights).
 
 **Q: What is the difference between TTFT and TPOT, and how do you optimize each independently?**
 **Short:** TTFT is prefill time dominated by input length, while TPOT is per-token decode time dominated by batch size and memory bandwidth, each needing separate optimization.

@@ -676,7 +676,8 @@ is why the memory gap is orders of magnitude even when the thread-stack figure i
 ### Use `asyncio` internals knowledge when:
 
 - **Diagnosing latency spikes**: a busy `_ready` queue (CPU-bound callbacks) delays I/O; fix by
-  inserting `await asyncio.sleep(0)` every 1,000 iterations.
+  inserting `await asyncio.sleep(0)` every 10,000 to 100,000 iterations (section 13 shows how to
+  pick the number).
 - **Integrating with synchronous code**: use `loop.run_in_executor` to offload blocking calls
   (file I/O, `requests`, database ORM) to a thread pool without blocking the loop.
 - **Writing custom protocols**: subclass `asyncio.Protocol` / `asyncio.DatagramProtocol` and

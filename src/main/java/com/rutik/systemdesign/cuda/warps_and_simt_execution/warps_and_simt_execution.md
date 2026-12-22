@@ -24,7 +24,7 @@ This module covers: why 32 is the magic number, how the warp scheduler hides mem
 
 ## 3. Core Principles
 
-- **Warp = 32 threads, fixed, queryable via `warpSize`.** Every NVIDIA GPU generation to date (Tesla through Blackwell) uses a 32-thread warp; `warpSize` is a compile-time-visible built-in so code can be portable if this ever changes, but treat 32 as a hard constant in practice.
+- **Warp = 32 threads, fixed, queryable via `warpSize`.** Every NVIDIA GPU generation to date (Tesla through Blackwell) uses a 32-thread warp; `warpSize` is a built-in run-time value, so code can be portable if this ever changes, but treat 32 as a hard constant in practice.
 - **SIMT, not SIMD.** SIMD (CPU AVX/SSE) exposes fixed-width vector registers that the *programmer* packs explicitly — one instruction, one vector operand. SIMT presents a *per-thread* programming model — each lane has its own registers, its own memory addresses, and (Volta+) its own program counter — while the hardware transparently groups lanes into warps and masks divergence. You write scalar-looking code; the hardware makes it vector-shaped.
 - **One instruction, all active lanes, every cycle.** The warp scheduler issues a single instruction for the warp; every lane whose bit is set in the **active mask** executes it (or is predicated to have no effect); masked-out lanes hold their state and wait.
 - **Divergence forces serialization.** When lanes disagree on control flow (an `if`/`else`, a loop with a data-dependent trip count, a `switch`), the hardware executes each taken path as a separate pass over the warp, with only the lanes on that path active. N distinct paths cost roughly N passes.
@@ -233,7 +233,7 @@ __global__ void warpBasics() {
     int tid    = blockIdx.x * blockDim.x + threadIdx.x;
     int warpId = threadIdx.x / warpSize;        // which warp within the block
     int lane   = threadIdx.x % warpSize;        // 0-31, position within the warp
-    // warpSize itself: compile-time constant 32 on every current architecture
+    // warpSize itself: a run-time value, 32 on every current architecture
 }
 ```
 
