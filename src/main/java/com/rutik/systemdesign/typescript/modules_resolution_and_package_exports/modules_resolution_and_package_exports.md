@@ -134,8 +134,7 @@ the bundler must undo.
 flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
-    classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef res  fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     f(["a file is about<br/>to be loaded"]) --> ext("what is<br/>the extension?")
     ext --> mjs(".mjs or .mts") --> esm(["ESM, always"])
     ext --> cjs(".cjs or .cts") --> cm(["CJS, always"])
@@ -144,8 +143,7 @@ flowchart LR
     pkg --> tc("type is commonjs<br/>or absent") --> cm
     class f src
     class ext,pkg,mjs,cjs,js,tm,tc step
-    class esm ok
-    class cm bad
+    class esm,cm res
 ```
 
 The extension always wins; `"type"` decides only the ambiguous `.js`/`.ts` cases, and no
@@ -182,7 +180,7 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     ask(["a consumer asks<br/>for my-pkg"]) --> sub("match the subpath<br/>key, dot or ./sub")
-    sub --> miss(["no key matches:<br/>ERR_PACKAGE_PATH_NOT_EXPORTED"])
+    sub --> miss(["no key matches:<br/>ERR_PACKAGE_PATH_<br/>NOT_EXPORTED"])
     sub --> keys("walk the condition keys<br/>top to bottom")
     keys --> t("types, then import,<br/>then require, then default")
     t --> hit(["first match wins,<br/>the rest are skipped"])
@@ -657,18 +655,16 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     q(["what am I<br/>configuring?"]) --> who("does anything outside<br/>my repo import it?")
-    who --> no1("no, it is an app") --> bnd(["module preserve,<br/>moduleResolution bundler"])
+    who --> no1("no, it is an app") --> bnd(["module preserve,<br/>bundler resolution"])
     who --> yes1("yes, it is published") --> cons("do consumers still<br/>need require?")
-    cons --> n2("no") --> esmo(["ESM only,<br/>moduleResolution nodenext"])
+    cons --> n2("no") --> esmo(["ESM only,<br/>module nodenext"])
     cons --> y2("yes") --> state("does the package hold<br/>module-scope state?")
     state --> clean("no state, no classes") --> dual(["dual build,<br/>types nested per condition"])
     state --> dirty("pools, registries,<br/>classes checked with instanceof") --> wrap(["CJS wrapper re-exporting<br/>the single ESM copy"])
     class q src
     class who,cons,state,no1,yes1,n2,y2,clean,dirty step
-    class bnd,esmo,dual ok
-    class wrap bad
+    class bnd,esmo,dual,wrap ok
 ```
 
 **Reach for `exports` when:** you publish anything, even internally — it is the only private

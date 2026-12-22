@@ -144,7 +144,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef hot  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     t(["tsc --build<br/>apps/web"]) --> read("read each<br/>tsbuildinfo")
     read --> c1(["1. types<br/>unchanged, skipped"])
     read --> c2(["2. core<br/>unchanged, skipped"])
@@ -153,9 +152,8 @@ flowchart LR
     c1 --> u
     w --> done(["2 of 4 projects<br/>actually checked"])
     class t src
-    class read step
+    class read,u,w step
     class c1,c2,done ok
-    class u,w hot
 ```
 
 The order is a topological sort of `references`. A project is skipped when its own inputs and
@@ -169,7 +167,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef hot  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     imp(["import from<br/>ui/src/internal/theme"]) --> l1("ESLint<br/>no-restricted-imports")
     l1 --> caught1(["error in the editor,<br/>0 ms of CI"])
     l1 --> dodged("silenced by one<br/>eslint-disable") --> l2("exports map<br/>in the package")
@@ -178,8 +175,7 @@ flowchart LR
     l3 --> caught3(["build fails, naming<br/>the rule violated"])
     class imp src
     class l1,l2,l3,dodged,gen step
-    class caught1,caught2 ok
-    class caught3 hot
+    class caught1,caught2,caught3 ok
 ```
 
 Each layer catches what the one before it missed. Only the middle layer cannot be silenced by

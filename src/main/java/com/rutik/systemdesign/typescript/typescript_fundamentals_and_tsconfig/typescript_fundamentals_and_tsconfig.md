@@ -157,10 +157,10 @@ Everything on the red path exists only while the checker runs.
 flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef note fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     unit(["a .ts source file"])
-    gone("type, interface, generics,<br/>as, satisfies, readonly,<br/>declare, import type")
+    gone("type, interface, generics,<br/>as, satisfies, readonly,<br/>import type")
     kept("statements, classes,<br/>functions, literals")
     hybrid("enum, namespace,<br/>parameter properties,<br/>decorators")
     out1(["deleted, zero bytes"])
@@ -171,7 +171,7 @@ flowchart LR
     unit --> hybrid --> out3
     class unit src
     class kept,out2 ok
-    class gone,out1 bad
+    class gone,out1 step
     class hybrid,out3 note
 ```
 
@@ -185,7 +185,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     cfg(["tsconfig.json"])
     seedA("files, verbatim<br/>and unfilterable")
     seedB("include globs")
@@ -197,8 +196,7 @@ flowchart LR
     cfg --> seedB --> filt --> root
     root --> walk --> final
     class cfg src
-    class seedA,seedB,walk step
-    class filt bad
+    class seedA,seedB,filt,walk step
     class root,final ok
 ```
 
@@ -211,7 +209,7 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef note fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     base(["tsconfig.base.json"])
-    leaf(["packages/api/tsconfig.json"])
+    leaf(["tsconfig.json<br/>in packages/api"])
     merge("shallow merge<br/>later wins per key")
     rel("relative paths keep<br/>their own file as origin")
     eff(["effective options"])
@@ -236,9 +234,9 @@ flowchart LR
     classDef note fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     s(["strict, on by<br/>default since 6.0"])
-    heavy("strictNullChecks<br/>noImplicitAny<br/>strictPropertyInitialization")
-    mid("strictFunctionTypes<br/>noImplicitThis")
-    light("strictBindCallApply<br/>useUnknownInCatchVariables<br/>strictBuiltinIteratorReturn<br/>alwaysStrict")
+    heavy("3 flags<br/>strictNullChecks<br/>noImplicitAny<br/>strictPropertyInitialization")
+    mid("2 flags<br/>strictFunctionTypes<br/>noImplicitThis")
+    light("4 flags<br/>strictBindCallApply<br/>useUnknownInCatchVariables<br/>strictBuiltinIteratorReturn<br/>alwaysStrict")
     c1(["thousands of errors<br/>on a legacy codebase"])
     c2(["hundreds"])
     c3(["tens"])

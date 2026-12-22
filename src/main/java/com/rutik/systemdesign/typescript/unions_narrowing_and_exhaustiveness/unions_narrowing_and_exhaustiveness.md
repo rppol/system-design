@@ -123,14 +123,12 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
-    decl(["declared<br/>string or number or null"]) --> cond("if x is null") --> ret(["early return"])
-    cond --> tp("typeof x is string") --> s(["x is string"]) --> join(["join:<br/>string or number"])
-    tp --> n(["x is number"]) --> join
+    decl(["declared<br/>string or number or null"]) --> cond("is x null?") -->|"yes"| ret(["early return"])
+    cond -->|"no"| tp("is typeof x<br/>string?") -->|"yes"| s(["x is string"]) --> join(["join:<br/>string or number"])
+    tp -->|"no"| n(["x is number"]) --> join
     class decl src
-    class cond,tp step
+    class cond,tp,ret step
     class s,n,join ok
-    class ret bad
 ```
 
 ### Which operator can split which union

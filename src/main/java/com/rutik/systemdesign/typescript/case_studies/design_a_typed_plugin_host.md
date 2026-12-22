@@ -113,7 +113,7 @@ host's program. Everything right of it arrives at runtime.
 flowchart LR
     classDef ct   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef rt   fill:#2c313a,stroke:#d19a66,color:#abb2bf
-    classDef gate fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef gate fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef kit  fill:#2c313a,stroke:#61afef,color:#abb2bf
     subgraph compile["checked by tsc in the host build"]
         core("host core<br/>scheduler, reader")

@@ -142,10 +142,10 @@ flowchart LR
     classDef hot  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef note fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     files(["Files: leaf first<br/>module 14"]) --> c1("JS still present<br/>in a package")
-    struct(["Structure: references<br/>module 14, module 12"]) --> c1
-    struct --> c2("per-package<br/>strict flags")
+    struct(["Structure: references<br/>module 14, module 12"]) -.-> c1
+    struct -.-> c2("per-package<br/>strict flags")
     flags(["Flags: strictNullChecks<br/>last, module 1"]) --> c2
-    struct --> c3("legacy import<br/>cycles")
+    struct -.-> c3("legacy import<br/>cycles")
     c1 --> x1(["composite forces .d.ts<br/>from JavaScript"])
     c2 --> x2(["non-strict .d.ts<br/>drops undefined"])
     c3 --> x3(["TS6202 blocks<br/>the reference"])
@@ -154,7 +154,7 @@ flowchart LR
     class x1,x2,x3 hot
 ```
 
-Each collision is real and reproducible on TypeScript 7.0. §4.1 shows the compiler output for all three.
+The dotted lines start at Structure, which is part of all three collisions. Each collision is real and reproducible on TypeScript 7.0. §4.1 shows the compiler output for all three.
 
 ### The chosen sequence
 
@@ -182,11 +182,11 @@ stateDiagram-v2
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     [*] --> UncheckedJS
-    UncheckedJS --> CheckedJS: touched, ts-check added
+    UncheckedJS --> CheckedJS: touched,<br/>ts-check added
     UncheckedJS --> Renamed: leaf, codemod batch
     CheckedJS --> Renamed: imports all .ts
     Renamed --> Listed: imports all listed
-    Listed --> InComposite: package passes gate
+    Listed --> InComposite: package<br/>passes gate
     InComposite --> [*]
     class UncheckedJS hot
     class CheckedJS,Renamed step

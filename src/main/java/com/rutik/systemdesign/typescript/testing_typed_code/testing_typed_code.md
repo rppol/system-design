@@ -215,8 +215,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    s(["src slash index.ts"]) --> tsc(["tsc build"])
-    tsc --> d(["dist slash index.d.ts"])
+    s(["src/index.ts"]) --> tsc(["tsc build"])
+    tsc --> d(["dist/index.d.ts"])
     s --> et(["expectTypeOf<br/>tests source"])
     d --> td(["tsd tests<br/>the artifact"])
     d --> attw(["attw checks<br/>resolution"])
