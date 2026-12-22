@@ -306,7 +306,6 @@ button:active { transform: scale(0.98); }
               0 8px 26px color-mix(in srgb, var(--accent-2) 18%, transparent);
 }
 .tile .tname { font-weight: 700; letter-spacing: -0.01em; }
-.tile .tmeta { font-family: var(--mono); font-size: 0.6875rem; color: var(--muted); }
 
 /* ---------- 6. Shared keyframes, picker bar -------------------------------- */
 
@@ -1576,11 +1575,6 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
 .c-chip.pass.sm { font-size: var(--fs-2xs); padding: 1px 6px; }
 
 .c-chip.lock { color: var(--faint); background: var(--glass); border: 1px dashed var(--glass-brd-hi); }
-
-/* ---- [C] interviewer ---- */
-
-.iv-cta-wrap { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
-.iv-cta { font-weight: 700; }
 
 /* ---------- [E] Evaluate me — end-of-topic quiz launcher in the reader ---------- */
 /* Sits at the bottom of the pitch-black reader surface, so colors are hand-picked
