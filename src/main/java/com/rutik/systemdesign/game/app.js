@@ -121,7 +121,7 @@ const bookLabel = (slug) => (BOOK_LABELS[slug] && BOOK_LABELS[slug].name) || tit
 // Only terms that actually appear in this repo's slugs are listed; a word that
 // is not a known acronym keeps ordinary title case.
 const ACRONYMS = new Map(Object.entries({
-  typescript: "TypeScript", javascript: "JavaScript", nodejs: "Node.js", ecmascript: "ECMAScript",
+  oop: "OOP", uml: "UML", faiss: "FAISS", typescript: "TypeScript", javascript: "JavaScript", nodejs: "Node.js", ecmascript: "ECMAScript",
   jsx: "JSX", tsx: "TSX", dom: "DOM", cssom: "CSSOM", css: "CSS", html: "HTML", svg: "SVG",
   spa: "SPA", mpa: "MPA", pwa: "PWA", ssr: "SSR", csr: "CSR", ssg: "SSG", isr: "ISR",
   ppr: "PPR", rsc: "RSC", esm: "ESM", cjs: "CJS", umd: "UMD", hoc: "HOC", hmr: "HMR",
@@ -2866,39 +2866,37 @@ function maybePrime(section, m, bank, justRead) {
   return true;
 }
 function showPrimeSheet(section, m, justRead) {
-  el("#primeSheet.closing")?.remove();
   if (el("#primeSheet")) return;
   const o = document.createElement("div");
-  o.className = "pause-sheet"; o.id = "primeSheet";  // same glass-confirm pattern as the pause sheet
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Prime your brain");
+  o.className = "pause-sheet"; o.id = "primeSheet";
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-labelledby", "primeTitle");
   o.innerHTML = `<div class="pause-card">
-      <h2>Prime your brain</h2>
-      <p>3 quick guesses before you read. Nothing counts.</p>
+      <h2 id="primeTitle">Guess before you read?</h2>
+      <p>Three quick questions on ${esc(m.name)}. They do not count.</p>
       <div class="pause-btns">
-        <button class="primary" id="primeGo">Prime me</button>
-        <button class="ghost" id="primeSkip">Just read</button>
+        <button class="pill" id="primeGo">Try three questions</button>
+        <button class="quiet" id="primeSkip">Just read</button>
       </div>
     </div>`;
   document.body.appendChild(o);
   const release = trapFocus(o, { initial: "#primeGo" });
-  const close = () => { release(false); fadeOut(o); };   // every prime close path navigates away
-  el("#primeGo").addEventListener("click", () => {
+  // The sheet owns one history entry, so Back closes it and stays on the section.
+  let then = null;
+  const leave = (fn) => { if (o.inert) return; o.inert = true; then = fn; history.back(); };
+  history.pushState(null, "", location.hash);
+  addEventListener("popstate", () => { o.inert = true; release(!then); o.id = ""; fadeOut(o); then?.(); }, { once: true });
+  const skip = () => leave(() => {
+    let opt = 0; try { opt = +localStorage.getItem("sd_prime_opt") || 0; } catch { }
+    safeSet("sd_prime_opt", String(opt + 1));
+    justRead();
+  });
+  el("#primeGo").addEventListener("click", () => leave(() => {
     safeSet("sd_prime_opt", "0");   // engagement resets the opt-out
-    close(); startPrime(section, m.module, m.name);
-  });
-  el("#primeSkip").addEventListener("click", () => {
-    let opt = 0; try { opt = +localStorage.getItem("sd_prime_opt") || 0; } catch { }
-    safeSet("sd_prime_opt", String(opt + 1));
-    close(); justRead();
-  });
-  // [E4] backdrop dismissal IS an opt-out signal -- routing it straight to justRead()
-  // never incremented sd_prime_opt, so a backdrop-dismisser saw the interstitial forever.
-  o.addEventListener("click", (e) => {
-    if (e.target !== o) return;
-    let opt = 0; try { opt = +localStorage.getItem("sd_prime_opt") || 0; } catch { }
-    safeSet("sd_prime_opt", String(opt + 1));
-    close(); justRead();
-  });
+    startPrime(section, m.module, m.name);
+  }));
+  el("#primeSkip").addEventListener("click", skip);
+  o.addEventListener("click", (e) => { if (e.target === o) skip(); });
+  o.addEventListener("keydown", (e) => { if (e.key === "Escape") leave(null); });
 }
 async function startPrime(section, module, moduleName) {
   const bank = await loadBank(section);
@@ -2918,11 +2916,12 @@ function finishPrime() {
   const results = state.deck.map((d) => ({ id: d.q.id, section: d.q.section, module: d.q.module, status: "learned" }));
   saveSessionLocal({ date: todayISO(), section: "prime", results, bonusXp: 0 }, { quiet: true });
   refreshStats();
-  history.replaceState(null, "", "#/study/" + first.section);   // Back from the reader lands on the path, not #/quiz/prime
+  const under = ownerHashFor(`${first.module}/${modulePage(first.module)}`);
+  history.replaceState(null, "", under);             // Back from the reader lands on the path, not #/quiz/prime
   // Render the real underlayer before the reader opens: leaving the stale
   // prime screen mounted let its leftover Finish button re-record the pretest
   // as a graded session (XP/streak/SM-2 corruption) after the reader closed.
-  openStudySection(first.section);
+  openStudySection(under.slice("#/study/".length));
   openReader(first.module, first.moduleName);
 }
 
@@ -4787,45 +4786,33 @@ function rackFillHTML(p) {
 }
 
 /* ---------- study mode (pure reading) ---------- */
+// The stop to continue with: the next one in the section read last, on its saved Path.
+function continueStop() {
+  const read = state.progress.readModules || {};
+  const path = lastOpenedPath() || Object.keys(read).reduce((best, p) => (read[p] > (read[best] || "") ? p : best), "");
+  const section = path.split("/")[0], book = bookOf(path), saved = savedView(section, book);
+  if (path.includes("/case_studies/")) saved.path = "cases";
+  else if (saved.path === "cases") saved.path = "full";
+  const stops = studyStops(section, saved);
+  return stops[nextStop(stops)] || null;
+}
+
 function renderStudy() {
   state.inQuiz = false;
   refreshStats();
-  let lastRead = null;
-  try { lastRead = JSON.parse(localStorage.getItem("sd_last_read")); } catch { }
-  const contCard = lastRead && lastRead.path
-    ? `<button class="review-card st-here" id="contBtn">
-         <span class="st-here-k">Continue</span><span class="st-here-t">${esc(lastRead.title || lastRead.path)}</span><span class="st-here-go">Open</span>
-       </button>` : "";
-  const dueMods = dueByModule();
-  const tile = (s) => {
-    const id = SECTION_IDENTITY[s];
-    const mods = inArea(s, modulesFromIndex(s));
-    let read = 0, due = 0;
-    const slots = mods.map((m) => {
-      const r = anyFileRead(m.module), d = dueMods.get(m.module) || 0;
-      read += r; due += d;
-      return `<i${d ? ' class="due"' : r ? ' class="on"' : ""}></i>`;
-    }).join("");
-    const mark = (id && id.icon && icon(id.icon, "cab-logo")) || (id ? `<span class="cab-glyph" aria-hidden="true">${id.glyph}</span>` : "");
-    return `<button class="tile cab-tile" data-section="${s}" style="--tile-accent:${id ? id.accent : "var(--accent)"}">
-       <span class="cab-mark">${mark}</span>
-       <span class="tname">${esc(label(s))}</span>
-       <span class="tmeta">${read} of ${mods.length} read${due ? `<span class="cab-due">${due} due</span>` : ""}</span>
-       <span class="cab-slots${mods.length > 40 ? " dense" : ""}" aria-hidden="true">${slots}</span>
-     </button>`;
-  };
-  const tiles = sectionGroups()
-    .map(([name, ss]) => `<h3 class="cab-group">${esc(name)}</h3><div class="cab-grid">${ss.map(tile).join("")}</div>`)
-    .join("");
-  app.innerHTML = `<div class="rk-study">
-    <div class="hero"><div class="st-title"><h1>Study</h1><p class="st-meta">Read your notes in a focused reader. No quiz, no clock.</p></div>
-      <div class="study-head"><button class="ghost" id="studyTech" title="Every tool this repo teaches, and where">${icon("lucide:wrench")}<span>Technologies</span></button><button class="ghost" id="studySearch" aria-label="Search or jump to a topic" title="Search (press /)">${icon("lucide:search")}<span>Search</span></button></div></div>
-    ${contCard}
-    ${tiles}</div>`;
-  document.querySelectorAll(".cab-tile").forEach((b) => b.addEventListener("click", () => go("#/study/" + b.dataset.section)));
-  if (contCard) el("#contBtn").addEventListener("click", () => { reader.back = []; openReaderPath(lastRead.path, lastRead.title, null); });
-  el("#studySearch").addEventListener("click", () => openPalette());
-  el("#studyTech").addEventListener("click", () => go("#/tech"));
+  const due = {}, next = continueStop();
+  for (const [, r] of dueReviews()) due[r.section] = (due[r.section] || 0) + 1;
+  const subject = (s) => `<button class="subject-tile" data-section="${s}">${pictogram(s)}
+      <span class="subject-name">${esc(label(s))}</span>${due[s] ? `<span class="subject-due">${due[s]} due</span>` : ""}</button>`;
+  app.innerHTML = `<div class="study-home"><h1 class="h1">What do you want to read?</h1>
+    ${next ? `<p class="lede">Continue with <button class="inlink" id="contBtn" data-k="continue">${esc(next.name)}</button></p>` : ""}
+    ${sectionGroups().map(([name, ss]) => `<section><h2 class="h2">${esc(name)}</h2><div class="subjects">${ss.map(subject).join("")}</div></section>`).join("")}</div>`;
+  app.firstElementChild._paint = () => keepFocus(renderStudy);
+  document.querySelectorAll(".subject-tile").forEach((b) => b.addEventListener("click", () => {
+    b.firstElementChild.style.viewTransitionName = "subject";
+    go("#/study/" + b.dataset.section);
+  }));
+  el("#contBtn")?.addEventListener("click", () => { reader.back = []; openReaderPath(unreadFiles(next)[0], null, null); });
 }
 
 /* ---------- [TECH] technologies index (a top-level screen) ---------- */
@@ -5580,749 +5567,330 @@ async function renderTech() {
   findEl.addEventListener("input", () => { shown = { tech: TECH_PAGE, trade: TRADE_PAGE }; repaint(); });
 }
 
-/* ---------- Study section: rack, topology, inspector ---------- */
-// In topology mode (sd_study_view ego|network) a unit click selects instead of opening.
-const studyView = () => {
-  const v = localStorage.getItem("sd_study_view");
-  return ["ego", "network"].includes(v) ? v : "rack";
-};
-const pad2 = (n) => String(n).padStart(2, "0");
+/* ---------- Study: one subject as an ordered line of stops ---------- */
+function lastOpenedPath() {
+  try { return JSON.parse(localStorage.getItem("sd_last_read")).path || ""; } catch { return ""; }
+}
+const unreadFiles = (stop) => stop.files.filter((f) => !isModuleRead(f));
 
-// Book picker: one tile per book (reading order = STUDY_ORDER order), each opening that
-// book's own chapter rack at #/study/book/<book_slug>.
-function renderBookPicker(section, mods) {
-  const groups = [];
-  const byBook = new Map();
-  mods.forEach((m) => {
-    const slug = bookOf(m.module) || m.module.split("/")[1] || m.module;
-    if (!byBook.has(slug)) { byBook.set(slug, { slug, chapters: 0, read: 0 }); groups.push(byBook.get(slug)); }
-    const g = byBook.get(slug);
-    if (bookOf(m.module)) { g.chapters++; if (anyFileRead(m.module)) g.read++; }   // the book's own index page is not a chapter
+// The stops of one line in reading order. `files` holds reader paths, module page first.
+function studyStops(section, { book = null, path = "full", tier = "all", areas = null } = {}, mods = modulesFromIndex(section)) {
+  const paths = STUDY_PATHS[section] || {};
+  if (path === "cases") {
+    const keep = (paths.cases || {})[tier];
+    return caseStudiesFromIndex(section)
+      .filter((c) => (!areas || areas.kase(c.file)) && (!keep || keep.includes(c.file)))
+      .map((c) => ({ id: c.file, name: c.name, page: c.file, files: [c.file], hidden: 0, count: 0 }));
+  }
+  const keep = paths[path], keepFiles = paths[path + "Files"] || {};
+  return mods
+    .filter((m) => (!book || bookOf(m.module) === book) && (!areas || areas.mod(m.module)) && (!keep || keep.includes(m.module)))
+    .map((m) => {
+      const id = m.module, all = ((state.index && state.index.files) || {})[id] || [modulePage(id)];
+      const files = keepFiles[id] ? all.filter((f) => keepFiles[id].includes(f)) : all;
+      const [, num, slug] = (book && id.split("/").pop().match(/^(\d+)_(.+)$/)) || [];
+      return { id, name: slug ? titleize(slug) : m.name, num: num && String(+num), page: `${id}/${modulePage(id)}`,
+        files: files.map((f) => `${id}/${f}`), hidden: all.length - files.length, count: m.count };
+    });
+}
+
+// The saved Path, level and areas of a section. A choice the section no longer offers reads as the default.
+function savedView(section, book) {
+  if (book) return { book };
+  const paths = STUDY_PATHS[section] || {}, has = (list) => !!(list && list.length);
+  let path = getStudyPath(section), tier = getCaseTier(section);
+  if (path === "cases" ? caseStudiesFromIndex(section).length < 2 : !has(paths[path])) path = "full";
+  if (!has((paths.cases || {})[tier])) tier = "all";
+  return { path, tier, areas: areaFilter(section) };
+}
+
+// Index of the stop to read next: the last opened one while it has unread files, then the
+// first unread one after it, then any unread one. -1 when all are read.
+function nextStop(stops) {
+  const read = state.progress.readModules || {}, last = lastOpenedPath();
+  let at = stops.findIndex((s) => s.files.includes(last));
+  if (at < 0) {
+    let newest = "";
+    stops.forEach((s, i) => s.files.forEach((f) => { if (read[f] > newest) { newest = read[f]; at = i; } }));
+  }
+  const open = (s) => unreadFiles(s).length > 0;
+  if (at >= 0 && open(stops[at])) return at;
+  const after = stops.findIndex((s, i) => i > at && open(s));
+  return after >= 0 ? after : stops.findIndex(open);
+}
+
+// The opening sentence of a page, when it defines the topic by name. "" otherwise.
+async function pageSummary({ page, name }) {
+  if (readerCache[page] == null) {
+    try {
+      const r = await fetch(`../${page}`, { cache: "no-store" });
+      if (!r.ok) return "";
+      capInsert(readerCache, page, await r.text(), READER_CACHE_CAP);
+    } catch { return ""; }
+  }
+  const para = (readerCache[page].match(/^## 1\. Concept Overview\s+([^\n]+(?:\n[^\n]+)*)/m) || [])[1] || "";
+  const first = (stripMd(para.replace(/\s+/g, " ")).match(/^.{30,190}?[.?!](?=\s+[A-Z"(]|$)/) || [])[0] || "";
+  const topic = name.toLowerCase().split(/[\s-]/)[0].replace(/s$/, "");
+  return first.toLowerCase().replace(/^(an?|the) /, "").startsWith(topic) ? first : "";
+}
+
+// Repaints a Study screen and keeps focus on the same control.
+function keepFocus(paint) {
+  const k = document.activeElement?.dataset?.k;
+  paint();
+  if (k) el(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+}
+
+const subjectHead = (section, title, line = "") => `<header class="subject-head">${pictogram(section)}
+    <div><h1 class="h1">${esc(title)}</h1><p class="lede" id="subjectLine">${esc(line)}</p></div></header>`;
+
+function renderBookPicker(mods) {
+  const books = [...new Set(mods.map((m) => bookOf(m.module)).filter(Boolean))].map((slug) => {
+    const stops = studyStops("book", { book: slug }, mods);
+    return { slug, total: stops.length, read: stops.filter((s) => !unreadFiles(s).length).length };
   });
-  const tiles = groups.map((g, i) => {
-    const meta = BOOK_LABELS[g.slug] || {};
-    return `<button class="tile cab-tile" data-book="${esc(g.slug)}">
-      <span class="cab-u">U${pad2(i + 1)}</span>
-      <span class="tname">${esc(bookLabel(g.slug))}</span>
-      <span class="tmeta">${meta.author ? esc(meta.author) + ", " : ""}${g.read} of ${g.chapters} read</span>
-      <span class="cab-fill" aria-hidden="true"><i style="width:${g.chapters ? Math.round(g.read / g.chapters * 100) : 0}%"></i></span>
-    </button>`;
-  }).join("");
-  app.innerHTML = `<div class="rk-study">
-    ${crumbHTML([{ label: "Study", route: "#/study" }, { label: label(section) }])}
-    <div class="hero"><h1>${esc(label(section))}</h1>
-      <p class="st-meta">${groups.length} books, ${groups.reduce((n, g) => n + g.chapters, 0)} chapters</p></div>
-    <div class="cab-grid">${tiles}</div></div>`;
-  wireCrumb();
-  document.querySelectorAll(".cab-tile").forEach((b) =>
-    b.addEventListener("click", () => go("#/study/book/" + b.dataset.book)));
+  const open = (b) => b.read > 0 && b.read < b.total;
+  books.sort((a, b) => open(b) - open(a));
+  app.innerHTML = `<div class="subject">
+    ${subjectHead("book", label("book"), `${books.length} books.`)}
+    <ul class="books">${books.map((b) => `<li><button class="book" data-book="${esc(b.slug)}">
+      <span class="stop-name">${esc(bookLabel(b.slug))}</span>
+      <span class="book-by">${esc((BOOK_LABELS[b.slug] || {}).author || "")}</span>
+      <span class="book-by">${b.read} of ${b.total} read</span></button></li>`).join("")}</ul></div>`;
+  document.querySelectorAll(".book").forEach((b) => b.addEventListener("click", () => go("#/study/book/" + b.dataset.book)));
 }
 
 async function openStudySection(sectionPath) {
   const myHash = location.hash;
-  // The book section adds one navigation level: "#/study/book" shows one tile per
-  // book; "#/study/book/<book_slug>" is that book's own chapter rack.
-  const [section, ...scopeRest] = (sectionPath || "").split("/");
-  const bookScope = section === "book" && scopeRest.length ? scopeRest.join("/") : null;
-  app.innerHTML = skeletonHTML("study");
-  // [PERF] Units come from the boot-loaded index, not the multi-MB bank, which is only
-  // warmed in the background for the first quiz or Prime.
-  // [CS] Case Studies track: units come from index.caseStudies, open read-only, not in the bank.
-  const allCases = caseStudiesFromIndex(section);
-  const hasCases = allCases.length >= 2;
-  // [TIERS] Senior (the craft) and Principal (the judgment) are different cuts, not depths.
-  const _sp = STUDY_PATHS[section] || {};
-  const tierPath = { senior: _sp.senior, principal: _sp.principal };
-  let studyPath = getStudyPath(section);       // "full" | "senior" | "principal" | "cases"
-  if (studyPath === "cases" && !hasCases) studyPath = "full";
-  if ((studyPath === "senior" || studyPath === "principal") && !(tierPath[studyPath] || []).length) studyPath = "full";
-  const activeTier = (studyPath === "senior" || studyPath === "principal") ? studyPath : null;
-  const caseTiers = (_sp.cases || { senior: [], principal: [] });
-  const caseTier = getCaseTier(section);                // "all" | "senior" | "principal"
-  const af = bookScope ? null : areaFilter(section);
-  const areaCases = af ? allCases.filter((c) => af.kase(c.file)) : allCases;
-  const tierCases = (t) => (caseTiers[t] || []).filter((f) => !af || af.kase(f));
-  const casesList = (caseTier !== "all" && (caseTiers[caseTier] || []).length)
-    ? areaCases.filter((c) => caseTiers[caseTier].includes(c.file))
-    : areaCases;
-  const casesMode = studyPath === "cases" && hasCases;
-
-  let mods;
-  if (casesMode) {
-    // module = the reader path itself (unique; never collides with a real module id).
-    mods = casesList.map((c) => ({ module: c.file, name: c.name, count: 0 }));
-  } else {
-    mods = modulesFromIndex(section);
-    if (!mods.length) {                                // index unavailable (pre-boot / cold offline) — fall back to the bank
-      const bank = await loadBank(section);
-      if (location.hash !== myHash) return;            // navigated away during the fetch
-      if (!bank || !bank.length) {
-        errorScreen(`Couldn't load ${label(section)}`, `Check your connection and try again.${devDetail(`Run <code>python3 extract.py</code>.`)}`, () => openStudySection(sectionPath));
-        return;
-      }
-      mods = modulesOf(bank);
-    } else {
-      loadBank(section).catch(() => {});               // non-blocking warm-up for the first quiz
+  const [section, ...rest] = (sectionPath || "").split("/");
+  const book = section === "book" && rest.length ? rest.join("/") : null;
+  let mods = modulesFromIndex(section);
+  if (mods.length) loadBank(section).catch(() => {});       // warm-up for the first quiz and for Prime
+  else {
+    app.innerHTML = skeletonHTML("study");
+    const bank = await loadBank(section);
+    if (location.hash !== myHash) return;
+    if (!bank || !bank.length) {
+      errorScreen(`Couldn't load ${label(section)}`, `Check your connection and try again.${devDetail(`Run <code>python3 extract.py</code>.`)}`, () => openStudySection(sectionPath));
+      return;
     }
-    if (section === "book" && !bookScope) { renderBookPicker(section, mods); return; }
-    if (bookScope) {
-      mods = mods.filter((m) => bookOf(m.module) === bookScope);
-      if (!mods.length) { go("#/study/book"); return; }   // unknown/renamed book slug
-    }
-    if (af) mods = mods.filter((m) => af.mod(m.module));
-    if (activeTier) {
-      const keep = new Set(tierPath[activeTier]);
-      mods = mods.filter((m) => keep.has(m.module));
-    }
+    mods = modulesOf(bank);
   }
-  // [TIERS] `<tier>Files` names the sourceFiles a tier wants; a module with no entry keeps all.
-  const tierFiles = activeTier ? ((STUDY_PATHS[section] || {})[activeTier + "Files"] || {}) : {};
-  // Book chapters get no topology: graph pairs are book-level.
-  const topoAllowed = !casesMode && !bookScope;
-  const list = casesMode
-    ? mods.map((m) => ({ path: m.module, title: m.name }))
-    : mods.map((m) => ({ path: `${m.module}/${modulePage(m.module)}`, title: m.name }));
-  const files = (state.index && state.index.files) || {};
-  const filesOf = (m) => (casesMode ? [] : files[m.module] || [modulePage(m.module)]);
-  const isRead = (m) => (casesMode ? isModuleRead(m.module) : anyFileRead(m.module));
-  const readMods = mods.filter(isRead);
-  const readModules = state.progress.readModules || {};
-  const lastReadISO = (m) => (casesMode ? [m.module] : filesOf(m).map((f) => `${m.module}/${f}`))
-    .reduce((best, p) => (readModules[p] && readModules[p] > best ? readModules[p] : best), "");
-  const readAge = (m) => {
-    const iso = lastReadISO(m);
-    if (!iso) return null;
-    const d = daysBetweenISO(iso, todayISO());
-    return d <= 0 ? ["today", "read today"] : d === 1 ? ["1d", "read yesterday"] : [`${d}d`, `read ${d} days ago`];
-  };
-  const mstats = moduleStats(state.progress);
-  const dueCount = casesMode ? new Map() : dueByModule();
-  const dueSet = new Set(dueCount.keys());
-  // LEDs pulse once for modules that became due since the last visit; the stored set is
-  // every due module, not just this rack, so another section's visit does not re-pulse them.
-  let pulse = new Set();
-  if (!casesMode) {
-    let seen = [];
-    try { seen = JSON.parse(localStorage.getItem("sd_led_seen")) || []; } catch { }
-    pulse = new Set([...dueSet].filter((id) => !seen.includes(id)));
-    safeSet("sd_led_seen", JSON.stringify([...dueSet]));
-  }
-  // "You are here" = last page opened in the reader, if it lives in this section.
-  let lastRead = null;
-  try { lastRead = JSON.parse(localStorage.getItem("sd_last_read")); } catch { }
-  const herePath = lastRead && lastRead.path && lastRead.path.startsWith(section + "/") ? lastRead.path : null;
-  // Prefix match against the real module list: book modules are three segments deep.
-  const hereMod = herePath
-    ? (casesMode
-        ? (mods.find((m) => herePath === m.module) || {}).module
-        : (mods.find((m) => herePath === `${m.module}/${modulePage(m.module)}` || herePath.startsWith(m.module + "/")) || {}).module) || null
-    : null;
-  // The file list opens on arrival only when "here" is a sub-file of its module.
-  const openFan = herePath && hereMod && herePath !== `${hereMod}/${modulePage(hereMod)}` ? hereMod : null;
-  const healthOf = (m) => (casesMode ? { read: isRead(m), health: "" } : unitHealth(m.module, mstats, dueSet));
-  const retOf = (m) => (mstats[m.module] ? Math.round(mstats[m.module].retention * 100) : null);
-  const ledsOf = (m) => (casesMode
-    ? `<span class="led" role="img" aria-label="${isRead(m) ? "read" : "not read"}"><i${isRead(m) ? ' class="on g"' : ""}></i></span>`
-    : ledHTML(healthOf(m)));
+  if (section === "book" && !book) { renderBookPicker(mods); return; }
+  const everyStop = studyStops(section, { book }, mods);
+  if (!everyStop.length) { redirect("#/study/book"); return; }
 
-  const leafLabel = (fn, mod) => (fn === modulePage(mod) ? "Overview" : fileLabel(fn));
-  const unitHTML = (m, i) => {
-    const allFiles = filesOf(m);
-    const allow = tierFiles[m.module];
-    const mFiles = allow ? allFiles.filter((fn) => allow.includes(fn)) : allFiles;
-    const hidden = allFiles.length - mFiles.length;
-    const multi = mFiles.length > 1, open = m.module === openFan, here = m.module === hereMod;
-    const ret = retOf(m), age = readAge(m), due = dueCount.get(m.module) || 0, read = isRead(m);
-    const aria = [`U${pad2(i + 1)}`, m.name, casesMode ? "case study" : `${m.count} questions`,
-      read ? (age ? age[1] : "read") : "not read",
-      casesMode ? "" : ret === null ? "no review data yet" : `retention ${ret}%`,
-      due ? `${due} due` : "", here ? "you are here" : ""].filter(Boolean).join(", ");
-    const leaves = multi ? mFiles.map((fn) => {
-      const p = `${m.module}/${fn}`;
-      return `<button class="ru-leaf${p === herePath ? " here" : ""}" data-idx="${i}" data-p="${esc(p)}">
-        <i class="ru-ear"></i><i class="ru-bz"></i>
-        <span class="ru-nm"><span class="ru-t">${esc(leafLabel(fn, m.module))}</span></span><i class="ru-ear"></i></button>`;
-    }).join("") : "";
-    return `<li class="ru-row${pulse.has(m.module) ? " pulse" : ""}" data-idx="${i}">
-      <span class="ru-rail" aria-hidden="true">${i + 1}</span>
-      <button class="ru${here ? " here" : ""}" data-idx="${i}" aria-label="${esc(aria)}">
-        <i class="ru-ear"></i><i class="ru-bz"></i><span class="ru-u">U${pad2(i + 1)}</span>
-        <span class="ru-nm"><span class="ru-t">${esc(m.name)}</span>${here ? `<b class="ru-here">here</b>` : ""}${age ? `<span class="ru-age">${age[0]}</span>` : ""}</span>${ledsOf(m)}
-        <span class="ru-q">${casesMode ? "" : m.count + "q"}</span>
-        <span class="ru-bar"><i style="width:${ret || 0}%"></i></span><i class="ru-ear"></i>
-      </button>
-      ${multi ? `<button class="ru-fan" aria-expanded="${open}" aria-controls="fan-${i}" aria-label="${mFiles.length} files in ${esc(m.name)}${hidden ? `, ${hidden} more on the Full path` : ""}">${mFiles.length}${icon("lucide:chevron-down", "ru-chev")}</button>
-      <div class="ru-files" id="fan-${i}"${open ? "" : " hidden"}>${leaves}</div>` : ""}
-    </li>`;
-  };
+  const areas = book ? [] : studyAreas(section);
+  // Case studies with no area tags belong to every area, so there is nothing to choose.
+  const areaChoice = (cases) => (cases && !Object.keys(tiers.caseAreas || {}).length ? [] : areas);
+  const areaOf = new Map(areas.flatMap((a) => a.modules.map((m) => [m, a])));
+  const tiers = STUDY_PATHS[section] || {};
+  const openRows = new Set(), summaries = new Map();
+  const byId = new Map(everyStop.map((s) => [s.id, s]));
+  let graph = null, stops = [], shown = [], next = null, dueIds = [], quizIds = [];
 
-  // [TIERS] Path toggle: Full always; Senior and Principal iff curated; Case Studies iff >=2.
-  const pathOpts = [
-    { v: "full", label: "Full" },
-    (tierPath.senior || []).length ? { v: "senior", label: "Senior" } : null,
-    (tierPath.principal || []).length ? { v: "principal", label: "Principal" } : null,
-    hasCases ? { v: "cases", label: "Case Studies" } : null,
-  ].filter(Boolean);
-  const radio = (set, text, on) => `<button class="pathopt${on ? " on" : ""}" role="radio" aria-checked="${on}" ${set}>${text}</button>`;
-  const pathSwitchHtml = pathOpts.length >= 2 ? `
-      <div class="pathswitch st-seg" role="radiogroup" aria-label="Learning path">
-        ${pathOpts.map((o) => radio(`data-path="${o.v}"`, o.label, studyPath === o.v)).join("")}
-      </div>` : "";
-  const caseTierOpts = casesMode ? [
-    { v: "all", label: `All ${areaCases.length}` },
-    (caseTiers.senior || []).length ? { v: "senior", label: `Senior ${tierCases("senior").length}` } : null,
-    (caseTiers.principal || []).length ? { v: "principal", label: `Principal ${tierCases("principal").length}` } : null,
-  ].filter(Boolean) : [];
-  const caseTierHtml = caseTierOpts.length >= 2 ? `
-      <div class="pathswitch st-seg" role="radiogroup" aria-label="Case study level">
-        ${caseTierOpts.map((o) => radio(`data-casetier="${o.v}"`, o.label, caseTier === o.v)).join("")}
-      </div>` : "";
-  const areas = bookScope ? [] : studyAreas(section), areaOn = getStudyAreas(section);
-  const areaHtml = areas.length >= 2 ? `
-      <div class="pathswitch st-areas" role="group" aria-label="Areas">
-        ${[{ id: "", label: "All", modules: areas.flatMap((a) => a.modules) }, ...areas].map((a) => {
-          const on = a.id ? !!areaOn && areaOn.includes(a.id) : !areaOn;
-          return `<button class="pathopt${on ? " on" : ""}" aria-pressed="${on}" data-area="${esc(a.id)}">${esc(a.label)}<span class="st-an">${a.modules.length}</span></button>`;
-        }).join("")}
-      </div>` : "";
-  const viewSegHtml = topoAllowed ? `
-      <div class="pathswitch st-seg st-viewseg" role="radiogroup" aria-label="View">
-        ${radio('data-set="rack"', "Rack", false)}${radio('data-set="topo"', "Rack + topology", false)}
-      </div>` : "";
-  const tabsHtml = topoAllowed ? `
-    <div class="pathswitch st-seg st-tabs" role="radiogroup" aria-label="Pane">
-      ${radio('data-set="rack"', "Rack", false)}${radio('data-set="ptopo"', "Topology", false)}${radio('data-set="pdetails"', "Details", false)}
-    </div>` : "";
-  const bookMeta = bookScope ? (BOOK_LABELS[bookScope] || {}) : null;
-  const _secId = sectionIdentity(section);
-  /* [NAV] The read->recall bridge: quiz the read modules, else the whole section or book. */
-  const quizMods = readMods.length ? readMods : mods;
-  const quizQs = quizMods.reduce((n, m) => n + (m.count || 0), 0);
-  const quizBtn = (!casesMode && quizQs > 0)
-    ? `<button class="cta iv-cta" id="studyQuiz">${readMods.length ? "Quiz what you've read" : `Quiz this ${bookScope ? "book" : areaOn ? "selection" : "section"}`} (${quizQs})</button>` : "";
-  const due = mods.reduce((n, m) => n + (dueCount.get(m.module) || 0), 0);
-  const qTotal = mods.reduce((n, m) => n + (m.count || 0), 0);
-  const metaBits = casesMode
-    ? [`${mods.length} case studies`, `${readMods.length} read`]
-    : [bookMeta && bookMeta.author, `${mods.length} ${bookScope ? "chapters" : "units"}`, `${qTotal} questions`, `${readMods.length} read`, `${due} due`];
-  const hereCard = hereMod ? `
-    <button class="review-card st-here" id="hereBtn">
-      <span class="st-here-k">Continue</span><span class="st-here-t">${esc(lastRead.title || herePath)}</span><span class="st-here-go">Open</span>
-    </button>` : "";
-  const cabinet = bookScope ? (bookMeta.short || bookLabel(bookScope)) : section;
-  app.innerHTML = `
-    <div class="path-screen rk-study${casesMode ? " st-cases" : ""}" style="--tile-accent:${_secId ? _secId.accent : "var(--accent)"}" data-view="rack" data-tab="topo">
-    <div class="st-grid" id="stGrid">
-    <div class="st-head">
-    ${crumbHTML(bookScope
-      ? [{ label: "Study", route: "#/study" }, { label: "Books", route: "#/study/book" }, { label: bookLabel(bookScope) }]
-      : [{ label: "Study", route: "#/study" }, { label: label(section) }])}
-    <div class="hero"><div class="st-title"><h1>${esc(bookScope ? bookLabel(bookScope) : label(section))}</h1>
-      <p class="st-meta">${metaBits.filter(Boolean).map(esc).join(", ")}</p></div></div>
-    ${hereCard}
-    <div class="topicbar">
-      ${pathSwitchHtml}${caseTierHtml}${areaHtml}${viewSegHtml}
-      <input type="search" class="filter" id="studyFilter" placeholder="Filter topics" aria-label="Filter topics" />
-      <span class="selcount" id="pathCount" role="status"></span>
+  app.innerHTML = `<div class="subject">
+    ${subjectHead(section, book ? bookLabel(book) : label(section))}
+    <div class="subject-tools">
+      <label class="subject-find">${icon("lucide:search")}<input type="search" id="studyFilter" autocomplete="off" /></label>
+      ${book ? `<button class="quiet" id="allBooks">All books</button>`
+        : `<button class="quiet" id="viewBtn" popovertarget="viewMenu" aria-haspopup="dialog">View${icon("lucide:chevron-down")}</button>`}
     </div>
-    ${tabsHtml}
-    <div class="st-strip" id="stStrip"></div>
-    </div>
-    <section class="st-rack" aria-label="Rack">
-      <div class="st-fh"><span class="st-t">Cabinet ${esc(cabinet)}</span><span class="st-sub">${mods.length} ${casesMode ? "case studies" : "units"}</span><span class="st-note" id="rackNote"></span></div>
-      <ol class="ru-list" id="rackList">${mods.map(unitHTML).join("")}</ol>
-    </section>
-    ${topoAllowed ? `
-    <section class="st-topo" aria-label="Topology">
-      <div class="st-fh"><span class="st-t">Topology</span>
-        <div class="pathswitch st-seg st-mode" role="radiogroup" aria-label="Topology view">
-          ${radio('data-set="ego"', "Ego", false)}${radio('data-set="network"', "Network", false)}
-        </div><span class="st-note" id="topoNote"></span></div>
-      <div class="st-graph" id="topoGraph">
-        <svg class="st-cables" id="topoCables" aria-hidden="true"></svg>
-        <p class="st-empty" id="topoEmpty" hidden></p>
-        <div class="st-legend" aria-hidden="true">
-          <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="cb-link" stroke-width="3"/></svg>page link, width = link count</span>
-          <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="cb-lex"/></svg>lexical overlap</span>
-        </div>
-      </div>
-    </section>
-    <aside class="st-ins" id="stIns" aria-label="Inspector"></aside>` : ""}
-    </div>
+    <div class="view-menu" id="viewMenu" popover role="dialog" aria-label="View"></div>
+    <p class="subject-filter" id="filterLine" hidden></p>
+    <div class="line-wrap" id="line"></div></div>`;
+  const root = el(".subject"), find = el("#studyFilter"), line = el("#line"), menu = el("#viewMenu");
+
+  const segments = (list) => {
+    const out = [];
+    for (const s of list) {
+      const area = areas.length > 1 ? areaOf.get(s.id) : null;
+      const last = out[out.length - 1];
+      if (last && last.area === area) last.stops.push(s);
+      else out.push({ area, again: out.some((g) => g.area === area), stops: [s] });
+    }
+    return out;
+  };
+  const neighbours = (id) => {
+    return ((graph && graph.pairs) || [])
+      .filter((p) => (p.a === id || p.b === id) && byId.has(p.a === id ? p.b : p.a))
+      .sort((x, y) => (y.links > 0) - (x.links > 0) || (y.w || 0) - (x.w || 0))
+      .map((p) => byId.get(p.a === id ? p.b : p.a));
+  };
+  const fileName = (s, f) => (f === s.page ? "Overview" : fileLabel(f.slice(s.id.length + 1)));
+  const stateOf = (s) => { const n = unreadFiles(s).length; return !n ? "read" : n < s.files.length ? "half" : ""; };
+
+  const detailHTML = (s, ctx) => {
+    const found = ctx.fileOnly(s) && !openRows.has(s.id), files = ctx.fileHits(s), linked = neighbours(s.id).slice(0, 6), st = ctx.stats[s.id], due = ctx.due.get(s.id) || 0;
+    const read = state.progress.readModules || {}, lastISO = s.files.map((f) => read[f] || "").sort().pop();
+    const days = lastISO ? daysBetweenISO(lastISO, todayISO()) : 0;
+    const facts = [lastISO && (days <= 0 ? "Read today" : days === 1 ? "Read yesterday" : `Read ${days} days ago`),
+      due && `${due} due`, st && `recall ${Math.round(st.retention * 100)}%`].filter(Boolean).join(", ");
+    const pages = `<ul>${files.map((f) => `<li><button class="leaf${isModuleRead(f) ? " read" : ""}" data-act="file" data-id="${esc(s.id)}" data-p="${esc(f)}" data-k="file:${esc(f)}"><i class="dot" aria-hidden="true"></i><span>${esc(fileName(s, f))}</span>${isModuleRead(f) ? `<span class="sr-only">, read</span>` : ""}</button></li>`).join("")}</ul>`;
+    return `<div class="stop-more" id="more-${esc(s.id)}">${found ? pages : `
+      ${facts ? `<p class="stop-facts">${facts[0].toUpperCase() + facts.slice(1)}.</p>` : ""}
+      ${s.files.length > 1 ? `<h3>Pages</h3>${pages}${s.hidden ? `<p class="stop-facts">${s.hidden} more on the Full path.</p>` : ""}` : ""}
+      ${linked.length ? `<h3>Linked topics</h3><ul>${linked.map((n) => `<li><button class="leaf" data-act="linked" data-p="${esc(n.page)}" data-k="linked:${esc(s.id)}:${esc(n.id)}">${esc(n.name)}</button></li>`).join("")}</ul>` : ""}
+      ${s.count ? `<button class="quiet" data-act="quiz" data-id="${esc(s.id)}" data-k="quiz:${esc(s.id)}">Quiz this ${book ? "chapter" : "topic"}</button>` : ""}`}
     </div>`;
-  wireCrumb();
-  insertInterviewControl(section);                 // [C] Face the Interviewer / Panel / lock chip on the path header
-  el(".path-screen .iv-cta-wrap")?.insertAdjacentHTML("beforeend", quizBtn);
-  el("#studyQuiz")?.addEventListener("click", () =>
-    startBlitz(section, quizMods.map((m) => m.module)));
-  el("#hereBtn")?.addEventListener("click", () => {
-    reader.back = [];
-    openReaderPath(herePath, lastRead.title, { list, idx: mods.findIndex((m) => m.module === hereMod) });
-  });
-
-  const root = el(".rk-study"), rackList = el("#rackList");
-  const rows = [...rackList.children], units = rows.map((r) => r.querySelector(".ru"));
-  // [A2] Prime: a 3-question pretest before reading a never-quizzed module. The bank is
-  // warmed in the background, so Prime is skipped until it has loaded.
-  const openUnit = (idx) => {
-    const openIt = () => { reader.back = []; openReaderPath(list[idx].path, list[idx].title, { list, idx }); };
-    const bank = bankCache[section];
-    if (!casesMode && bank && maybePrime(section, mods[idx], bank, openIt)) return;
-    openIt();
   };
-  let visIdx = mods.map((_, i) => i);
-  const firstVisible = () => {
-    const h = mods.findIndex((m) => m.module === hereMod);
-    if (h >= 0 && visIdx.includes(h)) return h;
-    let best = -1, bestISO = "";
-    for (const i of visIdx) { const iso = lastReadISO(mods[i]); if (iso > bestISO) { bestISO = iso; best = i; } }
-    return best >= 0 ? best : visIdx[0] ?? -1;
+  const nextHTML = (s, ctx) => {
+    const half = stateOf(s) === "half", sum = summaries.get(s.id);
+    const text = half ? `Next page: ${fileName(s, unreadFiles(s)[0])}` : sum;
+    return `${text === "" ? "" : `<p class="stop-sum" id="stopSum">${esc(text || "")}</p>`}
+      <div class="stop-acts"><button class="pill small" data-act="read" data-id="${esc(s.id)}" data-k="read">Read</button>${ctx.review("quiet")}</div>`;
   };
-  let sel = firstVisible();
-  let view = topoAllowed ? studyView() : "rack";
-  let topoMode = view === "network" ? "network" : "ego";
-  let tab = "ptopo", popOpen = true;
-
-  rackList.addEventListener("animationend", (e) => e.target.closest(".ru-row")?.classList.remove("pulse"));   // a row shown again after a filter must not pulse twice
-  rackList.addEventListener("click", (e) => {
-    const fan = e.target.closest(".ru-fan");
-    if (fan) {
-      const box = fan.nextElementSibling, willOpen = box.hidden;
-      box.hidden = !willOpen;
-      fan.setAttribute("aria-expanded", String(willOpen));
-      return;
-    }
-    const leaf = e.target.closest(".ru-leaf");
-    if (leaf) { reader.back = []; openReaderPath(leaf.dataset.p, null, { list, idx: +leaf.dataset.idx }); return; }
-    const u = e.target.closest(".ru");
-    if (!u) return;
-    if (view === "rack") openUnit(+u.dataset.idx);
-    else select(+u.dataset.idx);
-  });
-
-  const filterIn = el("#studyFilter"), countEl = el("#pathCount");
-  const applyFilter = () => {
-    const f = filterIn.value.trim().toLowerCase();
-    visIdx = [];
-    rows.forEach((r, i) => {
-      const hit = !f || mods[i].name.toLowerCase().includes(f);
-      r.hidden = !hit;
-      if (hit) visIdx.push(i);
-    });
-    countEl.textContent = f ? `${visIdx.length} of ${mods.length} topics` : "";
-    // [E4] a way back other than deleting the text.
-    let clr = el("#pathFilterClear");
-    if (f && !visIdx.length) {
-      if (!clr) {
-        clr = document.createElement("button");
-        clr.type = "button"; clr.className = "ghost tx-widen"; clr.id = "pathFilterClear";
-        clr.textContent = "Clear filter";
-        clr.onclick = () => { filterIn.value = ""; applyFilter(); filterIn.focus(); };
-        countEl.parentNode?.insertBefore(clr, countEl.nextSibling);
-      }
-    } else if (clr) clr.remove();
-    if (f) announce(`${visIdx.length} of ${mods.length} topics match`);
-    if (topoAllowed) select(visIdx.includes(sel) ? sel : firstVisible(), true);
-  };
-  filterIn.addEventListener("input", applyFilter);
-  filterIn.addEventListener("search", applyFilter);   // native x button / Esc clear
-  filterIn.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !filterIn.value.trim() || !visIdx.length) return;
-    const idx = visIdx[0];
-    reader.back = [];
-    openReaderPath(list[idx].path, list[idx].title, { list, idx });
-  });
-  document.querySelectorAll(".pathopt[data-path], .pathopt[data-casetier]").forEach((b) => b.addEventListener("click", () => {
-    if (b.classList.contains("on")) return;
-    if (b.dataset.casetier) {                          // [TIERS] case-study level filter
-      setCaseTier(section, b.dataset.casetier);
-      announce(b.dataset.casetier === "all" ? "All case studies"
-        : b.dataset.casetier === "senior" ? "Senior case studies" : "Principal case studies");
-    } else {
-      setStudyPath(section, b.dataset.path);
-      announce(b.dataset.path === "senior" ? "Senior path" : b.dataset.path === "principal" ? "Principal path"
-        : b.dataset.path === "cases" ? "Case Studies (read-only)" : "Full path");
-    }
-    openStudySection(sectionPath);
-  }));
-  document.querySelectorAll(".pathopt[data-area]").forEach((b) => b.addEventListener("click", () => {
-    const id = b.dataset.area;
-    if (!id && !areaOn) return;
-    setStudyAreas(section, !id ? null : !areaOn ? [id] : areaOn.includes(id) ? areaOn.filter((x) => x !== id) : [...areaOn, id]);
-    const now = getStudyAreas(section);
-    announce(now ? "Areas: " + areas.filter((a) => now.includes(a.id)).map((a) => a.label).join(", ") : "All areas");
-    openStudySection(sectionPath).then(() => el(`.st-areas [data-area="${id}"]`)?.focus());
-  }));
-  root.querySelectorAll(".st-seg").forEach(wireRadioGroup);
-  if (sel >= 0) units[sel].classList.add("sel");
-  if (!topoAllowed) return;
-
-  const graphEl = el("#topoGraph"), cables = el("#topoCables"), insEl = el("#stIns"), stripEl = el("#stStrip");
-  const idxOf = new Map(mods.map((m, i) => [m.module, i]));
-  let graph = null, loading = false, drawn = "", selXY = null, egoN = 8, zk = 1, zx = 0, zy = 0, zRaf = 0;
-  const neighbours = (i) => {
-    if (!graph || i < 0) return [];
-    const id = mods[i].module, vis = new Set(visIdx), out = [];
-    for (const p of graph.pairs) {
-      if (p.a !== id && p.b !== id) continue;
-      const j = idxOf.get(p.a === id ? p.b : p.a);
-      if (j !== undefined && vis.has(j)) out.push({ i: j, links: p.links || 0, lex: p.lex || 0, w: p.w || 0 });
-    }
-    return out.sort((x, y) => (y.links > 0) - (x.links > 0) || y.w - x.w);
-  };
-  const isOn = {
-    rack: () => view === "rack", topo: () => view !== "rack", ego: () => view === "ego", network: () => view === "network",
-    ptopo: () => view !== "rack" && tab === "ptopo", pdetails: () => view !== "rack" && tab === "pdetails",
-  };
-  const sync = () => {
-    root.dataset.view = view;
-    root.dataset.tab = tab;
-    root.querySelectorAll("[data-set]").forEach((b) => {
-      const on = isOn[b.dataset.set]();
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-checked", String(on));
-    });
-    root.querySelectorAll(".st-seg").forEach((g) => g._radioSync && g._radioSync());
-  };
-  const setView = (v) => {
-    view = v;
-    if (v !== "rack") topoMode = v;
-    safeSet("sd_study_view", v);
-    sync();
-    if (v === "rack") return;
-    popOpen = true;
-    if (graph) refresh(true);
-    else loadTopology();
-  };
-  const actions = {
-    rack: () => setView("rack"), topo: () => setView(topoMode), ego: () => setView("ego"), network: () => setView("network"),
-    ptopo: () => { tab = "ptopo"; setView(topoMode); }, pdetails: () => { tab = "pdetails"; setView(topoMode); },
-  };
-  root.querySelectorAll("[data-set]").forEach((b) => b.addEventListener("click", () => {
-    if (!b.classList.contains("on")) actions[b.dataset.set]();
-  }));
-
-  async function loadTopology() {
-    if (loading) return;
-    loading = true;
-    showEmpty("Loading the module graph.");
-    const g = await loadGraph(section);
-    loading = false;
-    if (location.hash !== myHash || !root.isConnected) return;
-    if (!g || !Array.isArray(g.pairs)) {
-      showEmpty(`No module graph for ${label(section)}. It is built with the question bank, so an offline first visit does not have it.`);
-      renderInspector(); renderStrip();
-      return;
-    }
-    graph = g;
-    if (view !== "rack") refresh(true);
-  }
-  const showEmpty = (msg) => {
-    const p = el("#topoEmpty");
-    p.hidden = !msg;
-    p.textContent = msg || "";
-    if (msg) { graphEl.querySelectorAll(".tn").forEach((n) => n.remove()); cables.innerHTML = ""; drawn = ""; }
+  const stopHTML = (s, ctx) => {
+    const st = stateOf(s), isNext = s === next, more = s.count > 0 || s.files.length > 1;
+    const isOpen = more && (openRows.has(s.id) || ctx.fileOnly(s));
+    return `<li class="stop ${st}${isNext ? " now" : ""}" data-stop="${esc(s.id)}"><i class="dot" aria-hidden="true"></i>
+      <div class="stop-main"><div class="stop-row">
+        <button class="stop-name" data-act="open" data-id="${esc(s.id)}" data-k="open:${esc(s.id)}"${isNext ? ` aria-current="step"` : ""}>${s.num ? `<span class="stop-num">${s.num}</span> ` : ""}${esc(s.name)}<span class="sr-only">, ${st === "read" ? "read" : st === "half" ? "partly read" : "not read"}</span></button>
+        ${more ? `<button class="stop-toggle" data-act="more" data-id="${esc(s.id)}" data-k="more:${esc(s.id)}" aria-expanded="${isOpen}" aria-controls="more-${esc(s.id)}" aria-label="More about ${esc(s.name)}">${icon("lucide:chevron-down")}</button>` : ""}
+      </div>${isNext ? nextHTML(s, ctx) : ""}${isOpen ? detailHTML(s, ctx) : ""}</div></li>`;
   };
 
-  function select(i, still = false) {
-    if (i === undefined || i < 0) return;
-    sel = i;
-    popOpen = true;
-    units.forEach((u, k) => {
-      u.classList.toggle("sel", k === i);
-      if (k === i) u.setAttribute("aria-current", "true"); else u.removeAttribute("aria-current");
-    });
-    const top = rows[i].offsetTop, h = rows[i].offsetHeight;
-    if (top < rackList.scrollTop || top + h > rackList.scrollTop + rackList.clientHeight) rackList.scrollTop = top - rackList.clientHeight / 2 + h / 2;
-    refresh(still);
-  }
-  function refresh(still) {
-    if (view === "rack") return;
-    const nb = neighbours(sel);
-    units.forEach((u) => u.classList.remove("nb", "lx"));
-    nb.forEach((n) => units[n.i].classList.add(n.links ? "nb" : "lx"));
-    el("#rackNote").textContent = graph && sel >= 0 ? `lit port = linked to U${pad2(sel + 1)}` : "";
-    drawTopology(still);
-    renderInspector();
-    renderStrip();
-  }
+  const paint = () => {
+    const view = savedView(section, book), cases = view.path === "cases";
+    const base = cases ? studyStops(section, { path: "cases" }) : everyStop;
+    const unit = (n) => (cases ? `case stud${n === 1 ? "y" : "ies"}` : `${book ? "chapter" : "topic"}${n === 1 ? "" : "s"}`);
+    stops = studyStops(section, view, mods);
+    next = stops[nextStop(stops)] || null;
+    if (next && (cases || book)) summaries.set(next.id, "");      // these pages open with no definition
+    find.placeholder = find.ariaLabel = `Find a ${unit(1)}`;
+    const q = find.value.trim().toLowerCase();
+    const named = (s) => s.name.toLowerCase().includes(q);
+    const hits = (s) => s.files.filter((f) => f !== s.page && fileName(s, f).toLowerCase().includes(q));
+    const fileOnly = (s) => !!q && !named(s);
+    shown = q ? stops.filter((s) => named(s) || hits(s).length) : stops;
 
-  function drawTopology(still) {
-    const W = graphEl.clientWidth, H = graphEl.clientHeight;
-    if (!graph || view === "rack" || sel < 0 || !W || !H) return;
-    showEmpty("");
-    if (drawn !== view) { graphEl.querySelectorAll(".tn").forEach((n) => n.remove()); drawn = view; still = true; zk = 1; zx = zy = 0; }
-    const nb = neighbours(sel);
-    const pos = view === "ego" ? egoLayout(nb, W, H) : netLayout(W, H);
-    if (view === "network" && zk !== 1) pos.forEach(([x, y], i) => pos.set(i, [x * zk + zx, y * zk + zy]));
-    graphEl.classList.toggle("still", !!still);
-    graphEl.classList.toggle("zoomable", view === "network");
-    const keep = new Map();
-    graphEl.querySelectorAll(".tn:not(.leave)").forEach((n) => keep.set(+n.dataset.idx, n));
-    keep.forEach((n, i) => {
-      if (pos.has(i)) return;
-      n.classList.add("leave"); n.tabIndex = -1;
-      setTimeout(() => n.remove(), 260);
-    });
-    const nbOf = new Map(nb.map((n) => [n.i, n]));
-    const top8 = new Set(nb.slice(0, view === "ego" ? egoN : 8).map((n) => n.i));
-    pos.forEach(([x, y], i) => {
-      let n = keep.get(i);
-      if (!n) {
-        n = document.createElement("button");
-        n.type = "button"; n.dataset.idx = i;
-        graphEl.appendChild(n);
-      }
-      const m = mods[i], k = nbOf.get(i), d = dueCount.get(m.module) || 0;
-      const tag = i === sel && d ? `${d} due` : `${m.count}q`;
-      n.className = `tn ${view === "ego" ? "tn-ego" : "tn-net"}${i === sel ? " sel" : k ? (k.links ? " nb" : " lx") : ""}${top8.has(i) ? " top" : ""}`;
-      n.setAttribute("aria-label", `${m.name}, U${pad2(i + 1)}, ${tag}${i === sel ? ", selected" : ""}`);
-      if (view === "ego") n.innerHTML = `<span class="tn-nm">${esc(m.name)}</span><small>U${pad2(i + 1)}, ${tag}</small>`;
-      else if (!n.firstChild) n.innerHTML = `<span class="tn-lb"></span>`;
-      if (view === "network") n.style.setProperty("--r", (2.5 + Math.sqrt(m.count || 1) / 4).toFixed(1) + "px");
-      n.style.translate = `calc(${x.toFixed(1)}px - 50%) calc(${y.toFixed(1)}px - 50%)`;
-    });
-    selXY = pos.get(sel);
-    if (view === "network") netLabels(pos, nb, top8, W, H);
-    cables.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    cables.innerHTML = cableSVG(pos, nb);
-    el("#topoNote").textContent = view === "ego"
-      ? `${Math.min(egoN, nb.length)} of ${nb.length} drawn`
-      : `U${pad2(sel + 1)}, ${nb.length} of ${pos.size - 1} lit`;
-    placePopover();
-  }
-
-  // With the popover inspector the centre moves left so the popover fits beside the selected unit.
-  function egoLayout(nb, W, H) {
-    const cx = isPopover() && W - 420 >= 200 ? Math.min(W / 2, W - 420) : W / 2, cy = H / 2 - 12;
-    const rx = Math.max(40, Math.min(W * 0.38, cx - 62)), ry = Math.max(40, Math.min(H * 0.38, H / 2 - 58));
-    egoN = W < 480 ? 6 : 8;
-    const pos = new Map([[sel, [cx, cy]]]), d = nb.slice(0, egoN);
-    d.forEach((n, k) => {
-      const a = (-90 + k * 360 / d.length) * Math.PI / 180;
-      pos.set(n.i, [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
-    });
-    return pos;
-  }
-  let net = null;
-  function netLayout(W, H) {
-    const key = visIdx.join(",") + "@" + (W / H).toFixed(1);
-    if (!net || net.key !== key) net = { key, at: forceLayout(visIdx, graph.pairs, idxOf, W / H) };
-    const m = 26, pos = new Map();
-    net.at.forEach(([x, y], i) => pos.set(i, [m + x * (W - 2 * m), m + 18 + y * (H - 2 * m - 54)]));
-    return pos;
-  }
-  function netLabels(pos, nb, top8, W, H) {
-    const placed = [], dots = [...pos].map(([i, [x, y]]) => [i, x - 6, y - 6, x + 6, y + 6]);
-    const over = (b, list) => list.reduce((n, q) => n + (b[0] < q[2] && q[0] < b[2] && b[1] < q[3] && q[1] < b[3] ? 1 : 0), 0);
-    graphEl.querySelectorAll(".tn-lb").forEach((s) => { s.textContent = ""; s.className = "tn-lb"; });
-    [sel, ...nb.map((n) => n.i)].forEach((i) => {
-      const lb = graphEl.querySelector(`.tn[data-idx="${i}"]:not(.leave) .tn-lb`);
-      if (!lb) return;
-      const named = i === sel || top8.has(i);
-      const text = named ? mods[i].name : `U${pad2(i + 1)}`;
-      const w = text.length * (i === sel ? 7.9 : named ? 6.9 : 6.4) + 10, h = i === sel ? 20 : 16;
-      const [x, y] = pos.get(i), g = 9;
-      const others = dots.filter((d) => d[0] !== i).map((d) => d.slice(1));
-      let best = null;
-      [[g, -h / 2], [-g - w, -h / 2], [-w / 2, -g - h], [-w / 2, g], [g, -h - 3], [g, 3], [-g - w, -h - 3], [-g - w, 3],
-        [g + 6, -h - 12], [g + 6, 12], [-g - w - 6, -h - 12], [-g - w - 6, 12]].forEach(([dx, dy], k) => {
-        const b = [x + dx, y + dy, x + dx + w, y + dy + h];
-        const out = b[0] < 2 || b[1] < 2 || b[2] > W - 2 || b[3] > H - 2;
-        const score = over(b, placed) * 100 + over(b, others) * 3 + (out ? 1000 : 0) + k * 0.1;
-        if (!best || score < best[0]) best = [score, dx, dy, b];
-      });
-      if (!named && best[0] >= 100) return;
-      placed.push(best[3]);
-      lb.textContent = text;
-      lb.style.translate = `${best[1].toFixed(0)}px ${best[2].toFixed(0)}px`;
-      lb.className = `tn-lb${i === sel ? " s" : named ? " t" : " u"}`;
-    });
-  }
-  function cableSVG(pos, nb) {
-    const line = (a, b, cls, sw, curve) => {
-      const [x1, y1] = pos.get(a), [x2, y2] = pos.get(b);
-      if (!curve) return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="${cls}"${sw ? ` stroke-width="${sw}"` : ""}/>`;
-      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
-      const qx = (x1 + x2) / 2 - dy / L * curve, qy = (y1 + y2) / 2 + dx / L * curve;
-      return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} Q${qx.toFixed(1)} ${qy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" class="${cls}"/>`;
+    const inScope = (m) => !book || bookOf(m) === book;
+    dueIds = dueReviews().filter(([, r]) => r.section === section && inScope(r.module)).map(([id]) => id);
+    const ctx = {
+      stats: moduleStats(state.progress), due: dueByModule(), fileOnly,
+      fileHits: (s) => (fileOnly(s) ? hits(s) : s.files),
+      review: (cls) => (dueIds.length ? `<button class="${cls}" data-act="review" data-k="review">Review ${dueIds.length} due</button>` : ""),
     };
-    const near = new Set(nb.map((n) => n.i));
-    let s = "";
-    for (const p of graph.pairs) {
-      const a = idxOf.get(p.a), b = idxOf.get(p.b);
-      if (a === sel || b === sel || !pos.has(a) || !pos.has(b)) continue;
-      if (view === "ego") s += line(a, b, p.links ? "cb-dim" : "cb-dim lx", 0, 18);
-      else if (p.links) s += line(a, b, near.has(a) && near.has(b) ? "cb-dim hot" : "cb-dim", 0, 0);
+
+    const read = base.filter((s) => stateOf(s) === "read").length, half = base.filter((s) => stateOf(s) === "half").length;
+    const done = [read && `read ${read}`, half && `started ${half}`].filter(Boolean).join(" and ");
+    el("#subjectLine").innerHTML = [book && (BOOK_LABELS[book] || {}).author, `${base.length} ${unit(base.length)}`, done && `You have ${done}`]
+      .filter(Boolean).map((t) => esc(t) + ".").join(" ") + (!q && stops.indexOf(next) > 5
+      ? ` <button class="inlink" data-act="jump" data-k="jump">Go to the next one</button>` : "");
+
+    const picked = areaChoice(cases).filter((a) => (getStudyAreas(section) || []).includes(a.id));
+    const level = cases ? view.tier : view.path;
+    const filters = [level === "senior" ? "Senior" : level === "principal" ? "Principal" : "", ...picked.map((a) => a.label)].filter(Boolean);
+    const note = el("#filterLine");
+    note.hidden = !filters.length;
+    note.innerHTML = filters.length ? `${esc(filters.join(", "))}: ${stops.length} of ${base.length} ${unit(base.length)}. <button class="inlink" data-act="all" data-k="all">Show all</button>` : "";
+
+    if (!book) paintMenu(view, cases, base);
+    const groups = segments(shown);
+    const quizStops = stops.filter((s) => s.count && stateOf(s)), quizFrom = quizStops.length ? quizStops : stops.filter((s) => s.count);
+    quizIds = quizFrom.map((s) => s.id);
+    const empty = q ? `<p class="line-empty">Nothing here matches "${esc(find.value.trim())}". <button class="inlink" data-act="clear" data-k="clear">Clear</button>${filters.length ? ` <button class="inlink" data-act="all" data-k="all2">Search all ${base.length} ${unit(base.length)}</button>` : ""}</p>`
+      : `<p class="line-empty">No ${unit(2)} in this view. <button class="inlink" data-act="all" data-k="all2">Show all</button></p>`;
+    line.innerHTML = `${groups.length > 1 && !q ? `<nav class="area-index" aria-label="Areas">${groups.map((g, i) => (g.again || !g.area ? "" : `<button data-act="area" data-i="${i}" data-k="area:${i}">${esc(g.area.label)}</button>`)).join("")}</nav>` : ""}
+      ${!q && stops.length && !next ? `<div class="line-done"><p>You have read all ${stops.length}.</p>${ctx.review("pill small")}</div>` : ""}
+      ${shown.length ? "" : empty}
+      <div class="line">${groups.map((g, i) => `<section>${g.area ? `<h2 class="line-area" id="area-${i}" tabindex="-1">${esc(g.area.label)}${g.again ? ", continued" : ""}</h2>` : ""}
+        <ol>${g.stops.map((s) => stopHTML(s, ctx)).join("")}</ol></section>`).join("")}</div>
+      ${cases || q || !stops.length ? "" : `<div class="line-end">${quizIds.length ? `<button class="quiet" data-act="quizread" data-k="quizread">${quizStops.length ? "Quiz what you have read" : `Quiz these ${unit(2)}`}</button>` : ""}${book ? "" : interviewHTML(section)}</div>`}`;
+
+    if (next && !stateOf(next) && !summaries.has(next.id)) {
+      const s = next;
+      pageSummary(s).then((text) => {
+        summaries.set(s.id, text);
+        const p = el("#stopSum");
+        if (!root.isConnected || next !== s || !p) return;
+        if (text) p.textContent = text; else p.remove();
+      });
     }
-    for (const n of nb) if (pos.has(n.i)) s += line(sel, n.i, n.links ? "cb-link" : "cb-lex", n.links ? cableWidth(n.links) : 0, 0);
-    return s;
-  }
-
-  const isPopover = () => getComputedStyle(insEl).position === "absolute";
-  function placePopover() {
-    if (!isPopover()) return;
-    const node = graphEl.querySelector(`.tn[data-idx="${sel}"]:not(.leave)`);
-    const show = popOpen && node && selXY && view !== "rack";
-    insEl.classList.toggle("open", !!show);
-    if (!show) return;
-    const g = el("#stGrid").getBoundingClientRect(), p = graphEl.getBoundingClientRect();
-    const ox = p.left - g.left, oy = p.top - g.top, half = node.offsetWidth / 2 + 14;
-    const pw = insEl.offsetWidth, ph = insEl.offsetHeight;
-    const clamp = (v, max) => Math.max(8, Math.min(v, max - 8));
-    let left = selXY[0] + half, top = selXY[1] - 96;
-    if (left + pw > p.width - 8) left = selXY[0] - half - pw;
-    if (left < 8) {                                    // no room either side: below or above the unit
-      const nh = node.offsetHeight / 2 + 12;
-      left = selXY[0] - pw / 2;
-      top = selXY[1] + nh + ph < p.height || selXY[1] < p.height / 2 ? selXY[1] + nh : selXY[1] - nh - ph;
-    }
-    left = clamp(left, p.width - pw);
-    top = clamp(top, p.height - ph);
-    insEl.style.left = `${ox + left}px`;
-    insEl.style.top = `${oy + top}px`;
-  }
-
-  const cableWidth = (links, max = 5) => (1.4 + Math.min(links, 29) / 29 * (max - 1.4)).toFixed(1);
-  const cableGlyph = (n) => `<svg class="cb-glyph" width="18" height="8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" class="${n.links ? "cb-link" : "cb-lex"}"${n.links ? ` stroke-width="${cableWidth(n.links, 3.6)}"` : ""}/></svg>`;
-  function renderInspector() {
-    if (sel < 0) { insEl.innerHTML = ""; return; }
-    const m = mods[sel], nb = neighbours(sel), ret = retOf(m), d = dueCount.get(m.module) || 0, age = readAge(m);
-    const drawnSet = new Set(view === "ego" ? nb.slice(0, egoN).map((n) => n.i) : nb.map((n) => n.i));
-    const meta = [`U${pad2(sel + 1)}`, `${m.count}q`, graph ? `${nb.length} neighbours` : "", age ? age[1] : ""].filter(Boolean).join(", ");
-    const rowsHtml = !graph ? `<p class="si-empty">${loading ? "Loading neighbours." : "No module graph, so no neighbours."}</p>`
-      : !nb.length ? `<p class="si-empty">No neighbours in this rack.</p>`
-      : `<div class="si-lh" aria-hidden="true"><span></span><span>Neighbour</span></div>
-        <div class="si-list">${nb.map((n) => `<button class="si-row${drawnSet.has(n.i) ? "" : " off"}" data-idx="${n.i}" aria-label="${esc(mods[n.i].name)}, ${n.links ? "page link" : "lexical overlap"}">${cableGlyph(n)}<span class="si-nm">${esc(mods[n.i].name)}</span></button>`).join("")}</div>`;
-    insEl.innerHTML = `<div class="st-fh"><span class="st-t">Inspector</span><span class="st-note">U${pad2(sel + 1)}</span>
-        <button class="si-close" aria-label="Close inspector">${icon("lucide:x")}</button></div>
-      <div class="si-body">
-        <h2 class="si-name">${esc(m.name)}</h2>
-        <p class="si-meta">${esc(meta)}</p>
-        <div class="si-st">${ledsOf(m)}<span>${d} due</span><span class="ru-bar" role="img" aria-label="retention ${ret === null ? "unknown" : ret + "%"}"><i style="width:${ret || 0}%"></i></span><span>${ret === null ? "no reviews" : ret + "% retention"}</span></div>
-        <div class="si-acts"><button class="ghost" data-act="open">Open in reader</button>${m.count ? `<button class="cta" data-act="quiz">Quiz ${Math.min(deckLen(), m.count)}</button>` : ""}</div>
-        ${rowsHtml}
-      </div>`;
-  }
-  function renderStrip() {
-    if (sel < 0) { stripEl.innerHTML = ""; return; }
-    const m = mods[sel], d = dueCount.get(m.module) || 0;
-    stripEl.innerHTML = `<span class="st-strip-nm">${esc(m.name)}</span><span class="st-strip-k">U${pad2(sel + 1)}</span>${ledsOf(m)}${d ? `<span class="st-strip-k">${d} due</span>` : ""}
-      <button class="ghost" data-act="open">Open</button>${m.count ? `<button class="cta" data-act="quiz">Quiz ${Math.min(deckLen(), m.count)}</button>` : ""}`;
-  }
-
-  // Network zoom is pinch only (trackpad ctrl+wheel, Safari gestures, two touch points); it spreads positions and nodes keep their size.
-  const zoomAt = (f, fx, fy, dx = 0, dy = 0) => {
-    if (view !== "network") return;
-    const k = Math.min(4, Math.max(1, zk * f));
-    zx = k === 1 ? 0 : fx - (fx - zx) * (k / zk) + dx;
-    zy = k === 1 ? 0 : fy - (fy - zy) * (k / zk) + dy;
-    zk = k;
-    if (!zRaf) zRaf = requestAnimationFrame(() => { zRaf = 0; drawTopology(true); });
   };
-  const local = (x, y) => { const r = graphEl.getBoundingClientRect(); return [x - r.left, y - r.top]; };
-  graphEl.addEventListener("wheel", (e) => {
-    if (view !== "network") return;
-    if (e.ctrlKey) { e.preventDefault(); zoomAt(Math.exp(-e.deltaY / 100), ...local(e.clientX, e.clientY)); }
-    else if (zk > 1) { e.preventDefault(); zoomAt(1, 0, 0, -e.deltaX, -e.deltaY); }
-  }, { passive: false });
-  const touches = new Map();
-  let gScale = 1, pinch = null;
-  graphEl.addEventListener("gesturestart", (e) => { e.preventDefault(); gScale = 1; });
-  graphEl.addEventListener("gesturechange", (e) => {
-    e.preventDefault();
-    if (touches.size < 2) zoomAt(e.scale / gScale, ...local(e.clientX, e.clientY));
-    gScale = e.scale;
-  });
-  graphEl.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]); });
-  graphEl.addEventListener("pointermove", (e) => {
-    if (!touches.has(e.pointerId)) return;
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
-    if (touches.size !== 2) return;
-    const [[ax, ay], [bx, by]] = [...touches.values()];
-    const d = Math.hypot(ax - bx, ay - by), [mx, my] = local((ax + bx) / 2, (ay + by) / 2);
-    if (pinch) zoomAt(d / pinch.d, mx, my, mx - pinch.mx, my - pinch.my);
-    pinch = { d, mx, my };
-  });
-  const lift = (e) => { touches.delete(e.pointerId); pinch = null; };
-  graphEl.addEventListener("pointerup", lift);
-  graphEl.addEventListener("pointercancel", lift);
-  graphEl.addEventListener("click", (e) => {
-    const n = e.target.closest(".tn:not(.leave)");
-    if (!n) return;
-    const i = +n.dataset.idx;
-    if (i === sel) { popOpen = true; placePopover(); return; }
-    select(i);
-    n.focus({ preventScroll: true });
-  });
+
+  const paintMenu = (view, cases, base) => {
+    const pick = (type, name, value, text, on, n) => `<label><input type="${type}" name="${name}" value="${esc(value)}" data-k="${name}:${esc(value)}"${on ? " checked" : ""} /><span>${esc(text)}</span><small>${n}</small></label>`;
+    const field = (title, rows) => (rows.length > 1 ? `<fieldset><legend>${title}</legend>${rows.join("")}</fieldset>` : "");
+    const count = (v) => studyStops(section, { areas: view.areas, ...v }, mods).length;
+    const all = count(cases ? { path: "cases" } : {});
+    const levels = (key, first, list) => [["all", first], ["senior", "Senior"], ["principal", "Principal"]]
+      .filter(([v]) => v === "all" || ((list || {})[v] || []).length)
+      .map(([v, text]) => {
+        const n = v === "all" ? all : count(cases ? { path: "cases", tier: v } : { path: v });
+        return pick("radio", key, v === "all" && !cases ? "full" : v, text, (cases ? view.tier : view.path) === (v === "all" && !cases ? "full" : v), v !== "all" && n === all ? `${n}, same as ${first}` : n);
+      });
+    const nCases = caseStudiesFromIndex(section).length;
+    menu.innerHTML = field("Show", nCases < 2 ? [] : [pick("radio", "show", "full", "Topics", !cases, everyStop.length), pick("radio", "show", "cases", "Case studies", cases, nCases)])
+      + (cases ? field("Level", levels("tier", "All", tiers.cases)) : field("Path", levels("path", "Full", tiers)))
+      + field("Only these areas", areaChoice(cases).map((a) => pick("checkbox", "area", a.id, a.label, (getStudyAreas(section) || []).includes(a.id),
+        cases ? studyStops(section, { path: "cases", areas: { kase: (f) => !(tiers.caseAreas || {})[f] || tiers.caseAreas[f].includes(a.id) } }).length : a.modules.length)))
+      + `<button class="quiet" popovertarget="viewMenu" popovertargetaction="hide">Done</button>`;
+  };
+
+  const openPage = (path, title, s) => {
+    reader.back = [];
+    openReaderPath(path, title, s ? { list: shown.map((x) => ({ path: x.page, title: x.name })), idx: shown.indexOf(s) } : null);
+  };
+  const openStop = (s) => {
+    const openIt = () => openPage(s.page, s.name, s);
+    if (!(s.count && bankCache[section] && maybePrime(section, { module: s.id, name: s.name }, bankCache[section], openIt))) openIt();
+  };
+  const jumpTo = (node, focusEl) => {
+    node.scrollIntoView({ block: "center", behavior: REDUCED() || document.documentElement.dataset.input === "key" ? "auto" : "smooth" });
+    focusEl.focus({ preventScroll: true });
+  };
+  const repaint = () => keepFocus(paint);
+  const actions = {
+    open: (s) => openStop(s),
+    read: (s) => { const f = unreadFiles(s)[0]; if (f === s.page) openStop(s); else openPage(f, null, s); },
+    file: (s, d) => openPage(d.p, null, s),
+    linked: (s, d) => openPage(d.p, null, null),
+    more: (s) => { if (!openRows.delete(s.id)) openRows.add(s.id); repaint(); },
+    quiz: (s) => startBlitz(section, [s.id]),
+    quizread: () => startBlitz(section, quizIds),
+    review: () => startRefresh(dueIds),
+    interview: () => go("#/interview/" + section),
+    jump: () => { const row = el(".stop.now"); jumpTo(row, row.querySelector("[data-act=read]")); },
+    area: (s, d) => { const h = el("#area-" + d.i); h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true }); },
+    clear: () => { find.value = ""; paint(); find.focus(); },
+    all: () => {
+      if (savedView(section).path === "cases") setCaseTier(section, "all"); else setStudyPath(section, "full");
+      setStudyAreas(section, null);
+      paint(); find.focus({ preventScroll: true });
+      announce(`All ${stops.length} shown`);
+    },
+  };
   root.addEventListener("click", (e) => {
-    const a = e.target.closest("[data-act]");
-    if (a && sel >= 0) { a.dataset.act === "open" ? openUnit(sel) : startBlitz(section, [mods[sel].module]); return; }
-    const r = e.target.closest(".si-row");
-    if (r) { select(+r.dataset.idx); return; }
-    if (e.target.closest(".si-close")) closePopover();
+    const b = e.target.closest("[data-act]");
+    if (b) actions[b.dataset.act](stops.find((s) => s.id === b.dataset.id), b.dataset);
   });
-  const closePopover = () => {
-    popOpen = false;
-    placePopover();
-    graphEl.querySelector(`.tn[data-idx="${sel}"]:not(.leave)`)?.focus({ preventScroll: true });
-  };
-  insEl.addEventListener("keydown", (e) => { if (e.key === "Escape" && isPopover()) closePopover(); });
-
-  let rzRaf = 0;
-  const ro = new ResizeObserver(() => {
-    if (!root.isConnected) { ro.disconnect(); return; }
-    cancelAnimationFrame(rzRaf);
-    rzRaf = requestAnimationFrame(() => drawTopology(true));
+  menu.addEventListener("change", (e) => {
+    const { name, value } = e.target;
+    if (name === "tier") setCaseTier(section, value);
+    else if (name === "area") {
+      const on = getStudyAreas(section) || [];
+      setStudyAreas(section, on.includes(value) ? on.filter((x) => x !== value) : [...on, value]);
+    } else setStudyPath(section, value);
+    repaint();
+    announce(`${stops.length} shown`);
   });
-  ro.observe(graphEl);
-  sync();
-  if (view !== "rack") { renderInspector(); renderStrip(); loadTopology(); }
-}
-
-// Seeded, so the same rack always draws the same map.
-function forceLayout(ids, pairs, idxOf, aspect) {
-  let seed = 3;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const W = aspect, H = 1, n = ids.length;
-  const at = new Map(ids.map((i, k) => [i, k]));
-  const P = ids.map(() => [(0.2 + 0.6 * rnd()) * W, (0.2 + 0.6 * rnd()) * H]);
-  const E = [];
-  for (const p of pairs) {
-    const a = at.get(idxOf.get(p.a)), b = at.get(idxOf.get(p.b));
-    if (p.links > 0 && a !== undefined && b !== undefined) E.push([a, b, p.w || 0]);
-  }
-  const k = Math.sqrt(W * H / Math.max(1, n)) * 1.1;
-  let t = W / 8;
-  for (let it = 0; it < 300; it++) {
-    const D = P.map(() => [0, 0]);
-    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
-      const dx = P[a][0] - P[b][0], dy = P[a][1] - P[b][1], d = Math.hypot(dx, dy) || 0.001, f = k * k / d;
-      D[a][0] += dx / d * f; D[a][1] += dy / d * f; D[b][0] -= dx / d * f; D[b][1] -= dy / d * f;
-    }
-    for (const [a, b, w] of E) {
-      const dx = P[a][0] - P[b][0], dy = P[a][1] - P[b][1], d = Math.hypot(dx, dy) || 0.001, f = d * d / k * (0.4 + w);
-      D[a][0] -= dx / d * f; D[a][1] -= dy / d * f; D[b][0] += dx / d * f; D[b][1] += dy / d * f;
-    }
-    for (let a = 0; a < n; a++) {
-      D[a][0] += (W / 2 - P[a][0]) * 0.6 * k;
-      D[a][1] += (H / 2 - P[a][1]) * 0.6 * k;
-      const d = Math.hypot(D[a][0], D[a][1]) || 0.001, s = Math.min(d, t);
-      P[a][0] += D[a][0] / d * s; P[a][1] += D[a][1] / d * s;
-    }
-    t = Math.max(0.002, t * 0.985);
-  }
-  // Unlinked nodes drift far out on repulsion alone; pull them in so min-max scaling does not crush the linked core.
-  const quantile = (v, q) => v.sort((a, b) => a - b)[Math.floor(v.length * q)];
-  const cx = quantile(P.map((p) => p[0]), 0.5), cy = quantile(P.map((p) => p[1]), 0.5);
-  const cap = 1.25 * quantile(P.map((p) => Math.hypot(p[0] - cx, p[1] - cy)), 0.75);
-  for (const p of P) {
-    const d = Math.hypot(p[0] - cx, p[1] - cy);
-    if (d > cap) { p[0] = cx + (p[0] - cx) * cap / d; p[1] = cy + (p[1] - cy) * cap / d; }
-  }
-  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
-  const x0 = Math.min(...xs), y0 = Math.min(...ys), xw = Math.max(...xs) - x0 || 1, yh = Math.max(...ys) - y0 || 1;
-  return new Map(ids.map((i, k2) => [i, [(P[k2][0] - x0) / xw, (P[k2][1] - y0) / yh]]));
+  menu.addEventListener("beforetoggle", (e) => {
+    if (e.newState !== "open") return;
+    const r = el("#viewBtn").getBoundingClientRect();
+    menu.style.setProperty("--menu-top", `${r.bottom + 8}px`);
+    menu.style.setProperty("--menu-right", `${document.documentElement.clientWidth - r.right}px`);
+  });
+  el("#allBooks")?.addEventListener("click", () => go("#/study/book"));
+  const onFind = () => { paint(); if (find.value.trim()) announce(`${shown.length} of ${stops.length} match`); };
+  find.addEventListener("input", onFind);
+  find.addEventListener("keydown", (e) => {
+    const q = find.value.trim().toLowerCase();
+    if (e.key === "Enter" && q && shown.length) line.querySelector(shown[0].name.toLowerCase().includes(q) ? ".stop-name" : ".leaf[data-act=file]").click();
+  });
+  root._paint = repaint;
+  paint();
+  if (!book) loadGraph(section).then((g) => { graph = g; if (openRows.size && root.isConnected) repaint(); });
 }
 
 /* ---------- code syntax highlighting (hand-rolled, One Dark) ---------- */
@@ -9067,6 +8635,7 @@ function closeReaderDom() {
   reader.path = null; reader.back = []; reader.nav = null;
   if (_readerInvoker && _readerInvoker.isConnected) _readerInvoker.focus({ preventScroll: true });
   _readerInvoker = null;
+  app.firstElementChild?._paint?.();                 // the page just read changes the Study line under it
 }
 
 // User-initiated close (X / Esc): drop the overlay and restore the underlying
@@ -10432,17 +10001,11 @@ async function startInterview(section, panel) {
   document.body.classList.add("interview-mode");
   renderInterviewIntro(section, panel, deckQ);
 }
-function insertInterviewControl(section) {
-  const hero = el(".path-screen .hero"); if (!hero) return;
+function interviewHTML(section) {
   const tier = tierOf(section), awards = state.progress.awards || {};
-  const passed = awards["interview_" + section] || awards["panel_" + section];
-  const wrap = document.createElement("div"); wrap.className = "iv-cta-wrap";
-  let html = passed ? `<span class="c-chip pass">Passed</span>` : "";
-  if (tier === "gold") html += `<button class="ghost iv-cta" id="ivGoBtn">${awards["panel_" + section] ? "Panel again" : "Panel"} &rarr;</button>`;
-  else if (tier === "silver") html += `<button class="ghost iv-cta" id="ivGoBtn">Face the Interviewer &rarr;</button>`;
-  else html += `<span class="c-chip lock">Silver unlocks the Interviewer</span>`;
-  wrap.innerHTML = html; hero.appendChild(wrap);
-  const b = el("#ivGoBtn"); if (b) b.addEventListener("click", () => go("#/interview/" + section));
+  if (tier !== "gold" && tier !== "silver") return `<p>The practice interview opens after 20 questions at 70% right.</p>`;
+  const panel = tier === "gold", again = panel ? awards["panel_" + section] : awards["interview_" + section];
+  return `<button class="quiet" data-act="interview" data-k="interview">${panel ? "Take the panel interview" : "Take the practice interview"}${again ? " again" : ""}</button>`;
 }
 
 /* ---------- [C] finish() hooks: seal · verdict · awards ---------- */
