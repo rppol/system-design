@@ -81,6 +81,29 @@ weakly confirmed) to have reintroduced in-person, whiteboard-style rounds specif
 defeat AI-assisted cheating. That is a third answer to "how do I handle AI in this round" —
 you may not be allowed a screen full of tools at all.
 
+**Amazon also has both.** The ban above has an exception in its own words: "unless explicitly
+permitted" ([ITPro](https://www.itpro.com/business/careers-and-training/amazon-bans-ai-tools-during-job-interviews),
+press report of an internal document, March 2025, opened December 2026). In January 2026 Amazon
+wrote that its technical assessment lets candidates "work with an interactive AI assistant on a
+real coding platform" ([About Amazon](https://www.aboutamazon.com/news/workplace/artificial-intelligence-resume-jobs-hiring-amazon),
+official, opened December 2026). The page does not name the levels or the rounds, so ask.
+
+**Google has both rules, in different rounds.** Its
+[hiring page](https://www.google.com/about/careers/applications/how-we-hire) says that "AI tools
+are not permitted to be used during your interviews" (official, opened December 2026). Its
+[guide for virtual interviews](https://services.google.com/fh/files/misc/general_virtual_interviews_candidate_resource.pdf)
+says that AI use in an interview "will result in disqualification from the hiring process"
+(official, file of May 13, 2025, opened December 2026). A pilot that started in 2026 permits
+one tool, Gemini, in one round. In this "code comprehension" round you read, debug, and
+optimize code that exists already. The interviewer grades your prompts, how you check the
+output, and your debugging. The first phase was for junior and mid-level roles in selected US
+teams ([Entrepreneur](https://www.entrepreneur.com/business-news/google-is-testing-a-new-rule-transform-job-interviews),
+press report of an internal document, May 2026, opened December 2026). In October 2026 the
+format reached more teams, and Google still called it a pilot
+([TechTimes](https://www.techtimes.co.uk/google-ai-fluency-software-engineering-interviews-1809326),
+press report, opened December 2026). The reports do not name the new teams or levels. To
+prepare, fix a bug in a repository that you never saw, with an assistant, in 60 minutes.
+
 **The single most actionable line in this playbook: ask your recruiter which round this is,
 before the interview, in writing.** At Meta, per CoderPad's own blog (quoting a named Meta
 engineer), candidates are told in advance which of their rounds is AI-enabled and which is

@@ -323,6 +323,7 @@ python3 extract.py     # re-run after editing ANY module's Q&A, then reload the 
 | `extract.py` | Builds `questions/<section>.json` + `index.json` from all module READMEs + sub-files. |
 | `build_graph.py` | Builds `graph/<section>.json` (prerequisite edges) for the Learning Path. |
 | `build_tech.py` | Builds `tech_index.json` and `questions/tech.json`. |
+| `build_career.py` | Builds `index["career"]` from the `career/` pages. |
 | `build_common.py` | Constants shared by the builders. |
 | `questions/`, `graph/` | Generated data, gitignored; Pages CI rebuilds both on every deploy (locally: `bash scripts/build_banks.sh`). |
 | `case_questions/` | Case-study reader quiz pools (generated). |
