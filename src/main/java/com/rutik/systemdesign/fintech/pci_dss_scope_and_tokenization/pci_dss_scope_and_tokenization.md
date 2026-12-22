@@ -149,7 +149,7 @@ quadrantChart
     title Integration shape vs PCI scope
     x-axis Little page control --> Full page control
     y-axis Small scope --> Large scope
-    quadrant-1 Full control and full scope
+    quadrant-1 Full scope
     quadrant-2 Large scope for little gain
     quadrant-3 Outsourced and small
     quadrant-4 Target zone
@@ -177,15 +177,15 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    shopper([Shopper browser]) --> page(Checkout page<br/>hosts the frame)
+    shopper([Shopper]) --> page(Checkout page<br/>hosts the frame)
     page --> frame(PSP iframe<br/>PAN typed here)
     frame --> vault(PSP vault<br/>holds the PAN)
     vault -->|token| api(Order API)
-    api -->|token| charge(PSP charge API)
-    charge --> net(Card network)
+    api -->|token| charge(PSP<br/>charge API)
+    charge --> net(Card<br/>network)
     api --> db(Orders DB<br/>token, BIN, last 4)
     db --> bi(Analytics<br/>warehouse)
-    cdn(CDN and tag manager) --> page
+    cdn(CDN, tag<br/>manager) --> page
 
     class shopper io
     class frame,vault,charge,net frozen

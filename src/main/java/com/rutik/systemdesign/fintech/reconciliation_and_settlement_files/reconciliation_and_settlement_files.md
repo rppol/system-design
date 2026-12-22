@@ -199,12 +199,12 @@ sequenceDiagram
     participant L as Ledger
     participant P as PSP
     participant B as Bank
-    L->>L: Day 1 2350 UTC, book charge ch_9
-    P->>P: Day 2, charge ch_9 settles into payout po_7
+    L->>L: Day 1, 23:50 UTC, book charge ch_9
     Note over L,P: Day 1 batch run. ch_9 is in the ledger only, class timing
+    P->>P: Day 2, charge ch_9 settles into payout po_7
     P->>B: Day 2, send payout po_7
-    B->>B: Day 3, book credit for po_7
     Note over P,B: Day 2 batch run. po_7 is in the PSP report only, class timing
+    B->>B: Day 3, book credit for po_7
     Note over L,B: Day 3 batch run. All three agree, both breaks close
 ```
 

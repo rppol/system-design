@@ -135,7 +135,7 @@ flowchart LR
     attempts[("Intent and<br/>attempt store")]
     vault[("Card vault<br/>PAN and network tokens")]
     health("Health monitor<br/>per PSP, region, method")
-    subgraph PSPs["PSPs and acquirers"]
+    subgraph PSPs["PSPs"]
         pspA(["PSP A"])
         pspB(["PSP B"])
         pspC(["PSP C"])
@@ -145,11 +145,11 @@ flowchart LR
 
     callers --> api --> risk --> auth3ds --> router
     router --> attempts
-    router --> vault
     router --> pspA
     router --> pspB
     router --> pspC
     router --> pspD
+    router --> vault
     pspA -.-> health
     pspB -.-> health
     pspC -.-> health

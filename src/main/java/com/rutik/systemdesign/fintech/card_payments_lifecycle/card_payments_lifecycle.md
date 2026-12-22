@@ -160,6 +160,7 @@ rules:
 
 ```mermaid
 stateDiagram-v2
+    classDef fail fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> Authorized: issuer approves, hold placed
     [*] --> Declined: issuer declines
     Authorized --> Authorized: incremental auth, window unchanged
@@ -177,6 +178,7 @@ stateDiagram-v2
     Reversed --> [*]
     Expired --> [*]
     Declined --> [*]
+    class Declined,Expired,Disputed fail
 ```
 
 Only the states from Settled onward involve money moving between banks. Everything above

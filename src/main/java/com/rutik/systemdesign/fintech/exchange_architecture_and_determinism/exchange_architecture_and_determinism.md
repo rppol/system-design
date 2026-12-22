@@ -189,10 +189,9 @@ flowchart LR
 
     class cl,ops,tmr io
     class gw req
-    class seq mathOp
+    class seq,dd mathOp
     class jr base
     class ea,eb train
-    class dd lossN
     class md,dc,clr frozen
     class er io
 ```
@@ -251,10 +250,7 @@ flowchart TD
 
     class start io
     class q1,q2,q3,q4 mathOp
-    class cold base
-    class aa train
-    class hs req
-    class raft,raft2 frozen
+    class cold,aa,hs,raft,raft2 req
     class done io
 ```
 

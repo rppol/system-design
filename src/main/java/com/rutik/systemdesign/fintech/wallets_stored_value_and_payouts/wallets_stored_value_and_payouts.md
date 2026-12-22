@@ -225,7 +225,7 @@ flowchart LR
     bank("Partner bank<br/>FBO account, one balance") -->|"statement balance"| check
     check -->|"yes"| ok("Payouts continue")
     check -->|"no"| brk("Break: stop payouts<br/>and investigate")
-    ops("Operating account<br/>platform money") -.->|"never mixed"| bank
+    ops("Operating account<br/>platform money") x-.-x|"never mixed"| bank
 
     class users io
     class ledger req
@@ -243,6 +243,7 @@ place the two meet.
 
 ```mermaid
 stateDiagram-v2
+    classDef fail fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> Scheduled: balance debited
     Scheduled --> Held: eligibility fails
     Held --> Scheduled: hold cleared
@@ -256,6 +257,7 @@ stateDiagram-v2
     Paid --> Returned: ACH return days later
     Returned --> [*]: balance re-credited, account blocked
     Paid --> [*]
+    class Failed,Returned fail
 ```
 
 "Paid" is not the last state for a payout on a rail with returns. The re-credit on `Failed` and

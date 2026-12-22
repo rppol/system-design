@@ -165,8 +165,7 @@ flowchart LR
 
     class sale io
     class b2b,thr mathOp
-    class rc,home train
-    class dest req
+    class rc,home,dest req
     class oss,evid base
 ```
 

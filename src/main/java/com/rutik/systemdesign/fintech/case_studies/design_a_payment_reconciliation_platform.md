@@ -497,10 +497,10 @@ stateDiagram-v2
     expected --> provisional : webhook or intraday report
     expected --> final : settlement file and statement
     provisional --> final : settlement file and statement
-    provisional --> brk : not in file by deadline
-    expected --> brk : not in file by deadline
-    brk --> final : late file or manual match
-    brk --> suspense : cash with no explanation
+    provisional --> break : not in file by deadline
+    expected --> break : not in file by deadline
+    break --> final : late file or manual match
+    break --> suspense : cash with no explanation
     suspense --> final : explained and reclassed
     final --> [*]
 ```

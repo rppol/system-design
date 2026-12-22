@@ -123,7 +123,7 @@ flowchart LR
     risk --> enc("Encode<br/>order")
     enc --> out(["Order packet<br/>leaves the NIC"])
     risk -.->|"reject"| drop(["No order"])
-    side("Logging, metrics,<br/>persistence") -.->|"off the hot core"| strat
+    strat -.->|"off the hot core"| side("Logging, metrics,<br/>persistence")
 
     class feed,out io
     class rx,enc req

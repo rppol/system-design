@@ -167,9 +167,8 @@ flowchart LR
     class cust,chain io
     class api,bcast req
     class ledger base
-    class policy lossN
     class hot,warm,cold frozen
-    class indexer mathOp
+    class indexer,policy mathOp
     class recon train
 ```
 
@@ -180,6 +179,7 @@ deposit credits and withdrawal confirmations, and the reconciler compares both b
 
 ```mermaid
 stateDiagram-v2
+    classDef fail fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> Seen: tx in mempool
     Seen --> Pending: included in a block
     Pending --> Credited: depth reaches chain policy
@@ -188,6 +188,7 @@ stateDiagram-v2
     Dropped --> Pending: tx included again
     Reversed --> Pending: tx included again
     Credited --> [*]
+    class Dropped,Reversed fail
 ```
 
 A deposit is spendable only in `Credited`. `Reversed` is a new ledger entry, never a delete,
