@@ -52,6 +52,7 @@
     }
     const odd = edges.find((e) => !e.line || !e.start || !e.end);
     if (odd) throw new Error(`no drawing for the link ${odd.from} to ${odd.to}`);
+    titles(nodes);
     return { nodes, edges, groups };
   }
 
@@ -342,16 +343,27 @@
   function fold(item, size, room, weight) {
     const said = (item.label || " ").split("\n"), keep = said.length > 1 || !/\s/.test(item.label), parts = said.map((s) => wrap(s, size, keep ? Math.max(room, item.room) : room, weight)), lines = parts.flat();
     if (keep && lines.length > said.length) Object.assign(lines, { of: item, cut: said.filter((s, i) => parts[i].length > 1).map((s) => measure(s, size, weight) + 0.5).sort((a, b) => b - a) });
-    if (titled(said, item.shape)) lines.title = parts[0].length;
+    if (item.titled) lines.title = parts[0].length;
     if (said.length > 2 && lines.of) lines.drop = parts.flatMap((p, i) => p.map(() => i * 5));
     return lines;
   }
-  // Authors also break one sentence or a plain list over lines, so a first line is a title only when the second line looks like detail.
+  // Authors also break one sentence or a plain list over lines. So a first line is a title only when the next line looks like detail,
+  // or when it could be a title and most of the boxes in the drawing have one.
   const JOIN = /^(a|an|the|and|or|of|to|from|for|in|on|with|into|at|by|is|as|are|per|via|when|than|plus|if|then|only)$/i;
-  function titled([first, next], shape) {
-    if (!next || !/^[A-Z]/.test(first) || /[:?]|[,;&+/–-]$/.test(first) || first.split(" ").length > 4 || next.includes("?") || JOIN.test(first.split(" ").at(-1)) || JOIN.test(next.split(" ")[0])) return false;
-    if (/^[A-Z]\w+ \d+$/.test(first) || (shape === "icon" && /^[a-z]/.test(next))) return true;
-    return /^[(§–•·-]|[,·=:%]|\d| [+/] /.test(next) || (/^[A-Z][\w-]*( [A-Z][\w-]*)+$/.test(first) && /^[a-z]/.test(next));
+  const DETAIL = /^[(§–•·-]|[,·=:%]|\d| [+/] /;
+  function titles(nodes) {
+    const several = nodes.filter((n) => n.shape !== "class" && n.shape !== "note" && n.label.includes("\n")).map((n) => ({ n, sure: titled(n) }));
+    const most = several.filter((o) => o.sure).length > several.length / 2;
+    for (const { n, sure } of several) n.titled = sure ?? most;
+  }
+
+  // true: a title. false: none. null: it could be one.
+  function titled({ label, shape }) {
+    const [first, next, ...more] = label.split("\n"), name = first.replace(/(: .*| \(.*\))$/, "");
+    if (!/^[A-Z]/.test(first) || /[:,;&+/–-]$/.test(first) || (first + next).includes("?") || name.split(" ").length > 4 || JOIN.test(first.split(" ").at(-1)) || JOIN.test(next.split(" ")[0])) return false;
+    if (name !== first) return more.length > 0 || (!first.includes(":") && DETAIL.test(next));
+    if (/^[A-Z]\w+ \d+$/.test(first) || DETAIL.test(next) || (/^[a-z]/.test(next) && (shape === "icon" || /^[A-Z][\w-]*( [A-Z][\w-]*)+$/.test(first)))) return true;
+    return /^[a-z]/.test(next) || more.some((l) => DETAIL.test(l)) ? null : false;
   }
   const tall = (lines, size) => lines.length * lead(size) + (lines.drop?.at(-1) || 0);
   const tagSize = (lines) => ({ lines, width: Math.ceil(longest(lines, EDGE)) + 10, height: tall(lines, EDGE) + 4 });

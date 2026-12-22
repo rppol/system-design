@@ -189,6 +189,10 @@ test("lines below a title are detail, a sentence or a list over several lines is
   assert.equal(await dim("Policy Check<br/>refunds over 500, legal threats"), 1);
   assert.equal(await dim("Phase 2<br/>Lifecycle and artifacts"), 1);
   for (const label of ["all four: eventual<br/>uniqueness only", "Upload Handler<br/>Format Validator<br/>PII Scanner", "Checkpoint<br/>to S3", "Did the call<br/>fail, or time out?"]) assert.equal(await dim(label), 0, label);
+  assert.equal(await dim("Graph Construction: Neo4j<br/>Nodes and descriptions<br/>Edges with source refs"), 2);
+  const beside = async (other) => /font-weight="400">compare only/.test((await draw(`flowchart TD\na["Shadow read<br/>compare only"]\nb["${other}"]\nc["${other}"]`)).svg);
+  assert.equal(await beside("Policy Check<br/>refunds, legal threats"), true);
+  assert.equal(await beside("all four: eventual<br/>uniqueness only"), false);
 });
 
 test("a coloured box is a dark tint with light text that is easy to read", async () => {
