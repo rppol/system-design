@@ -128,7 +128,7 @@ flowchart LR
 
     svc["Spring Service\nKafkaTemplate.send(topic, k, v)"] --> broker@{ icon: "logos:kafka", form: "square", label: "Kafka Broker<br/>orders (3 partitions)", pos: "b", h: 44 }
     broker --> listener["@KafkaListener consumer group\npartition 0 -> T1\npartition 1 -> T2\npartition 2 -> T3"]
-    broker -- "on processing failure" --> dlt["Dead Letter Topic\norders.DLT"]
+    broker -- "on processing failure" --> dlt["Dead Letter Topic\norders-dlt"]
 
     class svc req
     class listener train
@@ -402,9 +402,11 @@ success and ask the recoverer (default REJECT) on an exception. `MANUAL` require
 terminal call per record and blocks the next poll until every record of the previous poll is
 settled. `IMPLICIT` lets the broker accept every acquired record whatever the listener does, so it
 fits only work where a failed record may be dropped. Call `ack.renew()` (KIP-1222, Kafka 4.2) to extend the lock for slow work;
-a terminal call is still required after it. Share listeners have no batch mode, no message
-converters, no `CommonErrorHandler`, no seek, and no DLT integration: the broker's delivery
-count limit replaces the retry topic chain.
+a terminal call is still required after it. Share listeners have no batch mode, no `@SendTo`
+reply, no `CommonErrorHandler`, no seek, and no Spring DLT integration: the broker's delivery
+count limit replaces the retry topic chain. To convert payloads, call `setRecordMessageConverter` on
+the share container factory (Spring Kafka 4.2). [Spring Kafka](spring_kafka.md) covers automatic
+lock renewal and custom recoverers.
 
 ### Error Handling — DefaultErrorHandler with BackOff
 
@@ -442,7 +444,7 @@ public class OrderConsumer {
     // Each retry topic has an increasing delay (backoff)
     @RetryableTopic(
         attempts = "4",
-        backoff = @Backoff(delay = 1000, multiplier = 2.0),
+        backOff = @BackOff(delay = 1000, multiplier = 2.0),
         dltStrategy = DltStrategy.FAIL_ON_ERROR,
         topicSuffixingStrategy = TopicSuffixingStrategy.SUFFIX_WITH_INDEX_VALUE
     )
@@ -1103,7 +1105,7 @@ The concurrency attribute on @KafkaListener creates multiple KafkaMessageListene
 **Q: On a Spring Kafka share consumer, what do `release()` and `reject()` do, and what stops a poison record from looping forever?**
 **Short:** release() returns the record for redelivery and reject() archives it; the broker archives any record after group.share.delivery.count.limit (default 5) deliveries.
 
-`ShareAcknowledgment.acknowledge()` sends ACCEPT, so the record is done. `release()` sends RELEASE: the record goes back to Available and another member (or the same one) receives it again, with the broker's delivery count incremented. `reject()` sends REJECT: the record is archived and never redelivered, which is the share-group equivalent of a dead letter but without a separate topic, so you must log or copy the payload yourself before rejecting. A record whose lock (`group.share.record.lock.duration.ms`, default 30 s) expires is treated like RELEASE. The guard against poison loops is broker-side: once a record has been delivered `group.share.delivery.count.limit` times (default 5) it is archived, even if the listener keeps calling `release()`. The count is approximate and not visible to the consumer, so do not build retry logic that reads it. In `ShareAckMode.MANUAL` a forgotten acknowledgment blocks the next poll on that thread, which looks like a stalled consumer rather than an error.
+`ShareAcknowledgment.acknowledge()` sends ACCEPT, so the record is done. `release()` sends RELEASE: the record goes back to Available and another member (or the same one) receives it again, with the broker's delivery count incremented. `reject()` sends REJECT: the record is archived and never redelivered, which is the share-group equivalent of a dead letter but without a separate topic, so you must log or copy the payload yourself before rejecting. A record whose lock (`group.share.record.lock.duration.ms`, default 30 s) expires is treated like RELEASE. The guard against poison loops is broker-side: once a record has been delivered `group.share.delivery.count.limit` times (default 5) it is archived, even if the listener keeps calling `release()`. The listener can read the count with `ConsumerRecord.deliveryCount()`, for example to log the payload on the last delivery. The count is approximate, so do not base correctness on it. In `ShareAckMode.MANUAL` a forgotten acknowledgment blocks the next poll on that thread, which looks like a stalled consumer rather than an error.
 
 **Q: What changes when a Spring Kafka consumer moves to the KIP-848 rebalance protocol (`group.protocol=consumer`)?**
 **Short:** The broker computes assignments and moves partitions incrementally, so unaffected members keep consuming; client-side assignor and session settings stop applying.
@@ -1185,9 +1187,9 @@ The DLQ is consumed by a separate listener for manual review or republish after 
 
 ## 14. Case Study
 
-### Scenario: Event-Driven Order Processing at 10k Events/sec with Exactly-Once Semantics
+### Scenario: Event-Driven Order Processing at 10k Events/sec with Exactly-Once Effects
 
-**Context.** An e-commerce platform consumes order events from Kafka at **10,000 events/sec** across a 24-partition topic. Each event must update the order ledger exactly once — a duplicate charge or a lost order is unacceptable. The consumer uses `@Transactional` with **manual offset commit** so the DB write and the offset advance succeed or fail together. Failures retry 3 times, then route to a dead-letter topic. A fire-and-forget notification is dispatched with `@Async`.
+**Context.** An e-commerce platform consumes order events from Kafka at **10,000 events/sec** across a 24-partition topic. Each event must update the order ledger exactly once — a duplicate charge or a lost order is unacceptable. The consumer writes the ledger row and the event ID in one database transaction. The container commits the offset afterwards, in a separate step, so a crash between the two redelivers the event and the event ID stops the second write. Failures retry 3 times, then route to a dead-letter topic. A fire-and-forget notification is dispatched with `@Async`.
 
 ### Architecture
 
@@ -1201,12 +1203,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    topic(["orders topic\n24 partitions, 10k events/sec"]) --> factory["ConcurrentKafkaListenerContainerFactory\nconcurrency=24 (1 thread/partition), AckMode=MANUAL"]
-    factory -- "@KafkaListener" --> process["@Transactional process()\n1. write order ledger (DB)\n2. ack.acknowledge() AFTER commit"]
+    topic(["orders topic\n24 partitions, 10k events/sec"]) --> factory["ConcurrentKafkaListenerContainerFactory\nconcurrency=24 (1 thread/partition), AckMode=RECORD"]
+    factory -- "@KafkaListener" --> process["@Transactional process()\nledger row + event ID, one DB commit\nthen the container commits the offset"]
     process -- success --> notify["@Async notify\nemail / SMS"]
     process -- "failure (3 retries, backoff)" --> handler["DefaultErrorHandler"]
     handler --> recoverer["DeadLetterPublishingRecoverer"]
-    recoverer --> dlt["orders.DLT"]
+    recoverer --> dlt["orders-dlt"]
 
     class topic frozen
     class factory,process train
@@ -1227,11 +1229,14 @@ public class KafkaConsumerConfig {
         var factory = new ConcurrentKafkaListenerContainerFactory<String, OrderEvent>();
         factory.setConsumerFactory(cf);
         factory.setConcurrency(24);                                  // one consumer per partition
-        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
 
-        // 3 retries with backoff 1s,2s,4s; then publish to <topic>.DLT
+        // 3 retries with backoff 1s,2s,4s; then publish to <topic>-dlt
         var recoverer = new DeadLetterPublishingRecoverer(template);
-        var errorHandler = new DefaultErrorHandler(recoverer, new ExponentialBackOff(1000L, 2.0));
+        var backOff = new ExponentialBackOffWithMaxRetries(3);
+        backOff.setInitialInterval(1_000L);
+        backOff.setMultiplier(2.0);
+        var errorHandler = new DefaultErrorHandler(recoverer, backOff);
         errorHandler.setRetryListeners((rec, ex, attempt) ->
             log.warn("retry {} for offset {}", attempt, rec.offset()));
         factory.setCommonErrorHandler(errorHandler);
@@ -1245,18 +1250,20 @@ public class KafkaConsumerConfig {
 public class OrderListener {
 
     @KafkaListener(topics = "orders", containerFactory = "factory")
-    @Transactional                                          // DB write + offset commit atomic
-    public void onOrder(OrderEvent event, Acknowledgment ack) {
-        if (ledger.existsByEventId(event.id())) {           // idempotency guard
-            ack.acknowledge();
+    @Transactional                                          // covers the DB only, not the offset
+    public void onOrder(OrderEvent event) {
+        if (ledger.existsByEventId(event.id())) {           // duplicate delivery
             return;
         }
-        ledger.apply(event);                                // 1. durable DB write
-        ack.acknowledge();                                  // 2. commit offset ONLY after success
-        notifier.sendConfirmation(event);                   // 3. fire-and-forget @Async
+        ledger.apply(event);                                // row + event ID, unique constraint
+        notifier.sendConfirmation(event);                   // fire-and-forget @Async
     }
 }
 ```
+
+**What is atomic here.** The ledger row and the event ID commit together, because they share one database transaction. The offset is not part of it. The container commits the offset after the method returns and the database has committed. A crash between the two commits redelivers the event, and the event ID turns the second delivery into a no-op.
+
+Do not call `ack.acknowledge()` inside a `@Transactional` method. A lab run on Spring Kafka 4.2.1 forced the database commit to fail after the call. With `AckMode.MANUAL` and `MANUAL_IMMEDIATE`, Kafka already held the new offset while the ledger was empty, so a crash at that point loses the event. With `RECORD` and `BATCH`, the offset stayed uncommitted. [Spring Kafka](spring_kafka.md) covers the variant with a Kafka transaction, which also commits the database separately.
 
 ```java
 @Service
@@ -1271,7 +1278,7 @@ public class Notifier {
 ### Metrics
 
 - Throughput: **10,200 events/sec** sustained, p99 process latency **45ms**.
-- Duplicate writes: **0** (idempotency key + ack-after-commit).
+- Duplicate writes: **0** (event ID under a unique constraint).
 - DLT volume: **<0.01%** of traffic, all alerted and replayable.
 - Notification thread pool: 8 core / 32 max, queue 500; rejection rate **0** after sizing.
 
@@ -1315,9 +1322,9 @@ This is Little's Law (`L = λ x W`) applied to a consumer group. Reporting 10,20
 spring.kafka.consumer.enable-auto-commit: true   // commits every 5s regardless of success
 ```
 ```java
-// FIXED: manual ack, committed only after the transactional DB write succeeds
-factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
-// ... ledger.apply(event); ack.acknowledge();  // commit follows success -> at-least-once + idempotency
+// FIXED: the container commits after the listener returns, so the DB transaction commits first
+spring.kafka.consumer.enable-auto-commit: false
+spring.kafka.listener.ack-mode: record           // at-least-once, the event ID removes duplicates
 ```
 
 **Pitfall 2 — Unchecked exception escaping the listener kills the consumer.**
@@ -1357,7 +1364,7 @@ ThreadPoolTaskExecutor notifyExecutor() {
 
 ### Interview Q&A
 
-**Why is ack-after-commit "at-least-once" rather than true "exactly-once"?** The DB write commits, then the offset is acknowledged; a crash between those two steps re-delivers the event on restart. True end-to-end exactly-once requires the consume and produce to share a Kafka transaction (read-process-write). The practical pattern here is at-least-once delivery plus an idempotency key, which yields exactly-once *effects*.
+**Why is an offset commit after the DB commit "at-least-once" rather than true "exactly-once"?** The DB write commits, then the container commits the offset; a crash between those two steps re-delivers the event on restart. True end-to-end exactly-once requires the consume and produce to share a Kafka transaction (read-process-write). The practical pattern here is at-least-once delivery plus an idempotency key, which yields exactly-once *effects*.
 
 **What does `concurrency=24` on the container factory do?** It creates 24 consumer threads in one consumer group. Kafka assigns at most one consumer per partition, so with a 24-partition topic each thread owns one partition, maximizing parallelism without violating per-partition ordering.
 

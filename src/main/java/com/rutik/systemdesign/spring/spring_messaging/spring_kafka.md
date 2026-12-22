@@ -373,7 +373,11 @@ JdbcTransactionManager transactionManager(DataSource dataSource) {
 
 The JPA starter fails in a different way. In the lab run with `spring-boot-starter-data-jpa`, both managers existed and neither was primary. Each delivery failed with `NoUniqueBeanDefinitionException`, and the ledger stayed empty. Declare a primary manager or name one in the annotation: `@Transactional("transactionManager")`.
 
-Both managers still commit separately. The database commits first, then Kafka. Choose from these patterns:
+Both managers still commit separately. The database commits first, then Kafka.
+
+The same separation applies without a Kafka transaction. Do not call `acknowledge()` inside a `@Transactional` method. A lab run made the database commit fail after the call. With `MANUAL` and `MANUAL_IMMEDIATE`, the group offset had already advanced to 1 while the table was empty. With `RECORD` and `BATCH`, no offset was committed. Let the container commit, or use a `TransactionTemplate` inside the listener and acknowledge after it returns.
+
+Choose from these patterns:
 
 - **Kafka to Kafka:** use the container transaction alone. Readers need `read_committed`.
 - **Kafka to database:** skip the Kafka transaction. Use a database transaction and an idempotency key.

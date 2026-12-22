@@ -455,7 +455,7 @@ public class InventoryEventConsumer {
 
     @RetryableTopic(
         attempts = "4",
-        backoff = @Backoff(delay = 1000, multiplier = 10, maxDelay = 60000),
+        backOff = @BackOff(delay = 1000, multiplier = 10, maxDelay = 60000),
         // Creates: inventory.failed-retry-0, -retry-1, -retry-2, inventory.failed-dlt
         topicSuffixingStrategy = TopicSuffixingStrategy.SUFFIX_WITH_INDEX_VALUE,
         dltTopicSuffix = "-dlt",
