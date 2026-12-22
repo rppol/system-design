@@ -222,32 +222,6 @@ button:active { transform: scale(0.98); }
 .eyebrow.good { color: var(--good-text); }
 .eyebrow.warn { color: var(--warn-text); }
 
-.topic-card {
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
-  border: 1px solid var(--glass-brd); border-radius: var(--radius-lg);
-  padding: 26px; box-shadow: var(--shadow), var(--glass-hilite); margin: 18px 0;
-}
-.topic-card h2 { margin: 8px 0 4px; font-size: 1.5rem; letter-spacing: -0.015em; }
-.topic-card .msg { color: var(--muted); margin: 8px 0 0; }
-
-/* daily goal ring */
-.goal { position: relative; width: 72px; height: 72px; flex: 0 0 auto; }
-.goal svg { transform: rotate(-90deg); width: 72px; height: 72px; }
-.ring-bg { fill: none; stroke: var(--track); stroke-width: 6; }
-.ring-fg {
-  fill: none; stroke: url(#ringGrad); stroke-width: 6; stroke-linecap: round;
-  transition: stroke-dashoffset 0.7s var(--ease-out);
-}
-.ring-fg.done { stroke: var(--good); }
-.goal-txt {
-  position: absolute; inset: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  font-family: var(--mono); font-size: 0.9375rem; font-weight: 800;
-}
-.goal-txt span { font-size: var(--fs-2xs); color: var(--muted); font-weight: 600; }
-
 /* spaced-repetition / weak-spot cards */
 .review-card {
   display: flex; width: 100%; text-align: left; align-items: center; justify-content: space-between;
@@ -263,15 +237,7 @@ button:active { transform: scale(0.98); }
 .review-card:hover { border-color: var(--good); }
 .review-card h2 { margin: 4px 0 2px; font-size: 1.1875rem; letter-spacing: -0.01em; }
 .review-card .msg { color: var(--muted); margin: 4px 0 0; font-size: 0.875rem; }
-.review-card .review-go { font-weight: 700; color: var(--good-text); white-space: nowrap; }
-.review-card.weak {
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--warn) 13%, transparent),
-    color-mix(in srgb, var(--bad) 8%, transparent));
-  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
-}
-.review-card.weak:hover { border-color: var(--warn); }
-.review-go.warn { color: var(--warn-text); }
+
 
 .rusty-note {
   display: block; width: 100%; text-align: left; margin: 0 0 16px; padding: 12px 16px;
@@ -612,44 +578,6 @@ button:active { transform: scale(0.98); }
   color: var(--text); padding: 14px 16px; border-radius: var(--radius-sm);
 }
 .error code { font-family: var(--mono); color: var(--bad); }
-
-/* [E1] friendly error screen: full-app dead-end replacement for a bare
-   ".error" div — welcoming headline, [Try again]/[Home], and any developer
-   command demoted into a collapsed details block for the maintainer. */
-.error-screen {
-  max-width: 460px; margin: 60px auto; text-align: center; padding: 28px 26px;
-  background: color-mix(in srgb, var(--bad) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
-  border-radius: var(--radius-lg); box-shadow: var(--shadow), var(--glass-hilite);
-}
-.error-title { font-size: 1.25rem; font-weight: 700; margin-bottom: 8px; }
-.error-hint { color: var(--muted); font-size: 0.90625rem; margin: 0 0 4px; }
-.error-detail { margin-top: 14px; text-align: left; color: var(--faint); font-size: var(--fs-sm); }
-.error-detail summary { cursor: pointer; color: var(--muted); }
-.error-detail code { font-family: var(--mono); color: var(--bad); }
-
-/* [E1] loading skeletons: glass placeholder blocks with a shimmer pulse,
-   static under prefers-reduced-motion. Replaces ".loading" on quiz/topics/
-   study entry points — the loads a slow/cold bank fetch actually delays. */
-.sk-block {
-  background: var(--glass); border: 1px solid var(--glass-brd); border-radius: var(--radius-sm);
-  position: relative; overflow: hidden; margin-bottom: 12px;
-}
-.sk-block::after {
-  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--glass-brd-hi) 70%, transparent), transparent);
-  animation: sk-shimmer 1.6s ease-in-out infinite;
-}
-.sk-block.static::after { display: none; }
-@keyframes sk-shimmer { 100% { transform: translateX(100%); } }
-.sk-head { height: 22px; width: 40%; }
-.sk-qtext { height: 52px; }
-.sk-opt { height: 48px; }
-.sk-hero { height: 60px; width: 60%; margin: 0 auto 20px; }
-.sk-row { height: 46px; }
-.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
-.sk-tile { height: 64px; margin-bottom: 0; }
-@media (prefers-reduced-motion: reduce) { .sk-block::after { display: none; } }
 
 /* [E1] generic ephemeral toast — same visual language as the [D] nudge, but
    auto-dismissing with no button (one-shot confirmations). */
@@ -1527,7 +1455,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
   #brandHome { min-height: 44px; display: inline-flex; align-items: center; }
   a.mod-item, .mod-folder, a.mod-file { padding-top: 9px; padding-bottom: 9px; }
   .codecopy { padding: 8px 12px; }
-  .lenopt, .pathopt { min-height: 44px; }
+  .pathopt { min-height: 44px; }
   .mm-grip { width: 32px; height: 32px; }
   /* [perf] Scroll-path glass diet: these cards live INSIDE the scrolling
      content, so each one re-samples and re-blurs its backdrop every frame
@@ -1558,7 +1486,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
 }
 /* After the lifts: equal specificity, so source order makes the press win. */
 .cta:active, .next:active, .row .primary:active { transform: translateY(0) scale(0.99); }
-.tile:active, .wait-row:active, .review-card:active, .iv-card:active, .cx-card:active,
+.tile:active, .review-card:active, .iv-card:active, .cx-card:active,
 .opt:not(:disabled):active {
   transform: scale(0.97); transition-duration: var(--dur-press); transition-timing-function: var(--ease-out);
 }
@@ -1675,9 +1603,6 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
   55% { transform: scale(0.97) rotate(1.5deg); } 80% { transform: scale(1.04); }
 }
 
-/* goal-ring celebration when the daily goal is done */
-.ring-fg.done { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--good) 70%, transparent)); }
-
 /* results score ring */
 .score-wrap { position: relative; width: 148px; height: 148px; margin: 10px auto 4px; }
 .score-ring { width: 148px; height: 148px; transform: rotate(-90deg); }
@@ -1687,10 +1612,6 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
 .score-wrap .scorering small { font-size: 1.1875rem; }
 
 
-
-/* home tile mini mastery bar */
-.tbar, .tile .tbar { display: block; height: 3px; margin-top: 7px; border-radius: 2px; background: var(--track); overflow: hidden; }
-.tile .tbar i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent), var(--accent)); }
 
 /* quiz difficulty chip */
 .diff {
@@ -1793,10 +1714,7 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
 
 /* quiz-head pause button: quiet ghost, mono "II" glyph */
 
-/* resume card: same glass as .review-card, accent-tinted go-arrow */
-.review-card.resume { border-color: color-mix(in srgb, var(--accent) 30%, var(--glass-brd)); }
-.review-card.resume:hover { border-color: var(--accent); }
-.review-card.resume .review-go { color: var(--accent-text); }
+
 
 /* pause confirm sheet (models the help overlay/card) */
 .pause-sheet {
@@ -1914,23 +1832,6 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
   border-radius: var(--radius-sm); padding: 10px 14px; font-style: italic;
 }
 
-/* home cards: confusion drill + fading-this-week */
-.review-card.confuse {
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--warn) 14%, transparent),
-    color-mix(in srgb, var(--bad) 8%, transparent));
-  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
-}
-.review-card.confuse:hover { border-color: var(--warn); }
-:root[data-mode="light"] .review-card.confuse { background-color: var(--glass); }
-.review-card.fading {
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--accent) 13%, transparent),
-    color-mix(in srgb, var(--good) 8%, transparent));
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-}
-.review-card.fading:hover { border-color: var(--accent); }
-
 /* ---------- 19. Phase B: ladder, boss staging, combo HUD, double-down, comeback, capsules ---------- */
 
 .stat.lvl { gap: 7px; }
@@ -1993,21 +1894,6 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
 .ghost-line, .ghost-line * { font-variant-numeric: tabular-nums; }
 
 /* ---------- [D] Coach ---------- */
-
-/* reboarding card: calm and distinct from .topic-card — deliberately NOT
-   red/warn-tinted, since a gap is never treated as a failure. */
-.topic-card.reboard { border-color: color-mix(in srgb, var(--good) 38%, var(--glass-brd)); }
-
-/* debrief-ready card: same family as .review-card, violet-tinted so it reads
-   distinct from the good (review) / warn (weak-spot) / accent (resume) cards. */
-.review-card.debrief {
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--accent-2) 14%, transparent),
-    color-mix(in srgb, var(--accent) 8%, transparent));
-  border-color: color-mix(in srgb, var(--accent-2) 45%, transparent);
-}
-.review-card.debrief:hover { border-color: var(--accent-2); }
-.review-card.debrief .review-go { color: var(--accent-2); }
 
 /* quest chips: compact live-progress pills under the suggested card (Home)
    and a fuller row under "Next week" (Debrief) */
@@ -2147,7 +2033,6 @@ details.miss-item .miss-deeper { margin: 4px 15px 13px; }
 .c-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.6875rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
 .c-chip.pass { color: #ffe08a; background: rgba(251, 191, 36, 0.16); border: 1px solid #fbbf24; }
 :root[data-mode="light"] .c-chip.pass { color: #8a6d00; }
-.c-chip.pass.sm { font-size: var(--fs-2xs); padding: 1px 6px; }
 .c-chip.practice { margin: 0; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .c-chip.lock { color: var(--faint); background: var(--glass); border: 1px dashed var(--glass-brd-hi); }
 
@@ -2424,28 +2309,6 @@ body.nav-hidden #tabbar { display: none !important; }
 }
 .tab { min-height: 46px; }
 
-/* --- sub-navigation (a real route, not local state) ---------------------- */
-.subnav {
-  display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 18px;
-  padding: 4px; border-radius: 999px;
-  background: var(--glass); border: 1px solid var(--glass-brd); width: fit-content; max-width: 100%;
-}
-.subtab {
-  padding: 7px 14px; border-radius: 999px; color: var(--muted);
-  font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
-}
-.subtab:hover { color: var(--text); }
-.subtab.on { background: var(--glass-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--glass-brd); }
-.sub-n { font-family: var(--mono); font-size: var(--fs-2xs); color: color-mix(in srgb, var(--accent-text) 50%, var(--text)); }
-@media (max-width: 22.5rem) { .subtab { padding-inline: 9px; } }
-
-/* --- breadcrumb ---------------------------------------------------------- */
-.crumb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; font-size: var(--fs-sm); }
-.crumb-seg { color: var(--muted); padding: 3px 2px; font-weight: 600; }
-.crumb-seg:hover:not(.cur) { color: var(--accent-text); }
-.crumb-seg.cur { color: var(--text); }
-.crumb-sep { color: var(--faint); }
-
 /* --- secondary button (the calm sibling of .cta) ------------------------- */
 .btn2 {
   display: block; width: 100%; margin-top: 10px; padding: 11px 16px;
@@ -2453,12 +2316,6 @@ body.nav-hidden #tabbar { display: none !important; }
   border: 1px solid var(--glass-brd); font-size: var(--fs-md); font-weight: 600;
 }
 .btn2:hover { color: var(--text); border-color: var(--glass-brd-hi); background: var(--glass-2); }
-
-.weak-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
-.weak-row .wr-name { flex: 0 0 auto; font-size: var(--fs-sm); color: var(--text); max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.weak-row .tbar { flex: 1; margin-top: 0; }
-.weak-row .wr-pct { flex: 0 0 auto; font-family: var(--mono); font-size: var(--fs-2xs); color: var(--muted); }
-.tbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
 
 /* ---------- 18. [NAV] Practice ------------------------------------------- */
 .prac-lede { color: var(--muted); margin: 0 0 16px; }
