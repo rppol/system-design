@@ -64,7 +64,7 @@ Tasks:
 
 ## Setup for the broken server
 
-Nobody ran this version or the tasks. An older one took 17 MB of memory and 360 MB of disk. Docker Desktop, free for personal use, needs 4 GB on a Mac, or 8 GB and WSL on Windows.
+We ran all five faults on a Mac. A repair and a reset each brought the server back. It took 17 MB of memory and 360 MB of disk. Nobody tried the timed tasks. Docker Desktop, free for personal use, needs 4 GB on a Mac, or 8 GB and WSL on Windows.
 
 ```bash
 mkdir -p outage && cd outage
