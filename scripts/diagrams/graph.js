@@ -224,9 +224,9 @@
     const count = rows(width).length;
     while (hi - lo > 4) { const mid = (lo + hi) / 2; if (rows(mid).length > count) lo = mid; else hi = mid; }
     const out = { w: 0, h: 0, cost: 0, groups: [], nodes: [], edges: [] };
-    const lines = rows(hi), full = Math.max(...lines.map((r) => r.w)), column = lines.every((r) => r.parts.length === 1) && parts.every((p) => p.nodes.length === 1 && !p.nodes[0].beside);   // names below their pictures: one axis
+    const lines = rows(hi), widestRow = Math.max(...lines.map((r) => r.w)), column = lines.every((r) => r.parts.length === 1) && parts.every((p) => p.nodes.length === 1 && !p.nodes[0].beside);   // names below their pictures: one axis
     for (const row of lines) {
-      let x = column ? (full - row.w) / 2 : 0, y = out.h && out.h + 24;
+      let x = column ? (widestRow - row.w) / 2 : 0, y = out.h && out.h + 24;
       for (const p of row.parts) { add(out, p, x, y); x += p.w + 24; }
       out.w = Math.max(out.w, row.w); out.h = y + Math.max(...row.parts.map((p) => p.h)); out.cost += Math.max(...row.parts.map((p) => p.cost));
     }
@@ -1193,7 +1193,7 @@
   const SHADES = { white: "#fff", gray: "#7d879b", grey: "#7d879b", black: "#000" };   // the states of a graph search
 
   async function nodeSvg(b, id, use) {
-    const { node: n, x, y, width: w, height: h, art } = b, cx = num(x + b.cx), cy = num(y + b.cy), color = HUES[n.hue]?.[0] || INK.plain;
+    const { node: n, x, y, width: w, height: h, art } = b, cx = num(x + b.cx), cy = num(y + b.cy), color = HUES[n.hue]?.[0] || INK.plain, shade = SHADES[n.label.toLowerCase()];
     const ax = num(x + art.x), ay = num(y + art.y), size = `width="${num(art.w)}" height="${num(art.h)}"`;
     let mark;
     switch (n.shape) {
@@ -1210,7 +1210,7 @@
     }
     if (n.logo) mark = `<g data-p="">${await icon(n.logo, x + b.cx, y + b.cy, art.h * 0.8, id, INK.ground)}</g>`;
     else if (n.art) mark = `<use data-p="" href="#${use(n)}" x="${ax}" y="${ay}" ${size} color="${color}"/>`;
-    else if (n.shape === "state") mark = `<rect data-p="" x="${num(x + art.x + 1.5)}" y="${num(y + art.y + 1.5)}" width="${num(art.w - 3)}" height="${num(art.h - 3)}" rx="9" ${SHADES[n.label.toLowerCase()] ? `fill="${SHADES[n.label.toLowerCase()]}" stroke="${INK.plain}"` : `fill="${color}" fill-opacity=".24" stroke="${color}"`} stroke-width="2.6"/>`;
+    else if (n.shape === "state") mark = `<rect data-p="" x="${num(x + art.x + 1.5)}" y="${num(y + art.y + 1.5)}" width="${num(art.w - 3)}" height="${num(art.h - 3)}" rx="9" ${shade ? `fill="${shade}" stroke="${INK.plain}"` : `fill="${color}" fill-opacity=".24" stroke="${color}"`} stroke-width="2.6"/>`;
     else if (n.shape === "decision" && art.w === art.h) mark = `<path data-p="" d="M${cx} ${num(y + art.y + 1.5)}l7 7l-7 7l-7-7z" fill="${color}" stroke="${color}" stroke-opacity=".3" stroke-width="4" stroke-linejoin="round"/>`;
     else mark = `<rect data-p="" x="${num(x + art.x + 2.5)}" y="${num(y + art.y + 2.5)}" width="${num(art.w - 5)}" height="${num(art.h - 5)}" rx="6" fill="${color}" stroke="${color}" stroke-opacity=".3" stroke-width="5"/>`;
     return `<g data-n="${esc(n.id)}">${mark}${captions(b).map((t) => text(t.lines, x + b.tx, t.y + tall(t.lines, t.size) / 2, t.size, t.fill, { weight: t.weight, anchor: b.beside ? "start" : "middle" })).join("")}</g>`;
