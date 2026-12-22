@@ -13,7 +13,7 @@
 :root[data-mode="light"] { --bronze-medal: #a65a1f; --silver-medal: #7b899b; --gold-medal: #b58500; }
 body { -webkit-tap-highlight-color: transparent; }
 /* Archivo's word space is narrow. The reader keeps its own spacing. */
-:where(body > :not(#reader, .mermaid-overlay, .md-body, [id^="dmm"])) { word-spacing: 0.07em; text-wrap: pretty; }
+:where(body > :not(#reader, .mermaid-overlay, .md-body)) { word-spacing: 0.07em; text-wrap: pretty; }
 :where(button, input, select, textarea) { word-spacing: inherit; }
 button, a, label { touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }

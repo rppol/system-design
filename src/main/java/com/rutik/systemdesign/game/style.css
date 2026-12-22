@@ -445,81 +445,30 @@ button:active { transform: scale(0.98); }
 /* keyboard focus ring for zoomable diagram triggers — One-Dark token so it reads on the black reader canvas */
 .md-body .mermaid:focus-visible, .md-body pre:has(code.diagram):focus-visible { outline: 2px solid var(--md-h2); outline-offset: 2px; }
 
-/* Mermaid diagrams: dark canvas in both modes; click to open the lightbox */
-.md-body .mermaid {
-  background: #0a0d13; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px;
-  padding: 18px; margin: 14px 0; text-align: center; overflow-x: auto;
-  cursor: zoom-in; position: relative; transition: border-color 0.15s ease;
-}
-.md-body .mermaid:hover { border-color: rgba(97, 175, 239, 0.45); }
-.md-body .mermaid::after {
-  content: "⤢ zoom"; position: absolute; top: 6px; right: 10px;
-  font-family: var(--mono); font-size: 0.625rem; color: #8a93a6;
-  opacity: 0; transition: opacity 0.15s; pointer-events: none;
-}
-.md-body .mermaid:hover::after { opacity: 1; }
+/* Diagrams sit on the page ground with no box. A click opens the zoom view. */
+.md-body .mermaid { margin: 28px 0; overflow-x: auto; cursor: zoom-in; position: relative; }
+.md-body .mermaid svg { display: block; }
 
-/* Horizontally scrollable diagram: pinned edge glows fade out as you reach
-   each end (cover layers scroll with the content), plus an explicit hint. */
-.md-body .mermaid.h-scroll {
-  background:
-    linear-gradient(to right, #0a0d13 30%, transparent) left / 48px 100% no-repeat,
-    linear-gradient(to left, #0a0d13 30%, transparent) right / 48px 100% no-repeat,
-    radial-gradient(farthest-side at 0 50%, rgba(97, 175, 239, 0.30), transparent) left / 16px 100% no-repeat,
-    radial-gradient(farthest-side at 100% 50%, rgba(97, 175, 239, 0.30), transparent) right / 16px 100% no-repeat
-    #0a0d13;
-  background-attachment: local, local, scroll, scroll;
-}
-.md-body .mermaid.h-scroll::after { content: "⇢ scroll · ⤢ zoom"; opacity: 0.75; }
-.md-body .mermaid svg { height: auto; }   /* width set in px by renderMermaid (drag-resizable) */
+/* Note above the source of a diagram without a drawing. */
+.mm-fail { font-family: var(--font-ui); font-size: 0.8125rem; color: var(--rd-muted); margin-bottom: 8px; }
 
-/* [W6] fallback chip above a diagram's raw source when render / CDN load fails */
-.mm-fail { font-family: var(--mono); font-size: 0.65625rem; color: var(--rd-muted); margin: 14px 0 -8px; }
-
-/* drag-resize grip — bottom-right corner, fades in on hover */
 .mm-grip {
-  position: absolute; right: 3px; bottom: 3px; width: 20px; height: 20px;
-  padding: 0; border: none; cursor: nwse-resize; background: transparent;
-  opacity: 0; transition: opacity 0.15s ease;
+  position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; padding: 0; border: none;
+  cursor: nwse-resize; background: transparent; opacity: 0; touch-action: none; transition: opacity 0.15s ease;
 }
 .mm-grip::before {
-  content: ""; position: absolute; inset: 4px;
-  background:
-    linear-gradient(135deg, transparent 0 46%, #61afef 46% 54%, transparent 54% 66%,
-                    #61afef 66% 74%, transparent 74% 86%, #61afef 86% 94%, transparent 94%);
-  border-radius: 2px; opacity: 0.75;
+  content: ""; position: absolute; right: 4px; bottom: 4px; width: 10px; height: 10px;
+  border: solid var(--rd-muted); border-width: 0 2px 2px 0; border-bottom-right-radius: 4px;
 }
 .md-body .mermaid:hover .mm-grip, .mm-grip:focus-visible { opacity: 1; }
-.md-body .mermaid.resizing { cursor: nwse-resize; }
-.md-body .mermaid.resizing::after { opacity: 0; }
 
-/* fit-to-width pill — only rendered useful when the diagram overflows, so it
-   is display-gated on the container's .h-scroll state */
+/* Shows while the diagram is wider than its column. It stays in view as the box scrolls. */
 .mm-fit {
-  position: absolute; top: 6px; left: 10px; z-index: 2;
-  display: none; align-items: center;
-  font-family: var(--mono); font-size: 0.625rem; color: #8a93a6;
-  background: rgba(10, 13, 19, 0.85); border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px; padding: 3px 9px; cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  position: sticky; left: 0; display: none; float: left; min-height: 32px; margin-top: 6px; padding: 0; border: none; background: transparent;
+  font-family: var(--font-ui); font-size: 0.8125rem; font-weight: 500; color: var(--rd-muted); cursor: pointer;
 }
-.md-body .mermaid.h-scroll .mm-fit { display: inline-flex; }
-.mm-fit:hover, .mm-fit:focus-visible { color: #fff; border-color: rgba(97, 175, 239, 0.6); }
-
-/* inline node hover glow (interactive affordance) */
-.mermaid svg .node rect, .mermaid svg .node circle, .mermaid svg .node polygon, .mermaid svg .node path { transition: filter 0.15s ease, stroke 0.15s ease; }
-.mermaid svg .node:hover rect, .mermaid svg .node:hover circle, .mermaid svg .node:hover polygon {
-  stroke: #61afef !important; filter: drop-shadow(0 0 7px rgba(97, 175, 239, 0.55));
-}
-
-/* Arrow paths — bright blue, 2.5px+ reduces aliasing on low-res monitors.
-   Selectors also cover the lightbox clone (.mermaid-zoom-inner). */
-.md-body .mermaid svg .edgePath .path, .mermaid-zoom-inner svg .edgePath .path { stroke: #61afef !important; stroke-width: 3px !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
-/* Edge labels — transparent background (no black pill), gold text */
-.md-body .mermaid svg .edgeLabel .label rect, .mermaid-zoom-inner svg .edgeLabel .label rect { fill: transparent !important; stroke: none !important; }
-.md-body .mermaid svg .edgeLabel foreignObject > div, .mermaid-zoom-inner svg .edgeLabel foreignObject > div { background: transparent !important; color: #e5c07b !important; font-size: 0.6875rem; }
-/* Cluster (subgraph) borders — dashed blue outline, very subtle fill */
-.md-body .mermaid svg .cluster rect, .mermaid-zoom-inner svg .cluster rect { stroke-dasharray: 5 3 !important; stroke-width: 1.5px !important; }
+.mermaid.h-scroll .mm-fit, .mermaid.fitted .mm-fit { display: block; }
+.mm-fit:hover, .mm-fit:focus-visible { color: #fff; }
 
 /* One Dark code token colours (fixed — code islands are dark in both modes).
    Comment/scaffolding greys lifted from #5c6370 for WCAG contrast on #0a0d13. */
@@ -616,9 +565,10 @@ button:active { transform: scale(0.98); }
   #streakChip { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   #brandHome { min-height: 44px; display: inline-flex; align-items: center; }
   .codecopy { padding: 8px 12px; }
-  .mm-grip { width: 32px; height: 32px; }
+  .mm-grip { width: 44px; height: 44px; }
+  .mm-fit { min-height: 44px; }
 }
-/* [W3] the mermaid resize grip only appears on :hover — keep it visible on touch. */
+/* [W3] the diagram resize grip only appears on :hover — keep it visible on touch. */
 @media (hover: none) { .md-body .mermaid .mm-grip { opacity: 0.5; } }
 /* [W3] keyboard hints are noise on touch devices with no physical keyboard. */
 

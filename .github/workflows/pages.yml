@@ -38,20 +38,20 @@ jobs:
         with:
           node-version: 20
 
-      - name: Pre-render Mermaid diagrams to static SVG
+      - name: Draw the diagrams
         # prerender_diagrams.sh is shared with the Android APK build, the same way
         # build_banks.sh is, so the two surfaces can never bake diagrams from
-        # different inputs. It renders every fence to game/diagrams/<hash>.mmz
-        # (gitignored, regenerated here); the runtime reads those instead of loading
-        # the mermaid engine, so diagrams draw with no CDN and no per-diagram cost.
-        # A fence that fails to parse FAILS THE BUILD (owner-set 2026-07-30).
+        # different inputs. It draws every fence to game/diagrams/<key>.mmz
+        # (gitignored, regenerated here). The app has no engine, so a fence that
+        # does not draw FAILS THE BUILD (owner-set 2026-07-30).
         #
-        # `rm -rf node_modules` stays HERE and only here: upload-pages-artifact below
-        # uses `path: .`, so anything left in the tree ships to the CDN. The APK build
+        # The `rm` stays HERE and only here: upload-pages-artifact below uses
+        # `path: .`, so anything left in the tree ships to the CDN. The APK build
         # rsyncs a filtered subtree and never sees it.
         run: |
           bash scripts/prerender_diagrams.sh
           rm -rf node_modules
+          rm src/main/java/com/rutik/systemdesign/game/vendor/icons-{logos,simple-icons}.json
 
       - uses: actions/upload-pages-artifact@v3
         with:
