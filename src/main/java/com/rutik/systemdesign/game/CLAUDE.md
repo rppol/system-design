@@ -26,8 +26,8 @@ The `game/` directory is an application, not study content — see
 - **Diagrams are drawn by our own code at build time.** The study files hold Mermaid text,
   because GitHub shows it. `scripts/build_diagrams.mjs` parses that text with Mermaid from
   `node_modules` and draws it with `scripts/diagrams/`: `graph.js` (flowchart, state,
-  class; ELK does the layout), `sequence.js`, `charts*.js`, `logos.js` and the shared
-  `kit.js`. It draws each block for columns of 358, 588 and 900px and drops a view that
+  class; ELK does the layout), `sequence.js`, `charts*.js`, `scenes.js`, `logos.js` and the
+  shared `kit.js`. It draws each block for columns of 358, 588 and 900px and drops a view that
   does not help.
   - Output, gitignored: `game/diagrams/<mmKey>.mmz` (gzipped `{ v, ctype, views }`) and
     `game/diagrams/sizes/<section>.json` (the size of each view). The total is about 12 MB.
@@ -38,13 +38,23 @@ The `game/` directory is an application, not study content — see
   - `mmPick` in `app.js` and `pick()` in the build use the same rule. Change them together.
   - Raise `MM_REV` in `app.js` when the drawings change, because the reader fetches them
     with `force-cache`.
+  - **Each flowchart node has a picture.** `scripts/diagrams/pictures/<section>.json` maps
+    the key of a block to `{ node id: name }`. A name is a Phosphor icon (`"gear"`), a scene
+    from `scenes.js` (`"scene:cache"`) or `"-"` for a plain dot. A product logo from
+    `logos.js` wins over the picture. To show the picture and not the logo, start the name
+    with `=` (`"=scene:cache"`).
+  - The key is a hash of the Mermaid text. After you change a flowchart, run
+    `node scripts/check_render.mjs FILE.md`. It prints the new key and the node ids. Move the
+    entry to that key. An entry that no block uses fails `--strict`.
+  - The text of a link stands on its line. `check.js` also fails on a link that ends away from
+    its node, on nodes in another order than the source, and on names that stand too close.
   - `--strict` (on in `prerender_diagrams.sh`) fails on cut or crossed text and on any
     node, edge, label or value that differs from the source. A block that Mermaid cannot
     draw also fails, because GitHub would show an error there.
 - **Product logos.** `scripts/diagrams/logos.js` is the one list. The Tech screen and the
   diagrams both use it. A tool without a readable logo gets none, never a similar one.
   `scripts/build_icons.mjs` writes `vendor/icons-tech.json` (fetched with the first tool
-  list) and the two full packs that only the build reads. Pages and the APK do not ship
+  list) and the three full packs that only the build reads (logos and Phosphor icons). Pages and the APK do not ship
   the full packs.
 - **Exactly two APK seams, and no others may exist.** LORA also ships as an
   offline Android APK (see `android/README.md`). The first is

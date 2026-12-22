@@ -6,18 +6,24 @@
 // source with Mermaid, so a block that it cannot draw fails the build.
 //
 // Assets, all in game/diagrams/:
-//   <key>.mmz             gzipped JSON { v, ctype, views: [{ svg, w, h, t, dir, cost? }] }
+//   <key>.mmz             gzipped JSON { v, ctype, p?, views: [{ svg, w, h, t, dir, cost? }] }
 //   sizes/<section>.json  key -> [w, h, t, dir, cost?] of each view, so the page can reserve the space
 // The key is a hash of the source, so the build draws missing keys and removes unused ones.
+//
+// scripts/diagrams/pictures/<section>.json holds the picture of each flowchart node: key -> { node id: name }.
+// A name is a Phosphor icon, "scene:NAME" from scenes.js, or "-" for a plain dot. A known product logo wins
+// over the picture, but not over a name that starts with "=". The asset keeps a digest
+// of its entry in `p`, so a changed entry draws the block again.
 //
 // Usage: node scripts/build_diagrams.mjs [--base URL] [--full] [--jobs N] [--report FILE] [--strict]
 //   --base    use a running server of the repo root; without it the build starts its own
 //   --full    draw everything again
 //   --jobs    number of browsers (default: 4, or the core count when that is lower)
 //   --report  measure every asset, write the figures to FILE and print tables
-//   --strict  exit 1 on a fault or on a difference between a drawing and its source
+//   --strict  exit 1 on a fault, on a difference between a drawing and its source, or on a picture entry with no user
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +32,7 @@ import { GAME, ROOT, appPage } from "./diagrams/test/harness.mjs";
 
 const SECTIONS = join(ROOT, "src/main/java/com/rutik/systemdesign");
 const ASSETS = join(ROOT, GAME, "diagrams");
+const PICTURES = join(ROOT, "scripts/diagrams/pictures");
 const WIDTHS = [358, 588, 900];                 // px of the text column: phone, default reader, full screen
 const SCREENS = { 358: { width: 390, height: 844 }, 588: { width: 1100, height: 900 }, 900: { width: 1440, height: 900 } };
 const DIRECTED = ["flowchart", "stateDiagram", "classDiagram"];
@@ -49,7 +56,10 @@ async function main() {
     mkdirSync(ASSETS, { recursive: true });
 
     const path = (b) => join(ASSETS, `${b.key}.mmz`);
-    const todo = args.includes("--full") ? blocks : blocks.filter((b) => !existsSync(path(b)));
+    const load = (b) => { const file = readFileSync(path(b)); return { asset: JSON.parse(gunzipSync(file)), bytes: file.length }; };
+    const todo = args.includes("--full") ? blocks : blocks.filter((b) => !existsSync(path(b)) || load(b).asset.p !== digest(b.pictures));
+    const plain = blocks.filter((b) => b.type === "flowchart" && !b.pictures).length;
+    if (plain) console.log(`[diagrams] ${plain} flowcharts have no pictures`);
     let done = 0;
     const failed = await drawAll(pages, todo, (b, asset) => {
       writeFileSync(path(b), gzipSync(JSON.stringify(asset), { level: 9 }));
@@ -62,23 +72,24 @@ async function main() {
     console.log(`[diagrams] done: ${done} drawn, ${blocks.length - todo.length} cached, ${old.length} pruned, ${failed} failed; ${live.size} live assets`);
     if (failed) process.exitCode = 1;            // a block that cannot be drawn is a content defect
 
-    const load = (b) => { const file = readFileSync(path(b)); return { asset: JSON.parse(gunzipSync(file)), bytes: file.length }; };
     const drawn = blocks.filter((b) => existsSync(path(b)));
     writeSizes(drawn, load);
     if (report || strict) {
       const rows = await measure(pages, drawn, load);
       if (report) writeFileSync(report, JSON.stringify(rows));
       printTables(rows);
-      if (strict && printFaults(rows)) process.exitCode = 1;
+      const wrong = await strays(pages, blocks);
+      wrong.forEach((w) => console.error(`[diagrams] PICTURE ${w}`));
+      if (strict && (printFaults(rows) + wrong.length)) process.exitCode = 1;
     }
   } finally { await Promise.all(apps.map((a) => a.close())); }
 }
 
-// Coordinates need one decimal; the full digits double the size of the assets.
-// Labels, names, references, and a scale or matrix keep theirs.
+// Coordinates need one decimal, the full digits double the size of the assets.
+// Labels, names, references, logos, and a scale or matrix keep theirs.
 const KEEP = /(?<=\s)(?:aria-[\w-]+|data-[\w-]+|id|class|(?:xlink:)?href)="[^"]*"|(?:url|scale|matrix)\([^)]*\)/;
 const DIGITS = new RegExp(`${KEEP.source}|-?\\d+\\.\\d{2,}`, "g");
-export const shrink = (svg) => svg && svg.replace(/<(?:"[^"]*"|[^">])+>/g, (tag) => tag.replace(DIGITS, (m) => (/^[-\d]/.test(m) ? (+m).toFixed(1) : m)));
+export const shrink = (svg) => svg && svg.replace(/<(svg(?= x=)|symbol).*?<\/\1|<(?:"[^"]*"|[^">])+>/gs, (tag, art) => (art ? tag : tag.replace(DIGITS, (m) => (/^[-\d]/.test(m) ? (+m).toFixed(1) : m))));
 
 export function typeOf(src) {
   const body = src.replace(/^---\n[\s\S]*?\n---\n/, "").replace(/%%\{[\s\S]*?\}%%/g, "");
@@ -87,7 +98,29 @@ export function typeOf(src) {
   return word === "graph" ? "flowchart" : word;
 }
 
-// One entry per different block: { key, src, file, line, type, sections }.
+const digest = (entry) => entry && createHash("sha256").update(JSON.stringify(entry)).digest("hex").slice(0, 8);
+const pictures = () => Object.assign({}, ...(existsSync(PICTURES) ? readdirSync(PICTURES) : []).map((f) => JSON.parse(readFileSync(join(PICTURES, f), "utf8"))));
+
+// The entries that no block, no node or no picture answers to.
+export async function strays(pages, blocks, all = pictures()) {
+  const known = new Map(blocks.map((b) => [b.key, b.src])), found = [];
+  for (const key of Object.keys(all)) if (!known.has(key)) found.push(`${key}: no such block`);
+  const items = Object.entries(all).filter(([key]) => known.has(key)).map(([key, entry]) => ({ key, entry, src: known.get(key) }));
+  await queue(pages, chunks(items, 50), async (page, part) => found.push(...await page.evaluate(async (items) => {
+    const wrong = [];
+    for (const { key, entry, src } of items) {
+      const ids = new Set((await DIA_model(src)).nodes.map((n) => String(n.id)));
+      for (const [id, name] of Object.entries(entry)) {
+        if (!ids.has(id)) wrong.push(`${key}: no node ${id}`);
+        else if (name !== "-" && !(await DIA_kit.picture(name.replace("=", "")))) wrong.push(`${key}: no picture ${name}`);
+      }
+    }
+    return wrong;
+  }, part)));
+  return found;
+}
+
+// One entry per different block: { key, src, file, line, type, pictures, sections }.
 export async function collect(pages, files) {
   const lists = [];
   await queue(pages, files.map((file, i) => ({ file, i })), async (page, { file, i }) => {
@@ -104,9 +137,9 @@ export async function collect(pages, files) {
     const at = lineNumbers(md);
     lists[i] = found.map((b) => ({ ...b, file: relative(ROOT, file), line: at.get(squash(b.src)) || 0, type: typeOf(b.src) }));
   });
-  const seen = new Map();
+  const seen = new Map(), chosen = pictures();
   for (const b of lists.flat().filter(Boolean)) {
-    if (!seen.has(b.key)) seen.set(b.key, { ...b, sections: new Set() });
+    if (!seen.has(b.key)) seen.set(b.key, { ...b, pictures: chosen[b.key], sections: new Set() });
     seen.get(b.key).sections.add(relative(SECTIONS, join(ROOT, b.file)).split(sep)[0]);
   }
   return [...seen.values()];
@@ -142,7 +175,7 @@ export async function drawAll(pages, blocks, keep) {
   await queue(pages, blocks, async (page, b) => {
     try {
       const all = await page.evaluate(drawInPage, b, WIDTHS, DIRECTED.includes(b.type));
-      keep(b, { v: 2, ctype: b.type, views: chooseViews(all.map((v) => ({ ...v, svg: shrink(v.svg) }))) });
+      keep(b, { v: 2, ctype: b.type, p: digest(b.pictures), views: chooseViews(all.map((v) => ({ ...v, svg: shrink(v.svg) }))) });
     } catch (e) {
       const n = failed[b.type] = (failed[b.type] || 0) + 1;
       if (n <= 20) console.error(`[diagrams] FAILED ${b.file}:${b.line} (${b.key}): ${String(e.message || e).slice(0, 300)}`);
@@ -153,12 +186,12 @@ export async function drawAll(pages, blocks, keep) {
   return total;
 }
 
-async function drawInPage({ src, key }, widths, directed) {
+async function drawInPage({ src, key, pictures }, widths, directed) {
   await mermaid.render(`d${key}m`, src);   // the parser alone misses some faults, such as a group inside itself
   const plans = directed ? widths.flatMap((width) => (width === widths[0] ? [["DOWN", width]] : [["RIGHT", width], ["DOWN", width]])) : widths.map((width) => ["RIGHT", width]);
   const out = [];
   for (const [i, [dir, width]] of plans.entries()) {
-    const d = await DIA_draw(src, { dir, width, id: `d${key}v${i}` });
+    const d = await DIA_draw(src, { dir, width, pictures, id: `d${key}v${i}` });
     if (!d) throw new Error("no drawer supports this block");
     out.push({ svg: d.svg, w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.t, dir: directed ? { RIGHT: "across", DOWN: "down" }[dir] : null, ...(d.cost > d.h + 1 && { cost: Math.round(d.cost) }) });
   }

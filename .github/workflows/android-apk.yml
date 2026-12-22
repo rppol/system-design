@@ -163,7 +163,7 @@ jobs:
           want = {k for n in names if n.startswith("diagrams/sizes/") and n.endswith(".json") for k in json.loads(z.read("assets/www/game/" + n))}
           if not want or have != want:
               sys.exit(f"diagrams: {len(have)} files for {len(want)} keys, missing {sorted(want - have)[:5]}, extra {sorted(have - want)[:5]}")
-          engine = [n for n in names if n.startswith("vendor/") and ("mermaid" in n or n in ("vendor/icons-logos.json", "vendor/icons-simple-icons.json"))]
+          engine = [n for n in names if n.startswith("vendor/") and ("mermaid" in n or n in ("vendor/icons-logos.json", "vendor/icons-simple-icons.json", "vendor/icons-ph.json"))]
           if engine:
               sys.exit(f"build-only files in the APK: {engine}")
           print(len(have))

@@ -8,7 +8,7 @@ before(async () => {
 });
 after(() => close?.());
 
-const draw = (src, dir = "DOWN", width = 358) => page.evaluate((s, o) => DIA_draw(s, o), src, { dir, width, id: "k9" });
+const draw = (src, dir = "DOWN", width = 358, pictures = undefined) => page.evaluate((s, o) => DIA_draw(s, o), src, { dir, width, pictures, id: "k9" });
 const model = (src) => page.evaluate((s) => DIA_model(s), src);
 const inPage = (svg, fn, arg) => page.evaluate(([s, f, a]) => {
   const d = document.createElement("div"); d.innerHTML = s; document.body.append(d);
@@ -19,6 +19,9 @@ const boxes = (svg, pick) => inPage(svg, (root, q) => [...root.querySelectorAll(
   const b = n.getBBox(); return { ...n.dataset, x: b.x, y: b.y, w: b.width, h: b.height };
 }), pick);
 const edges = (svg) => inPage(svg, (root) => [...root.querySelectorAll("path[data-e]")].map((n) => `${n.dataset.e} ${n.dataset.s} ${n.dataset.t}`));
+// The faults of a drawing, and what it says different from its source.
+const wrong = async (svg, src) => { const m = await model(src); return page.evaluate((s, m) => { const d = document.createElement("div"); d.innerHTML = s; document.body.prepend(d); const out = [...DIA_check(d.firstChild).why, ...DIA_parity(d.firstChild, m)]; d.remove(); return out; }, svg, m); };
+const marks = async (svg) => Object.fromEntries((await inPage(svg, (root) => [...root.querySelectorAll("[data-p]")].map((el) => { const b = el.getBBox(); return [el.closest("[data-n]").dataset.n, { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height }]; }))));
 const faults = (svg) => inPage(svg, (root) => { const { cut, overlap, through, fo, why } = DIA_check(root.firstChild); return { n: cut + overlap + through + fo, why }; });
 
 test("a drawing marks its nodes, edges and groups and uses SVG text only", async () => {
@@ -58,7 +61,7 @@ test("line styles and heads follow the source", async () => {
   assert.deepEqual(await edges(svg), ["0 none arrow", "1 none arrow", "2 none none", "3 arrow arrow", "4 none cross", "5 none circle"]);
   const path = (i) => svg.match(new RegExp(`<path data-e="${i}"[^>]*>`))[0];
   assert.match(path(0), /stroke-dasharray/);
-  assert.match(path(1), /stroke-width="2.6"/);
+  assert.match(path(1), /stroke-width="3.4"/);
 });
 
 test("an edge can end on a group, or start and end on one node", async () => {
@@ -130,7 +133,7 @@ const STATE = `stateDiagram-v2
 
 test("a state diagram draws its discs, its states and its notes", async () => {
   const m = await model(STATE);
-  assert.deepEqual(m.nodes.map((n) => [n.label, n.shape, n.group]).sort(), [["", "end", null], ["", "start", null], ["Closed", "round", null], ["Open", "round", null], ["requests fail fast", "note", null]]);
+  assert.deepEqual(m.nodes.map((n) => [n.label, n.shape, n.group]).sort(), [["", "end", null], ["", "start", null], ["Closed", "state", null], ["Open", "state", null], ["requests fail fast", "note", null]]);
   assert.deepEqual(m.groups, []);
   assert.equal(m.nodes.find((n) => n.label === "Open").hue, "red");
   assert.deepEqual(m.edges.map((e) => [e.label, e.line, e.end]).sort(), [["", "dotted", "none"], ["", "solid", "arrow"], ["", "solid", "arrow"], ["probe passed", "solid", "arrow"]]);
@@ -147,7 +150,7 @@ test("a composite state is a group", async () => {
 
 test("choice, fork and join states have their own shapes", async () => {
   const src = "stateDiagram-v2\nstate c <<choice>>\nstate f <<fork>>\nstate j <<join>>\nA --> c\nc --> f: yes\nf --> B\nf --> C\nB --> j\nC --> j";
-  assert.deepEqual((await model(src)).nodes.map((n) => n.shape).filter((s) => s !== "round").sort(), ["bar", "bar", "choice"]);
+  assert.deepEqual((await model(src)).nodes.map((n) => n.shape).filter((s) => s !== "state").sort(), ["bar", "bar", "choice"]);
   assert.deepEqual(await faults((await draw(src)).svg), { n: 0, why: [] });
 });
 
@@ -185,22 +188,22 @@ test("class relations keep their heads, line styles and cardinalities", async ()
 });
 
 test("lines below a title are detail, a sentence or a list over several lines is not", async () => {
-  const dim = async (label) => (await draw(`flowchart TD\na["${label}"]`)).svg.match(/<tspan[^>]*font-weight="400"/g)?.length || 0;
+  const dim = async (label) => inPage((await draw(`flowchart TD\na["${label}"]`)).svg, (root) => [...root.querySelectorAll('text[fill="#9aa7bf"]')].reduce((n, t) => n + (t.childElementCount || 1), 0));
   assert.equal(await dim("Policy Check<br/>refunds over 500, legal threats"), 1);
   assert.equal(await dim("Phase 2<br/>Lifecycle and artifacts"), 1);
-  for (const label of ["all four: eventual<br/>uniqueness only", "Upload Handler<br/>Format Validator<br/>PII Scanner", "Checkpoint<br/>to S3", "Did the call<br/>fail, or time out?"]) assert.equal(await dim(label), 0, label);
+  for (const label of ["all four: eventual<br/>uniqueness only", "Checkpoint<br/>to S3", "Did the call<br/>fail, or time out?"]) assert.equal(await dim(label), 0, label);
+  assert.equal(await dim("Upload Handler<br/>Format Validator<br/>PII Scanner"), 2);
   assert.equal(await dim("Graph Construction: Neo4j<br/>Nodes and descriptions<br/>Edges with source refs"), 2);
-  const beside = async (other) => /font-weight="400">compare only/.test((await draw(`flowchart TD\na["Shadow read<br/>compare only"]\nb["${other}"]\nc["${other}"]`)).svg);
+  const beside = async (other) => /fill="#9aa7bf">compare only/.test((await draw(`flowchart TD\na["Shadow read<br/>compare only"]\nb["${other}"]\nc["${other}"]`)).svg);
   assert.equal(await beside("Policy Check<br/>refunds, legal threats"), true);
   assert.equal(await beside("all four: eventual<br/>uniqueness only"), false);
 });
 
-test("a coloured box is a dark tint with light text that is easy to read", async () => {
-  const light = (hex) => { const [r, g, b] = hex.match(/\w\w/g).map((x) => parseInt(x, 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  for (const c of ["#61afef", "#98c379", "#d19a66", "#e5c07b", "#c678dd", "#e06c75", "#56b6c2"]) {
-    const [fill, title, detail] = [...(await draw(`flowchart LR\na["Box<br/>one, two"]\nstyle a fill:${c}`)).svg.matchAll(/fill="(#\w{6})"/g)].map((m) => light(m[1]));
-    assert.ok((title + 0.05) / (fill + 0.05) >= 7 && (detail + 0.05) / (fill + 0.05) >= 4.5, c);
-  }
+test("a mark has the colour of its node, and its title is white", async () => {
+  const { svg } = await draw('flowchart LR\na["Box<br/>one, two"] --> b[Next]\nstyle a fill:#98c379');
+  assert.match(svg, /<g data-n="a"><rect data-p="" [^>]*fill="#58c987"/);
+  assert.match(svg, /data-n="a".*?<text[^>]*fill="#fff"[^>]*>Box</);
+  assert.doesNotMatch(svg, /data-n="b"><rect data-p="" [^>]*fill="#58c987"/);
 });
 
 test("a cardinality stands beside its line, with no patch that could hide a head", async () => {
@@ -216,10 +219,10 @@ test("class boxes are never folded into rows", async () => {
   assert.equal(new Set(tops).size, 1);
 });
 
-test("a logo stands on its coloured box without a white tile", async () => {
+test("a logo stands on the ground, without a tile", async () => {
   const { svg } = await draw('flowchart LR\nk@{ icon: "logos:redis", form: "square", label: "Store", pos: "b" }\nstyle k fill:#61afef');
-  assert.match(svg, /<svg[^>]*viewBox/);
-  assert.equal((svg.match(/<rect/g) || []).length, 1);
+  assert.match(svg, /<g data-p=""><svg[^>]*viewBox/);
+  assert.doesNotMatch(svg, /<rect/);
 });
 
 test("a box named after a product shows its logo beside the label, a state does not", async () => {
@@ -278,7 +281,7 @@ test("a list with a wrapped line keeps its authored lines apart", async () => {
   assert.ok(t.length > list.length);
   assert.ok(LIST.every((s) => t.some((x) => x.s === s)));
   const starts = list.map((s) => t.findIndex((x) => s.startsWith(x.s)));
-  t.slice(1).forEach((x, i) => assert.equal(Math.round(x.y - t[i].y), starts.includes(i + 1) ? 26 : 21, x.s));
+  t.slice(1).forEach((x, i) => assert.equal(Math.round(x.y - t[i].y), starts.includes(i + 1) ? 25 : 20, x.s));
   assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
 });
 
@@ -289,12 +292,103 @@ test("a name without spaces stays whole when the view still fits", async () => {
 
 test("a chain of decisions is one straight column with its exits beside it", async () => {
   const steps = [0, 1, 2, 3, 4], src = "flowchart TD\n" + steps.map((i) => `Q${i}{Is it case ${i}?} -->|yes| R${i}[Answer for case ${i}]\nQ${i} -->|no| Q${i + 1}${i === 4 ? "[None of them]" : ""}`).join("\n");
-  const { svg, w } = await draw(src, "DOWN", 588), at = Object.fromEntries((await boxes(svg, "[data-n]")).map((b) => [b.n, { x: b.x + b.w / 2, y: b.y + b.h / 2, left: b.x, right: b.x + b.w }]));
+  const { svg, w } = await draw(src, "DOWN", 588), at = await marks(svg);
   assert.ok(w <= 588);
   for (const i of steps) {
     assert.ok(Math.abs(at[`Q${i}`].x - at[`Q${i + 1}`].x) < 1, "one column");
-    assert.ok(Math.abs(at[`Q${i}`].y - at[`R${i}`].y) < 1 && at[`R${i}`].left > at[`Q${i}`].right, "beside");
+    assert.ok(Math.abs(at[`Q${i}`].y - at[`R${i}`].y) < 1 && at[`R${i}`].x > at[`Q${i}`].x + 60, "beside");
   }
   assert.equal((await edges(svg)).length, 10);
   assert.deepEqual(await faults(svg), { n: 0, why: [] });
+});
+
+const chosen = 'flowchart LR\na[Redis<br/>sessions] -->|reads| b[Worker]\nb --> c[Worker two]\nc --> d[Plain step]';
+
+test("a node shows its picture, and equal pictures share one symbol", async () => {
+  const { svg } = await draw(chosen, "RIGHT", 588, { b: "scene:worker", c: "scene:worker", d: "gear" });
+  const ids = [...svg.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(ids.length, 2);
+  for (const id of ids) assert.match(id, /^k9/);
+  assert.deepEqual([...svg.matchAll(/data-n="([bcd])"><use data-p="" href="#([^"]+)"/g)].map((m) => [m[1], m[2]]), [["b", ids[0]], ["c", ids[0]], ["d", ids[1]]]);
+  assert.deepEqual(await wrong(svg, chosen), []);
+});
+
+test("a product logo wins over a picture, but not over a name with =", async () => {
+  const mark = async (name) => (await draw(chosen, "RIGHT", 588, { a: name })).svg.match(/data-n="a">(<g data-p=""><svg|<use|<rect)/)[1];
+  assert.equal(await mark("scene:cache"), '<g data-p=""><svg');
+  assert.equal(await mark("=scene:cache"), "<use");
+  assert.equal(await mark("-"), '<g data-p=""><svg');
+});
+
+test("a node with - and a node without an entry are dots", async () => {
+  const { svg } = await draw(chosen, "RIGHT", 588, { b: "-" });
+  for (const id of ["b", "c"]) assert.match(svg, new RegExp(`data-n="${id}"><rect data-p="" `));
+});
+
+test("a short value stands inside its mark", async () => {
+  const src = "flowchart TD\na((7)) --> b((3))\na --> c((9))", { svg } = await draw(src);
+  const inside = await inPage(svg, (root) => [...root.querySelectorAll("[data-n]")].map((g) => { const [m, t] = [g.querySelector("[data-p]"), g.querySelector("text")].map((el) => el.getBBox()); return t.x > m.x && t.x + t.width < m.x + m.width && t.y > m.y - 2 && t.y + t.height < m.y + m.height + 2; }));
+  assert.deepEqual(inside, [true, true, true]);
+  assert.deepEqual(await wrong(svg, src), []);
+});
+
+test("the smaller value and the left answer stand at the left", async () => {
+  const at = await marks((await draw("flowchart TD\na((5)) --> b((8))\na --> c((3))")).svg);
+  assert.ok(at.c.x < at.b.x);
+  const { x, l, r } = await marks((await draw("flowchart TD\nx{Compare} -->|go right| r[Upper half]\nx -->|go left| l[Lower half]")).svg);
+  assert.ok(l.x < r.x && Math.abs(l.y - r.y) < 1 && x.y < l.y);
+});
+
+test("nodes with the same neighbours keep the source order, also in two rows", async () => {
+  const names = ["next", "candidate", "ring", "invitation"], src = "flowchart TD\n" + names.map((n) => `s[bully<br/>low latency] -->|${n} instead of a broadcast| ${n}[the ${n} algorithm]\n${n} --> z[a quorum]`).join("\n");
+  for (const [dir, width] of [["DOWN", 358], ["DOWN", 588], ["RIGHT", 900]]) assert.deepEqual(await wrong((await draw(src, dir, width)).svg, src), [], `${dir} ${width}`);
+});
+
+test("the text of a link stands on its own line, in a gap", async () => {
+  const src = "flowchart TD\na[Read the row] -->|cache miss| b[Ask the store]", { svg } = await draw(src);
+  const [, d] = svg.match(/<path data-e="0"[^>]* d="([^"]+)"/), [first, second] = d.split(/(?=M)/).map((p) => p.match(/-?[\d.]+/g).map(Number)), [t] = await boxes(svg, "text[data-e]");
+  assert.ok(Math.abs(t.x + t.w / 2 - first[0]) < 1.5, "on the line");
+  assert.ok(first.at(-1) < t.y + 4 && second[1] > t.y + t.h - 4, "in the gap");
+  assert.deepEqual(await wrong(svg, src), []);
+});
+
+test("an arrow head is brighter than its line", async () => {
+  const { svg } = await draw("flowchart LR\na --> b");
+  assert.match(svg, /<marker[^>]*><path[^>]*fill="#aab7d0"/);
+  assert.match(svg, /stroke="#66748f"/);
+});
+
+test("a dotted and a solid link to one node end in one point", async () => {
+  const { svg } = await draw("flowchart TD\na[slow shard] -.-> c[observer]\nb[fast shard] --> c");
+  const ends = await inPage(svg, (root) => [...root.querySelectorAll("path[data-e]")].map((p) => { const q = p.getPointAtLength(p.getTotalLength()); return [Math.round(q.x), Math.round(q.y)]; }));
+  assert.deepEqual(ends[0], ends[1]);
+});
+
+test("a chain in rows keeps the reading order, and each link reaches its picture", async () => {
+  const src = "flowchart LR\n" + Array.from({ length: 9 }, (_, i) => `n${i}[Stage number ${i}]`).join(" --> "), { svg } = await draw(src, "RIGHT", 588), at = await marks(svg);
+  assert.ok(new Set(Object.values(at).map((p) => Math.round(p.y))).size > 1, "more than one row");
+  assert.deepEqual(await wrong(svg, src), []);
+});
+
+test("a name breaks inside a call only when the call is wider than the drawing", async () => {
+  const names = ["inventoryClient.validate(items)", "paymentClient.validate(method)", "addressClient.getDefault(userId)", "Mono&lt;CheckoutResult&gt;"], src = "flowchart TD\ns[zip]\n" + names.map((n, i) => `s --> n${i}["${n}"]`).join("\n");
+  const lines = await inPage((await draw(src, "DOWN", 588)).svg, (root) => [...root.querySelectorAll("[data-n] tspan, [data-n] text:not(:has(tspan))")].map((t) => t.textContent));
+  assert.deepEqual(lines.filter((l) => /[(<,]$/.test(l)), []);
+});
+
+// [what it proves, direction, width, nodes with a picture, source]
+for (const [name, dir, width, pictured, src] of [
+  ["a node stays below the title of its group", "RIGHT", 900, "a b c d g t x y z", "flowchart LR\nsubgraph R[\"Reconciliation (continuous)\"]\na[row-count diff]\nb[chunked checksum]\nc[sampled deep compare]\nd[shadow-read diff]\nend\na --> g{\"parity = 100%?\"}\nb --> g\nc --> g\nd --> g\ng -->|\"gate fail\"| t([\"Rollback<br/>armed, under 10 min\"])\nsubgraph B[\"Rollback\"]\nx[weight target to 0] --> y[source authoritative] --> z[\"reverse-CDC catches<br/>target deltas back\"]\nend\nt --> x"],
+  ["children stay on one level when only one link has a text", "DOWN", 358, "cs a b c k", "flowchart TD\ncs[Config] -->|\"served via /app/profile\"| a[svc 1]\ncs --> b[svc 2]\ncs --> c[svc 3]\na --> k[Bus]\nb --> k\nc --> k"],
+  ["two loops on one state are one line with two texts", "RIGHT", 900, "", "stateDiagram-v2\n[*] --> A\nA --> A: H takes 1 of 2 H permits\nA --> A: O takes the 1 O permit\nA --> B: third thread arrives\nB --> A: barrier resets"],
+  ["an arrow reaches a flat logo", "DOWN", 588, "a c d", "flowchart TD\na[Source] --> b[\"hipcc<br/>compile\"]\nb --> c[AMD GPU]\nb --> d[NVIDIA GPU]"],
+  ["a tall text beside a decision stays clear of its name", "DOWN", 358, "a b c d e f g", "flowchart TD\na{\"read-heavy with<br/>tolerable staleness?\"} -->|no| b[avoid caching]\na -->|yes| c{\"can writes tolerate<br/>eventual loss?\"}\nc -->|\"yes, write-heavy e.g. counters\"| d[write-behind]\nc -->|no| e{\"cache-miss read<br/>latency unacceptable?\"}\ne -->|\"yes, e.g. must be under 50ms\"| f[write-through]\ne -->|no| g[cache-aside]"],
+  ["a link back into a group leaves at the other side", "DOWN", 588, "d w S W X q r c t", "flowchart LR\nd[decode] --> w[\"write record fields<br/>into slot i\"]\nsubgraph R[\"off-heap ring buffer\"]\nS[\"65,536 slots<br/>fixed record layout\"]\nW[\"writeSeq<br/>(padded, own cache line)\"]\nX[\"readSeq<br/>(padded, own cache line)\"]\nend\nw --> S\nw --> q[\"volatile store<br/>(release)\"]\nq --> W\nW --> r[\"consumer thread<br/>(acquire)\"]\nr --> c[\"read slot i fields<br/>happens-before guaranteed\"]\nc --> X\nc --> t([\"strategy / risk engine\"])"],
+  ["the last text of a list is inside the drawing", "DOWN", 900, "q a b c d e f g h i", "flowchart TD\nq[HTTP Request] --> a[DelegatingFilterProxy]\na --> b[\"FilterChainProxy<br/>(selects matching chain by request matcher)\"]\nb --> c[SecurityContextHolderFilter]\nc -->|\"loads SecurityContext from session/token store\"| d[UsernamePasswordAuthenticationFilter]\nd -->|\"or BasicAuthFilter / OAuth2Filter / custom JWT filter\"| e[RememberMeAuthenticationFilter]\ne --> f[AnonymousAuthenticationFilter]\nf -->|\"sets AnonymousAuthenticationToken if still unauthenticated\"| g[ExceptionTranslationFilter]\ng -->|\"catches AccessDeniedException / AuthenticationException\"| h[AuthorizationFilter]\nh -->|\"calls AuthorizationManager.authorize(authentication, request)\"| i[DispatcherServlet]"],
+  ["children keep their order when they are moved to the middle", "DOWN", 358, "i a l x y z r k m u s p", "flowchart LR\ni([iOS]) --> l{Load Balancer}\na([Android]) --> l\nl --> x(Chat Server 1)\nl --> y(Chat Server 2)\nl --> z(Chat Server N)\nx --> r[\"Redis<br/>presence + routing\"]\ny --> k[\"Kafka<br/>message queue\"]\nz --> m[\"Media Service<br/>S3 + CDN\"]\nx --> u[\"User / Group DB<br/>Cassandra\"]\nk --> s[\"Message Store<br/>Cassandra\"]\nk --> p[\"Push Notification<br/>Service\"]"],
+  ["a link reaches a node inside a group of a list", "DOWN", 358, "R a b c d e f g h i", 'flowchart TD\nR{Problem?}\nsubgraph S["Control Flow"]\na{"Who handles<br/>this request?"} -->|"one of many handlers, unknown which"| b[Chain of Responsibility]\na -->|"execute, queue, or undo an action"| c[Command]\nend\nsubgraph T["State"]\nd{"Behavior tied to<br/>current state?"} -->|"changes at runtime via transitions"| e[State]\nd -->|"snapshot state and restore later"| f[Memento]\nend\nsubgraph U["Communication"]\ng{"How do objects<br/>interact?"} -->|"one broadcasts to many subscribers"| h[Observer]\ng -->|"many talk to many (N x M)"| i[Mediator]\nend\nR --> a\nR --> d\nR --> g'],
+]) test(name, async () => {
+  const { svg, w } = await draw(src, dir, width, Object.fromEntries(pictured.split(" ").map((id) => [id, "gear"])));
+  assert.deepEqual(await wrong(svg, src), []);
+  if (name.includes("list")) assert.ok(w <= Math.max(width / 0.93, 960), `${w} wide`);
 });

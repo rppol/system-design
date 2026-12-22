@@ -22,10 +22,43 @@ Mermaid: `scripts/build_diagrams.mjs` parses the text and draws it with our own 
 
 Every Mermaid diagram in this repo must satisfy all four:
 
-1. **Colour every node.** Copy the One-Dark `classDef` block (see [Color System](#color-system)) and give *every* node a semantic class, colour by role, never leave a node unclassed. An uncoloured node is drawn in neutral navy and carries no meaning.
+1. **Colour every node.** Copy the One-Dark `classDef` block (see [Color System](#color-system)) and give *every* node a semantic class, colour by role, never leave a node unclassed. A node without a class is grey, so its colour has no meaning.
 2. **Horizontal-first.** Default to `flowchart LR`. Use `TD`/`TB` only when the topology is genuinely vertical (a tall hierarchy, a top-down lifecycle) or when an `LR` row would be too wide — then group with `subgraph`s rather than one endless line. `sequenceDiagram`/`stateDiagram-v2`/`xychart-beta` keep their natural orientation.
 3. **No spillover text.** Keep node labels to a few words; wrap long labels with `<br/>` rather than letting text overflow the box. The app wraps a long label. GitHub does not.
-4. **Rounded corners.** The app rounds every box; for GitHub parity prefer rounded node shapes (`id(label)` round, `id([label])` stadium) over sharp `id[label]` rectangles. Never hand-set a light fill or a square-corner override.
+4. **Rounded corners.** The app draws no boxes in a flowchart. For GitHub prefer rounded node shapes (`id(label)` round, `id([label])` stadium) over sharp `id[label]` rectangles. Never hand-set a light fill or a square-corner override.
+
+---
+
+## Pictures
+
+Give each flowchart node a picture. The app draws a flowchart node as a picture with its name. The picture has the colour of the
+`classDef` hue. GitHub does not show pictures, so the label must say everything.
+
+`scripts/diagrams/pictures/<section>.json` holds one entry for each flowchart:
+
+```json
+"24q96epx49g-r2": {"req": "scene:request", "gw": "scene:gateway", "db": "database", "ok": "-"}
+```
+
+| Value | Draws |
+|-------|-------|
+| `"scene:NAME"` | our own scene from `scripts/diagrams/scenes.js` |
+| `"NAME"` | the duotone icon of the Phosphor set |
+| `"-"` | a plain dot, or a small diamond for a decision |
+| `"=scene:NAME"`, `"=NAME"` | this picture, also when the label names a product with a logo |
+
+- Take the scene for a common part: server, service, cache, queue, worker, database replica,
+  balancer, gateway. One part has one picture in all sections.
+- Pick the picture for what the node does. If nothing fits, use `"-"`. A wrong picture is
+  worse than a dot.
+- A label that names a product in `logos.js` shows the logo. No entry is necessary.
+- A label with a short value (`7`, `O(1)`) stands inside a circle. Use `"-"`.
+- Do not give two nodes with a different meaning the same picture in one diagram.
+- The key is a hash of the Mermaid text, so a changed flowchart has a new key.
+  `node scripts/check_render.mjs FILE.md` prints the key and the node ids of each flowchart
+  that has no entry.
+
+State and class diagrams, sequences and charts have no entries.
 
 ---
 
@@ -89,7 +122,10 @@ Assign every node exactly one class. If none fits, use the closest analogy
 ### Edge style conventions
 - Solid arrow `-->` — forward pass, data flow, normal call
 - Dotted arrow `-.->` — backward pass, gradient signal, soft dependency
-- Label on edge `-->|"× alpha/r"|` — use for scale factors or transformation names
+- Label on edge `-->|"× alpha/r"|`: use for scale factors or transformation names. The app puts
+  the text on the line, so keep it to a few words
+- The children of one node stand in the order of the source. Write them in reading order. "left"
+  and "right" labels, and values around a parent value, set the sides
 
 ---
 
@@ -133,10 +169,11 @@ Do NOT use for ML model internals — they are not actor-based.
 1. **Decide** — run the Mermaid vs ASCII checklist above. Stop if ASCII wins.
 2. **Pick type** — `flowchart LR`, `flowchart TD`, or `sequenceDiagram`.
 3. **Draft** — write the mermaid fence. Copy the full `classDef` block at the top. Assign a class to every node via `class nodeId className`.
-4. **Check the drawing**: run `node scripts/check_render.mjs <absolute-file.md>`. Exit 0 means that every fence is drawn with no fault. Then open the file in the game reader (`http://127.0.0.1:8777`), navigate to the file; the diagram renders as SVG with colors. Confirm node colors match semantic roles.
-5. **Charts**: name each series when there is more than one (`line "p99" [..]`), start a bar axis at zero, and do not draw the same data two times.
-6. **Caption** — add a 1–2 sentence caption below the fence tying the diagram to the insight.
-7. **Don't touch** the adjacent ASCII visual-intuition diagrams (grids, charts) in the same file.
+4. **Pictures**: run `node scripts/check_render.mjs <absolute-file.md>`. Add the entry that it prints to the picture file of the section, and choose the pictures.
+5. **Check the drawing**: run the same command with `--strict`. Exit 0 means that every fence is drawn with no fault. Then open the file in the game reader (`http://127.0.0.1:8777`), navigate to the file; the diagram renders as SVG with colors. Confirm node colors match semantic roles.
+6. **Charts**: name each series when there is more than one (`line "p99" [..]`), start a bar axis at zero, and do not draw the same data two times.
+7. **Caption**: add a caption of 1 or 2 sentences below the fence tying the diagram to the insight.
+8. **Don't touch** the adjacent ASCII visual-intuition diagrams (grids, charts) in the same file.
 
 ### Common failure: stale readerCache
 If colors show correctly in the JS test but not in the reader, the reader has
@@ -209,6 +246,9 @@ and before/after pairs untouched even if they are in the same section.
 
 ## Node Shape Reference
 
+GitHub draws these shapes. The app draws a picture, and uses the shape only for a decision and a
+circle with a value.
+
 | Syntax | Shape | Use for |
 |--------|-------|---------|
 | `id["label"]` | Rectangle | Weight matrices, model components, processing steps |
@@ -226,9 +266,11 @@ and before/after pairs untouched even if they are in the same section.
 | `scripts/diagrams/graph.js` | flowchart, stateDiagram-v2, classDiagram |
 | `scripts/diagrams/sequence.js` | sequenceDiagram |
 | `scripts/diagrams/charts*.js` | xychart-beta, pie, quadrantChart, timeline, sankey-beta, gantt |
+| `scripts/diagrams/scenes.js` | our own pictures for common parts |
+| `scripts/diagrams/pictures/<section>.json` | the picture of each flowchart node |
 | `scripts/diagrams/logos.js` | the list of product logos |
 | `scripts/diagrams/kit.js` | colours, text, arrows, icons |
-| `scripts/diagrams/check.js` | the checks for cut text, crossed text and a difference from the source |
+| `scripts/diagrams/check.js` | the checks for cut text, crossed text, order, gaps and a difference from the source |
 
 If a drawing looks wrong, fix the drawer. Do not change the source to work around it.
 

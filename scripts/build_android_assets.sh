@@ -33,11 +33,11 @@ mkdir -p "$DEST"
 # Repo tooling stays out of the distributable payload: python/shell scripts and
 # hidden files (.impeccable/, .claude/, .gitignore) are dev-side only. Markdown
 # content, the game SPA, and the .java LLD examples (reader-linkable) all ship.
-# The two full icon packs only feed the diagram build.
+# The three full icon packs only feed the diagram build.
 rsync -a \
   --exclude='__pycache__' --exclude='*.pyc' \
   --exclude='*.py' --exclude='*.sh' --exclude='.*' \
-  --exclude='/game/vendor/icons-logos.json' --exclude='/game/vendor/icons-simple-icons.json' \
+  --exclude='/game/vendor/icons-logos.json' --exclude='/game/vendor/icons-simple-icons.json' --exclude='/game/vendor/icons-ph.json' \
   "$SRC" "$DEST/"
 
 FILE_COUNT=$(find "$DEST" -type f | wc -l | tr -d ' ')

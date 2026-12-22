@@ -1,15 +1,12 @@
-// Picks the drawer for a block, and holds the colours, text and logos that the drawers share.
+// Picks the drawer for a block, and holds the colours, text and pictures that the drawers share.
 (() => {
   const FONT = "Archivo, system-ui, sans-serif";
   const SPACE = 1;   // word spacing in px
-  // The solid colour of a chart mark, the angle on the colour wheel, and the colour that a box is mixed from.
-  const HUES = {
-    blue: ["#6aa5d0", 207, "#4aa8ee"], green: ["#6db07c", 95, "#4fc06a"], orange: ["#dd9460", 29, "#ff7a1f"], gold: ["#dcb566", 39, "#f5b800"],
-    purple: ["#9585c6", 286, "#9b78f0"], red: ["#cf6c84", 355, "#f0446f"], teal: ["#93bdb5", 187, "#5fd6c4"],
-  };
+  // The colour of a hue, and the angle on the colour wheel that authors give it.
+  const HUES = { blue: ["#5fb2f5", 207], green: ["#58c987", 95], orange: ["#ff9550", 29], gold: ["#ffc94d", 39], purple: ["#a18cff", 286], red: ["#ff6f91", 355], teal: ["#54cfc4", 187] };
   const INK = {
-    neutral: "#1b2947", onHue: "#000000", onNeutral: "#ffffff", ground: "#000000",
-    edge: "#6b7893", edgeLabel: "#c9d3e4", groupTitle: "#a3afc6", groups: ["#0c1322", "#131d33"],
+    neutral: "#1b2947", onHue: "#000000", onNeutral: "#ffffff", ground: "#000000", plain: "#a9b8d6",
+    edge: "#66748f", head: "#aab7d0", edgeLabel: "#c4cede", detail: "#9aa7bf", groupTitle: "#a3afc6", groups: ["#0b0f17", "#131a26"],
   };
 
   const bytes = (hex) => hex.match(/\w\w/g).map((x) => parseInt(x, 16));
@@ -17,7 +14,7 @@
 
   // The colours of a box: a dark tint, its edge, the title, and the lines below the title.
   function tint(hue) {
-    const base = HUES[hue]?.[2] || "#8d9ab4", dark = "#0a0f1a";
+    const base = HUES[hue]?.[0] || INK.plain, dark = "#0a0f1a";
     return { fill: mix(base, dark, 0.17), edge: mix(base, dark, 0.5), title: mix(base, "#ffffff", 0.3), detail: mix(mix(base, "#ffffff", 0.45), dark, 0.78) };
   }
 
@@ -75,7 +72,10 @@
     return pen.measureText(lost ? s.replace(NO_GLYPH, "") : s).width + lost * size * 1.05;
   }
 
-  // Lines no wider than max, of even length. Only a word wider than max is split, at its punctuation.
+  // The places to split a word that is wider than its line, the best first. Inside a name is the last one.
+  const SPLITS = [/(?<=[^.\s]\.)(?=[\p{L}\p{N}])/u, /(?<=[(,])(?=[\p{L}\p{N}])/u, /(?<=.[^\p{L}\p{N}])(?=[\p{L}\p{N}])/u, /(?<=\p{Ll})(?=\p{Lu})/u];
+
+  // Lines no wider than max, of even length. A dot between two words goes where the line breaks. torn: the widths of the names that are split, deep: how many of them split at another place than a dot.
   function wrap(s, size, max, weight = 400) {
     const fill = (words, room) => {
       const lines = [];
@@ -86,17 +86,27 @@
       }
       return lines;
     };
-    return s.split("\n").flatMap((par) => {
-      const words = par.split(/\s+/).flatMap((w) => measure(w, size, weight) <= max ? [{ text: w }]
-        : w.split(/(?<=[^\p{L}\p{N}])(?=[\p{L}\p{N}])|(?<=\p{Ll})(?=\p{Lu})/u).map((text, i) => ({ text, glue: i > 0 })));
+    const torn = [];
+    let deep = 0;
+    const split = (w, level) => {
+      const wide = measure(w, size, weight);
+      if (wide <= max || level === SPLITS.length) return [w];
+      const parts = w.split(SPLITS[level]);
+      if (parts.length > 1) { torn.push(Math.ceil(wide)); deep += level > 0; }
+      return parts.flatMap((p) => split(p, level + 1));
+    };
+    const all = s.split("\n").flatMap((par) => {
+      const words = par.split(/\s+/).flatMap((w) => split(w, 0).map((text, i) => ({ text, glue: i > 0 })));
       const lines = fill(words, max);
       let lo = 0, hi = Math.max(...lines.map((l) => measure(l, size, weight)));
       if (lines.length > 1) while (hi - lo > 2) {
         const mid = (lo + hi) / 2, trial = fill(words, mid);
         if (trial.length > lines.length || trial.some((l) => measure(l, size, weight) > mid)) lo = mid; else hi = mid;
       }
-      return fill(words, hi + 0.01);
+      const even = fill(words, hi + 0.01);
+      return par.includes("=") ? even : even.map((l, i) => l.replace(i ? /^[·•] ?/ : "", "").replace(even[i + 1] ? / ?[·•]$/ : "", "")).filter(Boolean);
     });
+    return Object.assign(all, { torn, deep });
   }
 
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -106,22 +116,31 @@
   // The root of every drawing. It holds the defaults that text() leaves out.
   const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(w)} ${Math.ceil(h)}" font-family="${FONT}" font-size="15" font-weight="500" word-spacing="${SPACE}" text-anchor="middle">${body}</svg>`;
 
-  // Lines of text centred on y. lines.drop holds an extra distance down for each line. From line lines.title on, the text is detail.
-  function text(lines, x, y, size, fill, { weight = 400, anchor = "middle", attrs = "", detail } = {}) {
+  // Lines of text centred on y. lines.drop holds an extra distance down for each line.
+  function text(lines, x, y, size, fill, { weight = 400, anchor = "middle", attrs = "" } = {}) {
     const drop = (i) => i * lead(size) + (lines.drop?.[i] || 0), top = y - drop(lines.length - 1) / 2 + size * 0.35, at = (i) => `x="${num(x)}" y="${num(top + drop(i))}"`;
     const own = [attrs, size !== 15 && `font-size="${size}"`, weight !== 500 && `font-weight="${weight}"`, anchor !== "middle" && `text-anchor="${anchor}"`,
       lines.length === 1 && at(0), fill && `fill="${fill}"`].filter(Boolean).join(" ");
-    return `<text ${own}>${lines.length === 1 ? esc(lines[0]) : lines.map((l, i) => `<tspan ${at(i)}${detail && i >= lines.title ? ` fill="${detail}" font-weight="400"` : ""}>${esc(l)}</tspan>`).join("")}</text>`;
+    return `<text ${own}>${lines.length === 1 ? esc(lines[0]) : lines.map((l, i) => `<tspan ${at(i)}>${esc(l)}</tspan>`).join("")}</text>`;
   }
 
+  // A head is a little brighter than its line.
+  const headInk = (hue) => (hue ? mix(HUES[hue][0], "#ffffff", 0.75) : INK.head);
   // One arrow head for all the lines of a colour. The line ends 5px before its tip.
-  const arrow = (id, color) => `<marker id="${id}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-2-3.8L5 0L-2 3.8z" fill="${color}"/></marker>`;
+  const arrow = (id, hue) => `<marker id="${id}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-3-4.6L5 0L-3 4.6z" fill="${headInk(hue)}"/></marker>`;
 
   const packs = {};
+  const load = (pack) => packs[pack] ??= fetch(`vendor/icons-${pack}.json`).then((r) => { if (!r.ok) throw new Error(`no icon pack ${pack}`); return r.json(); });
+
+  // A scene, or an icon of the Phosphor duotone set. Its colour comes from the element that uses it.
+  async function picture(name) {
+    if (name.startsWith("scene:")) return DIA_scene(name.slice(6));
+    const art = (await load("ph")).icons[`${name}-duotone`];
+    return art ? { w: 48, h: 48, box: "0 0 256 256", body: art.body.replace(/opacity="\.2"/g, 'opacity=".32"') } : null;
+  }
+
   async function icon(name, x, y, size, prefix, ground) {
-    const [pack, key] = name.split(":");
-    packs[pack] ??= fetch(`vendor/icons-${pack}.json`).then((r) => { if (!r.ok) throw new Error(`no icon pack ${pack}`); return r.json(); });
-    const set = await packs[pack], art = set.icons[key] || set.icons[set.aliases?.[key]?.parent];
+    const [pack, key] = name.split(":"), set = await load(pack), art = set.icons[key] || set.icons[set.aliases?.[key]?.parent];
     if (!art) return null;
     const wide = art.width || set.width || 16, tall = art.height || set.height || 16, ratio = Math.sqrt(wide / tall);
     const side = size * Math.min(1, 1.2 / Math.max(ratio, 1 / ratio)), w = side * ratio, h = side / ratio;   // equal area for every logo, up to 1.2 times the size
@@ -131,5 +150,20 @@
     return `<svg x="${num(x - w / 2)}" y="${num(y - h / 2)}" width="${num(w)}" height="${num(h)}" viewBox="0 0 ${wide} ${tall}">${own}</svg>`;
   }
 
-  window.DIA_kit = { tint, parse, FONT, HUES, INK, hueOf, plain, measure, wrap, svg, text, arrow, icon, esc, lead, num };
+  const inRow = (a, b) => Math.abs(a - b) < 40;   // the middles of two nodes that stand in one row
+
+  // True when the links from one node leave the line that they share in the order of the list, also when their nodes stand in several rows.
+  // links: { id, at: the middle of the end node, path: the corners from the common node on }
+  function branched(links) {
+    const same = (a, b) => Math.abs(a - b) < 1.5;
+    const all = links.map(({ id, at, path: p }) => {
+      const k = same(p[0][0], p[1][0]) ? 0 : 1;   // the axis of the shared line
+      return { id, k, at, straight: p.length < 3, runs: p.length < 3 ? [{ at: p[0][k] }] : p.slice(1).flatMap((q, i) => (same(q[1 - k], p[i][1 - k]) && !same(q[k], p[i][k]) ? [{ level: q[1 - k], at: q[k] }] : [])) };
+    });
+    const trunk = (b) => { const row = all.filter((o) => o.k === b.k && inRow(o.at[1 - b.k], b.at[1 - b.k])); return row.length > 1 && row.every((o) => same(o.runs[0].at, b.runs[0].at)); };   // a whole row on one line
+    const free = (a, b) => a.id === b.id || (!inRow(a.at[1 - a.k], b.at[1 - a.k]) && (trunk(a) || trunk(b))) || a.k !== b.k || Math.abs(a.at[1 - a.k] - b.at[1 - a.k]) > 200 || (a.straight && b.at[1 - a.k] < a.at[1 - a.k] - 24) || (b.straight && a.at[1 - a.k] < b.at[1 - a.k] - 24);   // a straight link meets only those that go past its node
+    return all.every((a, i) => all.slice(i + 1).every((b) => free(a, b) || a.runs.every((r) => b.runs.every((q) => !(a.straight || b.straight || same(r.level, q.level)) || r.at < q.at + 2))));
+  }
+
+  window.DIA_kit = { inRow, branched, tint, parse, picture, HUES, INK, hueOf, plain, measure, wrap, svg, text, arrow, headInk, icon, esc, lead, num };
 })();

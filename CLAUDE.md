@@ -441,12 +441,12 @@ maps, and vector geometry, which Mermaid cannot draw.
 
 **Four style rules (owner-set 2026-07-07) — every Mermaid diagram must satisfy all four:**
 (1) **Colour every node** with the One-Dark `classDef` palette, semantic-by-role. The
-app maps each hue to its own palette and draws an uncoloured node in neutral navy.
+app gives the picture of the node its own shade of that hue. A node without a class is grey.
 (2) **Horizontal-first** — default to `flowchart LR`; use `TD`/`TB` only for genuinely
 vertical hierarchies/lifecycles or when an `LR` row would overflow (then use `subgraph`s).
 (3) **No spillover text**: short labels, wrap with `<br/>`. The app wraps a long label,
 but GitHub does not.
-(4) **Rounded corners**: the app rounds every box; for GitHub parity prefer rounded node
+(4) **Rounded corners**: the app draws no boxes in a flowchart. For GitHub prefer rounded node
 shapes `(label)`/`([label])`, and never hand-set a light fill or a square-corner override.
 
 **`\n` in a node label is NOT a bug — do not sweep it (tested 2026-08-04).** `<br/>` is the
@@ -468,6 +468,21 @@ label still reads; (b) icons are for **concrete products only** — conceptual b
 ("Rate limiter", "Read path") keep the One-Dark `classDef` palette; (c) find the id in
 the pack (2091 `logos:` ids, all 64 `aws-*` services), an unknown id fails
 the build. This is additive to the four rules above, not a replacement.
+
+**Pictures (owner-set 2026-12).** The app draws each flowchart node as a picture with its
+name, without a box. GitHub shows the plain Mermaid boxes. The pictures are in
+`scripts/diagrams/pictures/<section>.json`, keyed by a hash of the Mermaid text:
+
+- `"gear"` is a Phosphor icon, `"scene:cache"` is one of our own scenes in
+  `scripts/diagrams/scenes.js`, and `"-"` is a plain dot.
+- The logo of a known product wins over the picture. `"=scene:cache"` shows the picture and
+  not the logo.
+- The same part always has the same scene: `scene:server`, `scene:cache`, `scene:worker`,
+  `scene:queue` and so on. Use a scene before an icon.
+- A changed flowchart has a new key. Run `node scripts/check_render.mjs FILE.md`, and move
+  the entry to the key that it prints. An entry without a block fails the build.
+
+The text of a link stands on its line, so keep it to a few words.
 
 **Skill:** run `/mermaid-diagrams` (at `.claude/skills/mermaid-diagrams/`) before
 authoring or converting any diagram. The skill contains the full decision table
@@ -750,8 +765,9 @@ silently dropped from the game or renders wrong. These rules are derived from
 - The build draws flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, xychart-beta,
   pie, quadrantChart, timeline, sankey-beta and gantt. Another type fails the build.
 - **Flowcharts: colour EVERY node** with the One-Dark `classDef` block (from
-  `/mermaid-diagrams`), semantic-by-role. That is the standard (owner-set 2026-07-07). An
-  uncoloured node is drawn in neutral navy, so it carries no meaning. Also
+  `/mermaid-diagrams`), semantic-by-role. That is the standard (owner-set 2026-07-07). A
+  node without a class is grey, so its colour has no meaning. Give each node a picture (see
+  "Mermaid Diagrams"). Also
   **horizontal-first** (`flowchart LR` default), **short labels** and **rounded shapes**.
   The app can turn a flowchart to fit the screen, so do not write "on the left" in a caption.
 - The reader surface is **pitch-black One-Dark in every theme** — never hand-set a

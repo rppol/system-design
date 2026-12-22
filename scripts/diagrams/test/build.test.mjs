@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { appPage } from "./harness.mjs";
-import { chooseViews, drawAll, measure, pick, shrink, typeOf } from "../../build_diagrams.mjs";
+import { chooseViews, drawAll, measure, pick, shrink, strays, typeOf } from "../../build_diagrams.mjs";
 
 test("shrink shortens coordinates", () => {
   assert.equal(shrink('<path d="M1.23456 7.891L-3.14159 2"/>'), '<path d="M1.2 7.9L-3.1 2"/>');
@@ -14,6 +14,11 @@ test("shrink keeps the digits of labels", () => {
 test("shrink keeps the digits of a scale and a matrix", () => {
   const svg = '<g transform="scale(0.1712)"><g transform="matrix(0.0123,0,0,1.0456,0,0)"></g></g>';
   assert.equal(shrink(svg), svg);
+});
+
+test("shrink keeps the art of a logo, whose numbers can stand without a space", () => {
+  const logo = '<svg x="1.5" y="2" width="40" height="40" viewBox="0 0 24 24"><path d="M3.21 13.16c.28.96.64.053.98.08"/></svg>';
+  assert.equal(shrink(`<g><path d="M1.23456 2"/>${logo}</g>`), `<g><path d="M1.2 2"/>${logo}</g>`);
 });
 
 test("shrink keeps the digits of names and references", () => {
@@ -92,4 +97,18 @@ test("a diagram is drawn for three widths, measured, and has no fault", async ()
   const [row] = await measure([app.page], [block], () => ({ asset: kept[0], bytes: 1 }));
   for (const w of ["w358", "w588", "w900"]) assert.ok(row[w].px >= 11 && row[w].h > 20 && row[w].empty > 0, JSON.stringify(row));
   assert.deepEqual([row.boxes, row.cut, row.overlap, row.through, row.fo, row.why], [2, 0, 0, 0, 0, []]);
+});
+
+test("a picture entry without a block, a node or a picture is found", async () => {
+  const blocks = [{ key: "k1", src: "flowchart LR\n  a[One] --> b[Two]" }];
+  assert.deepEqual(await strays([app.page], blocks, { k1: { a: "scene:cache", b: "-" } }), []);
+  assert.deepEqual(await strays([app.page], blocks, { k1: { a: "=scene:cache", b: "gear" } }), []);
+  assert.deepEqual(await strays([app.page], blocks, { k1: { z: "gear", a: "no-such-icon", b: "scene:none" }, k2: {} }), ["k2: no such block", "k1: no node z", "k1: no picture no-such-icon", "k1: no picture scene:none"]);
+});
+
+test("an asset keeps the digest of its pictures", async () => {
+  const kept = [], block = (pictures) => ({ src: "flowchart LR\n  a[One] --> b[Two]", key: "k", file: "x.md", line: 1, type: "flowchart", pictures });
+  await drawAll([app.page], [block({ a: "gear" }), block({ a: "scene:cache" }), block()], (b, asset) => kept.push(asset.p));
+  assert.equal(new Set(kept).size, 3);
+  assert.equal(kept[2], undefined);
 });

@@ -5,6 +5,7 @@
 //
 // Needs `npm ci` first.
 //   node scripts/check_render.mjs FILE.md [--strict]
+// For a flowchart without pictures it prints an empty entry for scripts/diagrams/pictures/<section>.json.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { collect, drawAll, measure, printFaults } from "./build_diagrams.mjs";
@@ -19,6 +20,10 @@ try {
   const failed = await drawAll([page], blocks, (b, asset) => assets.set(b, asset));
   const rows = await measure([page], blocks.filter((b) => assets.has(b)), (b) => ({ asset: assets.get(b), bytes: 0 }));
   const faults = printFaults(rows);
+  for (const b of blocks.filter((b) => b.type === "flowchart" && !b.pictures && assets.has(b))) {
+    const { nodes } = await page.evaluate((src) => DIA_model(src), b.src);
+    console.log(`line ${b.line} has no pictures: "${b.key}": ${JSON.stringify(Object.fromEntries(nodes.map((n) => [n.id, "-"])))}`);
+  }
   if (failed || (faults && process.argv.includes("--strict"))) process.exitCode = 1;
   console.log(`${blocks.length} mermaid blocks: ${failed} not drawn, ${faults} with a fault.`);
 } finally { await close(); }

@@ -1,8 +1,8 @@
 // Bundles the logo and icon packs of the LORA game into game/vendor/.
 //
-// The full packs (icons-logos.json, icons-simple-icons.json) feed the diagram build only:
-// build_diagrams.mjs puts the logo of an icon node (`n@{ icon: "logos:aws-s3" }`) into the
-// drawing. They hold every id, so an author can use any `logos:` id, and they do not ship.
+// The full packs (icons-logos.json, icons-simple-icons.json, icons-ph.json) feed the diagram
+// build only: build_diagrams.mjs puts the logo or the picture of a node into the drawing.
+// They hold every id, so an author can use any `logos:` id. They do not ship.
 //
 // The output is gitignored and made again on every deploy.
 //
@@ -26,6 +26,7 @@ const VENDOR = path.join(REPO, "src/main/java/com/rutik/systemdesign/game/vendor
 const PACKS = [
   { name: "logos", pkg: "@iconify-json/logos" },                 // full colour — preferred
   { name: "simple-icons", pkg: "@iconify-json/simple-icons" },   // monochrome — fallback for products logos lacks
+  { name: "ph", pkg: "@iconify-json/ph" },                       // Phosphor: the pictures of flowchart nodes, by their duotone names
 ];
 
 fs.mkdirSync(VENDOR, { recursive: true });

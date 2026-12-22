@@ -61,7 +61,7 @@ jobs:
         run: |
           bash scripts/prerender_diagrams.sh
           rm -rf node_modules
-          rm src/main/java/com/rutik/systemdesign/game/vendor/icons-{logos,simple-icons}.json
+          rm src/main/java/com/rutik/systemdesign/game/vendor/icons-{logos,simple-icons,ph}.json
 
       - uses: actions/upload-pages-artifact@v3
         with:

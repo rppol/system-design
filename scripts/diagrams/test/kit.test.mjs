@@ -64,6 +64,27 @@ test("wrap balances the lines, keeps every word and splits a long identifier", a
   assert.equal(parts.join(""), long);
 });
 
+test("wrap drops a dot at a line break, but not in a formula", async () => {
+  assert.deepEqual([...await kit("wrap", "training loss · eval metrics", 13, 90)], ["training loss", "eval metrics"]);
+  assert.match([...await kit("wrap", "score = weight · value + the bias term", 13, 90)].join("|"), /·/);
+});
+
+test("a call breaks after its dot, and inside its brackets only when it must", async () => {
+  assert.deepEqual([...await kit("wrap", "addressClient.getDefault(userId)", 15, 130, 500)], ["addressClient.", "getDefault(userId)"]);
+  assert.deepEqual([...await kit("wrap", "addressClient.getDefault(userId)", 15, 100, 500)], ["addressClient.", "getDefault(", "userId)"]);
+  assert.deepEqual([...await kit("wrap", ".atZone(zoneId)", 13, 60)], [".atZone(", "zoneId)"]);
+});
+
+test("links that share a line leave it in the order of the list", async () => {
+  const down = (id, x, y = 100) => ({ id, at: [x, y], path: x === 50 ? [[50, 0], [50, y]] : [[50, 0], [50, 10], [x, 10], [x, y]] });
+  assert.equal(await kit("branched", [down("a", 10), down("b", 50), down("c", 90)]), true);
+  assert.equal(await kit("branched", [down("a", 90), down("b", 50), down("c", 10)]), false);
+  assert.equal(await kit("branched", [down("a", 10), down("b", 90), down("c", 70, 200)]), false);
+  assert.equal(await kit("branched", [down("a", 10), down("b", 90), down("c", 50, 200)]), true, "the line goes straight on to the next row");
+  const low = (id, x) => ({ id, at: [x, 200], path: [[50, 0], [50, 150], [x, 150], [x, 200]] });
+  assert.equal(await kit("branched", [down("a", 10), down("b", 90), low("c", 20), low("d", 80)]), true, "a second row on one line of its own");
+});
+
 test("icon resolves an alias, prefixes its ids and rejects an unknown name", async () => {
   const svg = await kit("icon", "logos:python", 0, 0, 28, "k1", "#ffffff");
   assert.match(svg, /^<svg /);

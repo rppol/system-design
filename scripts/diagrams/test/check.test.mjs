@@ -98,11 +98,11 @@ test("the smallest text size includes the scale of its group", async () => {
 
 const model = {
   nodes: [{ id: "a", label: "Order <T>", group: "g" }, { id: "b", label: "Store", group: null }],
-  edges: [{ label: "reads", cards: ["1", "*"], line: "dotted", start: "none", end: "arrow" }],
+  edges: [{ from: "a", to: "b", label: "reads", cards: ["1", "*"], line: "dotted", start: "none", end: "arrow" }],
   groups: [{ id: "g", label: "Core", group: null }],
 };
 const drawn = `<g data-g="g"><rect x="5" y="5" width="90" height="90" fill="#0c1322"/><text x="10" y="20">Core</text></g>
-  <path data-e="0" data-s="none" data-t="arrow" d="M80 50H120" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 6"/>
+  <path data-e="0" data-s="none" data-t="arrow" d="M80 50L120 50" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 6"/>
   <text data-e="0" x="100" y="40">reads</text><text data-e="0" x="85" y="48">1</text><text data-e="0" x="112" y="48">*</text>
   <g data-n="a"><rect x="20" y="40" width="60" height="30" fill="#58b368"/><text><tspan x="25" y="50">Order</tspan><tspan x="25" y="65">&lt;T&gt;</tspan></text></g>
   <g data-n="b"><rect x="120" y="40" width="60" height="30" fill="#58b368"/><text x="125" y="60">Store</text></g>`;
@@ -126,10 +126,47 @@ for (const [name, from, to, want] of [
   ["a lost edge label", ">reads<", "><", /edge 0.*reads/],
   ["a lost cardinality", ">*<", "><", /edge 0/],
   ["a node outside its group", 'x="20" y="40"', 'x="60" y="40"', /node a.*group g/],
-  ["a node inside a foreign group", 'x="120" y="40"', 'x="30" y="60"', /node b.*group g/],
+  ["a node inside a foreign group", /x="120" y="40"(.*)x="125"/, 'x="30" y="60"$1x="35"', /node b.*group g/],
 ]) test(`parity finds ${name}`, async () => {
   const got = await parity(drawn.replace(from, to), model);
   assert.ok(got.some((d) => want.test(d)), JSON.stringify(got));
+});
+
+// Nodes a, b and more with a mark of 20 x 20 at the given places, and links between them.
+const graph = (places, links, extra = "") => {
+  const nodes = Object.entries(places).map(([id, p]) => ({ id, label: p[2] || id, group: null }));
+  const html = nodes.map(({ id, label }) => { const [x, y] = places[id]; return `<g data-n="${id}"><rect data-p="" x="${x - 10}" y="${y - 10}" width="20" height="20" fill="#58c987"/><text x="${x - 8}" y="${y + 24}" font-size="12">${label}</text></g>`; });
+  const edges = links.map(([from, to, d, label = "", at, stroke = "#66748f"], i) => { html.push(`<path data-e="${i}" data-s="none" data-t="none" d="${d}" stroke="${stroke}" fill="none"/>${label && `<text data-e="${i}" x="${at[0]}" y="${at[1]}" font-size="12">${label}</text>`}`); return { from, to, label, cards: [], line: "solid", start: "none", end: "none" }; });
+  return parity(html.join("") + extra, { nodes, edges, groups: [] });
+};
+const FAN = { s: [100, 10], a: [40, 60], b: [100, 60], c: [160, 60] };
+const bus = (x, y = 48) => `M100 22L100 26Q100 30 ${x < 100 ? 96 : 104} 30L${x} 30Q${x} 30 ${x} 34L${x} ${y}`;
+
+for (const [name, places, links, want] of [
+  ["a fan in source order", FAN, [["s", "a", bus(40)], ["s", "b", "M100 22L100 48"], ["s", "c", bus(160)]], null],
+  ["a fan in another order", { ...FAN, a: FAN.c, c: FAN.a }, [["s", "a", bus(160)], ["s", "b", "M100 22L100 48"], ["s", "c", bus(40)]], /s a, b, c: not in source order/],
+  ["a fan in the order of the links, when the nodes have another one", { ...FAN, a: FAN.c, c: FAN.a }, [["s", "c", bus(40)], ["s", "b", "M100 22L100 48"], ["s", "a", bus(160)]], null],
+  ["a left and a right loop on one node", FAN, [["s", "s", "M88 6L80 6L80 14L88 14", "left", [50, 8]], ["s", "s", "M112 6L120 6L120 14L112 14", "right", [124, 8]]], null],
+  ["a list in two columns whose pictures do not stand in line", { s: [20, 10], a: [120, 60], b: [60, 110], c: [260, 60] }, [["s", "a", "M20 22L20 50Q20 60 30 60L106 60"], ["s", "b", "M20 22L20 100Q20 110 30 110L46 110"], ["s", "c", "M20 22L20 26Q20 36 30 36L180 36Q190 36 190 46L190 50Q190 60 200 60L246 60"]], null],
+  ["a list whose first two nodes changed places", { s: [20, 10], a: [60, 110], b: [120, 60], c: [260, 60] }, [["s", "a", "M20 22L20 100Q20 110 30 110L46 110"], ["s", "b", "M20 22L20 50Q20 60 30 60L106 60"], ["s", "c", "M20 22L20 26Q20 36 30 36L180 36Q190 36 190 46L190 50Q190 60 200 60L246 60"]], /not in source order/],
+  ["two rows whose links leave in another order", { ...FAN, a: [40, 60], b: [160, 60], c: [70, 130] }, [["s", "a", bus(40)], ["s", "b", bus(160)], ["s", "c", bus(70, 118)]], /not in source order/],
+  ["a link that ends in an empty place", FAN, [["s", "a", "M100 22L100 48"]], /edge 0: ends \d+ away from a/],
+  ["a sloping link", FAN, [["s", "a", "M96 22L44 48"]], /edge 0: slopes/],
+  ["a no in the colour of a yes", FAN, [["s", "b", "M100 22L100 48", "no", [90, 40], "#58c987"]], /edge 0: "no" in the colour/],
+  ["the text of a link far from it", FAN, [["s", "b", "M100 22L100 48", "retry", [150, 20]]], /edge 0: its text "retry" stands \d+ away/],
+  ["the larger value at the left", { s: [100, 10, "5"], a: [40, 60, "8"], c: [160, 60, "3"] }, [["s", "a", bus(40)], ["s", "c", bus(160)]], /node c: not at the left of a/],
+  ["two names that stand close", { ...FAN, a: [40, 60, "a long name"] }, [["s", "a", bus(40)], ["s", "b", "M100 22L100 48"], ["s", "c", bus(160)]], /nodes a and b: -?\d+ apart/],
+  ["two link texts that stand close", FAN, [["s", "b", "M100 22L100 48", "read", [98, 40]], ["s", "c", bus(160), "write", [128, 40]]], /edges 0 and 1: -?\d+ apart/],
+]) test(`parity ${want ? "finds" : "accepts"} ${name}`, async () => {
+  const got = await graph(places, links);
+  assert.ok(want ? got.some((d) => want.test(d)) : !got.length, JSON.stringify(got));
+});
+
+test("a dot of a label can be missing where the line breaks, and only there", async () => {
+  const two = (rows) => parity(`<g data-n="a"><text>${rows.map((r, i) => `<tspan x="5" y="${20 + i * 16}">${r}</tspan>`).join("")}</text></g>`, { nodes: [{ id: "a", label: "loss · metrics", group: null }], edges: [], groups: [] });
+  assert.deepEqual(await two(["loss", "metrics"]), []);
+  assert.deepEqual(await two(["loss · metrics"]), []);
+  assert.equal((await two(["loss metrics"])).length, 1);
 });
 
 const chat = {
