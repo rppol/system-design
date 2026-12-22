@@ -226,6 +226,9 @@ These rules are fixed in all modes:
 - A table has row lines only. A code name in a cell does not split.
 - A code block or table that scrolls sideways shows a light edge until the end.
 - The back-to-top button hides on scroll down, with the bars.
+- A diagram has no box. It starts at the left edge of the text, in the UI font, on the reader ground.
+- Diagram colours are blue `#5aaee6`, green `#58b368`, orange `#f58a3c`, gold `#ffc247`, purple `#8971d0`, red `#d94a6e` and teal `#9bd4c9`, all with `#000000` text. A neutral shape is `#1b2947` with `#ffffff` text.
+- Diagram text is never under 11px. A drawing that is wider than the column scrolls sideways.
 - The pane is `min(58%, 760px)` wide, and the user can drag its edge. It takes the full width on a phone.
 
 A shell change must not touch `.md-body`. The bars around the prose follow the shell rules with `#ffffff` text, `#a0a9ba` muted text and `#262a32` lines. The module list is closed by default. The contents show as a thin rail with one tick for each section. On a phone the bars hide on scroll down.

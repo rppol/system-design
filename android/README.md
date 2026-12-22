@@ -3,7 +3,7 @@
 A raw-WebView wrapper (no Capacitor/frameworks) that packages the whole study
 repo + the learning game into one offline APK. `scripts/build_android_assets.sh`
 mirrors `src/main/java/com/rutik/systemdesign/` into `app/src/main/assets/www`
-and vendors Mermaid, then Gradle builds a signed release.
+with the diagram drawings, then Gradle builds a signed release.
 
 ## Get the APK
 
@@ -31,8 +31,8 @@ gh release download --pattern systemdesign-daily.apk   # grab the latest APK
 
 You need **JDK 17** (AGP 8.7.2 rejects newer JDKs), **Gradle 8.10+**, an
 Android SDK with `platforms;android-35` + `build-tools;35.0.0`, **Python 3**,
-**Node.js + npm**, and network access (npm packages, Puppeteer's Chrome, and the
-Mermaid UMD build). No Gradle
+**Node.js + npm**, and network access (npm packages and
+Puppeteer's Chrome). No Gradle
 wrapper is committed (CI uses `gradle/actions/setup-gradle`, which needs
 nothing extra); install Gradle yourself, or run `gradle wrapper` once inside
 `android/` to generate one.
@@ -40,7 +40,7 @@ nothing extra); install Gradle yourself, or run `gradle wrapper` once inside
 Then build in two steps — the asset step is not optional:
 
 ```bash
-bash scripts/build_android_assets.sh     # banks + graphs + pre-rendered diagrams + icon packs + content + mermaid
+bash scripts/build_android_assets.sh     # banks + graphs + diagram drawings + icons + content
 gradle -p android :app:assembleDebug
 ```
 

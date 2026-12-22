@@ -52,7 +52,7 @@ The problem is consistency, not content. The repo already holds more study mater
 These are constraints the product treats as non-negotiable:
 
 - **Reader is pitch black**: `#000000` background with `#ffffff` prose in both modes; nothing may tint it.
-- **Vanilla JS/CSS, no bundler, no frameworks**: the app source ships as written; CI generates only content artifacts (question banks, graphs, pre-rendered diagrams, icon packs). The pinned Mermaid engine is the sole runtime dependency, loaded only for a fence with no pre-rendered asset.
+- **Vanilla JS/CSS, no bundler, no frameworks**: the app source ships as written; CI generates only content artifacts (question banks, graphs, diagram drawings, icons). The app has no runtime dependency.
 - **Pages-only** — no server, no API, no database, no scheduler. If it cannot run as static files, it does not ship.
 - **`localStorage` (`sd_progress`) is the single source of truth** — all streaks, mastery, and review state live there.
 - **Export/import is the only backup** — there is no cloud sync to fall back on.
