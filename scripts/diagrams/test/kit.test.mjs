@@ -118,3 +118,8 @@ test("logos of different proportions cover the same area and are never black", a
     assert.doesNotMatch(svg, /#000000|currentColor/);
   }
 });
+
+test("a number stays with its unit, and a bracket with its word", async () => {
+  assert.deepEqual([...await kit("wrap", "wait at most 180 ms", 13, 78)].map((l) => l.trim()), ["wait at most", "180 ms"]);
+  assert.ok((await kit("wrap", "event v2 (currency=USD)", 13, 70)).every((l) => l !== "(" && !l.endsWith(" (")));
+});

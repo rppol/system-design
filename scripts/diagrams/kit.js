@@ -73,8 +73,9 @@
   }
 
   // The places to split a word that is wider than its line, the best first. Inside a name is the last one.
-  const SPLITS = [/(?<=[^.\s]\.)(?=[\p{L}\p{N}])/u, /(?<=[(,])(?=[\p{L}\p{N}])/u, /(?<=.[^\p{L}\p{N}])(?=[\p{L}\p{N}])/u, /(?<=\p{Ll})(?=\p{Lu})/u];
+  const SPLITS = [/(?<=[^.\s]\.)(?=[\p{L}\p{N}])/u, /(?<=.[(,])(?=[\p{L}\p{N}])/u, /(?<=.[^\p{L}\p{N}])(?=[\p{L}\p{N}])/u, /(?<=\p{Ll})(?=\p{Lu})/u];
 
+  const AMOUNT = /(^|\s)([~<>≤≥+-]?\d[\d.,]*[kKMB]?) (?=(ns|us|µs|ms|s|sec|min|h|days?|hours?|minutes?|seconds?|[KMGT]i?B|kB|px|rps|RPS|QPS|req\/s)\b)/g;   // a number stays with its unit
   // Lines no wider than max, of even length. A dot between two words goes where the line breaks. torn: the widths of the names that are split, deep: how many of them split at another place than a dot.
   function wrap(s, size, max, weight = 400) {
     const fill = (words, room) => {
@@ -96,7 +97,8 @@
       return parts.flatMap((p) => split(p, level + 1));
     };
     const all = s.split("\n").flatMap((par) => {
-      const words = par.split(/\s+/).flatMap((w) => split(w, 0).map((text, i) => ({ text, glue: i > 0 })));
+      const kept = par.replace(AMOUNT, "$1$2\u00a0").split(/[^\S\u00a0]+/).flatMap((w) => (measure(w, size, weight) > max ? w.split("\u00a0") : [w.replaceAll("\u00a0", " ")]));
+      const words = kept.flatMap((w) => split(w, 0).map((text, i) => ({ text, glue: i > 0 })));
       const lines = fill(words, max);
       let lo = 0, hi = Math.max(...lines.map((l) => measure(l, size, weight)));
       if (lines.length > 1) while (hi - lo > 2) {

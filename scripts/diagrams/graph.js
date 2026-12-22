@@ -841,7 +841,19 @@
         } else if (edge.i >= 0) out.edges.push({ ...edge, tags: labels.filter((l) => l.lines), routes: sections.map((s) => square([s.startPoint, ...(s.bendPoints || []), s.endPoint], out.nodes.filter((n) => n.id !== edge.from && n.id !== edge.to).map((n) => area(n, GAP - 2)))) });
       }
     })(root, 0);
+    for (const e of out.edges) if (e.from === e.to) atPicture(e, out.nodes.find((n) => n.id === e.from));
     return out;
+  }
+
+  // ELK puts a loop in the middle of the block. Both of its ends belong at the picture, so the loop and its texts move there.
+  function atPicture(e, n) {
+    if (!n?.art || n.node.shape === "class") return;
+    for (const p of e.routes) {
+      const a = p[0], z = p.at(-1), [k, size] = Math.abs(a.x - p[1].x) < 0.5 ? ["x", "w"] : ["y", "h"], mid = n[k] + n.art[k] + n.art[size] / 2, half = Math.min(9, Math.max(5, n.art[size] / 2 - 4)), was = (a[k] + z[k]) / 2, up = Math.sign(z[k] - a[k]) || 1;
+      if (p.length !== 4) continue;
+      a[k] = p[1][k] = mid - up * half; z[k] = p[2][k] = mid + up * half;
+      for (const t of e.tags) if (t.end === undefined) t[k] += mid - was;
+    }
   }
 
   // ELK can lose the bends of a link that starts and ends on one line and shares a trunk. It then slopes.

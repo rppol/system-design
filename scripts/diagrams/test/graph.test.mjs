@@ -425,3 +425,9 @@ test("a line that crosses a group title goes on below it", async () => {
   const left = await inPage(svg, (root) => { const t = root.querySelector("[data-g] > text").getBBox(); return [...root.querySelectorAll("path[data-e]")].map((p) => p.getAttribute("d").split("M").at(-1)).filter((d) => !d.includes("Q")).map((d) => { const y = d.split("L").map((q) => +q.split(" ")[1]); return y.at(-1) - y[0]; }); });
   assert.ok(left.every((l) => l > 8), JSON.stringify(left));
 });
+
+test("a loop starts and ends beside the picture of its state", async () => {
+  const { svg } = await draw("stateDiagram-v2\n[*] --> Browsing\nBrowsing --> Browsing: sentinel visible, append page\nBrowsing --> Leaving: reader taps");
+  const { b, p } = await inPage(svg, (root) => { const b = root.querySelector('[data-n="Browsing"] rect').getBBox(), p = root.querySelector('path[data-e="1"]'), n = p.getTotalLength(); return { b: { y0: b.y, y1: b.y + b.height }, p: [p.getPointAtLength(0).y, p.getPointAtLength(n).y] }; });
+  assert.ok(p.every((y) => y > b.y0 && y < b.y1), JSON.stringify({ b, p }));
+});
