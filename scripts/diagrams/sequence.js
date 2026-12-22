@@ -1,6 +1,6 @@
 // Draws a sequence diagram: columns as wide as their labels need, then one row per step.
 (() => {
-  const { INK, HUES, parse, plain, measure, wrap, svg, text, arrow, esc, lead, num } = window.DIA_kit;
+  const { INK, HUES, tint, parse, plain, measure, wrap, svg, text, arrow, esc, lead, num } = window.DIA_kit;
 
   const NODE = 15, SMALL = 13, ROW = lead(SMALL);
   const PLATE = { x: 14, y: 11, r: 10 };
@@ -8,7 +8,8 @@
   const FRAME = { x: 14, y: 10, r: 12 };
   const LOOP = { w: 24, h: 20 };
   const DISC = 10, BAR = 4, HEAD = 5, GAP = 12, TALL = 700;
-  const QUIET = { lifeline: "#2b3752", bar: "#46587f", note: "#182034" };
+  const ACTOR = tint("neutral"), NOTED = { fill: "#131d33", edge: INK.neutral };
+  const BARS = "#46587f";
 
   const SIGNALS = {
     SOLID: ["solid", "none", "arrow"], DOTTED: ["dotted", "none", "arrow"],
@@ -262,7 +263,7 @@
       } else if (s.kind === "section") {
         const f = row.frame;
         y += 8;
-        open.at(-1).body.push(`<path d="M${num(f.x0 - x0)} ${num(y)}H${num(f.x1 - x0)}" stroke="${QUIET.bar}" stroke-dasharray="3 5"/>`);
+        open.at(-1).body.push(`<path d="M${num(f.x0 - x0)} ${num(y)}H${num(f.x1 - x0)}" stroke="${INK.edge}" stroke-dasharray="3 5"/>`);
         y = title(open.at(-1), s, row, y + 7);
       } else if (s.kind === "close") {
         const f = open.pop();
@@ -298,32 +299,32 @@
     const names = actors.map((a, i) => {
       const p = plates[i], at = xs[i] + p.glyph / 2, g = at - wide(p.lines, NODE, 500) / 2 - 17, m = top / 2;
       const glyph = p.glyph ? `<circle cx="${num(g)}" cy="${num(m - 5)}" r="4"/><path d="M${num(g - 7)} ${num(m + 8)}a7 7 0 0 1 14 0z"/>` : "";
-      return `<g data-a="${esc(a.id)}">${box(xs[i] - p.w / 2, 0, p.w, top, PLATE.r, INK.neutral)}${glyph}${text(p.lines, at, m, NODE, "", { weight: 500 })}</g>`;
+      return `<g data-a="${esc(a.id)}">${box(xs[i] - p.w / 2, 0, p.w, top, PLATE.r, ACTOR)}${glyph}${text(p.lines, at, m, NODE, "", { weight: 500 })}</g>`;
     }).join("");
     const markers = {
       arrow: arrow(`${id}arrow`, INK.edge),
-      open: `<marker id="${id}open" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-6-4.5L0 0L-6 4.5" fill="none" stroke="${INK.edge}" stroke-width="1.5"/></marker>`,
+      open: `<marker id="${id}open" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-5-3.8L0 0L-5 3.8" fill="none" stroke="${INK.edge}" stroke-width="1.1"/></marker>`,
       cross: `<marker id="${id}cross" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-4-4L4 4M4-4L-4 4" stroke="${HUES.red[0]}" stroke-width="2"/></marker>`,
     };
     const group = (attrs, items) => items.length ? `<g ${attrs}>${items.join("")}</g>` : "";
     const body = [
       [...heads].map((h) => markers[h] || "").join(""),
-      group(`fill="${INK.edgeLabel}" font-size="${SMALL}" font-weight="400"`, panels.map((f) => `<g data-f="${f.i}">${box(f.x, f.y, f.w, f.h, FRAME.r, INK.groups[f.depth % 2])}${f.body.join("")}</g>`)),
-      `<path d="${xs.map((x) => run(x, top, end)).join("")}" fill="none" stroke="${QUIET.lifeline}"/>`,
-      bars.length ? `<path d="${bars.map((b) => run(...b)).join("")}" fill="none" stroke="${QUIET.bar}" stroke-width="${2 * BAR}"/>` : "",
-      group(`fill="none" stroke="${INK.edge}" stroke-width="1.5"`, [...lines.solid, group('stroke-dasharray="5 4"', lines.dotted)].filter(Boolean)),
+      group(`fill="${INK.edgeLabel}" font-size="${SMALL}" font-weight="400"`, panels.map((f) => `<g data-f="${f.i}">${box(f.x, f.y, f.w, f.h, FRAME.r, { fill: INK.groups[f.depth % 2] })}${f.body.join("")}</g>`)),
+      `<path d="${xs.map((x) => run(x, top, end)).join("")}" fill="none" stroke="${INK.edge}" stroke-opacity="0.6"/>`,
+      bars.length ? `<path d="${bars.map((b) => run(...b)).join("")}" fill="none" stroke="${BARS}" stroke-width="${2 * BAR}"/>` : "",
+      group(`fill="none" stroke="${INK.edge}" stroke-width="1.1"`, [...lines.solid, group('stroke-dasharray="5 4"', lines.dotted)].filter(Boolean)),
       group(`fill="${INK.neutral}"`, discs),
       group(`fill="${INK.edgeLabel}" font-size="${SMALL}" font-weight="400"`, labels),
       group(`fill="${INK.onNeutral}" font-size="${SMALL}"`, numbers),
       group(`fill="${INK.edgeLabel}" font-size="${SMALL}" font-weight="400"`, plaques),
-      `<g id="${id}names" fill="${INK.onNeutral}">${names}</g>`,
+      `<g id="${id}names" fill="${ACTOR.title}">${names}</g>`,
       repeat ? `<use href="#${id}names" y="${num(end)}"/>` : "",
     ].join("");
     const h = Math.ceil(end + (repeat ? top : 0));
     return { svg: svg(w, h, body), w: Math.ceil(w), h, t: SMALL };
   }
 
-  const box = (x, y, w, h, r, fill = QUIET.note) => `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" rx="${r}" fill="${fill}"/>`;
+  const box = (x, y, w, h, r, { fill, edge } = NOTED) => `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" rx="${r}" fill="${fill}"${edge ? ` stroke="${edge}"` : ""}/>`;
   // The groups already set the size and weight of small text.
   const small = (t) => t.replace(` font-size="${SMALL}"`, "").replace(' font-weight="400"', "");
 })();

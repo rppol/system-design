@@ -227,7 +227,10 @@ These rules are fixed in all modes:
 - A code block or table that scrolls sideways shows a light edge until the end.
 - The back-to-top button hides on scroll down, with the bars.
 - A diagram has no box. It starts at the left edge of the text, in the UI font, on the reader ground.
-- Diagram colours are blue `#5aaee6`, green `#58b368`, orange `#f58a3c`, gold `#ffc247`, purple `#8971d0`, red `#d94a6e` and teal `#9bd4c9`, all with `#000000` text. A neutral shape is `#1b2947` with `#ffffff` text.
+- A shape is a dark tint of one hue with a 1px edge: fill 17% hue and edge 50% hue, mixed with `#0a0f1a`. `tint()` in `scripts/diagrams/kit.js` mixes them from blue `#4aa8ee`, green `#4fc06a`, orange `#ff7a1f`, gold `#f5b800`, purple `#9b78f0`, red `#f0446f` and teal `#5fd6c4`. A neutral shape uses `#8d9ab4`. A group has a dark fill and no edge.
+- A shape title is 30% hue and 70% white at weight 500, at 7:1 or more. The lines below a title are dimmer, at weight 400 and 4.5:1 or more.
+- Links are 1.1px in `#6b7893`, with labels in `#c9d3e4`.
+- Chart marks and coloured group titles are solid: blue `#6aa5d0`, green `#6db07c`, orange `#dd9460`, gold `#dcb566`, purple `#9585c6`, red `#cf6c84`, teal `#93bdb5`. Text inside a bar is `#000000`.
 - Diagram text is never under 11px. A drawing that is wider than the column scrolls sideways.
 - The pane is `min(58%, 760px)` wide, and the user can drag its edge. It takes the full width on a phone.
 

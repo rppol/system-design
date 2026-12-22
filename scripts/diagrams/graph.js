@@ -1,6 +1,6 @@
 // Draws flowchart, state and class diagrams: Mermaid parses them, ELK places them, this file sizes and paints them.
 (() => {
-  const { esc, HUES, INK, hueOf, plain, measure, wrap, text, icon, lead, num } = DIA_kit;
+  const { esc, HUES, INK, tint, hueOf, plain, measure, wrap, text, icon, lead, num } = DIA_kit;
   const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, MARK = 24, PAD = 16, TALL = 900, ROW = { x: 14, y: 8 };
   const SHAPES = {
     squareRect: "rect", roundedRect: "round", stadium: "stadium", diamond: "diamond", circle: "circle", doublecircle: "double",
@@ -342,8 +342,16 @@
   function fold(item, size, room, weight) {
     const said = (item.label || " ").split("\n"), keep = said.length > 1 || !/\s/.test(item.label), parts = said.map((s) => wrap(s, size, keep ? Math.max(room, item.room) : room, weight)), lines = parts.flat();
     if (keep && lines.length > said.length) Object.assign(lines, { of: item, cut: said.filter((s, i) => parts[i].length > 1).map((s) => measure(s, size, weight) + 0.5).sort((a, b) => b - a) });
+    if (titled(said, item.shape)) lines.title = parts[0].length;
     if (said.length > 2 && lines.of) lines.drop = parts.flatMap((p, i) => p.map(() => i * 5));
     return lines;
+  }
+  // Authors also break one sentence or a plain list over lines, so a first line is a title only when the second line looks like detail.
+  const JOIN = /^(a|an|the|and|or|of|to|from|for|in|on|with|into|at|by|is|as|are|per|via|when|than|plus|if|then|only)$/i;
+  function titled([first, next], shape) {
+    if (!next || !/^[A-Z]/.test(first) || /[:?]|[,;&+/–-]$/.test(first) || first.split(" ").length > 4 || next.includes("?") || JOIN.test(first.split(" ").at(-1)) || JOIN.test(next.split(" ")[0])) return false;
+    if (/^[A-Z]\w+ \d+$/.test(first) || (shape === "icon" && /^[a-z]/.test(next))) return true;
+    return /^[(§–•·-]|[,·=:%]|\d| [+/] /.test(next) || (/^[A-Z][\w-]*( [A-Z][\w-]*)+$/.test(first) && /^[a-z]/.test(next));
   }
   const tall = (lines, size) => lines.length * lead(size) + (lines.drop?.at(-1) || 0);
   const tagSize = (lines) => ({ lines, width: Math.ceil(longest(lines, EDGE)) + 10, height: tall(lines, EDGE) + 4 });
@@ -476,7 +484,7 @@
     const lines = d.edges.map((e) => edgeSvg(e, at, arrow, names, under)), tags = d.edges.flatMap((e) => e.tags.map((t) => ({ ...t, i: e.i })));
     const parts = [
       ...d.groups.map(groupSvg),
-      `<g fill="none" stroke="${INK.edge}" stroke-width="1.5">${lines.map((l) => l.path).join("")}${[...new Set(lines.flatMap((l) => l.heads))].join("")}</g>`,
+      `<g fill="none" stroke="${INK.edge}" stroke-width="1.1">${lines.map((l) => l.path).join("")}${[...new Set(lines.flatMap((l) => l.heads))].join("")}</g>`,
       ...tags.filter((t) => t.end === undefined).map((t) => rect(t.x, t.y, t.width, t.height, 0, under(t.x + t.width / 2, t.y + t.height / 2))),
       ...await Promise.all(d.nodes.map((n, i) => nodeSvg(n, `${id}-${i}-`))),
       ...tags.map((t) => text(t.lines, t.x + t.width / 2, t.y + t.height / 2, EDGE, INK.edgeLabel, { attrs: `data-e="${t.i}"` })),
@@ -487,6 +495,7 @@
 
   const tone = (g) => INK.groups[g.depth % INK.groups.length];
   const rect = (x, y, w, h, r, fill) => `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" rx="${num(r)}" fill="${fill}"/>`;
+  const card = (x, y, w, h, r, { fill, edge }) => rect(x + 0.5, y + 0.5, w - 1, h - 1, r, fill).replace("/>", ` stroke="${edge}"/>`);
 
   function groupSvg(b) {
     const { id, hue } = b.group, { lines } = b;
@@ -494,15 +503,15 @@
     return `<g data-g="${esc(id)}">${rect(b.x, b.y, b.width, b.height, 16, tone(b))}${title}</g>`;
   }
 
-  function classSvg(b, fill, ink) {
+  function classSvg(b, look) {
     const { node: n, x, y, width: w, height: h, lines, rows } = b, mid = x + w / 2;
-    let at = y + ROW.y, out = rect(x, y, w, h, 10, fill);
-    const put = (ls, size, look) => { const tall = ls.length * lead(size); out += text(ls, look ? x + ROW.x : mid, at + tall / 2, size, ink, look || { weight: size === NODE ? 500 : 400 }); at += tall; };
+    let at = y + ROW.y, out = card(x, y, w, h, 10, look);
+    const put = (ls, size, more) => { const tall = ls.length * lead(size); out += text(ls, more ? x + ROW.x : mid, at + tall / 2, size, size === NODE ? look.title : look.detail, more || { weight: size === NODE ? 500 : 400 }); at += tall; };
     n.kind.forEach((k) => put([k], EDGE));
     put(lines, NODE);
     for (const part of rows) {
       at += ROW.y;
-      out += `<path d="M${num(x)} ${num(at)}h${num(w)}" stroke="${ink}" stroke-opacity="0.2"/>`;
+      out += `<path d="M${num(x)} ${num(at)}h${num(w)}" stroke="${look.edge}"/>`;
       at += ROW.y;
       part.forEach((q) => put(q.lines, EDGE, { anchor: "start", attrs: q.look }));
     }
@@ -510,43 +519,40 @@
   }
 
   async function nodeSvg(b, id) {
-    const { node: n, x, y, width: w, height: h, lines } = b, [fill, ink] = HUES[n.hue] ? [HUES[n.hue][0], INK.onHue] : [INK.neutral, INK.onNeutral];
-    const poly = (...p) => `<path d="M${p.map((v) => v.map(num).join(" ")).join("L")}z" fill="${fill}" stroke="${fill}" stroke-width="4" stroke-linejoin="round"/>`;
-    const seam = `fill="none" stroke="${ink}" stroke-opacity="0.35" stroke-width="1.5"`;
+    const { node: n, x, y, width: w, height: h, lines } = b, look = tint(n.hue), { fill, edge } = look;
+    const ink = `fill="${fill}" stroke="${edge}"`, seam = `fill="none" stroke="${edge}"`;
+    const poly = (...p) => {   // corners with a radius of 5
+      const near = ([a, b], [c, d]) => { const k = 5 / Math.hypot(c - a, d - b); return `${num(a + (c - a) * k)} ${num(b + (d - b) * k)}`; };
+      return `<path d="${p.map((v, i) => `${i ? "L" : "M"}${near(v, p.at(i - 1))}Q${v.map(num).join(" ")} ${near(v, p[(i + 1) % p.length])}`).join("")}z" ${ink}/>`;
+    };
     let shape, cy = y + h / 2;
     switch (n.shape) {
-      case "class": return classSvg(b, fill, ink);
+      case "class": return classSvg(b, look);
       case "start": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="9" fill="${INK.edgeLabel}"/>`; break;
       case "end": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="9" fill="none" stroke="${INK.edgeLabel}" stroke-width="1.5"/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="5" fill="${INK.edgeLabel}"/>`; break;
       case "choice": shape = `<path d="M${num(x + w / 2)} ${num(y)}l14 14l-14 14l-14-14z" fill="${INK.edgeLabel}"/>`; break;
       case "bar": shape = rect(x, y, w, h, 3, INK.edgeLabel); break;
-      case "note": return `<g data-n="${esc(n.id)}">${rect(x, y, w, h, 6, INK.groups[1])}${text(lines, x + w / 2, cy, EDGE, INK.edgeLabel)}</g>`;
-      case "diamond": case "hexagon": { const k = n.shape === "diamond" ? 24 : 12; shape = poly([x + k, y + 2], [x + w - k, y + 2], [x + w - 2, cy], [x + w - k, y + h - 2], [x + k, y + h - 2], [x + 2, cy]); break; }
-      case "slant": shape = poly([x + 16, y + 2], [x + w - 2, y + 2], [x + w - 16, y + h - 2], [x + 2, y + h - 2]); break;
-      case "circle": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2)}" fill="${fill}"/>`; break;
-      case "double": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2)}" fill="${fill}"/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2 - 5)}" ${seam}/>`; break;
-      case "cylinder": shape = `<path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 1 ${num(w)} 0v${num(h - 16)}a${num(w / 2)} 8 0 0 1 ${num(-w)} 0z" fill="${fill}"/><path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 0 ${num(w)} 0" ${seam}/>`; cy += 5; break;
-      case "subroutine": shape = rect(x, y, w, h, 10, fill) + `<path d="M${num(x + 11)} ${num(y)}v${num(h)}M${num(x + w - 11)} ${num(y)}v${num(h)}" ${seam}/>`; break;
-      case "icon": shape = rect(x, y, w, h, 10, fill) + await logo(n, x + w / 2, y + 12 + LOGO / 2, LOGO, id); cy = y + h - 12 - tall(lines, NODE) / 2; break;
-      default: shape = rect(x, y, w, h, n.shape === "stadium" ? Math.min(h / 2, 22) : 10, fill);
+      case "note": return `<g data-n="${esc(n.id)}">${card(x, y, w, h, 6, { fill: INK.groups[1], edge: INK.neutral })}${text(lines, x + w / 2, cy, EDGE, INK.edgeLabel)}</g>`;
+      case "diamond": case "hexagon": { const k = n.shape === "diamond" ? 24 : 12; shape = poly([x + k, y + 0.5], [x + w - k, y + 0.5], [x + w - 0.5, cy], [x + w - k, y + h - 0.5], [x + k, y + h - 0.5], [x + 0.5, cy]); break; }
+      case "slant": shape = poly([x + 16, y + 0.5], [x + w - 0.5, y + 0.5], [x + w - 16, y + h - 0.5], [x + 0.5, y + h - 0.5]); break;
+      case "circle": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2 - 0.5)}" ${ink}/>`; break;
+      case "double": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2 - 0.5)}" ${ink}/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2 - 5)}" ${seam}/>`; break;
+      case "cylinder": shape = `<path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 1 ${num(w)} 0v${num(h - 16)}a${num(w / 2)} 8 0 0 1 ${num(-w)} 0z" ${ink}/><path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 0 ${num(w)} 0" ${seam}/>`; cy += 5; break;
+      case "subroutine": shape = card(x, y, w, h, 10, look) + `<path d="M${num(x + 11)} ${num(y)}v${num(h)}M${num(x + w - 11)} ${num(y)}v${num(h)}" ${seam}/>`; break;
+      case "icon": shape = card(x, y, w, h, 10, look) + await icon(n.logo, x + w / 2, y + 12 + LOGO / 2, LOGO * 0.8, id, fill); cy = y + h - 12 - tall(lines, NODE) / 2; break;
+      default: shape = card(x, y, w, h, n.shape === "stadium" ? Math.min(h / 2, 22) : 10, look);
     }
     let mid = x + w / 2;
     if (n.logo && n.shape !== "icon") {
       const wide = longest(lines, NODE, 500);
-      shape += await logo(n, mid - wide / 2 - 4, cy, MARK, id);
+      shape += await icon(n.logo, mid - wide / 2 - 4, cy, MARK * 0.8, id, fill);
       mid += (MARK + 8) / 2;
     }
-    return `<g data-n="${esc(n.id)}">${shape}${lines.length ? text(lines, mid, cy, NODE, ink, { weight: 500 }) : ""}</g>`;
-  }
-
-  // A logo in a square slot. On a colour it stands on a white tile, on the neutral fill it needs none.
-  async function logo(n, cx, cy, slot, id) {
-    const tile = HUES[n.hue] ? rect(cx - slot / 2, cy - slot / 2, slot, slot, slot / 4, "#ffffff") : "";
-    return tile + await icon(n.logo, cx, cy, slot * (tile ? 0.68 : 0.8), id, tile ? "#ffffff" : INK.neutral);
+    return `<g data-n="${esc(n.id)}">${shape}${lines.length ? text(lines, mid, cy, NODE, look.title, { weight: 500, detail: look.detail }) : ""}</g>`;
   }
 
   const REACH = { arrow: 5, "triangle-open": 12, diamond: 16, "diamond-open": 16, circle: 8 };   // the part of a line that its head covers
-  const STROKE = { solid: "", dotted: ' stroke-dasharray="4 4"', thick: ' stroke-width="3"' };
+  const STROKE = { solid: "", dotted: ' stroke-dasharray="4 4"', thick: ' stroke-width="2.6"' };
 
   function edgeSvg(e, at, arrow, names, under) {
     const heads = [];

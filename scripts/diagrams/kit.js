@@ -2,14 +2,24 @@
 (() => {
   const FONT = "Archivo, system-ui, sans-serif";
   const SPACE = 1;   // word spacing in px
+  // The solid colour of a chart mark, the angle on the colour wheel, and the colour that a box is mixed from.
   const HUES = {
-    blue: ["#5aaee6", 207], green: ["#58b368", 95], orange: ["#f58a3c", 29], gold: ["#ffc247", 39],
-    purple: ["#8971d0", 286], red: ["#d94a6e", 355], teal: ["#9bd4c9", 187],
+    blue: ["#6aa5d0", 207, "#4aa8ee"], green: ["#6db07c", 95, "#4fc06a"], orange: ["#dd9460", 29, "#ff7a1f"], gold: ["#dcb566", 39, "#f5b800"],
+    purple: ["#9585c6", 286, "#9b78f0"], red: ["#cf6c84", 355, "#f0446f"], teal: ["#93bdb5", 187, "#5fd6c4"],
   };
   const INK = {
     neutral: "#1b2947", onHue: "#000000", onNeutral: "#ffffff", ground: "#000000",
-    edge: "#8d9ab4", edgeLabel: "#c9d3e4", groupTitle: "#a3afc6", groups: ["#0c1322", "#131d33"],
+    edge: "#6b7893", edgeLabel: "#c9d3e4", groupTitle: "#a3afc6", groups: ["#0c1322", "#131d33"],
   };
+
+  const bytes = (hex) => hex.match(/\w\w/g).map((x) => parseInt(x, 16));
+  const mix = (a, b, share) => `#${bytes(a).map((v, i) => Math.round(v * share + bytes(b)[i] * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+
+  // The colours of a box: a dark tint, its edge, the title, and the lines below the title.
+  function tint(hue) {
+    const base = HUES[hue]?.[2] || "#8d9ab4", dark = "#0a0f1a";
+    return { fill: mix(base, dark, 0.17), edge: mix(base, dark, 0.5), title: mix(base, "#ffffff", 0.3), detail: mix(mix(base, "#ffffff", 0.45), dark, 0.78) };
+  }
 
   window.DIA_draw = async (src, options) => window[`DIA_${await family(src)}`](src, options);
   window.DIA_model = async (src) => window[`DIA_${await family(src)}Model`](src);
@@ -96,16 +106,16 @@
   // The root of every drawing. It holds the defaults that text() leaves out.
   const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(w)} ${Math.ceil(h)}" font-family="${FONT}" font-size="15" font-weight="500" word-spacing="${SPACE}" text-anchor="middle">${body}</svg>`;
 
-  // Lines of text centred on y. lines.drop holds an extra distance down for each line.
-  function text(lines, x, y, size, fill, { weight = 400, anchor = "middle", attrs = "" } = {}) {
+  // Lines of text centred on y. lines.drop holds an extra distance down for each line. From line lines.title on, the text is detail.
+  function text(lines, x, y, size, fill, { weight = 400, anchor = "middle", attrs = "", detail } = {}) {
     const drop = (i) => i * lead(size) + (lines.drop?.[i] || 0), top = y - drop(lines.length - 1) / 2 + size * 0.35, at = (i) => `x="${num(x)}" y="${num(top + drop(i))}"`;
     const own = [attrs, size !== 15 && `font-size="${size}"`, weight !== 500 && `font-weight="${weight}"`, anchor !== "middle" && `text-anchor="${anchor}"`,
       lines.length === 1 && at(0), fill && `fill="${fill}"`].filter(Boolean).join(" ");
-    return `<text ${own}>${lines.length === 1 ? esc(lines[0]) : lines.map((l, i) => `<tspan ${at(i)}>${esc(l)}</tspan>`).join("")}</text>`;
+    return `<text ${own}>${lines.length === 1 ? esc(lines[0]) : lines.map((l, i) => `<tspan ${at(i)}${detail && i >= lines.title ? ` fill="${detail}" font-weight="400"` : ""}>${esc(l)}</tspan>`).join("")}</text>`;
   }
 
   // One arrow head for all the lines of a colour. The line ends 5px before its tip.
-  const arrow = (id, color) => `<marker id="${id}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-3-4.5L5 0L-3 4.5z" fill="${color}"/></marker>`;
+  const arrow = (id, color) => `<marker id="${id}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-2-3.8L5 0L-2 3.8z" fill="${color}"/></marker>`;
 
   const packs = {};
   async function icon(name, x, y, size, prefix, ground) {
@@ -121,5 +131,5 @@
     return `<svg x="${num(x - w / 2)}" y="${num(y - h / 2)}" width="${num(w)}" height="${num(h)}" viewBox="0 0 ${wide} ${tall}">${own}</svg>`;
   }
 
-  window.DIA_kit = { parse, FONT, HUES, INK, hueOf, plain, measure, wrap, svg, text, arrow, icon, esc, lead, num };
+  window.DIA_kit = { tint, parse, FONT, HUES, INK, hueOf, plain, measure, wrap, svg, text, arrow, icon, esc, lead, num };
 })();

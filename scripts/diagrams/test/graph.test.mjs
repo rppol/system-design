@@ -58,7 +58,7 @@ test("line styles and heads follow the source", async () => {
   assert.deepEqual(await edges(svg), ["0 none arrow", "1 none arrow", "2 none none", "3 arrow arrow", "4 none cross", "5 none circle"]);
   const path = (i) => svg.match(new RegExp(`<path data-e="${i}"[^>]*>`))[0];
   assert.match(path(0), /stroke-dasharray/);
-  assert.match(path(1), /stroke-width="3"/);
+  assert.match(path(1), /stroke-width="2.6"/);
 });
 
 test("an edge can end on a group, or start and end on one node", async () => {
@@ -184,6 +184,21 @@ test("class relations keep their heads, line styles and cardinalities", async ()
   assert.equal((svg.match(/<text data-e="2"/g) || []).length, 3);
 });
 
+test("lines below a title are detail, a sentence or a list over several lines is not", async () => {
+  const dim = async (label) => (await draw(`flowchart TD\na["${label}"]`)).svg.match(/<tspan[^>]*font-weight="400"/g)?.length || 0;
+  assert.equal(await dim("Policy Check<br/>refunds over 500, legal threats"), 1);
+  assert.equal(await dim("Phase 2<br/>Lifecycle and artifacts"), 1);
+  for (const label of ["all four: eventual<br/>uniqueness only", "Upload Handler<br/>Format Validator<br/>PII Scanner", "Checkpoint<br/>to S3", "Did the call<br/>fail, or time out?"]) assert.equal(await dim(label), 0, label);
+});
+
+test("a coloured box is a dark tint with light text that is easy to read", async () => {
+  const light = (hex) => { const [r, g, b] = hex.match(/\w\w/g).map((x) => parseInt(x, 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  for (const c of ["#61afef", "#98c379", "#d19a66", "#e5c07b", "#c678dd", "#e06c75", "#56b6c2"]) {
+    const [fill, title, detail] = [...(await draw(`flowchart LR\na["Box<br/>one, two"]\nstyle a fill:${c}`)).svg.matchAll(/fill="(#\w{6})"/g)].map((m) => light(m[1]));
+    assert.ok((title + 0.05) / (fill + 0.05) >= 7 && (detail + 0.05) / (fill + 0.05) >= 4.5, c);
+  }
+});
+
 test("a cardinality stands beside its line, with no patch that could hide a head", async () => {
   const src = 'classDiagram\nA "1" *-- "many" C\nB "many" --> "many" C\nB "many" --> "1" D\nB "many" --> E';
   const { svg } = await draw(src, "DOWN", 588);
@@ -197,10 +212,10 @@ test("class boxes are never folded into rows", async () => {
   assert.equal(new Set(tops).size, 1);
 });
 
-test("a logo stands on a white tile only when its box has a colour", async () => {
-  const src = (style) => `flowchart LR\nk@{ icon: "logos:kafka-icon", form: "square", label: "Kafka", pos: "b" }${style}`;
-  assert.doesNotMatch((await draw(src(""))).svg, /fill="#ffffff"\/>/);
-  assert.match((await draw(src("\nstyle k fill:#61afef"))).svg, /<rect[^>]*fill="#ffffff"\/>/);
+test("a logo stands on its coloured box without a white tile", async () => {
+  const { svg } = await draw('flowchart LR\nk@{ icon: "logos:redis", form: "square", label: "Store", pos: "b" }\nstyle k fill:#61afef');
+  assert.match(svg, /<svg[^>]*viewBox/);
+  assert.equal((svg.match(/<rect/g) || []).length, 1);
 });
 
 test("a box named after a product shows its logo beside the label, a state does not", async () => {
