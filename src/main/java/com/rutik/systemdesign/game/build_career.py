@@ -86,7 +86,8 @@ def build_career(base_dir=BASE_DIR, today=None):
         _add_side_track(side, tracks, steps, proofs, errs)
     return {"levels": [{"id": k, "label": v} for k, v in LEVELS.items()],
             "placement": placement, "tracks": list(tracks.values()), "steps": steps,
-            "shared": shared, "proofs": proofs}, errs, warns
+            "shared": shared, "proofs": proofs,
+            "titles": {rel: _title(text) for rel, text in texts.items()}}, errs, warns
 
 
 def _read_pages(base_dir, errs):

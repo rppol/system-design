@@ -1490,7 +1490,7 @@ function loadProgress() {
 // never touches blitz XP/streak, so the quiz economy is unaffected. Returns true
 // on the first-ever read of that path (so callers can celebrate lightly if they want).
 function markModuleRead(path) {
-  const p = state.progress; if (!p || !path) return false;
+  const p = state.progress; if (!p || !path || isCareer(path)) return false;
   if (!p.readModules) p.readModules = {};
   if (!p.reading) p.reading = { day: null, count: 0, streak: 0, longest: 0, todayKeys: {} };
   const t = todayISO(), r = p.reading;
@@ -1996,6 +1996,9 @@ function renderHome() {
       : { title: "Today's Gauntlet", sub: "Ten questions, one attempt, one score." }), run: () => go("#/gauntlet") },
     todaySuggestion(), streakRow(),
   ].filter(Boolean) : [];
+  const career = loadCareer(), step = career && careerNext(career);
+  if (step?.key) rows.push({ title: step.task ? step.task.label : `Check: ${careerData().proofs[step.pid].label}`,
+    sub: `Career: ${careerTrack(career).label}, ${levelLabel(step.level).toLowerCase()}.`, run: () => go("#/career") });
 
   app.innerHTML = `<div class="today-grid">
     <section class="td-first">
@@ -3728,7 +3731,7 @@ function backupNudgeHTML() {
 // (same-day resume snapshot), sd_recent_* (no-repeat ring), sd_progress_corrupt
 // (recovery artifact — never re-imported).
 const BACKUP_KEYS = [
-  "sd_progress", "sd_gauntlet", "sd_coach", "sd_study_path", "sd_study_areas",
+  "sd_progress", "sd_gauntlet", "sd_coach", "sd_career", "sd_study_path", "sd_study_areas",
   "sd_theme", "sd_theme_mode", "sd_rack_style", "sd_study_view", "sd_linked", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt", "sd_ask_sure",
   "sd_reader_w", "sd_modules_w", "sd_toc_w", "sd_reader_fs", "sd_reader_full",
   "sd_reader_toc", "sd_reader_modules", "sd_reader_scroll", "sd_last_read",
@@ -4070,7 +4073,7 @@ function palVerbs() {
   const out = [], due = dueReviews().length;
   if (readDeckSnapshot()) out.push({ label: "Resume quiz", hint: "Continue", run: () => resumeDeck() });
   out.push({ label: `Start review${due ? ` (${due} due)` : ""}`, hint: "Continue", typed: !due, run: () => startReview() });
-  for (const [l, r] of [["Today", "#/home"], ["Practice", "#/practice"], ["Study", "#/study"], ["Tech", "#/tech"],
+  for (const [l, r] of [["Today", "#/home"], ["Practice", "#/practice"], ["Study", "#/study"], ["Career path", "#/career"], ["Tech", "#/tech"],
     ["Progress", "#/progress"], ["Progress by topic", "#/codex"], ["This week", "#/debrief"], ["Awards", "#/awards"], ["Gauntlet", "#/gauntlet"]])
     out.push({ label: l, hint: "Go to", run: () => go(r) });
   out.push({ label: "Insights", hint: "Go to", typed: true, run: () => go("#/insights") });
@@ -4319,13 +4322,162 @@ function renderStudy() {
       <span class="subject-name">${esc(label(s))}</span></button>`;
   app.innerHTML = `<div class="study-home"><h1 class="h1">What do you want to read?</h1>
     ${next ? `<p class="lede">Continue with <button class="inlink" id="contBtn" data-k="continue">${esc(next.name)}</button></p>` : ""}
+    ${careerData() ? `<p class="lede">${next ? "Or work on" : "You can also work on"} <button class="inlink" id="careerBtn" data-k="career">your career path</button></p>` : ""}
     ${sectionGroups().map(([name, ss]) => `<section><h2 class="h2">${esc(name)}</h2><div class="subjects">${ss.map(subject).join("")}</div></section>`).join("")}</div>`;
   app.firstElementChild._paint = () => keepFocus(renderStudy);
   document.querySelectorAll(".subject-tile").forEach((b) => b.addEventListener("click", () => {
     b.firstElementChild.style.viewTransitionName = "subject";
     go("#/study/" + b.dataset.section);
   }));
+  el("#careerBtn")?.addEventListener("click", () => go("#/career"));
   el("#contBtn")?.addEventListener("click", () => { reader.back = []; openReaderPath(unreadFiles(next)[0], null, null); });
+}
+
+/* ---------- career path ---------- */
+// The next task and the current level are worked out from sd_career on each paint. Only the user's answers are stored.
+const careerData = () => state.index.career;
+const isCareer = (path) => (path || "").startsWith("career/");
+function loadCareer() {
+  try {
+    const c = JSON.parse(localStorage.getItem("sd_career"));
+    if (c && careerData()?.tracks.some((t) => t.id === c.track) && careerData().levels.some((l) => l.id === c.level))
+      return { ...c, done: c.done || {}, passed: c.passed || {} };
+  } catch { /* corrupt */ }
+  return null;
+}
+const saveCareer = (c) => safeSet("sd_career", JSON.stringify(c));
+const careerTrack = (c) => careerData().tracks.find((t) => t.id === c.track);
+const levelLabel = (id) => careerData().levels.find((l) => l.id === id).label;
+const stepProofs = (key) => { const { steps, shared } = careerData(); return [...new Set([...steps[key].proofs, ...(shared[steps[key].level] || [])])]; };
+const tasksLeft = (c, pid) => careerData().proofs[pid].tasks.filter((t) => !c.done[`${pid}/${t.id}`]);
+
+// { key, level, pid, task }: the next task. No task: the proof is ready for its test. No pid: the path is finished.
+function careerNext(c) {
+  const { steps, levels } = careerData(), rank = (key) => levels.findIndex((l) => l.id === steps[key].level);
+  const from = levels.findIndex((l) => l.id === c.level);
+  const key = careerTrack(c).steps.filter((k) => rank(k) >= from).find((k) => stepProofs(k).some((p) => !c.passed[p]));
+  if (!key) return {};
+  const open = stepProofs(key).filter((p) => !c.passed[p]), pid = open.find((p) => tasksLeft(c, p).length) || open[0];
+  return { key, level: steps[key].level, pid, task: tasksLeft(c, pid)[0] };
+}
+
+function careerRules(p) {
+  const kind = { build: "You build it", timed: `${p.minutes} minutes`, work: "At your job", stories: "Aloud", mock: "With another person" }[p.kind];
+  return [kind, p.ai === true && "AI on", p.ai === false && "AI off", p.net && "needs a network", p.kind !== "mock" && p.by === "other" && "another person scores it"].filter(Boolean).join(", ");
+}
+const openCareerPage = (path, heading) => { reader.back = []; openReaderPath(path, null, null, heading && slug(heading)); };
+// A shared proof is a level heading inside its round, so the page opens at the round.
+const openProofPage = (pid) => { const p = careerData().proofs[pid]; openCareerPage(p.page, p.page === "career/base/rounds.md" ? p.label.split(",")[0] : p.label); };
+
+function paintCareer(html) {
+  state.inQuiz = false;
+  app.innerHTML = `<div class="career">${html}</div>`;
+  app.firstElementChild._paint = () => keepFocus(() => renderCareer(location.hash.startsWith("#/career") ? location.hash : state.underHash || "#/career"));
+  app.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+  app.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => openCareerPage(b.dataset.page)));
+}
+
+function renderCareer(route) {
+  if (!careerData()) { redirect("#/study"); return; }
+  const c = loadCareer(), [, , view, pid] = route.split("/");
+  if (!c || view === "start") return careerStart(c, pid);
+  if (view === "path") return careerPath(c);
+  if (view === "proof" && careerData().proofs[pid]) return careerProof(c, pid);
+  careerTask(c);
+}
+
+function careerStart(c, level) {
+  const known = careerData().levels.some((l) => l.id === level);
+  const option = (to, text) => `<button class="ca-option" data-v="${to}">${esc(text)}</button>`;
+  if (!known) {
+    paintCareer(`<h1 class="h1">What is the largest thing that you did?</h1>
+      <p class="lede">Choose the last line that is true for you.</p>
+      <div class="ca-options">${careerData().placement.map((p) => `<button class="ca-option" data-go="#/career/start/${p.level}">${esc(p.text)}</button>`).join("")}</div>
+      ${c ? `<button class="quiet ca-back" data-go="#/career/path">Back to my path</button>` : ""}`);
+    return;
+  }
+  const main = careerData().tracks.filter((t) => !t.parent), side = careerData().tracks.filter((t) => t.parent);
+  paintCareer(`<h1 class="h1">Which work do you want?</h1>
+    <p class="lede">Your next level is ${esc(levelLabel(level))}. You can change both later, and what you passed stays.</p>
+    <div class="ca-options">${main.map((t) => option(t.id, t.label)).join("")}${option("backend", "I am not sure yet")}</div>
+    <h2 class="h2">More tracks</h2><div class="ca-options">${side.map((t) => option(t.id, t.label)).join("")}</div>
+    <button class="quiet ca-back" data-page="career/start/tracks.md">Compare the tracks</button>`);
+  app.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => {
+    saveCareer({ v: 1, done: {}, passed: {}, ...c, track: b.dataset.v, level });
+    go("#/career");
+  }));
+}
+
+function careerTask(c) {
+  const { proofs, steps } = careerData(), { key, level, pid, task } = careerNext(c);
+  const path = `<button class="quiet" data-go="#/career/path">My path</button>`;
+  if (!key) return paintCareer(`<h1 class="h1">You passed every proof.</h1><p class="lede">There is no level after this one.</p><div class="ca-acts">${path}</div>`);
+  const proof = proofs[pid], left = tasksLeft(c, pid).length;
+  const week = steps[key].weekly.find((w) => !w.until || !c.passed[w.until]);
+  paintCareer(`<p class="ca-where">${esc(careerTrack(c).label)}, ${esc(levelLabel(level).toLowerCase())}</p>
+    <h1 class="h1">${qInline(task ? task.label : proof.label)}</h1>
+    <p class="lede">${task ? qInline(titleize1(task.output)) : "The tasks are done. Now see if you pass."}</p>
+    <p class="ca-note">${task ? `${esc(proof.label)}: ${plural(left, "task")} left${task.hours ? `. About ${plural(task.hours, "hour")} for this one` : ""}.` : esc(careerRules(proof)) + "."}</p>
+    ${week ? `<p class="ca-note">Each week, ${plural(week.hours, "hour")}: ${qInline(week.text)}</p>` : ""}
+    <button class="pill" id="caOpen">${task ? "Open task" : "Check the proof"}</button>
+    <div class="ca-acts">${task ? `<button class="quiet" id="caDone">Done</button><button class="quiet" data-go="#/career/proof/${pid}">I can do this</button>` : ""}${path}</div>`);
+  el("#caOpen").addEventListener("click", () => (task ? openProofPage(pid) : go("#/career/proof/" + pid)));
+  el("#caDone")?.addEventListener("click", () => {
+    c.done[`${pid}/${task.id}`] = todayISO();
+    saveCareer(c);
+    if (left > 1) renderCareer("#/career"); else go("#/career/proof/" + pid);
+    focusHeading();
+  });
+}
+const titleize1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const focusHeading = () => { const h = app.querySelector("h1"); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } window.scrollTo(0, 0); };
+
+function careerProof(c, pid) {
+  const p = careerData().proofs[pid], got = c.passed[pid];
+  const mine = p.by !== "other";
+  paintCareer(`<h1 class="h1">${qInline(p.label)}</h1><p class="lede">${esc(careerRules(p))}.</p>
+    <h2 class="h2">You pass when</h2><ul class="ca-pass">${p.pass.map((x) => `<li>${qInline(x)}</li>`).join("")}</ul>
+    ${got ? `<p class="ca-got">Passed on ${fmtDate(got.d)}, scored by ${got.by === "me" ? "you" : "another person"}.</p>`
+      : `<button class="pill" data-by="${mine ? "me" : "other"}">${mine ? "I passed" : "Another person passed me"}</button>`}
+    <div class="ca-acts">${got ? `<button class="quiet" id="caUndo">Remove this pass</button>` : mine ? `<button class="quiet" data-by="other">Another person passed me</button>` : ""}
+      <button class="quiet" id="caPage">Read the page</button><button class="quiet" data-go="#/career/path">My path</button></div>
+    <h2 class="h2">Tasks</h2><div class="ca-tasks">${p.tasks.map((t) => `<label class="ca-task"><input type="checkbox" value="${t.id}" data-k="${t.id}" ${c.done[`${pid}/${t.id}`] ? "checked" : ""}>
+      <span><b>${qInline(t.label)}</b><small>${qInline(titleize1(t.output))}</small></span></label>`).join("")}</div>`);
+  el("#caPage").addEventListener("click", () => openProofPage(pid));
+  app.querySelectorAll(".ca-task input").forEach((box) => box.addEventListener("change", () => {
+    if (box.checked) c.done[`${pid}/${box.value}`] = todayISO(); else delete c.done[`${pid}/${box.value}`];
+    saveCareer(c);
+  }));
+  el("#caUndo")?.addEventListener("click", () => { delete c.passed[pid]; saveCareer(c); careerProof(c, pid); focusHeading(); });
+  app.querySelectorAll("[data-by]").forEach((b) => b.addEventListener("click", () => {
+    const before = careerNext(c).key;
+    c.passed[pid] = { d: todayISO(), by: b.dataset.by };
+    saveCareer(c);
+    const level = before && careerNext(c).key !== before && careerData().steps[before].level;
+    if (level) showToast(`You passed every proof for ${levelLabel(level).toLowerCase()}.`, 5000);
+    go(level ? "#/career/path" : "#/career");
+  }));
+}
+
+function careerPath(c) {
+  const { proofs, steps, levels } = careerData(), track = careerTrack(c), now = careerNext(c).key;
+  const from = levels.findIndex((l) => l.id === c.level);
+  const status = (pid) => {
+    const n = tasksLeft(c, pid).length, all = proofs[pid].tasks.length;
+    return c.passed[pid] ? "passed" : !n ? "ready to check" : n < all ? `${n} of ${all} tasks left` : "";
+  };
+  const stop = (key) => {
+    const ids = stepProofs(key), step = steps[key], passed = ids.every((p) => c.passed[p]);
+    const before = levels.findIndex((l) => l.id === step.level) < from;
+    const note = passed ? "passed" : before ? "before your start" : "";
+    return `<li class="stop${key === now ? " now" : passed ? " read" : ""}"><i class="dot"></i><details ${key === now ? "open" : ""}>
+      <summary class="stop-name">${esc(levelLabel(step.level))}${note ? ` <small>${note}</small>` : ""}</summary>
+      <ul class="ca-proofs">${ids.map((p) => `<li><button class="ca-proof" data-go="#/career/proof/${p}"><span>${qInline(proofs[p].label)}</span><small>${status(p)}</small></button></li>`).join("")}</ul>
+      <div class="ca-acts">${step.pages.map((pg) => `<button class="quiet" data-page="${pg}">${step.pages.length > 1 ? esc(titleFromPath(pg)) : "Read the page"}</button>`).join("")}</div></details></li>`;
+  };
+  paintCareer(`<h1 class="h1">${esc(track.label)}</h1>
+    <div class="ca-acts"><button class="quiet" data-go="#/career">Next task</button><button class="quiet" data-go="#/career/start">Change</button><button class="quiet" data-page="career/start/companies.md">Companies</button></div>
+    <div class="line"><ol>${track.steps.map(stop).join("")}</ol></div>`);
 }
 
 /* ---------- [TECH] technologies index (a top-level screen) ---------- */
@@ -5828,6 +5980,8 @@ function resolvePath(baseFile, rel) {
 // named for its folder, so the plain basename already yields the right title; the
 // readme branch survives only for the SECTION landing pages, still README.md.
 function titleFromPath(path) {
+  const own = state.index?.career?.titles[path];
+  if (own) return own;
   const parts = path.split("/");
   let name = parts.pop();
   if (/^readme\.md$/i.test(name)) name = parts.pop() || name;
@@ -6819,7 +6973,7 @@ async function openReaderPath(path, title, navCtx, frag) {
       if (!reader._read) maybeMarkRead(path, b);
       if (reader._read && !reader._closed) { reader._closed = true; haptic("correct"); }
     }, 1600);
-    safeSet("sd_last_read", JSON.stringify({ path, title: reader.titleText }));   // Study's "Continue reading"
+    if (!isCareer(path)) safeSet("sd_last_read", JSON.stringify({ path, title: reader.titleText }));   // Study's "Continue reading"
   } catch (e) {
     // [E1] reader failure keeps its own in-panel error (not the full errorScreen
     // — the underlying screen is still live behind the pane). A 404 is a moved/
@@ -6885,6 +7039,7 @@ function closeReaderDom() {
 function ownerHashFor(path) {
   const seg = (splitModulePath(path)?.mod || path).split("/");   // a case study has no module
   if (seg[0] === "book" && seg[1]) return "#/study/book/" + seg[1];
+  if (seg[0] === "career") return "#/career";
   return seg[0] ? "#/study/" + seg[0] : "#/study";
 }
 
@@ -7478,7 +7633,7 @@ const NAV = [
 // destinations — they still resolve to their owner so "exit" knows where to go.
 function destOf(h) {
   h = h || "#/home";
-  if (h.startsWith("#/study") || h.startsWith("#/reader")) return "study";
+  if (h.startsWith("#/study") || h.startsWith("#/career") || h.startsWith("#/reader")) return "study";
   if (h === "#/tech" || h.startsWith("#/tech?")) return "tech";
   if (h === "#/progress" || h === "#/codex" || h === "#/debrief" || h === "#/awards" || h === "#/insights") return "progress";
   if (h.startsWith("#/practice") || h.startsWith("#/topics/") || h.startsWith("#/quiz") || h.startsWith("#/interview/")) return "practice";
@@ -7609,6 +7764,7 @@ function dispatch(route) {
   if (route.startsWith("#/topics/")) { openTopics(route.slice("#/topics/".length)); return; }
   if (route.startsWith("#/study/")) { openStudySection(route.slice("#/study/".length)); return; }
   if (route === "#/study") { renderStudy(); return; }
+  if (route.startsWith("#/career")) { renderCareer(route); return; }
   if (route === "#/tech" || route.startsWith("#/tech?")) { renderTech(); return; }   /* [TECH] repo-wide technology index; ?-suffix carries the facet state */
   if (route === "#/progress") { renderProgress("overview"); return; }
   if (route === "#/debrief") { renderDebrief(); return; }   /* [D] Weekly debrief */
