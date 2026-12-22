@@ -1471,7 +1471,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
    viewport edge, so the card is centred on what you were looking at. The
    diagram lightbox (.mermaid-overlay) and .confetti are deliberately excluded:
    both are meant to cover the whole viewport, rail included. */
-.help-overlay, .pause-sheet, .moment, .boss-intro, .palette-overlay { left: var(--nav-inset); }
+.help-overlay, .pause-sheet, .moment, .boss-intro { left: var(--nav-inset); }
 .confetti i { position: absolute; top: -12px; width: 9px; height: 9px; border-radius: 2px; animation: fall 2.2s linear forwards; }
 @keyframes fall { to { transform: translateY(105vh) rotate(var(--rot, 360deg)); opacity: 0.2; } }
 
@@ -1601,7 +1601,7 @@ body.reader-resizing .modules-grip::after, body.reader-resizing .toc-grip::after
   body > :not(#reader, .mermaid-overlay), body > :not(#reader, .mermaid-overlay) * {
     -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
-  body > :is(.help-overlay, .pause-sheet, .moment, .palette-overlay) { background: color-mix(in srgb, var(--bg) 90%, transparent); }
+  body > :is(.help-overlay, .pause-sheet, .moment) { background: color-mix(in srgb, var(--bg) 90%, transparent); }
 }
 @media (prefers-contrast: more) {
   :where(body > :not(#reader, .mermaid-overlay)) {

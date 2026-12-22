@@ -4473,7 +4473,7 @@ function palStaticCommands() {
   if (_palStatic) return _palStatic;
   const out = [];
   for (const s of Object.keys(state.index.sections || {}).sort())
-    out.push({ label: `Start ${label(s)} blitz`, hint: "blitz", run: () => startBlitz(s) });
+    out.push({ label: `Quiz ${label(s)}`, hint: "Subject", run: () => startBlitz(s) });
   for (const [mod, list] of Object.entries(state.index.files || {})) {
     const name = titleize(mod.split("/").pop()), sec = mod.split("/")[0];
     const file = (list && list[0]) || modulePage(mod);
@@ -4486,7 +4486,7 @@ function palStaticCommands() {
 // Rows carry their group as `hint`; `typed` rows appear only once a query is typed.
 function palVerbs() {
   const out = [], due = dueReviews().length;
-  if (readDeckSnapshot()) out.push({ label: "Resume blitz", hint: "Continue", run: () => resumeDeck() });
+  if (readDeckSnapshot()) out.push({ label: "Resume quiz", hint: "Continue", run: () => resumeDeck() });
   out.push({ label: `Start review${due ? ` (${due} due)` : ""}`, hint: "Continue", typed: !due, run: () => startReview() });
   for (const [l, r] of [["Today", "#/home"], ["Practice", "#/practice"], ["Study", "#/study"], ["Tech", "#/tech"],
     ["Progress", "#/progress"], ["Codex", "#/codex"], ["Weekly debrief", "#/debrief"], ["Gauntlet", "#/gauntlet"]])
@@ -4494,7 +4494,7 @@ function palVerbs() {
   out.push({ label: "Insights", hint: "Go to", typed: true, run: () => go("#/insights") });
   out.push({ label: "Weak spots", hint: "Action", run: () => startWeakSpots() });
   const flash = deckMode() === "flash";
-  out.push({ label: flash ? "Quiz mode (from flashcards)" : "Flashcards mode (from quiz)", hint: "Action",
+  out.push({ label: flash ? "Switch to quiz" : "Switch to flashcards", hint: "Action",
     run: () => { safeSet("sd_mode", flash ? "quiz" : "flash"); syncModeBtn(); if (el(".today-grid")) renderHome(); } });
   out.push({ label: "Export progress", hint: "Action", run: () => exportProgress() });
 
@@ -4522,95 +4522,82 @@ function closePalette() {
 function openPalette() {
   if (_palette) return;
   const o = document.createElement("div");
-  o.className = "palette-overlay rk-overlays"; o.id = "paletteOverlay";
-  o.innerHTML = `<div class="palette" role="dialog" aria-label="Command palette" aria-modal="true">
-      <div class="rk-bar" aria-hidden="true"><span class="led"><i class="g on"></i></span>lora-01 &middot; palette<span class="rk-bar-r">Esc closes</span></div>
-      <div class="pal-prompt"><span class="pal-ps" id="palPs" aria-hidden="true"></span>
-        <input type="text" class="pal-input" id="palInput" placeholder="module or command" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="Command palette search" aria-controls="palList" />
-        <span class="pal-count" id="palCount"></span></div>
-      <div class="pal-cols" id="palCols" aria-hidden="true"></div>
-      <ul class="pal-list" id="palList" role="listbox" aria-label="Results"></ul>
-      <div class="pal-foot" aria-hidden="true"><span>Up, Down move</span><span>Enter run</span><span id="palTip"></span></div></div>`;
+  o.className = "palette"; o.id = "paletteOverlay";
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-label", "Search"); o.setAttribute("aria-modal", "true");
+  o.innerHTML = `<div class="pal-top">
+        <input type="text" class="pal-input" id="palInput" placeholder="Find a topic or an action" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="Search topics and actions" aria-controls="palList" />
+        <button class="pal-close" id="palClose" aria-label="Close search">${icon("lucide:x")}</button></div>
+      <p class="pal-none" id="palNone" role="status"></p>
+      <ul class="pal-list" id="palList" role="listbox" aria-label="Results"></ul>`;
   document.body.appendChild(o);
   _palette = o;
   const input = el("#palInput"), list = el("#palList");
-  let results = [], sel = 0, search = null, total = 0;           // search = {section} sub-mode; total = matches before the cap
+  let results = [], sel = 0, search = null;           // search = the section whose questions are listed
 
   function topResults(query) {
     const cmds = query ? [] : palVerbs().filter((c) => !c.typed);
     if (query) {
-      const all = [...palVerbs(), ...palStaticCommands()], scored = [];
-      for (const c of all) { const sc = fuzzyScore(query, c.label); if (sc >= 0) scored.push({ ...c, sc }); }
+      const scored = [];
+      for (const c of [...palVerbs(), ...palStaticCommands()]) { const sc = fuzzyScore(query, c.label); if (sc >= 0) scored.push({ ...c, sc }); }
       scored.sort((a, b) => b.sc - a.sc);
-      total = scored.length;
       cmds.push(...scored.slice(0, 40));
     }
-    // Final "search questions" affordance when a section bank is already loaded.
+    // Offer question search when a section bank is already loaded.
     const sec = query.length >= 2 ? palSearchSection(query) : null;
-    if (sec) cmds.push({ label: `Search questions for “${query}” in ${label(sec)}…`, hint: "search",
-      run: () => enterSearch(sec, query) });
+    if (sec) cmds.push({ label: `Search ${label(sec)} questions for “${query}”`, stay: true,
+      run: () => { search = sec; sel = 0; render(); } });
     return cmds;
   }
   function questionResults(query) {
-    const bank = bankCache[search.section] || [];
     const toks = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = bank.filter((q) => { const t = (q.question || "").toLowerCase(); return toks.every((tk) => t.includes(tk)); });
-    total = hits.length;
-    return hits.slice(0, 8).map((q) => ({ label: q.question, hint: q.moduleName, run: () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName) }));
+    return (bankCache[search] || [])
+      .filter((q) => { const t = (q.question || "").toLowerCase(); return toks.every((tk) => t.includes(tk)); })
+      .slice(0, 8).map((q) => ({ label: q.question, hint: q.moduleName, run: () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName) }));
   }
-  function enterSearch(section, query) {
-    search = { section };
-    input.value = query;
-    render();
-  }
-  const setActiveDesc = () => input.setAttribute("aria-activedescendant", results.length ? "pal-opt-" + sel : "");
   function render() {
     const query = input.value.trim();
     results = search ? questionResults(query) : topResults(query);
-    if (sel >= results.length) sel = Math.max(0, results.length - 1);
     const grouped = !search && !query;
-    const shown = results.filter((r) => r.hint !== "search").length;
-    el("#palPs").textContent = search ? `lora/${search.section}>` : "lora>";
-    el("#palCount").textContent = grouped ? "" : `${total} match${total === 1 ? "" : "es"}${total > shown ? ` · top ${shown}` : ""}`;
-    el("#palCols").innerHTML = grouped || !total ? ""
-      : `<span></span><span>${search ? "question" : "command"}</span><span>${search ? "module" : "section"}</span><span>${search ? "" : "score"}</span>`;
-    el("#palTip").textContent = search ? "Esc returns to commands" : query ? "empty prompt lists Continue, Go to, Actions" : "type to filter modules and commands";
-    const empty = grouped || total ? "" : `<li class="pal-empty" role="presentation"><span class="pal-cur" aria-hidden="true">!</span><span>${search
-      ? `No question in ${esc(label(search.section))} has every word of “${esc(query)}”.<small>Esc returns to commands.</small>`
-      : `No command or module matches “${esc(query)}”.<small>Clear the prompt to list Continue, Go to and Actions.</small>`}</span></li>`;
-    list.innerHTML = empty + results.map((r, i) => `${grouped && r.hint !== results[i - 1]?.hint
-          ? `<li class="pal-group" role="presentation">${r.hint === "Action" ? "Actions" : esc(r.hint)}</li>` : ""}
-        <li class="pal-item${i === sel ? " sel" : ""}${r.hint === "search" ? " pal-srch" : ""}" id="pal-opt-${i}" role="option" aria-selected="${i === sel}" data-i="${i}">
-          <span class="pal-cur" aria-hidden="true">&gt;</span><span class="pal-label">${r.sc == null ? esc(r.label) : palMark(query, r.label)}</span><span class="pal-hint">${grouped ? "" : esc(r.hint || "")}</span><span class="pal-sc">${r.sc ?? ""}</span></li>`).join("");
-    list.querySelectorAll(".pal-item").forEach((li) => {
-      li.addEventListener("mousemove", () => { sel = +li.dataset.i; markSel(); });
-      li.addEventListener("click", () => activate(+li.dataset.i));
-    });
-    setActiveDesc();
+    el("#palNone").textContent = search ? (results.length ? "" : `No ${label(search)} question has every word of “${query}”.`)
+      : grouped || results.some((r) => !r.stay) ? "" : `Nothing matches “${query}”.`;
+    const head = (text) => `<li class="pal-group" role="presentation">${esc(text)}</li>`;
+    list.innerHTML = (search && results.length ? head(`Questions in ${label(search)}`) : "") + results.map((r, i) =>
+      `${grouped && r.hint !== results[i - 1]?.hint ? head(r.hint === "Action" ? "Actions" : r.hint) : ""}
+        <li class="pal-item" id="pal-opt-${i}" role="option" data-i="${i}">
+          <span>${r.sc == null ? esc(r.label) : palMark(query, r.label)}</span>${grouped || !r.hint ? "" : `<span class="pal-hint">${esc(r.hint)}</span>`}</li>`).join("");
+    list.scrollTop = 0;
+    markSel();
   }
   function markSel() {
-    list.querySelectorAll(".pal-item").forEach((li, i) => { const on = i === sel; li.classList.toggle("sel", on); li.setAttribute("aria-selected", on); });
-    list.querySelector(".pal-item.sel")?.scrollIntoView({ block: "nearest" });
-    setActiveDesc();
+    list.querySelectorAll(".pal-item").forEach((li, i) => li.setAttribute("aria-selected", i === sel));
+    input.setAttribute("aria-activedescendant", results.length ? "pal-opt-" + sel : "");
+  }
+  function move(by) {
+    if (!results.length) return;
+    sel = (sel + by + results.length) % results.length;
+    markSel();
+    el("#pal-opt-" + sel).scrollIntoView({ block: "nearest" });
   }
   function activate(i) {
     const r = results[i];
     if (!r) return;
-    if (r.hint === "search") { r.run(); return; }               // stay open: switch into search sub-mode
+    if (r.stay) { r.run(); return; }
     closePalette();
-    guardedNav(r.run);                                          // leaving a live blitz raises the pause sheet
+    guardedNav(r.run);                                          // leaving a live quiz raises the pause sheet
   }
-  input.addEventListener("input", () => { if (search) search = null; sel = 0; render(); });
+  input.addEventListener("input", () => { search = null; sel = 0; render(); });
+  list.addEventListener("mousemove", (e) => { const li = e.target.closest(".pal-item"); if (li && +li.dataset.i !== sel) { sel = +li.dataset.i; markSel(); } });
+  list.addEventListener("click", (e) => { const li = e.target.closest(".pal-item"); if (li) { activate(+li.dataset.i); input.focus(); } });
+  el("#palClose").addEventListener("click", closePalette);
   _palKey = (e) => {
-    if (!_palette) return;
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (search) { search = null; sel = 0; render(); } else closePalette(); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); if (results.length) { sel = (sel + 1) % results.length; markSel(); } return; }
-    if (e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); if (results.length) { sel = (sel - 1 + results.length) % results.length; markSel(); } return; }
-    if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); activate(sel); return; }
-    // any other key: let it reach the input (typing)
+    const act = e.key === "Escape" ? () => { if (search) { search = null; sel = 0; render(); } else closePalette(); }
+      : e.key === "ArrowDown" ? () => move(1)
+      : e.key === "ArrowUp" ? () => move(-1)
+      : e.key === "Enter" && !e.isComposing && document.activeElement === input ? () => activate(sel) : null;
+    if (!act) return;
+    e.preventDefault(); e.stopPropagation(); act();
   };
   document.addEventListener("keydown", _palKey, true);
-  o.addEventListener("pointerdown", (e) => { if (e.target === o) closePalette(); });
   render();
   _palette._release = trapFocus(o, { initial: "#palInput" });
 }
@@ -4836,16 +4823,13 @@ function renderStudy() {
 //
 // Deliberately NOT a dump of 600 raw markdown sections -- that is the reader's job
 // and it already does it well. This is an INDEX:
-//   * Deep dives   -- the hand-written technologies/ section, pinned at the top so
-//                     the three real deep-dive modules are never buried under 3,600
-//                     derived one-liners.
-//   * Technologies -- name -> every module that teaches it + that module's own
-//                     one-line purpose for it, deep-linked to the exact §11 heading.
-//   * Tradeoffs    -- per module, the headline decision table digested to its first
-//                     few rows, deep-linked to §8. A digest, not a mirror.
-// Both lists share one search box and one section filter.
-const TECH_PAGE = 60;     // technology rows painted per page (two-line rows since the bank) ("Show more" adds another)
-const TRADE_PAGE = 40;    // tradeoff cards painted per page
+//   * Tools     -- name -> every page that teaches it + that page's one-line purpose
+//                  for it, deep-linked to the exact §11 heading. Shelves lead.
+//   * Tradeoffs -- each page's main decision table, first few rows, deep-linked to §8.
+// Both share one search box and one subject filter.
+const TECH_PAGE = 60;     // rows painted per "Show more"
+const TRADE_PAGE = 40;    // tables painted per "Show more"
+const TECH_USES = 8;      // pages listed in an open row before "more pages"
 
 const techTab = () => (localStorage.getItem("sd_tech_tab") === "trade" ? "trade" : "tech");
 const techSecFilter = () => localStorage.getItem("sd_tech_sec") || "all";
@@ -4853,10 +4837,9 @@ const techSecFilter = () => localStorage.getItem("sd_tech_sec") || "all";
 const techPath = (m) => `${m.m}/${m.f}`;
 const techName = (m) => m.t || fileLabel(m.f) || prettyMod(m.m);
 // A deep dive's H1 is a full descriptive title ("Intel OpenVINO — CPU/Edge Inference
-// & Model Optimization"). The card wants the product; the subtitle after the dash is
-// on the page itself and lands in the card's title attribute.
+// & Model Optimization"). The part before the dash names the product.
 const deepTitle = (m) => techName(m).split(/\s+[—–]\s+/)[0];
-// Product logos, keyed by lowercase tool name. A tool with no entry shows its initial.
+// Product logos, keyed by lowercase tool name. A tool with no entry leaves the slot empty.
 // build_icons.mjs finds this block by its name and ships its ids in vendor/icons-tech.json.
 let _techLogos = null;
 const loadTechLogos = () => (_techLogos ||= fetchJSON("vendor/icons-tech.json", {}, "default").then((d) => Object.assign(UI_ICONS, d)));
@@ -4924,17 +4907,20 @@ const TECH_LOGOS = {
   "vitest": "logos:vitest", "vllm": "simple-icons:vllm", "webpack": "logos:webpack",
   "weights & biases": "simple-icons:weightsandbiases", "wireshark": "simple-icons:wireshark", "zod": "logos:zod",
 };
-const techLogo = (name) => `<span class="tx-logo" aria-hidden="true">${icon(TECH_LOGOS[name.toLowerCase()] || "")
-  || esc((name.match(/[a-z0-9]/i) || ["?"])[0].toUpperCase())}</span>`;
+const techLogo = (name) => `<span class="tx-logo" aria-hidden="true">${icon(TECH_LOGOS[name.toLowerCase()] || "") || ""}</span>`;
+
+// The reader is an overlay with its own hash; the screen under it keeps its hash here.
+const techHash = () => (location.hash.startsWith("#/reader/") ? state.underHash || "" : location.hash);
 
 async function renderTech() {
   state.inQuiz = false;
   refreshStats();
-  app.innerHTML = skeletonHTML("topics");
+  let tab = techTab();
+  const ASK = { tech: "What do you need a tool for?", trade: "What are you choosing between?" };
+  app.innerHTML = `<h1 class="h1">${ASK[tab]}</h1><p class="lede">Loading the index.</p>`;
   const [idx, bank] = await Promise.all([TECH_INDEX || loadTechIndex(), TECH_BANK || loadTechBank(), loadTechLogos()]);
   // startsWith, NOT equality: the facets live in a query string (#/tech?t=data-stores).
-  // With `!==` any faceted URL painted the skeleton and then returned, freezing it.
-  if (!location.hash.startsWith("#/tech")) return;      // navigated away during the fetch
+  if (!techHash().startsWith("#/tech")) return;      // navigated away during the fetch
   if (!idx || !idx.tech || !idx.modules) {
     errorScreen("Technologies index unavailable",
       `It's generated with the question bank, so an offline first visit won't have it yet.${devDetail(`Run <code>python3 extract.py</code> then reload.`)}`,
@@ -4943,641 +4929,357 @@ async function renderTech() {
   }
   const mods = idx.modules;
   const secOf = (mi) => mods[mi].m.split("/")[0];
-  const accentOf = (sec) => (SECTION_IDENTITY[sec] || {}).accent || "var(--accent)";
 
-  // Precomputed once per render: a lowercase haystack per row so keystroke filtering
-  // is a substring scan over ~4,200 short strings rather than a re-walk of the index.
-  // The bank's own summary joins the haystack: it is the best text in the index --
-  // it says what the thing IS and what it is FOR, where a module blurb says only what
-  // one chapter happened to use it for. 404 KB of authored text that used to be
-  // display-only (searching "anti-entropy" found nothing though Reaper's summary says
-  // it). Guarded on the bank, so the degraded provenance-only mode still filters.
-  const bankTools = (bank && bank.tools) || null;
-  // Rows arrive READY: extract.py emits `s` (this tool's sections) and `h` (the lowercase
-  // pre-joined haystack — name + module titles + usage blurbs + the bank's short line and
-  // description). The browser used to rebuild 994,746 characters of that on EVERY render
-  // to support a substring scan; none of it depends on user state, so it belongs in the
-  // build. Falls back to computing it here when the artifact predates the change.
+  // Rows arrive ready from extract.py: `s` is the tool's sections, `h` the lowercase haystack.
   const techRows = idx.tech[0] && idx.tech[0].h ? idx.tech : idx.tech.map((t) => {
-    const sum = (bankTools && bankTools[t.n] && bankTools[t.n].s) || "";
+    const sum = (bank && bank.tools[t.n] && bank.tools[t.n].s) || "";
     return { n: t.n, u: t.u, x: t.x, s: [...new Set(t.u.map((u) => secOf(u[0])))],
       h: (t.n + " " + sum + " " + t.u.map((u) => techName(mods[u[0]]) + " " + (u[1] || "")).join(" ")).toLowerCase() };
   });
   const _secOrder = Object.keys(STUDY_ORDER);
   const secOrderIdx = (sec) => (_secOrder.indexOf(sec) + 1 || 999);
-
-  // Tradeoff cards used to come out ALPHABETICAL -- not by choice, but because `modules`
-  // is path-sorted and `trade` is emitted in module-index order. Every other surface in
-  // this app orders modules by STUDY_ORDER (the learning-path sequence), so decisions now
-  // appear in the order you learn the material. book ids are 3 segments, so the lookup
-  // prefix-matches rather than assuming <section>/<module>.
+  // Prefix match, because book ids have three segments.
   const soIndex = (modId) => {
-    const sec = modId.split("/")[0], order = STUDY_ORDER[sec] || [];
-    let best = -1;
-    for (let i = 0; i < order.length; i++) {
-      if (modId === order[i] || modId.startsWith(order[i] + "/")) { best = i; break; }
-    }
-    return best < 0 ? 9999 : best;
+    const i = (STUDY_ORDER[modId.split("/")[0]] || []).findIndex((o) => modId === o || modId.startsWith(o + "/"));
+    return i < 0 ? 9999 : i;
   };
   const tradeRows = idx.trade.map((t) => {
     const m = mods[t.i];
-    // `h` here to match the tech rows' field name -- the tradeoff haystack stays a
-    // RUNTIME build on purpose: emitting it costs +53 KB gzip to save ~1.7 ms on 607
-    // rows of a non-default tab, and gzip cannot dedupe it against the cells it
-    // lowercases a copy of.
     return { t, m, sec: m.m.split("/")[0], so: soIndex(m.m),
       h: (techName(m) + " " + t.h.join(" ") + " " + t.r.map((r) => r.join(" ")).join(" ")).toLowerCase() };
   }).sort((a, b) => (secOrderIdx(a.sec) - secOrderIdx(b.sec)) || (a.so - b.so));
   const inIndex = new Set(idx.secs || mods.map((m) => m.m.split("/")[0]));
   const secsPresent = sectionsInOrder().filter((s) => inIndex.has(s));
 
-  // The hand-written PRODUCT deep dives, pinned above the derived index.
-  // [[moduleIdx, toolCount], ...] emitted by extract.py -- this used to be a filter over
-  // 613 modules plus a whole-index pass over ~5,800 use-pairs, on every render.
-  //
-  // No browser-side fallback any more, deliberately. The old one filtered on
-  // `m.startsWith("technologies/")`, which stopped being the rule when product pages
-  // began living in the section owning their domain -- Kafka in backend/, Redis in
-  // database/, PyTorch in ml/. Which pages are PRODUCT deep dives and which are CONCEPT
-  // pages that merely share the filename shape is a judgement call, authored in
-  // build_tech.py's PRODUCT_DEEP_DIVES / CONCEPT_DEEP_DIVES; it is not derivable here.
-  // An empty row is the honest degradation, and `--strict` fails before it can happen.
-  const deepPairs = idx.deep || [];
-  const deep = deepPairs.map(([i]) => ({ m: mods[i], i }));
-  const toolsIn = new Map(deepPairs);
   // The tool a deep dive is ABOUT, by product name: "Kafka" covers Apache Kafka (and Kafka
-  // Connect when it cites the page); "Keycloak Identity and Access Management" covers Keycloak.
+  // Connect when it cites the page).
   const normTool = (s) => s.toLowerCase().replace(/\s*\(.*?\)/g, "").replace(/^apache /, "").trim();
-  const deepKeys = deep.map(({ m, i }) => ({ i, key: normTool(deepTitle(m).replace(/\s+(deep dive|internals)$/i, "")) }));
-  const deepFor = (r) => {
+  const deepKeys = (idx.deep || []).map(([i]) => ({ i, key: normTool(deepTitle(mods[i]).replace(/\s+(deep dive|internals)$/i, "")) }));
+  const deepOf = new Map();
+  for (const r of techRows) {
     const n = normTool(r.n);
-    return n.length > 2 ? deepKeys.find(({ i, key }) => key === n || key.startsWith(n + " ")
-      || (n.startsWith(key + " ") && r.u.some((u) => u[0] === i))) : null;
-  };
-  const deepHTML = deep.length ? `
-    <section class="tx-shelf">
-      <div class="tx-shelf-h"><h2>Hand-written deep dives</h2><span class="tx-silk">${deep.length} pages</span></div>
-      <div class="tx-blocks">${deep.map(({ m, i }) => `
-      <button class="tx-block tx-deepcard" data-p="${esc(techPath(m))}" data-a="" title="${esc(techName(m))}" style="--tile-accent:${accentOf(m.m.split("/")[0])}">
-        ${techLogo(deepTitle(m).replace(/\s+(deep dive|internals)$/i, ""))}
-        <span class="tx-bn">${esc(deepTitle(m))}</span>
-        <span class="tx-silk">${toolsIn.get(i)
-          ? `${toolsIn.get(i)} tools in its stack`
-          : "full module"} &middot; ${esc(SECTION_LABELS[m.m.split("/")[0]] || m.m.split("/")[0])}</span>
-      </button>`).join("")}</div>
-    </section>` : "";
+    const d = n.length > 2 && deepKeys.find(({ i, key }) => key === n || key.startsWith(n + " ")
+      || (n.startsWith(key + " ") && r.u.some((u) => u[0] === i)));
+    if (d) deepOf.set(r.n, d.i);
+  }
+  const claimed = new Set(deepOf.values());
+  const looseDeep = deepKeys.map((d) => d.i).filter((i) => !claimed.has(i));   // deep dives no row carries
 
-  // ---- [BANK] facet state ------------------------------------------------------
-  // Tier/role/language/kind live in the HASH QUERY STRING so a filtered view is
-  // linkable, and mirror to localStorage so the screen reopens where you left it.
-  // Facets commute, so they are query params rather than path segments.
-  const bankOn = !!(bank && bank.tools);
+  // ---- facet state: in the hash query so a view is linkable, mirrored to localStorage
+  const bankOn = !!bank;
   const TIERS = bankOn ? bank.tiers : [];
   const KINDS = bankOn ? bank.kinds : [];
-  // The data declares its own default kind, so no guess is needed about kind ordering.
   const defaultKind = (KINDS.find((k) => k.default) || KINDS[0] || {}).id || "tech";
-  const roleTier = new Map();            // "tier/role" -> {tier, role}
+  const roleTier = new Map();            // "tier/role" -> {t, r}
   TIERS.forEach((t) => t.roles.forEach((r) => roleTier.set(`${t.id}/${r.id}`, { t, r })));
-  const LANGS = ["", "python", "java", "js", "go", "cpp", "csharp", "rust"];
+  const LANGS = { "": "Any language", python: "Python", java: "Java", js: "JavaScript", go: "Go", cpp: "C++", csharp: "C#", rust: "Rust" };
+  const tierLabel = (id) => TIERS.find((t) => t.id === id).label;
 
   function readFacets() {
-    const qsRaw = location.hash.split("?")[1] || "";
+    const qsRaw = techHash().split("?")[1] || "";
     const qs = new URLSearchParams(qsRaw);
-    // A URL that carries facets is a COMPLETE snapshot, so localStorage is consulted
-    // only for a bare "#/tech". Merging the two meant a pasted "?t=gpu" link rendered
-    // the recipient's stored language AND a stale role from a tier that link never
-    // named -- i.e. GPU selected, caching results on screen.
-    const stored = qsRaw
+    // A URL that carries facets is a complete snapshot, and so is a bare one this screen
+    // wrote (history.state.tech). Only a fresh "#/tech" restores the stored view.
+    const stored = qsRaw || (history.state && history.state.tech)
       ? {}
       : (() => { try { return JSON.parse(localStorage.getItem("sd_tech_facets")) || {}; } catch { return {}; } })();
     const pick = (k, d) => (qs.has(k) ? qs.get(k) : (stored[k] !== undefined ? stored[k] : d));
     const csv = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).filter(Boolean);
-    // Ids drift -- a tier renamed in tech_index.json orphans every old link. Drop what
-    // no longer exists instead of filtering to an empty screen whose own explanation
-    // ("2,254 hidden by the problem area") names an area that is gone.
+    // Ids drift, so drop what no longer exists instead of filtering to an empty screen.
     const t = csv(pick("t", "")).filter((id) => TIERS.some((x) => x.id === id));
     const r = csv(pick("r", "")).filter((id) => roleTier.has(id));
-    // A role implies its tier, exactly as clicking a role chip does.
     for (const rid of r) { const tid = rid.split("/")[0]; if (!t.includes(tid)) t.push(tid); }
-    const l = pick("l", "") || "", k = pick("k", defaultKind) || defaultKind;
-    return { t, r, l: LANGS.includes(l) ? l : "",
-             k: KINDS.some((x) => x.id === k) ? k : defaultKind };
+    const l = pick("l", ""), k = pick("k", defaultKind);
+    return { t, r, l: bankOn && Object.hasOwn(LANGS, l) ? l : "",
+             k: KINDS.some((x) => x.id === k) ? k : defaultKind, d: pick("d", "") === "1" ? "1" : "" };
   }
   let F = readFacets();
-  function writeFacets(replace) {
+  function writeFacets(push) {
+    if (!bankOn) return;                 // keep the stored facets for a visit that has the bank
     const qs = new URLSearchParams();
     if (F.t.length) qs.set("t", F.t.join(","));
     if (F.r.length) qs.set("r", F.r.join(","));
     if (F.l) qs.set("l", F.l);
-    if (F.k && F.k !== defaultKind) qs.set("k", F.k);
+    if (F.k !== defaultKind) qs.set("k", F.k);
+    if (F.d) qs.set("d", F.d);
     const q = qs.toString();
     safeSet("sd_tech_facets", JSON.stringify(F));
+    // Opening a shelf is a step Back can undo; a filter change is not.
     const next = "#/tech" + (q ? "?" + q : "");
-    // replaceState, not a hash assignment: a facet click is a refinement, not a
-    // navigation, and pushing one history entry per chip makes Back unusable.
-    if (location.hash !== next) history.replaceState(null, "", next);
+    if (document.body.classList.contains("reader-open")) { state.underHash = next; return; }
+    if (push) history.replaceState({ tech: 1 }, "");      // the reader clears this mark when it closes
+    history[push ? "pushState" : "replaceState"]({ tech: 1 }, "", next);
   }
-  // A tool qualifies for a language if it is bound to it OR is polyglot. 67% of the
-  // index is "*", so without the union a language view would hide every database.
+  // A tool fits a language if it is bound to it or works with any ("*").
   const langOK = (b) => !F.l || !b || b.l.includes(F.l) || b.l.includes("*");
-  const kindOK = (b) => !F.k || !b || b.k === F.k;
-  // Best (lowest) weight this tool carries inside the active tier/role selection.
-  // 1 = the tool is built for this, 3 = loosely related. null = not in the selection.
+  const kindOK = (b) => !b || b.k === F.k;
+  const deepOK = (row) => !F.d || deepOf.has(row.n);
+  // Best (lowest) weight this tool carries inside the open shelf or role: 1 = built for
+  // it, 3 = loosely related, null = not there.
   function facetWeight(b) {
-    if (!b) return null;
-    if (!F.t.length && !F.r.length) return 1;
     let best = null;
-    for (const [rid, w] of b.r) {
-      const inRole = F.r.includes(rid);
-      const inTier = F.t.includes(rid.split("/")[0]);
-      if (inRole || (inTier && !F.r.length)) best = best === null ? w : Math.min(best, w);
-    }
+    for (const [rid, w] of b.r)
+      if (F.r.length ? F.r.includes(rid) : F.t.includes(rid.split("/")[0])) best = best === null ? w : Math.min(best, w);
     return best;
   }
 
-  let tab = techTab();
   let secPick = techSecFilter();
   if (secPick !== "all" && !secsPresent.includes(secPick)) secPick = "all";
   let shown = { tech: TECH_PAGE, trade: TRADE_PAGE };
-  // <details> state lives in the DOM and every repaint rebuilds the list, so an expanded
-  // row collapsed the instant you pressed "Show more" or touched a facet. Remember it by
-  // tool name (stable across every sort order) and re-apply it on render.
-  const openRows = new Set();
-  let tailOpen = false;
+  const openRows = new Set();            // open rows by tool name, because every repaint rebuilds them
 
-  const sel = (id, name, opts) => `<label class="tx-sel"><span class="tx-silk">${name}</span>
-      <select id="${id}" aria-label="Filter by ${name.toLowerCase()}">${opts}</select>
-      ${icon("lucide:chevron-down", "tx-caret")}</label>`;
+  const sel = (id, name, opts) => `<label class="tx-sel" for="${id}"><span>${name}</span>
+      <span class="tx-pick"><select id="${id}">${opts}</select>${icon("lucide:chevron-down")}</span></label>`;
+  const option = (v, text, off) => `<option value="${esc(v)}"${off ? " disabled" : ""}>${esc(text)}</option>`;
+  const tabBtn = (id, text) => `<button role="radio" aria-checked="${tab === id}" data-txtab="${id}">${text}</button>`;
   app.innerHTML = `
-    <div class="rk-tech">
-    <div class="hero tx-head">
-      <div>
-        <h1>Technologies</h1>
-        <p><span class="tx-num">${idx.tech.length.toLocaleString()}</span> tools indexed from <span class="tx-num">${mods.length}</span> module pages.
-        Search one to find every page that teaches it.</p>
-        <details class="tx-provenance"><summary>Where this comes from</summary>
-          Built from every <span class="tx-cite">&sect;11 Technologies &amp; Tools</span> and
-          <span class="tx-cite">&sect;8 Tradeoffs</span> table in the repo.</details>
-      </div>
-      <div class="pathswitch" role="radiogroup" aria-label="Index">
-        <button class="pathopt${tab === "tech" ? " on" : ""}" role="radio" aria-checked="${tab === "tech"}" data-txtab="tech">By technology</button>
-        <button class="pathopt${tab === "trade" ? " on" : ""}" role="radio" aria-checked="${tab === "trade"}" data-txtab="trade">Tradeoffs</button>
-      </div>
+    <h1 class="h1" id="techTitle" tabindex="-1"></h1>
+    <p class="lede" id="techLede"></p>
+    <input type="search" class="tx-search" id="techFilter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+    <div class="tx-bar">
+      <div class="tx-tabs" role="radiogroup" aria-label="Index">${tabBtn("tech", "Tools")}${tabBtn("trade", "Tradeoffs")}</div>
+      <details class="tx-filter"><summary id="techFilterName"></summary>
+        <div class="tx-sels">
+          ${bankOn ? sel("techTier", "Shelf", "") : ""}
+          ${sel("techSec", "Subject", option("all", "All subjects") + secsPresent.map((s) => option(s, label(s))).join(""))}
+          ${bankOn ? sel("techLang", "Language", Object.entries(LANGS).map(([l, text]) => option(l, text)).join(""))
+            + sel("techKind", "Kind", KINDS.map((k) => option(k.id, k.label)).join("")) : ""}
+          <label class="tx-check"><input type="checkbox" id="techDeep" /><span>Deep dives only</span></label>
+        </div></details>
+      <button class="quiet" id="techClear" aria-label="Clear filters">Clear</button>
     </div>
-    <div class="topicbar tx-bar">
-      <label class="tx-search">${icon("lucide:search", "tx-caret")}
-        <input type="search" class="filter" id="techFilter" placeholder="Search tools, modules, decisions" aria-label="Search the technologies index" /></label>
-      ${sel("techSec", "Section", `<option value="all">All sections</option>
-          ${secsPresent.map((s) => `<option value="${esc(s)}"${s === secPick ? " selected" : ""}>${esc(label(s))}</option>`).join("")}`)}
-      ${bankOn ? sel("techLang", "Language", LANGS.map((L) => `<option value="${L}">${L ? esc(L) : "Any language"}</option>`).join(""))
-        + sel("techKind", "Kind", KINDS.map((k) => `<option value="${esc(k.id)}">${esc(k.label)}</option>`).join("")) : ""}
-      <span class="selcount" id="techCount" role="status"></span>
-    </div>
-    <div class="tx-body">
-      ${bankOn ? `<nav id="techFacets" class="tx-tiers" aria-label="Shelves"></nav>` : ""}
-      <div class="tx-rack">
-        <div id="techCrumb"></div>
-        <div id="techShelf"></div>
-        <div id="techDeep">${deepHTML}</div>
-        <div id="techList" class="tx-list"></div>
-      </div>
-    </div>
-    </div>`;
+    <div id="techShelf"></div>
+    <p class="sr-only" id="techCount" role="status"></p>
+    <div id="techList"></div>`;
 
-  const listEl = el("#techList"), countEl = el("#techCount"), findEl = el("#techFilter");
+  const listEl = el("#techList"), findEl = el("#techFilter"), shelfEl = el("#techShelf");
+  wireRadioGroup(el(".tx-tabs"));
 
-  const secChip = (s) => `<span class="tx-dot" title="${esc(label(s))}" style="--tile-accent:${accentOf(s)}"></span>`;
-  const useRow = (u, deepIdx) => {
-    const m = mods[u[0]], isDeep = u[0] === deepIdx;
-    const anchor = m.a[0] >= 0 ? idx.anchors[m.a[0]] : "";
-    return `<li${isDeep ? ' class="tx-use-deep"' : ""}><button class="tx-go" data-p="${esc(techPath(m))}" data-a="${esc(anchor)}">
-        <span class="tx-dot" style="--tile-accent:${accentOf(m.m.split("/")[0])}"></span>
-        <span class="tx-gomod">${esc(techName(m))}</span>${isDeep ? `<span class="tx-deep">Deep dive</span>` : ""}
-        ${u[1] ? `<span class="tx-why">${esc(u[1])}</span>` : ""}
-        <span class="tx-gosec">${esc(label(m.m.split("/")[0]))}</span>
-      </button></li>`;
+  const pageRow = (u, isDeep) => {
+    const m = mods[u[0]];
+    return `<li><button data-p="${esc(techPath(m))}" data-a="${esc(m.a[0] >= 0 ? idx.anchors[m.a[0]] : "")}">
+        <span class="tx-page">${esc(techName(m))}</span>
+        <span class="tx-why">${isDeep ? `<span class="tx-deep">Deep dive</span> ` : ""}${esc(u[1] || label(secOf(u[0])))}</span></button></li>`;
   };
 
-  // How well a tool's own NAME matches the query, lower = better. The search haystack
-  // deliberately includes module titles and every usage blurb so the 2,987 single-module
-  // tools stay reachable — but that also means typing "redis" scores a module merely
-  // MENTIONING Redis the same as Redis itself. Rank 4 keeps the tail findable while
-  // stopping blurb noise from outranking an exact name.
+  // How well a tool's own name matches the query, lower = better. The haystack also holds
+  // page titles and blurbs, so without this a page that mentions Redis ranks like Redis.
   function matchRank(name, q) {
     const n = name.toLowerCase();
     if (n === q) return 0;
     if (n.startsWith(q)) return 1;
     if (new RegExp("(^|[\\s\\-_./])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(n)) return 2;
-    if (n.includes(q)) return 3;
-    return 4;                       // matched only via r.h (a module title, a blurb, or the bank text)
+    return n.includes(q) ? 3 : 4;
   }
 
-  const facetEl = () => el("#techFacets"), shelfEl = () => el("#techShelf");
   const bankOf = (name) => (bankOn ? bank.tools[name] : null);
-
-  // Live counts against the OTHER active facets, so a chip showing 0 is genuinely
-  // empty rather than merely unselected -- zero-count chips are disabled, which is
-  // what makes it impossible to click your way into an empty screen.
-  // The section picker is one of the OTHER active facets, so it has to scope these too.
-  // Without it, Section=CUDA still advertised "Databases 211" as an enabled chip that
-  // landed you on an empty screen -- the exact click-into-nothing the zero-count
-  // disabling exists to prevent -- and blamed the problem area for the section's doing.
   const secOK = (row) => secPick === "all" || row.s.includes(secPick);
-  function tierCounts(q) {
+  // Counts against the OTHER active facets, so no choice on screen leads to an empty list.
+  function countBy(q, keys) {
     const c = new Map();
     for (const row of techRows) {
       const b = bankOf(row.n);
-      if (!b || !kindOK(b) || !langOK(b) || !secOK(row)) continue;
-      if (q && !row.h.includes(q)) continue;
-      for (const t of new Set(b.r.map(([rid]) => rid.split("/")[0]))) c.set(t, (c.get(t) || 0) + 1);
+      if (!b || !(q || kindOK(b)) || !langOK(b) || !secOK(row) || !deepOK(row) || (q && !row.h.includes(q))) continue;
+      for (const k of new Set(keys(b))) c.set(k, (c.get(k) || 0) + 1);
     }
     return c;
   }
-  function roleCounts(q) {
-    const c = new Map();
-    for (const row of techRows) {
-      const b = bankOf(row.n);
-      if (!b || !kindOK(b) || !langOK(b) || !secOK(row)) continue;
-      if (q && !row.h.includes(q)) continue;
-      for (const [rid] of b.r) if (!F.t.length || F.t.includes(rid.split("/")[0])) c.set(rid, (c.get(rid) || 0) + 1);
-    }
-    return c;
-  }
+  const tierCounts = (q) => countBy(q, (b) => b.r.map(([rid]) => rid.split("/")[0]));
+  const roleCounts = (q) => countBy(q, (b) => b.r.map(([rid]) => rid));
 
-  function renderFacets(q) {
+  const filterNames = () => [secPick !== "all" && label(secPick), tab === "tech" && F.l && LANGS[F.l],
+    tab === "tech" && F.k !== defaultKind && KINDS.find((k) => k.id === F.k).label,
+    tab === "tech" && F.d && "Deep dives"].filter(Boolean);
+
+  function renderHead(q) {
+    const onTech = tab === "tech", inShelf = onTech && F.t.length;
+    const role = onTech && F.r.length === 1 && F.t.length === 1 && roleTier.get(F.r[0]).r;
+    el("#techTitle").textContent = role ? role.label : inShelf ? F.t.map(tierLabel).join(", ") : ASK[tab];
+    el("#techLede").innerHTML = inShelf
+      ? `${role ? esc(role.def) + " " : ""}<button class="tx-link" id="techHome">All shelves</button>`
+      : !onTech ? "Each table compares the options on one page."
+      : bankOn ? `${Object.values(bank.tools).filter((b) => b.k === defaultKind).length.toLocaleString()} technologies, and the pages that explain them.`
+      : "Every tool the pages name, and where they explain it.";
+    findEl.placeholder = onTech ? "Search by name or by job" : "Search the tables";
+    findEl.setAttribute("aria-label", onTech ? "Search technologies" : "Search tradeoff tables");
+    const names = filterNames();
+    el("#techFilterName").textContent = names.length ? `Filter: ${names.join(", ")}` : "Filter";
+    el("#techClear").hidden = !names.length;
+    el("#techSec").value = secPick;
+    document.querySelectorAll("#techTier, #techLang, #techKind, #techDeep").forEach((n) => { n.closest("label").hidden = !onTech; });
+    el("#techDeep").checked = !!F.d;
     if (!bankOn) return;
-    // These facets narrow TOOLS; on the Tradeoffs tab they narrow nothing, so the
-    // shelf list, the crumb and the language/kind pickers all leave with it.
-    const onTech = tab === "tech";
-    facetEl().hidden = !onTech;
-    document.querySelectorAll("#techLang, #techKind").forEach((s) => { s.closest("label").hidden = !onTech; });
-    el("#techLang").value = F.l; el("#techKind").value = F.k;
-    if (!onTech) { facetEl().innerHTML = ""; el("#techCrumb").innerHTML = ""; return; }
     const tc = tierCounts(q);
-    const allN = TIERS.reduce((n, t) => n + (tc.get(t.id) || 0), 0);
-    const item = (id, text, n, on) => `<li><button class="tx-ti${on ? " on" : ""}" data-tier="${esc(id)}"
-      aria-pressed="${on}"${n || on ? "" : " disabled"}><span>${esc(text)}</span><span class="tx-chipn">${n}</span></button></li>`;
-    facetEl().innerHTML = `<h2>Shelves</h2><ul>${item("", "All", allN, !F.t.length && !F.r.length)}${
-      TIERS.map((t) => item(t.id, t.label, tc.get(t.id) || 0, F.t.includes(t.id))).join("")}</ul>`;
-    const active = F.t.length || F.r.length || F.l || F.k !== defaultKind;
-    const trail = [...F.t.map((id) => (TIERS.find((x) => x.id === id) || {}).label || id),
-      ...F.r.map((id) => (roleTier.get(id) || { r: { label: id } }).r.label)];
-    el("#techCrumb").innerHTML = active ? `<div class="tx-crumb">${crumbHTML([{ label: "Tech", route: "#/tech" },
-      ...(trail.length ? [{ label: trail.join(" · ") }] : [])])}
-      <button class="tx-clearlink" id="techClearTop">Clear filters</button></div>` : "";
+    el("#techTier").innerHTML = option("", "All shelves")
+      + (F.t.length > 1 ? option("*", F.t.map(tierLabel).join(", "), true) : "")
+      + TIERS.map((t) => option(t.id, t.label, !tc.get(t.id) && !F.t.includes(t.id))).join("");
+    el("#techTier").value = F.t.length > 1 ? "*" : F.t[0] || "";
+    el("#techLang").value = F.l; el("#techKind").value = F.k;
   }
 
-  // One shelf per tier, its roles as blocks. With no tier picked every shelf shows
-  // with each role's seed tools; once tiers are picked only theirs show, and the
-  // role blocks become the second-level filter.
+  const onLanding = (q) => bankOn && tab === "tech" && !q && !F.t.length && !filterNames().length;
   function renderShelf(q) {
-    const landing = !q && !F.t.length && !F.r.length;
-    const host = shelfEl();
-    if (!bankOn || tab !== "tech" || (q && !F.t.length)) { host.innerHTML = ""; return; }
-    const tc = tierCounts(landing ? "" : q), rc = roleCounts(landing ? "" : q);
-    // Same contract as the shelf list: a zero-count entry is disabled, so no click on
-    // this screen can land on an empty one.
-    host.innerHTML = TIERS.filter((t) => landing || F.t.includes(t.id)).map((t) => {
-      const n = tc.get(t.id) || 0;
-      const blocks = t.roles.map((r) => {
-        const rid = `${t.id}/${r.id}`, rn = rc.get(rid) || 0, on = F.r.includes(rid);
-        const seeds = (r.seeds || []).slice(0, 3).map((s) =>
-          `<span class="tx-seed">${TECH_LOGOS[s.toLowerCase()] ? techLogo(s) : ""}${esc(s)}</span>`).join(", ");
-        return `<button class="tx-block${on ? " on" : ""}" data-role="${esc(rid)}"${rn || on ? "" : " disabled"}
-          ${landing ? "" : `aria-pressed="${on}"`} title="${esc(r.def || r.label)}">
-          <span class="tx-bn">${esc(r.label)}${landing ? "" : ` <span class="tx-chipn">${rn}</span>`}</span>
-          ${landing ? `<span class="tx-silk tx-seeds">${seeds}</span>` : ""}
-        </button>`;
-      }).join("");
-      return `<section class="tx-shelf">
-        <div class="tx-shelf-h"><button class="tx-shelfname" data-tier="${esc(t.id)}"${n ? "" : " disabled"}
-          ${landing ? "" : `aria-pressed="true"`}>${esc(t.label)}</button>
-          <span class="tx-silk">${t.roles.length} roles</span><span class="tx-chipn">${n}</span></div>
-        <div class="tx-blocks${landing ? "" : " tx-blocks-sm"}">${blocks}</div>
-      </section>`;
+    const landing = onLanding(q);
+    shelfEl.className = landing ? "tx-shelves" : "tx-roles";
+    if (tab !== "tech" || !(landing || F.t.length)) { shelfEl.innerHTML = ""; return; }
+    const rc = roleCounts(q);
+    const roles = (t) => t.roles.map((r) => {
+      const rid = `${t.id}/${r.id}`, on = F.r.includes(rid);
+      return rc.get(rid) || on ? `<li><button data-role="${esc(rid)}"${landing ? "" : ` aria-pressed="${on}"`}>${esc(r.label)}</button></li>` : "";
     }).join("");
+    shelfEl.innerHTML = landing
+      ? TIERS.map((t) => `<section><h2><button data-tier="${esc(t.id)}">${esc(t.label)}</button></h2><ul>${roles(t)}</ul></section>`).join("")
+      : `<ul aria-label="Narrow this shelf">${TIERS.filter((t) => F.t.includes(t.id)).map(roles).join("")}</ul>`;
   }
 
-  // Telling "nothing exists" apart from "you over-filtered" is the whole job of an empty
-  // state here: with four facets it is easy to reach zero and impossible to guess which
-  // one did it. So count the drop per facet and name the culprit.
+  // Tells "nothing exists" apart from "the filters hide it", and names the filter.
   function emptyHTML(q) {
-    if (!bankOn) return `<p class="tx-empty">No tool matches &ldquo;${esc(findEl.value.trim())}&rdquo;.</p>`;
-    let bySec = 0, byLang = 0, byKind = 0, byFacet = 0, base = 0;
+    const hid = new Map(), add = (k) => hid.set(k, (hid.get(k) || 0) + 1);
     for (const row of techRows) {
       if (q && !row.h.includes(q)) continue;
-      const b = bankOf(row.n); if (!b) continue;
-      base++;
-      // Same order paint() applies them in, so the counts add up to what is on screen.
-      if (!secOK(row)) { bySec++; continue; }
-      if (!langOK(b)) { byLang++; continue; }
-      if (!q && !kindOK(b)) { byKind++; continue; }
-      if (facetWeight(b) === null) byFacet++;
+      const b = bankOf(row.n);
+      if (!secOK(row)) add(label(secPick));
+      else if (!langOK(b)) add(LANGS[F.l]);
+      else if (!deepOK(row)) add("Deep dives");
+      else if (!q && !kindOK(b)) add(KINDS.find((k) => k.id === F.k).label);
+      else add(F.t.map(tierLabel).join(", "));
     }
-    if (!base) {
-      return `<p class="tx-empty">Nothing in the index matches &ldquo;${esc(findEl.value.trim())}&rdquo;.
-        Tools are stored exactly as their module writes them, so try a shorter fragment.</p>`;
-    }
-    const bits = [];
-    if (bySec) bits.push(`${bySec} by section`);
-    if (byFacet) bits.push(`${byFacet} by the problem area`);
-    if (byLang) bits.push(`${byLang} by language`);
-    if (byKind) bits.push(`${byKind} by kind`);
-    return `<p class="tx-empty">No match with these filters. ${bits.join(", ")} hidden.
-      <button class="ghost tx-widen" id="techWiden">Clear filters</button></p>`;
+    const what = q ? ` for &ldquo;${esc(findEl.value.trim())}&rdquo;` : "";
+    if (!hid.size) return `<p class="tx-none">No tool${what}. Try a shorter word.</p>`;
+    return `<p class="tx-none">Nothing${what} with these filters. ${[...hid].map(([k, n]) => `${esc(k)} hides ${n.toLocaleString()}`).join(", ")}.</p>
+      <button class="pill small" id="techWiden">Clear filters</button>`;
   }
 
-  // 2,987 tools appear in exactly ONE module. As rows they bury the tools people came
-  // for; as chips they stay findable and cost one line each. The chip IS the link -- a
-  // singleton's expansion would hold exactly one entry, so the disclosure is pure overhead.
-  function tailHTML(tail) {
-    if (!tail.length) return "";
-    return `<details class="tx-tail"${tailOpen ? " open" : ""}><summary>+ ${tail.length} mentioned once</summary>
-      <div class="tx-chipcloud">${tail.map(({ r, b, uses }) => {
-        const m = mods[uses[0][0]];
-        return `<button class="tx-chip tx-tailchip" data-p="${esc(techPath(m))}"
-          data-a="${esc(m.a[0] >= 0 ? idx.anchors[m.a[0]] : "")}"
-          title="${esc(techName(m))}${b && b.s ? ": " + b.s : ""}">${esc(r.n)}</button>`;
-      }).join("")}</div></details>`;
+  const BAND = { 1: "Built for this", 2: "Also does this", 3: "Loosely related" };
+  function toolRow({ r, uses, b }) {
+    const dd = deepOf.get(r.n);
+    const pages = dd === undefined ? uses : [uses.find((u) => u[0] === dd) || [dd, ""], ...uses.filter((u) => u[0] !== dd)];
+    const rows = pages.map((u) => pageRow(u, u[0] === dd));
+    const roles = b ? b.r.filter(([rid]) => roleTier.has(rid)).map(([rid]) =>
+      `<button class="tx-link" data-role="${esc(rid)}">${esc(roleTier.get(rid).r.label)}</button>`).join(", ") : "";
+    return `<details class="tx-item" data-n="${esc(r.n)}"${openRows.has(r.n) ? " open" : ""}>
+      <summary>${techLogo(r.n)}<span class="tx-name">${esc(r.n)}</span>
+        <span class="tx-sum">${esc(b ? b.s : (r.u[0] && r.u[0][1]) || "")}</span>${dd === undefined || F.d ? "" : `<span class="tx-deep">Deep dive</span>`}</summary>
+      <div class="tx-open">
+        ${b && b.d ? b.d.split("\n\n").map((p) => `<p>${esc(p).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`).join("") : ""}
+        ${rows.length ? `<ul class="tx-pages">${rows.slice(0, TECH_USES).join("")}</ul>` : ""}
+        ${rows.length > TECH_USES ? `<details class="tx-rest"><summary>${rows.length - TECH_USES} more pages</summary><ul class="tx-pages">${rows.slice(TECH_USES).join("")}</ul></details>` : ""}
+        ${!rows.length && r.x && r.x.length ? `<p>No page teaches it yet. These cover the same area.</p><ul class="tx-pages">${r.x.map((m) => pageRow([m])).join("")}</ul>` : ""}
+        ${roles ? `<p class="tx-meta">Found in ${roles}${b.l.includes("*") ? "" : `. For ${b.l.map((l) => LANGS[l] || l).map(esc).join(", ")}`}.</p>` : ""}
+        ${b && b.w ? `<p class="tx-meta"><a class="tx-link" href="${esc(b.w)}" target="_blank" rel="noopener">Official docs</a></p>` : ""}
+      </div></details>`;
   }
 
-  function paint() {
-    const q = findEl.value.trim().toLowerCase();
-    if (tab === "tech") {
-      let rows = techRows;
-      if (secPick !== "all") rows = rows.filter((r) => r.s.includes(secPick));
-      if (q) rows = rows.filter((r) => r.h.includes(q));
-      // Scope each row's uses to the active section ONCE, before slicing, because the
-      // order has to be computed from the same number the row prints. Filtering without
-      // re-sorting kept techRows' global count-desc order while showing the scoped count,
-      // so under Section=LLM the list read 5, 4, 3, 20, 3, 2 ... with LangSmith (20 in
-      // llm) fourth and vLLM (15) tenth, below Grafana (3).
-      let scoped = rows.map((r) => ({
-        r, b: bankOf(r.n),
-        uses: secPick === "all" ? r.u : r.u.filter((u) => secOf(u[0]) === secPick),
-      }));
-      // [BANK] facet narrowing. Kind is suspended while searching -- it is the only
-      // facet carrying a default the user never chose, so it must not silently hide
-      // a tool someone typed the name of.
-      if (bankOn) {
-        scoped = scoped.filter(({ b }) => b && langOK(b) && (q || kindOK(b)));
-        if (F.t.length || F.r.length) {
-          scoped = scoped.map((x) => ({ ...x, w: facetWeight(x.b) })).filter((x) => x.w !== null);
-          // Sort by how central the tool is to what you asked for, then by breadth.
-          // Under "db", PostgreSQL (built for it) outranks Redis (also does it) --
-          // which is the point of multi-label: Redis still appears, correctly placed.
-          scoped.sort((a, z) => a.w - z.w || z.uses.length - a.uses.length);
-        }
-      }
-      // techRows already arrives global-count desc and Array.sort is STABLE, so a single
-      // scoped-count key behaves as (scoped count, then repo-wide prominence). No
-      // comparator chain needed, and the unfiltered/unsearched case needs no sort at all.
-      // With a facet active the list is weight-MAJOR, because the band caption above each
-      // group claims it is. Ranking the whole list by name match instead re-emitted
-      // "Built for this / Also does this / Built for this ..." nine times across 26 rows,
-      // so the captions read as noise rather than as groups. Match rank stays, one key
-      // down -- which is where it belongs once you have said which area you are in.
-      if (q) scoped.sort((a, b) => ((a.w || 0) - (b.w || 0))
-        || matchRank(a.r.n, q) - matchRank(b.r.n, q) || b.uses.length - a.uses.length);
-      else if (secPick !== "all") scoped.sort((a, b) => b.uses.length - a.uses.length);
-      // With a language picked, 67% of the index is polyglot and matches it too, so the
-      // filter LOOKS like it did nothing. Sorting language-specific first makes the answer
-      // legible -- these N are actually Java's, the rest are infrastructure any language
-      // can call -- with the weight bands nesting inside. MUST run before the slice.
-      if (bankOn && F.l) {
-        scoped.sort((a, z) => (a.b.l.includes(F.l) ? 0 : 1) - (z.b.l.includes(F.l) ? 0 : 1)
-                           || ((a.w || 1) - (z.w || 1))
-                           || (q ? matchRank(a.r.n, q) - matchRank(z.r.n, q) : 0)
-                           || z.uses.length - a.uses.length);
-      }
-      // Split the single-module tail out of the main list. Only when a facet is active:
-      // on the unfiltered landing there is no "main list" for it to be crowding out.
-      let tail = [];
-      if (bankOn && (F.t.length || F.r.length || q)) {
-        const core = [], rest = [];
-        for (const x of scoped) (x.uses.length === 1 ? rest : core).push(x);
-        // ...unless the core is thin, in which case hiding the tail is the bigger sin.
-        if (core.length >= 8) { tail = rest; scoped = core; }
-      }
-      const slice = scoped.slice(0, shown.tech);
-      countEl.textContent = scoped.length
-        ? (q ? `${scoped.length} match${scoped.length === 1 ? "" : "es"}`
-             : `${slice.length} of ${scoped.length} tool${scoped.length === 1 ? "" : "s"}`)
-        : "no matches";
-      const BAND = { 1: "Built for this", 2: "Also does this", 3: "Loosely related" };
-      let lastBand = null, lastLangBand = null;
-      listEl.innerHTML = scoped.length ? slice.map(({ r, uses, b, w }) => {
-        // "Redis 5/29" vs "LangSmith 20/20" is the whole story the section filter can
-        // tell: one is a general tool that turns up in LLM work, the other is an LLM tool.
-        const all = uses.length < r.u.length ? `<span class="tx-count-all">/${r.u.length}</span>` : "";
-        // A band caption, printed once when the weight changes. This is what turns
-        // multi-membership from noise into information: under "db" Redis appears under
-        // "Also does this", which reads as a fact about Redis rather than a bad result.
-        let head = "";
-        if (F.l) {
-          const own = b && b.l.includes(F.l);
-          if (own !== lastLangBand) {
-            lastLangBand = own; lastBand = null;
-            head += `<h3 class="tx-band tx-langband">${own ? esc(F.l) + "-specific" : "Works with any language"}</h3>`;
-          }
-        }
-        if (w && w !== lastBand) { lastBand = w; head += `<h3 class="tx-band">${BAND[w]}</h3>`; }
-        // Every role the tool carries, not just the matched ones -- the out-of-facet
-        // ones are how you discover that your cache is also a message broker.
-        const badges = b ? b.r.map(([rid, rw]) => {
-          const rt = roleTier.get(rid); if (!rt) return "";
-          const hit = F.r.includes(rid) || F.t.includes(rid.split("/")[0]);
-          // aria-pressed, because the badge IS the filter control -- the .on class alone
-          // announced nothing, so a screen reader read a plain button that did not say
-          // it was a toggle or which way it was set.
-          return `<button class="tx-role${hit ? " on" : ""}${rw === 3 ? " tx-role-weak" : ""}"
-            data-role="${esc(rid)}" aria-pressed="${hit}" title="${esc(rt.t.label)}">${esc(rt.r.label)}</button>`;
-        }).join("") : "";
-        const dd = deepFor(r);
-        const rowUses = dd ? [uses.find((u) => u[0] === dd.i) || [dd.i, ""], ...uses.filter((u) => u[0] !== dd.i)] : uses;
-        const langTag = b && !b.l.includes("*")
-          ? `<span class="tx-lang">${b.l.map(esc).join(" / ")}</span>` : "";
-        return `${head}<details class="tx-item${b ? " tx-item2" : ""}" data-n="${esc(r.n)}"${openRows.has(r.n) ? " open" : ""}>
-          <summary>
-            ${techLogo(r.n)}
-            <span class="tx-main">
-              <span class="tx-line1">
-                <span class="tx-name">${esc(r.n)}</span>${dd ? `<span class="tx-deep">Deep dive</span>` : ""}${langTag}
-                <span class="tx-dots">${[...new Set(uses.map((u) => secOf(u[0])))].map(secChip).join("")}</span>
-                ${r.u.length ? `<span class="tx-count">${uses.length}${all}</span>` : ""}
-              </span>
-              ${b ? `<span class="tx-sum">${esc(b.s)}</span><span class="tx-roles">${badges}</span>` : ""}
-            </span>
-          </summary>
-          ${b && b.d ? `<div class="tx-desc">${b.d.split("\n\n").map((para) =>
-            `<p>${esc(para).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`).join("")}</div>` : ""}
-          ${b && b.w ? `<p class="tx-ext"><a class="ghost" href="${esc(b.w)}" target="_blank" rel="noopener">Official docs</a></p>` : ""}
-          ${rowUses.length ? `<ul class="tx-uses">${rowUses.map((u) => useRow(u, dd && dd.i)).join("")}</ul>`
-            : r.x && r.x.length ? `<p class="tx-learn">No module teaches it yet. Modules on the same area:</p>
-          <ul class="tx-uses">${r.x.map((m) => useRow([m])).join("")}</ul>` : ""}
-        </details>`;
-      }).join("") + (scoped.length > slice.length
-        ? `<button class="ghost tx-more" data-more="tech">Show ${Math.min(TECH_PAGE, scoped.length - slice.length)} more</button>` : "") + tailHTML(tail)
-        : emptyHTML(q);
-    } else {
-      let rows = tradeRows;
-      if (secPick !== "all") rows = rows.filter((r) => r.sec === secPick);
-      if (q) rows = rows.filter((r) => r.h.includes(q));
-      const slice = rows.slice(0, shown.trade);
-      countEl.textContent = rows.length
-        ? `${slice.length} of ${rows.length} table${rows.length === 1 ? "" : "s"}`
-        : "no matches";
-      listEl.innerHTML = rows.length ? slice.map(({ t, m, sec }) => {
-        const anchor = m.a[1] >= 0 ? idx.anchors[m.a[1]] : "";
-        const cols = Math.max(t.h.length, ...t.r.map((r) => r.length));
-        const head = Array.from({ length: cols }, (_, c) => `<th>${esc(t.h[c] || "")}</th>`).join("");
-        const body = t.r.map((r) => `<tr>${Array.from({ length: cols }, (_, c) =>
-          c === 0 ? `<th scope="row">${esc(r[0] || "")}</th>` : `<td>${esc(r[c] || "-")}</td>`).join("")}</tr>`).join("");
-        return `<div class="tr-card" style="--tile-accent:${accentOf(sec)}">
-          <button class="tr-head" data-p="${esc(techPath(m))}" data-a="${esc(anchor)}">
-            <span class="tx-dot"></span>
-            <span class="tr-mod">${esc(techName(m))}</span>
-            <span class="tr-sec">${esc(label(sec))}</span>
-            <span class="tr-go">Open &sect;Tradeoffs &rarr;</span>
-          </button>
-          <div class="tr-scroll"><table class="tr-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
-        </div>`;
-      }).join("") + (rows.length > slice.length
-        ? `<button class="ghost tx-more" data-more="trade">Show ${Math.min(TRADE_PAGE, rows.length - slice.length)} more</button>` : "")
-        : `<p class="tx-empty">No tradeoff table matches &ldquo;${esc(findEl.value.trim())}&rdquo;.</p>`;
-    }
+  function paintTools(q) {
+    if (onLanding(q)) { listEl.innerHTML = ""; el("#techCount").textContent = ""; return; }
+    let rows = techRows.filter((r) => secOK(r) && deepOK(r) && (!q || r.h.includes(q)))
+      .map((r) => ({ r, b: bankOf(r.n), uses: secPick === "all" ? r.u : r.u.filter((u) => secOf(u[0]) === secPick) }));
+    // Kind has a default nobody chose, so it must not hide a tool someone typed by name.
+    if (bankOn) rows = rows.filter(({ b }) => b && langOK(b) && (q || kindOK(b)));
+    if (F.t.length) rows = rows.map((x) => ({ ...x, w: facetWeight(x.b) })).filter((x) => x.w !== null);
+    // Two in three tools work with any language, so the language's own tools come first.
+    const own = (x) => (F.l && !x.b.l.includes(F.l) ? 1 : 0);
+    if (q) rows.forEach((x) => { x.m = matchRank(x.r.n, q); });
+    rows.sort((a, z) => own(a) - own(z) || (a.w || 0) - (z.w || 0) || (a.m || 0) - (z.m || 0) || z.uses.length - a.uses.length);
+    let last = "";
+    const html = rows.slice(0, shown.tech).map((x) => {
+      const head = [F.l && (own(x) ? "Any language" : `Made for ${LANGS[F.l]}`), x.w && BAND[x.w]].filter(Boolean).join(", ");
+      const h2 = head !== last ? `<h2 class="h2">${esc(head)}</h2>` : "";
+      last = head;
+      return h2 + toolRow(x);
+    }).join("");
+    const loose = F.d && !F.t.length && !F.l ? looseDeep.filter((i) => (secPick === "all" || secOf(i) === secPick)
+      && (!q || techName(mods[i]).toLowerCase().includes(q))) : [];
+    el("#techCount").textContent = `${rows.length} tool${rows.length === 1 ? "" : "s"}`;
+    listEl.innerHTML = (html || (loose.length ? "" : emptyHTML(q)))
+      + (rows.length > shown.tech ? moreBtn : "")
+      + (loose.length ? `<h2 class="h2">More deep dives</h2><ul class="tx-pages">${loose.map((i) => pageRow([i])).join("")}</ul>` : "");
   }
-  // Re-rendering replaces the very node you just activated, so focus fell to <body>:
-  // a keyboard user lost their place on every chip press, every select, and every
-  // "Show more" -- and that button takes 37 presses to reach the end of the index.
-  // Re-point focus at the replacement, matched by the same data attribute or id.
-  function focusKey() {
-    const e = document.activeElement;
-    if (!e || e === document.body || !e.closest) return null;
-    const host = e.closest("#techFacets, #techCrumb, #techShelf, #techList");
-    if (!host) return null;                        // the search box is never re-rendered
-    const d = e.dataset || {};
-    const sel = d.tier ? `[data-tier="${d.tier}"]`
-      : d.role ? `[data-role="${d.role}"]`
-      : e.id ? `#${e.id}`
-      : e.classList.contains("tx-more") ? ".tx-more" : null;
-    return sel ? { host: "#" + host.id, sel } : null;
+
+  function paintTables(q) {
+    const rows = tradeRows.filter((r) => (secPick === "all" || r.sec === secPick) && (!q || r.h.includes(q)));
+    el("#techCount").textContent = `${rows.length} table${rows.length === 1 ? "" : "s"}`;
+    listEl.innerHTML = rows.slice(0, shown.trade).map(({ t, m, sec }) => {
+      const cols = Array.from({ length: Math.max(t.h.length, ...t.r.map((r) => r.length)) }, (_, c) => c);
+      return `<section class="tr-one"><h2><button data-p="${esc(techPath(m))}" data-a="${esc(m.a[1] >= 0 ? idx.anchors[m.a[1]] : "")}">${esc(techName(m))}</button></h2>
+        <p>${esc(label(sec))}</p>
+        <div class="tr-scroll" tabindex="0" role="group" aria-label="${esc(techName(m))} table"><table><thead><tr>${cols.map((c) => `<th scope="col">${esc(t.h[c] || "")}</th>`).join("")}</tr></thead>
+        <tbody>${t.r.map((r) => `<tr>${cols.map((c) => c ? `<td>${esc(r[c] || "")}</td>` : `<th scope="row">${esc(r[0] || "")}</th>`).join("")}</tr>`).join("")}</tbody></table></div></section>`;
+    }).join("") + (rows.length > shown.trade ? moreBtn : "")
+      || `<p class="tx-none">No table${q ? ` for &ldquo;${esc(findEl.value.trim())}&rdquo;` : ""}${secPick === "all" ? "" : ` in ${esc(label(secPick))}`}.</p>${
+        secPick === "all" ? "" : `<button class="pill small" id="techWiden">Clear filters</button>`}`;
   }
-  function refocus(k) {
-    // Only when the re-render is what dropped focus -- never steal it from elsewhere.
-    if (!k || document.activeElement !== document.body) return;
-    const n = (el(k.host) || app).querySelector(k.sel) || app.querySelector(k.sel);
-    if (n && !n.disabled) n.focus({ preventScroll: true });
-  }
-  // paint() renders the results; the facet chips and the tier shelf are their own
-  // surfaces because their counts depend on the OTHER facets, not on the result slice.
+  const moreBtn = `<button class="pill small tx-more" id="techMore">Show more</button>`;
+
+  function paint() { (tab === "tech" ? paintTools : paintTables)(findEl.value.trim().toLowerCase()); }
   function repaint() {
-    const k = focusKey();
-    const q = findEl.value.trim().toLowerCase();
-    renderFacets(q); renderShelf(q); paint();
-    el("#techDeep").hidden = !!q || secPick !== "all" || F.t.length > 0 || F.r.length > 0 || !!F.l || F.k !== defaultKind;
-    refocus(k);
-  }
-  function toggle(list, v) {
-    const i = list.indexOf(v);
-    if (i >= 0) list.splice(i, 1); else list.push(v);
-  }
-  function onFacetClick(e) {
-    const allBtn = e.target.closest("[data-tier='']");
-    if (allBtn) { F.t = []; F.r = []; writeFacets(); repaint(); return; }
-    const tierBtn = e.target.closest("[data-tier]"), roleBtn = e.target.closest("[data-role]");
-    if (!tierBtn && !roleBtn) return;
-    if (tierBtn) {
-      toggle(F.t, tierBtn.dataset.tier);
-      // Dropping a tier must drop its roles too, or an invisible role chip keeps
-      // filtering and the screen looks broken for a reason nothing on it explains.
-      F.r = F.r.filter((rid) => F.t.includes(rid.split("/")[0]));
-    } else {
-      const rid = roleBtn.dataset.role, tid = rid.split("/")[0];
-      if (!F.t.includes(tid)) F.t.push(tid);      // a role always shows its tier as active
-      toggle(F.r, rid);
-    }
     shown = { tech: TECH_PAGE, trade: TRADE_PAGE };
-    writeFacets(); repaint();
+    const q = findEl.value.trim().toLowerCase();
+    renderHead(q); renderShelf(q); paint();
   }
-  if (bankOn) {
-    facetEl().addEventListener("click", onFacetClick);
-    shelfEl().addEventListener("click", onFacetClick);
-    el(".tx-bar").addEventListener("change", (e) => {
-      if (e.target.id === "techLang") F.l = e.target.value;
-      else if (e.target.id === "techKind") F.k = e.target.value;
-      else return;
-      shown = { tech: TECH_PAGE, trade: TRADE_PAGE };
-      writeFacets(); repaint();
-    });
-    el("#techCrumb").addEventListener("click", (e) => {
-      if (e.target.closest(".crumb-seg[data-route]")) { go(e.target.closest(".crumb-seg").dataset.route); return; }
-      if (!e.target.closest("#techClearTop")) return;
-      F = { t: [], r: [], l: "", k: defaultKind };
-      writeFacets(); repaint();
-    });
+  // A repaint drops the pressed node, so each caller names where focus lands.
+  function openShelf(t, r) {
+    F.t = t; F.r = r; findEl.value = "";
+    writeFacets(true); repaint();
+    scrollTo(0, 0); el("#techTitle").focus({ preventScroll: true });
   }
-  // Facets restore from localStorage, so the URL must be re-synced on FIRST paint too.
-  // Without this a reopened screen showed "#/tech" while rendering a filtered view --
-  // the address bar lied, and copying the link handed someone a different screen.
-  if (bankOn) writeFacets();
+  function clearFilters() {
+    F = { ...F, l: "", k: defaultKind, d: "" };
+    secPick = "all"; safeSet("sd_tech_sec", secPick);
+    writeFacets(); repaint(); findEl.focus({ preventScroll: true });
+  }
+
+  writeFacets();       // stored facets must show in the address bar on the first paint too
   repaint();
 
-  // One delegated listener for the whole list: a tech row fans out to ~4,000 buttons
-  // across paging, and binding each one would cost more than the render.
-  listEl.addEventListener("click", (e) => {
-    const more = e.target.closest(".tx-more");
-    if (more) {
-      const k = focusKey();
-      shown[more.dataset.more] += more.dataset.more === "tech" ? TECH_PAGE : TRADE_PAGE;
-      paint(); refocus(k); return;
-    }
-    if (e.target.closest("#techWiden")) {
-      // The escape hatch clears everything the message just blamed -- including the
-      // section, which lives in the top bar and is otherwise the one culprit this
-      // button named and then left switched on.
-      F = { t: [], r: [], l: "", k: defaultKind }; findEl.value = "";
-      secPick = "all"; safeSet("sd_tech_sec", secPick);
-      const sel = el("#techSec"); if (sel) sel.value = "all";
-      writeFacets(); repaint(); return;
-    }
-    const roleBadge = e.target.closest(".tx-role");
-    if (roleBadge) { onFacetClick(e); return; }   // a badge in a row is a filter control
-    const go = e.target.closest("[data-p]");
-    if (!go) return;
-    reader.back = [];
-    openReaderPath(go.dataset.p, null, null, go.dataset.a || null);
+  findEl.addEventListener("input", repaint);
+  el("#techLede").addEventListener("click", (e) => { if (e.target.id === "techHome") openShelf([], []); });
+  el("#techClear").addEventListener("click", clearFilters);
+  el(".tx-sels").addEventListener("change", ({ target: { id, value, checked } }) => {
+    if (id === "techSec") { secPick = value; safeSet("sd_tech_sec", secPick); }
+    else if (id === "techTier") { F.t = value ? [value] : []; F.r = []; }
+    else if (id === "techLang") F.l = value;
+    else if (id === "techKind") F.k = value;
+    else F.d = checked ? "1" : "";
+    writeFacets(); repaint();
   });
-  // `toggle` does not bubble, so this listens in the capture phase. It is the only
-  // record of which rows are expanded, since every repaint rebuilds the markup.
-  listEl.addEventListener("toggle", (e) => {
-    const d = e.target;
-    if (!d.classList) return;
-    if (d.classList.contains("tx-item") && d.dataset.n) {
-      if (d.open) openRows.add(d.dataset.n); else openRows.delete(d.dataset.n);
-    } else if (d.classList.contains("tx-tail")) tailOpen = d.open;
+  shelfEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const rid = b.dataset.role;
+    if (!rid) { openShelf([b.dataset.tier], []); return; }
+    if (!b.hasAttribute("aria-pressed")) { openShelf([rid.split("/")[0]], [rid]); return; }
+    // One role at a time; Cmd, Ctrl or Shift adds or drops one.
+    const others = F.r.filter((x) => x !== rid);
+    F.r = [...(e.metaKey || e.ctrlKey || e.shiftKey ? others : []), ...(F.r.includes(rid) ? [] : [rid])];
+    writeFacets(); repaint();
+    shelfEl.querySelector(`[data-role="${rid}"]`)?.focus({ preventScroll: true });
+  });
+  listEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.id === "techMore") {
+      const at = tab === "tech" ? ".tx-item > summary" : ".tr-one button", n = shown[tab];
+      shown[tab] += tab === "tech" ? TECH_PAGE : TRADE_PAGE;
+      paint();
+      listEl.querySelectorAll(at)[n]?.focus({ preventScroll: true });
+    } else if (b.id === "techWiden") { F.t = []; F.r = []; clearFilters(); }
+    else if (b.dataset.role) openShelf([b.dataset.role.split("/")[0]], [b.dataset.role]);
+    else if (b.dataset.p) { reader.back = []; openReaderPath(b.dataset.p, null, null, b.dataset.a || null); }
+  });
+  // `toggle` does not bubble, so listen in the capture phase.
+  listEl.addEventListener("toggle", ({ target: d }) => {
+    if (d.dataset.n) openRows[d.open ? "add" : "delete"](d.dataset.n);
   }, true);
-  document.querySelectorAll(".tx-deepcard").forEach((b) => b.addEventListener("click", () => {
-    reader.back = [];
-    openReaderPath(b.dataset.p, null, null);
-  }));
-  document.querySelectorAll("[data-txtab]").forEach((b) => b.addEventListener("click", () => {
+  el(".tx-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-txtab]");
+    if (!b) return;
     tab = b.dataset.txtab;
     safeSet("sd_tech_tab", tab);
-    document.querySelectorAll("[data-txtab]").forEach((o) => {
-      const on = o.dataset.txtab === tab;
-      o.classList.toggle("on", on);
-      o.setAttribute("aria-checked", String(on));
-    });
-    // repaint, not paint: the facet row and the tier shelf belong to the technology
-    // tab only, and paint() alone left both standing over the tradeoff cards.
+    document.querySelectorAll("[data-txtab]").forEach((o) => o.setAttribute("aria-checked", String(o === b)));
+    el(".tx-tabs")._radioSync();
     repaint();
-  }));
-  // Both of these change what the chip counts mean, so both go through repaint():
-  // paint() alone left the shelf sitting above the search results with repo-wide
-  // counts, and left "Databases 211" on screen while 7 tools matched the query.
-  el("#techSec").addEventListener("change", (e) => { secPick = e.target.value; safeSet("sd_tech_sec", secPick); repaint(); });
-  findEl.addEventListener("input", () => { shown = { tech: TECH_PAGE, trade: TRADE_PAGE }; repaint(); });
+  });
 }
 
 /* ---------- Study section: rack, topology, inspector ---------- */
