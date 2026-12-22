@@ -68,18 +68,20 @@
     return { nodes, edges, groups, dir: FLOW[db.getDirection?.()] };
   }
 
-  const GOOD = /success|succeed|(?<!in|auto)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|ready$|^ok$/i;
+  const GOOD = /success|succeed|(?<!in|auto)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|(?<!not ?)ready$|^ok$/i;
   const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blost\b|\bloses?\b|(data|packet|message) loss|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|timed?.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
   // A link that is one of several ways out takes the red or the green of its end when the words at its end or on it say failure or success.
   const YES = /^(yes|true)\b(?!\s+[a-z])/i, NO = /^(no|false)\b(?!\s+[a-z])/i;   // no green on a "no", no red on a "yes"
-  const PASS = /^(pass(es|ed)?|ok|valid|allow(ed)?|accept(ed)?|hit)\b/i;
+  const PASS = /^(pass(es|ed)?(?! (along|on|through)\b)|ok|valid|allow(ed)?|accept(ed)?|hit)\b/i;
   function outcomes(nodes, edges) {
     const at = new Map(nodes.map((n) => [n.id, n])), out = Map.groupBy(edges, (e) => e.from);
-    for (const e of edges) {
+    const forks = edges.filter((e) => PICTURED.has(at.get(e.from)?.shape) && out.get(e.from).length > 1);
+    for (const e of forks) {
       const from = at.get(e.from), { hue, label = "" } = at.get(e.to) || {}, good = GOOD.test(e.label) || PASS.test(e.label), bad = FAIL.test(e.label);
-      if (!from || !PICTURED.has(from.shape) || from.hue === hue || out.get(e.from).length < 2) continue;
+      if (from.hue === hue) continue;
       if (hue === "red" ? (bad || FAIL.test(label)) && !good && !YES.test(e.label) : hue === "green" && from.shape === "decision" && (good || GOOD.test(label)) && !bad && !NO.test(e.label)) e.hue = hue;
     }
+    if (edges.some((e) => e.hue === "red")) for (const e of forks) if (at.get(e.to)?.hue === "red" && at.get(e.from).hue !== "red" && !GOOD.test(e.label) && !PASS.test(e.label)) e.hue = "red";   // all ways to a failure look the same
   }
 
   // Three or more equal choices share one colour: a red or a green one would read as the wrong or the right answer.
@@ -665,7 +667,7 @@
     }
     return Object.assign(lines, { first: parts[0].length, deep: parts.reduce((n, p) => n + p.deep, 0) });
   }
-  const entry = (above, line) => !/[,:(+&/-]$/.test(above) && !JOIN.test(above.split(" ").at(-1)) && /^([^a-z(+&/]|[a-z]\w*[._(@=])/.test(line) && !/^[A-Z]{2,}\b/.test(line);
+  const entry = (above, line) => !/[,:(+&/-]$|\([^)]*$/.test(above) && !/^-/.test(line) && !JOIN.test(above.split(" ").at(-1)) && /^([^a-z(+&/]|[a-z]\w*[._(@=])/.test(line) && !/^[A-Z]{2,}\b/.test(line);
 
   // Authors also break one sentence or a plain list over lines. So a first line is a title only when the next line looks like detail,
   // or when it could be a title and most of the boxes in the drawing have one.
@@ -730,7 +732,7 @@
       list.forEach((i) => { ends[i][end] = port; });
     };
     const split = (end, pick) => Map.groupBy(edges.keys().filter((i) => !edges[i].back && edges[i].from !== edges[i].to && !edges[i].cards.some(Boolean) && pick(edges[i], i)),
-      (i) => `${edges[i][end]}\0${edges[i].line}\0${edges[i][end === "from" ? "start" : "end"]}`).values();
+      (i) => `${edges[i][end]}\0${edges[i].line}\0${edges[i].start}\0${edges[i].end}`).values();   // a two-way line does not join a one-way line
     for (const list of split("from", () => true)) join(list, "from");
     for (const list of split("to", (e, i) => ends[i].from === e.from && e.line !== "dotted")) join(list, "to");
     edges.forEach((e, i) => ["from", "to"].forEach((end) => {
@@ -928,10 +930,10 @@
     });
   }
 
-  // Links with the same head that reach a node side by side end in one point.
+  // Links with the same heads that reach a node side by side end in one point.
   function gather(d, m) {
     const at = new Map(d.nodes.map((n) => [n.id, n]));
-    const kind = (e) => { const [p, q] = ahead(e, 1), up = Math.abs(p.x - q.x) < 0.5; return [e.to, e.end, up, Math.round(up ? p.y : p.x), Math.sign(up ? q.y - p.y : q.x - p.x)].join("\0"); };
+    const kind = (e) => { const [p, q] = ahead(e, 1), up = Math.abs(p.x - q.x) < 0.5; return [e.to, e.start, e.end, up, Math.round(up ? p.y : p.x), Math.sign(up ? q.y - p.y : q.x - p.x)].join("\0"); };
     for (const list of Map.groupBy(d.edges.filter((e) => movable(e) && at.has(e.to) && !e.cards.some(Boolean)), kind).values()) {
       const [p, q] = ahead(list[0], 1), k = Math.abs(p.x - q.x) < 0.5 ? "x" : "y", ends = list.map((e) => ahead(e, 1)[0][k]), low = Math.min(...ends), high = Math.max(...ends);
       const straight = list.filter((e) => e.routes[0].length === 2), node = at.get(list[0].to);

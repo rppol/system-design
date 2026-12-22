@@ -437,3 +437,14 @@ test("a line into a group passes beside its title", async () => {
   const { t, x } = await inPage(svg, (root) => { const t = root.querySelector('[data-g="G"] text').getBBox(), p = root.querySelector('path[data-e="0"]'); return { t: { x0: t.x, x1: t.x + t.width }, x: p.getPointAtLength(p.getTotalLength()).x }; });
   assert.ok(x < t.x0 - 4 || x > t.x1 + 4, JSON.stringify({ t, x }));
 });
+
+test("every way to a failure is red when one is", async () => {
+  const { edges } = await model('flowchart LR\n  classDef bad fill:#e06c75\n  a{"in stock?"} -->|"low stock"| b["OUT"]\n  a -->|"yes"| c{"charged?"}\n  c -->|"charge fails"| d["ERR"]\n  c -->|"yes"| e["done"]\n  class b,d bad');
+  assert.deepEqual(edges.map((e) => e.hue || ""), ["red", "", "red", ""]);
+});
+
+test("a one-way line does not end where a two-way line ends", async () => {
+  const svg = await page.evaluate(async (src) => (await DIA_graph(src, { width: 900, dir: "LR" })).svg, "flowchart LR\n  a[App] --> e[Envoy]\n  b[Other Envoy] <-->|mTLS| e");
+  const tips = [...svg.matchAll(/<path data-e="\d+"[^>]* d="([^"]+)"/g)].map((m) => m[1].match(/-?[\d.]+/g).slice(-2).join());
+  assert.equal(new Set(tips).size, 2, tips.join(" | "));
+});
