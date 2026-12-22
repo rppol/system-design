@@ -2931,7 +2931,7 @@ function comboMult() { return state.combo >= 5 ? 3 : state.combo >= 3 ? 2 : 1; }
 function settle() { state.readyAt = performance.now() + 300; }
 const settling = () => state.inQuiz && performance.now() < (state.readyAt || 0);
 app.addEventListener("click", (e) => {
-  if (settling()) { e.preventDefault(); e.stopPropagation(); }
+  if (e.detail && settling()) { e.preventDefault(); e.stopPropagation(); }   // detail is 0 for a key
 }, true);
 
 function renderCurrent() { state.mode === "flash" ? renderCard() : renderQuestion(); }
@@ -8523,7 +8523,6 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { if (!e.defaultPrevented) guardedNav(() => go(quizExitRoute())); return; }
 
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.repeat && settling()) { e.preventDefault(); return; }
   // Enter and Space on a focused control belong to that control.
   if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, summary, a")) return;
   const press = (sel) => { const b = el(sel); if (b) { e.preventDefault(); b.click(); } };
