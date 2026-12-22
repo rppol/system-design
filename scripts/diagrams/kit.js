@@ -14,8 +14,10 @@
   window.DIA_draw = async (src, options) => window[`DIA_${await family(src)}`](src, options);
   window.DIA_model = async (src) => window[`DIA_${await family(src)}Model`](src);
 
+  let last = {};   // one source is drawn at several widths in a row. Keep only the type: reading a timeline changes its parsed data
   async function family(src) {
-    const { type } = await parse(src);
+    if (last.src !== src) last = { src, type: (await parse(src)).type };
+    const { type } = last;
     return /^(flowchart|state|class)/.test(type) ? "graph" : type === "sequence" ? "sequence" : "chart";
   }
 
@@ -55,8 +57,8 @@
   let pen;
   function measure(s, size, weight = 400) {
     pen ??= document.createElement("canvas").getContext("2d");
-    pen.font = `${weight} ${size}px ${FONT}`;
-    pen.wordSpacing = `${SPACE}px`;
+    const font = `${weight} ${size}px ${FONT}`;
+    if (pen.set !== font) { pen.font = pen.set = font; pen.wordSpacing = `${SPACE}px`; }   // setting a font is slower than the measurement
     const lost = s.match(NO_GLYPH)?.length || 0;
     return pen.measureText(lost ? s.replace(NO_GLYPH, "") : s).width + lost * size * 1.05;
   }

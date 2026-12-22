@@ -210,3 +210,11 @@ test("a box named after a product shows its logo beside the label, a state does 
   assert.deepEqual(await faults(svg), { n: 0, why: [] });
   assert.doesNotMatch((await draw("stateDiagram-v2\n[*] --> Redis")).svg, /<svg .*<svg /);
 });
+
+test("a drawing does not depend on the sizes drawn before it", async () => {
+  const src = 'flowchart LR\nsubgraph S["Group"]\nA[Read the request] --> B{Is it cached?}\nend\nB -->|yes| C[Answer] --> D[Log the call]\nB -->|no| E[Ask the store] --> D';
+  const alone = await draw(src, "RIGHT", 588);
+  await draw("flowchart LR\nX --> Y");
+  await draw(src, "DOWN", 358); await draw(src, "RIGHT", 900);
+  assert.deepEqual(await draw(src, "RIGHT", 588), alone);
+});

@@ -18,8 +18,10 @@
     return { nodes, groups, edges: edges.filter((e) => e.line !== "hidden").map((e) => ({ ...e, cards: e.cards.filter(Boolean) })) };
   };
 
+  let last = {};   // one source is drawn at several widths in a row
   window.DIA_graph = async (src, { dir, width, id }) => {
-    const d = await fit({ ...scopes(await read(src)), seen: new Map() }, null, dir, width);
+    if (last.src !== src) last = { src, m: { ...scopes(await read(src)), seen: new Map(), laid: new Map() } };
+    const d = await fit(last.m, null, dir, width);
     seat(d);
     return { svg: await paint(d, id), cost: Math.ceil(d.cost), w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.edges.some((e) => e.tags.length) || d.nodes.some((n) => n.node.shape === "class" || n.node.shape === "note") ? EDGE : d.groups.some((g) => g.lines.length) ? TITLE : NODE };
   };
@@ -79,7 +81,24 @@
   }
 
   // ---------- layout ----------
-  const elk = new ELK();
+  // ELK's worker answers through timers, which take longer than the layout. Its dispatcher answers at once.
+  const engine = new ELK().worker.worker;
+  function ask(data) {
+    let answer;
+    engine.onmessage = (m) => { answer = m.data; };
+    engine.dispatcher.saveDispatch({ data });
+    if (answer.error) throw new Error(answer.error.message || "ELK failed");
+    return answer.data;
+  }
+  ask({ cmd: "register", algorithms: ["layered"] });
+
+  const OURS = new Set(["edge", "node", "group", "body"]);
+  function layout(m, graph) {
+    const key = JSON.stringify(graph, (k, v) => (OURS.has(k) ? undefined : v));
+    if (!m.laid.has(key)) m.laid.set(key, collect(ask({ cmd: "layout", graph })));
+    return m.laid.get(key);
+  }
+
   const FLOW = { LR: "RIGHT", RL: "LEFT", TB: "DOWN", TD: "DOWN", BT: "UP" };
   const CROSS = { RIGHT: "DOWN", LEFT: "DOWN", DOWN: "RIGHT", UP: "RIGHT" };
 
@@ -137,9 +156,9 @@
     const nested = ids.some((id) => m.kids.has(id)), tangled = ids.some((id) => m.open.has(id));
     let win = null, fault;
     const run = async (plan) => {
-      const d = await (plan.outline ? outline(m, ids, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
-      if (!d) return null;
-      d.fit = Math.min(1, width / d.w); d.cost = d.h * (plan.cost || 1);
+      const found = await (plan.outline ? outline(m, ids, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
+      if (!found) return null;
+      const d = { ...found, fit: Math.min(1, width / found.w), cost: found.h * (plan.cost || 1) };   // a layout can serve two plans
       const gain = win && win.cost - d.cost;
       if (!win || d.fit > win.fit + 0.01 || (d.fit > win.fit - 0.01 && (gain > 6 || (gain > -6 && wire(d) < wire(win) * 0.95)))) win = d;
       return d;
@@ -210,7 +229,7 @@
         ].filter(Boolean),
       });
     });
-    return collect(await elk.layout(root));
+    return layout(m, root);
   }
 
   // A tree as an indented list: children below their parent, each on a branch of its trunk.
