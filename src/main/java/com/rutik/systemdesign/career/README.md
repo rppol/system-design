@@ -28,6 +28,12 @@ The build reads the pages and their order from the links in this list.
 - [AI: new graduate](ai/entry.md)
 - [AI: new graduate to mid](ai/mid.md)
 - [AI: mid to senior](ai/senior.md)
+- [ML: new graduate](ml/entry.md)
+- [ML: new graduate to mid](ml/mid.md)
+- [ML: mid to senior](ml/senior.md)
+- [SRE, DevOps, and platform: new graduate](sre/entry.md)
+- [SRE, DevOps, and platform: new graduate to mid](sre/mid.md)
+- [SRE, DevOps, and platform: mid to senior](sre/senior.md)
 - [Forward deployed engineer](side/forward_deployed.md)
 - [Mobile](side/mobile.md)
 - [Staff](top/staff.md): one page for every track
