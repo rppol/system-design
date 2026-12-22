@@ -226,7 +226,7 @@ function mountInPage(items, width) {
     n.className = "mermaid";
     col.replaceChildren(n);
     if (asset.views && !window.mmKey) { const v = asset.views[first]; n.innerHTML = v.svg; n.firstChild.style.width = `${Math.min(v.w, width)}px`; n.dataset.mmVariant = first; }
-    else injectPrerendered(n, asset);
+    else injectPrerendered(n, asset.views ? asset : { ...asset, d0: asset.d0 || [600, 400] });   // two old sankey drawings have no stored size
     const b = n.querySelector("svg").getBoundingClientRect();
     return { shown: +n.dataset.mmVariant, used: Math.round(b.width), h: Math.round(b.height), scroll: n.scrollWidth > n.clientWidth + 4 };
   });

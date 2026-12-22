@@ -122,16 +122,18 @@
     if (rows.length < 2) return "";
     const x = rows.map(({ b }) => b.x + b.width / 2), y = rows.map(({ b }) => -b.y - b.height / 2), v = rows.map((r) => (log ? Math.log(r.v[0]) : r.v[0]));
     if (rows[0].v.length === 2) return follows(v, x) && follows(rows.map((r) => r.v[1]), y) ? "" : "a point is not at its x and y";
-    const tag = rows[0].el.tagName;
-    const size = tag === "circle" ? (even(y) && !even(x) ? x : y)
-      : tag === "rect" ? rows.map(({ b }) => (rows.every((r) => Math.abs(r.b.x - rows[0].b.x) < 1) ? b.width : b.height))
-      : rows.map(({ el }) => (getComputedStyle(el).fill === "none" ? parseFloat(getComputedStyle(el).strokeWidth) : el.getTotalLength()));   // the outline of a pie slice grows with its angle
-    return follows(v, size) ? "" : `sizes ${size.map((s) => s.toFixed(1))} for values ${rows.map((r) => r.v[0])}`;
+    const same = (k) => rows.every((r) => Math.abs(r.b[k] - rows[0].b[k]) < 1), paths = rows[0].el.tagName === "path" ? rows.map((r) => r.el) : [];
+    const band = paths.map((el) => +/v([\d.]+)C/.exec(el.getAttribute("d"))?.[1]);
+    let sizes = [rows.map(({ b }) => (same("x") ? b.width : b.height))], want = v.map(Math.abs);
+    if (paths.length) sizes.push(paths.map((el) => el.getTotalLength()));                  // the outline of a pie slice grows with its angle
+    if (band.length && band.every(Number.isFinite)) sizes = [band];                        // a sankey band is as thick as its value
+    else if (same("width") && same("height") && !paths.some((el) => /a/i.test(el.getAttribute("d")))) { sizes = even(y) ? (even(x) ? [x, y] : [x]) : [y]; want = v; }   // points
+    return sizes.some((s) => follows(want, s)) ? "" : `sizes ${sizes[0].map((s) => s.toFixed(1))} for values ${rows.map((r) => r.v[0])}`;
   }
 
   function follows(v, size) {
     const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length, mv = mean(v), ms = mean(size);
-    const spread = v.reduce((a, x) => a + (x - mv) ** 2, 0);
+    const spread = Math.max(...v) > Math.min(...v) && v.reduce((a, x) => a + (x - mv) ** 2, 0);
     const slope = spread ? v.reduce((a, x, i) => a + (x - mv) * (size[i] - ms), 0) / spread : 0;
     return (slope > 0 || !spread) && v.every((x, i) => Math.abs(size[i] - ms - slope * (x - mv)) <= SLACK);
   }

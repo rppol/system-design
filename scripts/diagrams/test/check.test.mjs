@@ -188,12 +188,34 @@ for (const [name, ok, html, log] of [
   ["a bar too short for its value", false, marks((d, v, i) => `<rect ${d} x="${i * 30}" y="${100 - v}" width="20" height="${v === 80 ? 40 : v}"/>`)],
   ["horizontal bars", true, marks((d, v, i) => `<rect ${d} x="5" y="${i * 30}" width="${v}" height="20"/>`)],
   ["points of a line", true, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${100 - v}" r="3"/>`)],
+  ["points drawn as squares", true, marks((d, v, i) => `<path ${d} d="M${i * 30} ${100 - v}h8v8h-8z"/>`)],
+  ["bars with round tops", true, marks((d, v, i) => `<path ${d} d="M${i * 30} 100V${104 - v}q0 -4 4 -4h12q4 0 4 4V100z"/>`)],
+  ["pie slices", true, marks((d, v, i) => { const a = v / 110 * 2 * Math.PI; return `<path ${d} d="M50 50h40A40 40 0 ${a > Math.PI ? 1 : 0} 1 ${50 + 40 * Math.cos(a)} ${50 + 40 * Math.sin(a)}z"/>`; })],
+  ["bands of a sankey", true, marks((d, v, i) => `<path ${d} d="M5 ${i * 90}C40 ${i * 90} 60 ${i * 50} 90 ${i * 50}v${v}C60 ${i * 50 + v} 40 ${i * 90 + v} 5 ${i * 90 + v}z"/>`)],
+  ["points down the page", true, marks((d, v, i) => `<circle ${d} cx="${v}" cy="${i * 30}" r="3"/>`)],
+  ["equal pie slices for unequal values", false, marks((d) => `<path ${d} d="M50 50h40A40 40 0 0 1 50 90z"/>`)],
   ["points upside down", false, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${v}" r="3"/>`)],
   ["points on a log axis", true, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${100 - 20 * Math.log(v)}" r="3"/>`), true],
   ["log points without a log axis", false, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${100 - 20 * Math.log(v)}" r="3"/>`)],
 ]) test(`mark sizes: ${name} ${ok ? "pass" : "fail"}`, async () => {
   const got = await parity(html, { ...series, log });
   assert.equal(got.length, ok ? 0 : 1, JSON.stringify(got));
+});
+
+const scale = (list, one) => parity(list.map((v, i) => one(`data-v="${i}" data-value="${v}"`, v, i)).join(""), { values: list.map((value) => ({ series: "a", value })) });
+
+test("mark sizes: a bar below zero is as long as its value", async () => {
+  assert.deepEqual(await scale([-20, 10, 40], (d, v, i) => `<rect ${d} x="${i * 30}" y="${v < 0 ? 50 : 50 - v}" width="20" height="${Math.abs(v)}"/>`), []);
+});
+
+test("mark sizes: a flat series is flat", async () => {
+  const flat = Array(11).fill(0.05);
+  assert.deepEqual(await scale(flat, (d, v, i) => `<circle ${d} cx="${i * 9}" cy="50" r="3"/>`), []);
+  assert.equal((await scale(flat, (d, v, i) => `<circle ${d} cx="${i * 9}" cy="${i * i}" r="3"/>`)).length, 1);
+});
+
+test("mark sizes: points at even steps down the page", async () => {
+  assert.deepEqual(await scale([1, 2, 3], (d, v, i) => `<circle ${d} cx="${v * 20}" cy="${i * 30}" r="3"/>`), []);
 });
 
 test("mark sizes: a quadrant point must sit at its x and y", async () => {
