@@ -234,3 +234,12 @@ test("groups that hang from one box form a list on a phone", async () => {
   assert.deepEqual(at, at.toSorted((a, b) => a - b));
   assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
 });
+
+test("a chain with labels folds into rows, a chain with a loop does not", async () => {
+  const chain = "stateDiagram-v2\n" + Array.from({ length: 8 }, (_, i) => `State${i} --> State${i + 1}: after step ${i}`).join("\n");
+  const r = await draw(chain, "RIGHT", 900);
+  assert.ok(r.w * 0.93 <= 900, `${r.w}`);
+  assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
+  assert.deepEqual((await edges(r.svg)).length, 8);
+  assert.ok((await draw(chain + "\nState8 --> State0: again", "RIGHT", 900)).w > 1000);
+});

@@ -170,7 +170,8 @@
       if (flat?.w <= width) break;
       if (flat && dir === "RIGHT" && !tangled && ids.length > 2 && m.all.get(ids[0]).shape !== "class") {
         const rows = Math.ceil(flat.w / width), chained = !m.edges.some((e) => e.back) && m.edges.length <= m.all.size;
-        for (const r of [0, 1, 2, 3].map((k) => rows + k)) if ((await run({ room, aspect: flat.w / r / (flat.h * r), cost: chained ? 1.2 : 1.6 }))?.w <= width) break;
+        const split = m.edges.every((e, i) => !e.back && m.edges.every((o, k) => k === i || (o.from !== e.from && o.to !== e.to)));   // a row may end at a label only in a plain chain, a branch is hard to follow across rows
+        for (const r of [0, 1, 2, 3].map((k) => rows + k)) if ((await run({ room, aspect: flat.w / r / (flat.h * r), cost: chained ? 1.2 : 1.6, split: split && r <= ids.length / 3 }))?.w <= width) break;
       }
     }
     if (nested && (win.fit < 1 || win.h > 300)) for (const room of rooms) {
@@ -223,7 +224,14 @@
     mine.forEach((e, k) => {
       const room = plan.tight ? 90 : dir === "RIGHT" ? 120 : plan.room - 20;
       const tag = (label, layoutOptions) => ({ ...tagSize(wrap(label, EDGE, room)), text: "t", layoutOptions });
-      boxes.get(e.home).edges.push({
+      const home = boxes.get(e.home);
+      if (plan.split && e.label) {   // ELK cannot fold a row at a label, only at a node
+        const via = { ...tag(e.label), id: `t${k}`, via: true };
+        home.children.push(via);
+        home.edges.push({ id: `e${k}`, sources: [ends[k].from], targets: [via.id], edge: e }, { id: `f${k}`, sources: [via.id], targets: [ends[k].to], edge: e });
+        return;
+      }
+      home.edges.push({
         id: `e${k}`, sources: [ends[k].from], targets: [ends[k].to], edge: e,
         layoutOptions: spine.has(e) ? { "elk.layered.priority.straightness": "20" } : {},
         labels: [
@@ -392,14 +400,18 @@
     const out = { w: root.width, h: root.height, groups: [], nodes: [], edges: [] };
     (function walk(box, depth) {
       for (const c of box.children) {
+        if (c.via) continue;
         if (c.group) out.groups.push({ ...c, depth });
         else out.nodes.push(c);
         if (c.children) walk(c, depth + 1);
         else if (c.body) add(out, c.body, c.x + PAD, c.y + c.top, depth + 1);
       }
-      for (const { edge, labels, sections } of box.edges) {
+      const vias = new Map(box.children.filter((c) => c.via).map((c) => [c.id, c])), points = (list) => list.map((s) => [s.startPoint, ...(s.bendPoints || []), s.endPoint]);
+      for (const { id, edge, labels = [], sections, sources, targets } of box.edges) {
         if (!sections?.length) throw new Error(`no route for the link ${edge.from} to ${edge.to}`);
-        if (edge.i >= 0) out.edges.push({ ...edge, tags: labels, routes: sections.map((s) => [s.startPoint, ...(s.bendPoints || []), s.endPoint]) });
+        if (edge.i < 0 || vias.has(sources[0])) continue;
+        const via = vias.get(targets[0]), rest = via && box.edges.find((e) => e.id === id.replace("e", "f")).sections;
+        out.edges.push({ ...edge, tags: via ? [via] : labels, routes: via ? [points([...sections, ...rest]).flat()] : points(sections) });
       }
     })(root, 0);
     return out;
