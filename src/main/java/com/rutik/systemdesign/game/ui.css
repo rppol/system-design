@@ -950,7 +950,7 @@ mark.rd-find-cur { background: #8ab8ff; color: #05070d; }
 .reader-modules a.read::before { background: var(--good); }
 .reader-modules .mod-arrow { width: 0.875rem; height: 0.875rem; margin-left: -0.25rem; margin-right: -0.25rem; transform: rotate(-90deg); transition: transform var(--dur-fast) var(--ease-out); }
 .open > button > .mod-arrow { transform: none; }
-.open > button { color: var(--text) !important; }
+.reader-modules .open > button { color: var(--text) !important; }
 .mod-bkn { margin-left: auto; }
 .mod-subfiles, .mod-bookul { display: none; }
 .open > :is(.mod-subfiles, .mod-bookul) { display: block; }
