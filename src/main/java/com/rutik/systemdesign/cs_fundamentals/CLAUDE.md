@@ -70,11 +70,6 @@ on the numbering, so renumbering never costs questions. Don't reopen these.
 Also closed the same day: `character_encoding_deep_dive`'s phase was documented as 5 while
 `STUDY_ORDER` shipped it at position 4; the tables now say Phase 1, which is what shipped.
 
-### Still open
-
-Unverified rather than guessed: a 250K-word trie at "~10 MB" (implies ~20 bytes/node) and a
-hash-set memory model sizing a slot at 8 B where CPython's `setentry` is 16 B.
-
 **A grep caveat for whoever audits next.** The 2026-08-25 pass re-ran the previous audit's
 "zero hits section-wide" list with `grep -w` and three claims moved: `count-min` is in 3 files
 (2 case studies *and* `dsa_patterns/interview_execution_playbook.md`, not case studies alone),

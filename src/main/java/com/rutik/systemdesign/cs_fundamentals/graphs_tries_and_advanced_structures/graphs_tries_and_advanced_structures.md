@@ -199,7 +199,8 @@ array-of-children node holds `sigma` pointers whether it uses them or not — 26
 bytes per node for lowercase English, and a million-word dictionary needs roughly 2 million nodes, so
 about 400 MB versus roughly 80 MB for a plain hash set of the same words. That is a 5x memory penalty
 bought to make one query shape fast. The escapes are a dict/hash-map per node (pay only for children that
-exist, at the cost of an indirection per hop), or a compressed radix tree that collapses each non-
+exist, which helps for byte or Unicode alphabets but not for 26 letters in CPython, where a one-entry
+`dict` is already 184 bytes), nodes packed into a flat array, or a compressed radix tree that collapses each non-
 branching chain into a single edge — the "card"/"care" tail above becomes one node instead of two. Skip
 all of it when the keys are long and share no prefixes: that is Pitfall 2, where the trie degenerates to
 one node per character and buys nothing.
@@ -729,7 +730,16 @@ class FenwickTree:
 
 **Graph — dependency resolution:** `npm install`, Maven, Gradle all run topological sort on dependency DAGs. Cycles → "circular dependency" errors. Kahn's algorithm is the textbook approach.
 
-**Trie — autocomplete:** Google Search, VS Code IntelliSense, and Redis's suggestion commands (`FT.SUGADD` / `FT.SUGGET`, from the search module) all use trie or radix-trie structures. A 250,000-word English dictionary fits in ~10 MB as a trie vs ~3 MB as a sorted array — but the trie gives O(L) prefix search vs O(L log n) binary search.
+**Trie, autocomplete:** Google Search, VS Code IntelliSense, and Redis's suggestion commands (`FT.SUGADD` / `FT.SUGGET`, from the search module) all use trie or radix-trie structures. A 234,454-word English word list (macOS `/usr/share/dict/words`, lowercased) becomes 758,880 trie nodes, and the node layout sets the memory:
+
+| Layout | Size | Basis |
+|--------|------|-------|
+| `dict` per node, the `TrieNode` class in section 6 | ~154 MB | measured, CPython 3.15, ~203 B per node |
+| Bare 26-pointer array per node (C or Java) | ~158 MB | 758,880 x 208 B |
+| Nodes packed in one flat array as 12-byte records (first child, next sibling, character, end flag) | ~9 MB | 758,880 x 12 B |
+| Sorted array of the words, packed bytes plus 4-byte offsets, no trie | ~3 MB | 2,248,642 characters + 234,454 x 4 B |
+
+The trie answers a prefix search in O(L) against O(L log n) for binary search on the sorted array.
 
 **Trie — IP routing (longest-prefix match):** Internet routers store CIDR blocks in compressed tries (Patricia tries). A packet's destination IP is matched to the most specific prefix in O(32) steps — constant time for IPv4.
 
@@ -783,8 +793,8 @@ A Bloom filter needs ~1.25 GB to answer "have I seen this URL?" for 1 billion UR
 | Exact match | O(L) | O(L) — same |
 | Prefix search | O(L + results) | O(n×L) — full scan |
 | Sorted iteration | O(n×L) DFS | O(n log n) sort |
-| Memory (dense) | Higher — pointer overhead | Lower |
-| Memory (sparse long strings) | Lower — shared prefixes | Higher — full key storage |
+| Memory (one heap node per character) | Higher: ~154 MB for 234,454 English words in CPython | ~20 MB for the same words in a `set` |
+| Memory (packed or radix nodes) | Can be lower when keys share long prefixes | Stores every key in full |
 
 ### Segment tree vs Fenwick tree
 
@@ -937,7 +947,7 @@ class CompressedNode:
         self.is_end = False
 ```
 
-For a dictionary of English words (~250K), a trie uses ~10 MB and gives O(L) prefix search — justified. For 100M arbitrary URLs, use a hash set or radix trie.
+For a dictionary of about 234,000 English words, a trie gives O(L) prefix search for ~154 MB with a Python `dict` per node, or ~9 MB with nodes packed into a flat array. Both are affordable on a server. For 100M arbitrary URLs, use a hash set or radix trie.
 
 ### Pitfall 3: Segment tree size — array must be 4×n, not 2×n
 
@@ -1069,7 +1079,7 @@ Segment tree. A Fenwick tree directly supports prefix sums but NOT range minimum
 
 **Q9: What is the space complexity of a trie with n words of average length L?**
 **Short:** O(n×L) with dictionary-based children, since only existing edges are stored instead of a fixed alphabet-sized array per node.
-O(n × L × ALPHABET_SIZE) in the worst case (no shared prefixes, array-based children). With dictionary-based children (only existing edges stored): O(n × L). For English words with shared prefixes, practical space is much lower — roughly O(total unique characters). A 250K-word dictionary uses ~10 MB as a trie.
+O(n × L × ALPHABET_SIZE) in the worst case (no shared prefixes, array-based children). With dictionary-based children (only existing edges stored): O(n × L). For English words with shared prefixes, practical space is lower, because each shared prefix is stored once: 234,454 English words hold 2.25 million characters but need only 758,880 nodes. The constant per node decides the real size. In CPython a `dict`-based node averages ~203 B, so that trie takes ~154 MB, about the same as a bare 26-pointer array (208 B per node). Packing the nodes into a flat array of 12-byte records brings it to ~9 MB. Quote the node layout with any trie memory figure.
 
 **Q10: How does a Fenwick tree's i & (-i) operation work?**
 **Short:** `i & (-i)` isolates i's lowest set bit, which encodes the index range i covers and how far each update or query step moves.
