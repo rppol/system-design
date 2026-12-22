@@ -680,6 +680,12 @@ function openPanel(node, anchor, { host = document.body, sheet = isPhone(), keep
   anchor.setAttribute("aria-expanded", "true");
   const lower = sheet ? raiseSheet(node, () => node._close()) : null;
   if (!sheet) placePopover(node, anchor, host);
+  const covered = [];
+  if (sheet) {
+    node.setAttribute("aria-modal", "true");
+    for (let n = node; n !== document.body; n = n.parentElement)
+      for (const x of n.parentElement.children) if (x !== n && !x.inert && !x.matches(".scrim, [aria-live], script")) { x.inert = true; covered.push(x); }
+  }
   const release = trapFocus(node, { restoreTo: anchor, initial: focus });
   const dismiss = (e) => {
     if (e.type === "keydown") {
@@ -692,13 +698,14 @@ function openPanel(node, anchor, { host = document.body, sheet = isPhone(), keep
     node._close = () => {};
     document.removeEventListener("pointerdown", dismiss, true);
     document.removeEventListener("keydown", dismiss, true);
+    covered.forEach((x) => { x.inert = false; });
     release(restore);
     anchor.setAttribute("aria-expanded", "false");
     if (!sheet) { fadeOut(node); return; }
     lower(() => {
       if (!keep) { node.remove(); return; }
       node.classList.remove("panel", "sheet", "closing");
-      node.removeAttribute("role");
+      node.removeAttribute("role"); node.removeAttribute("aria-modal");
       node.style.transform = "";
     });
   };
@@ -706,14 +713,14 @@ function openPanel(node, anchor, { host = document.body, sheet = isPhone(), keep
   document.addEventListener("keydown", dismiss, true);
 }
 
-// Opens a new panel, or closes the one already open under this id.
-function togglePanel(id, anchor, name, html, opts) {
+// Opens a new panel, or closes the one already open under this id. `body` is HTML or a node.
+function togglePanel(id, anchor, name, body, opts) {
   const open = document.getElementById(id);
   if (open && !open.classList.contains("closing")) { open._close(); return null; }
   open?.remove();
   const node = document.createElement("div");
   node.id = id;
-  node.innerHTML = html;
+  if (typeof body === "string") node.innerHTML = body; else node.append(body);
   node.setAttribute("aria-label", name);
   openPanel(node, anchor, opts);
   return node;
@@ -4229,7 +4236,7 @@ function renderProgress(view) {
     <h1 class="h1">${esc(title)}</h1><p class="lede">${esc(lede)}</p>
     ${due ? `<button class="pill" id="progReview">Start review</button>` : !top ? `<button class="pill" id="progStart">Start a quiz</button>` : ""}
     ${stale ? `<p class="stale">${saved} <button class="quiet" id="exportTop">Export a backup</button></p>` : ""}
-    <div class="subjects">${rows.map(subject).join("")}</div>
+    <div class="subj-list">${rows.map(subject).join("")}</div>
     ${restFold(rest, idle)}
     ${forecastHTML()}
     ${slip.length ? `<h2 class="h2">Slipping from memory</h2>
@@ -4894,8 +4901,7 @@ async function openStudySection(sectionPath) {
   const root = el(".subject"), find = el("#studyFilter"), line = el("#line");
   // On <body>, so the phone sheet covers the tab bar.
   const menu = document.createElement("div");
-  menu.className = "view-menu"; menu.id = "viewMenu"; menu.hidden = true;
-  menu.setAttribute("role", "dialog"); menu.setAttribute("aria-label", "View");
+  menu.className = "view-menu";
 
   const segments = (list) => {
     const out = [];
@@ -5072,24 +5078,11 @@ async function openStudySection(sectionPath) {
     announce(`${stops.length} shown`);
   });
   const viewBtn = el("#viewBtn");
-  const closeMenu = () => {
-    if (menu.hidden) return;
-    menu.hidden = true;
-    viewBtn.setAttribute("aria-expanded", "false");
-    menu._release();
-    setTimeout(() => { if (menu.hidden) menu.remove(); }, 250);
-  };
   viewBtn?.addEventListener("click", () => {
-    if (!menu.hidden) { closeMenu(); return; }
-    const r = viewBtn.getBoundingClientRect();
-    menu.style.setProperty("--menu-top", `${r.bottom + 8}px`);
-    menu.style.setProperty("--menu-right", `${document.documentElement.clientWidth - r.right}px`);
-    document.body.append(menu);
-    menu.hidden = false;
-    armPopover(menu, viewBtn, closeMenu, "#viewBtn");
-    addEventListener("hashchange", closeMenu, { once: true });
+    const panel = togglePanel("viewMenu", viewBtn, "View", menu);
+    if (panel) addEventListener("hashchange", () => panel._close(false), { once: true });
   });
-  menu.addEventListener("click", (e) => { if (e.target.id === "viewDone") closeMenu(); });
+  menu.addEventListener("click", (e) => { if (e.target.id === "viewDone") menu.parentElement._close(); });
   el("#allBooks")?.addEventListener("click", () => go("#/study/book"));
   const onFind = () => { paint(); if (find.value.trim()) announce(`${shown.length} of ${stops.length} match`); };
   find.addEventListener("input", onFind);
@@ -8398,8 +8391,24 @@ function onHashChange() {
       return;
     }
   }
+  arriving = true;
   vt(() => dispatch(route));
 }
+
+// Screens load at different speeds, so watch for the new heading: it names the page, and
+// takes the focus when the button that led here is gone.
+let arriving = true, landed = false;
+new MutationObserver(() => {
+  const h = arriving && el("#app h1");
+  if (!h) return;
+  arriving = false;
+  document.title = `${h.textContent.trim()} | LORA`;
+  if (landed && document.activeElement === document.body && !document.body.classList.contains("reader-open")) {
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  }
+  landed = true;
+}).observe(el("#app"), { childList: true, subtree: true });
 
 function dispatch(route) {
   if (route.startsWith("#/reader/")) {
@@ -8811,7 +8820,7 @@ function renderAwards() {
   const near = (a) => { const c = counts[a.id]; return got[a.id] ? 2 : c ? c[0] / c[1] : 0; };
   const list = [...AWARDS].sort((a, b) => near(b) - near(a));
   const earned = AWARDS.filter((a) => got[a.id]).length, lvl = levelFromXP(p.totalXP), left = 250 - ((p.totalXP || 0) % 250);
-  const item = (art, title, text, date) => `<li class="${date ? "" : "off"}">${art}<h3>${esc(title)}</h3><p>${esc(text)}</p>${date ? `<p>${fmtDate(date)}</p>` : `<span class="sr-only">Not earned yet</span>`}</li>`;
+  const item = (art, title, text, date) => `<li class="${date ? "" : "off"}">${art}<h2>${esc(title)}</h2><p>${esc(text)}</p>${date ? `<p>${fmtDate(date)}</p>` : `<span class="sr-only">Not earned yet</span>`}</li>`;
   const passes = Object.keys(got).map((k) => k.match(/^(interview|panel)_(.+)$/)).filter(Boolean);
   paintProgress("awards", `
     <h1 class="h1">${earned ? `${earned} of ${AWARDS.length} awards earned.` : "No awards yet."}</h1>

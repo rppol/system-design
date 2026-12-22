@@ -25,6 +25,7 @@
   /* Artwork colours. Only pictograms, marks and data use them. */
   --sky: #5aaee6; --blue: #6f9cf0; --green: #58b368; --lime: #a9d15c;
   --orange: #f58a3c; --yellow: #ffc247; --silver: #b5c1d0;
+  --read: var(--sky); --next: var(--orange); --left: color-mix(in srgb, var(--muted) 60%, var(--bg));
 
 --mesh-2: var(--sky); --mesh-3: var(--green);
   --door: var(--bg); --face: var(--bg);
@@ -121,6 +122,7 @@
   --bad: #b83218;
   --warn: #8a5a00;
   --blue: #2f62b8; --silver: #9aa9ba;
+  --read: var(--blue); --next: #cc5f14; --left: color-mix(in srgb, var(--muted) 78%, var(--bg));
   --shadow: 0 16px 48px rgba(20, 33, 61, 0.16);
 }
 
@@ -716,17 +718,6 @@ button:active { transform: scale(0.98); }
 @media (hover: none) { .md-body .mermaid .mm-grip { opacity: 0.5; } }
 /* [W3] keyboard hints are noise on touch devices with no physical keyboard. */
 
-/* On touch, :hover fires on tap and sticks, so the lifts only apply to a real hover. */
-@media (hover: hover) {
-  .cta:hover, .row .primary:hover { transform: translateY(-1px); }
-  .tile:hover { transform: translateY(-2px); }
-}
-/* After the lifts: equal specificity, so source order makes the press win. */
-.cta:active, .row .primary:active { transform: translateY(0) scale(0.99); }
-.tile:active {
-  transform: scale(0.97); transition-duration: var(--dur-press); transition-timing-function: var(--ease-out);
-}
-
 /* Transitions, not keyframes: a re-open while .closing (fadeOut in app.js) reverses
    from the on-screen value instead of restarting. */
 .pause-sheet, .pause-card {
@@ -736,12 +727,10 @@ button:active { transform: scale(0.98); }
   .pause-sheet { opacity: 0; }
   .pause-card { transform: scale(0.96); }
 }
+[data-input="key"] :is(.pause-sheet, .pause-card) { transition: none; }
 .pause-sheet.closing, .closing .pause-card { transition-duration: var(--dur-base); transition-timing-function: var(--ease-out); }
 .pause-sheet.closing { opacity: 0; }
 .pause-sheet.closing .pause-card { transform: scale(0.96); }
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
@@ -770,22 +759,6 @@ button:active { transform: scale(0.98); }
     --faint: color-mix(in srgb, var(--text) 68%, var(--bg));
   }
 }
-
-/* ---------- 16. Graphics & delight (round 2) ------------------------------- */
-
-/* pointer spotlight: specular highlight tracking the cursor on glass cards */
-.tile {
-  position: relative; overflow: hidden;
-}
-.tile::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
-  transition: opacity 0.3s ease; border-radius: inherit;
-  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), var(--spot), transparent 65%);
-}
-.tile:hover::after { opacity: 1; }
-
-/* @keyframes shimmer drives the capsule/gauntlet foil sweeps (c-flip cards) */
-@keyframes shimmer { to { background-position: -200% 0; } }
 
 /* ---------- 18. Session guard, moments, durability (Phase 0) --------------- */
 
@@ -848,13 +821,6 @@ button:active { transform: scale(0.98); }
 
 .tab.active { color: var(--accent-text); }
 .tab:active { background: var(--glass); }
-
-/* screen slide-fade: a 12px slide + cross-fade for every vt() navigation */
-::view-transition-old(root) { animation: vt-fade-out 0.2s var(--ease-out) both; }
-::view-transition-new(root) { animation: vt-fade-in 0.24s var(--ease-out) both; }
-@keyframes vt-fade-out { to { opacity: 0; transform: translateY(-12px); } }
-@keyframes vt-fade-in { from { opacity: 0; transform: translateY(12px); } }
-
 
 /* ============================================================================
    16. [NAV] Shell — rail, bottom bar, sub-nav, breadcrumb
