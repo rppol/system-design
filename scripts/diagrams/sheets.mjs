@@ -11,7 +11,7 @@ if (!only) rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 const { pages, close } = await open(4);
 try {
-  const blocks = (await allBlocks(pages)).filter((b) => existsSync(`${A}/${b.key}.mmz`)), by = Map.groupBy(blocks, (b) => [...b.sections][0]), jobs = [];
+  const blocks = (await allBlocks(pages)).filter((b) => existsSync(`${A}/${b.key}.mmz`)), by = blocks.reduce((m, b) => { const k = [...b.sections][0]; return m.set(k, [...(m.get(k) || []), b]); }, new Map()), jobs = [];
   for (const [section, list] of by) if (!only || section === only) for (const width of [358, 900]) {
     const cols = width === 358 ? 5 : 2, W = width + 40, items = list.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line).map((b) => {
       const v = build.pick(JSON.parse(gunzipSync(readFileSync(`${A}/${b.key}.mmz`))).views, width), w = Math.max(Math.min(v.w, Math.ceil(v.w * 11 / v.t)), Math.min(v.w, width));
