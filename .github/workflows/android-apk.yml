@@ -118,7 +118,8 @@ jobs:
         run: |
           APK=android/app/build/outputs/apk/release/systemdesign-daily.apk
           for f in assets/www/game/index.html assets/www/game/app.js \
-                   assets/www/game/style.css assets/www/game/sw.js \
+                   assets/www/game/style.css assets/www/game/ui.css assets/www/game/sw.js \
+                   assets/www/game/assets/fonts/archivo.woff2 assets/www/game/assets/pictograms.svg \
                    assets/www/game/vendor/mermaid.min.js \
                    assets/www/game/vendor/icons-ui.json \
                    assets/www/game/vendor/icons-tech.json \

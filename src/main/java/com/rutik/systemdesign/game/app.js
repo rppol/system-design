@@ -77,6 +77,13 @@ function sectionGroups() {
     .map(([name, ss]) => [name, ss.filter((s) => s in secs)])
     .filter(([, ss]) => ss.length);
 }
+// Two-tone subject artwork from assets/pictograms.svg. ui.css colours each family.
+const PG_FAMILY = { "Backend Languages": "lang", Frontend: "front", "AI and ML": "ai", Infrastructure: "infra", "Domains and Career": "domain" };
+function pictogram(id, cls = "") {
+  const group = SECTION_GROUPS.find(([, ss]) => ss.includes(id));
+  const fam = group && PG_FAMILY[group[0]];
+  return `<span class="pg${fam ? " pg-" + fam : ""}${cls ? " " + cls : ""}" aria-hidden="true"><svg viewBox="0 0 96 96"><use href="assets/pictograms.svg#pg-${id}"/></svg></span>`;
+}
 const sectionsInOrder = () => sectionGroups().flatMap(([, ss]) => ss);
 
 // The book section nests one level deeper than every other section: module ids are
@@ -618,46 +625,13 @@ function inArea(section, mods) {
   return af ? mods.filter((m) => af.mod(m.module)) : mods;
 }
 
-/* ---------- themes ---------- */
-// data-theme on <html> drives every color token in style.css. The inline script
-// in index.html applies the saved theme before first paint (no flash).
-// Theme = COLOUR (spectrum) and MODE = light/dark are independent axes: any of the
-// 8 colours renders in either mode (16 combos). data-theme drives accent tokens,
-// data-mode drives the surface (light/dark). Both persist; index.html applies both
-// before first paint.
-const THEMES = [
-  { id: "midnight", name: "Midnight" },   // blue (default)
-  { id: "ocean", name: "Ocean" },         // cyan
-  { id: "forest", name: "Forest" },       // green
-  { id: "ember", name: "Ember" },         // orange
-  { id: "fire", name: "Fire" },           // red
-  { id: "rose", name: "Rose" },           // pink
-  { id: "orchid", name: "Orchid" },       // purple
-  { id: "obsidian", name: "Obsidian" },   // monochrome
-];
-// A ?theme= URL override wins for this session; picking from the popover saves.
-// The retired "daylight" theme migrates to Midnight + light mode. Unknown ids
-// fall back to midnight.
-const curTheme = () => {
-  let t = new URLSearchParams(location.search).get("theme") ||
-    localStorage.getItem("sd_theme") || "midnight";
-  if (t === "daylight") t = "midnight";
-  return THEMES.some((x) => x.id === t) ? t : "midnight";
-};
+/* ---------- light and dark ---------- */
 const curMode = () => {
   // NB: sd_mode is the quiz/flash deck mode — light/dark uses its own sd_theme_mode key.
   // one-time migration: a saved "daylight" theme meant light mode.
   if (localStorage.getItem("sd_theme") === "daylight" && !localStorage.getItem("sd_theme_mode")) return "light";
   return localStorage.getItem("sd_theme_mode") === "light" ? "light" : "dark";
 };
-
-function applyTheme(id, save = true) {
-  document.documentElement.dataset.theme = id;
-  if (save) safeSet("sd_theme", id);
-  document.querySelectorAll(".theme-opt").forEach((b) =>
-    b.setAttribute("aria-checked", b.dataset.theme === id ? "true" : "false"));
-  syncThemeColor();
-}
 
 // [NAV] The Android/PWA status bar had a hard-coded #06070d that matched no
 // ground once the surfaces were lifted off black. Read the live --bg instead, so
@@ -694,39 +668,20 @@ function applyMode(mode, save = true) {
     b.setAttribute("aria-checked", b.dataset.mode === mode ? "true" : "false"));
 }
 
-const RACK_STYLES = ["restrained", "themed", "hardware"];
-// The pre-paint script in index.html sets data-rack on load; this switches it live.
-function setRackStyle(v) {
-  if (!RACK_STYLES.includes(v)) v = "themed";
-  document.documentElement.dataset.rack = v;
-  safeSet("sd_rack_style", v);
-}
-
-/* [NAV] APPEARANCE — an anchored popover, three rows, no modal.
-   The rail item said "Appearance" and opened a modal titled "Options" that held
-   deck mode (not appearance — it belongs on the Today start card, where it
-   changes behaviour), Search and Keyboard shortcuts (both already sitting in the
-   rail two rows above), a Done button implying a commit step that does not exist
-   because every control applies instantly, and a single radiogroup mixing two
-   independent axes. And being modal, it blanked the page you were trying to
-   judge the theme against — which is the whole point of the control.
-
-   This is a presentation change over the existing handlers: applyTheme,
-   applyMode, sfx.toggle and the sd_theme / sd_theme_mode / sd_mute keys are
-   untouched. */
+// Not a modal: the page stays visible, so the mode can be judged against real content.
 function closeAppearance() {
   const pop = document.getElementById("appearPop");
   if (pop) { pop._release?.(); fadeOut(pop); }
-  document.querySelectorAll("#railAppear, #moreBtn").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  el("#moreBtn")?.setAttribute("aria-expanded", "false");
 }
 
-function openAppearance(anchorBtn) {
+function openAppearance() {
   const ex = document.getElementById("appearPop");
   if (ex && !ex.classList.contains("closing")) { closeAppearance(); return; }
-  const anchor = anchorBtn || el("#railAppear") || el("#moreBtn");
+  const anchor = el("#moreBtn");
   if (!anchor) return;
-  if (ex) { ex.classList.remove("closing"); armPopover(ex, anchor, closeAppearance, "#railAppear, #moreBtn"); return; }
-  const mode = curMode(), theme = curTheme(), rack = document.documentElement.dataset.rack;
+  if (ex) { ex.classList.remove("closing"); armPopover(ex, anchor, closeAppearance, "#moreBtn"); return; }
+  const mode = curMode();
   const pop = document.createElement("div");
   pop.id = "appearPop"; pop.className = "appear-pop rk-overlays";
   pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Appearance");
@@ -738,40 +693,16 @@ function openAppearance(anchorBtn) {
         <button class="mode-opt" role="radio" data-mode="light" aria-checked="${mode === "light"}">Light</button>
       </div>
     </div>
-    <div class="ap-row ap-col">
-      <span class="ap-lbl">Theme</span>
-      <div class="ap-swatches" id="apTheme" role="radiogroup" aria-label="Colour theme">
-        ${THEMES.map((t) => `
-          <button class="ap-sw theme-opt" role="radio" data-theme="${t.id}"
-            aria-checked="${theme === t.id}" aria-label="${esc(t.name)}" title="${esc(t.name)}">
-            <span class="ap-dot" data-sw="${t.id}" aria-hidden="true"><span class="ap-check">&#10003;</span></span>
-            <span class="ap-name">${esc(t.name)}</span>
-          </button>`).join("")}
-      </div>
-    </div>
-    <div class="ap-row ap-col">
-      <span class="ap-lbl" id="apRackLbl">Rack style</span>
-      <div class="mode-seg" id="apRack" role="radiogroup" aria-labelledby="apRackLbl">
-        ${RACK_STYLES.map((r) => `<button class="mode-opt" role="radio" data-rack="${r}" aria-checked="${rack === r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join("")}
-      </div>
-    </div>
     <div class="ap-row">
       <span class="ap-lbl">Sound</span>
       <button class="ap-switch" id="apSound" role="switch" aria-checked="${sfx.isOn()}"><span class="ap-knob"></span></button>
     </div>`;
   document.body.appendChild(pop);
 
-  // Position beside the trigger, clamped to the viewport. The rail item sits at
-  // the bottom-left, the header ⋯ at the top-right, so both cases are handled by
-  // measuring rather than by branching on which one opened it.
   const r = anchor.getBoundingClientRect();
-  const w = pop.offsetWidth, h = pop.offsetHeight;
-  const railOpen = anchor.id === "railAppear";
-  let left = railOpen ? r.right + 10 : r.right - w;
-  let top = railOpen ? r.bottom - h : r.bottom + 8;
-  pop.style.left = Math.max(8, Math.min(left, window.innerWidth - w - 8)) + "px";
-  pop.style.top = Math.max(8, Math.min(top, window.innerHeight - h - 8)) + "px";
-  pop.style.transformOrigin = railOpen ? "left bottom" : "right top";
+  pop.style.left = Math.max(8, r.right - pop.offsetWidth) + "px";
+  pop.style.top = r.bottom + 8 + "px";
+  pop.style.transformOrigin = "right top";
 
   const modeGrp = el("#apMode");
   modeGrp.querySelectorAll(".mode-opt").forEach((b) => b.addEventListener("click", () => {
@@ -780,20 +711,6 @@ function openAppearance(anchorBtn) {
     announce(b.dataset.mode === "light" ? "Light mode" : "Dark mode");
   }));
   wireRadioGroup(modeGrp);
-  const themeGrp = el("#apTheme");
-  themeGrp.querySelectorAll(".ap-sw").forEach((b) => b.addEventListener("click", () => {
-    applyTheme(b.dataset.theme);
-    themeGrp._radioSync?.();
-    announce(`${b.getAttribute("aria-label")} theme`);
-  }));
-  wireRadioGroup(themeGrp);
-  const rackGrp = el("#apRack");
-  rackGrp.querySelectorAll(".mode-opt").forEach((b) => b.addEventListener("click", () => {
-    setRackStyle(b.dataset.rack);
-    rackGrp.querySelectorAll(".mode-opt").forEach((x) => x.setAttribute("aria-checked", x === b ? "true" : "false"));
-    announce(`${b.textContent} rack style`);
-  }));
-  wireRadioGroup(rackGrp);
   const snd = el("#apSound");
   snd.addEventListener("click", () => {
     sfx.toggle(); syncMuteBtn();
@@ -802,7 +719,7 @@ function openAppearance(anchorBtn) {
   });
   // NOT a modal: the page behind stays visible and live, so a theme pick can be
   // judged against real content.
-  armPopover(pop, anchor, closeAppearance, "#railAppear, #moreBtn");
+  armPopover(pop, anchor, closeAppearance, "#moreBtn");
 }
 
 // Focus trap plus Esc and click-away dismissal for an anchored popover. close()
@@ -979,39 +896,31 @@ function fadeOut(node) {
   if (REDUCED()) { node.remove(); return; }
   node.classList.add("closing");
   const done = () => { if (node.classList.contains("closing")) node.remove(); };
-  node.ontransitionend = (e) => { if (e.target === node) done(); };
+  node.ontransitionend = (e) => { if (e.target === node && e.propertyName === "opacity") done(); };
   clearTimeout(node._fadeT);
   node._fadeT = setTimeout(done, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dur-spring")));
 }
 
 // Cross-fade between screens via the View Transitions API where available.
-let vtDone = Promise.resolve();
+let vtDone = Promise.resolve(), activeVT = null;
 function vt(fn) {
-  if (document.startViewTransition && !REDUCED()) {
-    const t = document.startViewTransition(fn);
-    /* [C] rapid successive navigations skip a transition; the ready/finished
-       promises then reject with a benign AbortError — swallow it. */
-    t.ready?.catch(() => {}); vtDone = t.finished.catch(() => {});
+  if (document.startViewTransition && !REDUCED() && document.documentElement.dataset.input !== "key") {
+    const t = activeVT = document.startViewTransition(fn);
+    // A fast second navigation skips the first; its promises then reject harmlessly.
+    t.ready?.catch(() => {});
+    vtDone = t.finished.catch(() => {}).then(() => { if (activeVT === t) activeVT = null; });
   } else fn();
 }
+// A running view transition covers the page, so a click lands on <html>. Pass it on.
+document.addEventListener("click", (e) => {
+  if (!activeVT || e.target !== document.documentElement) return;
+  activeVT.skipTransition();
+  document.elementFromPoint(e.clientX, e.clientY)?.click();
+}, true);
+// Keyboard actions never animate; ui.css and vt() read this.
+addEventListener("keydown", () => { document.documentElement.dataset.input = "key"; }, true);
+addEventListener("pointerdown", () => { document.documentElement.dataset.input = "pointer"; }, true);
 
-/* ---------- ambient graphics: spotlight, parallax ---------- */
-// Pointer spotlight: glass cards get a specular highlight that follows the
-// cursor (CSS paints a radial gradient at --mx/--my; see style.css §16).
-const SPOT_SEL = ".tile,.topic-card,.review-card,.badge,.opt,.modrow,.sectiontile,.miss-item,.pathnode";
-let _spotEv = null, _spotRaf = 0;
-document.addEventListener("pointermove", (e) => {
-  _spotEv = e;
-  if (_spotRaf) return;
-  _spotRaf = requestAnimationFrame(() => {
-    _spotRaf = 0;
-    const t = _spotEv.target.closest?.(SPOT_SEL);
-    if (!t) return;
-    const r = t.getBoundingClientRect();
-    t.style.setProperty("--mx", (((_spotEv.clientX - r.left) / r.width) * 100).toFixed(1) + "%");
-    t.style.setProperty("--my", (((_spotEv.clientY - r.top) / r.height) * 100).toFixed(1) + "%");
-  });
-});
 // iOS Safari applies :active only when a touch listener exists.
 document.addEventListener("touchstart", () => {}, { passive: true });
 
@@ -1102,7 +1011,7 @@ function toggleHelp() {
       <div><h3>Cards</h3>${row("Space", "Reveal")}${row("1", "Missed")}${row("2", "Hard")}${row("3", "Easy")}${row("E", "Explain back")}</div>
       <div><h3>Reader</h3>${row("F", "Fullscreen")}${row("Esc", "Exit / close")}</div>
       <div><h3>Diagram zoom</h3>${row("+ −", "Zoom")}${row("0", "Fit")}${row("← →", "Pan")}</div>
-      <div><h3>Everywhere</h3>${row("Cmd/Ctrl+K /", "Search everything")}${row("[", "Collapse the rail")}${row("?", "This help")}</div>
+      <div><h3>Everywhere</h3>${row("Cmd/Ctrl+K /", "Search everything")}${row("?", "This help")}</div>
     </div>
     <h2 class="help-h2">How LORA works</h2>
     <div class="help-cols help-mech">
@@ -4260,7 +4169,7 @@ function openMoreSheet() {
   const release = trapFocus(o, { initial: "#moreClose", restoreTo: el("#moreBtn") });
   const close = (restore = true) => { release(restore); fadeOut(o); };
   o._close = close;
-  el("#moreAppear").addEventListener("click", () => { close(false); openAppearance(el("#moreBtn")); });
+  el("#moreAppear").addEventListener("click", () => { close(false); openAppearance(); });
   el("#moreSearch").addEventListener("click", () => { close(); openPalette(); });
   el("#moreHelp").addEventListener("click", () => { close(false); toggleHelp(); });
   el("#moreClose").addEventListener("click", () => close());
@@ -4588,9 +4497,9 @@ function palVerbs() {
   out.push({ label: flash ? "Quiz mode (from flashcards)" : "Flashcards mode (from quiz)", hint: "Action",
     run: () => { safeSet("sd_mode", flash ? "quiz" : "flash"); syncModeBtn(); if (el(".today-grid")) renderHome(); } });
   out.push({ label: "Export progress", hint: "Action", run: () => exportProgress() });
-  for (const t of ["midnight", "ocean", "forest", "ember", "fire", "rose", "orchid", "obsidian"]) out.push({ label: `Theme: ${t}`, hint: "Appearance", typed: true, run: () => applyTheme(t) });
+
   for (const m of ["dark", "light"]) out.push({ label: `Mode: ${m}`, hint: "Appearance", typed: true, run: () => applyMode(m) });
-  for (const r of RACK_STYLES) out.push({ label: `Rack style: ${r}`, hint: "Appearance", typed: true, run: () => setRackStyle(r) });
+
   return out;
 }
 // A cached section bank lets us offer full-text question search without a fetch.
@@ -9796,32 +9705,13 @@ function redirect(route) {
    permanent door instead of depending on a conditional card. The icon glyphs
    live here once and are painted into both surfaces by renderNav(). */
 const NAV = [
-  { id: "today", label: "Today", route: "#/home", icon: `<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>` },
-  { id: "practice", label: "Practice", route: "#/practice", icon: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>` },
-  { id: "study", label: "Study", route: "#/study", icon: `<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>` },
-  { id: "tech", label: "Tech", route: "#/tech", icon: `<path d="M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2z"/>` },
-  { id: "progress", label: "Progress", route: "#/progress", icon: `<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>` },
+  { id: "today", label: "Today", route: "#/home" },
+  { id: "practice", label: "Practice", route: "#/practice" },
+  { id: "study", label: "Study", route: "#/study" },
+  { id: "tech", label: "Tech", route: "#/tech" },
+  { id: "progress", label: "Progress", route: "#/progress" },
 ];
-/* At 208px the rail is a permanent 17% bite out of a laptop screen, and the study
-   graph and the Tech shelf both want the landscape. Collapsed it is icons only;
-   the labels leave the flow but survive as title/aria-label. The flag is applied
-   pre-paint in index.html's boot script so the rail never flashes wide, and it is
-   inert below the rail breakpoint where there is no rail to collapse. */
-const railCollapsed = () => document.documentElement.dataset.rail === "collapsed";
-function setRailCollapsed(on) {
-  document.documentElement.dataset.rail = on ? "collapsed" : "expanded";
-  safeSet("sd_rail_collapsed", on ? "1" : "0");
-  const b = el("#railToggle");
-  if (b) {
-    b.setAttribute("aria-expanded", on ? "false" : "true");
-    const label = on ? "Expand the rail" : "Collapse the rail";
-    b.setAttribute("aria-label", label);
-    b.title = label + " ([)";
-  }
-  announce(on ? "Navigation collapsed" : "Navigation expanded");
-}
 
-const navSvg = (icon, cls) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
 
 // Which destination owns this route. Quiz and Reader are full-screen MODES, not
 // destinations — they still resolve to their owner so "exit" knows where to go.
@@ -9836,35 +9726,16 @@ function destOf(h) {
 
 function renderNav() {
   const rail = el("#rail"), bar = el("#tabbar");
-  const collapsed = railCollapsed();
-  if (rail) rail.innerHTML =
-    `<div class="rail-brand" id="railBrand" role="button" tabindex="0" aria-label="LORA, go to Today">LORA<span>by Rutik</span></div>
-     <button class="rail-toggle" id="railToggle" aria-expanded="${!collapsed}" aria-controls="rail"
-       title="Collapse the rail ([)" aria-label="Collapse the rail">
-       ${navSvg(`<polyline points="15 18 9 12 15 6"/>`, "")}</button>
-     <div class="rail-items">${NAV.map((n) =>
-      `<button class="rail-item" data-tab="${n.id}">${navSvg(n.icon, "railicon")}<span>${n.label}</span></button>`).join("")}</div>
-     <div class="rail-foot">
-       <button class="rail-item" id="railAppear">${navSvg(`<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/>`, "railicon")}<span>Appearance</span></button>
-       <button class="rail-item" id="railSearch">${navSvg(`<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>`, "railicon")}<span>Search</span><kbd class="rail-kbd">${/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "&#8984;K" : "Ctrl K"}</kbd></button>
-     </div>`;
-  if (bar) bar.innerHTML = NAV.map((n) =>
-    `<button class="tab" data-tab="${n.id}" aria-label="${n.label}">${navSvg(n.icon, "tabicon")}<span>${n.label}</span></button>`).join("");
+  const items = (cls) => NAV.map((n) => `<button class="${cls}" data-tab="${n.id}">${n.label}</button>`).join("");
+  if (rail) rail.innerHTML = items("");
+  if (bar) bar.innerHTML = items("tab");
   // guardedNav on every entry point so a live deck is still protected.
   document.querySelectorAll("#rail [data-tab], #tabbar [data-tab]").forEach((t) =>
     t.addEventListener("click", () => {
       const n = NAV.find((x) => x.id === t.dataset.tab);
       if (n) guardedNav(() => go(n.route));
     }));
-  const rb = el("#railBrand");
-  if (rb) {
-    const home = () => guardedNav(() => go("#/home"));
-    rb.addEventListener("click", home);
-    rb.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); home(); } });
-  }
-  el("#railToggle")?.addEventListener("click", () => setRailCollapsed(!railCollapsed()));
-  el("#railAppear")?.addEventListener("click", (e) => openAppearance(e.currentTarget));
-  el("#railSearch")?.addEventListener("click", () => openPalette());
+  el("#topSearch")?.addEventListener("click", () => openPalette());
 }
 
 // Reflect the current route on BOTH surfaces, and suppress the primary nav for
@@ -9984,11 +9855,6 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) { e.preventDefault(); _palette ? closePalette() : openPalette(); return; }
   if (e.key === "/" && !typing && !_palette) { e.preventDefault(); openPalette(); return; }
   if (e.key === "?" && !typing) { e.preventDefault(); toggleHelp(); return; }
-  // [ collapses/expands the rail. Guarded on the rail actually being rendered, so
-  // it is inert below the breakpoint and inside the reader.
-  if (e.key === "[" && !typing && el("#rail") && getComputedStyle(el("#rail")).display !== "none") {
-    e.preventDefault(); setRailCollapsed(!railCollapsed()); return;
-  }
   if (document.body.classList.contains("reader-open")) {
     if ((e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "F")) {   // find-in-page
       e.preventDefault();
@@ -10741,7 +10607,6 @@ async function boot() {
   }
   renderNav();                                      // [NAV] paint the rail + bottom bar from one model
   restoreReaderWidth();
-  applyTheme(curTheme(), false);   // don't persist a ?theme= URL override
   applyMode(curMode(), false);     // light/dark surface mode (independent of colour)
   const skb = el("#streakChip");                    // [E1] day chip -> streak/level/XP detail popover
   if (skb) skb.addEventListener("click", toggleStreakPop);

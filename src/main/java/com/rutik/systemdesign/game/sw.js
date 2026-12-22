@@ -13,7 +13,8 @@ const MD_CAP = 80;
 // App shell precached on install. Content .md files and section banks are cached
 // lazily on first fetch (see the fetch handler) so we never precache the whole repo.
 const SHELL = [
-  "./", "index.html", "app.js", "style.css",
+  "./", "index.html", "app.js", "style.css", "ui.css",
+  "assets/fonts/archivo.woff2", "assets/pictograms.svg",
   "manifest.webmanifest", "questions/index.json",
   "apple-touch-icon.png", "icon-512.png", "icon-512-maskable.png",
   "vendor/icons-ui.json",

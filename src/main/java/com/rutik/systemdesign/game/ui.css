@@ -1,0 +1,111 @@
+/* ============================================================================
+   LORA shell and screens. style.css keeps the tokens, the reader and Markdown.
+   Rule of this file: no containers. Space separates, colour lives in the artwork.
+   ========================================================================== */
+
+@font-face {
+  font-family: Archivo; src: url("assets/fonts/archivo.woff2") format("woff2");
+  font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
+}
+
+/* [UI:base] */
+:root { --gutter: 2.5rem; --head-h: 5rem; }
+body { -webkit-tap-highlight-color: transparent; }
+button, a, label { touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+main { max-width: 65rem; padding: 4.5rem 1.5rem 7.5rem; }
+
+.pg { display: block; width: 4rem; height: 4rem; flex: none; --pa: var(--sky); --pb: var(--blue); }
+.pg svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pg-lang { --pa: var(--green); --pb: var(--lime); }
+.pg-front { --pa: var(--orange); --pb: var(--yellow); }
+.pg-ai { --pa: var(--blue); --pb: var(--orange); }
+.pg-infra { --pa: var(--silver); --pb: var(--sky); }
+.pg-domain { --pa: var(--orange); --pb: var(--lime); }
+
+.topbar {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  height: calc(var(--head-h) + env(safe-area-inset-top)); flex: none;
+  padding: env(safe-area-inset-top) var(--gutter) 0;
+  position: sticky; top: 0; z-index: 5; background: var(--bg);
+}
+.brand { font-weight: 700; font-size: 1.25rem; letter-spacing: -0.02em; cursor: pointer; justify-self: start; }
+.mainnav { display: flex; gap: 0.5rem; }
+.mainnav button, .stats button {
+  min-height: 2.75rem; padding: 0 0.75rem; border-radius: 99px;
+  color: var(--muted); font-size: 1rem; font-weight: 400;
+}
+.mainnav .active { color: var(--text); font-weight: 550; }
+.stats { display: flex; align-items: center; justify-self: end; margin-right: -0.75rem; }
+.stats button { display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; min-width: 2.75rem; }
+.stats .icon { width: 1.125rem; height: 1.125rem; vertical-align: 0; }
+#streakVal { font-weight: 550; font-variant-numeric: tabular-nums; }
+@media (hover: hover) and (pointer: fine) {
+  .mainnav button:hover, .stats button:hover { color: var(--text); }
+}
+body.nav-hidden .topbar { display: none; }
+
+.h1 { font-weight: 560; font-size: clamp(2.375rem, 1.6rem + 3vw, 3.25rem); line-height: 1.06; letter-spacing: -0.035em; margin: 0; text-wrap: balance; }
+.lede { color: var(--muted); font-size: 1.125rem; line-height: 1.5; margin: 1rem 0 0; }
+.h2 { font-weight: 500; font-size: 1.0625rem; color: var(--muted); margin: 4.5rem 0 1.5rem; }
+
+.pill, .cta, .next, .row .primary {
+  display: inline-flex; align-items: center; justify-content: center; width: auto; margin: 0;
+  min-height: 3.5rem; padding: 0 2.5rem; border-radius: 99px;
+  background: var(--text); color: var(--bg); font-weight: 600; font-size: 1.125rem; box-shadow: none;
+}
+.cta:hover, .next:hover, .row .primary:hover { box-shadow: none; }
+.pill.small { min-height: 3rem; padding: 0 2rem; font-size: 1rem; }
+.quiet, .ghost, .btn2 {
+  display: inline-flex; align-items: center; justify-content: center; width: auto; margin: 0;
+  min-height: 2.75rem; padding: 0 0.75rem; border: 0; border-radius: 99px;
+  background: none; color: var(--muted); font-size: 1rem; font-weight: 400; box-shadow: none;
+}
+.quiet:hover, .ghost:hover, .btn2:hover { color: var(--text); background: none; }
+button { transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out); }
+button:active:not(:disabled) { transform: scale(0.97); transition-duration: var(--dur-press); }
+[data-input="key"] button:active { transform: none; }
+
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; animation-timing-function: linear; }
+
+@media (max-width: 46.99rem) {
+  :root { --gutter: 1.25rem; --head-h: 3.75rem; --tabbar-h: 3.75rem; }
+  main { padding: 2rem 1.25rem calc(var(--tabbar-h) + 3rem + env(safe-area-inset-bottom)); }
+  .topbar { grid-template-columns: 1fr auto; }
+  .mainnav { display: none; }
+  .tabbar { background: var(--bg); border: 0; height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .tab { color: var(--muted); font-size: 0.875rem; font-weight: 400; }
+  .tab.active { color: var(--text); font-weight: 600; }
+  .h2 { margin-top: 3.25rem; }
+}
+/* [/UI:base] */
+
+/* [UI:today] */
+/* [/UI:today] */
+
+/* [UI:practice] */
+/* [/UI:practice] */
+
+/* [UI:quiz] */
+/* [/UI:quiz] */
+
+/* [UI:results] */
+/* [/UI:results] */
+
+/* [UI:study] */
+/* [/UI:study] */
+
+/* [UI:section] */
+/* [/UI:section] */
+
+/* [UI:tech] */
+/* [/UI:tech] */
+
+/* [UI:progress] */
+/* [/UI:progress] */
+
+/* [UI:reader] */
+/* [/UI:reader] */
+
+/* [UI:overlays] */
+/* [/UI:overlays] */
