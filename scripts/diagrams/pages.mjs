@@ -48,12 +48,13 @@ function record() {
   new PerformanceObserver((l) => seen.tasks.push(...l.getEntries())).observe({ type: "longtask", buffered: true });
   new PerformanceObserver((l) => l.getEntries().forEach((e) => { seen.shift += e.value; })).observe({ type: "layout-shift", buffered: true });
   addEventListener("DOMContentLoaded", () => {
-    const mount = window.injectPrerendered;
-    window.injectPrerendered = (n, ...rest) => {
-      const from = performance.now();
-      mount(n, ...rest);
+    const show = window.mmShow;
+    window.mmShow = (n) => {
+      const from = performance.now(), old = n.querySelector("svg");
+      show(n);
       n.getBoundingClientRect();                 // the layout belongs to the cost
-      seen.mounts.push({ from, to: performance.now() });
+      const svg = n.querySelector("svg");
+      if (svg !== old && svg?.firstChild) seen.mounts.push({ from, to: performance.now() });
     };
   });
 }

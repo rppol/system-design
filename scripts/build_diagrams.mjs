@@ -98,7 +98,7 @@ export async function collect(pages, files) {
       div.innerHTML = mdRender(text);
       return [...div.querySelectorAll(".mermaid")].map((n) => {
         const src = n.textContent.trim();
-        return { key: window.mmKey ? mmKey(src) : cyrb53(src).toString(36), src };
+        return { key: mmKey(src), src };
       });
     }, md);
     const at = lineNumbers(md);
@@ -115,9 +115,10 @@ export async function collect(pages, files) {
 // A folded layout has a cost above its height, because it is harder to follow.
 const cost = (v) => v.cost ?? v.h;
 
-// The view that the reader shows in a column: the cheapest one with full-size text, else the one with the largest text.
+// The view that the reader shows in a column, by the rule of mmPick() in game/app.js:
+// the cheapest one at 93% of its size or more, else the one with the largest text.
 export function pick(views, width) {
-  const full = views.filter((v) => v.w <= width);
+  const full = views.filter((v) => v.w * 0.93 <= width);
   return full.length ? full.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : views.reduce((a, b) => (b.t / b.w > a.t / a.w ? b : a));
 }
 
@@ -167,8 +168,8 @@ async function drawInPage({ src, key }, widths, directed) {
 function writeSizes(blocks, load) {
   const sections = {};
   for (const b of blocks) {
-    const views = load(b).asset.views?.map((v) => [v.w, v.h, v.t, v.dir, ...(v.cost ? [v.cost] : [])]);
-    if (views) for (const s of b.sections) (sections[s] ??= {})[b.key] = views;
+    const views = load(b).asset.views.map((v) => [v.w, v.h, v.t, v.dir, ...(v.cost ? [v.cost] : [])]);
+    for (const s of b.sections) (sections[s] ??= {})[b.key] = views;
   }
   rmSync(join(ASSETS, "sizes"), { recursive: true, force: true });
   mkdirSync(join(ASSETS, "sizes"));
@@ -179,14 +180,13 @@ function writeSizes(blocks, load) {
 export async function measure(pages, blocks, load) {
   const parts = chunks(blocks.map((b) => { const { key, file, line, type } = b, row = { key, file, line, type }; return { b, row }; }), 20);
   await queue(pages, parts, async (page, part) => {
-    const items = part.map(({ b, row }) => { const { asset, bytes } = load(b); row.bytes = bytes; return { src: b.src, model: asset.v === 2, svgs: drawings(asset) }; });
+    const items = part.map(({ b, row }) => { const { asset, bytes } = load(b); row.bytes = bytes; return { src: b.src, svgs: asset.views.map((v) => v.svg) }; });
     (await page.evaluate(checkInPage, items)).forEach((found, i) => Object.assign(part[i].row, found));
   });
   for (const width of WIDTHS) {
     await Promise.all(pages.map((p) => p.setViewport(SCREENS[width])));
     await queue(pages, parts, async (page, part) => {
-      const items = part.map(({ b }) => { const { asset } = load(b); return { asset, first: asset.views && asset.views.indexOf(pick(asset.views, width)) }; });
-      (await page.evaluate(mountInPage, items, width)).forEach(({ shown, ...at }, i) => {
+      (await page.evaluate(mountInPage, part.map(({ b }) => load(b).asset), width)).forEach(({ shown, ...at }, i) => {
         const { row } = part[i], d = row.drawings[shown];
         row[`w${width}`] = { ...at, px: +(d.t * at.used / d.w).toFixed(1), els: d.els, empty: +(1 - d.ink * (at.used / d.w) ** 2 / (width * at.h)).toFixed(2) };
       });
@@ -195,18 +195,16 @@ export async function measure(pages, blocks, load) {
   return parts.flat().map(({ row: { drawings, ...row } }) => row);
 }
 
-const drawings = (asset) => asset.views?.map((v) => v.svg) || [asset.svg0, asset.svg1].filter(Boolean);
-
 async function checkInPage(items) {
   const box = document.createElement("div"), out = [];
   box.className = "md-body";
   document.body.append(box);
-  for (const { src, model, svgs } of items) {
+  for (const { src, svgs } of items) {
     const row = { cut: 0, overlap: 0, through: 0, fo: 0, parity: 0, boxes: 0, why: [], drawings: [] };
-    const parsed = model && await DIA_model(src);
+    const model = await DIA_model(src);
     for (const [i, html] of svgs.entries()) {
       box.innerHTML = `<div class="mermaid">${html}</div>`;
-      const svg = box.querySelector("svg"), got = DIA_check(svg), diffs = model ? DIA_parity(svg, parsed) : [];
+      const svg = box.querySelector("svg"), got = DIA_check(svg), diffs = DIA_parity(svg, model);
       for (const k of ["cut", "overlap", "through", "fo"]) row[k] += got[k];
       row.parity += diffs.length;
       row.why.push(...[...got.why, ...diffs.map((d) => `parity: ${d}`)].map((w) => `view ${i} ${w}`));
@@ -219,22 +217,20 @@ async function checkInPage(items) {
   return out;
 }
 
-function mountInPage(items, width) {
+function mountInPage(all, width) {
   const col = document.createElement("div");
   col.className = "md-body";
   col.style.cssText = `position:absolute;left:0;top:0;box-sizing:content-box;padding:0;max-width:none;width:${width}px`;
   document.body.append(col);
-  const out = items.map(({ asset, first }) => {
+  const out = all.map((asset) => {
     const n = document.createElement("div");
     n.className = "mermaid";
     col.replaceChildren(n);
-    if (asset.views && !window.mmKey) { const v = asset.views[first]; n.innerHTML = v.svg; n.firstChild.style.width = `${Math.min(v.w, width)}px`; n.dataset.mmVariant = first; }
-    else injectPrerendered(n, asset.views ? asset : { ...asset, d0: asset.d0 || [600, 400] });   // two old sankey drawings have no stored size
+    injectPrerendered(n, asset);
     const b = n.querySelector("svg").getBoundingClientRect();
-    return { shown: +n.dataset.mmVariant, used: Math.round(b.width), h: Math.round(b.height), scroll: n.scrollWidth > n.clientWidth + 4 };
+    return { shown: +n.dataset.mmVariant, used: Math.round(b.width), h: Math.round(b.height), scroll: n.classList.contains("h-scroll") };
   });
   col.remove();
-  _mmRO?.disconnect();
   return out;
 }
 

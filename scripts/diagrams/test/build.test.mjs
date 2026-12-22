@@ -43,6 +43,7 @@ const names = (views) => views.map((v) => v.svg);
 
 test("pick takes the shortest view with full-size text, else the largest text", () => {
   const wide = view(880, 200), mid = view(580, 400), tall = view(350, 900);
+  assert.equal(pick([tall, mid, wide], 830), wide);
   assert.equal(pick([tall, mid, wide], 900), wide);
   assert.equal(pick([tall, mid, wide], 600), mid);
   assert.equal(pick([tall, mid, wide], 300), tall);
@@ -74,6 +75,13 @@ for (const [name, src] of Object.entries(TRAPS)) test(`the build fails on ${name
   const log = t.mock.method(console, "error", () => {});
   assert.equal(await drawAll([app.page], [{ src, type: typeOf(src), key: "trap", file: "x.md", line: 3 }], () => {}), 1);
   assert.match(log.mock.calls[0].arguments[0], /x\.md:3/);
+});
+
+test("the build and the reader pick the same view", async () => {
+  const sets = [[view(350, 900), view(580, 400), view(880, 200)], [view(700, 300, "across"), view(560, 320, "down")], [{ ...view(580, 300, "across"), cost: 450 }, view(560, 400, "down")]];
+  for (const views of sets) for (const width of [358, 520, 588, 830, 900]) {
+    assert.equal(await app.page.evaluate((v, w) => mmPick(v, w), views, width), views.indexOf(pick(views, width)), `${names(views)} at ${width}`);
+  }
 });
 
 test("a diagram is drawn for three widths, measured, and has no fault", async () => {
