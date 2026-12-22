@@ -2,16 +2,16 @@
 
 You finish small changes at a job. At the end, you took one feature from design to launch, and you can pass a mid frontend loop in practice. Plan 100 to 250 hours for interview practice. This is an estimate. The work proof takes months, and practice cannot replace it.
 
-If you come from another track, first pass "App in public" in [Frontend: new graduate](entry.md).
+From another track, first pass "App in public" in [Frontend: new graduate](entry.md).
 
 ## Frontend rounds at this level
 
 - Meta (E4): two coding rounds in plain JavaScript, one round on page architecture, and one on behavior. The editor does not run your code.
-- Amazon: four interviews of 55 minutes, with at least one design question on frontend systems. You write complete code without an IDE. The official page gives no level.
+- Amazon: four interviews of 55 minutes, with at least one design question on frontend systems. You write complete code without an IDE. The page gives no level.
 - Google (L4): mostly algorithms, usually with one JavaScript or frontend round. One report of 2026 had none.
-- Uber (L4): one coding round in JavaScript or React, and one design round of 60 minutes.
+- Uber (L4): one round of algorithms, one of code in JavaScript or React, and one design round of 60 minutes.
 
-Ask the recruiter three things: plain JavaScript or a framework, does the code run, and is there a design round.
+Ask the recruiter four things: plain JavaScript or a framework, does the code run, is there a design round, and is AI allowed. Meta's pages disagree on AI.
 
 ## Feature from design to launch
 
@@ -26,7 +26,7 @@ Pass when all three are true:
 Tasks:
 
 1. **Ask for the feature** (1 hour): one feature with a user problem, from your manager. Read [Scope and Impact: Ownership vs. assignment](../../soft_skills/scope_impact_and_ownership/scope_impact_and_ownership.md).
-2. **Write the design** (8 hours): one page with every screen state, the API contract, the number to measure, and what you leave out. Read [Working with Design](../../soft_skills/cross_functional_collaboration/cross_functional_collaboration.md) and [Client State: The decision procedure](../../react/client_state_management/client_state_management.md).
+2. **Write the design** (8 hours): one page with every screen state, the API contract, the number to measure, and what you leave out. Read [Cross-Functional Collaboration: Design](../../soft_skills/cross_functional_collaboration/cross_functional_collaboration.md) and [Client State: The decision procedure](../../react/client_state_management/client_state_management.md).
 3. **Agree on the contract** (at work): fields, errors, and page size, in writing with the backend engineer, before you build.
 4. **Launch it in steps** (at work): a flag, and a tested way to turn it off. Read [Delivery: Feature flags on the client](../../frontend_platform/frontend_delivery_and_observability/frontend_delivery_and_observability.md).
 5. **Write the result** (2 hours): half a page with the numbers and your part. Send it to your manager. Read [Scope and Impact: "I built X" vs "X moved Y by Z"](../../soft_skills/scope_impact_and_ownership/scope_impact_and_ownership.md).
@@ -64,7 +64,7 @@ Tasks:
 1. **Draw a page that exists** (4 hours): the parts, the state, and the requests of one public page. Check them in the network panel.
 2. **Write three contracts** (4 hours): a list, a search, and a form. Read [REST APIs: Pagination Strategies](../../backend/rest_api_design/rest_api_design.md).
 3. **Do five designs aloud** (10 hours): five recordings of 45 minutes. Open the page only after the clock stops. Start with [a search field](../../react/case_studies/design_a_search_and_typeahead_experience.md) and [a news feed](../../react/case_studies/design_a_news_feed_with_infinite_scroll.md).
-4. **Get a score** (3 hours): a yes or a no for each of the four pass lines, from an engineer. Your partner for "Mock, mid" can do it.
+4. **Get a score** (3 hours): a yes or a no for each pass line, from your partner for "Mock, mid".
 
 ## The same in every track
 
@@ -75,9 +75,9 @@ Tasks:
 ## Two ways up
 
 - Promotion: do "Ask for the feature" first.
-- Change of company: start with "Coding, mid" for Google and "Build a search field slowly" for the others. Your stories still need real work.
+- Change of company: start with "Coding, mid" for Google and "Build a search field slowly" for the others. Your stories need real work.
 
-The market is thin. In one data set, the share of frontend posts in engineering fell about 25% after 2022. Apply for full-stack posts too, and add "Design in 45 minutes" from [Backend: mid to senior](../backend/senior.md).
+The market is thin. In one data set of 2026, the share of frontend roles in engineering is down about 25%. Apply for full-stack posts too, and add "Design in 45 minutes" from [Backend: mid to senior](../backend/senior.md).
 
 ## Why people stop here
 
@@ -88,7 +88,7 @@ The market is thin. In one data set, the share of frontend posts in engineering 
 
 - [Meta frontend](https://prepfully.com/interview-guides/meta-frontend-engineer.md), [Meta page architecture](https://prepfully.com/interview-guides/meta-frontend-engineer-uie-architecture-design-interview.md), and [Uber frontend](https://prepfully.com/interview-guides/uber-front-end-engineer.md), Prepfully (guide, 2026-12)
 - [Amazon frontend](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/front-end-engineer) (official, 2026-12)
-- [Google frontend, FrontendAtlas](https://frontendatlas.com/companies/google/preview) (guide, part needs an account, 2026-12)
+- [Google](https://frontendatlas.com/companies/google/preview) and [Meta](https://frontendatlas.com/companies/meta/preview), FrontendAtlas (guide, part needs an account, 2026-12)
 - [SignalFire State of Talent](https://www.signalfire.com/blog/signalfire-state-of-talent-report-2026) (data, 2026-12)
 
 Next: [Frontend: mid to senior](senior.md)

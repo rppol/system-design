@@ -9,7 +9,7 @@ From another track, first pass "App in public" in [Frontend: new graduate](entry
 - Meta (E5): the same rounds as E4. The design round suggests your level. In one form of it, you explain a frontend system that you built.
 - Google (L5): reports of 2019 to 2022 add a design round about frontend and APIs. One had no frontend in it.
 - Uber (L5): a new design problem, and 60 to 75 minutes about one of your past projects.
-- Airbnb: reports of 2022 to 2025, some without a level, describe a component built live, frontend design, and a talk about one past project.
+- Airbnb: reports of 2022 to 2025, some without a level, describe a component built live, frontend design, and a talk about one past project. A general guide adds a code review.
 - Amazon: at least one frontend design question. Its page gives no level.
 
 ## Page speed held
@@ -18,7 +18,7 @@ From another track, first pass "App in public" in [Frontend: new graduate](entry
 
 Pass when all three are true:
 
-- The 75th percentile of loading (LCP) or response (INP) got better on one real page, in data from users.
+- The 75th percentile of loading (LCP) or response (INP) got 10% better on one real page, in data from users.
 - It stayed better for 60 days while others changed the page.
 - A check in CI blocked a change that made the page slower. A test change counts.
 
@@ -44,7 +44,7 @@ Pass when all three are true:
 
 Tasks:
 
-1. **Count the copies** (4 hours): a list of places where teams built the same thing, with one fault in each copy. Show it to your manager.
+1. **Count the copies** (4 hours): a list of places where teams built the same thing, with one fault in each. Show it to your manager.
 2. **Write the design** (12 hours): two options, and one of them is to adopt an existing library. Read [Design Systems: Build versus adopt](../../react/styling_and_design_systems/styling_and_design_systems.md) and [Design Docs: Google's design doc anatomy](../../soft_skills/design_docs_rfcs_and_adrs/design_docs_rfcs_and_adrs.md).
 3. **Ship it with the first team** (at work): one of their pages in production. Read [Influence: Making the other person's win visible](../../soft_skills/influence_without_authority/influence_without_authority.md).
 4. **Write the documentation** (8 hours): one example for each state, a keyboard test, and a rule for breaking changes. Read [Design Systems: Documenting and shipping the system](../../react/styling_and_design_systems/styling_and_design_systems.md) and [Accessible Components: Testing the contract](../../react/accessible_component_patterns/accessible_component_patterns.md).
@@ -77,9 +77,9 @@ Tasks:
 ## Two ways up
 
 - Promotion: start with the work proof that fits your team. Then write the [promotion packet](../../soft_skills/case_studies/writing_the_promotion_packet.md).
-- Change of company: start with "Learn the sizes". Repeat ["Component with three changes"](mid.md), because the coding rounds stay. For Google, add "Design in 45 minutes" from [Backend: mid to senior](../backend/senior.md).
+- Change of company: start with "Learn the sizes". Repeat ["Component with three changes"](mid.md). For Google, add "Design in 45 minutes" from [Backend: mid to senior](../backend/senior.md).
 
-The market is thin: in one data set, the share of frontend posts in engineering fell about 25% after 2022. Apply for full-stack posts too.
+The market is thin, so apply for full-stack posts too.
 
 ## Why people stop here
 
@@ -91,5 +91,7 @@ The market is thin: in one data set, the share of frontend posts in engineering 
 
 - [Meta frontend](https://prepfully.com/interview-guides/meta-frontend-engineer.md), [Meta page architecture](https://prepfully.com/interview-guides/meta-frontend-engineer-uie-architecture-design-interview.md), and [Uber frontend](https://prepfully.com/interview-guides/uber-front-end-engineer.md), Prepfully (guide, 2026-12)
 - [Google](https://frontendatlas.com/companies/google/preview) and [Airbnb](https://frontendatlas.com/companies/airbnb/preview), FrontendAtlas (guide, part needs an account, 2026-12)
+- [Google L5 loop](https://www.teamblind.com/post/google-front-end-engineer-onsite-interview-twvsfdn8) (one report of 2022, 2026-12)
+- [Airbnb, techinterview.org](https://www.techinterview.org/post/3233476842/airbnb-interview-guide/) (guide, 2026-12)
 - [Amazon frontend](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/front-end-engineer) (official, 2026-12)
 - [SignalFire State of Talent](https://www.signalfire.com/blog/signalfire-state-of-talent-report-2026) (data, 2026-12)

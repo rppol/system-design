@@ -8,7 +8,7 @@ You finished the base, or you come from another track. At the end, you can pass 
 
 - Amazon: one interview, then three or four of 45 to 60 minutes. You write JavaScript, HTML, CSS, and data structures in an editor that does not run code. Its page names no design round.
 - Meta: one or two interviews in plain JavaScript for interns, in reports of 2021 and 2022.
-- Google: mostly algorithms, usually with one JavaScript or frontend round, in reports of all levels.
+- Google: mostly algorithms, usually with one JavaScript or frontend round, in reports of all levels from 2019 to 2026.
 - Uber: an online test first, and coding in a language that you choose.
 
 ## App in public
@@ -23,10 +23,10 @@ Pass when all three are true:
 
 Tasks:
 
-1. **Choose it** (3 hours): one page with the users, the main action, and the data. Two people you know must want it. Ask an engineer now for the 20 minutes.
-2. **Learn the browser** (20 hours): the finished house search page at the end of the course. Read [MDN: Dynamic scripting with JavaScript](https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Scripting). If HTML and CSS are new to you, first do those modules, in about 20 more hours.
-3. **Build one screen** (12 hours): one screen in plain JavaScript that loads data and shows loading, empty, error, and ready. [Open-Meteo](https://open-meteo.com/en/terms) has free weather data for projects that earn no money. Read [Fetch: The check everyone forgets](../../frontend_platform/http_in_the_browser_and_fetch/http_in_the_browser_and_fetch.md).
-4. **Put it online** (8 hours): a public address, and a push that runs one browser test and deploys. GitHub Pages is free for a public repository. Read [Playwright](https://playwright.dev/docs/intro) and [CI/CD: A pipeline as code](../../devops/ci_cd_fundamentals/ci_cd_fundamentals.md).
+1. **Choose it** (3 hours): one page with the users, the main action, and the data. Two people must want it. Ask an engineer now for the 20 minutes.
+2. **Learn the browser** (20 hours): the finished house search page at the end of the course. Read [MDN: Dynamic scripting with JavaScript](https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Scripting). If HTML and CSS are new to you, do those modules first, in about 20 more hours.
+3. **Build one screen** (12 hours): plain JavaScript that loads data and shows loading, empty, error, and ready. [Open-Meteo](https://open-meteo.com/en/terms) has free weather data for projects without income. Read [Fetch: The check everyone forgets](../../frontend_platform/http_in_the_browser_and_fetch/http_in_the_browser_and_fetch.md).
+4. **Put it online** (8 hours): a public address, and a push that runs one browser test and deploys. [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) is free for a public repository. Read [Playwright](https://playwright.dev/docs/intro) and [CI/CD: A pipeline as code](../../devops/ci_cd_fundamentals/ci_cd_fundamentals.md).
 5. **Finish the main action** (20 hours): your users can do the main thing from start to end. Use React from here if your job posts name it. Read [Thinking in React](https://react.dev/learn/thinking-in-react).
 6. **Remove the mouse** (10 hours): a list of faults, each with a fix. VoiceOver (macOS) and NVDA (Windows) are free. Read [Accessibility: Keyboard order and Screen readers in practice](../../frontend_platform/accessibility_and_wcag/accessibility_and_wcag.md).
 7. **Make it faster** (8 hours): two phone reports from [PageSpeed Insights](https://pagespeed.web.dev/), before and after one change. Read [Web Performance: LCP's four sub-parts](../../frontend_platform/web_performance_and_core_web_vitals/web_performance_and_core_web_vitals.md).
@@ -71,9 +71,9 @@ Tasks:
 
 ## When to apply
 
-Apply when "Put it online" is done, and you passed one coding day and one component day. For internships and dates, read "When to apply" in [Backend: new graduate](../backend/entry.md). For the resume, read [Get the interview](../base/get_the_interview.md).
+Apply when "Put it online" is done, and you passed one coding day and one component day. For internships and dates, read "When to apply" in [Backend: new graduate](../backend/entry.md). Then read [Get the interview](../base/get_the_interview.md).
 
-The market is thin. In one data set, the share of frontend posts in engineering fell about 25% after 2022. Apply for full-stack and general software posts too.
+The market is thin. In one data set of 2026, the share of frontend roles in engineering is down about 25%, the largest fall. Apply for full-stack and general software posts too.
 
 ## Why people stop here
 

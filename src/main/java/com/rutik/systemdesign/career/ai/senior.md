@@ -28,14 +28,14 @@ Tasks:
 Pass when all three are true:
 
 - You read 100 or more real runs, and a table shows each kind of failure with its count.
-- The largest kind had 20 or more cases. It fell by half in a new sample of the same size.
+- The kind that your team chose had 20 or more cases. It fell by half in a new sample of the same size.
 - The fixed failures are cases in the release evaluation.
 
 Tasks:
 
-1. **Get the runs** (at work): 100 random runs of one month, without private data. If the largest kind has fewer than 20 cases, read more runs.
+1. **Get the runs** (at work): 100 random runs of one month, without private data.
 2. **Read them yourself** (10 hours): a note on the first thing that went wrong in each run, then five to ten kinds. Read [Error Analysis: Open Coding and Axial Coding](../../llm/error_analysis_and_eval_design/error_analysis_and_eval_design.md).
-3. **Choose with the team** (3 hours): one kind, chosen by count and by harm. Read [Error Analysis: Ranking](../../llm/error_analysis_and_eval_design/error_analysis_and_eval_design.md).
+3. **Choose with the team** (3 hours): one kind, chosen by count and by harm. If it has fewer than 20 cases, read more runs first. Read [Error Analysis: Ranking](../../llm/error_analysis_and_eval_design/error_analysis_and_eval_design.md).
 4. **Fix it** (at work): one change in production, and new cases in the evaluation.
 5. **Read a new sample** (8 hours): the same table with the same rules, sent to the team.
 
@@ -70,9 +70,9 @@ For another company, add "Take-home with a defense" from [AI: new graduate to mi
 ## Two ways up
 
 - Promotion: collect the two work proofs first. Then write the case with the [promotion packet](../../soft_skills/case_studies/writing_the_promotion_packet.md).
-- Change of company: start with "Agent design in 45 minutes" and the shared proofs. One Anthropic post for this title asks for four or more years, production work with language models, and evaluation. Tell the recruiter the level that you want before the loop. Read [Companies](../start/companies.md).
+- Change of company: start with "Agent design in 45 minutes" and the shared proofs. One Anthropic post for an applied AI engineer asks for four or more years, production work with language models, and evaluation. Tell the recruiter the level that you want before the loop. Read [Companies](../start/companies.md).
 
-If you come from a senior job in another track, your led projects count for stories. You still need one AI system in production, so ask for it in your present company first.
+If you come from a senior job in another track, first pass "Answers from your documents" in [AI: new graduate](entry.md). Your led projects count for stories. You still need one AI system in production, so ask for it in your present company.
 
 If you like to work with customers, read [Forward deployed engineer](../side/forward_deployed.md).
 

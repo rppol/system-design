@@ -36,12 +36,12 @@ Pass when an engineer confirms all four:
 - It shows the three worst failures and the cause of each.
 - You answered "why" for 20 minutes without AI, and you handled one new limit that they gave you.
 
-Take-homes take from four hours to a week. The 360 minutes are our choice.
+One company asks for 4 to 6 hours, and OpenAI gives about a week. The 360 minutes are our choice.
 
 Tasks:
 
 1. **Read two public briefs** (2 hours): a list of what each company grades. Read [Apoco](https://github.com/ApocoHQ/python-ai-code-challenge) and [Cityflo](https://careers.cityflo.com/takehomes/ai-engineer/BRIEF.md). Ask an engineer now for the score at the end. Send nothing to the companies.
-2. **Do the Apoco brief** (6 hours): answers with sources, and the evaluation. It asks for a local model. With 16 GB of memory or less, use a hosted free tier for practice.
+2. **Do the Apoco brief** (6 hours): answers with sources, and the evaluation. It asks for a local model. With 16 GB of memory or less, use the free tier from [AI: new graduate](entry.md).
 3. **Test an AI judge** (10 hours): a model marks 100 answers that people already marked, and a table shows where they differ. Use [RAGTruth](https://github.com/ParticleMedia/RAGTruth), which is free. Read [Error Analysis: Aligning an LLM-Judge](../../llm/error_analysis_and_eval_design/error_analysis_and_eval_design.md).
 4. **Do an unseen brief** (8 hours): a friend picks the documents, the user, and one limit that you learn at the end.
 5. **Defend it** (2 hours): the score for the four pass lines.
@@ -74,7 +74,7 @@ Ask the recruiter for the rounds. If you do not know them, use this mock loop: o
 ## Two ways up
 
 - Promotion: start with "Evaluation in the release process". Show the user number, not the model.
-- Change of company or track: start with the take-home and the shared proofs. The Anthropic post asks for production work with language models, so do the work proof at the same time.
+- Change of company or track: start with the take-home and the shared proofs. One Anthropic post asks for production work with language models, so do the work proof at the same time.
 
 ## Why people stop here
 
