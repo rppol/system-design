@@ -417,7 +417,6 @@ xychart-beta
     x-axis "Age of training data (evaluated on today)" [yesterday, "1 week", "1 month", "2 months", "3 months"]
     y-axis "Accuracy on today's data (%)" 80 --> 95
     line [94, 93, 90, 87, 84]
-    bar [94, 93, 90, 87, 84]
 ```
 
 Caption: train the same model on equal windows ending at different past points, evaluate all on *today's* data — a steep decay (like this) means fresh data is valuable and you should update often; a flat line means you can relax the cadence.

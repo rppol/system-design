@@ -100,7 +100,6 @@ xychart-beta
     x-axis ["1M", "10M", "50M", "100M", "200M", "400M"]
     y-axis "Mark CPU per cycle (core-milliseconds)" 0 --> 9000
     bar [21, 205, 1025, 2050, 4100, 8200]
-    line [21, 205, 1025, 2050, 4100, 8200]
 ```
 
 The relationship is linear in the number of live pointers and completely independent of allocation rate. The target design keeps the live pointer count in the **thousands**, which puts mark cost at roughly **4 milliseconds** per cycle — a 2,000x reduction achieved entirely by changing how memory is shaped, not how much of it there is.

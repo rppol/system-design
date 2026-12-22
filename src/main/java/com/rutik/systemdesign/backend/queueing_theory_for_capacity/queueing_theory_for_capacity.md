@@ -91,7 +91,6 @@ xychart-beta
     x-axis ["rho=0.50", "rho=0.70", "rho=0.80", "rho=0.90", "rho=0.95", "rho=0.99"]
     y-axis "Response time in ms" 0 --> 1000
     line [20, 33, 50, 100, 200, 1000]
-    bar [20, 33, 50, 100, 200, 1000]
 ```
 
 *Same server, same 10ms of work per request. Between 50% and 80% busy the response time doubles; between 80% and 99% it multiplies by twenty. The knee sits between 0.80 and 0.90 — that is the whole reason "70% is a target and 95% is an outage."*

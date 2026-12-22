@@ -610,7 +610,7 @@ Use the XGBoost Cox survival model for production. The BG/NBD baseline is retain
 xychart-beta
     title "12-Month AUC-ROC by LTV Modeling Approach"
     x-axis ["Last-value", "BG/NBD", "XGBoost Cox", "DeepHit"]
-    y-axis "AUC-ROC (12m)" 0.6 --> 0.9
+    y-axis "AUC-ROC (12m)" 0 --> 1
     bar [0.67, 0.74, 0.82, 0.83]
 ```
 

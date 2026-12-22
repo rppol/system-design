@@ -227,7 +227,7 @@ xychart-beta
     title "Live feed value vs engagement task weight (satisfaction weight = 1 - w)"
     x-axis ["w=0.1", "w=0.3", "w=0.5", "w=0.7", "w=0.9"]
     y-axis "Relative feed value" 0.90 --> 1.05
-    bar [0.94, 0.99, 1.03, 1.00, 0.93]
+    line [0.94, 0.99, 1.03, 1.00, 0.93]
 ```
 
 Pure engagement (w=0.9) and pure satisfaction (w=0.1) both underperform; the best long-term feed value sits near a balanced weighting. This is why the scalarization weights are A/B-tuned, not guessed.

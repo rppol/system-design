@@ -1551,7 +1551,7 @@ Quantization Quality Hierarchy (70B code models):
 xychart-beta
     title "MBPP score by quantization format — Llama-3-70B code model"
     x-axis ["FP16", "BF16", "FP8", "AWQ INT4", "GPTQ INT4", "INT4 naive", "INT3"]
-    y-axis "MBPP pass rate (%)" 50 --> 65
+    y-axis "MBPP pass rate (%)" 0 --> 70
     bar [62.4, 62.4, 62.0, 61.1, 60.8, 58.2, 55.9]
 ```
 

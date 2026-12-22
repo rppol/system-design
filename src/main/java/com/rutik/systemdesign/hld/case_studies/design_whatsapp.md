@@ -484,8 +484,8 @@ xychart-beta
     title "Sender Key Cost: Join vs. Member Removal"
     x-axis "Group size (members)" [10, 100, 500, 1024]
     y-axis "Key operations" 0 --> 1100000
-    bar "join" [10, 100, 500, 1024]
     bar "member removal" [100, 10000, 250000, 1048576]
+    bar "join" [10, 100, 500, 1024]
 ```
 
 *Joining costs O(N) key deliveries (the barely-visible lower bar), but removing one member forces every remaining member to rotate and redistribute keys - O(N²), the towering upper bar - which is why WhatsApp batches removals instead of processing them one at a time.*

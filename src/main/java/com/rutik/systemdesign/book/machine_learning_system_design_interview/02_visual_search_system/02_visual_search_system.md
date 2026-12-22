@@ -815,7 +815,6 @@ xychart-beta
     x-axis "Search effort (trees / tables / nprobe)" [low, med, high, exact]
     y-axis "Recall @10 (%)" 60 --> 100
     line [78, 90, 97, 100]
-    bar [78, 90, 97, 100]
 ```
 
 Caption: every ANN family rides the same curve — spend more effort (more trees, more LSH tables,

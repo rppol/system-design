@@ -547,7 +547,7 @@ xychart-beta
     title "Validation AUC: small learning rate + more trees generalises better"
     x-axis "learning rate / trees" ["0.5 / 50", "0.1 / 200", "0.05 / 500", "0.01 / 2000"]
     y-axis "Validation AUC" 0.88 --> 0.95
-    bar [0.91, 0.93, 0.94, 0.94]
+    line [0.91, 0.93, 0.94, 0.94]
 ```
 
 Shrinkage and tree count trade off directly. A big step (η=0.5) with few trees overshoots and overfits; halving the rate and multiplying the tree count buys better generalization — up to a plateau where more trees stop helping. This is why the recipe is "set η small, set n_estimators high, and let early stopping pick the count."
