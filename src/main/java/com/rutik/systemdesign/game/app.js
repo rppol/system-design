@@ -2029,16 +2029,23 @@ function errorScreen(title, hint, retryFn) {
   app.innerHTML = `<div class="error-screen">${pictogram("empty")}
       <h1 class="h1">${esc(title)}</h1><div class="lede">${hint}</div>
       <button class="pill" id="errRetry">Try again</button>
-      <button class="quiet" id="errHome">Go to Today</button>
+      ${state.index ? `<button class="quiet" id="errHome">Go to Today</button>` : ""}
     </div>`;
   el("#errRetry").addEventListener("click", retryFn);
-  el("#errHome").addEventListener("click", () => go("#/home"));
+  el("#errHome")?.addEventListener("click", () => go("#/home"));
 }
 
 // Still shapes in the place of the content. ui.css shows them only when a load is slow.
 function skeletonHTML(kind) {
   const blocks = { quiz: 4, topics: 8 }[kind] || 12;
   return `<div class="skeleton sk-${kind}" aria-hidden="true"><i class="sk-head"></i><div>${"<i></i>".repeat(blocks)}</div></div>`;
+}
+
+// Shows the shapes and returns a test: did the player open another screen during the load?
+function showLoading(kind) {
+  app.innerHTML = skeletonHTML(kind);
+  const node = app.firstElementChild;
+  return () => !node.isConnected;
 }
 
 /* ---------- [E1] bank prefetch ---------- */
@@ -2158,8 +2165,9 @@ function caseStudiesFromIndex(section) {
 }
 
 async function openTopics(section) {
-  app.innerHTML = skeletonHTML("topics");
+  const left = showLoading("topics");
   const bank = await loadBank(section);
+  if (left()) return;
   if (!bank || !bank.length) {
     errorScreen(`Couldn't load ${label(section)}`, `Check your connection and try again.${devDetail(`Run <code>python3 extract.py</code>.`)}`, () => openTopics(section));
     return;
@@ -2445,11 +2453,12 @@ function dealDeck(questions, replayFn, opts) {
 // The per-file quiz uses it to run ALL of a sub-file's questions (limit = pool size)
 // vs. a quick random subset (limit = null ⇒ deckLen()). null everywhere else.
 async function startBlitz(section, modules, sourceFiles = null, limit = null) {
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   // [CS] Quizzing a case study (reader "Quiz this topic") sources from the separate
   // case pool, never the main bank — so case studies stay out of every other path.
   const fromCases = (modules || []).some(isCaseModule);
   let bank = await (fromCases ? loadCaseBank(section) : loadBank(section));
+  if (left()) return;
   if (!bank || !bank.length) {
     errorScreen(`Couldn't load ${label(section)}`, `Check your connection and try again.${devDetail(`Run <code>python3 extract.py</code>.`)}`, () => startBlitz(section, modules, sourceFiles, limit));
     return;
@@ -2495,7 +2504,7 @@ async function startBlitz(section, modules, sourceFiles = null, limit = null) {
 }
 
 async function startReview() {
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   const due = dueReviews().slice(0, deckLen() + 4);
   const bySec = {};
   due.forEach(([id, r]) => (bySec[r.section] = bySec[r.section] || []).push(id));
@@ -2516,6 +2525,7 @@ async function startReview() {
       else { delete state.progress.reviews[id]; orphaned++; }
     }
   }
+  if (left()) return;
   // [E1] the self-heal above used to delete silently — persist it and surface a
   // one-time-per-session toast so the count isn't a mystery drop.
   if (orphaned) {
@@ -2560,7 +2570,7 @@ function weakPool() {
   return weak.length ? weak.slice(0, 4) : all.slice(0, 3);
 }
 async function startWeakSpots() {
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   const pool = weakPool();
   if (!pool.length) {
     showToast("Not enough data for weak spots yet. Play a few rounds first.");
@@ -2574,6 +2584,7 @@ async function startWeakSpots() {
     if (b) { banks[p.s] = b; byId[p.s] = new Map(b.map((q) => [q.id, q])); }
     else loadFailed = true;
   }
+  if (left()) return;
   const items = [], seen = new Set();
   const add = (q) => { if (q && !seen.has(q.id)) { items.push(q); seen.add(q.id); } };
   // 1) known trouble questions in weak sections: most lapses first
@@ -2598,7 +2609,7 @@ async function startWeakSpots() {
 // the pair may span sections). Alternate the two modules so the contrast is
 // front-and-center.
 async function startConfusionDrill(key) {
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   const items = [];
   let loadFailed = false;
   for (const mod of key.split("|")) {
@@ -2606,6 +2617,7 @@ async function startConfusionDrill(key) {
     if (bank) items.push(...bank.filter((q) => q.module === mod));
     else loadFailed = true;
   }
+  if (left()) return;
   if (!items.length) {
     showToast(loadFailed ? "Couldn't load questions. Check your connection." : "No confusion pairs tracked yet.");
     redispatch(); return;
@@ -2617,7 +2629,7 @@ async function startConfusionDrill(key) {
 
 // Exactly the fading question ids, capped at the session length; hard mode OFF.
 async function startRefresh(ids) {
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   const bySec = {};
   for (const id of ids) {
     const rv = (state.progress.reviews || {})[id];
@@ -2635,6 +2647,7 @@ async function startRefresh(ids) {
     }
     for (const id of bySec[sec]) { const q = byId.get(id); if (q) items.push(q); }
   }
+  if (left()) return;
   if (!items.length) {
     showToast(loadFailed ? "Couldn't load questions. Check your connection." : "Nothing is fading right now.");
     redispatch(); return;
@@ -2851,7 +2864,7 @@ function resumeSummary() {
 async function resumeDeck() {
   const snap = readDeckSnapshot();
   if (!snap) { redispatch(); return; }
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   // Gather every bank the snapshot's questions live in (a review deck spans sections).
   const sections = new Set();
   const secOf = (id) => id.split("/")[0];
@@ -2859,9 +2872,15 @@ async function resumeDeck() {
   const byId = new Map();
   for (const sec of sections) {
     const bank = await loadBank(sec);
+    if (left()) return;
+    if (!bank && sec in state.index.sections) {
+      errorScreen("Couldn't load your quiz", "It is still saved. Check your connection and try again.", resumeDeck);
+      return;
+    }
     if (bank) for (const q of bank) byId.set(q.id, q);
     for (const q of await loadCaseBank(sec)) byId.set(q.id, q);   // [CS] resolve case-study ids on resume
   }
+  if (left()) return;
   const deck = [], idxMap = new Map();
   snap.items.forEach((it, oldIdx) => {
     const q = byId.get(it.id);
@@ -3330,7 +3349,7 @@ function skipQuestion() {
 function nextQuestion() {
   state.cursor++;
   // No vt() here: taps during a view transition hit the pseudo-element overlay and are lost.
-  if (state.cursor < state.queue.length) { renderCurrent(); el(".qcard")?.classList.add("enter"); }
+  if (state.cursor < state.queue.length) { saveDeckSnapshot(); renderCurrent(); el(".qcard")?.classList.add("enter"); }
   else if (state.prime) finishPrime();               // [A2] prime: quiet save, then open the reader
   else finish();
 }
@@ -4078,7 +4097,7 @@ function openPalette() {
   o.className = "palette"; o.id = "paletteOverlay";
   o.setAttribute("role", "dialog"); o.setAttribute("aria-label", "Search"); o.setAttribute("aria-modal", "true");
   o.innerHTML = `<div class="pal-top">
-        <input type="text" class="pal-input" id="palInput" placeholder="Find a topic or an action" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="Search topics and actions" aria-controls="palList" />
+        <input type="text" class="pal-input" id="palInput" placeholder="Find a topic" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="Search topics and actions" aria-controls="palList" />
         <button class="pal-close" id="palClose" aria-label="Close search">${icon("lucide:x")}</button></div>
       <p class="pal-none" id="palNone" role="status"></p>
       <ul class="pal-list" id="palList" role="listbox" aria-label="Results"></ul>`;
@@ -4591,7 +4610,7 @@ async function renderTech() {
       : !onTech ? "Each table compares the options on one page."
       : bankOn ? `${Object.values(bank.tools).filter((b) => b.k === defaultKind).length.toLocaleString()} technologies, and the pages that explain them.`
       : "Every tool the pages name, and where they explain it.";
-    findEl.placeholder = onTech ? "Search by name or by job" : "Search the tables";
+    findEl.placeholder = onTech ? "Name or job" : "Search the tables";
     findEl.setAttribute("aria-label", onTech ? "Search technologies" : "Search tradeoff tables");
     const names = filterNames();
     el("#techOnly").innerHTML = names.length ? `Only ${esc(names.join(", "))}. <button class="tx-link" id="techClear">Clear filters</button>` : "";
@@ -5008,7 +5027,7 @@ async function openStudySection(sectionPath) {
       ${shown.length ? "" : empty}
       <div class="line">${groups.map((g, i) => `<section>${g.area ? `<h2 class="line-area" id="area-${i}" tabindex="-1">${esc(g.area.label)}${g.again ? ", continued" : ""}</h2>` : ""}
         <ol>${g.stops.map((s) => stopHTML(s, ctx)).join("")}</ol></section>`).join("")}</div>
-      ${cases || q || !stops.length ? "" : `<div class="line-end">${quizIds.length ? `<button class="quiet" data-act="quizread" data-k="quizread">${quizStops.length ? "Quiz what you have read" : `Quiz these ${unit(2)}`}</button>` : ""}${book ? "" : interviewHTML(section)}</div>`}`;
+      ${cases || q || !stops.length ? "" : `<div class="line-end">${quizIds.length ? `<button class="quiet" data-act="quizread" data-k="quizread">${quizStops.length ? "Quiz what you read" : `Quiz these ${unit(2)}`}</button>` : ""}${book ? "" : interviewHTML(section)}</div>`}`;
 
     if (next && !stateOf(next) && !summaries.has(next.id)) {
       const s = next;
@@ -5089,8 +5108,7 @@ async function openStudySection(sectionPath) {
   });
   const viewBtn = el("#viewBtn");
   viewBtn?.addEventListener("click", () => {
-    const panel = togglePanel("viewMenu", viewBtn, "View", menu);
-    if (panel) addEventListener("hashchange", () => panel._close(false), { once: true });
+    togglePanel("viewMenu", viewBtn, "View", menu);
   });
   menu.addEventListener("click", (e) => { if (e.target.id === "viewDone") menu.parentElement._close(); });
   el("#allBooks")?.addEventListener("click", () => go("#/study/book"));
@@ -8379,6 +8397,8 @@ function updateNav() {
 function onHashChange() {
   updateNav();                                    // [E2] keep the mobile tab bar in sync with the route
   if (_navLock) { _navLock = false; return; }       // swallow our own hash restore
+  closePalette();
+  document.querySelectorAll("body > .panel:not(.closing)").forEach((p) => p._close(false));
   const route = location.hash || "#/home";
   const isReaderRoute = route.startsWith("#/reader/");
 
@@ -8401,23 +8421,20 @@ function onHashChange() {
       return;
     }
   }
-  arriving = true;
   vt(() => dispatch(route));
 }
 
-// Screens load at different speeds, so watch for the new heading: it names the page, and
-// takes the focus when the button that led here is gone.
-let arriving = true, landed = false;
+// A new heading names the page, and takes the focus when the button that led here is gone.
+let heading = null;
 new MutationObserver(() => {
-  const h = arriving && el("#app h1");
-  if (!h) return;
-  arriving = false;
-  document.title = `${h.textContent.trim()} | LORA`;
-  if (landed && document.activeElement === document.body && !document.body.classList.contains("reader-open")) {
+  const h = el("#app h1");
+  if (!h || h === heading) return;
+  document.title = `${h.innerText.replace(/\s+/g, " ").trim()} | LORA`;
+  if (heading && document.activeElement === document.body && !document.body.classList.contains("reader-open")) {
     h.tabIndex = -1;
     h.focus({ preventScroll: true });
   }
-  landed = true;
+  heading = h;
 }).observe(el("#app"), { childList: true, subtree: true });
 
 function dispatch(route) {
@@ -8696,7 +8713,7 @@ function renderGauntlet() {
   app.focus({ preventScroll: true });
 }
 async function startGauntlet() {
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   let g = loadGauntlet(), questions;
   try {
     if (g && g.qids && g.qids.length) {
@@ -8711,9 +8728,11 @@ async function startGauntlet() {
       saveGauntlet(g);
     }
   } catch {
+    if (left()) return;
     errorScreen("Couldn't load today's Gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
   }
+  if (left()) return;
   if (!questions.length) {
     errorScreen("Couldn't load today's Gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
@@ -8915,9 +8934,10 @@ async function startInterview(section, panel) {
     redirect("#/study/" + section); return;
   }
   if (panel === undefined) panel = tier === "gold";
-  app.innerHTML = skeletonHTML("quiz");
+  const left = showLoading("quiz");
   const bank = (await loadBank(section)) || [];
   const graph = await fetchJSON(`graph/${section}.json`, null, "default");
+  if (left()) return;
   const pairs = (graph && graph.pairs) || [];
   const seed = todayISO() + "|iv|" + section + (panel ? "|panel" : "");
   let deckQ;
