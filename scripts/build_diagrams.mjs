@@ -6,8 +6,8 @@
 // source with Mermaid, so a block that it cannot draw fails the build.
 //
 // Assets, all in game/diagrams/:
-//   <key>.mmz             gzipped JSON { v, ctype, views: [{ svg, w, h, t, dir }] }
-//   sizes/<section>.json  key -> [w, h, t, dir] of each view, so the page can reserve the space
+//   <key>.mmz             gzipped JSON { v, ctype, views: [{ svg, w, h, t, dir, cost? }] }
+//   sizes/<section>.json  key -> [w, h, t, dir, cost?] of each view, so the page can reserve the space
 // The key is a hash of the source, so the build draws missing keys and removes unused ones.
 //
 // Usage: node scripts/build_diagrams.mjs [--base URL] [--full] [--jobs N] [--report FILE] [--strict]
@@ -112,24 +112,27 @@ export async function collect(pages, files) {
   return [...seen.values()];
 }
 
-// The view that the reader shows in a column: the shortest one with full-size text, else the one with the largest text.
+// A folded layout has a cost above its height, because it is harder to follow.
+const cost = (v) => v.cost ?? v.h;
+
+// The view that the reader shows in a column: the cheapest one with full-size text, else the one with the largest text.
 export function pick(views, width) {
   const full = views.filter((v) => v.w <= width);
-  return full.length ? full.reduce((a, b) => (b.h < a.h ? b : a)) : views.reduce((a, b) => (b.t / b.w > a.t / a.w ? b : a));
+  return full.length ? full.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : views.reduce((a, b) => (b.t / b.w > a.t / a.w ? b : a));
 }
 
 // The smallest set of views that serves each width as well as all of them, and keeps both directions.
 export function chooseViews(all) {
-  const shown = (v, width) => { const k = Math.min(1, width / v.w); return { t: v.t * k, h: v.h * k }; };
+  const shown = (v, width) => { const k = Math.min(1, width / v.w); return { t: v.t * k, cost: cost(v) * k }; };
   const best = WIDTHS.map((width) => shown(pick(all, width), width));
   const dirs = new Set(all.map((v) => v.dir));
   const serves = (set) => new Set(set.map((v) => v.dir)).size === dirs.size && WIDTHS.every((width, i) => {
     const got = shown(pick(set, width), width);
-    return got.t >= best[i].t * 0.99 && got.h <= best[i].h * 1.1;
+    return got.t >= best[i].t * 0.99 && got.cost <= best[i].cost * 1.1;
   });
   const sets = Array.from({ length: 2 ** all.length - 1 }, (_, i) => all.filter((_, k) => (i + 1) >> k & 1));
-  const cost = (set) => set.length * 1e9 + set.reduce((n, v) => n + v.svg.length, 0);
-  return sets.filter(serves).reduce((a, b) => (cost(b) < cost(a) ? b : a)).sort((a, b) => a.w - b.w);
+  const load = (set) => set.length * 1e9 + set.reduce((n, v) => n + v.svg.length, 0);
+  return sets.filter(serves).reduce((a, b) => (load(b) < load(a) ? b : a)).sort((a, b) => a.w - b.w);
 }
 
 // Draws each block and gives its asset to `keep`. Returns the number that failed.
@@ -156,7 +159,7 @@ async function drawInPage({ src, key }, widths, directed) {
   for (const [i, [dir, width]] of plans.entries()) {
     const d = await DIA_draw(src, { dir, width, id: `d${key}v${i}` });
     if (!d) throw new Error("no drawer supports this block");
-    out.push({ svg: d.svg, w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.t, dir: directed ? { RIGHT: "across", DOWN: "down" }[dir] : null });
+    out.push({ svg: d.svg, w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.t, dir: directed ? { RIGHT: "across", DOWN: "down" }[dir] : null, ...(d.cost > d.h + 1 && { cost: Math.round(d.cost) }) });
   }
   return out;
 }
@@ -164,7 +167,7 @@ async function drawInPage({ src, key }, widths, directed) {
 function writeSizes(blocks, load) {
   const sections = {};
   for (const b of blocks) {
-    const views = load(b).asset.views?.map((v) => [v.w, v.h, v.t, v.dir]);
+    const views = load(b).asset.views?.map((v) => [v.w, v.h, v.t, v.dir, ...(v.cost ? [v.cost] : [])]);
     if (views) for (const s of b.sections) (sections[s] ??= {})[b.key] = views;
   }
   rmSync(join(ASSETS, "sizes"), { recursive: true, force: true });

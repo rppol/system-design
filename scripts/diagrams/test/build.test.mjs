@@ -48,6 +48,11 @@ test("pick takes the shortest view with full-size text, else the largest text", 
   assert.equal(pick([tall, mid, wide], 300), tall);
 });
 
+test("a folded view costs more than its height", () => {
+  const folded = { ...view(580, 300, "across"), cost: 450 }, plain = view(560, 400, "down");
+  assert.equal(pick([folded, plain], 588), plain);
+});
+
 test("one view is kept when it serves every width", () => {
   assert.deepEqual(names(chooseViews([view(340, 200), view(340, 200), view(340, 200)])), ["340x200"]);
 });
