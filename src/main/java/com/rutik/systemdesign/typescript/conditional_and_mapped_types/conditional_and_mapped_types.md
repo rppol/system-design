@@ -23,8 +23,9 @@ Four mechanisms carry everything here:
 | Distribution | a **naked** `T` as the checked type | The branch runs once per union member |
 | Mapped | `{ [K in keyof T]: … }` | One output property per input key, modifiers included |
 
-The target is **TypeScript 7.0** (GA 2026-07-08). The native Go checker re-implemented instantiation
-without changing any of these rules, and the depth ceilings below are the same on `tsc6`. This
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). The native checker kept
+these rules and the depth ceilings below, which are the same on `tsc6`. 7.1 made one check stricter:
+a constraint that names a distributed type parameter (§6.3). This
 module assumes generics, constraints and inference from
 `../generics_and_type_parameters/generics_and_type_parameters.md` and assignability from
 `../structural_typing_and_assignability/structural_typing_and_assignability.md`. Template literal
@@ -340,6 +341,24 @@ branches never run; `IsNeverWrong<never>` returning `never` instead of `true` is
 else. **Third**, `boolean` is stored as `true | false`, so any distributive helper silently doubles
 when a boolean flows through.
 
+**A distributed parameter loses its relation to other constraints `[7.1]`.** Inside a branch, `T` is one
+member of the union, so a second parameter declared `B extends A` is no longer known to extend it:
+
+```ts
+type Show<A extends number, B extends A> = `${B} extends ${A}`;
+
+// BROKEN on 7.1, accepted on 7.0
+type Issue<A extends number, B extends A> = A extends B ? never : Show<A, B>;
+// error TS2344: Type 'B' does not satisfy the constraint 'A'.
+//   'B' is only assignable to the non-distributed 'A', but 'A' has been distributed here.
+
+// FIX: test the relation again inside the branch
+type Fixed<A extends number, B extends A> = A extends B ? never : B extends A ? Show<A, B> : never;
+```
+
+7.0 let `Issue<0 | 1, 0>` produce the false statement `"0 extends 1"`. If `Show` does not need its
+constraint, delete the constraint instead.
+
 `NonNullable` is the utility people expect to be a conditional and is not — it is
 `type NonNullable<T> = T & {}`. That works because `{}` accepts every value except `null` and
 `undefined`, so the intersection removes exactly those two. The payoff is that it is **not** a
@@ -634,10 +653,10 @@ model.
 | Tool | Role | Relevance here |
 |------|------|----------------|
 | TypeScript | The compiler and checker (7.0, native Go binary) | Owns conditional resolution, distribution, mapped types |
-| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
+| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
 | type-fest | A library of derived types | `SetRequired`, `Simplify`, `CamelCasedProperties` |
 | Vitest | Test runner exposing `expectTypeOf` | Asserts a derived type equals what you meant |
-| typescript-eslint | Type-aware linting (8.71.2) | Flags redundant `Exclude` and `any` inside a conditional |
+| typescript-eslint | Type-aware linting (8.77.0) | Flags redundant `Exclude` and `any` inside a conditional |
 | Zod | Runtime schema parsing | `z.infer` is exactly this machinery over a schema value |
 | Prisma | Database client generator | Emits real `.ts` types instead of deriving them at check time |
 

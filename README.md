@@ -628,7 +628,7 @@ See the [Rust Master Index](src/main/java/com/rutik/systemdesign/rust/README.md)
 The language half of the front-end track. Covers **TypeScript as a language** — structural
 typing and assignability, narrowing, generics and variance, conditional and mapped types,
 the runtime boundary where types stop existing, and the compiler that checks them. Targets
-**TypeScript 7.0** (GA 2026-07-08 — the compiler is now a native Go binary, 8-12x faster).
+**TypeScript 7.1** (2026-12-17), on the native Go compiler that 7.0 introduced.
 JavaScript language semantics and the JS toolchain deliberately live in
 [Frontend Platform](#frontend-platform--senior-engineer--interview-prep-guide) so they are
 taught once rather than three times.

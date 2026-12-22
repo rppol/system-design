@@ -24,13 +24,13 @@ service** builds editor features (find references, rename, quick fixes) on top o
 rename-safe codemod is, in practice, a script that asks the language service the same question
 your editor asks when you press F2.
 
-The target is **TypeScript 7.0** (GA 2026-07-08), and the module is topical because of one gap.
-**TypeScript 7.0 ships no programmatic Compiler API.** The new API arrives in 7.1: the 7.1 RC
-was published on 2026-12-04, and the stable release is expected within two weeks of it. Until
-the tools port to it, every type-aware codemod runs on the TypeScript 6.0 API, installed as
-`@typescript/typescript6` (binary `tsc6`). On 2026-12-06, ts-morph 28.0.0 bundles TypeScript
-6.0, and typescript-eslint 8.74.0 declares the peer range `typescript >=4.8.4 <6.1.0`.
-jscodeshift 17.4.0 parses with Babel and never loads the compiler, so it is not blocked, and
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). Two
+Compiler APIs exist. The 6.0 API is one `ts` namespace with a full language service. TypeScript 7.0
+shipped without an API, and **7.1 added a new one that is not compatible with 6.0**: separate entry
+points such as `typescript/sync` and `typescript/ast`. A script you write yourself can use either. The
+wrapper tools still use 6.0, installed as `@typescript/typescript6` (binary `tsc6`). On 2026-12-22,
+ts-morph 29.0.1 bundles TypeScript 6.0.3, and typescript-eslint 8.77.0 declares the peer range
+`typescript >=4.8.4 <6.1.0` and offers an experimental 7.1 backend. jscodeshift 17.4.1 parses with Babel and never loads the compiler, so it is not blocked, and
 it also never sees a type.
 
 ---
@@ -52,7 +52,7 @@ rebase, and test against fixtures.
 
 **Key insight.** The hard part of a codemod is not finding the code to change. It is proving
 that you changed **only** that code. That proof needs the semantic level, and the semantic level
-needs a type checker, which on TypeScript 7.0 means a second compiler install.
+needs a type checker, which for ts-morph and most tools means a second compiler install beside 7.1.
 
 ---
 
@@ -72,8 +72,8 @@ needs a type checker, which on TypeScript 7.0 means a second compiler install.
    codemod will fight you on every rebase.
 7. **Separate the mechanical commit from the manual one.** Reviewers read the script and sample
    the output. They read every line of a hand fix.
-8. **Today, type-aware means `tsc6`.** Until the tools move to the 7.1 API, a codemod's checker
-   is TypeScript 6.0 while your build is 7.0. Know where those two disagree.
+8. **Know which checker answers.** ts-morph and the raw 6.0 API ask TypeScript 6.0 while your build
+   is 7.1. Know where those two disagree, or write the script on the 7.1 API.
 
 ---
 
@@ -81,14 +81,14 @@ needs a type checker, which on TypeScript 7.0 means a second compiler install.
 
 ### 4.1 The tools, by level
 
-| Tool | Version (2026-12-06) | Parser | Sees types | Strength | Limit |
+| Tool | Version (2026-12-22) | Parser | Sees types | Strength | Limit |
 |------|---------------------|--------|-----------|----------|-------|
 | Raw Compiler API | TypeScript 6.0 via `@typescript/typescript6` | `tsc` | Yes | Full access, language service included | Verbose, low-level positions |
-| ts-morph | 28.0.0, bundles TypeScript 6.0 | `tsc` | Yes | Object wrapper, `rename()`, `findReferencesAsNodes()` | Slow on big programs, memory heavy |
-| jscodeshift | 17.4.0 | Babel (`ts`, `tsx`) | No | Large ecosystem, recast keeps formatting | Same-name collisions are invisible |
-| ast-grep | 0.51.3 | tree-sitter | No | Fast pattern rewrite from a CLI or YAML rule | No binding, no types |
-| typescript-eslint fixer | 8.74.0 | `tsc` (6.x range) | Yes, with `parserOptions.project` | Runs on every commit, not once | One file at a time, fix must be safe alone |
-| TypeScript 7.1 API | RC published 2026-12-04 | `tsc` 7 (Go) | Yes | Program, checker, snapshots, AST factory | Not stable yet, tools have not ported |
+| ts-morph | 29.0.1, bundles TypeScript 6.0.3 | `tsc` | Yes | Object wrapper, `rename()`, `findReferencesAsNodes()` | Slow on big programs, memory heavy |
+| jscodeshift | 17.4.1 | Babel (`ts`, `tsx`) | No | Large ecosystem, recast keeps formatting | Same-name collisions are invisible |
+| ast-grep | 0.51.4 | tree-sitter | No | Fast pattern rewrite from a CLI or YAML rule | No binding, no types |
+| typescript-eslint fixer | 8.77.0 | `tsc` (6.x range) | Yes, with `parserOptions.projectService` | Runs on every commit, not once | One file at a time, fix must be safe alone |
+| TypeScript 7.1 API | 7.1.2 (2026-12-17) | `tsc` 7 (Go) | Yes | Same checker as the build, references, snapshots, AST factory | No rename call, ts-morph has not ported |
 
 ### 4.2 Three ways to write the output
 
@@ -191,16 +191,17 @@ flowchart LR
     classDef acc  fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     pkg(["package.json"]) --> nat("@typescript/native<br/>alias of typescript 7")
     pkg --> six("typescript alias of<br/>@typescript/typescript6")
-    nat --> build(["tsc 7.0:<br/>build and type-check"])
+    nat --> build(["tsc 7.1:<br/>build and type-check"])
+    nat --> napi(["typescript/sync:<br/>scripts on the 7.1 API"])
     six --> api("require of typescript<br/>returns the 6.0 API")
-    api --> tools(["ts-morph, typescript-eslint,<br/>your codemod scripts"])
+    api --> tools(["ts-morph, typescript-eslint,<br/>scripts on the 6.0 API"])
     class pkg src
     class nat,six,api step
-    class build ok
+    class build,napi ok
     class tools acc
 ```
 
-The alias exists because every tool calls `require("typescript")`. The 7.1 API changes the right-hand branch, one tool at a time.
+The alias exists because the tools call `require("typescript")` and expect the 6.0 API. A tool leaves the lower branch when it ports to the 7.1 entry points.
 
 ### Pick a level
 
@@ -367,13 +368,17 @@ their own positions, so you never sort spans by hand:
 ```ts
 import { Project } from "ts-morph";
 
-const project = new Project({ tsConfigFilePath: "tsconfig.json" });
+const project = new Project({
+  tsConfigFilePath: "tsconfig.json",
+  manipulationSettings: { usePrefixAndSuffixTextForRename: true }, // keeps `{ toCents }` as a public key
+});
 project.getSourceFileOrThrow("src/money.ts").getFunctionOrThrow("toCents").rename("toMinorUnits");
-await project.save();
+// ts-morph 29.0.1: project.save() also tries to create /node_modules, and fails without root access
+for (const file of project.getSourceFiles()) if (!file.isSaved()) await file.save();
 ```
 
-`rename()` calls the language service's rename locations, so the shorthand case comes out
-correct. A type-aware transform reads a type and writes it back as text. This one adds explicit
+`rename()` calls the language service's rename locations. The prefix setting is off by default, and
+without it `{ toCents }` becomes `{ toMinorUnits }`, which changes the public key. A type-aware transform reads a type and writes it back as text. This one adds explicit
 return types to exported functions, the usual first step before `isolatedDeclarations`:
 
 ```ts
@@ -443,43 +448,72 @@ The filter `{ callee: { name: "fetchJson" } }` matches the **text** `fetchJson`.
 imports a different `fetchJson` from another package is rewritten too. That is acceptable when
 you grep first and the name is unique. It is the exact case where you need §6.5 instead.
 
-### 6.8 Why the codemod runs on `tsc6`, and what 7.1 changes
+### 6.8 The same rename on the TypeScript 7.1 API
 
 ```json
 {
   "devDependencies": {
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "ts-morph": "28.0.0",
-    "typescript-eslint": "8.74.0"
+    "ts-morph": "29.0.1",
+    "typescript-eslint": "8.77.0"
   }
 }
 ```
 
-Your scripts `import ts from "typescript"` and get the 6.0 API. CI runs the 7.0 `tsc` for the
-build. The consequence for a codemod: its checker is 6.0. For `.ts` files the two agree, since
-7.0 kept the type system. For `.js` files they do not. 7.0 reads less JSDoc (no Closure
+With these aliases, `import ts from "typescript"` gives a script the 6.0 API, and CI runs the native
+`tsc` for the build. The consequence for a codemod: its checker is 6.0. For `.ts` files the two agree in
+almost every case, since 7.0 kept the type system and 7.1 changed one constraint check. For `.js` files they do not. 7.0 reads less JSDoc (no Closure
 `function(string): void` types, no `@enum` as a type, no constructor functions), so a type
 query in a codemod can succeed on a `.js` file that `tsc` 7.0 then rejects.
 
-The 7.1 API, as published in the beta (2026-10-20) and the RC (2026-12-04), is not the 6.0 API
-rebuilt. It is split into entry points: `typescript/sync` and `typescript/async` (clients with
+The 7.1 API is not the 6.0 API rebuilt. `require("typescript")` returns only the version. The API is
+split into entry points: `typescript/sync` and `typescript/async` (clients with
 program and checker APIs), `typescript/fs` (full and layered in-memory file systems),
 `typescript/ast`, `typescript/ast/is` and `typescript/ast/factory` (node types, guards, and
 `create*` / immutable `update*` functions). `API` and `Program` objects hold state on the Go
-side and are `Disposable`, so the examples use `using`:
+side and are `Disposable`, so declare them with `using`. Snapshots (`api.createSnapshot`,
+`snapshot.update`) replace the language service host of §6.4 and its version strings.
+
+The 7.1 `LanguageService` class has `getReferencedSymbolsForNode` and no `findRenameLocations`. It finds
+every use across the project, and your script must add the text that keeps a shorthand key:
 
 ```ts
-using api = new API();
-const parsedCommandLine = api.parseCommandLine(commandLineArgs);
-using program = api.createProgram(parsedCommandLine.fileNames, parsedCommandLine.options);
-const emitResult = program.emit();
+// rename71.ts: the §6.5 rename on 7.1. With the aliases above, import from "@typescript/native/sync"
+import fs from "node:fs";
+import path from "node:path";
+import { API } from "typescript/sync";
+import { isFunctionDeclaration, isShorthandPropertyAssignment } from "typescript/ast/is";
+
+export function renameExport(file: string, oldName: string, newName: string): number {
+  using api = new API();
+  using snapshot = api.createSnapshot({ openProjects: [path.resolve("tsconfig.json")] });
+  const project = snapshot.getProjects()[0]!;
+  const source = project.program.getSourceFile(path.resolve(file))!;
+  const decl = source.statements.find((s) => isFunctionDeclaration(s) && s.name?.text === oldName);
+  if (!decl || !isFunctionDeclaration(decl) || !decl.name) throw new Error(`${oldName} is not declared in ${file}`);
+
+  const nodes = project.languageService
+    .getReferencedSymbolsForNode(decl.name, decl.name.getStart())
+    .flatMap((entry) => entry.references.map((handle) => handle.resolve(project)!));
+
+  for (const [fileName, uses] of Map.groupBy(nodes, (n) => n.getSourceFile().fileName)) {
+    let text = fs.readFileSync(fileName, "utf8");
+    for (const n of uses.toSorted((a, b) => b.getStart() - a.getStart())) {
+      const key = isShorthandPropertyAssignment(n.parent) ? `${oldName}: ` : ""; // keep the public key
+      text = text.slice(0, n.getStart()) + key + newName + text.slice(n.end);
+    }
+    fs.writeFileSync(fileName, text);
+  }
+  return nodes.length;
+}
 ```
 
-Snapshots (`api.createSnapshot`, `snapshot.update`) replace the old language service host's
-version strings. Neither announcement documents a find-references or rename call, so a
-rename codemod has no 7.1 equivalent of §6.5 to port to yet. Plan for that: keep codemods on
-`tsc6`, pin ts-morph, and port when your tools publish a 7.1-based release.
+On the §6.5 project, `tsc` 7.1.2 as the checker gives the same 6 edits, the same output and zero errors.
+It is not a full replacement for `findRenameLocations`. For `import { toCents as c }`, the references
+include each use of `c`, so this script renames the alias too: the code compiles, but the diff is larger
+than the change. Use §6.5 or ts-morph when the repository aliases imports, and the 7.1 API when the script
+must see the same types as the build.
 
 ### 6.9 Testing a codemod
 
@@ -488,7 +522,7 @@ Four checks, smallest first:
 1. **Fixture pairs.** `input.ts` and `output.ts` per case, including the cases the codemod must
    leave alone.
 2. **Idempotence.** Run the transform on its own output and assert zero changes.
-3. **Type-check the result.** Run `tsc --noEmit` (7.0) over a fixture project after the run. A
+3. **Type-check the result.** Run `tsc --noEmit` (7.1) over a fixture project after the run. A
    rename that compiles is worth more than one that matches a snapshot.
 4. **A real-repo dry run.** `--dry --print` for jscodeshift, or write to a scratch branch and
    read the diff stat before you read the diff.
@@ -549,7 +583,7 @@ and marked not maintained.
 runs plugins built on the Compiler API that insert `any` and `@ts-expect-error` until the
 project compiles. Its last npm release (0.1.35) is from 2022, so treat it as a reference design.
 
-**Framework upgrade codemods.** `react-codemod` and `@next/codemod` (16.5.0, which depends on
+**Framework upgrade codemods.** `react-codemod` and `@next/codemod` (16.5.3, which depends on
 jscodeshift 17.0.0) are jscodeshift transforms. Framework authors choose the syntax level
 because their codemods must run on JavaScript and TypeScript projects alike, with no tsconfig.
 
@@ -582,7 +616,7 @@ name is not, which is the line between these examples and §6.5.
 | Wrapper | Raw Compiler API | ts-morph | Less position bookkeeping, at more memory |
 | Error strategy | Insert `@ts-expect-error` | Fix each site in the codemod | A clean result, at weeks of codemod work |
 | Delivery | One repo-wide commit | Commits per owner | Reviewable chunks, independent reverts |
-| Compiler | Wait for the 7.1 API in your tools | `tsc6` alias now | A working codemod today, a port later |
+| Compiler | ts-morph or the 6.0 API through the `tsc6` alias | Your own script on the 7.1 API | The build's own checker, at the cost of writing the rename text yourself |
 
 The codemod is temporary and the output is permanent. Spend effort where the output is wrong,
 not on the script's elegance.
@@ -674,7 +708,7 @@ shorthand flag and prints the new key only. The output parses, and if a variable
 
 ### Pitfall 4: the codemod's checker is not your build's checker
 
-A codemod built on ts-morph 28.0.0 queries types with TypeScript 6.0. On `.js` files under
+A codemod built on ts-morph 29.0.1 queries types with TypeScript 6.0. On `.js` files under
 `checkJs`, 6.0 accepts JSDoc forms that 7.0 rejects (`@type {function(string): void}` fails in
 7.0 with `TS1005: '}' expected`). A codemod that reads a parameter type from such a file gets
 an answer, writes it into a `.ts` file, and the 7.0 build disagrees. Run the 7.0 `tsc` over the
@@ -692,27 +726,27 @@ spans, or use recast, and run the project formatter after the codemod in the sam
 
 | Tool | Role | Relevance here |
 |------|------|----------------|
-| TypeScript | Compiler, checker and language service (7.0 GA, 7.1 RC 2026-12-04) | 7.1 adds the new programmatic API |
-| tsc6 | The 6.0 compiler as `@typescript/typescript6` | The Compiler API every codemod uses today |
-| ts-morph | Object wrapper over the Compiler API (28.0.0) | `rename()`, type queries, bundles TypeScript 6.0 |
-| jscodeshift | Codemod runner on Babel and recast (17.4.0) | Syntax-level, keeps formatting, no types |
-| recast | Formatting-preserving printer (0.24.3) | Reprints only changed nodes |
-| ast-grep | tree-sitter pattern search and rewrite (0.51.3) | Fast syntax rewrites from a CLI or YAML rule |
-| typescript-eslint | Type-aware lint rules with fixers (8.74.0) | Stops the old form returning after a codemod |
+| TypeScript | Compiler, checker and language service (7.1.2, native Go) | `typescript/sync` and `typescript/ast` are its programmatic API |
+| tsc6 | The 6.0 compiler as `@typescript/typescript6` | The Compiler API that ts-morph and most codemods use |
+| ts-morph | Object wrapper over the Compiler API (29.0.1) | `rename()`, type queries, bundles TypeScript 6.0 |
+| jscodeshift | Codemod runner on Babel and recast (17.4.1) | Syntax-level, keeps formatting, no types |
+| recast | Formatting-preserving printer (0.24.4) | Reprints only changed nodes |
+| ast-grep | tree-sitter pattern search and rewrite (0.51.4) | Fast syntax rewrites from a CLI or YAML rule |
+| typescript-eslint | Type-aware lint rules with fixers (8.77.0) | Stops the old form returning after a codemod |
 | Prettier | Code formatter | Normalizes codemod output before review |
 
 ---
 
 ## 12. Interview Questions with Answers
 
-**Q: Why can a type-aware codemod not use the `typescript` package from TypeScript 7.0?**
-**Short:** TypeScript 7.0 is a Go binary with no programmatic API, so tools load the 6.0 Compiler API through an npm alias until they port to the API that 7.1 introduces.
+**Q: Why does an existing type-aware codemod break when `typescript` resolves to 7.1?**
+**Short:** The 7.1 package has a new API at new entry points, and its main entry exports only the version, so code written for the 6.0 `ts` namespace finds nothing to call.
 
-7.0 GA (2026-07-08) ships `tsc` and a language server but nothing to `require`. The 7.1 RC
-(2026-12-04) adds new entry points such as `typescript/sync` and `typescript/ast`, with a
-stable release expected within two weeks of the RC. Until your tools publish versions on that
-API, alias `typescript` to `@typescript/typescript6` and keep `@typescript/native` for the 7.0
-build. ts-morph 28.0.0 bundles 6.0 and typescript-eslint 8.74.0 caps its peer range below 6.1.
+`ts.createProgram` and `ts.createLanguageService` do not exist on `require("typescript")` in 7.1. The
+replacements are at `typescript/sync`, `typescript/async` and `typescript/ast`. For an unported script,
+alias `typescript` to `@typescript/typescript6` and keep `@typescript/native` for the build. ts-morph
+29.0.1 bundles 6.0.3, so it works without the alias. typescript-eslint 8.77.0 caps its peer range below
+6.1 and keeps its 7.1 backend behind an experimental option.
 
 **Q: Why is find-and-replace not a safe way to rename a function across a repository?**
 **Short:** Text matching cannot tell two declarations with the same name apart, so it also edits unrelated functions, string literals and public object keys.
@@ -758,8 +792,10 @@ fights every rebase. Then do a dry run on the real repository and read the diff 
 
 The published entry points are `typescript/sync`, `typescript/async`, `typescript/fs`,
 `typescript/ast`, `typescript/ast/is` and `typescript/ast/factory`. `API` and `Program` are
-`Disposable`, and snapshots replace version strings in a host. The beta and RC posts do not
-document a rename or find-references call, so a rename codemod stays on `tsc6` until one ships.
+`Disposable`, and snapshots replace version strings in a host. The project's language service has
+`getReferencedSymbolsForNode` but no `findRenameLocations`, so a rename script must add the
+`toCents: ` prefix for a shorthand property itself. Keep a rename on the 6.0 API or ts-morph unless
+you need the build's own checker.
 
 **Q: Why does `node.pos` cause comments to disappear in a codemod?**
 **Short:** `pos` includes leading trivia such as comments and whitespace, so splicing from `pos` replaces the JSDoc above a declaration along with the token.
@@ -821,7 +857,7 @@ needs judgment. A codemod can, because a human reviews its diff. Ship both: the 
 then a rule (often `no-restricted-imports` or `no-restricted-syntax`) that bans the old API.
 
 **Q: Why can a ts-morph type query on a `.js` file disagree with the TypeScript 7.0 build?**
-**Short:** ts-morph 28 bundles the TypeScript 6.0 checker, and 7.0 reads less JSDoc, so forms like Closure function types work in the codemod and fail in the build.
+**Short:** ts-morph 29 bundles the TypeScript 6.0 checker, and 7.0 reads less JSDoc, so forms like Closure function types work in the codemod and fail in the build.
 
 7.0 rejects `@type {function(string): void}` (`TS1005: '}' expected`), treats an `@enum`
 object as a value (`TS2749`), and no longer types constructor functions. A codemod that copies
@@ -839,12 +875,12 @@ Always finish with the 7.0 `tsc --noEmit`.
 3. **Edit spans right to left,** or use recast, so the diff contains only the change.
 4. **Use `findRenameLocations` with `providePrefixAndSuffixTextForRename: true`** for every
    rename. Never splice reference spans.
-5. **Test with fixtures, assert idempotence, then type-check the output with `tsc` 7.0.**
+5. **Test with fixtures, assert idempotence, then type-check the output with the build's `tsc`.**
 6. **Land the script before the output,** and regenerate the output after each rebase.
 7. **Add the generated SHA to `.git-blame-ignore-revs`.**
 8. **Follow every codemod with a lint rule** that bans the old form.
-9. **Pin `@typescript/typescript6` and ts-morph** until they publish 7.1-based releases, and
-   keep a list of the scripts you will port.
+9. **Pin `@typescript/typescript6` and ts-morph** for scripts on the 6.0 API, and keep a list of
+   the scripts you will port to 7.1.
 
 ---
 

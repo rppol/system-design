@@ -21,8 +21,8 @@ format, how a specifier becomes a path, and why one class can fail `instanceof` 
 | What does `tsc` think happens? | You | `module`, `moduleResolution`, `verbatimModuleSyntax` |
 | What did you actually ship? | Nobody, unless you check | `@arethetypeswrong/cli`, `publint` |
 
-The target is **TypeScript 7.0** (GA 2026-07-08, a native Go compiler) on **Node 26 Current /
-24 Active LTS**. `.d.ts` authoring lives in
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0) on **Node 26
+Active LTS / 24 Maintenance LTS**. `.d.ts` authoring lives in
 `../declaration_files_and_library_authoring/declaration_files_and_library_authoring.md`, bundler
 behaviour and tree-shaking in
 `../../frontend_platform/modules_bundling_and_the_build_pipeline/modules_bundling_and_the_build_pipeline.md`,
@@ -755,8 +755,8 @@ at compile time — the only reliable place to catch it.
 | Tool | Role | Relevance here |
 |------|------|----------------|
 | TypeScript | The compiler and checker (7.0, native Go binary) | Owns `module`, `moduleResolution`, `verbatimModuleSyntax` |
-| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
-| Node.js | The ESM and CJS loaders (26 Current, 24 Active LTS) | Implements `exports`, `imports`, `require(esm)` |
+| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
+| Node.js | The ESM and CJS loaders (26 Active LTS, 24 Maintenance LTS) | Implements `exports`, `imports`, `require(esm)` |
 | arethetypeswrong | Resolution checker across the ESM/CJS matrix | Names the masquerading-as-CJS/ESM failures |
 | publint | Packaging linter over the packed tarball | Condition order, missing files, format mismatches |
 | esbuild | Single-file transpiler | Why `verbatimModuleSyntax` stops being optional |

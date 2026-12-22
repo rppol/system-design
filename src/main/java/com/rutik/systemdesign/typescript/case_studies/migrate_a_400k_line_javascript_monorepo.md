@@ -430,7 +430,7 @@ The list lives in a sorted text file, one path per line, so two teams adding fil
 ```js
 // scripts/snc-eligible.mjs
 // Prints .ts/.tsx files whose first-party imports are all on the allowlist.
-// Uses the 6.0 API (preProcessFile): TypeScript 7.0 ships no programmatic API.
+// Uses the 6.0 API for preProcessFile. TypeScript 7.0 ships no programmatic API.
 import ts from "@typescript/typescript6";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve, relative } from "node:path";
@@ -663,8 +663,8 @@ shorthand form would have created.
 
 | Tool | Role | Note |
 |------|------|------|
-| TypeScript | Type checking for the whole program | 7.0 native compiler, `--checkers 4` by default |
-| @typescript/typescript6 | The 6.0 API and `tsc6` | Needed by typescript-eslint and by `snc-eligible.mjs` until 7.1 |
+| TypeScript | Type checking for the whole program | 7.x native compiler, `--checkers 4` by default |
+| @typescript/typescript6 | The 6.0 API and `tsc6` | Needed by typescript-eslint by default, and by `snc-eligible.mjs` |
 | typescript-eslint | Type-aware lint, `no-unsafe-*` rules | The slowest CI job after the 7.0 upgrade |
 | ts-migrate | Codemod that renames and suppresses | Airbnb's tool. Configure its suppression text to match the ratchet |
 | pnpm | Workspace and package linking | `workspace:*` dependencies mirror the reference graph |
@@ -849,8 +849,8 @@ VS Code and Figma both published this approach. The eligibility rule stops a fil
 
 References still matter for boundaries, editor memory and per-package strictness, and those can wait until each package is ready. On 6.0, the cost per PR pushes structure earlier and the trade changes, so the design names its compiler version.
 
-**Q: Your CI did not get faster after moving to TypeScript 7.0. Why?**
-**Short:** Type-aware lint still runs on the TypeScript 6.0 API, because 7.0 ships no programmatic API until 7.1, so lint becomes the slowest job once the type check speeds up.
+**Q: Your CI did not get faster after moving to TypeScript 7. Why?**
+**Short:** Type-aware lint runs on the TypeScript 6.0 API by default, since support for the 7.1 API is experimental, so lint becomes the slowest job once the type check speeds up.
 
 Full typed lint on one large program took 6 minutes. Linting only changed files on PRs, with a nightly full run, cut PR wall time to about 2 minutes. Measure the jobs separately before promising a number.
 

@@ -19,7 +19,7 @@ Three mechanisms do all the work, and confusing them is the source of most union
 | Type predicate `x is T` | A function whose return type is a narrowing claim | **You said so — the body is never verified** |
 | Assertion `asserts x is T` | A function that throws unless the claim holds | You said so, plus an explicit annotation is required |
 
-The target is **TypeScript 7.0** (GA 2026-07-08). The native Go checker re-implemented control-flow
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). The native Go checker re-implemented control-flow
 analysis without changing its semantics; the one narrowing feature worth version-gating is
 **inferred type predicates [5.5]**, which makes `arr.filter(x => x !== null)` narrow with no
 hand-written guard. Everything here is compile-time only and erased at emit, so a value arriving
@@ -636,8 +636,8 @@ returning `v is readonly number[]`.
 | Tool | Role | Relevance to narrowing |
 |------|------|------------------------|
 | TypeScript | The compiler and checker (7.0, native Go binary) | Owns control-flow analysis and inferred predicates |
-| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
-| typescript-eslint | Type-aware linting (8.71.2) | `switch-exhaustiveness-check`, `no-unnecessary-condition` |
+| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
+| typescript-eslint | Type-aware linting (8.77.0) | `switch-exhaustiveness-check`, `no-unnecessary-condition` |
 | Zod | Runtime schema parsing | Replaces a hand-written predicate at trust boundaries |
 | ts-pattern | Exhaustive pattern matching for unions | `.exhaustive()` fails the build on an unhandled member |
 | Vitest | Test runner with `expectTypeOf` | Asserts a narrowed type is what you expect |

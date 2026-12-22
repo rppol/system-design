@@ -24,8 +24,8 @@ The first three are near-linear in how much code you have. The checker is not li
 anything you can see, because it is **lazy** — it computes a type when something demands it,
 and one badly shaped generic can demand a million. That asymmetry is the whole subject.
 
-The target is **TypeScript 7.0**, GA **2026-07-08**, where the compiler became a native Go
-binary (internally "Project Corsa"). Recursion depth and conditional-type mechanics live in
+The target is **TypeScript 7.1** (2026-12-17). The compiler has been a native Go binary
+(internally "Project Corsa") since 7.0, GA 2026-07-08. Recursion depth and conditional-type mechanics live in
 [Conditional and Mapped Types](../conditional_and_mapped_types/conditional_and_mapped_types.md);
 inference sites and constraints in
 [Generics and Type Parameters](../generics_and_type_parameters/generics_and_type_parameters.md);
@@ -267,7 +267,9 @@ Unchanged: the language, the type system's semantics, the diagnostics, `tsconfig
 every flag that survived 6.0. A program that checked clean under `tsc6` checks clean under
 `tsc` 7.0, with the same errors in the same places.
 
-Changed: the clock, and the memory ceiling.
+Changed: the clock, and the memory ceiling. 7.1 then added one stricter check, on constraints that
+name a distributed type parameter
+([Conditional and Mapped Types](../conditional_and_mapped_types/conditional_and_mapped_types.md) §6.3).
 
 | Repository | `tsc6` | `tsc` 7.0 | Factor |
 |-----------|--------|-----------|--------|
@@ -278,6 +280,18 @@ Changed: the clock, and the memory ceiling.
 
 Editor single-file diagnostics went from 17.5s to under 1.3s on the largest of these. Memory
 is down 6-26% depending on the shape of the program.
+
+7.1 cut both again. Microsoft's figures use `--noEmit` and the default 4 checkers:
+
+| Repository | `tsc` 7.0 | `tsc` 7.1 | Factor | Memory, 7.0 to 7.1 |
+|-----------|-----------|-----------|--------|--------------------|
+| vscode | 19.4s | 14.9s | 1.3x | 8,401 to 6,162 MiB |
+| sentry | 17.5s | 12.8s | 1.4x | 6,459 to 4,668 MiB |
+| bluesky | 3.97s | 3.3s | 1.2x | 2,036 to 1,466 MiB |
+| mui-docs | 19.1s | 8.77s | 2.2x | 7,043 to 3,580 MiB |
+
+The 7.0 column does not match the 7.0 GA table above, so read each table on its own and do not
+multiply the factors.
 
 **Why Go and not Rust.** The port is a direct translation of an existing 400,000-line
 graph-heavy codebase whose types point at each other freely and are never freed until the
@@ -306,40 +320,64 @@ it removes scheduling as a variable before you go looking at types.
 
 ### 6.5 The API gap: why `tsc6` is still installed
 
-**TypeScript 7.0 has no stable programmatic Compiler API until 7.1.** This is the single most
-consequential practical fact for a team adopting 7.0 today. Anything that *embeds* the
-compiler rather than shelling out to it cannot run on 7.0 yet:
+**TypeScript 7.1 has a programmatic API, and it is not the 6.0 Compiler API.** 7.0 shipped with none.
+In 7.1, `require("typescript")` returns only the version, and the compiler is at new entry points such as
+`typescript/sync` and `typescript/ast`. A tool that *embeds* the compiler must port to them. Until it
+does, it needs 6.0 installed beside 7.1:
 
 ```json
 {
   "devDependencies": {
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "8.71.2"
+    "typescript-eslint": "8.77.0"
   }
 }
 ```
 
-typescript-eslint (8.71.2, peer `typescript >=4.8.4 <6.1.0`), ts-jest, ts-morph, and the framework
-template checkers for Vue, Svelte, Astro and Angular all `require("typescript")` for the Compiler
-API. Aliasing `typescript` to `@typescript/typescript6` hands them the 6.0 API, which also installs
-a `tsc6` binary; the `@typescript/native` alias supplies 7.0's `tsc`. The practical consequence:
-your **type-check** is 10x faster and your **type-aware lint** is not, so lint becomes the longest
-job in CI the week you upgrade. Budget for it. Lint cost and how to bound it belong to [Linting,
+| Tool (2026-12-22) | TypeScript it accepts |
+|-------------------|-----------------------|
+| typescript-eslint 8.77.0 | `>=4.8.4 <6.1.0`, plus an experimental 7.1 backend |
+| ts-jest 29.4.15 | `>=4.3 <7` |
+| ts-morph 29.0.1, API Extractor 7.61.2 | bundle or pin 6.0.3 |
+| `@angular/compiler-cli` 22.3.4 | `>=6.0 <6.1` |
+| `@astrojs/check` 0.9.12 | `^5.0.0 \|\| ^6.0.0` |
+| vue-tsc 3.4.4 | range says `>=5.0.0`, but it loads `typescript/lib/tsc` and fails on 7.1.2 |
+| svelte-check 4.8.2 | `^5.0.0 \|\| ^6.0.0 \|\| ^7.1.0` |
+| TSTyche 8.0.0 | `>=5.4 <7.0 \|\| >=7.1` |
+
+Aliasing `typescript` to `@typescript/typescript6` gives the unported tools the 6.0 API and installs a
+`tsc6` binary. The `@typescript/native` alias supplies the native `tsc`. The practical consequence:
+your **type-check** is about 10x faster and your default **type-aware lint** is not, so lint becomes the
+longest job in CI the week you upgrade. Budget for it. Lint cost and how to bound it belong to [Linting,
 Formatting and Code
 Quality](../../frontend_platform/linting_formatting_and_code_quality/linting_formatting_and_code_quality.md).
+
+typescript-eslint can run typed rules on 7.1 since 8.73.0, as an opt-in. With the two aliases above
+installed, set the backend in the parser options:
+
+```js
+languageOptions: { parserOptions: { projectService: { EXPERIMENTAL_backend: "tsgo" } } }
+```
+
+It still needs TypeScript 6 installed, and it does not support `parserOptions.project`,
+`allowDefaultProject` or `extraFileExtensions`. The maintainers do not expect a large speedup from this
+first version. Measure it on your repository before
+you plan around it.
 
 typescript-eslint warns when it detects TypeScript 7 loaded as `typescript` (since 8.65.0), and
 the parser option `onUnsupportedTypeScriptVersion` turns that into a hard error, so a missing
 alias fails the lint job instead of linting against the wrong API. Nightlies of the next release
-install from `typescript@next` (`7.1.0-dev.*`).
+install from `typescript@next` (`7.2.0-dev.*`).
 
 The editor side has its own split. 7.0's language server speaks the Language Server Protocol and
 serves requests on multiple threads; against 6.0's `tsserver` the team measured over 80% fewer
 failing commands and over 60% fewer crashes. In VS Code it ships as the extension
-`TypeScriptTeam.native-preview`. Template-aware tooling for Vue, Svelte, Astro, MDX, and Angular
-templates embeds the 6.0 language service, so in those projects the editor stays on 6.0 while the
-CI type-check runs 7.0.
+`TypeScriptTeam.native-preview`. For files that embed TypeScript, such as Vue, Svelte, Astro and MDX,
+7.1 adds **content mappers**: a package named under `contentMappers` in `tsconfig.json` gives the
+compiler a TypeScript view of the file. A mapper is code that runs during the check, so `tsc` loads it
+only with `--runExternalCode`. Some mappers are pre-release. A project without one keeps its editor on
+the 6.0 language service while the CI type-check runs the native compiler.
 
 ### 6.6 Measuring: `--extendedDiagnostics`
 
@@ -684,8 +722,8 @@ covers.
 ### Pitfall 3: assuming TypeScript 7.0 makes lint faster
 
 CI went from 4m 10s to 2m 55s after the 7.0 upgrade, not to the 40s the team projected,
-because `typescript-eslint` type-aware rules still run on `tsc6` — no stable Compiler API
-until 7.1. The type-check job dropped from 2m 30s to 18s; the lint job did not move. Measure
+because `typescript-eslint` type-aware rules run on the 6.0 API unless you opt in to its
+experimental 7.1 backend. The type-check job dropped from 2m 30s to 18s; the lint job did not move. Measure
 the jobs separately before promising a number.
 
 ### Pitfall 4: `include` that swallowed the build output
@@ -705,11 +743,11 @@ team had been suppressing with `// @ts-ignore` for a year.
 
 | Tool | Role | Relevance here |
 |------|------|----------------|
-| TypeScript | The compiler and checker (7.0, native Go) | Owns every flag in this module |
-| tsc6 | The 6.0 binary as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
+| TypeScript | The compiler and checker (7.1, native Go) | Owns every flag in this module |
+| tsc6 | The 6.0 binary as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
 | Perfetto | Trace viewer for `--generateTrace` output | Where a 41-second file becomes visible |
-| typescript-eslint | Type-aware linting (8.71.2) | Runs on `tsc6`, so it does not get the 10x |
-| ts-morph | Programmatic AST and type manipulation | Compiler-API consumer, pinned to `tsc6` |
+| typescript-eslint | Type-aware linting (8.77.0) | Runs on `tsc6` by default, so it does not get the 10x |
+| ts-morph | Programmatic AST and type manipulation | 29.0.1 bundles TypeScript 6.0.3 |
 | esbuild | Transpile-only, no type checking | Fast emit, zero correctness |
 | SWC | Transpile-only, in Rust | Same tradeoff as esbuild |
 | Turborepo | Task graph and remote caching | Skips whole `tsc` runs, not just files |
@@ -746,13 +784,13 @@ under 1.3s. New flags `--checkers`, `--builders` and `--singleThreaded` control 
 What did not change matters more in review: a slow type is still slow, just 10x less so, so
 the upgrade is not a substitute for fixing a 60-member union.
 
-**Q: Why is `tsc6` still installed on a project that upgraded to TypeScript 7.0?**
-**Short:** TypeScript 7.0 ships no programmatic Compiler API (7.1 is expected to add one), so every tool that embeds the compiler still loads the 6.0 API through an npm alias.
+**Q: Why is `tsc6` still installed on a project that upgraded to TypeScript 7.1?**
+**Short:** The 7.1 API uses new entry points and does not match the 6.0 Compiler API, so every tool that has not ported still loads 6.0 through an npm alias.
 
-typescript-eslint 8.71.2, ts-jest, ts-morph and the Vue, Svelte, Astro and Angular template
-checkers all `require("typescript")`, so `package.json` aliases
-`"typescript": "npm:@typescript/typescript6@^6.0.2"` (which provides `tsc6`) and adds
-`"@typescript/native": "npm:typescript@^7.0.2"` for 7.0's `tsc`. The practical
+ts-jest, ts-morph, API Extractor, the Vue, Astro and Angular template checkers and typescript-eslint
+8.77.0 by default all use the 6.0 API. svelte-check 4.8.2 and TSTyche 8.0.0 accept 7.1. So
+`package.json` aliases `"typescript": "npm:@typescript/typescript6@^6.0.2"` (which provides `tsc6`) and
+adds `"@typescript/native": "npm:typescript@^7.1.2"` for the native `tsc`. The practical
 consequence is that your type-check gets the 10x and your type-aware lint does not, so lint
 becomes the longest CI job. Measure the two jobs separately before promising a build-time number.
 
@@ -903,7 +941,7 @@ cache `.tsbuildinfo`, or use project references.
    re-deriving a large type per call.
 8. **Assert on `Instantiations` in CI,** failing a PR that grows it more than 20%. Wall-clock
    time varies by runner; the count does not.
-9. **Budget for the lint job when upgrading to 7.0** — type-aware rules still run on `tsc6`.
+9. **Budget for the lint job when upgrading to 7.x.** Type-aware rules run on `tsc6` by default.
 
 ---
 
