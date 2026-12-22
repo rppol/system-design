@@ -813,6 +813,7 @@ const ICON = (name, cls = "") => {
     soundOn: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
     soundOff: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
     star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   };
   return `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
@@ -924,19 +925,6 @@ addEventListener("pointerdown", () => { document.documentElement.dataset.input =
 // iOS Safari applies :active only when a touch listener exists.
 document.addEventListener("touchstart", () => {}, { passive: true });
 
-// Floating "+N XP" particle at the answered option.
-function floatXP(amount, anchor) {
-  if (REDUCED() || !anchor) return;
-  const f = document.createElement("span");
-  f.className = "xp-float";
-  f.textContent = "+" + amount + " XP";
-  const r = anchor.getBoundingClientRect();
-  f.style.left = Math.max(12, r.right - 86) + "px";
-  f.style.top = (r.top - 4) + "px";
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 1000);
-}
-
 /* ---------- [E1] generic toast ---------- */
 // Ephemeral auto-dismissing status bar, bottom of viewport — visual language
 // borrowed from the [D] same-day nudge, but for one-shot confirmations (no
@@ -956,7 +944,7 @@ function showToast(msg, ms = 3600) {
 // First-run is detected as an empty progress.history at boot; veterans get
 // every id pre-seeded "seen" (see seedCoachMarksIfVeteran, called from boot())
 // so a long-time player never sees onboarding chrome.
-const COACH_MARK_IDS = ["first_question", "first_combo", "first_results", "first_cards"];
+const COACH_MARK_IDS = ["first_cards"];
 function seedCoachMarksIfVeteran() {
   if ((state.progress.history || []).length === 0) return;   // this IS a first-run: let marks fire
   for (const id of COACH_MARK_IDS) {
@@ -1056,13 +1044,15 @@ document.addEventListener("mousedown", (e) => {   // suppress browser history na
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const label = (s) => SECTION_LABELS[s] || s;
 
-// Inline markdown for quiz surfaces: escape first, then render only `code` and
-// **bold** (the two constructs the *Md display variants use). Callers pass the
-// *Md field when present, falling back to the plain field.
+// Inline markdown for quiz surfaces: escape first, then render only `code`, **bold**
+// and *emphasis* (never inside code, where * is an operator or a wildcard). Callers
+// pass the *Md field when present, falling back to the plain field.
 function qInline(t) {
   return esc(t == null ? "" : t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/<code>.*?<\/code>|(^|[\s(;])\*([^\s*<](?:[^*<]*[^\s*<])?)\*(?=$|[\s.,;:!?)&])/g,
+      (m, pre, txt) => (txt ? `${pre}<em>${txt}</em>` : m));
 }
 
 function shuffle(a) {
@@ -1297,53 +1287,6 @@ const haptic = (() => {
   const P = { correct: 8, wrong: [0, 26], combo: [0, 10, 40, 10], levelup: [0, 18, 55, 18, 55], tier: [0, 20, 40, 20], seal: [0, 30, 40, 12] };
   return (kind) => { if (canBuzz()) { try { navigator.vibrate(P[kind] || 8); } catch { /* blocked */ } } };
 })();
-
-function confetti() {
-  if (REDUCED()) return;
-  const cs = getComputedStyle(document.documentElement);
-  const colors = ["--accent", "--accent-2", "--good", "--warn", "--bad"]
-    .map((v) => cs.getPropertyValue(v).trim() || "#7cabff");
-  const c = document.createElement("div");
-  c.className = "confetti";
-  for (let i = 0; i < 110; i++) {
-    const p = document.createElement("i");
-    const s = 5 + Math.random() * 7;                       // mixed sizes
-    p.style.width = s + "px"; p.style.height = s + "px";
-    if (i % 3 === 0) p.style.borderRadius = "50%";         // mixed shapes
-    p.style.left = Math.random() * 100 + "vw";
-    p.style.background = colors[i % colors.length];
-    p.style.animationDelay = (Math.random() * 0.5).toFixed(2) + "s";
-    p.style.animationDuration = (1.8 + Math.random() * 1.2).toFixed(2) + "s";
-    p.style.setProperty("--rot", (Math.random() * 720 - 360) + "deg");
-    p.style.setProperty("--dx", (Math.random() * 160 - 80).toFixed(0) + "px");  // sideways drift
-    c.appendChild(p);
-  }
-  document.body.appendChild(c);
-  setTimeout(() => c.remove(), 3400);
-}
-
-// Radial shockwave at combo milestones.
-function ripple(anchor) {
-  if (REDUCED() || !anchor) return;
-  const r = anchor.getBoundingClientRect();
-  const w = document.createElement("span");
-  w.className = "combo-ripple";
-  w.style.left = (r.left + r.width / 2) + "px";
-  w.style.top = (r.top + r.height / 2) + "px";
-  document.body.appendChild(w);
-  setTimeout(() => w.remove(), 700);
-}
-
-function countUp(node, to) {
-  if (REDUCED()) { node.textContent = "+" + Math.round(to); return; }   // no tween — land on the final value
-  const dur = 600, start = performance.now();
-  function step(now) {
-    const k = Math.min(1, (now - start) / dur);
-    node.textContent = "+" + Math.round(to * (1 - Math.pow(1 - k, 3)));
-    if (k < 1) requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
-}
 
 /* ---------- persistence ---------- */
 // Quota-safe localStorage write. Never throws. Returns true on success.
@@ -1713,23 +1656,12 @@ function rustiestSection() {
 }
 
 function refreshStats() {
-  // Pop-animate a stat when its value actually changes.
-  const set = (sel, val, also) => {
-    const n = el(sel);
-    if (!n) return;
-    const s = String(val);
-    if (n.textContent === s) return;
-    n.textContent = s;
-    for (const x of [n, also]) {
-      if (!x) continue;
-      x.classList.remove("pop"); void x.getBoundingClientRect();   // restart the animation
-      x.classList.add("pop");
-    }
-  };
-  set("#streakVal", state.progress.streak || 0, el("#streakChip .i-flame"));
-  set("#xpVal", state.progress.totalXP || 0);
-  set("#lvlVal", levelFromXP(state.progress.totalXP));
-  set("#lvlTitle", titleForLevel(levelFromXP(state.progress.totalXP)));  // [B] career ladder
+  const p = state.progress, lvl = levelFromXP(p.totalXP);
+  const set = (sel, val) => { const n = el(sel); if (n) n.textContent = val; };
+  set("#streakVal", p.streak || 0);
+  set("#xpVal", p.totalXP || 0);
+  set("#lvlVal", lvl);
+  set("#lvlTitle", titleForLevel(lvl));  // [B] career ladder
   updateLevelRing();
 }
 
@@ -2565,8 +2497,6 @@ function resetPhaseBState() {
 function dropStaleDeckState() {
   if (state.section !== "interview") {
     state.interview = null;
-    document.body.classList.remove("interview-mode");
-    el("#ivStage")?.remove();
   }
   if (state.section !== "gauntlet" && state.section !== "gauntlet-practice") state.gauntlet = null;
 }
@@ -2577,28 +2507,28 @@ function startDeck(questions, replayFn, opts = {}) {
   else dealDeck(questions, replayFn, opts);
 }
 
+// Without startNew the sheet only offers the paused quiz and leaves the screen below as it is.
 async function showResumeSheet(r, startNew) {
   await vtDone;                                    // taps during the route cross-fade hit the transition, not the sheet
   el("#resumeSheet.closing")?.remove();
   if (el("#resumeSheet")) return;
   const o = document.createElement("div");
-  o.className = "pause-sheet rk-overlays"; o.id = "resumeSheet";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Unfinished blitz");
+  o.className = "pause-sheet"; o.id = "resumeSheet";
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Unfinished quiz");
   o.innerHTML = `<div class="pause-card">
-      <div class="rk-bar" aria-hidden="true"><span class="led"><i class="a on"></i></span>paused deck</div>
-      <h2>You have an unfinished blitz (${r.done}/${r.total})</h2>
-      <div class="rk-load" aria-hidden="true"><i style="width:${Math.round((r.done / r.total) * 100)}%"></i></div>
-      <p>A new one replaces it as soon as you answer or skip.</p>
+      <h2>Pick up where you left off?</h2>
+      <p>${r.done} of ${r.total} answered.${startNew ? " A new quiz replaces it when you answer." : ""}</p>
       <div class="pause-btns">
-        <button class="primary" id="resumeOld">Resume it</button>
-        <button class="ghost" id="resumeNew">Start new</button>
+        <button class="pill" id="resumeOld">Resume</button>
+        <button class="quiet" id="resumeNew">${startNew ? "Start a new quiz" : "Not now"}</button>
       </div>
     </div>`;
   document.body.appendChild(o);
   const release = trapFocus(o, { initial: "#resumeOld" });
   const close = () => { release(false); fadeOut(o); };
+  o._close = () => { close(); if (startNew) redispatch(); };
   el("#resumeOld").addEventListener("click", () => { close(); resumeDeck(); });
-  el("#resumeNew").addEventListener("click", () => { close(); startNew(); });
+  el("#resumeNew").addEventListener("click", () => { close(); startNew?.(); });
 }
 
 function dealDeck(questions, replayFn, opts) {
@@ -2646,7 +2576,7 @@ function dealDeck(questions, replayFn, opts) {
   state.replayFn = replayFn;
   state.startedAt = Date.now();
   setQuizHash(state.section);
-  state.mode === "flash" ? renderCard() : renderQuestion();
+  renderCurrent();
 }
 
 // [SF] sourceFiles: optional allow-list of "<module>|<sourceFile>" composite keys
@@ -2870,13 +2800,13 @@ function showPrimeSheet(section, m, justRead) {
   if (el("#primeSheet")) return;
   const o = document.createElement("div");
   o.className = "pause-sheet"; o.id = "primeSheet";  // same glass-confirm pattern as the pause sheet
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Prime your brain");
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Guess before you read");
   o.innerHTML = `<div class="pause-card">
-      <h2>Prime your brain</h2>
-      <p>3 quick guesses before you read. Nothing counts.</p>
+      <h2>Guess before you read?</h2>
+      <p>Three quick questions. Nothing counts.</p>
       <div class="pause-btns">
-        <button class="primary" id="primeGo">Prime me</button>
-        <button class="ghost" id="primeSkip">Just read</button>
+        <button class="pill" id="primeGo">Start</button>
+        <button class="quiet" id="primeSkip">Just read</button>
       </div>
     </div>`;
   document.body.appendChild(o);
@@ -2934,10 +2864,10 @@ const a2Explained = new Set();                       // qids that earned the bon
 function explainBackHTML(item) {
   if (!(item.q.concepts || []).length) return "";    // nothing to match against
   return `<details class="explain-back" data-qid="${esc(item.q.id)}">
-      <summary>Say it in your own words (E)</summary>
+      <summary>Explain in your words <kbd class="key-hint">E</kbd></summary>
       <div class="eb-body">
-        <textarea class="eb-input" rows="3" placeholder="Explain the idea from memory&hellip;"></textarea>
-        <button class="ghost eb-submit">Check my words</button>
+        <textarea class="eb-input" rows="3" aria-label="Your explanation" placeholder="Explain the idea from memory"></textarea>
+        <button class="pill small eb-submit">Check</button>
         <div class="eb-result" aria-live="polite"></div>
       </div>
     </details>`;
@@ -2966,24 +2896,25 @@ function runExplainBack(det, item) {
   if (words.length >= 8 && !a2Explained.has(item.q.id)) {   // +5 XP once per question per session
     a2Explained.add(item.q.id);
     state.sessionXp += 5;
-    bonus = ` &middot; <b>+5 XP</b>`;
-    floatXP(5, det);
+    bonus = ". +5 XP";
   }
-  resEl.innerHTML = `<div class="eb-score">Key terms covered: ${hit.length}/${concepts.length}${bonus}</div>
+  resEl.innerHTML = `<div class="eb-score">${hit.length} of ${concepts.length} key terms${bonus}</div>
       <div class="eb-echo">${echoed || "(nothing written)"}</div>
       <div class="eb-ans"><b>Model answer:</b> ${ans}</div>`;
 }
 
 /* ---------- [E1] flag-for-review + copy question (reveal panel) ---------- */
-// Two small icon buttons pinned to the top of any reveal panel (quiz + card).
 function revealActionsHTML(item) {
-  const flagged = !!(state.progress.reviews || {})[item.q.id]?.flagged;
+  const { q } = item, flagged = !!(state.progress.reviews || {})[q.id]?.flagged;
   return `<div class="reveal-actions">
-      <button class="ra-btn ra-flag${flagged ? " on" : ""}" ${flagged ? "disabled" : ""} title="${flagged ? "Flagged for review" : "Flag for review"}" aria-label="Flag for review">${ICON("star", "i-star")}</button>
-      <button class="ra-btn ra-copy" title="Copy question and answer" aria-label="Copy question and answer">${ICON("copy", "i-copy")}</button>
+      <button class="quiet deeper" id="deeperBtn" aria-label="Read ${esc(titleize(q.moduleName))}">Read the topic</button>
+      <button class="ra-btn ra-flag${flagged ? " on" : ""}" ${flagged ? "disabled" : ""} title="${flagged ? "Flagged for review" : "Flag for review"}" aria-label="${flagged ? "Flagged for review" : "Flag for review"}">${ICON("star")}</button>
+      <button class="ra-btn ra-copy" title="Copy question and answer" aria-label="Copy question and answer">${ICON("copy")}</button>
     </div>`;
 }
 function wireRevealActions(root, item) {
+  const { q } = item;
+  el("#deeperBtn").addEventListener("click", () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName));
   const flagBtn = root.querySelector(".ra-flag");
   if (flagBtn && !flagBtn.disabled) flagBtn.addEventListener("click", () => flagForReview(item, flagBtn));
   const copyBtn = root.querySelector(".ra-copy");
@@ -2998,7 +2929,7 @@ function flagForReview(item, btn) {
   rv.due = todayISO(); rv.flagged = 1; rv.section = item.q.section; rv.module = item.q.module;
   reviews[item.q.id] = rv;
   safeSet("sd_progress", JSON.stringify(p));
-  btn.classList.add("on"); btn.disabled = true; btn.title = "Flagged for review";
+  btn.classList.add("on"); btn.disabled = true; btn.title = "Flagged for review"; btn.setAttribute("aria-label", btn.title);
   announce("Flagged. It'll appear in your next review.");
 }
 function copyQuestion(item, btn) {
@@ -3006,6 +2937,7 @@ function copyQuestion(item, btn) {
   navigator.clipboard?.writeText(text).then(() => {
     btn.classList.add("ok");
     setTimeout(() => btn.classList.remove("ok"), 1400);
+    announce("Copied.");
   }).catch(() => announce("Couldn't copy. The clipboard is blocked."));
 }
 
@@ -3117,7 +3049,7 @@ async function resumeDeck() {
   state.inQuiz = true;
   setQuizHash(state.section);
   if (cursor >= queue.length) { finish(); return; } // every card answered: go straight to results
-  state.mode === "flash" ? renderCard() : renderQuestion();
+  renderCurrent();
 }
 
 /* ---------- quiz ---------- */
@@ -3125,54 +3057,62 @@ function isLastInQueue() { return state.cursor >= state.queue.length - 1; }
 
 function comboMult() { return state.combo >= 5 ? 3 : state.combo >= 3 ? 2 : 1; }
 
+/* ---------- quiz frame ---------- */
+// A double tap or a double key press must not carry over to the control that
+// appears next, so input rests briefly after every change of the screen.
+function settle() { state.readyAt = performance.now() + 300; }
+const settling = () => state.inQuiz && performance.now() < (state.readyAt || 0);
+app.addEventListener("click", (e) => {
+  if (settling()) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
+function renderCurrent() { state.mode === "flash" ? renderCard() : renderQuestion(); }
+
 // Position over the stable deck, not the queue: the queue grows when items
-// requeue for redemption or teach-then-test.
-function deckPos() {
-  const total = Math.max(1, state.deck.length);
-  return { pos: Math.min(answeredCount() + 1, total), total };
+// requeue for a second try or teach-then-test.
+function quizTopBarHTML(unit) {
+  const DONE = ["correct", "wrong", "learned"], cur = state.queue[state.cursor];
+  const total = state.deck.length, pos = Math.min(answeredCount() + 1, total);
+  const steps = total > 20 ? `<span class="qcount">${pos} of ${total}</span>`
+    : `<span class="dots${total > 12 ? " many" : ""}" role="img" aria-label="${unit} ${pos} of ${total}">${state.deck.map((it, i) =>
+      `<i${i === cur || DONE.includes(it.status) ? ' class="on"' : ""}></i>`).join("")}</span>`;
+  return `<div class="qtop"><button class="quiet" id="qExitBtn">Leave</button>${steps}</div>`;
 }
-function dotsHTML(idx, unit = "Question") {
-  const DONE = ["correct", "wrong", "learned"];
-  const { pos, total } = deckPos();
-  return `<span class="dots" role="img" aria-label="${unit} ${pos} of ${total}">${state.deck.map((it, i) =>
-    `<span class="dot ${DONE.includes(it.status) ? "done" : ""} ${it.boss ? "boss" : ""} ${i === idx ? "cur" : ""}"></span>`).join("")}</span>`;
+const setQuizBar = (html) => { el("#quizBar").innerHTML = html; };
+
+// The one layout every quiz step uses. Controls live in #quizBar, outside .qcard,
+// because the swipe transform on .qcard would capture its fixed position.
+function quizScreen({ q, head, note = "", body, bar = "", unit = "Question" }) {
+  state.inQuiz = true; state.answered = false; state.awaitingConf = false; state.curOptsLen = 0;
+  state.qShownAt = performance.now();
+  settle();
+  if (!note && state.gauntlet?.practice) note = "Practice, not scored";
+  app.innerHTML = `<div class="quiz">
+    ${quizTopBarHTML(unit)}
+    <section class="qcard">
+      <h1 class="qtext${head.length > 110 ? " long" : ""}">${qInline(head)}</h1>
+      <p class="qctx">${note ? `<b>${note}</b>` : ""}<span>${esc(label(q.section))}, ${esc(titleize(q.moduleName))}</span>${state.interview ? `<span id="ivPoints"></span>` : ""}</p>
+      ${body}
+    </section>
+    <div class="qbar" id="quizBar">${bar}</div>
+  </div>`;
+  el("#qExitBtn").addEventListener("click", () => guardedNav(() => go(quizExitRoute())));
+  updateInterviewPoints();
+  scrollTo(0, 0);
+  app.focus({ preventScroll: true });              // keep keyboard + SR context on the new question
 }
 
-/* ---------- [B] combo HUD slot ---------- */
-// Shows the multiplier the NEXT correct answer would pay.
-function comboChipHTML(combo) {
-  if (combo < 2) return "";
-  const nextMult = combo + 1 >= 5 ? 3 : combo + 1 >= 3 ? 2 : 1;
-  return `<span class="combo${combo >= 5 ? " hot" : ""}">${ICON("flame", "i-flame")} ${combo} combo &middot; ${nextMult}&times; XP</span>`;
-}
-function refreshComboSlot() {
-  const slot = el("#comboSlot");
-  if (slot) slot.innerHTML = comboChipHTML(state.combo);
-  if (state.combo >= 2) coachMark("#comboSlot", "Streak bonus. One more correct doubles the XP.", "first_combo");   // [E1]
-}
-
-/* ---------- [B] boss staging ---------- */
-// 1.2s interstitial the first time the cursor reaches a boss item in a deck.
-// Tap/keypress skips ahead; body.boss-mode dims the backdrop toward warn/gold
-// for the duration of the boss zone (toggled per-render in renderQuestion).
+/* ---------- [B] hard-question intro ---------- */
+// Short interstitial the first time the cursor reaches a double-XP item in a deck.
 function renderBossIntro(bossCount, cb) {
-  document.body.classList.add("boss-mode");
-  const comboLine = state.combo >= 3
-    ? `<div class="boss-intro-combo">Your x${comboMult()} combo carries in.</div>` : "";
-  // Appended to <body>, not #app: #app's perspective makes it the containing
-  // block for fixed children, so a fixed overlay inside it would not cover the viewport.
+  // Appended to <body>, not #app, so it also covers the quiz bar.
   const o = document.createElement("div");
-  o.className = "boss-intro rk-quiz"; o.id = "bossIntro";
-  o.innerHTML = `<div class="boss-intro-card">
-      <span class="led">${'<i class="a on"></i>'.repeat(bossCount)}</span>
-      <div class="boss-intro-title">BOSS ROUND</div>
-      <div class="boss-intro-sub">${bossCount} question${bossCount === 1 ? "" : "s"} &middot; 2&times; XP</div>
-      ${comboLine}
-      <div class="boss-intro-hint">tap or press any key to continue</div>
-    </div>`;
+  o.className = "boss-intro"; o.id = "bossIntro";
+  o.innerHTML = `<h2 class="h1">${bossCount === 1 ? "One hard question" : `${bossCount} hard questions`}</h2>
+    <p class="lede">Right answers earn double XP.</p>`;
   document.body.appendChild(o);
   sfx.bossSting();
-  announce(`Boss round. ${bossCount} questions, double XP.`);
+  announce(o.innerText);
   let done = false;
   const go = () => {
     if (done) return; done = true;
@@ -3184,11 +3124,11 @@ function renderBossIntro(bossCount, cb) {
     if (state.inQuiz && state.deck[state.queue[state.cursor]]) cb();
   };
   // stopImmediatePropagation: the dismiss key must never leak through to the
-  // quiz handler and answer the just-revealed boss question (keys 1-4).
+  // quiz handler and answer the just-revealed question (keys 1-4).
   const onKey = (e) => { e.preventDefault(); e.stopImmediatePropagation(); go(); };
   o.addEventListener("click", go);
   document.addEventListener("keydown", onKey, true);
-  const timer = setTimeout(go, 1200);
+  const timer = setTimeout(go, 1600);
 }
 
 /* ---------- [B] double-down ---------- */
@@ -3208,33 +3148,12 @@ function bonusXpSoFar() {
 /* ---------- [NAV] quiz chrome ---------------------------------------------
    Quiz stays a full-screen MODE with the primary nav suppressed — but it now
    names itself and names its exit, instead of leaving you nowhere with every
-   nav item inactive. Exiting returns to the screen the deck started from. */
+   nav item inactive. Leaving returns to the screen the deck started from. */
 function quizExitRoute() {
   if (state.originHash) return state.originHash;
   const s = state.section;
   if (state.interview) return "#/topics/" + state.interview.section;
   return (s && state.index && state.index.sections[s]) ? "#/topics/" + s : "#/practice";
-}
-function deckTitle() {
-  const s = state.section;
-  if (state.interview) return `${label(state.interview.section)} ${state.interview.panel ? "panel" : "interview"}`;
-  if (s === "gauntlet" || s === "gauntlet-practice") return "Daily Gauntlet";
-  if (s === "review") return "Review";
-  if (s === "weakspots") return "Weak spots";
-  if (s === "refresh") return "Refresh";
-  return `${label(s)} blitz`;
-}
-function quizTopBarHTML(unit = "question", comboHTML = comboChipHTML(state.combo)) {
-  const { pos, total } = deckPos();
-  const redo = state.deck.filter((it) => it.retry && !it.retried).length;
-  return `<div class="qtop">
-      <button class="qexit" id="qExitBtn">${icon("lucide:arrow-left")}Exit</button>
-      <span class="qtop-title"><span class="qt-deck">${esc(deckTitle())}</span><span class="qt-pos">&nbsp;&middot; ${unit} ${pos} of ${total}${redo ? ` &middot; ${redo} redo` : ""}</span></span>
-      <span class="qmeter">${dotsHTML(state.queue[state.cursor], unit === "card" ? "Card" : "Question")}<span class="combo-slot" id="comboSlot">${comboHTML}</span></span>
-    </div>`;
-}
-function wireQuizTop() {
-  el("#qExitBtn")?.addEventListener("click", () => guardedNav(() => go(quizExitRoute())));
 }
 
 function renderQuestion() {
@@ -3245,97 +3164,69 @@ function renderQuestion() {
   if (item.status === "skipped" && !item.taught) { renderTeach(item); return; }
   const testView = item.status === "skipped" && item.taught;                    // A5 lock-it-in test
   const retryView = item.status === "wrong" && item.retry && !item.retried;     // A1 redemption re-test
-  // [B] boss staging: 1.2s interstitial the first time the cursor reaches a boss
-  // item; body.boss-mode stays on for the whole boss zone, off outside it.
-  document.body.classList.toggle("boss-mode", !!item.boss && !testView && !retryView);
   if (item.boss && !testView && !retryView && !state._bossIntroShown) {
     state._bossIntroShown = true;
-    renderBossIntro(state.deck.filter((d) => d.boss).length, () => renderQuestion());
+    state.inQuiz = true;
+    renderBossIntro(state.deck.filter((d) => d.boss).length, renderQuestion);
     return;
   }
   if (retryView) { shuffle(item.opts); item.optOrder = item.opts.map((o) => o.src); }  // fresh arrangement
   const opts = item.opts;
-  state.inQuiz = true; state.answered = false; state.awaitingConf = false; state.curOptsLen = opts.length;
-  state.qShownAt = performance.now();
   const gated = state.hard && !item.revealed;                                    // A3 recall-first reveal gate
-  const bossBanner = item.boss && !testView && !retryView
-    ? `<div class="boss-banner"><span class="led"><i class="a on"></i></span>BOSS QUESTION &middot; 2&times; XP</div>` : "";
-  const chip = retryView ? `<span class="redo-chip">Redemption round</span>`
-    : testView ? `<span class="lockin-chip">Lock it in</span>` : "";
-  // "hard for you" (calibrated) overrides the positional difficulty label.
-  if (state._medMs == null) state._medMs = medianReviewMs();
-  const pd = personalDifficulty(q, (state.progress.reviews || {})[q.id], state._medMs);
-  const diffChip = pd != null && pd >= 0.55
-    ? `<span class="diff d-personal">hard for you</span>`
-    : `<span class="diff d-${esc(q.difficulty)}">${esc(q.difficulty)}</span>`;
-  const comboSlotHTML = !testView && !retryView ? comboChipHTML(state.combo) : "";
   // [B] double-down: one-time offer before the LAST fresh question of a quiz deck.
   if (!state.hard && item.status === "pending" && isLastInQueue() && state._doubleDown == null) {
     const { acc, n } = sessionAccuracySoFar();
     if (n >= 3 && acc >= 0.7) { state._doubleDown = "offered"; state._doubleDownIdx = idx; state._doubleDownWager = bonusXpSoFar(); }
   }
-  const ddBar = (state._doubleDown === "offered" && state._doubleDownIdx === idx && state._doubleDownWager > 0)
-    ? `<div class="dd-bar" id="ddBar">Double down? Your bonus XP (<b>${state._doubleDownWager}</b>) rides on this one.
-         <button class="dd-yes" id="ddYes">Double down <kbd>D</kbd></button>
-         <button class="dd-no" id="ddNo">No thanks</button>
-       </div>` : "";
+  const wager = state._doubleDown === "offered" && state._doubleDownIdx === idx && state._doubleDownWager > 0;
   // Prefer the *Md display variant per option (src 0 = correct, i+1 = distractors[i]).
   // [A2] flip items carry their own option texts (questions), each with its md.
   const optText = (o) => item.flip ? (o.md || o.t)
     : o.src === 0 ? (q.correctMd || q.correct)
     : (q.distractorsMd && q.distractorsMd[o.src - 1]) || o.t;
-  // [A2] flip prompt: the ANSWER is shown; the options are candidate questions.
-  const prompt = item.flip
-    ? `<div class="flip-eyebrow">Which question does this answer?</div>
-       <div class="qtext flip-item">${qInline(q.correctMd || q.correct)} ${chip}</div>`
-    : `<div class="qtext">${qInline(q.questionMd || q.question)} ${chip}</div>`;
   const skippable = item.status === "pending" && !item.flip && !state.prime;   // [A2] no skip-teach on flips/prime
-  app.innerHTML = `<div class="rk-quiz">
-    ${quizTopBarHTML("question", comboSlotHTML)}
-    <section class="qcard">
-    <div class="qhead">
-      <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)} ${diffChip}</span>
-    </div>
-    ${bossBanner}
-    ${prompt}
-    ${ddBar}
-    ${gated ? `<button class="showopts" id="showOptsBtn">Show options <kbd>Space</kbd></button>` : ""}
-    <div class="options${gated ? " gated" : ""}">
-      ${opts.map((o, i) => `<button class="opt" data-i="${i}"><kbd>${i + 1}</kbd>${qInline(optText(o))}<span class="mark"></span></button>`).join("")}
-    </div>
-    <div class="reveal" id="reveal"></div>
-    <div class="qactions">
-      ${skippable ? `<button class="skip" id="skipBtn">Skip for now <kbd class="key-hint">S</kbd></button><span class="qhint">Tap or press 1 to 4. Not sure? Skip it and it returns as a lesson.</span>` : "<span></span>"}
-      <button class="next" id="nextBtn">${isLastInQueue() ? "Finish" : `Next <kbd class="key-hint">↵</kbd>`}</button>
-    </div>
-    </section></div>`;
+  quizScreen({
+    q,
+    note: retryView ? "Second try" : testView ? "Now answer it" : "",
+    // [A2] flip prompt: the ANSWER is shown; the options are candidate questions.
+    head: item.flip ? "Which question does this answer?" : q.questionMd || q.question,
+    body: `${item.flip ? `<p class="flip-item">${qInline(q.correctMd || q.correct)}</p>` : ""}
+      <div class="options${gated ? " gated" : ""}">
+        ${opts.map((o, i) => `<button class="opt" data-i="${i}"><kbd>${i + 1}</kbd><span>${qInline(optText(o))}</span><span class="mark"></span></button>`).join("")}
+      </div>
+      <div class="qmore">
+        ${skippable ? `<button class="quiet" id="skipBtn" title="Learn it first, then answer it (S)">Not sure</button>` : ""}
+        ${wager ? `<button class="quiet" id="ddYes" title="Double down (D)">Double or nothing</button><span class="dd-on">${state._doubleDownWager} bonus XP at stake</span>` : ""}
+      </div>
+      <div class="reveal" id="reveal" tabindex="-1"></div>`,
+    bar: gated ? `<button class="pill" id="showOptsBtn">Show answers</button>` : "",
+  });
+  state.curOptsLen = opts.length;
   document.querySelectorAll(".opt").forEach((b) =>
     b.addEventListener("click", () => answer(parseInt(b.dataset.i, 10))));
-  if (gated) el("#showOptsBtn").addEventListener("click", revealHardOptions);
-  if (skippable) el("#skipBtn").addEventListener("click", skipQuestion);
-  if (ddBar) {
-    el("#ddYes").addEventListener("click", () => { state._doubleDown = "accepted"; el("#ddBar")?.remove(); announce("Double down accepted."); });
-    el("#ddNo").addEventListener("click", () => { state._doubleDown = "declined"; el("#ddBar")?.remove(); });
-  }
-  el("#nextBtn").addEventListener("click", nextQuestion);
-  wireQuizTop();
-  /* [C] interviewer stage (avatar + HP bar) / gauntlet practice banner */
-  if (state.interview) renderInterviewStage();
-  else if (state.gauntlet && state.gauntlet.practice) renderPracticeBanner();
-  app.focus({ preventScroll: true });              // keep keyboard + SR context on the new question
-  coachMark(".options", "Tap or press 1-4. Not sure? Skip it and it returns as a lesson.", "first_question");   // [E1]
+  el("#showOptsBtn")?.addEventListener("click", revealHardOptions);
+  el("#skipBtn")?.addEventListener("click", skipQuestion);
+  el("#ddYes")?.addEventListener("click", (e) => {
+    state._doubleDown = "accepted";
+    e.currentTarget.remove();
+    el(".dd-on").textContent += ", doubled if you are right";
+    announce("Double down accepted.");
+  });
+  wireSwipe(el(".qcard"));
 }
 
 // A3: reveal the hidden options for a recall-first (hard-deck) question. Leave
 // qShownAt untouched so the recorded time spans think + answer as one number.
+
 function revealHardOptions() {
   const item = state.deck[state.queue[state.cursor]];
   if (!item || item.revealed) return;
   item.revealed = true;
-  const wrap = el(".options"); if (wrap) wrap.classList.remove("gated");
-  const btn = el("#showOptsBtn"); if (btn) btn.remove();
-  const first = document.querySelector(".opt"); if (first) first.focus();
-  announce("Options shown.");
+  settle();
+  el(".options").classList.remove("gated");
+  setQuizBar("");
+  el(".opt").focus({ preventScroll: true });
+  announce("Answers shown.");
 }
 
 // A5: full-width concept card for a skipped question. Its key concept tokens
@@ -3357,39 +3248,24 @@ function clozeHTML(text, concepts) {
       const before = str.slice(0, off);
       if (/<[^>]*$/.test(before) || /&[^;]*$/.test(before)) return m;
       hit = true;
-      return `<button class="cloze" type="button">${g1}</button>`;
+      return `<button class="cloze" type="button" aria-label="Hidden word">${g1}</button>`;
     });
     if (hit) made++;
   }
   return html;
 }
+
 function renderTeach(item) {
   const { q } = item;
-  document.body.classList.remove("boss-mode");     // [B] teach card is never a boss screen
-  state.inQuiz = true; state.answered = false; state.awaitingConf = false; state.curOptsLen = 0;
-  state.qShownAt = performance.now();
-  const hasCloze = (q.concepts || []).length > 0;
-  app.innerHTML = `<div class="rk-quiz">
-    ${quizTopBarHTML("question")}
-    <section class="qcard">
-    <div class="qhead">
-      <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)}</span>
-    </div>
-    <div class="teach-chip">Concept preview &middot; you skipped this. Learn it and we quiz you shortly</div>
-    <div class="qtext teach-head">${qInline(q.questionMd || q.question)}</div>
-    <div class="reveal concept show teach-concept">${clozeHTML(q.answerFullMd || q.answerFull, q.concepts)}${hasCloze ? `<div class="cloze-hint">Tap the blurred terms to reveal them</div>` : ""}</div>
-    <div class="qactions">
-      <span></span>
-      <button class="next show" id="gotItBtn">Got it, quiz me later <kbd class="key-hint">↵</kbd></button>
-    </div>
-    </section></div>`;
-  document.querySelectorAll(".cloze").forEach((c) => c.addEventListener("click", () => c.classList.add("shown")));
+  const text = clozeHTML(q.answerFullMd || q.answerFull, q.concepts);
+  quizScreen({
+    q, head: q.questionMd || q.question,
+    body: `<p class="teach-hint">Read this first. The question comes back later in this quiz.${text.includes("cloze") ? " Select a covered word to show it." : ""}</p>
+      <div class="teach-concept">${text}</div>`,
+    bar: `<button class="pill" id="gotItBtn">Got it</button>`,
+  });
+  document.querySelectorAll(".cloze").forEach((c) => c.addEventListener("click", () => { c.classList.add("shown"); c.removeAttribute("aria-label"); }));
   el("#gotItBtn").addEventListener("click", teachDone);
-  wireQuizTop();
-  /* [C] keep the interviewer stage / practice banner across the teach card */
-  if (state.interview) renderInterviewStage();
-  else if (state.gauntlet && state.gauntlet.practice) renderPracticeBanner();
-  app.focus({ preventScroll: true });
 }
 function teachDone() {
   const item = state.deck[state.queue[state.cursor]];
@@ -3412,28 +3288,26 @@ function answer(i) {
   if (!testMode && !retryMode) { lockChoice(i); return; }
   gradeAnswer(i, null);
 }
+
 function lockChoice(i) {
   const repick = state.awaitingConf;
   state.awaitingConf = true; state.pendingPick = i;
   document.querySelectorAll(".opt").forEach((b, k) => {
     b.classList.toggle("picked", k === i);
-    b.classList.toggle("dim", k !== i);
+    b.setAttribute("aria-pressed", k === i);
   });
-  if (repick) { announce(`Option ${i + 1} picked. How sure are you?`); return; }
-  const acts = el(".qactions");
-  acts.classList.add("confirming");
-  acts.insertAdjacentHTML("afterbegin", `<div class="confbar" id="confBar"><span class="conf-q">How sure?</span>
-    <button class="conf-btn" id="confSure"><kbd>1</kbd> Sure</button>
-    <button class="conf-btn" id="confUnsure"><kbd>2</kbd> Not sure</button></div>`);
+  announce(`Answer ${i + 1} picked. How sure are you?`);
+  if (repick) return;
+  settle();
+  setQuizBar(`<span class="conf-q">How sure are you?</span>
+    <button class="pill" id="confSure">Sure <kbd class="key-hint">1</kbd></button>
+    <button class="pill soft" id="confUnsure">A guess <kbd class="key-hint">2</kbd></button>`);
   el("#confSure").addEventListener("click", () => pickConfidence("high"));
   el("#confUnsure").addEventListener("click", () => pickConfidence("low"));
-  announce("Choice locked. How sure are you?");
 }
 function pickConfidence(conf) {
   if (!state.awaitingConf) return;
   state.awaitingConf = false;
-  el("#confBar")?.remove();
-  el(".qactions")?.classList.remove("confirming");
   gradeAnswer(state.pendingPick, conf);
 }
 
@@ -3449,9 +3323,11 @@ function gradeAnswer(i, conf) {
   const right = opts[i].ok;
   const optBtns = document.querySelectorAll(".opt");
   optBtns.forEach((b, k) => {
-    b.disabled = true; b.classList.remove("dim", "picked");
-    if (opts[k].ok) { b.classList.add("correct"); b.querySelector(".mark").textContent = "✓"; }
-    if (k === i && !opts[k].ok) { b.classList.add("wrong"); b.querySelector(".mark").textContent = "✗"; }
+    b.disabled = true; b.classList.remove("picked");
+    const cls = opts[k].ok ? "correct" : k === i ? "wrong" : "";
+    if (!cls) return;
+    b.classList.add(cls);
+    b.querySelector(".mark").innerHTML = opts[k].ok ? `${ICON("check")}<b>${right ? "Correct" : "Answer"}</b>` : `${icon("lucide:x")}<b>Wrong</b>`;
   });
   announce(right ? "Correct." : `Incorrect. The answer is: ${opts.find((o) => o.ok).t}`);
 
@@ -3479,7 +3355,7 @@ function gradeAnswer(i, conf) {
     if (right) { sfx.correct(); haptic("correct"); } else { sfx.wrong(); haptic("wrong"); }
   } else if (retryMode) {
     item.retried = true;
-    if (right) { item.redeemed = true; state.sessionXp += 5; floatXP(5, optBtns[i]); sfx.correct(); }  // flat bonus, no combo
+    if (right) { item.redeemed = true; state.sessionXp += 5; sfx.correct(); }  // flat bonus, no combo
     else sfx.wrong();                                                                                   // still shaky
   } else if (testMode) {
     if (right) { item.status = "learned"; sfx.correct(); }                                              // no XP for a lock-in
@@ -3492,12 +3368,11 @@ function gradeAnswer(i, conf) {
       let gain = Math.round(10 * comboMult() * (item.boss ? 2 : 1) * (state.hard ? 1.5 : 1));            // A3 recall pays 1.5x
       // [B] comeback engine: a correct answer after >=2 consecutive misses recovers.
       const recovered = (state._missStreak || 0) >= 2;
-      if (recovered) { gain += 5; item._recovered = true; }
+      if (recovered) gain += 5;
       state.sessionXp += gain;
-      floatXP(gain, optBtns[i]);
       state._missStreak = 0;
       state._answerLog.push("correct");
-      if (state.combo === 3 || state.combo === 5 || state.combo >= 7) { sfx.combo(); ripple(optBtns[i]); haptic("combo"); }
+      if (state.combo === 3 || state.combo === 5 || state.combo >= 7) { sfx.combo(); haptic("combo"); }
       else if (recovered) { sfx.recovered(); haptic("correct"); }
       else { sfx.correct(); haptic("correct"); }
     } else {
@@ -3512,7 +3387,6 @@ function gradeAnswer(i, conf) {
         state.queue.splice(at, 0, state.queue[state.cursor]);
       }
     }
-    refreshComboSlot();                              // [B] update the HUD slot immediately, not next render
   }
 
   // [B] double-down payout — applies once, to the exact item it was wagered on.
@@ -3522,10 +3396,10 @@ function gradeAnswer(i, conf) {
     else { const amt = Math.min(state._doubleDownWager, state.sessionXp); state.sessionXp -= amt; item._ddOutcome = { win: false, amount: amt }; }
   }
 
-  const sk = el("#skipBtn"); if (sk) sk.remove();
-  const ddBar = el("#ddBar"); if (ddBar) ddBar.remove();
-  buildReveal(item, i, right, { testMode, retryMode, conf });
-  el("#nextBtn").classList.add("show");
+  el(".qmore")?.remove();
+  buildReveal(item, i, right, conf);
+  setQuizBar(`<button class="pill" id="nextBtn">${isLastInQueue() ? "Finish" : "Next"}</button>`);
+  el("#nextBtn").addEventListener("click", nextQuestion);
   /* [C] ledger tracking (first attempts only, never prime pretests) + interviewer HP / follow-up */
   if (!testMode && !retryMode && !state.prime) {
     if (right) {
@@ -3538,47 +3412,44 @@ function gradeAnswer(i, conf) {
     (state.sessSeq = state.sessSeq || []).push(right ? "c" : "w");                           // comeback
     if (state.interview) interviewAfterAnswer(item, right);
   }
+  showReveal();
   saveDeckSnapshot();
 }
 
-// The reveal panel: full answer (A2 honest provenance for a wrong pick, plus a
-// hypercorrection lead on a high-confidence miss), and dive-deeper to the exact
-// source file the Q&A came from.
-function buildReveal(item, pickIdx, right, ctx) {
+
+// The explanation: full answer, then why a wrong pick was wrong (A2 honest
+// provenance), then the reader link to the exact source file, flag and copy.
+function buildReveal(item, pickIdx, right, conf) {
   const { q, opts } = item;
   const rev = el("#reveal");
-  const hyper = !right && ctx.conf === "high";                     // wrong + sure
-  let prov = "";
-  // [A2] provenance is skipped for flip items — their options ARE questions.
-  if (!right && !item.flip) {
-    const src = distractorSource(q, opts[pickIdx]);
-    if (src) prov = `<div class="prov">You picked the answer to: <span class="prov-q">${qInline(src.questionMd || src.question)}</span>, from ${esc(src.moduleName)}.
-      <button class="deeper prov-read" data-mod="${esc(src.module)}" data-src="${esc(src.sourceFile || modulePage(src.module))}" data-name="${esc(src.moduleName)}">Read that instead &rarr;</button></div>`;
-  }
-  rev.className = "reveal show" + (hyper ? " hyper" : "");
-  // [B] comeback + double-down outcome chips, above the usual reveal content.
-  const recoveredChip = item._recovered ? `<span class="recovered-chip">Recovered.</span>` : "";
-  const ddNote = item._ddOutcome
-    ? `<div class="dd-outcome ${item._ddOutcome.win ? "win" : "lose"}">Double-down ${item._ddOutcome.win ? "paid" : "lost"}: ${item._ddOutcome.win ? "+" : "−"}${item._ddOutcome.amount}</div>` : "";
-  rev.innerHTML = `${recoveredChip}${ddNote}${hyper ? `<div class="hyper-lead">High-confidence miss. Worth a careful read.</div>` : ""}<b>Full answer:</b> ${qInline(q.answerFullMd || q.answerFull)}${prov}
-    <button class="deeper" id="deeperBtn">Dive deeper into ${esc(q.moduleName)} &rarr;</button>`;
-  // [E1] flag-for-review + copy-question icons, pinned to the top of the panel.
-  rev.insertAdjacentHTML("afterbegin", revealActionsHTML(item));
+  // [A2] provenance is skipped for flip items: their options ARE questions.
+  const src = !right && !item.flip && distractorSource(q, opts[pickIdx]);
+  const dd = item._ddOutcome;
+  const lead = [
+    dd && `Double down ${dd.win ? "paid" : "cost"} ${dd.amount} XP.`,
+    !right && conf === "high" && "You were sure, so read this one with care.",
+  ].filter(Boolean).join(" ");
+  rev.innerHTML = `${lead ? `<p class="rv-lead">${lead}</p>` : ""}
+    <p>${qInline(q.answerFullMd || q.answerFull)}</p>
+    ${src ? `<p class="prov">Your pick answers a different question: ${qInline(src.questionMd || src.question)}${src.module === q.module ? "" : `
+      <button class="prov-read" aria-label="Read ${esc(titleize(src.moduleName))}">Read that topic</button>`}</p>` : ""}
+    ${revealActionsHTML(item)}
+    ${!right && !item.flip && !state.prime ? explainBackHTML(item) : ""}`;
   wireRevealActions(rev, item);
-  // [A2] explain-back on any wrong reveal (first attempt and failed redemption);
-  // not on flips (prompt is the answer already) and not in prime (nothing counts).
-  if (!right && !item.flip && !state.prime) {
-    rev.insertAdjacentHTML("beforeend", explainBackHTML(item));
-    wireExplainBack(rev, item);
-  }
-  el("#deeperBtn").addEventListener("click", () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName));
+  wireExplainBack(rev, item);
   const pr = rev.querySelector(".prov-read");
-  if (pr) pr.addEventListener("click", () => openReaderPath(`${pr.dataset.mod}/${pr.dataset.src}`, pr.dataset.name));
-  /* [C] deep_habit: dive-deeper opens from a MISS reveal bump the persisted counter */
-  if (!right) {
-    el("#deeperBtn").addEventListener("click", bumpDeepReads);
-    if (pr) pr.addEventListener("click", bumpDeepReads);
-  }
+  pr?.addEventListener("click", () => openReaderPath(`${src.module}/${src.sourceFile || modulePage(src.module)}`, src.moduleName));
+  /* [C] deep_habit: reader opens from a MISS bump the persisted counter */
+  if (!right) for (const b of [el("#deeperBtn"), pr]) b?.addEventListener("click", bumpDeepReads);
+}
+function showReveal() {
+  const rev = el("#reveal");
+  settle();
+  rev.classList.add("show");
+  rev.focus({ preventScroll: true });
+  // Bring the explanation into view when the answers fill the screen.
+  const hidden = rev.getBoundingClientRect().top + 96 - el("#quizBar").getBoundingClientRect().top;
+  if (hidden > 0) scrollBy({ top: hidden + 72, behavior: REDUCED() || document.documentElement.dataset.input === "key" ? "instant" : "smooth" });
 }
 
 // A5: skip now teaches then re-tests. The teach card is rendered next; the test
@@ -3595,41 +3466,80 @@ function skipQuestion() {
   saveDeckSnapshot();                                // reflects the advanced cursor + re-queued teach/test
 }
 
+
 function nextQuestion() {
   state.cursor++;
   // No vt() here: taps during a view transition hit the pseudo-element overlay and are lost.
-  if (state.cursor < state.queue.length) renderQuestion();
+  if (state.cursor < state.queue.length) { renderCurrent(); el(".qcard")?.classList.add("enter"); }
   else if (state.prime) finishPrime();               // [A2] prime: quiet save, then open the reader
   else finish();
 }
 
+/* ---------- swipe left for Next (touch) ---------- */
+function wireSwipe(card) {
+  let from = null, live = false, dx = 0, trail = [], spring = null;
+  const place = () => { card.style.transform = dx ? `translateX(${-dx}px)` : ""; };
+  const speed = () => {                              // px/ms to the left, over the last 80 ms
+    const a = trail[0], b = trail[trail.length - 1];
+    return trail.length > 1 && b.t > a.t ? (a.x - b.x) / (b.t - a.t) : 0;
+  };
+  const springBack = (v) => {                        // critically damped, response 0.35 s
+    const w = (2 * Math.PI) / 0.35, x0 = dx, b = v * 1000 + w * x0;
+    dx = 0; place();
+    if (REDUCED() || !x0) return;
+    const at = (t) => (x0 + b * t) * Math.exp(-w * t);
+    spring = card.animate(Array.from({ length: 21 }, (_, k) => ({ transform: `translateX(${-(k < 20 ? at(k * 0.02) : 0)}px)` })), 400);
+  };
+  card.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || from || e.clientX < 24 || e.clientX > innerWidth - 24 || e.target.closest("textarea")) return;
+    dx = Math.max(0, -new DOMMatrix(getComputedStyle(card).transform).e);
+    spring?.cancel(); place();
+    from = { id: e.pointerId, x: e.clientX + dx, y: e.clientY };
+    live = dx > 0; trail = [];
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (!from || e.pointerId !== from.id) return;
+    const x = e.clientX - from.x, y = e.clientY - from.y;
+    if (!live) {
+      if (Math.hypot(x, y) < 10) return;
+      if (Math.abs(x) <= 1.5 * Math.abs(y)) { from = null; return; }
+      live = true; from.x += Math.sign(x) * 10;      // start from the finger, without a jump
+      card.setPointerCapture(e.pointerId);
+    }
+    const d = Math.max(0, from.x - e.clientX), w = card.offsetWidth;
+    dx = state.answered ? d : Math.min(24, (d * w * 0.55) / (w + 0.55 * d));
+    trail.push({ x: e.clientX, t: e.timeStamp });
+    while (trail.length > 2 && e.timeStamp - trail[0].t > 80) trail.shift();
+    place();
+  });
+  const end = (e) => {
+    if (!from || e.pointerId !== from.id) return;
+    from = null;
+    if (!live) return;
+    live = false;
+    const v = speed();
+    if (e.type === "pointerup" && state.answered && !settling() && (dx > card.offsetWidth * 0.35 || (v > 0.5 && dx > 24))) {
+      if (REDUCED()) { nextQuestion(); return; }
+      settle();
+      const out = innerWidth - dx;
+      card.animate([{ transform: `translateX(${-dx}px)` }, { transform: `translateX(${-innerWidth}px)` }],
+        { duration: Math.min(200, out / Math.max(v, 0.5)), fill: "forwards" }).onfinish = nextQuestion;
+    } else springBack(v);
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+}
+
 /* ---------- flashcard (self-grade) mode ---------- */
+
 function renderCard() {
-  const idx = state.queue[state.cursor];
-  const item = state.deck[idx];
-  const { q } = item;
-  document.body.classList.remove("boss-mode");     // [B] flashcards never boss-stage
-  state.inQuiz = true; state.answered = false; state.curOptsLen = 0;
-  state.qShownAt = performance.now();
-  // [B] recall-streak chip — accumulated Got-it/Easy grades in a row this deck.
-  const streakChip = state._cardStreak >= 2 ? ` <span class="card-streak">${state._cardStreak} in a row</span>` : "";
-  app.innerHTML = `<div class="rk-quiz">
-    ${quizTopBarHTML("card")}
-    <section class="qcard">
-    <div class="qhead">
-      <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)}</span>
-    </div>
-    <div class="flash-label">Flashcard &middot; recall it, then grade yourself${streakChip}</div>
-    <div class="qtext">${qInline(q.questionMd || q.question)}</div>
-    <div class="reveal" id="reveal"></div>
-    <div class="qactions" id="cardActions">
-      <span></span>
-      <button class="next show" id="revealBtn">Reveal answer <kbd class="key-hint">Space</kbd></button>
-    </div>
-    </section></div>`;
+  const { q } = state.deck[state.queue[state.cursor]];
+  quizScreen({
+    q, unit: "Card", head: q.questionMd || q.question,
+    body: `<div class="reveal" id="reveal" tabindex="-1"></div>`,
+    bar: `<button class="pill" id="revealBtn">Show answer</button>`,
+  });
   el("#revealBtn").addEventListener("click", revealCard);
-  wireQuizTop();
-  app.focus({ preventScroll: true });
 }
 
 function revealCard() {
@@ -3638,25 +3548,20 @@ function revealCard() {
   const item = state.deck[state.queue[state.cursor]];
   const { q } = item;
   const rev = el("#reveal");
-  rev.innerHTML = `<b>Answer:</b> ${qInline(q.answerFullMd || q.answerFull)}
-    <button class="deeper" id="deeperBtn">Dive deeper into ${esc(q.moduleName)} &rarr;</button>`;
-  rev.insertAdjacentHTML("afterbegin", revealActionsHTML(item));   // [E1] flag + copy
+  rev.innerHTML = `<p>${qInline(q.answerFullMd || q.answerFull)}</p>${revealActionsHTML(item)}${explainBackHTML(item)}`;
   wireRevealActions(rev, item);
-  rev.insertAdjacentHTML("beforeend", explainBackHTML(item));   // [A2] explain-back on card reveal
   wireExplainBack(rev, item);
-  rev.classList.add("show");
-  if (!REDUCED()) rev.classList.add("card-flip");  // [B] 3D flip; instant swap when reduced-motion
   announce(`Answer: ${q.answerFull}`);
-  el("#deeperBtn").addEventListener("click", () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName));
-  // A4: three-way self-grade folds into the confidence signal — Hard/Easy both
+  // A4: three-way self-grade folds into the confidence signal. Hard and Easy both
   // count correct, but record how sure the recall felt.
-  el("#cardActions").innerHTML = `
-    <button class="grade miss" id="missBtn"><kbd>1</kbd> Missed</button>
-    <button class="grade hard" id="hardBtn"><kbd>2</kbd> Hard</button>
-    <button class="grade got" id="easyBtn"><kbd>3</kbd> Easy</button>`;
+  setQuizBar(`<div class="grades">
+    <button class="pill soft" id="missBtn">Missed <kbd class="key-hint">1</kbd></button>
+    <button class="pill soft" id="hardBtn">Hard <kbd class="key-hint">2</kbd></button>
+    <button class="pill soft" id="easyBtn">Easy <kbd class="key-hint">3</kbd></button></div>`);
   el("#missBtn").addEventListener("click", () => gradeCard(false, null));
   el("#hardBtn").addEventListener("click", () => gradeCard(true, "low"));
   el("#easyBtn").addEventListener("click", () => gradeCard(true, "high"));
+  showReveal();
 }
 
 // Self-grade feeds the SAME results pipeline as the MCQ blitz, so it drives the
@@ -3672,7 +3577,6 @@ function gradeCard(got, conf) {
     state._cardStreak = (state._cardStreak || 0) + 1;
     if (state._cardStreak === 3 || state._cardStreak === 5 || state._cardStreak >= 7) sfx.combo();
     else sfx.correct();
-    floatXP(10, el("#easyBtn") || el("#hardBtn"));
   } else {
     item.status = "wrong"; state._cardStreak = 0; sfx.wrong();
   }
@@ -3685,16 +3589,12 @@ function gradeCard(got, conf) {
     }
   }
   (state.sessSeq = state.sessSeq || []).push(got ? "c" : "w");
-  state.cursor++;
-  if (state.cursor < state.queue.length) renderCard();
-  else finish();
+  nextQuestion();
   saveDeckSnapshot();                              // guarded: no-op once finish() ends the deck
 }
 
-async function finish(opts = {}) {
+function finish(opts = {}) {
   state.inQuiz = false;
-  document.body.classList.remove("boss-mode");     // [B] the deck is ending; drop the boss dim
-  app.innerHTML = `<div class="loading">Saving your progress&hellip;</div>`;
   const DONE = ["correct", "wrong", "learned"];
   // Early finish ("Finish now") records only attempted cards; a normal finish
   // records the whole deck (every card has a terminal status by then).
@@ -3727,139 +3627,109 @@ async function finish(opts = {}) {
   // keeps the run resumable instead of losing it silently.
   if (saved !== false) clearOwnSnapshot();
   else showToast("Couldn't save this session. Storage is full. Your run is kept for resume; export a backup.", 8000);
-  const cExtra = cAfterSave(cCtx, { correct, total });   // [C] seal gauntlet · resolve interview · detect ledger awards
+
+  const cExtra = cAfterSave(cCtx, { correct, total });   // [C] seal gauntlet, resolve interview, detect awards
   const post = progressSnapshot();                 // (after the save)
   // [B] time capsules: returns that came due this session, and a new capsule on a
-  // flawless, full-length, non-flash/non-hard blitz. Both queue with the deck's extras.
+  // flawless, full-length, non-flash/non-hard quiz.
   const capsules = (state._capsuleReturns || []).map((cr) =>
-    ({ tier: "capsule", icon: ICON("clock"), title: "Capsule recovered", sub: `You planted this on ${fmtDate(cr.plantedOn)}. It kept.`, play: () => sfx.chime() }));
-  const pct = total ? Math.round((correct / total) * 100) : 0;
-  const flawless = pct === 100 && total > 0;
+    ({ title: "You kept it", sub: `${titleize(cr.moduleName)}, set aside on ${fmtDate(cr.plantedOn)}`, play: sfx.chime }));
+  const flawless = correct === total && total > 0;
   if (flawless && total === deckLen() && !opts.early && state.mode !== "flash" && !state.hard
       && state.section !== "review" && state.section !== "weakspots" && !state.deck.some((d) => d.retry)) {
     state._capsuleBuried = null;
     maybeBuryCapsule();
     if (state._capsuleBuried)
-      capsules.push({ tier: "capsule", icon: ICON("clock"), title: "Time capsule buried", sub: `${state._capsuleBuried.moduleName}. Returns ${fmtDate(state._capsuleBuried.due)}.`, play: () => sfx.chime() });
+      capsules.push({ title: "Set aside for later", sub: `${titleize(state._capsuleBuried.moduleName)}, back on ${fmtDate(state._capsuleBuried.due)}`, play: sfx.chime });
   }
-  await queueMoments(pre, post, [...cExtra, ...capsules]);   // celebrate before the results ([C] extras lead)
+  const moments = queueMoments(pre, post, [...cExtra, ...capsules]);
   refreshStats();
-  if (flawless) { confetti(); sfx.finish(); }
-  const cheer = flawless ? "Flawless! " : pct >= 70 ? "Strong work. " : pct >= 40 ? "Good progress. " : "Every rep counts. ";
-  announce(`Blitz finished. ${correct} of ${total} correct. ${xp} XP earned.`);
-  const freezeNote = freezeUsed
-    ? `<div class="freeze-saved">${ICON("snow", "i-snow")} Streak saved. 1 freeze used (${state.progress.freezes || 0} left)</div>` : "";
-  const backupNote = backupNudgeHTML();
-  // [B] boss/comeback badges alongside the existing learned/combo ones.
-  const bossItems = recorded.filter((d) => d.boss);
-  const bossCorrect = bossItems.filter((d) => d.status === "correct").length;
-  const extraBadges =
-    (learned ? `<div class="badge"><div class="n">${learned}</div><div class="l">Learned</div></div>` : "") +
-    (state.maxCombo >= 2 ? `<div class="badge"><div class="n">${state.maxCombo}&times;</div><div class="l">Best combo</div></div>` : "") +
-    (bossItems.length ? `<div class="badge"><div class="n">${bossCorrect}/${bossItems.length}</div><div class="l">Boss cleared</div></div>` : "") +
-    (comeback ? `<div class="badge"><div class="n">&#8635;</div><div class="l">Comeback</div></div>` : "");
-  // [B] results reward moments: daily goal ring, elapsed stopwatch, streak-advance line.
-  const goalRemain = Math.max(0, DAILY_XP_GOAL - post.todaysXp);
-  const goalLineTxt = post.todaysXp >= DAILY_XP_GOAL
-    ? `Daily goal complete: ${post.todaysXp} XP today`
-    : `Daily goal: ${post.todaysXp}/${DAILY_XP_GOAL}, ${goalRemain} to go`;
-  const mm = Math.floor(durationSec / 60), ss = durationSec % 60;
-  const elapsedStr = `${mm}:${String(ss).padStart(2, "0")}`;
-  const fastChip = durationSec > 0 && durationSec < 300 ? `<span class="fast-chip">under 5 minutes</span>` : "";
-  const streakAdvanceLine = post.streak > pre.streak
-    ? `<p class="streak-advance">+${post.streak - pre.streak} day, ${post.streak}-day streak</p>` : "";
-  // [E1] Ghost: "vs you, <date>: 6/10 in 5:40 -> 9/10 in 4:12."
-  const ghostLine = (ghostBest && durationSec > 0)
-    ? `<p class="ghost-line">vs you, ${fmtDate(ghostBest.date)}: ${ghostBest.correct}/${ghostBest.answered} in ${Math.floor(ghostBest.durationSec / 60)}:${String(ghostBest.durationSec % 60).padStart(2, "0")} &rarr; ${correct}/${total} in ${elapsedStr}</p>`
-    : "";
-  const resultsMeta = `
-    <div class="results-meta">
-      <div class="elapsed-line">Finished in <b>${elapsedStr}</b> ${fastChip}</div>
-      ${ghostLine}
-    </div>`;
-  // Post-round review: misses split into Redeemed (retry-correct) and Still
-  // shaky, plus questions learned from a skip. Each is a <details> — summary is
-  // the correct sentence, expanding reveals the full answer (+ honest provenance
-  // for a wrong pick). Redeemed items still recorded their first-attempt wrong.
+
+  const items = (arr, word) => arr.map((d) => ({ d, word }));
   const wrongs = recorded.filter((d) => d.status === "wrong");
-  const redeemed = wrongs.filter((d) => d.redeemed);
-  const shaky = wrongs.filter((d) => !d.redeemed);
-  const learnedItems = recorded.filter((d) => d.status === "learned");
-  const missItem = (m) => {
-    let body = qInline(m.q.answerFullMd || m.q.answerFull);
-    if (m.status === "wrong" && m.pickedOpt) {
-      const src = distractorSource(m.q, m.pickedOpt);
-      if (src) body += `<div class="prov">You picked the answer to: <span class="prov-q">${qInline(src.questionMd || src.question)}</span>, from ${esc(src.moduleName)}.</div>`;
-    }
-    return `<details class="miss-item ${m.status}${m.redeemed ? " redeemed" : ""}">
-        <summary class="miss-q">${qInline(m.q.correctMd || m.q.correct)}</summary>
-        <div class="miss-a">${body}</div>
-        <button class="deeper miss-deeper" data-mod="${esc(m.q.module)}" data-src="${esc(m.q.sourceFile || modulePage(m.q.module))}" data-name="${esc(m.q.moduleName)}">Dive deeper into ${esc(m.q.moduleName)} &rarr;</button>
+  const missed = [
+    ...items(wrongs.filter((d) => !d.redeemed), "Missed"),
+    ...items(wrongs.filter((d) => d.redeemed), "Right on second try"),
+    ...items(recorded.filter((d) => d.status === "learned"), "Learned"),
+  ];
+  const missRow = ({ d: m, word }) => {
+    const src = m.status === "wrong" && m.pickedOpt && !m.flip && distractorSource(m.q, m.pickedOpt);
+    return `<details class="miss-item">
+        <summary><span class="miss-q">${qInline(m.q.questionMd || m.q.question)}</span><span class="miss-s">${word}</span>${icon("lucide:chevron-down")}</summary>
+        <div class="miss-a"><p>${qInline(m.q.answerFullMd || m.q.answerFull)}</p>
+        ${src ? `<p class="prov">Your pick answers a different question: ${qInline(src.questionMd || src.question)}</p>` : ""}
+        <button class="quiet deeper" data-path="${esc(`${m.q.module}/${m.q.sourceFile || modulePage(m.q.module)}`)}" data-name="${esc(m.q.moduleName)}" aria-label="Read ${esc(titleize(m.q.moduleName))}">Read the topic</button></div>
       </details>`;
   };
-  const group = (title, cls, arr) => arr.length ? `<h3 class="miss-group ${cls}">${title}</h3>${arr.map(missItem).join("")}` : "";
-  const missList = (wrongs.length || learnedItems.length) ? `
-    <div class="miss-wrap">
-      <h2 class="section-h">Review this round</h2>
-      ${group("Redeemed", "good", redeemed)}
-      ${group("Still shaky", "warn", shaky)}
-      ${group("Learned from a skip", "", learnedItems)}
-    </div>` : "";
-  const R = 56, CIRC = +(2 * Math.PI * R).toFixed(1);
-  // [E1] no-repeat sampling only reshuffles a real content-section blitz —
-  // review/weak/drill/refresh/gauntlet/interview replays aren't "a fresh mix".
-  const isContentSection = !!(state.index.sections && Object.prototype.hasOwnProperty.call(state.index.sections, state.section));
+
+  // One line per gain; the milestone that plays full screen is not repeated here.
+  const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  const toGoal = DAILY_XP_GOAL - post.todaysXp;
+  const hard = recorded.filter((d) => d.boss);
+  const big = moments.find((m) => m.art);
+  const gains = [
+    { title: `+${xp} XP`, sub: toGoal > 0 ? `${toGoal} to today's goal` : pre.todaysXp < DAILY_XP_GOAL ? "Daily goal met" : "" },
+    post.streak > pre.streak && { title: `${post.streak}-day streak`, sub: freezeUsed ? `A freeze covered the day you missed. ${state.progress.freezes || 0} left` : "" },
+    state.maxCombo >= 3 && { title: `${state.maxCombo} right in a row` },
+    hard.length && { title: `${hard.filter((d) => d.status === "correct").length} of ${hard.length} hard questions` },
+    comeback && { title: "Comeback", sub: "Five right after a run of misses" },
+    // [E1] Ghost: this section's previous-best run.
+    ghostBest && durationSec > 0 && { title: `Finished in ${clock(durationSec)}`, sub: `Your best here: ${ghostBest.correct} of ${ghostBest.answered} in ${clock(ghostBest.durationSec)}` },
+    ...moments.filter((m) => m !== big),
+  ].filter(Boolean);
+
+  const isContentSection = Object.hasOwn(state.index.sections || {}, state.section);
+  const art = isContentSection ? state.section : state.interview ? state.interview.section : "practice";
+  const verdict = cVerdict(cCtx), returns = returnsLine(recorded);
   const origin = state.originHash;
-  app.innerHTML = `
-    <div class="result staged rk-quiz">
-      <div class="score-wrap">
-        <svg class="score-ring" viewBox="0 0 128 128" aria-hidden="true">
-          <defs><linearGradient id="scoreGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" style="stop-color:var(--accent)"/>
-            <stop offset="1" style="stop-color:var(--accent-2)"/>
-          </linearGradient></defs>
-          <circle class="sr-bg" cx="64" cy="64" r="${R}"/>
-          <circle class="sr-fg" cx="64" cy="64" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC}"/>
-        </svg>
-        <div class="scorering">${correct}<small>/${total}</small></div>
+  app.innerHTML = `<div class="result">
+      <div class="rs-head">${pictogram(art)}<div>
+        <h1 class="h1">${correct} of ${total} correct</h1>
+        <p class="lede">${verdict ? verdict + " " : ""}${returns}</p>
+      </div></div>
+      <div class="rs-acts">
+        <button class="pill" id="againBtn">${state.gauntlet ? "Practice again" : state.interview ? "Try again" : "Another round"}</button>
+        <button class="quiet" id="homeBtn">Done</button>
       </div>
-      <p class="sub">${cheer}${pct}% known${learned ? ` &middot; ${learned} learned` : ""}</p>
-      ${resultsMeta}
-      ${missList}
-      <div class="row">
-        <button class="primary" id="againBtn">${isContentSection ? "Another round &middot; same mix" : "Play another"}</button>
-        <button class="ghost" id="homeBtn">${origin ? `Back to ${(NAV.find((n) => n.id === destOf(origin)) || NAV[0]).label}` : "Home"}</button>
-        <button class="ghost" id="progBtn">View progress</button>
-      </div>
-      <div class="badges">
-        <div class="badge"><div class="n" id="xpCount">+0</div><div class="l">XP</div></div>
-        ${extraBadges}
-      </div>
-      <div class="results-meta"><div class="goal-line">${goalLineTxt}</div>${streakAdvanceLine}</div>
-      ${freezeNote}${backupNote}
+      ${missed.length ? `<h2 class="h2">To review</h2>${missed.map(missRow).join("")}` : ""}
+      <h2 class="h2">This round</h2>
+      <ul class="gains">${gains.map((g) => `<li><b>${esc(g.title)}</b>${g.sub ? `<span>${esc(g.sub)}</span>` : ""}</li>`).join("")}</ul>
+      ${backupNudgeHTML()}
     </div>`;
-  countUp(el("#xpCount"), xp);
-  requestAnimationFrame(() => {                    // animate the score arc in
-    const f = el(".sr-fg");
-    if (f) f.style.strokeDashoffset = (CIRC * (1 - correct / Math.max(1, total))).toFixed(1);
-  });
+  announce(`Quiz finished. ${correct} of ${total} correct. ${verdict} ${returns}`);
   el("#againBtn").addEventListener("click", () => (state.replayFn ? state.replayFn() : go("#/home")));
   el("#homeBtn").addEventListener("click", () => go(origin || "#/home"));
-  el("#progBtn").addEventListener("click", () => go("#/progress"));
-  document.querySelectorAll(".miss-deeper").forEach((b) =>
-    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openReaderPath(`${b.dataset.mod}/${b.dataset.src}`, b.dataset.name); }));
+  document.querySelectorAll(".miss-item .deeper").forEach((b) =>
+    b.addEventListener("click", () => openReaderPath(b.dataset.path, b.dataset.name)));
+  scrollTo(0, 0);
   app.focus({ preventScroll: true });
-  coachMark(".result .sub", "Missed questions return on a schedule. Miss a day? A freeze covers you.", "first_results");   // [E1]
-  /* [C] gauntlet / interviewer result banners, then drop the deck-scoped state */
-  cApplyResults(cCtx, { correct });
-  document.body.classList.remove("interview-mode");
   state.interview = null; state.gauntlet = null;
   if (origin) { history.replaceState(null, "", origin); updateNav(); }
+
+  // The score is on screen first; at most one milestone then plays over it.
+  const screen = el(".result");
+  if (big) setTimeout(() => {
+    if (!screen.isConnected || document.body.classList.contains("reader-open")) return;
+    big.play(); moment(big);
+  }, 900);
+  else if (flawless) sfx.finish();
+  else moments[0]?.play();
+}
+
+// When the round comes back, read from the schedule the save has just written.
+function returnsLine(recorded) {
+  const reviews = state.progress.reviews || {};
+  const dues = recorded.map((d) => reviews[d.q.id]?.due).filter(Boolean).sort();
+  if (!dues.length) return "";
+  const n = dues.filter((d) => d === dues[0]).length, tomorrow = isoAdd(new Date(todayISO() + "T00:00:00"), 1);
+  const when = dues[0] <= todayISO() ? "today" : dues[0] === toISO(tomorrow) ? "tomorrow" : `on ${fmtDate(dues[0])}`;
+  const who = n === 1 ? "1 question returns" : `${n} questions return`;
+  return `${who} for review ${when}${n < dues.length ? ", the rest later" : ""}.`;
 }
 
 /* ---------- moments engine ---------- */
-// A moment is a full-screen glass overlay celebrating a milestone. Moments are
-// awaitable so finish() can play them one after another before the results.
+// A moment is a milestone: { title, sub, play }, plus `art` (a pictogram id) when it
+// is big enough to play full screen. finish() plays one and lists the others.
 const TIER_RANK = { Bronze: 1, Silver: 2, Gold: 3 };
 const STREAK_MILES = [7, 14, 30, 50, 100];
 
@@ -3876,104 +3746,52 @@ function progressSnapshot() {
   };
 }
 
-function moment({ tier = "", title, sub = "", icon = "" }) {
-  return new Promise((resolve) => {
-    const reduced = REDUCED();
-    // celebratory buzz on phones, keyed by tier (paired with the moment's own sfx)
-    const HAP = { title: "levelup", level: "levelup", gold: "tier", foil: "tier", silver: "tier", bronze: "tier", streak: "tier", gauntlet: "seal", ledger: "tier" };
-    if (HAP[tier]) haptic(HAP[tier]);
-    const o = document.createElement("div");
-    o.className = "moment rk-overlays" + (tier ? " m-" + tier : "") + (reduced ? " reduced" : "");
-    o.innerHTML = `${reduced ? "" : `<span class="moment-burst"></span>`}
-      <div class="moment-card">
-        <div class="rk-bar" aria-hidden="true"><span class="led"><i class="on"></i></span>milestone</div>
-        ${icon ? `<div class="moment-icon">${icon}</div>` : ""}
-        <div class="moment-title">${esc(title)}</div>
-        ${sub ? `<div class="moment-sub">${esc(sub)}</div>` : ""}
-        <div class="moment-hint" aria-hidden="true">Any key or click continues</div>
-      </div>`;
-    document.body.appendChild(o);
-    announce(title + (sub ? ". " + sub : ""));
-    let done = false;
-    const close = () => {
-      if (done) return; done = true;
-      clearTimeout(timer);
-      document.removeEventListener("keydown", onKey, true);
-      o.classList.add("out");
-      setTimeout(() => { o.remove(); resolve(); }, reduced ? 0 : 180);
-    };
-    const onKey = (e) => { e.preventDefault(); e.stopPropagation(); close(); };
-    o.addEventListener("click", close);
-    document.addEventListener("keydown", onKey, true);
-    const timer = setTimeout(close, 2500);
-  });
+
+// Runs over the results. One tap or any key ends it.
+function moment({ title, sub = "", art }) {
+  haptic("tier");
+  const o = document.createElement("div");
+  o.className = "moment";
+  o.innerHTML = `<div class="mo-field"></div>
+    <div class="mo-art">${pictogram(art, "mo-line")}${pictogram(art, "mo-fill")}</div>
+    <h2 class="h1">${esc(title)}</h2>${sub ? `<p class="lede">${esc(sub)}</p>` : ""}`;
+  document.body.appendChild(o);
+  announce(title + (sub ? ". " + sub : ""));
+  const close = () => {
+    clearTimeout(timer);
+    document.removeEventListener("keydown", onKey, true);
+    fadeOut(o);
+  };
+  const onKey = (e) => { e.preventDefault(); e.stopPropagation(); close(); };
+  o.addEventListener("click", close, { once: true });
+  document.addEventListener("keydown", onKey, true);
+  const timer = setTimeout(close, 3200);
 }
 
-// Diff pre/post progress snapshots into an ordered moment list, then play them
-// sequentially. [C] extra: pre-built deck-headline moments (gauntlet seal,
-// interview verdict, ledger awards, time capsules) that lead the queue.
-// At most two play in full: the first extra, then the biggest milestone, else
-// the next in queue order. One "Also" moment names the rest.
-const BIG_MOMENTS = ["title", "gold", "level", "silver", "bronze", "streak"];
-async function queueMoments(pre, post, extra = []) {
+// Diff pre/post progress snapshots into an ordered moment list, biggest first.
+// [C] extra: moments the deck itself earned (interview pass, awards, time capsules).
+function queueMoments(pre, post, extra = []) {
   const list = [];
   if (post.level > pre.level) {
-    // [B] career ladder: crossing a title band gets a bigger celebration than a plain level-up.
-    const preTitle = titleForLevel(pre.level), postTitle = titleForLevel(post.level);
-    if (postTitle !== preTitle) {
-      list.push({ tier: "title", icon: ICON("bolt"), title: `Level ${post.level}: ${postTitle}`, sub: `You made ${postTitle}.`, play: () => { sfx.levelup(); confetti(); } });
-    } else {
-      list.push({ tier: "level", icon: ICON("bolt"), title: `Level ${post.level}`, sub: "New level reached.", play: () => sfx.levelup() });
-    }
+    // [B] career ladder: crossing a title band outranks a plain level-up.
+    const title = titleForLevel(post.level), crossed = title !== titleForLevel(pre.level);
+    list.push({ rank: crossed ? 0 : 2, art: "progress", title: `Level ${post.level}`, sub: crossed ? `You are now ${title}` : "", play: sfx.levelup });
   }
-  let firstGold = post.anyGold && !pre.anyGold;
-  for (const s of Object.keys(post.tiers)) {
-    const before = TIER_RANK[pre.tiers[s]] || 0, after = TIER_RANK[post.tiers[s]] || 0;
-    if (after <= before) continue;
-    const t = post.tiers[s];
-    if (t === "Gold" && firstGold) {
-      firstGold = false;
-      list.push({ tier: "gold", icon: `<span class="moment-tier gold">Gold</span>`, title: "First Gold", sub: `${label(s)} is your first Gold-tier section.`, play: () => sfx.gold() });
-    } else {
-      list.push({ tier: t.toLowerCase(), icon: `<span class="moment-tier ${t.toLowerCase()}">${t}</span>`, title: `${t}: ${label(s)}`, sub: "Mastery tier promoted.", play: () => sfx.tier() });
-    }
+  for (const [s, t] of Object.entries(post.tiers)) {
+    if ((TIER_RANK[t] || 0) <= (TIER_RANK[pre.tiers[s]] || 0)) continue;
+    list.push({ rank: t === "Gold" ? 1 : 3, art: s, title: `${label(s)} is ${t}`,
+      sub: t === "Gold" && !pre.anyGold ? "Your first Gold subject" : "", play: t === "Gold" ? sfx.gold : sfx.tier });
   }
   const mile = STREAK_MILES.find((m) => pre.streak < m && post.streak >= m);
-  if (mile)
-    list.push({ tier: "streak", icon: ICON("flame", "i-flame"), title: `${mile}-day streak`, sub: "Consistency compounds.", play: () => sfx.finish() });
-  if (pre.due > 0 && post.due === 0)
-    list.push({ tier: "backlog", icon: ICON("clock"), title: "Backlog cleared", sub: "Nothing due. Your memory is current.", play: () => sfx.bell() });
-  if (pre.todaysXp < DAILY_XP_GOAL && post.todaysXp >= DAILY_XP_GOAL)
-    list.push({ tier: "goal", icon: ICON("bolt"), title: "Daily goal met", sub: `${DAILY_XP_GOAL} XP today.`, play: () => sfx.chime() });
+  if (mile) list.push({ rank: 4, art: "today", title: `${mile} days in a row`, play: sfx.finish });
+  if (pre.due > 0 && post.due === 0) list.push({ title: "Nothing left to review", play: sfx.bell });
   /* [C] codex captures/foils crossed by this deck (diffed from the snapshots) */
   for (const mod of Object.keys(post.codex || {})) {
     const a = (pre.codex || {})[mod] || {}, b = post.codex[mod];
-    if (b.captured && !a.captured)
-      list.push({ tier: "capture", icon: `<span class="c-flipcard"></span>`, title: `Captured: ${b.name}`, sub: "Added to your Codex.", play: () => sfx.capture() });
-    if (b.foil && !a.foil)
-      list.push({ tier: "foil", icon: `<span class="c-flipcard foil"></span>`, title: `Foil: ${b.name}`, sub: "Proven over 21 days.", play: () => sfx.gold() });
+    if (b.captured && !a.captured) list.push({ title: titleize(b.name), sub: "Added to your collection", play: sfx.capture });
+    if (b.foil && !a.foil) list.push({ title: titleize(b.name), sub: "Remembered for 21 days", play: sfx.gold });
   }
-  const big = list.filter((m) => BIG_MOMENTS.includes(m.tier))
-    .sort((a, b) => BIG_MOMENTS.indexOf(a.tier) - BIG_MOMENTS.indexOf(b.tier))[0];
-  const queue = [...extra, ...list];
-  const full = [...new Set([extra[0], big, ...queue].filter(Boolean))].slice(0, 2);
-  const rest = queue.filter((m) => !full.includes(m));
-  if (rest.length) full.push({ title: "Also", sub: alsoLine(rest) });
-  for (const m of full) {
-    m.play?.();
-    await moment(m);
-  }
-}
-// "Daily goal met · Captured: Kafka, Raft": titles sharing a "Prefix: " fold into one entry.
-function alsoLine(moments) {
-  const parts = new Map();
-  for (const { title } of moments) {
-    const i = title.indexOf(": ");
-    const key = i > 0 ? title.slice(0, i) : title;
-    if (!parts.has(key)) parts.set(key, []);
-    if (i > 0) parts.get(key).push(title.slice(i + 2));
-  }
-  return [...parts].map(([k, v]) => (v.length ? `${k}: ${v.join(", ")}` : k)).join(" · ");
+  return [...extra, ...list.sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9))];
 }
 
 /* ---------- [B] time capsules ---------- */
@@ -4008,13 +3826,14 @@ function maybeBuryCapsule() {
 /* ---------- progress durability ---------- */
 // The whole game lives in this browser's localStorage — a backup is the only
 // safety net. Nudge on results every 25 sessions if no export in 30 days.
+
 function backupNudgeHTML() {
   const n = (state.progress.history || []).length;
   if (!(n > 0 && n % 25 === 0)) return "";
   const last = localStorage.getItem("sd_last_export");
   const recent = last && (Date.now() - new Date(last + "T00:00:00").getTime()) < 30 * 86400000;
   if (recent) return "";
-  return `<div class="backup-note">Your progress lives in this browser. Export a backup from Progress.</div>`;
+  return `<p class="backup-note">Your progress lives in this browser only. Export a backup from Progress.</p>`;
 }
 
 // Keys that make up a full save. Excludes transient/derived state: sd_active_deck
@@ -4121,31 +3940,25 @@ function guardedNav(fn) {
   openPauseSheet(fn);
 }
 
-// pending: a function to run on leave (Pause & leave / Finish now). null -> Home.
+
+// pending: a function to run on leave. null -> Home.
 function openPauseSheet(pending) {
   el("#pauseSheet.closing")?.remove();
   if (el("#pauseSheet")) return;
   const leave = pending || (() => go("#/home"));
   const done = answeredCount(), total = state.deck.length;
-  const correct = state.deck.filter((d) => d.status === "correct").length;
   const iv = state.section === "interview", sealing = state.section === "gauntlet";
   const o = document.createElement("div");
   o.className = "pause-sheet"; o.id = "pauseSheet";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", iv ? "Leave the interview" : "Pause this blitz");
-  o.innerHTML = iv ? `<div class="pause-card">
-      <h2>Leave the interview?</h2>
-      <p>Interviews can't be paused. ${done}/${total} answered.</p>
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", iv ? "Leave the interview" : "Leave this quiz");
+  o.innerHTML = `<div class="pause-card">
+      <h2>${iv ? "End the interview?" : "Leave this quiz?"}</h2>
+      <p>${done} of ${total} answered. ${iv ? "An interview cannot be paused."
+        : sealing ? "Your place is saved until midnight. This is today's only scored attempt." : "Your place is saved until midnight."}</p>
       <div class="pause-btns">
-        <button class="primary" id="pauseKeep">Keep going</button>
-        <button class="ghost" id="pauseFinish">End and score</button>
-      </div>
-    </div>` : `<div class="pause-card">
-      <h2>Pause this blitz?</h2>
-      <p>Your progress is saved. Resume it from Today. ${done}/${total} answered.${sealing ? " This is today's only scored attempt." : ""}</p>
-      <div class="pause-btns">
-        <button class="primary" id="pauseKeep">Keep playing</button>
-        <button class="ghost" id="pauseLeave">Pause &amp; leave</button>
-        <button class="ghost" id="pauseFinish">${sealing ? `Seal now at ${correct}/${total}` : "Finish now"}</button>
+        <button class="pill" id="pauseKeep">Keep going</button>
+        ${iv ? "" : `<button class="quiet" id="pauseLeave">Leave</button>`}
+        <button class="quiet" id="pauseFinish">${iv ? "End and score" : "Finish now"}</button>
       </div>
     </div>`;
   document.body.appendChild(o);
@@ -9622,14 +9435,16 @@ function dispatch(route) {
   if (route.startsWith("#/quiz/")) {
     if (state.inQuiz) return;                        // deck already live and rendered
     const sec = route.slice("#/quiz/".length);       // a live deck can't survive refresh -> fall back
-    if (sec !== "review" && sec !== "weak" && state.index.sections[sec]) { redirect("#/topics/" + sec); return; }
-    redirect("#/home"); return;
+    redirect(sec !== "review" && sec !== "weak" && state.index.sections[sec] ? "#/topics/" + sec : "#/home");
+    const paused = resumeSummary();
+    if (paused) showResumeSheet(paused);
+    return;
   }
   /* [C] tentpole routes (previously reserved) — and leaving the quiz drops any
-     lingering interviewer/gauntlet skin before the next screen paints. */
-  if (!state.inQuiz) { document.body.classList.remove("interview-mode"); state.interview = null; state.gauntlet = null; }
+     lingering interviewer/gauntlet state before the next screen paints. */
+  if (!state.inQuiz) { state.interview = null; state.gauntlet = null; }
   refreshStats();
-  if (route === "#/gauntlet") { startGauntlet(); return; }
+  if (route === "#/gauntlet") { renderGauntlet(); return; }
   /* [NAV] Practice + Progress sub-navs are REAL routes, so back/forward and
      reload land on the view you were looking at. #/topics/<section> stays the
      drill-down and #/quiz/* keeps its own guards, both unrenamed. */
@@ -9655,8 +9470,7 @@ document.addEventListener("keydown", (e) => {
   // [A2] toggle explain-back with E (guarded against typing into its own textarea)
   const toggleEB = () => { const det = el(".explain-back"); if (det) { det.open = !det.open; if (det.open) det.querySelector(".eb-input")?.focus(); } };
   if (e.key === "Escape" && el("#helpOverlay")) { el("#helpOverlay")._close(); return; }
-  if (e.key === "Escape" && el("#moreSheet:not(.closing)")) { el("#moreSheet")._close(); return; }
-  if (e.key === "Escape" && el("#pauseSheet:not(.closing)")) { el("#pauseSheet")._close(); return; }
+  if (e.key === "Escape" && el(".pause-sheet:not(.closing)")) { el(".pause-sheet:not(.closing)")._close?.(); return; }
   // Any other key while a modal sheet is up must not fall through to the quiz
   // handler below — it would lock/grade the question hidden behind the overlay.
   if (el("#helpOverlay") || el(".pause-sheet:not(.closing)")) return;
@@ -9693,48 +9507,30 @@ document.addEventListener("keydown", (e) => {
   if (typing) return;
   // A popover or coach mark that closed on this Esc has already called preventDefault.
   if (e.key === "Escape") { if (!e.defaultPrevented) guardedNav(() => go(quizExitRoute())); return; }
+
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (settling()) { if (e.key !== "Tab") e.preventDefault(); return; }
+  // Enter and Space on a focused control belong to that control.
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, summary, a")) return;
+  const press = (sel) => { const b = el(sel); if (b) { e.preventDefault(); b.click(); } };
   if (state.mode === "flash") {
     if (!state.answered) {
-      if (e.key === " " || e.key === "Enter") { e.preventDefault(); revealCard(); }
-    } else if (e.key === "1") { e.preventDefault(); gradeCard(false, null); }      // Missed
-    else if (e.key === "2") { e.preventDefault(); gradeCard(true, "low"); }         // Hard
-    else if (e.key === "3" || e.key === "Enter") { e.preventDefault(); gradeCard(true, "high"); }  // Easy
-    else if (e.key === "e" || e.key === "E") { e.preventDefault(); toggleEB(); }    // [A2]
+      if (e.key === " " || e.key === "Enter") press("#revealBtn");
+    } else if (/^[1-3]$/.test(e.key)) press(["#missBtn", "#hardBtn", "#easyBtn"][+e.key - 1]);
+    else if (e.key.toLowerCase() === "e") { e.preventDefault(); toggleEB(); }    // [A2]
     return;
   }
-  const cur = state.deck[state.queue[state.cursor]];
+  const key = e.key.toLowerCase();
   // [B] double-down: D accepts the one-time offer whenever it's live.
-  if ((e.key === "d" || e.key === "D") && state._doubleDown === "offered") {
-    e.preventDefault(); el("#ddYes")?.click(); return;
-  }
-  // A5 teach concept card: Enter/Space moves on (no answer to give here).
-  if (cur && cur.status === "skipped" && !cur.taught) {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); teachDone(); }
-    return;
-  }
-  // A3 recall-first gate: Space reveals the hidden options; block option keys
-  // until then so a blind 1-4 can't answer an unseen list.
-  if (state.hard && cur && !cur.revealed && !state.answered) {
-    if (e.key === " ") { e.preventDefault(); revealHardOptions(); }
-    return;
-  }
-  // A4 confidence step: after locking a pick, 1 = sure, 2 = not sure.
-  if (state.awaitingConf) {
-    if (e.key === "1") { e.preventDefault(); pickConfidence("high"); }
-    else if (e.key === "2") { e.preventDefault(); pickConfidence("low"); }
-    return;
-  }
-  if (state.answered) {
-    if (e.key === "Enter") { e.preventDefault(); nextQuestion(); }
-    else if (e.key === "e" || e.key === "E") { e.preventDefault(); toggleEB(); }   // [A2]
-    return;
-  }
-  if (/^[1-4]$/.test(e.key)) {
-    const i = +e.key - 1;
-    if (i < state.curOptsLen) { e.preventDefault(); answer(i); }
-  } else if (e.key.toLowerCase() === "s") {
-    if (cur && cur.status === "pending" && !cur.flip && !state.prime) { e.preventDefault(); skipQuestion(); }   // [A2] no skip on flips/prime
-  }
+  if (key === "d") press("#ddYes");
+  else if (key === "s" && !state.awaitingConf) press("#skipBtn");
+  // A5 teach concept card, then A3 recall-first gate: a blind 1-4 can't answer an unseen list.
+  else if (el("#gotItBtn")) { if (key === "enter" || key === " ") press("#gotItBtn"); }
+  else if (el("#showOptsBtn")) { if (key === " ") press("#showOptsBtn"); }
+  // A4 confidence step: after locking a pick, 1 = sure, 2 = a guess.
+  else if (state.awaitingConf) { if (key === "1") press("#confSure"); else if (key === "2") press("#confUnsure"); }
+  else if (state.answered) { if (key === "enter") press("#nextBtn"); else if (key === "e") { e.preventDefault(); toggleEB(); } }
+  else if (/^[1-4]$/.test(key)) press(`.opt[data-i="${key - 1}"]`);
 });
 
 /* ============================================================================
@@ -9878,8 +9674,25 @@ async function buildGauntletDeck() {
   return picks.slice(0, 10);
 }
 
+
+// The scored attempt is one a day, so it starts from a button, never from the route.
+function renderGauntlet() {
+  const g = loadGauntlet(), paused = resumeSummary();
+  const live = paused && paused.snap.section === "gauntlet" ? paused : null;
+  const n = (g && g.qids && g.qids.length) || 10;
+  const [title, text, go1] = g && g.sealed
+    ? [`${g.score} of ${n} today`, "Your scored attempt is done. The next one opens tomorrow.", "Practice again"]
+    : live ? ["Daily gauntlet", `${live.done} of ${live.total} answered. It closes at midnight.`, "Resume"]
+      : ["Daily gauntlet", `${n} questions, one scored attempt a day.`, "Start"];
+  app.innerHTML = `<div class="qstart">${pictogram("practice")}
+      <h1 class="h1">${title}</h1><p class="lede">${text}</p>
+      <button class="pill" id="gauntletGo">${go1}</button>
+    </div>`;
+  el("#gauntletGo").addEventListener("click", live ? resumeDeck : startGauntlet);
+  app.focus({ preventScroll: true });
+}
 async function startGauntlet() {
-  app.innerHTML = `<div class="loading">Sealing today's gauntlet&hellip;</div>`;
+  app.innerHTML = skeletonHTML("quiz");
   let g = loadGauntlet(), questions;
   try {
     if (g && g.qids && g.qids.length) {
@@ -9894,11 +9707,11 @@ async function startGauntlet() {
       saveGauntlet(g);
     }
   } catch {
-    errorScreen("Couldn't seal today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
+    errorScreen("Couldn't load today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
   }
   if (!questions.length) {
-    errorScreen("Couldn't seal today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
+    errorScreen("Couldn't load today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
   }
   const practice = !!g.sealed;                     // one scored attempt/day; then unscored practice
@@ -9908,38 +9721,6 @@ async function startGauntlet() {
   state.interview = null;
   if (practice) startDeck(questions, startGauntlet);                          // normal mixed blitz of the same qids
   else startDeck(questions, startGauntlet, { keepOrder: true });              // sealed run: the recipe IS the arc
-}
-
-function gauntletCardHTML() {
-  const g = loadGauntlet();
-  if (g && g.sealed) {
-    const n = (state.progress.history || []).filter((h) => h.section === "gauntlet").length;
-    return `<button class="c-gaunt-card sealed" id="gauntBtn">
-        <div class="c-gaunt-seal broken" aria-hidden="true"></div>
-        <div class="c-gaunt-body">
-          <div class="eyebrow gold">Daily Gauntlet</div>
-          <h2>Gauntlet #${n} &middot; ${g.score}/${(g.qids || []).length}</h2>
-          <p class="msg">Sealed for today. Replay as unscored practice.</p>
-        </div>
-        <span class="c-gaunt-go">Practice &rarr;</span>
-      </button>`;
-  }
-  return `<button class="c-gaunt-card" id="gauntBtn">
-      <div class="c-gaunt-seal" aria-hidden="true"></div>
-      <div class="c-gaunt-body">
-        <div class="eyebrow gold">Daily Gauntlet</div>
-        <h2>Today's Gauntlet</h2>
-        <p class="msg">Sealed &middot; 10 questions, one attempt.</p>
-      </div>
-      <span class="c-gaunt-go">Enter &rarr;</span>
-    </button>`;
-}
-function renderPracticeBanner() {
-  if (el("#cPracticeBanner")) return;
-  const b = document.createElement("div");
-  b.className = "c-practice-banner"; b.id = "cPracticeBanner";
-  b.innerHTML = `<span class="c-chip practice">practice</span> today's gauntlet is sealed`;
-  app.prepend(b);
 }
 
 /* ---------- [C] 2. THE CODEX — collection, 100% derived ---------- */
@@ -10003,7 +9784,7 @@ function checkAwards(ctx, stats) {
     const def = AWARDS.find((a) => a.id === id); if (!def) return;
     p.awards[id] = ctx.today; out.push(def);
   };
-  if (Object.keys(reviews).length >= 10 && dueReviews().length === 0) grant("clean_slate");
+  if (ctx.hadDue && Object.keys(reviews).length >= 10 && dueReviews().length === 0) grant("clean_slate");
   if ((state.sessMaxInterval || 0) >= 30) grant("long_memory");
   if (comebackHit(state.sessSeq)) grant("comeback");
   if (state.section === "gauntlet" && stats.correct >= 8 && stats.total >= 10 && ctx.daysSinceLast >= 7) grant("cold_open");
@@ -10058,14 +9839,7 @@ function renderAwards() {
       item(pictogram(sec), label(sec), kind === "panel" ? "Panel interview" : "Interview", got[k])).join("")}</ul>` : ""}`);
 }
 
-/* ---------- [C] 4. THE INTERVIEWER — graph-driven boss battle ---------- */
-const IV_AVATAR_SVG = `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
-    <defs><linearGradient id="ivg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs>
-    <circle cx="32" cy="22" r="12" fill="url(#ivg)" fill-opacity="0.5"/>
-    <path d="M12 58c0-13 9-20 20-20s20 7 20 20z" fill="url(#ivg)" fill-opacity="0.42"/>
-    <rect x="20" y="46" width="24" height="12" rx="2" fill="var(--bg-2)" fill-opacity="0.55"/>
-  </svg>`;
-
+/* ---------- [C] 5. THE INTERVIEWER — graph-driven boss battle ---------- */
 // "He probes the weakness": highest-w graph edge from the missed module whose
 // pool still has questions; fall back to the same module, then any pool.
 function pickFollowUp(module, pairs, iv) {
@@ -10099,64 +9873,30 @@ function injectFollowUp(item) {
   iv.lastFollowUp = res;
   return res;
 }
+
 function interviewAfterAnswer(item, right) {
   const iv = state.interview; if (!iv) return;
   if (right) {
-    const crit = state.combo >= 3;                 // combo crit: 2 damage
-    iv.hp = Math.max(0, iv.hp - (crit ? 2 : 1));
+    iv.hp = Math.max(0, iv.hp - (state.combo >= 3 ? 2 : 1));   // third right in a row and later: 2 points
     if (iv.hp <= 0) iv.won = true;
-    updateInterviewHP(crit);
+    updateInterviewPoints();
   } else {
     const res = injectFollowUp(item);
-    if (res) {
-      const rev = el("#reveal");
-      if (rev) {
-        const line = document.createElement("div");
-        line.className = "iv-followup";
-        line.textContent = `He follows up on ${prettyMod(res.mod)}.`;
-        rev.appendChild(line);
-      }
-    }
-    updateInterviewHP(false);
+    if (res) el(".reveal-actions").insertAdjacentHTML("beforebegin", `<p class="rv-lead">Next, a follow-up on ${esc(prettyMod(res.mod))}.</p>`);
   }
 }
-function updateInterviewHP(crit) {
-  const iv = state.interview, f = el("#ivHpFill"); if (!iv || !f) return;
-  f.style.transform = `scaleX(${(iv.hp / iv.maxHp).toFixed(3)})`;
-  el("#ivHpNum").textContent = `${iv.hp}/${iv.maxHp} HP`;
-  if (crit && !REDUCED()) { const s = el("#ivStage"); if (s) { s.classList.remove("hit"); void s.offsetWidth; s.classList.add("hit"); } }
-}
-function renderInterviewStage() {
-  const iv = state.interview; if (!iv) return;
-  if (!el("#ivStage")) {
-    const stage = document.createElement("div");
-    stage.className = "iv-stage"; stage.id = "ivStage";
-    stage.innerHTML = `<div class="iv-avatar">${IV_AVATAR_SVG}</div>
-      <div class="iv-hpwrap">
-        <div class="iv-hplabel">Interviewer${iv.panel ? " · panel" : ""}<span class="iv-hpnum" id="ivHpNum"></span></div>
-        <div class="iv-hpbar"><i id="ivHpFill"></i></div>
-      </div>`;
-    el(".qtop").after(stage);
-  }
-  updateInterviewHP(false);
-}
-function typewriter(node, text) {
-  if (REDUCED()) { node.textContent = text; return; }
-  node.textContent = ""; let i = 0;
-  const tick = () => { node.textContent = text.slice(0, ++i); if (i < text.length) setTimeout(tick, 26); };
-  tick();
+function updateInterviewPoints() {
+  const iv = state.interview, n = el("#ivPoints"); if (!iv || !n) return;
+  n.textContent = iv.hp ? `${iv.hp} ${iv.hp === 1 ? "point" : "points"} to pass` : "Passed";
 }
 function renderInterviewIntro(section, panel, deckQ) {
   state.inQuiz = false;
-  const line = panel
-    ? `A panel today. ${deckQ.length} hard questions on ${label(section)}. No warm-up.`
-    : `Let's talk about ${label(section)}. ${deckQ.length} questions. Take your time. I won't.`;
-  app.innerHTML = `<div class="iv-intro rk-quiz">
-      <div class="iv-avatar big" aria-hidden="true">${IV_AVATAR_SVG}</div>
-      <div class="iv-type" id="ivType" role="status"></div>
-      <button class="cta inline" id="ivBegin">Begin</button>
+  const n = deckQ.length;
+  app.innerHTML = `<div class="qstart">${pictogram(section)}
+      <h1 class="h1">${esc(label(section))} ${panel ? "panel" : "interview"}</h1>
+      <p class="lede">${n}${panel ? " hard" : ""} questions, ${n} points to pass. A right answer is worth 1 point, or 2 from the third in a row. You cannot pause.</p>
+      <button class="pill" id="ivBegin">Begin</button>
     </div>`;
-  typewriter(el("#ivType"), line);
   el("#ivBegin").addEventListener("click", () => {
     state.section = "interview"; state.modules = null;
     startDeck(deckQ, () => startInterview(section, panel), { keepOrder: true });
@@ -10171,7 +9911,7 @@ async function startInterview(section, panel) {
     redirect("#/study/" + section); return;
   }
   if (panel === undefined) panel = tier === "gold";
-  app.innerHTML = `<div class="loading">Preparing the interview&hellip;</div>`;
+  app.innerHTML = skeletonHTML("quiz");
   const bank = (await loadBank(section)) || [];
   const graph = await fetchJSON(`graph/${section}.json`, null, "default");
   const pairs = (graph && graph.pairs) || [];
@@ -10201,7 +9941,6 @@ async function startInterview(section, panel) {
   }
   state.interview = { section, panel, hp: deckQ.length, maxHp: deckQ.length, pairs, pool, usedIds, lastFollowUp: null, won: false };
   state.gauntlet = null;
-  document.body.classList.add("interview-mode");
   renderInterviewIntro(section, panel, deckQ);
 }
 function insertInterviewControl(section) {
@@ -10230,9 +9969,10 @@ function cBeforeFinish() {
     const g = loadGauntlet();
     if (g && !g.sealed) state.sessionXp += 40;      // seal bonus (one scored attempt/day)
   }
-  return { today, daysSinceLast, mods, interviewWon: false };
+  return { today, daysSinceLast, mods, hadDue: dueReviews().length > 0, interviewWon: false };
 }
 // Post-save: seal the gauntlet, resolve the interview, detect ledger awards.
+
 // Returns moment entries for queueMoments' extra slot.
 function cAfterSave(ctx, stats) {
   const p = state.progress;
@@ -10244,7 +9984,7 @@ function cAfterSave(ctx, stats) {
       g.sealed = true; g.score = stats.correct; g.attempt = state.deck.map((d) => d.status);
       saveGauntlet(g);
       const n = (p.history || []).filter((h) => h.section === "gauntlet").length;   // includes today's entry
-      extra.push({ tier: "gauntlet", icon: `<span class="c-seal-stamp"></span>`, title: `Gauntlet #${n} sealed`, sub: `${stats.correct}/${state.deck.length}`, play: () => sfx.seal() });
+      extra.push({ title: `Gauntlet number ${n}`, sub: "40 bonus XP", play: sfx.seal });
     }
   }
   if (state.interview) {
@@ -10253,33 +9993,22 @@ function cAfterSave(ctx, stats) {
     if (ctx.interviewWon) {
       const id = iv.panel ? ("panel_" + iv.section) : ("interview_" + iv.section);
       if (!p.awards[id]) p.awards[id] = ctx.today;
-      extra.push({ tier: "gold", icon: `<span class="moment-tier gold">Passed</span>`, title: `Passed: ${label(iv.section)}`, sub: iv.panel ? "Panel cleared." : "The interviewer is satisfied.", play: () => sfx.gold() });
+      extra.push({ art: iv.section, title: `${label(iv.section)} ${iv.panel ? "panel" : "interview"} passed`, play: sfx.gold });
     }
   }
   for (const a of checkAwards(ctx, stats))
-    extra.push({ tier: "ledger", icon: `<span class="moment-tier">Ledger</span>`, title: `Ledger: ${a.title}`, sub: a.hint, play: () => sfx.chime() });
+    extra.push({ title: a.title, sub: a.hint.replace(/\.$/, ""), play: sfx.chime });
   safeSet("sd_progress", JSON.stringify(p));   // persist awards written above
   return extra;
 }
-// Results-screen banners for the two special decks (called at the end of finish).
-function cApplyResults(ctx, stats) {
-  const result = el(".result"); if (!result) return;
-  if (state.section === "gauntlet" || state.section === "gauntlet-practice") {
-    const b = document.createElement("div"); b.className = "c-gaunt-banner";
-    if (state.section === "gauntlet-practice") b.innerHTML = `<span class="c-chip practice">practice</span> today's gauntlet is sealed`;
-    else {
-      const g = loadGauntlet(), n = (state.progress.history || []).filter((h) => h.section === "gauntlet").length;
-      b.innerHTML = `<span class="c-seal-mini"></span> Gauntlet #${n} sealed &middot; ${g ? g.score : stats.correct}/${state.deck.length}`;
-    }
-    result.insertBefore(b, result.firstChild);
-  }
+// Results sentence for the two special decks, "" for the others.
+function cVerdict(ctx) {
   if (state.interview) {
-    const b = document.createElement("div"); b.className = "c-iv-banner " + (ctx.interviewWon ? "won" : "resched");
-    b.innerHTML = ctx.interviewWon
-      ? `<span class="c-chip pass">Passed</span> ${esc(label(state.interview.section))} &middot; the interviewer is satisfied.`
-      : `We'll continue another day. Review what we covered.`;
-    result.insertBefore(b, result.firstChild);
+    const { hp } = state.interview;
+    return ctx.interviewWon ? "You passed the interview." : `Not a pass yet, ${hp} ${hp === 1 ? "point" : "points"} short.`;
   }
+  if (!state.gauntlet) return "";
+  return state.gauntlet.practice ? "Practice run, today's score stays." : "Today's scored attempt is done.";
 }
 
 /* ---------- [C] ?qa=1 debug handle (documented in qa_phaseC.mjs) ---------- */
