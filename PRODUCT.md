@@ -36,13 +36,13 @@ The problem is consistency, not content. The repo already holds more study mater
 | Quiz | `#/quiz/<section\|review\|weak>` | 5-minute blitz; redemption round, Skip-then-teach, card flip, confidence rating |
 | Interviewer | `#/interview/<section>` | 12-question core-to-advanced escalation; unlocks at Silver in that section |
 | Gauntlet | `#/gauntlet` | Daily sealed 10-question run, same 10 for the day, one attempt |
-| Study | `#/study`, `#/study/<section>`, `#/study/book/<book>` | Full / Senior / Principal / Case Studies paths per section |
+| Study | `#/study`, `#/study/<section>`, `#/study/book/<book>` | Full / Senior / Principal / Case Studies paths per section, filtered in the View menu |
 | Reader | `#/reader/<path>` | One-Dark full-content reader with think-first recall prompts and continue-your-path navigation |
 | Tech | `#/tech` | Repo-wide technology index |
 | Progress | `#/progress` (`#/insights` for the insights view) | Insights, activity ledger, export/import of all state |
-| Awards | `#/awards` | Ledger and section skyline |
-| Codex | `#/codex` | Collected modules |
-| Weekly debrief | `#/debrief` | Weekly summary, XP per day, and quests that start a deck |
+| Awards | `#/awards` | Awards and interview passes |
+| Topics | `#/codex` | Every module, and how well it is held |
+| Week | `#/debrief` | Weekly summary, XP per day, and quests that start a deck |
 | Command palette | Cmd/Ctrl+K or `/` | Jump to any surface or section from anywhere |
 
 ---
@@ -51,7 +51,7 @@ The problem is consistency, not content. The repo already holds more study mater
 
 These are constraints the product treats as non-negotiable:
 
-- **Reader is pitch black** — `#000000` background with `#ffffff` prose in every theme; no theme may tint it.
+- **Reader is pitch black**: `#000000` background with `#ffffff` prose in both modes; nothing may tint it.
 - **Vanilla JS/CSS, no bundler, no frameworks**: the app source ships as written; CI generates only content artifacts (question banks, graphs, pre-rendered diagrams, icon packs). The pinned Mermaid engine is the sole runtime dependency, loaded only for a fence with no pre-rendered asset.
 - **Pages-only** — no server, no API, no database, no scheduler. If it cannot run as static files, it does not ship.
 - **`localStorage` (`sd_progress`) is the single source of truth** — all streaks, mastery, and review state live there.

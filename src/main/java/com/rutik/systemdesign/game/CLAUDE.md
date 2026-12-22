@@ -3,11 +3,11 @@
 The `game/` directory is an application, not study content — see
 [README.md](README.md) for architecture, features, and how to run it.
 
-## Hard limits (user-set — do NOT change these, in any theme or redesign)
+## Hard limits (user-set, do NOT change these, in any mode or redesign)
 
-1. **The reader background is pitch black `#000000`, opaque, in EVERY theme.**
-   Never translucent, never glass, never theme-tinted. The `--rd-bg` token in
-   `style.css` must stay `#000000`, and no `[data-theme=...]` block may
+1. **The reader background is pitch black `#000000`, opaque, in BOTH modes.**
+   Never translucent, never tinted. The `--rd-bg` token in
+   `style.css` must stay `#000000`, and no `[data-mode=...]` block may
    override the reader surface tokens.
 2. **Reader prose text is pure white `#ffffff`** (`--rd-text`; changed from
    `#e6e6e6` on 2026-07-03 by owner request). Code blocks, ASCII diagrams, and
@@ -104,10 +104,13 @@ The `game/` directory is an application, not study content — see
 - **Deterministic randomness only** for anything that must survive a reload
   (gauntlet recipe, flip selection): seed on `todayISO()` via `cyrb53`/
   `mulberry32`/`seededShuffle`, never `Math.random()`.
-- All app colors flow from tokens in `:root` / `[data-theme=...]` blocks in
-  `style.css`; themes are set via `data-theme` on `<html>` (`?theme=` URL
-  param previews without persisting). Any new color uses a token or `color-mix`,
-  and must read on both midnight AND daylight.
+- All app colors flow from tokens on `:root` in `style.css`; `data-mode` on `<html>` sets dark
+  or light. Any new color uses a token or `color-mix`, and must read in both modes.
+- Screen styles live in the `[UI:<screen>]` blocks of `ui.css`. Follow `DESIGN.md` at the repo
+  root: no boxes around content, one `.pill` per screen, and no text that wraps in a pill or
+  leaves the screen from 320px up.
+- Open every menu, popover, and sheet through `openPanel()` or `togglePanel()`, so that Esc,
+  Back, focus, and `closeTop()` work.
 - Date/time math flows through `todayISO()` / `nowHM()` (honoring the `?qa_date=` /
   `?qa_time=` QA seams); animations are `prefers-reduced-motion`-gated.
 - Question ids are content-stable hashes (`module#md5(module|question)[:12]`);

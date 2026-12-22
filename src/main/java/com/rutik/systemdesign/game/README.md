@@ -49,10 +49,11 @@ Browser (index.html + app.js + style.css + sw.js)
   The cache name embeds a per-deploy build stamp (`pages.yml` rewrites `__BUILD__`), so
   every deploy busts the shell cache; content edits arrive on the next load without a
   version bump.
-- **All app colours flow from tokens** in `:root` / `[data-theme=…]` in `style.css`;
-  eight colour themes (Midnight, Ocean, Forest, Ember, Fire, Rose, Orchid, Obsidian) set
-  `data-theme` on `<html>`, and an independent light/dark mode sets `data-mode`.
-  `?theme=<id>` previews one without persisting.
+- **All app colours flow from tokens** on `:root` in `style.css`. `data-mode` on `<html>`
+  sets dark or light. There are no colour themes.
+- **`ui.css`** holds the shell and one `[UI:<screen>]` block per screen. `style.css` holds
+  the tokens, the base, the reader, and Markdown. The font is in `assets/fonts/`, and the
+  subject pictures are in `assets/pictograms.svg`. `DESIGN.md` at the repo root has the rules.
 
 ### Run it locally
 
@@ -94,16 +95,16 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
   **fading refresh** (questions whose estimated retention is slipping this week).
 - **Interviewer** (`#/interview/<section>`): unlocks at Silver (20 questions seen at 70%
   accuracy); 4 core, 4 intermediate, then 4 advanced questions. Gold opens a
-  12-advanced panel. Passes land in the Ledger.
+  hard interview with 12 advanced questions. A pass shows on Progress > Awards.
 
 ### Study and Technologies
 
 - **Study paths**: Full, Senior, Principal, and Case Studies tabs per section from
-  `questions/paths.json`, with a Level filter on case studies. Area chips filter a
-  section's modules and case studies by sub-topic.
-- **Technologies** (`#/tech`): By technology and Tradeoffs tabs, a section filter, and
-  tier/role facets, from `questions/tech.json` and `tech_index.json`.
-- **Light/dark mode**, independent of the colour theme.
+  `questions/paths.json`, with a Level filter on case studies. Areas filter a
+  section's modules and case studies by sub-topic. All of these are in the **View** menu.
+- **Technologies** (`#/tech`): Tools and Tradeoffs tabs, shelves, a subject filter, and
+  role facets, from `questions/tech.json` and `tech_index.json`.
+- **Light and dark mode**, in the More menu.
 
 ### The learning engine
 
@@ -111,8 +112,7 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
   review (`ease`/`interval`/`reps`/`lapses`/`due`) in `sd_progress.reviews`. A
   much-slower-than-typical correct answer schedules like a low-confidence one.
 - **Two-step confidence** — pick an option (another tap moves the pick), then rate **Sure /
-  Not sure** from the action bar; the tallies drive the Insights calibration strip and a
-  "hard for you" difficulty label.
+  A guess** from the action bar; the tallies drive the calibration table on Progress.
 - **Miss loop (Redemption)** — a wrong answer re-queues the same question a few cards
   later for a flat-bonus second shot; the first miss still counts.
 - **Skip → Teach 2.0** — skip a question and it returns in teach mode: the concept is
@@ -129,14 +129,11 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
 
 ### Progression
 
-- **XP + career ladder** — correct = 10 XP × combo × boss × recall multipliers; a top-bar
-  `Lv` ring derives level and title from total XP.
-- **Reading streak** — the Home streak line carries a chip with modules read today and
-  the consecutive-day reading streak, tracked separately from the quiz streak.
+- **XP + career ladder**: correct = 10 XP × combo × boss × recall multipliers; the
+  level and title come from total XP.
 - **Mastery tiers** — sections earn Bronze/Silver/Gold from combined volume + accuracy.
-- **The Codex** — a collection view of every module, unlocked as you practise.
-- **The Skyline**: a city on Progress > Awards that grows with your sections.
-- **The Ledger**: earned award chips (and Interview/Panel passes) on Progress > Awards.
+- **Topics** (`#/codex`): every module, and how well you hold it.
+- **Awards** (`#/awards`): the awards you have and the next ones, with interview passes.
 - **Time capsules** — a flawless full blitz buries a capsule; the question returns ~60
   days later and celebrates if it "kept".
 - **Boss round, combos, double-down, comeback engine, daily-XP goal ring, streak freezes**
@@ -166,7 +163,7 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
   alignment-safe colouring; **Mermaid** fences render from build-time SVGs
   (`diagrams/<key>.mmz`), and the pinned `mermaid@11.16.0` engine loads only for a fence
   with no pre-rendered asset (flowchart, sequence, state, xychart, pie, quadrant,
-  timeline, sankey), column-aware and themed.
+  timeline, sankey), fitted to the column.
   Authored diagrams follow four style rules — **colour every node**, **horizontal-first**
   (`LR`), **no spillover text**, **rounded corners** (see the authoring contract below).
 - **Evaluate me** — every module page ends with a "Quiz this topic" launcher.
@@ -187,51 +184,48 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
   pan and zoom **diagram lightbox**, `#/reader/<path>` deep links, `N` / `P` for the next
   and previous topic, `F` for full screen.
 - **Hard limit (see `CLAUDE.md`):** the reader surface is pitch-black `#000000` with
-  `#ffffff` prose in **every** theme — only the app chrome re-themes.
+  `#ffffff` prose in both modes. Only the app around it changes.
 
 ### Insights (Progress screen)
 
 Analytics derived entirely from `sd_progress`, ordered what's-due → what's-weak →
 how-am-I-doing:
 
-- **Memory forecast** — a 14-day bar chart of review-due counts (overdue rolls into
-  today, which is highlighted).
+- **Memory forecast**: a 14-day bar chart of review-due counts (overdue items count
+  as today).
 - **Strongest / shakiest modules** — two 5-row lists (accuracy proxy from reps/lapses),
   each row a one-tap **Drill** into that module.
 - **Your hardest questions (leeches)** — questions missed 3+ times; the list lazily fetches
   banks only when expanded, links each to its source, and has a "Drill these" button.
 - **30-day trend** — XP bars + a 7-day rolling-accuracy line (inline SVG).
-- **Calibration** — per-section "When sure: X% · When unsure: Y%", with an *overconfident*
-  warn chip when Sure underperforms Not-sure.
-- **Session log** — the last 10 runs (date · section · score · XP · duration).
+- **Calibration**: per-section "When sure: X% · When unsure: Y%".
+- **Session log**: the last 10 runs (date, subject, score, duration).
 
 ### Command palette (Cmd/Ctrl+K, or `/`)
 
-A centred glass modal with fuzzy (subsequence) search over: every section blitz, every
+A full-page search with fuzzy (subsequence) matching over: every section blitz, every
 module's Read/Quiz command (book chapters included), and commands (resume, start review +
-due count, every main screen, weak spots, quiz/flashcards toggle, export, theme and mode).
+due count, every main screen, weak spots, quiz/cards toggle, export, and mode), plus the best three tools from the Tech index.
 With no query it lists three groups: Continue (resume, and start review when something is
-due), Go to, and Actions; themes and modes appear once you type. Arrow keys + Enter, Esc closes. When a section's bank is already cached, a final
+due), Go to, and Actions; modes appear once you type. Arrow keys + Enter, Esc closes. When the query names a section whose bank is cached, a final
 row runs full-text question search (top 8, each opens its reader source).
 
 ### Mobile
 
-Below 47rem: a fixed glass **bottom tab bar** (Today / Practice / Study / Tech /
-Progress; the topbar keeps brand + stats); at 47rem and up the same five sit in a left
-rail that collapses to icons (`[`). Coarse pointers get 44px targets. Also **sticky quiz
-actions**, a horizontally-scrollable heatmap
-(scrolled to today), and 44px reader controls. On coarse pointers the Learning Path's
-hover-only prerequisite chords are hidden and the side gutters reclaimed.
+Below 47rem, a fixed **bottom bar** has Today, Practice, Study, Tech, and Progress. From 47rem
+the same five are links in the header. Menus and options open as sheets below 47rem and as
+popovers above it, all through `openPanel()`. The Android Back button calls `closeTop()`, which
+closes an open sheet before the app goes back. Touch targets are at least 44px. Swipe left on
+an answered question for the next one.
 
 ### Accessibility & motion
 
-`prefers-reduced-motion` gates every animation (view transitions gate in JS); the beauty
-pass (reveal glow sweep, results stagger, mastery-delta shine, screen slide-fade between
-routes) is all reduced-motion-safe. A screen plays one entrance per navigation, and the next
-question swaps in instantly so a fast tap is never lost to a transition. `prefers-reduced-transparency`
-swaps the glass for solid surfaces with no blur, and `prefers-contrast: more` strengthens borders and
-secondary text; the reader is left as it is in both. `:focus-visible`, an aria-live region,
-focus management, no emojis, tabular numerals throughout.
+`prefers-reduced-motion` removes movement, and so does keyboard use (`data-input="key"`).
+A screen plays one entrance per navigation, and the next question swaps in at once so a fast
+tap is not lost. `prefers-contrast: more` strengthens borders and secondary text outside the
+reader. Each screen sets the page title and moves the focus to its heading. An open sheet makes
+the page behind it `inert`. The app has a `:focus-visible` style, an aria-live region, tabular
+numerals, and no emojis.
 
 ---
 
@@ -249,7 +243,7 @@ focus management, no emojis, tabular numerals throughout.
 | `sd_recent_<section>` | Ring buffer of recently-served qids for no-repeat sampling. |
 | `sd_last_mastery` | `{sec: acc%}` snapshot from the last Home render — drives the mastery-delta shine. |
 | `sd_last_read` | `{ path, title }` for Study's "Continue reading" card. |
-| `sd_theme` | `midnight` \| `ocean` \| `forest` \| `ember` \| `fire` \| `rose` \| `orchid` \| `obsidian` (a saved `daylight` migrates to midnight + light). |
+| `sd_theme` | Read once: a saved `daylight` means light mode. |
 | `sd_theme_mode` | `dark` \| `light`. |
 | `sd_mode` | `quiz` \| `flash` (flashcard self-grade). |
 | `sd_deck_len` | Session length `5` \| `10` \| `20`. |
@@ -261,7 +255,6 @@ focus management, no emojis, tabular numerals throughout.
 | `sd_last_export` | Date of the last backup export (for the backup nudge). |
 | `sd_study_path` | `{section: "full"\|"senior"\|"principal"\|"cases"}` Study path per section (legacy `interview` reads as `senior`). |
 | `sd_case_tier` | `{section: "all"\|"senior"\|"principal"}` Case Studies level filter. |
-| `sd_rail_collapsed` | `"1"` collapses the left rail (applied pre-paint). |
 | `sd_reader_short` | `"1"` shows authored `**Short:**` summaries in the reader. |
 | `sd_diagram_dir` | `lr` \| `td`; absent = auto orientation. |
 | `sd_tech_tab` / `sd_tech_sec` / `sd_tech_facets` | Technologies screen tab, section filter, facet state. |
