@@ -562,8 +562,8 @@ nobody listed will announce themselves while you can still turn it back on.
 platform in April 2018. All branches and a significant share of its 5.2 million customers were affected. Normal service returned
 only in December 2018. The bank paid £32.7 million in redress, and regulators
 [fined it £48.65 million](https://www.bankofengland.co.uk/news/2022/december/tsb-fined-for-operational-resilience-failings)
-for failures in planning, governance and supplier risk. An independent review by Slaughter and May found that the
-bank had not considered well enough whether a largely single-event move was the right choice. *Fix:* move customers in groups, and make the size of each group depend on evidence from the last one.
+for failures in planning, governance and supplier risk. Press coverage of the independent
+Slaughter and May review [pinned the failure on the "big bang" approach](https://www.itpro.com/business-strategy/digital-transformation/354155/tsbs-it-disaster-pinned-on-big-bang-approach-to). *Fix:* move customers in groups, and make the size of each group depend on evidence from the last one.
 
 **2. Two stores that both accepted writes.** On October 21, 2018, GitHub lost the link between two sites for 43 seconds. Automation
 promoted databases on the other coast. The old side held writes that had not replicated, 954 of them on one busy cluster, and the new
