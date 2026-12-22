@@ -53,7 +53,7 @@
   // Mermaid swaps #quot; for markers before it parses, so a label needs them swapped back.
   function plain(label) {
     const box = document.createElement("textarea");
-    box.innerHTML = String(label ?? "").replace(/ﬂ°°/g, "&#").replace(/ﬂ°/g, "&").replace(/¶ß/g, ";")
+    box.innerHTML = String(label ?? "").replace(/&?ﬂ°°/g, "&#").replace(/ﬂ°/g, "&").replace(/¶ß/g, ";")
       .replace(/\s*(<br\s*\/?>|\\n|\n)\s*/gi, "\n")
       .replace(/^[─━—-]{4,}$/gm, "")
       .replace(/<\/?(b|i|u|em|strong|code|small|span|sub|sup)(\s[^>]*)?>/gi, "").replace(/</g, "&lt;");

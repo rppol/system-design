@@ -22,6 +22,7 @@ test("hueOf keeps the hue of the fill, or of the stroke on a dark fill", async (
 test("plain turns a parsed label into text with line breaks", async () => {
   assert.equal(await kit("plain", "a<br/>b \\n c"), "a\nb\nc");
   assert.equal(await kit("plain", "say ﬂ°quot¶ßhiﬂ°quot¶ß ﬂ°°35¶ß1 &amp; List&lt;T&gt;"), 'say "hi" #1 & List<T>');
+  assert.equal(await kit("plain", "func f&ﬂ°°40¶ß&ﬂ°°41¶ß"), "func f()");
   assert.equal(await kit("plain", "p99 < 3ms and <b>bold</b>"), "p99 < 3ms and bold");
 });
 

@@ -26,7 +26,7 @@
   // and the widest word, text, name and outer edge. A drawing takes the widest mix that fits.
   const PLANS = [
     { column: 60, label: 6, note: 9, word: 84, most: 110, name: 84, edge: 104 },
-    { column: 84, label: 3, note: 5, word: 150, most: 180, name: 132, edge: 160 },
+    { column: 84, label: 3, note: 5, word: 190, most: 190, name: 132, edge: 160 },
     { column: 112, label: 2, note: 3, word: 200, most: 260, name: 132, edge: 220 },
     { column: 160, label: 1, note: 2, word: 260, most: 360, name: 132, edge: 300 },
   ];
@@ -134,7 +134,8 @@
   }
 
   function plate(a, most) {
-    const lines = wrap(a.label, NODE, most, 500), glyph = a.person ? 24 : 0;
+    const numbered = a.label.match(/\S+ \d{1,2}(?!\S)/g) || [];   // "Participant 1" stays on one line
+    const lines = wrap(a.label, NODE, Math.max(most, Math.min(120, wide(numbered, NODE, 500) + 1)), 500), glyph = a.person ? 24 : 0;
     return { lines, glyph, w: Math.max(56, wide(lines, NODE, 500) + glyph + 2 * (most < 100 ? 9 : PLATE.x)), h: lines.length * lead(NODE) + 2 * PLATE.y };
   }
 

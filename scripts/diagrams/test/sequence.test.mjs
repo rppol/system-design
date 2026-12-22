@@ -139,3 +139,8 @@ test("a name stays whole on a phone when small text makes room for it", async ()
   assert.match(r.texts.find((t) => t.m === "2").text, /ConnectionTimeoutException/);
   assert.ok(r.w <= 358 * 13 / 11, String(r.w));
 });
+
+test("a number stays with the name in a header", async () => {
+  const { svg } = await draw("participant C as Coordinator\nparticipant A as Participant 1<br/>(Paxos group)\nparticipant B as Participant 2<br/>(Paxos group)\nC->>A: Prepare\nC->>B: Prepare", 358);
+  assert.match(svg, />Participant 1</);
+});

@@ -223,8 +223,9 @@
     const count = rows(width).length;
     while (hi - lo > 4) { const mid = (lo + hi) / 2; if (rows(mid).length > count) lo = mid; else hi = mid; }
     const out = { w: 0, h: 0, cost: 0, groups: [], nodes: [], edges: [] };
-    for (const row of rows(hi)) {
-      let x = 0, y = out.h && out.h + 24;
+    const lines = rows(hi), full = Math.max(...lines.map((r) => r.w)), column = lines.every((r) => r.parts.length === 1) && parts.every((p) => p.nodes.length === 1 && !p.nodes[0].beside);   // names below their pictures: one axis
+    for (const row of lines) {
+      let x = column ? (full - row.w) / 2 : 0, y = out.h && out.h + 24;
       for (const p of row.parts) { add(out, p, x, y); x += p.w + 24; }
       out.w = Math.max(out.w, row.w); out.h = y + Math.max(...row.parts.map((p) => p.h)); out.cost += Math.max(...row.parts.map((p) => p.cost));
     }
