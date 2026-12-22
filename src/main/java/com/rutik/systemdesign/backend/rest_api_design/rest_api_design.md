@@ -720,8 +720,8 @@ sequenceDiagram
     CDN->>B: forward retry
     Note over B: no Idempotency-Key — no dedup
     B->>B: create 2nd order
-    B-->>CDN: 201 Created (order #2)
-    CDN-->>C: 201 Created (order #2)
+    B-->>CDN: 201 Created (order #35;2)
+    CDN-->>C: 201 Created (order #35;2)
 ```
 
 The CDN's 30s timeout fired before the backend finished attempt 1 at 35s, so the client got a 504 and retried; the retry landed 5s after attempt 1 had already completed and, with no idempotency check, created a second order — exactly what the Idempotency-Key fix below prevents.

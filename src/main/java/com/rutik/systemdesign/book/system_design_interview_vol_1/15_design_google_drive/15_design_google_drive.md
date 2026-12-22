@@ -905,7 +905,8 @@ flowchart LR
         c1(["b1"]) --> c2(["b2'"]) --> c3(["b3"]) --> c4(["b4"]) --> c5(["b5'"]) --> c6(["b6"])
     end
 
-    before --> net{"Transferred<br/>over network"}
+    before -->|"edit"| after
+    after --> net{"Transferred<br/>over network"}
     net --> up(["only b2' and b5'<br/>4 blocks skipped"])
 
     class a1,a2,a3,a4,a5,a6,c1,c3,c4,c6 frozen

@@ -45,6 +45,7 @@ flowchart TD
     root(["SDI Volume 2"]) --> G
     root --> D
     root --> T
+    root --> C2G
     root --> C
 
     subgraph G["Geo / Location (Ch 1–3)"]

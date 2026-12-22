@@ -586,8 +586,8 @@ quadrantChart
     quadrant-3 Weakest overall fit
     quadrant-4 Point-lookup optimized
     Range-based: [0.3, 0.85]
-    Hash-based: [0.85, 0.15]
-    Directory-based: [0.6, 0.25]
+    Hash-based: [0.85, 0.12]
+    Directory-based: [0.62, 0.36]
     Geographic-based: [0.35, 0.4]
 ```
 *Hash-based sharding trades range-query support for near-perfect distribution; range-based sharding makes the opposite trade; directory-based sits in the middle with the most operational flexibility; geographic sharding optimizes for compliance and locality rather than either axis.*

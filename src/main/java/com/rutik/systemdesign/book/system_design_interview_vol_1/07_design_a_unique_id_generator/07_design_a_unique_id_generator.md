@@ -550,7 +550,7 @@ flowchart LR
         TS(["Timestamp<br/>41 bits · wall clock ms"])
         SEQ(["Sequence<br/>12 bits · per-ms counter"])
     end
-    SIGN(["Sign bit<br/>always 0"]) --> PACK((" | "))
+    SIGN(["Sign bit<br/>always 0"]) --> PACK(("pack bits<br/>shift and OR"))
     TS --> PACK
     DC --> PACK
     MC --> PACK

@@ -110,10 +110,17 @@ test("a wide tree becomes an indented list on a phone, at full size", async () =
   assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
 });
 
-test("a line leaves a gap at the title of a group it enters", async () => {
+test("a group title moves aside for a line that enters the group", async () => {
   const { svg } = await draw('flowchart TB\nA --> B --> C\nsubgraph S["A title that is wider than its only box"]\nB\nend');
   assert.deepEqual(await faults(svg), { n: 0, why: [] });
-  assert.match(svg, /data-e="0"[^>]* d="M[^"]*M/);
+  assert.doesNotMatch(svg, /data-e="0"[^>]* d="M[^"]*M/, "the line has no gap");
+});
+
+test("equal choices share one colour, a yes and a no keep theirs", async () => {
+  const css = "\nclassDef good fill:#98c379\nclassDef bad fill:#e06c75\nclass B good\nclass C bad";
+  const green = async (labels) => (await draw(`flowchart TB\nA{"which one?"} -->|${labels[0]}| B["one"]\nA -->|${labels[1]}| C["two"]\nA -->|${labels[2]}| D["three"]${css}`)).svg.includes("#58c987");
+  assert.equal(await green(["latency", "cost", "size"]), false);
+  assert.equal(await green(["yes", "no", "later"]), true);
 });
 
 test("unlinked boxes fill the width in even rows", async () => {
@@ -191,7 +198,8 @@ test("lines below a title are detail, a sentence or a list over several lines is
   const dim = async (label) => inPage((await draw(`flowchart TD\na["${label}"]`)).svg, (root) => [...root.querySelectorAll('text[fill="#9aa7bf"]')].reduce((n, t) => n + (t.childElementCount || 1), 0));
   assert.equal(await dim("Policy Check<br/>refunds over 500, legal threats"), 1);
   assert.equal(await dim("Phase 2<br/>Lifecycle and artifacts"), 1);
-  for (const label of ["all four: eventual<br/>uniqueness only", "Checkpoint<br/>to S3", "Did the call<br/>fail, or time out?"]) assert.equal(await dim(label), 0, label);
+  assert.equal(await dim("Team A<br/>150 conns"), 1);
+  for (const label of ["immutable<br/>memtable", "segment definitely<br/>lacks key: SKIP", "all four: eventual<br/>uniqueness only", "Checkpoint<br/>to S3", "Did the call<br/>fail, or time out?"]) assert.equal(await dim(label), 0, label);
   assert.equal(await dim("Upload Handler<br/>Format Validator<br/>PII Scanner"), 2);
   assert.equal(await dim("Graph Construction: Neo4j<br/>Nodes and descriptions<br/>Edges with source refs"), 2);
   const beside = async (other) => /fill="#9aa7bf">compare only/.test((await draw(`flowchart TD\na["Shadow read<br/>compare only"]\nb["${other}"]\nc["${other}"]`)).svg);
@@ -303,6 +311,12 @@ test("a chain of decisions is one straight column with its exits beside it", asy
 });
 
 const chosen = 'flowchart LR\na[Redis<br/>sessions] -->|reads| b[Worker]\nb --> c[Worker two]\nc --> d[Plain step]';
+
+test("three equal last answers stand in one list", async () => {
+  const { svg } = await draw('flowchart TD\nQ{"Which one do you need most?"} -->|"first long reason"| A["Answer one"]\nQ -->|"second long reason"| B["Answer two"]\nQ -->|"third long reason"| C["Answer three"]');
+  const [a, b, c] = await inPage(svg, (root) => ["A", "B", "C"].map((n) => { const r = root.querySelector(`[data-n="${n}"] [data-p]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2].map(Math.round); }));
+  assert.ok(Math.abs(a[0] - b[0]) < 3 && Math.abs(b[0] - c[0]) < 3 || Math.abs(a[1] - b[1]) < 3 && Math.abs(b[1] - c[1]) < 3, JSON.stringify([a, b, c]));
+});
 
 test("a node shows its picture, and equal pictures share one symbol", async () => {
   const { svg } = await draw(chosen, "RIGHT", 588, { b: "scene:worker", c: "scene:worker", d: "gear" });

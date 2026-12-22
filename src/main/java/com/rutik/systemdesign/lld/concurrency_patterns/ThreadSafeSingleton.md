@@ -76,11 +76,11 @@ sequenceDiagram
     B->>S: read instance
     Note right of B: sees null too (A hasn't written yet)
     A->>S: write new Singleton()
-    Note over S: now holds instance #1
+    Note over S: now holds instance #35;1
     B->>S: write new Singleton()
-    Note over S: overwritten with instance #2
-    S-->>A: return instance #1
-    S-->>B: return instance #2
+    Note over S: overwritten with instance #35;2
+    S-->>A: return instance #35;1
+    S-->>B: return instance #35;2
 ```
 
 Both threads get different instances. All state managed by the "singleton" is now split across two objects. This leads to subtle, hard-to-reproduce bugs in production.

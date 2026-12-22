@@ -248,7 +248,7 @@ ownership on the steady 80% and the elasticity of cloud on the volatile 20%.
 xychart-beta
     title "Cloud vs owned: cost crosses over as steady-state scale grows"
     x-axis "Scale / steady-state load -->" [Startup, Small, Medium, Large, Huge]
-    y-axis "Monthly cost ($)" 0 --> 100
+    y-axis "Relative monthly cost" 0 --> 100
     line "Cloud (pay per use)" [5, 18, 40, 70, 95]
     line "Owned data center" [45, 48, 52, 58, 62]
 ```
@@ -739,10 +739,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph SCH["Scheduler - owns JOBS"]
-        J1(["Job DAG ·<br/>deps, priority,<br/>preemption"])
+        J1(["Job DAG<br/>deps, priority,<br/>preemption"])
     end
     subgraph ORC["Orchestrator - owns RESOURCES"]
-        R1(["Provision + scale<br/>the machines ·<br/>keep them healthy"])
+        R1(["Provision + scale<br/>the machines,<br/>keep them healthy"])
     end
 
     J1 -->|"place jobs<br/>onto"| R1

@@ -613,8 +613,8 @@ flowchart TD
     class P mathOp
     class PC mathOp
     class EC mathOp
-    class CPN train
-    class APN lossN
+    class CPN base
+    class APN io
     class LATN req
     class CONN frozen
 ```

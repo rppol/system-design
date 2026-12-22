@@ -370,13 +370,13 @@ flowchart LR
     RT -->|"write / read"| P(["Primary<br/>data node"])
     P -->|"replicate"| R1(["Replica node<br/>rack 2"])
     P -->|"replicate"| R2(["Replica node<br/>rack 3"])
-    PS -.->|"heartbeats"| P
-    PS -.->|"heartbeats"| R1
-    PS -.->|"heartbeats"| R2
+    P -.->|"heartbeats"| PS
+    R1 -.->|"heartbeats"| PS
+    R2 -.->|"heartbeats"| PS
 
     class API io
     class RT req
-    class PS lossN
+    class PS base
     class P mathOp
     class R1,R2 train
 ```

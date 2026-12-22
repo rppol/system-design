@@ -500,11 +500,11 @@ sequenceDiagram
     participant BK as Order Book (ask side)
     participant EX as Executions
 
-    Note over BK: resting asks — 100.03 has ord#7 x200 then ord#9 x50 (FIFO)
+    Note over BK: resting asks — 100.03 has ord#35;7 x200 then ord#35;9 x50 (FIFO)
     IN->>BK: cross best ask (buy 100.03 >= ask 100.03)
-    BK-->>EX: fill 200 @ 100.03 (buy vs ord#7) — ord#7 removed
+    BK-->>EX: fill 200 @ 100.03 (buy vs ord#35;7) — ord#35;7 removed
     Note over IN: 50 shares remaining
-    BK-->>EX: fill 50 @ 100.03 (buy vs ord#9) — ord#9 removed
+    BK-->>EX: fill 50 @ 100.03 (buy vs ord#35;9) — ord#35;9 removed
     Note over BK: 100.03 level now empty — node removed, best ask becomes 100.04
     Note over IN: buy fully filled — nothing rests
 ```

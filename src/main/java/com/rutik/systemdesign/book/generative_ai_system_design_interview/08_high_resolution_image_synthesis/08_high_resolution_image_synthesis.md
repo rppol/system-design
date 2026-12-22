@@ -757,7 +757,7 @@ quadrantChart
     "Diffusion": [0.85, 0.88]
     "GAN": [0.82, 0.32]
     "VAE": [0.35, 0.78]
-    "Undertrained model": [0.25, 0.55]
+    "Undertrained model": [0.25, 0.3]
 ```
 
 Caption: the vertical axis is why this chapter left GANs behind — on a narrow domain like Ch

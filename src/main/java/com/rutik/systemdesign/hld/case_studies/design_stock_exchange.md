@@ -739,7 +739,7 @@ sequenceDiagram
 
     Note over P,C: lease renewal missed (TTL expires, §4.2)
     C->>S: lease granted for symbol(s)
-    S->>L: replay from last acked seq#
+    S->>L: replay from last acked seq#35;
     L-->>S: caught up, no gap
     Note over S: begins accepting new orders as owner
     S-->>Cl: fills resume<br/>(brief latency bump, §1)

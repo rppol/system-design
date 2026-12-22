@@ -344,7 +344,7 @@ senior engineering, toward the version that is organizational.
 xychart-beta
     title "Feedback loop length: senior versus Staff work"
     x-axis ["run a test", "ship a feature", "land a project", "change a practice", "shift a strategy"]
-    y-axis "time until you know if it worked (days, log-ish)" 0 --> 500
+    y-axis "time until you know if it worked (days)" 0 --> 500
     bar [1, 14, 60, 180, 450]
 ```
 

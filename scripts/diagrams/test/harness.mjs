@@ -11,7 +11,7 @@ export const GAME = "src/main/java/com/rutik/systemdesign/game";
 
 export async function appPage({ base } = {}) {
   const server = base ? null : await serve();
-  const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"] });
+  const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--js-flags=--max-old-space-size=1024"] });
   const close = async () => { await browser.close(); server?.close(); };
   try {
     const page = await browser.newPage();

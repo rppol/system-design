@@ -501,7 +501,7 @@ quadrantChart
     quadrant-2 Narrow reach, low latency
     quadrant-3 Narrow reach, higher latency
     quadrant-4 Broad reach, higher latency
-    "WHIP": [0.35, 0.9]
+    "WHIP": [0.35, 0.8]
     "SRT": [0.55, 0.65]
     "RTMP": [0.85, 0.3]
 ```

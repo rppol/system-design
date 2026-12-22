@@ -1034,7 +1034,7 @@ understand the handful of ideas underneath all of them.
 
 ```mermaid
 xychart-beta
-    title "Test pyramid: how many of each, and how fast"
+    title "Test pyramid: how many of each"
     x-axis ["Unit (small)", "Integration (medium)", "E2E (large)"]
     y-axis "Relative count in a healthy suite" 0 --> 100
     bar [80, 15, 5]

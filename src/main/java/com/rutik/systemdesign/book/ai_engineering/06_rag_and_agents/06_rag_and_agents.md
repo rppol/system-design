@@ -476,7 +476,7 @@ sequenceDiagram
     participant O as orchestrator
     participant T as tool
 
-    U->>M: goal: "refund order #4821,<br/>then email the customer"
+    U->>M: goal: "refund order #35;4821,<br/>then email the customer"
     M->>O: action: lookup_order(4821)
     O->>T: execute
     T-->>O: order found, eligible

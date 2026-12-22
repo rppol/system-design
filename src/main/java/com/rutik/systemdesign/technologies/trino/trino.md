@@ -750,8 +750,8 @@ quadrantChart
     title Query Engine Positioning
     x-axis Storage Decoupled --> Storage Integrated
     y-axis Batch Oriented --> Interactive Latency
-    quadrant-1 Interactive, decoupled
-    quadrant-2 Interactive, integrated
+    quadrant-1 Interactive, integrated
+    quadrant-2 Interactive, decoupled
     quadrant-3 Batch, decoupled
     quadrant-4 Batch, integrated
     "Trino": [0.15, 0.55]
@@ -762,9 +762,9 @@ quadrantChart
     "Dremio": [0.4, 0.6]
 ```
 
-*Trino sits alone in "interactive, decoupled" — the only engine on this chart with no storage
-engine of its own that still targets interactive latency; that combination is both its whole
-pitch and the source of every tradeoff below.*
+*Trino, Dremio and DuckDB share "interactive, decoupled": they query data that other systems
+store. For Trino that combination is both its whole pitch and the source of every tradeoff
+below.*
 
 | Engine | Where it beats Trino | Where Trino beats it |
 |---|---|---|

@@ -602,9 +602,9 @@ quadrantChart
     "2PC": [0.92, 0.95]
     "3PC": [0.55, 0.78]
     "TCC": [0.3, 0.68]
-    "Saga (orchestration)": [0.12, 0.32]
-    "Saga (choreography)": [0.05, 0.28]
-    "Outbox + Idempotency": [0.08, 0.4]
+    "Saga (orchestration)": [0.24, 0.29]
+    "Saga (choreography)": [0.16, 0.12]
+    "Outbox + Idempotency": [0.12, 0.43]
 ```
 
 2PC buys strong consistency by blocking every participant until the coordinator decides (top-right); Saga and Outbox give up strong consistency to stay non-blocking (bottom-left); TCC and 3PC sit in between, trading a bounded amount of blocking for a stronger guarantee.

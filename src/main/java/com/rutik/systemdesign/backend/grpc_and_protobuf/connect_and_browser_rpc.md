@@ -126,7 +126,7 @@ sequenceDiagram
     participant Main as main branch .proto
 
     Dev->>CI: push PR with .proto change
-    CI->>Buf: buf breaking --against ".git#branch=main"
+    CI->>Buf: buf breaking --against ".git#35;branch=main"
     Buf->>Main: diff current schema vs main
     alt safe change
         Buf-->>CI: exit 0

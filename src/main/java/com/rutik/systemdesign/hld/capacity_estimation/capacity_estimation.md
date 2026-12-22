@@ -197,8 +197,8 @@ quadrantChart
     title "Where each archetype sits on the two axes that matter most"
     x-axis "Low request rate" --> "High request rate"
     y-axis "Low data volume" --> "High data volume"
-    quadrant-1 "Bandwidth / storage bound"
-    quadrant-2 "Both axes strained"
+    quadrant-1 "Both axes strained"
+    quadrant-2 "Bandwidth / storage bound"
     quadrant-3 "Neither axis strained"
     quadrant-4 "Request bound"
     "Read-heavy": [0.75, 0.35]
@@ -206,7 +206,7 @@ quadrantChart
     "Fan-out": [0.85, 0.45]
     "Storage-dominant": [0.25, 0.85]
     "Bandwidth-dominant": [0.35, 0.95]
-    "Connection-dominant": [0.65, 0.3]
+    "Connection-dominant": [0.62, 0.15]
 ```
 
 *Fan-out sits furthest right (its effective request rate, after the fan-out multiplier, is the highest of any archetype) while bandwidth-dominant sits highest (its data volume dwarfs the others even though its request COUNT is comparatively modest) — the two axes of this chart are exactly the "which axis do I compute carefully" call from §4, made visual.*

@@ -70,7 +70,7 @@ flowchart TD
     class ERR,OOM,SOE,LE lossN
     class EXC io
     class IOE,FNF,SE frozen
-    class RTE,NPE,IAE,ISE,IOOBE,CCE,CME,UOE train
+    class RTE,NPE,IAE,ISE,IOOBE,CCE,CME,UOE mathOp
 ```
 
 ### 4.2 Checked vs Unchecked Decision Rule

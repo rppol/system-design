@@ -163,7 +163,7 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> Unlocked
-    Unlocked --> Locked: pod A calls update();\nsets LOCKED=true, LOCKEDBY=host/pid
+    Unlocked --> Locked: pod A calls update(),\nsets LOCKED=true, LOCKEDBY=host/pid
     Locked --> Unlocked: changelog applied,\nlock released
     Locked --> Locked: pods B, C... poll and wait\n(changeLogLockWaitTimeMinutes)
     Locked --> Stuck: pod A killed mid-migration,\nlock row never cleared

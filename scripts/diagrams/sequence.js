@@ -64,11 +64,12 @@
     const { db } = await parse(src);
     if (db.getBoxes().length || db.getCreatedActors().size || db.getDestroyedActors().size || db.getDiagramTitle()) return null;
     const names = Object.fromEntries(Object.entries(db.LINETYPE).map(([name, n]) => [n, name]));
-    const actors = [...db.getActors().values()].map((a) => ({ id: a.name, label: plain(a.description), person: a.type === "actor" }));
+    const said = (s) => plain(s).replace(/^"([^"]*)"$/, "$1");   // Mermaid keeps the quotes of a sequence label
+    const actors = [...db.getActors().values()].map((a) => ({ id: a.name, label: said(a.description), person: a.type === "actor" }));
     const messages = [], notes = [], frames = [], steps = [], open = [];
     let count = null;
     for (const m of db.getMessages()) {
-      const name = names[m.type], label = typeof m.message === "string" ? plain(m.message) : "";
+      const name = names[m.type], label = typeof m.message === "string" ? said(m.message) : "";
       const start = /^(LOOP|ALT|OPT|PAR|RECT|CRITICAL|BREAK)_START$/.exec(name);
       if (SIGNALS[name] && !m.centralConnection) {
         const [line, start, end] = SIGNALS[name];
@@ -182,7 +183,7 @@
         const most = i !== j ? xs[j] - xs[i] + 2 * NOTE.over : n.place === "over" ? 2 * Math.min(left, right, edge / 2 + GAP + NOTE.x) - 2 * GAP : Math.min(n.place === "left" ? left : right, edge + 2 * (GAP + NOTE.x)) - 2 * GAP;
         const lines = wrap(n.label, SMALL, most - 2 * NOTE.x + 0.5), w = i !== j ? most : wide(lines, SMALL) + 2 * NOTE.x;
         const at = n.place === "over" ? (xs[i] + xs[j]) / 2 : n.place === "left" ? xs[i] - GAP - w / 2 : xs[i] + GAP + w / 2;
-        const text = near && w > near / 2 ? at - w / 2 + NOTE.x + wide(lines, SMALL) / 2 : at;
+        const text = near && w > near ? at - w / 2 + NOTE.x + wide(lines, SMALL) / 2 : at;
         return grow({ lines, at: text, x0: at - w / 2, x1: at + w / 2 });
       }
       if (s.kind === "open") open.push({ x0: Infinity, x1: -Infinity, titles: [] });

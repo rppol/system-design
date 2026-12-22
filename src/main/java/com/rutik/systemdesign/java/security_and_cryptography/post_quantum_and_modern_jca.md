@@ -188,7 +188,7 @@ quadrantChart
     quadrant-3 "Low priority"
     quadrant-4 "Migrate soon"
     "7-year retained records": [0.85, 0.8]
-    "Public TLS gateway traffic": [0.55, 0.75]
+    "Public TLS gateway traffic": [0.55, 0.62]
     "Internal mTLS, short session": [0.2, 0.3]
     "Live video call": [0.05, 0.1]
     "Archived backups": [0.9, 0.4]

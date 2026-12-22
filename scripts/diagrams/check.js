@@ -132,8 +132,9 @@
     const root = svg.getScreenCTM().inverse(), known = new Map();
     const boxes = (id) => {
       const key = CSS.escape(id), group = svg.querySelector(`[data-g="${key}"]`), node = svg.querySelector(`[data-n="${key}"]`);
+      const rows = group ? [] : [...node.querySelectorAll("text")].flatMap((el) => textRows(el, root).map((r) => bounds(r.quad)));
       const marks = group ? [group.querySelector("rect")] : [...node.querySelectorAll("[data-p],rect,path,circle")];
-      return [...marks.map((el) => bounds(boxQuad(el, root))), ...(group ? [] : [...node.querySelectorAll("text")].flatMap((el) => textRows(el, root).map((r) => bounds(r.quad))))];
+      return [...marks.map((el) => bounds(boxQuad(el, root))), ...(group || !rows.length ? [] : [{ x0: Math.min(...rows.map((r) => r.x0)), x1: Math.max(...rows.map((r) => r.x1)), y0: Math.min(...rows.map((r) => r.y0)), y1: Math.max(...rows.map((r) => r.y1)) }])];   // a line starts after the widest row of the text
     };
     return edges.flatMap((e, i) => {
       const path = svg.querySelector(`path[data-e="${i}"]`), ends = [[0, e.from], [path.getTotalLength(), e.to]];
