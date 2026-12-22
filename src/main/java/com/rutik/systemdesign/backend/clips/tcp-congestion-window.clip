@@ -1,0 +1,68 @@
+# TCP: how fast can you send on an unknown network?
+writer clips-01
+page backend/tcp_ip_deep_dive/tcp_ip_deep_dive.md
+stage 1 2.85 88
+P plot 1,1.7 w=320 h=170 x=-0.6..15 y=0..62 tick=1 "round trips: packet out, reply back" "congestion window: packets allowed on the way"
+old curve P "0,45 15,45" grey hidden
+new curve P "10.1,26 15,26" grey hidden
+slow curve P "0,10 1,20 2,40" orange hidden
+slow2 curve P "2,40 3,45" orange hidden
+grow curve P "3,45 10,52" green hidden
+fall curve P "10,52 10.1,26" red hidden
+more curve P "10.1,26 14,30" green hidden
+now dot P:0,10 gold "10"
+top text P:10,58.2 ""
+low text P:9.2,26 ""
+lim text P:6.6,38 hidden "slow-start limit: 45"
+lim2 text P:12,19 hidden "new limit: 26"
+c text 1,3.2 ""
+
+> A sender does not know what the network can carry, so it tests.
+quote Probe aggressively while you know nothing
+paint now gold
+
+> It starts with 10 packets and doubles them on each round trip.
+quote RTT 0    cwnd = 10 MSS
+quote RTT 1    cwnd = 20 MSS
+quote RTT 2    cwnd = 40 MSS
+set now ""
+follow now slow
+then set now "40"
+set c "this phase is called slow start: 10, 20, 40"
+
+> At 45 it stops doubling: the slow-start limit in this example.
+quote RTT 3    cwnd = 45 MSS  =  65,700          stops at ssthresh, not at 80
+quote The example assumes ssthresh = 64 KB.
+trace old
+show lim
+set now ""
+then follow now slow2
+then set now "45"
+set c ""
+
+> From there TCP Reno, one version of TCP, adds one packet per round trip.
+quote RTT 4    cwnd = 46 MSS  =  67,160          Reno: +1 MSS per RTT from here
+example 7 52 the loss comes seven round trips later, a value for this clip
+math 45 + 7 = 52
+set now ""
+follow now grow
+then set top "52"
+
+> A packet is lost. Reno takes this as a full network and cuts the window to half.
+quote treat a lost packet as proof you went too far
+quote (a 50% cut under Reno, 30% under CUBIC)
+math 52 * 0.5 = 26
+paint now red
+dim old+lim
+then follow now fall
+then set low "26"
+
+> The slow-start limit is now 26 too, so it adds one per round trip again.
+quote `ssthresh = max(FlightSize / 2, 2 MSS)`, `cwnd = ssthresh`
+math 26 + 4 = 30
+trace new
+show lim2
+then paint now gold
+follow now more
+then set now "30"
+set c "grow until a loss, cut, grow again"

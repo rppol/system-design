@@ -106,7 +106,7 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
 - **Technologies** (`#/tech`): Tools and Tradeoffs tabs, shelves, a subject filter, and
   role facets, from `questions/tech.json` and `tech_index.json`.
 - **Settings menu** in the header: light, dark or OLED mode (dark mode on a pure black ground), sound,
-  linked topics below a topic in Study (hidden by default), the guess before reading, and the
+  clip speed, linked topics below a topic in Study (hidden by default), the guess before reading, and the
   "How sure are you?" step.
 
 ### The learning engine
@@ -251,6 +251,7 @@ numerals, and no emojis.
 | `sd_mute` | Sound on/off. |
 | `sd_prime_opt` | Count of "just read" opt-outs; 3 stops the prime offer. Settings writes `0` or `3`. |
 | `sd_ask_sure` | `"0"` skips the "How sure are you?" step, so an answer has no `conf`. |
+| `sd_clip_speed` | Playback speed of the clips: `0.5`, `1`, `1.5` or `2`. |
 | `sd_linked` | `"1"` shows the linked topics below a topic in Study. |
 | `sd_cm_<id>` | First-run coach marks seen (`first_question`/`first_combo`/`first_results`/`first_cards`). |
 | `sd_reader_fs` / `sd_reader_full` / `sd_reader_toc` / `sd_reader_modules` / `sd_reader_w` / `sd_modules_w` / `sd_toc_w` | Reader font size, fullscreen, TOC/module-tree open state, pane/sidebar widths. |

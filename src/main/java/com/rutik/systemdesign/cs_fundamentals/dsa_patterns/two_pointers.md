@@ -58,6 +58,8 @@ flowchart LR
 
 ## 2. Mental Model & Intuition
 
+<!-- clip two-pointers -->
+
 Three canonical shapes:
 
 ```

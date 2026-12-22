@@ -115,6 +115,8 @@ One key in five survived here purely by chance; the formula says expect one in f
 
 ### The Consistent Hashing Solution
 
+<!-- clip ring-one-server-leaves -->
+
 Consistent hashing maps both **nodes** and **keys** to the same circular hash space (the ring). When nodes change, only keys that were mapped to the affected arc of the ring need to move.
 
 ### Core property:

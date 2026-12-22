@@ -278,6 +278,9 @@ def parse_md(path, section, module, hdr=INTERVIEW_HDR, source_file=None):
             while j < end:
                 if is_question_line(lines[j].strip()) or lines[j].strip() == "---":
                     break
+                if lines[j].startswith("<!-- clip "):    # for the reader only
+                    j += 1
+                    continue
                 # Drop a leading blockquote marker. Some answers are written as a quoted
                 # "say it like this" block; the lines are flattened into one string below,
                 # so the marker could never render as a blockquote anyway -- it would only

@@ -108,6 +108,8 @@ The original consensus algorithm (Leslie Lamport, 1989). Single-decree Paxos agr
 
 ### 4.2 Raft
 
+<!-- clip raft-election -->
+
 Designed for understandability (Diego Ongaro, 2014). Raft makes explicit everything Multi-Paxos leaves to the implementer.
 
 - **Three roles:** Leader (handles all client reads/writes), Follower (passive — replicates and votes), Candidate (transient state during an election).

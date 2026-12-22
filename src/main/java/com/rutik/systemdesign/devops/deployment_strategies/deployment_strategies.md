@@ -173,6 +173,8 @@ flowchart LR
 
 ### Rolling update (Kubernetes native)
 
+<!-- clip rolling-update -->
+
 ```yaml
 spec:
   strategy:

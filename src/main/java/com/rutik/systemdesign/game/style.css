@@ -453,6 +453,21 @@ button:active { transform: scale(0.98); }
 .md-body .tok-dok    { color: #98c379; }
 .md-body .tok-dno    { color: #e06c75; }
 
+/* A clip: a drawing that plays, its caption, and its controls (clip.js). It sits on the page ground like a diagram. */
+.md-body .clip { max-width: 432px; margin: 28px 0; }
+/* The diagram that a clip replaces shows when the clip does not load. */
+.clip[data-instead] + * { display: none; }
+/* On the narrowest phones it uses the gutters, so its text stays at 11px. */
+.clip-stage { margin-inline: min(0px, (100% - 320px) / 2); cursor: pointer; }
+.clip-stage svg { display: block; width: 100%; height: auto; }
+.clip-say { min-height: calc(2.8em + 4px); padding-top: 4px; font: 500 1rem/1.4 var(--font-ui); color: var(--rd-text); text-wrap: pretty; }
+.clip-bar { display: flex; align-items: center; height: 44px; margin-inline: -10px; }
+.clip-bar button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--rd-text); }
+.clip-bar input { flex: 1; min-width: 0; height: 44px; margin: 0; background: none; accent-color: var(--md-h2); cursor: pointer; }
+.clip-bar :focus-visible { outline-offset: -4px; }
+@media (hover: hover) and (pointer: fine) { .clip-bar button:hover { background: var(--rd-bg2); } }
+@media (prefers-reduced-motion: reduce) { .clip-bar [data-do="play"] { display: none; } }
+
 /* ---------- 13. Diagram lightbox (Mermaid + ASCII, pan & zoom) ------------- */
 
 /* z-index ladder: topbar 5, reader 40, tooltip 60,

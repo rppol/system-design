@@ -43,12 +43,15 @@ jobs:
         # the logo packs or the font gives a new key, so everything is drawn again.
         uses: actions/cache@v4
         with:
-          path: src/main/java/com/rutik/systemdesign/game/diagrams
+          path: |
+            src/main/java/com/rutik/systemdesign/game/diagrams
+            src/main/java/com/rutik/systemdesign/game/clips
           key: diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/*.woff2') }}-${{ github.run_id }}
           restore-keys: |
             diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/*.woff2') }}-
 
-      - name: Draw the diagrams
+      - name: Draw the diagrams and the clips
+        timeout-minutes: 30
         # prerender_diagrams.sh is shared with the Android APK build, the same way
         # build_banks.sh is, so the two surfaces can never bake diagrams from
         # different inputs. It draws every fence to game/diagrams/<key>.mmz
@@ -62,6 +65,7 @@ jobs:
           bash scripts/prerender_diagrams.sh
           rm -rf node_modules
           rm src/main/java/com/rutik/systemdesign/game/vendor/icons-{logos,simple-icons,ph}.json
+          node scripts/check_site_size.mjs . 700
 
       - uses: actions/upload-pages-artifact@v3
         with:

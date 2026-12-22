@@ -878,6 +878,7 @@ function toggleMore() {
   const node = togglePanel("morePop", el("#moreBtn"), "Settings", `
     ${settingHTML("mode", "Appearance", MODES, curMode())}
     ${settingHTML("sound", "Sound", ONOFF, sfx.isOn() ? "on" : "off")}
+    ${settingHTML("speed", "Clip speed", [["0.5", "0.5x"], ["1", "1x"], ["1.5", "1.5x"], ["2", "2x"]], localStorage.getItem("sd_clip_speed") || "1")}
     ${settingHTML("linked", "Linked topics", [["1", "Shown"], ["0", "Hidden"]], localStorage.getItem("sd_linked") === "1" ? "1" : "0")}
     ${settingHTML("prime", "Guess before reading", ONOFF, primeOffered() ? "on" : "off")}
     ${settingHTML("sure", "Ask how sure you are", ONOFF, asksSure() ? "on" : "off")}
@@ -887,6 +888,7 @@ function toggleMore() {
   if (!node) return;
   wireChoices(node, (key, v) => {
     if (key === "mode") applyMode(v);
+    else if (key === "speed") safeSet("sd_clip_speed", v);
     else if (key === "linked") { safeSet("sd_linked", v); applyLinkedPref(); }
     else if (key === "prime") safeSet("sd_prime_opt", v === "on" ? "0" : "3");
     else if (key === "sure") safeSet("sd_ask_sure", v === "on" ? "1" : "0");
@@ -3729,7 +3731,7 @@ function backupNudgeHTML() {
 // (recovery artifact — never re-imported).
 const BACKUP_KEYS = [
   "sd_progress", "sd_gauntlet", "sd_coach", "sd_study_path", "sd_study_areas",
-  "sd_theme", "sd_theme_mode", "sd_rack_style", "sd_study_view", "sd_linked", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt", "sd_ask_sure",
+  "sd_theme", "sd_theme_mode", "sd_rack_style", "sd_study_view", "sd_linked", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt", "sd_ask_sure", "sd_clip_speed",
   "sd_reader_w", "sd_modules_w", "sd_toc_w", "sd_reader_fs", "sd_reader_full",
   "sd_reader_toc", "sd_reader_modules", "sd_reader_scroll", "sd_last_read",
   "sd_reader_font", "sd_reader_measure", "sd_reader_dropcap", "sd_reader_recall",
@@ -5285,11 +5287,11 @@ function renderMermaid(root, sizes) {
 
 const mmNodes = () => [...document.querySelectorAll(".md-body .mermaid")].filter((n) => _mm.has(n));
 
-// The view sizes of a section. A slow file must not hold the page back.
-function diagramSizes(path) {
-  const section = path.split("/")[0];
-  _mmSizes[section] ||= fetchJSON(`diagrams/sizes/${section}.json`, null, "no-cache").then((d) => { if (!d) delete _mmSizes[section]; return d; });
-  return Promise.race([_mmSizes[section], new Promise((r) => setTimeout(r, 1500, null))]);
+// The sizes of the diagrams or the clips of a section. A slow file must not hold the page back.
+function diagramSizes(path, kind = "diagrams") {
+  const file = `${kind}/sizes/${path.split("/")[0]}.json`;
+  _mmSizes[file] ||= fetchJSON(file, null, "no-cache").then((d) => { if (!d) delete _mmSizes[file]; return d; });
+  return Promise.race([_mmSizes[file], new Promise((r) => setTimeout(r, 1500, null))]);
 }
 const _mmSizes = {};
 
@@ -5333,15 +5335,39 @@ function loadDiagramAsset(src) {
 }
 
 async function fetchDiagram(key) {
+  const [asset] = await Promise.all([
+    fetchPacked(`diagrams/${key}.mmz`),
+    document.fonts.load("1em Archivo", "→").catch(() => {}),   // the symbol font: see ui.css
+  ]);
+  return asset?.v === 2 && asset.views?.length ? asset : null;
+}
+
+async function fetchPacked(path) {
   try {
-    const [r] = await Promise.all([
-      fetch(`diagrams/${key}.mmz`, { cache: "force-cache" }),
-      document.fonts.load("1em Archivo", "→").catch(() => {}),   // the symbol font: see ui.css
-    ]);
-    if (!r.ok) return null;
-    const asset = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
-    return asset.v === 2 && asset.views?.length ? asset : null;
+    const r = await fetch(path, { cache: "force-cache" });
+    return r.ok ? await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json() : null;
   } catch { return null; }                         // offline or no such file
+}
+
+// ---- Clips ----------------------------------------------------------------
+// The build writes each clip to clips/<name>.clz and lists name -> [height, hash] in clips/sizes/<section>.json.
+const clipFigure = (name, instead) => `<figure class="clip" data-clip="${name}"${instead ? " data-instead" : ""}><div class="clip-stage"></div><figcaption class="clip-say"></figcaption><div class="clip-bar"></div></figure>`;
+
+function renderClips(root, sizes) {
+  const near = new IntersectionObserver((entries) => {
+    for (const { target } of entries.filter((e) => e.isIntersecting)) { near.unobserve(target); loadClip(target, sizes?.[target.dataset.clip]?.[1]); }
+  }, { root: root.closest(".reader-body"), rootMargin: "800px 0px" });
+  root.querySelectorAll(".clip").forEach((fig) => {
+    fig.firstChild.style.aspectRatio = `360 / ${sizes?.[fig.dataset.clip]?.[0] || 288}`;
+    near.observe(fig);
+  });
+}
+
+async function loadClip(fig, hash) {
+  const [clip] = await Promise.all([fetchPacked(`clips/${fig.dataset.clip}.clz?${hash}`), import("./clip.js").catch(() => {})]);
+  if (clip && window.playClip) playClip(fig, clip);
+  else if ("instead" in fig.dataset) fig.remove();   // the diagram below shows again
+  else fig.outerHTML = `<p class="mm-fail">This clip did not load.</p>`;
 }
 
 // Reader-wide override: "auto" (default), "lr" (across) or "td" (down).
@@ -5756,6 +5782,8 @@ function mdRender(src) {
       qaPending = false; continue;
     }
     if (/^\s*$/.test(line)) { i++; continue; }
+    const clip = line.match(/^<!-- clip ([\w-]+)( instead)? -->\s*$/);
+    if (clip) { out.push(clipFigure(clip[1], clip[2])); i++; continue; }   // an answer can start below it
     const para = [];
     while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(#{1,6})\s/.test(lines[i]) &&
            !/^\s*```/.test(lines[i]) && !/^>\s?/.test(lines[i]) &&
@@ -6101,7 +6129,7 @@ function readerFindRun(q) {
           const tag = (p.tagName || "").toLowerCase();
           if (tag === "script" || tag === "style" || tag === "svg") return NodeFilter.FILTER_REJECT;
           // skip injected chrome: mermaid SVG, recall/reveal buttons, heading anchors
-          if (p.classList && (p.classList.contains("mermaid") || p.classList.contains("recall-btn") ||
+          if (p.classList && (p.classList.contains("mermaid") || p.classList.contains("clip") || p.classList.contains("recall-btn") ||
               p.classList.contains("recall-all") || p.classList.contains("h-anchor"))) return NodeFilter.FILTER_REJECT;
         }
         return node.nodeValue.toLowerCase().includes(needle) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -6788,7 +6816,7 @@ async function openReaderPath(path, title, navCtx, frag) {
       if (!r.ok) throw { missing: r.status === 404 };
       capInsert(readerCache, path, await r.text(), READER_CACHE_CAP);   // [PERF] FIFO-bounded
     }
-    const sizes = await sizing;
+    const sizes = await sizing, clips = readerCache[path].includes("<!-- clip ") && await diagramSizes(path, "clips");
     if (reader.path !== path) return;              // user navigated away during the fetch
     const b = el("#readerBody");
     b.innerHTML = `<div class="md-body" id="readerMain">${mdRender(readerCache[path])}</div>`;
@@ -6804,6 +6832,7 @@ async function openReaderPath(path, title, navCtx, frag) {
     wireDiagramsAndCopy(main);                     // copy buttons + ASCII-diagram zoom
     wireTables(main);                              // wrap wide tables in a horizontal-scroll box
     renderMermaid(main, sizes);
+    renderClips(main, clips);
     wireHeadingAnchors(main, path);                // hover-to-copy section deep links
     appendEvalBlock(main, path);                   // quiz launcher
     appendWhatNext(main, path);                    // next, related and previous (async, adds when ready)

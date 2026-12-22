@@ -31,3 +31,4 @@ npx --yes puppeteer browsers install chrome >/dev/null
 
 npm test
 node scripts/build_diagrams.mjs --strict
+node scripts/build_clips.mjs --strict

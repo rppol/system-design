@@ -56,7 +56,7 @@ flowchart LR
 ```
 
 *The four-phase `_run_once()` cycle repeats forever. `_ready` is drained LAST, not first — the
-docstring in `base_events.py` calls the drain "the only place where callbacks are actually
+code comment in `base_events.py` calls the drain "the only place where callbacks are actually
 *called*". Phase 2's `selector.select()` is the sole OS-blocking call.*
 
 **Why it matters.** The `_ready` drain is where your code runs, so CPU-bound work that never yields
@@ -770,6 +770,8 @@ async def read_file(path: str) -> bytes:
 ```
 
 ### Pitfall 2: CPU-bound loop starving I/O callbacks
+
+<!-- clip event-loop-freeze -->
 
 ```python
 # BROKEN: tight CPU loop never yields; selector never called

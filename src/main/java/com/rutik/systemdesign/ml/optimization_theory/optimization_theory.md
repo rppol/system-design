@@ -35,6 +35,8 @@ Understanding optimization theory explains why models sometimes fail to train (l
 
 ### Decoding the gradient descent rule
 
+<!-- clip gradient-descent-rate -->
+
 **In plain terms.** "Feel which way the ground slopes under your feet, then step the other way — and make the step longer where the slope is steeper."
 
 Every optimizer on this page is a variation on that one sentence. Momentum changes *which direction* you step, Adam changes *how long* the step is per parameter, but the "walk downhill" skeleton never changes.

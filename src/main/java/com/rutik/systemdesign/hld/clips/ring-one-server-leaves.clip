@@ -1,0 +1,88 @@
+# Consistent hashing: why most keys keep their server
+writer clips-01
+page hld/consistent_hashing/consistent_hashing.md
+stage 1 2.8 100
+h text 0.78,0.85 right "hash of the key"
+f text 0.78,1.25 right "with 4 servers"
+g text 0.78,1.65 right hidden "without C"
+t cells 1.13,1.05 grey "210 280 320|_ _ _" side=50 tall=36
+v cells 1.13,1.65 grey hidden "_ _ _" side=50 tall=36
+s text 1,2.2 "servers A, B, C, D have the numbers 0, 1, 2, 3"
+m text 1,2.55 ""
+R ring 1,1.62 r=84 hidden "0"
+own arc R:210..250 orange hidden
+own2 arc R:280..300 purple hidden
+own3 arc R:320..450 blue hidden
+next arc R:210..300 purple hidden
+A server R:90 blue hidden "A" "at 90"
+B server R:200 green hidden "B" "at 200"
+C server R:250 orange hidden "C" "at 250"
+D server R:300 purple hidden "D" "at 300"
+k1 dot R:210 grey hidden "210"
+k2 dot R:280 grey hidden "280"
+k3 dot R:320 grey hidden "320"
+e text 1,3.15 ""
+
+> Three keys go to four servers. A simple rule: hash mod 4.
+quote Naive hashing assigns each key to server `key % N`
+quote key K1, hash = 210
+quote key K2, hash = 280
+quote Lookup key K3 with hash 320
+math 210 mod 4 = 2
+math 280 mod 4 = 0
+math 320 mod 4 = 0
+then set m "mod is the rest: 210 / 4 leaves 2, so server C"
+then set t[1,0] "C"
+paint t[1,0] orange
+set t[1,1] "A"
+set t[1,2] "A"
+paint t[1,1]+t[1,2] blue
+expect 2 t blue "A"
+
+> C leaves, so the rule is now hash mod 3. All three keys here move.
+quote plain `hash(key) % N` remaps most keys every time
+math 210 mod 3 = 0
+math 280 mod 3 = 1
+math 320 mod 3 = 2
+set s "now A, B, D have the numbers 0, 1, 2"
+set m "210 / 3 leaves 0, so server A"
+show g+v
+then set v[0] "A"
+paint v[0] blue
+set v[1] "B"
+paint v[1] green
+set v[2] "D"
+paint v[2] purple
+
+> Start again, with C. Put servers and keys on a ring, each at its hash.
+quote Consistent hashing maps both keys and servers onto a ring.
+quote node markers (sorted)   A: 90    B: 200    C: 250    D: 300
+quote from `0` to `2^32 - 1`
+hide h+f+g+t+v+s+m
+then show R+A+B+C+D
+then show k1+k2+k3
+set e "not to scale: a real ring goes from 0 to 2^32"
+
+> Each key belongs to the next server clockwise: 210 is with C.
+quote scan clockwise: 250 is the first marker >= 210   -> Node C
+set e ""
+trace own
+then paint k1 orange
+
+> 280 is with D. 320 goes past 0 at the top and finds A.
+quote scan clockwise: 300 is the first marker >= 280   -> Node D
+quote No nodes from 320 to 2^32, wrap to 0...
+trace own2
+then paint k2 purple
+then trace own3
+then paint k3 blue
+
+> C leaves. Now D is next for 210. The other two keep their server.
+quote Now delete Node C. K1 rescans from 210 -> next marker 300 -> Node D.
+fail C
+hide own
+then trace next
+then paint k1 purple
+set e "1 of 3 keys has a new server"
+expect 1 k1+k2+k3 blue
+expect 2 k1+k2+k3 purple

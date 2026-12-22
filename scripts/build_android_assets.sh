@@ -36,7 +36,7 @@ mkdir -p "$DEST"
 # The three full icon packs only feed the diagram build.
 rsync -a \
   --exclude='__pycache__' --exclude='*.pyc' \
-  --exclude='*.py' --exclude='*.sh' --exclude='.*' \
+  --exclude='*.py' --exclude='*.sh' --exclude='*.clip' --exclude='.*' \
   --exclude='/game/vendor/icons-logos.json' --exclude='/game/vendor/icons-simple-icons.json' --exclude='/game/vendor/icons-ph.json' \
   "$SRC" "$DEST/"
 

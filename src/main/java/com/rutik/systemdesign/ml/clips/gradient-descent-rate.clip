@@ -1,0 +1,77 @@
+# Gradient descent: how big should each step be?
+writer clips-01
+page ml/optimization_theory/optimization_theory.md
+example -1 0 1 the marks on the axis
+stage 1 3.15 100
+P plot 1,1.6 w=316 h=170 x=-1.9..1.9 y=0..3.9 tick=1 "weight" "loss = weight x weight"
+m0 text P:-1,-0.35 "-1"
+m1 text P:0,-0.35 "0"
+m2 text P:1,-0.35 "1"
+bowl curve P "x*x" grey
+tan curve P "0.62,0.24 1.5,2" purple hidden
+sl text P:0,2.3 hidden "slope: 2 x weight = 2 x 1 = 2"
+tan2 curve P "0.48,0.128 1.4,1.6" purple hidden
+sl2 text P:0,2.3 hidden "slope: 2 x 0.8 = 1.6"
+w1 dot P:1,1 gold ""
+w2 dot P:1,1 green hidden ""
+w3 dot P:1,1 red hidden ""
+d1 dot 0.56,2.93 gold hidden ""
+d2 dot 0.56,3.15 green hidden ""
+d3 dot 0.56,3.37 red hidden ""
+r1 text 0.6,2.93 left ""
+r2 text 0.6,3.15 left ""
+r3 text 0.6,3.37 left ""
+
+> Training looks for the lowest loss: the bottom of this curve.
+quote A one-parameter bowl `L(theta) = theta^2`
+paint w1 gold
+
+> Each step goes against the slope. Its length: learning rate x slope.
+quote The step itself. Steep ground gives a long step, flat ground a short one
+quote 1    1.0000     1.0000        +2.0000          -0.2000        0.8000
+quote Start at `theta = 1.0` with `lr = 0.1`
+trace tan
+then show sl
+math 2 * 1 = 2
+then show d1
+set r1 "rate 0.1: the step is 0.1 x 2 = 0.2"
+math 0.1 * 2 = 0.2
+
+> So the weight goes from 1 to 0.8. The slope is smaller there.
+quote 2    0.8000     0.6400        +1.6000          -0.1600        0.6400
+hide tan+sl
+then move w1 P:0.8,0.64 trail
+then set r1 "rate 0.1, weight: 1, 0.8"
+trace tan2
+then show sl2
+math 2 * 0.8 = 1.6
+
+> Rate 0.1: each step is shorter than the last. Safe, but slow.
+quote lr = 0.10  ->  1.000,  0.800,  0.640,  0.512     converges smoothly, never overshoots
+hide tan2+sl2
+then move w1 P:0.64,0.41 trail
+then set r1 "rate 0.1, weight: 1, 0.8, 0.64"
+move w1 P:0.512,0.262 trail
+then set r1 "rate 0.1, weight: 1, 0.8, 0.64, 0.512"
+
+> Start again with rate 0.6: it jumps over the bottom, but gets there.
+quote lr = 0.60  ->  1.000, -0.200,  0.040, -0.008     overshoots past 0 but still converges
+hide w1
+show w2+d2
+set r2 "rate 0.6, weight: 1"
+then move w2 P:-0.2,0.04 trail
+then set r2 "rate 0.6, weight: 1, -0.2"
+then move w2 P:0.04,0.0016 trail
+then set r2 "rate 0.6, weight: 1, -0.2, 0.04"
+
+> Start again with rate 1.1. On this curve each jump lands higher: it fails.
+quote lr = 1.10  ->  1.000, -1.200,  1.440, -1.728     overshoots further each time: diverges
+hide w2
+show w3+d3
+set r3 "rate 1.1, weight: 1"
+then move w3 P:-1.2,1.44 trail
+then set r3 "rate 1.1, weight: 1, -1.2"
+then move w3 P:1.44,2.07 trail
+then set r3 "rate 1.1, weight: 1, -1.2, 1.44"
+then move w3 P:-1.728,2.99 trail
+then set r3 "rate 1.1, weight: 1, -1.2, 1.44, -1.728"

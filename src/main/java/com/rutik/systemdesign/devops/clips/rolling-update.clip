@@ -1,0 +1,83 @@
+# Rolling update: a new version while users are online
+writer clips-01
+page devops/deployment_strategies/deployment_strategies.md
+stage 4 2.75 88
+u users 1,0.95 purple "users"
+s gateway 3,0.95 gold "Service" "to ready pods"
+p1 pod 1,2.5 "v1" "ready"
+p2 pod 2,2.5 "v1" "ready"
+p3 pod 3,2.5 "v1" "ready"
+n1 pod 4,2.5 green hidden "v2" "starting"
+n2 pod 1,2.5 green hidden "v2" "starting"
+n3 pod 2,2.5 green hidden "v2" "starting"
+link u s
+link s p1+p2+p3
+
+> Three pods, the running copies of an app, have version 1. Now comes version 2.
+quote replace instances incrementally (Kubernetes default)
+example 1 2 the names of the old and the new version
+send u s
+then send s p1+p2+p3
+expect 3 p1+p2+p3 blue "ready"
+
+> The wrong way: stop all old pods first. Now users get errors.
+quote kill all old, start all new. Downtime; simplest.
+unlink s p1+p2+p3
+unlink u s
+fail p1+p2+p3
+set p1+p2+p3 "stopped"
+then send u s "request"
+then send s u "error" red
+expect 0 p1+p2+p3 "ready"
+
+> Go back. The right way: first start one extra pod, version 2.
+quote add a ready pod before removing an old one
+heal p1+p2+p3 blue
+set p1+p2+p3 "ready"
+link u s
+link s p1+p2+p3
+then show n1
+send s p1+p2+p3
+expect 3 p1+p2+p3+n1 "ready"
+
+> Its readiness probe passes: it can answer. Now it gets requests too.
+quote readiness probes gating when a pod joins the Service's endpoints
+set n1 "ready"
+then link s n1
+then send s p1+p2+p3+n1
+expect 4 p1+p2+p3+n1 "ready"
+
+> Only then one old pod stops, after it finishes its open requests.
+quote so an old pod finishes its open requests
+quote Kubernetes must start a new, ready pod (via `maxSurge: 1`) before terminating an old one
+unlink s p1
+set p1 "stopping"
+send s p2+p3+n1
+then
+hide p1
+expect 3 p1+p2+p3+n1 "ready"
+
+> The same again: a new pod starts, gets ready, and then an old one stops.
+quote guarantees capacity never drops below the desired replica count
+show n2
+then set n2 "ready"
+then link s n2
+unlink s p2
+set p2 "stopping"
+then
+then hide p2
+send s n2+p3+n1
+expect 3 p1+p2+p3+n1+n2 "ready"
+
+> And once more. This way there were never fewer than three ready pods.
+quote guarantees capacity never drops below the desired replica count
+show n3
+then set n3 "ready"
+then link s n3
+unlink s p3
+set p3 "stopping"
+then
+then hide p3
+send s n2+n3+n1
+expect 3 n1+n2+n3 green "ready"
+expect 0 p1+p2+p3

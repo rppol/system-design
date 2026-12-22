@@ -1,0 +1,76 @@
+# KV cache: why a model does not compute the past again
+writer clips-01
+page llm/inference_and_decoding/inference_and_decoding.md
+stage 1 2.35 88
+t cells 1,0.94 grey "The capital of France is _ _" side=46.5 "tokens (pieces of text)"
+k cells 1,1.82 grey "_ _ _ _ _ _ _" side=46.5 "KV: a key and a value. Later tokens read them"
+no bar 0.92,2.33 red w=120 0 "no cache" "0 pairs computed"
+yes bar 0.92,2.65 green w=120 0 "with cache" "0 pairs computed"
+
+> A model writes one token at a time, from all tokens before it.
+quote Input: "The capital of France is"
+quote Decode phase: Generate one token at a time
+paint t[0..4] blue
+then set t[5] "?"
+
+> For each token it needs a key and a value: one KV pair. Here 5.
+quote Q, K, V computed for ALL positions in one forward pass
+set k[0..4] "KV"
+paint k[0..4] purple
+fill no 5/18
+fill yes 5/18
+count no 0..5 "# pairs computed"
+count yes 0..5 "# pairs computed"
+example 0 5 the count starts at nothing, and the input has five tokens
+expect 5 k purple "KV"
+
+> It writes "Paris". For the next token, no cache means 6 pairs: 5 old, 1 new.
+quote Token 1: "Paris"
+quote you'd recompute K and V for all past tokens at every decoding step
+set t[5] "Paris"
+paint t[5] blue
+then set k[5] "KV"
+paint k[0..5] red
+fill no 11/18
+set t[6] "?"
+count no 5..11 "# pairs computed"
+math 5 + 1 = 6
+math 5 + 6 = 11
+expect 6 k red "KV"
+
+> Go back. The pairs of old tokens never change, so a cache keeps them.
+quote The K and V of previous tokens never change
+paint k[0..4] green
+paint k[5] grey
+set k[5] ""
+expect 5 k green "KV"
+
+> With the cache, the next token needs only one new pair: that of "Paris".
+quote Only the NEW token's K, V are computed and appended to cache
+set k[5] "KV"
+paint k[5] gold
+then fill yes 6/18
+count yes 5..6 "# pairs computed"
+expect 1 k gold "KV"
+expect 5 k green "KV"
+
+> That token is a full stop. For the one after it, with no cache: 7 pairs.
+quote Token 2: "."
+set t[6] "."
+paint t[6] blue
+then set k[6] "KV"
+paint k[0..6] red
+fill no 1
+count no 11..18 "# pairs computed"
+math 6 + 1 = 7
+math 11 + 7 = 18
+expect 7 k red "KV"
+
+> With the cache: 1 new pair. In total 18 pairs with no cache, 7 with it.
+quote Only the NEW token's K, V are computed and appended to cache
+paint k[0..5] green
+paint k[6] gold
+then fill yes 7/18
+count yes 6..7 "# pairs computed"
+expect 1 k gold "KV"
+expect 6 k green "KV"

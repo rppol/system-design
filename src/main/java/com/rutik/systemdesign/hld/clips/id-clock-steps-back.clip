@@ -1,0 +1,72 @@
+# Unique IDs: what if the clock runs backwards?
+writer clips-01
+page hld/case_studies/design_distributed_unique_id.md
+stage 3 2.7 84
+k clock 1,1 purple "clock" "5000 ms"
+g fingerprint 2.3,1 gold beside "worker 7" "makes IDs"
+o cells 2,2.3 grey "_ _ _ _" side=82 below "ID: time, worker, counter"
+c text 2,2.95 ""
+
+> Each ID joins the time in ms, a worker number and a counter.
+quote ts  = currentTimeMillis() - CUSTOM_EPOCH_MS
+quote seq = per-millisecond sequence (0-4095)
+example 5000 4998 4900 7 clock values and a worker number for this clip
+send k g "5000"
+then send g o[0]
+then set o[0] "5000-7-0"
+
+> Two IDs in one millisecond? The counter keeps them apart.
+quote if (now == lastTimestamp) { sequence = (sequence + 1) & SEQUENCE_MASK;
+send k g "5000"
+then send g o[1]
+then set o[1] "5000-7-1"
+expect 1 o "5000-7-1"
+
+> The clock steps back to 4998. A new time restarts the counter.
+quote in the same millisecond it added 1 to the sequence, and for any other value it restarted the sequence at 0
+set k "4998 ms"
+paint k red
+then send k g "4998"
+then send g o[2]
+then set o[2] "4998-7-0"
+
+> Then 5000 comes again, with counter 0. Now two IDs are the same.
+quote it went through timestamps that it had **already used**, each from sequence 0
+set k "5000 ms"
+then send k g "5000"
+then send g o[3]
+then set o[3] "5000-7-0"
+then paint o[0]+o[3] red
+expect 2 o red "5000-7-0"
+
+> Go back. With a check, the worker waits when the clock is behind.
+quote if (now < lastTimestamp) {
+quote now = spinUntil(lastTimestamp + 1);
+math 5000 + 1 = 5001
+set o[2..3] ""
+paint o[0]+o[3] grey
+set k "4998 ms"
+then send k g "4998"
+then set g "waits"
+set c "the last ID has 5000, and this code waits for 5001"
+
+> At 5001 it makes the next ID. No other ID has this time.
+quote now = spinUntil(lastTimestamp + 1);
+set k "5001 ms"
+paint k purple
+set c ""
+then send k g "5001"
+then set g "makes IDs"
+send g o[2] green
+then set o[2] "5001-7-0"
+paint o[2] green
+expect 1 o green "5001-7-0"
+
+> Is it behind by more than a set limit, here 5 ms? Then it gives an error.
+quote private static final long MAX_BACKWARD_DRIFT_MS = 5L;
+quote The limit is there because a wait holds every caller
+set k "4900 ms"
+paint k red
+then send k g "4900"
+then set g "error: no ID"
+set c "a long wait would hold every caller"

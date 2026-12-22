@@ -1,0 +1,95 @@
+# asyncio: why one slow job freezes every user
+writer clips-01
+page python/asyncio_and_event_loop/event_loop_internals.md
+stage 3 3 92
+a browser 0.85,0.95 orange "user A"
+b browser 0.85,1.95 "user B"
+c browser 0.85,2.95 "user C"
+l arrows-clockwise 2.6,0.95 gold h=50 "event loop" "one thread"
+q cells 2.55,2.35 grey "_ _ _ _ _ _" side=30 "what the thread runs, in order"
+n text 2.55,2.85 ""
+
+> One thread runs one job at a time. A asks for a long job.
+quote Only one callback or coroutine step runs at a time.
+send a l "long job" orange
+then set l "busy with A"
+set q[0] "A"
+paint q[0] orange
+
+> B and C ask too, but the loop cannot stop A. Nobody reads their requests.
+quote There is no preemption within a single callback.
+quote holds Phase 4 open indefinitely and the next tick's `select()` is never reached
+send b+c l "request" wait
+set q[1] "A"
+paint q[1] orange
+then set q[2] "A"
+paint q[2] orange
+then set q[3] "A"
+paint q[3] orange
+expect 4 q orange "A"
+
+> B and C get their answers only when all of A is done. That is the freeze.
+quote With no `sleep(0)` the callback waited until A was done.
+send l a "answer" green
+then set l "one thread"
+set q[4] "B"
+paint q[4] blue
+send l b "answer" green
+then set q[5] "C"
+paint q[5] blue
+send l c "answer" green
+expect 4 q orange "A"
+expect 2 q blue
+
+> Start again. One fix: A pauses often, with await asyncio.sleep(0).
+quote insert `await asyncio.sleep(0)` every N iterations
+quote part 1 of A runs          the requests of B and C arrive
+set q[0..5] ""
+paint q[0..5] grey
+send a l "long job" orange
+then set l "busy with A"
+set q[0] "A"
+paint q[0] orange
+then send b+c l "request" wait
+then set l "A pauses"
+expect 1 q orange "A"
+
+> At the pause, A goes back in line first. Then the loop finds B and C.
+quote A awaits sleep(0)         _ready = [A]
+quote select() finds B and C    _ready = [A, read B, read C]
+set q[1] "A"
+set n "letters in grey boxes wait in line"
+then set q[2] "B"
+set q[3] "C"
+expect 1 q orange "A"
+
+> A runs once more, then B and C. Here each gets its answer on its first turn.
+quote the drain runs            part 2 of A, then read B, then read C
+quote A plain `add_reader` or `data_received` callback can answer in that drain.
+quote re-added to `_ready` via `call_soon`, so it runs on the *next* `_run_once()` call
+set l "busy with A"
+paint q[1] orange
+then
+then set l "A pauses"
+set q[4] "A"
+then paint q[2] blue
+link l b "answer" green
+send l b green
+then paint q[3] blue
+link l c "answer" green
+send l c green
+expect 2 q orange "A"
+expect 2 q blue
+
+> A runs the rest. It is the same work, but B and C did not wait for all of it.
+quote it runs on the *next* `_run_once()` call
+set n ""
+set l "busy with A"
+paint q[4] orange
+then set q[5] "A"
+paint q[5] orange
+then
+then send l a "answer" green
+set l "one thread"
+expect 4 q orange "A"
+expect 2 q blue

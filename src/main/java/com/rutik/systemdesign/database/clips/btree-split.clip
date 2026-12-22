@@ -1,0 +1,55 @@
+# B+tree: what if a full page gets one more key?
+writer clips-01
+page database/storage_engines_internals/storage_engines_internals.md
+example 1 2 the numbers of the two pages
+stage 2 2.6 88
+P cells 1.5,0.95 grey "... link _ _ ..." side=50 "parent page: links to the pages below"
+L cells 1,2.09 grey "_ _ _ _ _" side=28 below "page 1"
+R cells 2,2.09 grey hidden "_ _ _ _ _" side=28 below "page 2"
+a cells 0.822,2.09 blue "10 20 30" side=28
+b cells 1.267,2.09 blue "40 50" side=28
+n cells 1.5,2.84 orange hidden "35" side=28
+link P[1] a[2]
+
+> A B+tree keeps its keys in order, in pages of a fixed size.
+quote Before insert (page full): ``` [10, 20, 30, 40, 50]
+expect 5 a+b blue
+
+> Page 1 is full, but the new key 35 must go between 30 and 40.
+quote After insert of 35 (page split):
+show n
+set L "page 1: full"
+
+> So page 1 splits. 40 and 50 move to a new page.
+quote Write new sibling page
+show R
+then move b 1.733,2.09
+set L "page 1"
+
+> Now there is room. 40 and 50 move right, and 35 goes in before them.
+quote [10,20,30]    [35,40,50]
+move b 1.911,2.09
+then move n R[0]
+
+> The parent gets a copy of key 30, and a link to page 2 beside it.
+quote Parent: [... 30 ...]
+quote Write updated parent page (pointer addition)
+set P "parent page: a link before and after each key"
+set P[2] "30"
+paint P[2] blue
+then set P[3] "link"
+link P[3] R[2]
+expect 1 P blue "30"
+expect 2 P grey "link"
+
+> A search for 35 takes the link after 30, because 35 is above 30.
+quote [10,20,30]    [35,40,50]
+paint P[3] orange
+then send P[3] R[2] orange
+
+> One new key cost at least three page writes: both pages and the parent.
+quote Disk: 2-3 additional page writes for split
+paint P[3] grey
+set L "page 1: written"
+set R "page 2: written"
+set P "parent page: written"

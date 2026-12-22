@@ -161,7 +161,7 @@ Engineers conflate all three constantly, and the conflation is expensive: it pro
 
 **Congestion control**:
 - Slow start: begin with cwnd=10 MSS on Linux (RFC 6928; MSS is the max segment size, typically 1460 B), double per RTT
-- Congestion avoidance (AIMD): once cwnd exceeds ssthresh, increase by 1 MSS per RTT; on packet loss, cut to half of the data in flight
+- Congestion avoidance (AIMD): once cwnd exceeds ssthresh, increase by 1 MSS per RTT; on packet loss, Reno cuts to half of the data in flight and CUBIC to 0.7 of cwnd
 - Modern: CUBIC (default Linux), BBR (Google, latency-based)
 
 ```mermaid

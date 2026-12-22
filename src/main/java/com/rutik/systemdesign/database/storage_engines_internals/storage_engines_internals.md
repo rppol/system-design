@@ -355,6 +355,8 @@ Every write is durable in the WAL before it lands in the ~64MB in-memory MemTabl
 
 ### B+Tree Page Split
 
+<!-- clip btree-split -->
+
 ```
 Before insert (page full):
 [10, 20, 30, 40, 50]

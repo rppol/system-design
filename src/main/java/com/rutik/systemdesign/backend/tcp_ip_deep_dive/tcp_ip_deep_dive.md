@@ -192,6 +192,8 @@ high-BDP links: the buffer *is* the window, and the window *is* the throughput.
 
 ### Slow Start & Congestion Avoidance
 
+<!-- clip tcp-congestion-window -->
+
 The diagram shows TCP Reno. CUBIC, the Linux default, has the same states with other numbers, compared in the table below it.
 
 ```mermaid

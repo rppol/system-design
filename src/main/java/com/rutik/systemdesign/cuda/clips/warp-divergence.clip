@@ -1,0 +1,83 @@
+# GPU warp: what does an if statement cost?
+writer clips-01
+page cuda/warps_and_simt_execution/warps_and_simt_execution.md
+example 0..31 the numbers of the lanes
+stage 1 2.65 84
+w cells 0.91,1.33 blue "0 1 2 3 4 5 6 7|8 9 10 11 12 13 14 15|16 17 18 19 20 21 22 23|24 25 26 27 28 29 30 31" side=30 tall=22 "one warp: 32/32 lanes active"
+pa text 1.32,1.02 left hidden "path A"
+pb text 1.32,1.64 left hidden "path B"
+pc text 1.32,1.79 left hidden "path B"
+c text 1,2.17 "each lane runs one thread"
+nl text 0.73,2.53 right "no if"
+yl text 0.73,2.9 right "with an if"
+n cells 1.02,2.53 grey "_ _" side=86 tall=24
+y cells 1.02,2.9 grey "_ _" side=86 tall=24
+
+> An NVIDIA GPU runs 32 threads as one warp: one instruction for all lanes.
+quote Warp = 32 threads, fixed, queryable via `warpSize`.
+quote The warp scheduler issues a single instruction for the warp
+then set n[0] "one pass"
+paint n[0] blue
+expect 32 w blue
+
+> An if splits them: lanes 0-15 need path A, lanes 16-31 path B.
+quote br -->|"lanes 0-15"| pathA["Pass 1: Path A<br/>16/32 active"]
+quote br -->|"lanes 16-31"| pathB["Pass 2: Path B<br/>16/32 active"]
+set c "the predicate (the if test) diverges"
+paint w[0..15] green
+paint w[16..31] orange
+show pa+pb
+expect 16 w green
+expect 16 w orange
+
+> One instruction serves one path. Pass 1 runs A, so B must wait.
+quote pass 1: issue path-A instructions -- 16 lanes execute,  16 lanes idle
+set c "B holds its state and waits"
+dim w[16..31]+pb
+set w "one warp: 16/32 lanes active"
+then set y[0] "pass 1: A"
+paint y[0] green
+expect 16 w green
+expect 0 w orange
+
+> Pass 2 runs path B. Now the lanes of A wait.
+quote pass 2: issue path-B instructions -- 16 lanes execute,  16 lanes idle
+set c "A holds its state and waits"
+dim w[0..15]+pa
+show w[16..31]+pb
+then set y[1] "pass 2: B"
+paint y[1] orange
+expect 16 w orange
+expect 0 w green
+
+> Then the lanes join again. The split cost two passes, not one.
+quote Reconvergence restores full-warp execution.
+quote Reconverge<br/>point
+quote Warp: 32/32<br/>active again
+set c "reconverge point: all lanes run together"
+show w[0..15]
+hide pa+pb
+paint w[0..31] blue
+set w "one warp: 32/32 lanes active again"
+expect 32 w blue
+
+> Is only one lane on path B? That still costs two passes.
+quote lopsided      31 /  1     31, 1                  2        32         50.000 %
+set c "31 lanes on path A, 1 lane on path B"
+show pa+pc
+paint w[0..30] green
+paint w[31] orange
+set w "one warp: 31 lanes active, then 1"
+expect 31 w green
+expect 1 w orange
+
+> If all lanes take the same path, this if costs no second pass.
+quote uniform (no divergence)   32                     1        32        100.000 %
+set c "all 32 lanes on path A"
+set w "one warp: 32/32 lanes active"
+hide pc
+paint w[31] green
+set y[1] ""
+paint y[1] grey
+expect 32 w green
+expect 1 y green

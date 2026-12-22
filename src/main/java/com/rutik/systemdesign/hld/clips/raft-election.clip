@@ -1,0 +1,59 @@
+# Raft: who leads when the leader dies?
+writer clips-01
+page hld/consensus_algorithms/consensus_algorithms.md
+stage 3 3 104
+A server 2,0.85 gold "A" "leader"
+B server 0.98,1.65 "B" "follower"
+C server 3.02,1.65 "C" "follower"
+D server 1.3,2.75 "D" "follower"
+E server 2.7,2.75 "E" "follower"
+
+> Five servers: A leads, four follow. Its heartbeats say "I am here".
+quote the Leader sends empty `AppendEntries` at an interval well inside the election timeout
+quote Initial state - all Followers, term=1
+send A B+C+D+E
+expect 4 B+C+D+E blue "follower"
+
+> A crashes. The others only see that the heartbeats stop.
+quote Each Follower resets its election timer on receipt, so a healthy leader is never challenged.
+fail A
+set A "crashed"
+
+> Each waits a random time, so they do not all ask for votes at once.
+quote Randomized timeouts make simultaneous elections rare.
+quote On election timeout (randomized 150
+example 160 220 250 290 wait times inside the 150 to 300 ms of the page
+set B "waits 160 ms"
+set C "waits 250 ms"
+set D "waits 290 ms"
+set E "waits 220 ms"
+
+> B is first. It opens term 2, a new election, and asks for votes.
+quote a Follower becomes a Candidate, increments its term, votes for itself
+quote RequestVote(term=2)
+paint B orange
+set B "candidate, term 2"
+set C+D+E "follower"
+then send B C+D+E "vote?"
+send B A lost
+
+> C and D say yes first. With its own vote, B has 3 of 5.
+quote quorum  = floor(5/2) + 1 = 2 + 1 = 3
+send C+D B "yes" green
+then set B "3 votes of 5"
+
+> 3 of 5 is a majority, so B leads term 2.
+quote The first Candidate to reach a quorum wins.
+quote quorum reached, Leader elected term=2
+paint B gold
+set B "leader, term 2"
+then send B C+D+E
+send B A lost
+
+> A comes back with the old term 1, sees term 2 and follows B.
+quote any node that sees a higher term reverts to Follower immediately
+heal A blue
+set A "term 1"
+then send B A+C+D+E
+then set A "follower, term 2"
+expect 4 A+C+D+E blue

@@ -499,6 +499,8 @@ stateDiagram-v2
 
 ### 4.3 Clock Skew Handling and NTP
 
+<!-- clip id-clock-steps-back -->
+
 Every Snowflake-family generator's correctness depends on one invariant: **`System.currentTimeMillis()` on a given node never produces a value smaller than a previously-observed value used to mint an ID, except by an amount the generator explicitly tolerates.** Real clocks violate this invariant in two distinct ways, and the operational response differs:
 
 | Clock Behavior | Cause | Typical Magnitude | Generator Response |

@@ -1,0 +1,46 @@
+# Replication lag: why a comment can vanish
+writer clips-01
+page book/designing_data_intensive_applications/05_replication/05_replication.md
+stage 3 3 92
+w pencil-simple 1,0.95 teal "new comment"
+l leader-db 3,0.95 gold "leader" "old data"
+f1 replica-db 1,2.2 "follower 1" "old data"
+f2 replica-db 3,2.2 orange "follower 2" "old data"
+u user 2,2.95 purple "you" ""
+example 1 2 the names of the two followers
+
+> Someone writes a comment. All writes go to the leader first.
+quote all writes go to it
+send w l "write"
+then set l "has it"
+
+> The followers copy the leader. Follower 1 is quick, follower 2 is late.
+quote a more-lagging follower
+send l f1 "copy"
+send l f2 "copy" late
+then set f1 "has it"
+
+> You read from follower 1, and you see the comment.
+quote a first read hits an up-to-date follower (showing a new comment)
+send f1 u green
+
+> You reload. Now follower 2 answers, and the comment is gone.
+quote a second read hits a more-lagging follower (the comment disappears)
+send f2 u red
+
+> Nothing was lost. You went back in time, to older data.
+quote moving backward in time
+set u "sees old data"
+
+> One fix: each user always reads from the same follower.
+quote routing each user consistently to the same replica
+set u ""
+send f1 u green
+then send f1 u green
+
+> Follower 2 gets it later. You never go back in time: monotonic reads.
+quote **Monotonic reads** guarantees
+quote guarantees a user never sees data move *backward* in time
+arrive l f2
+then set f2 "has it"
+send f1 u green

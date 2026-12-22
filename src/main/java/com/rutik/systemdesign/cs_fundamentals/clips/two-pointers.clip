@@ -1,0 +1,60 @@
+# Two pointers: find two numbers that add up to 3
+writer clips-01
+page cs_fundamentals/dsa_patterns/two_pointers.md
+stage 1 1.95 88
+a cells 1,0.95 blue "-4 -1 0 1 2 3" side=40 "sorted numbers"
+L mark a[0] orange hidden "left"
+R mark a[5] green hidden "right"
+s text 1,1.9 "6 numbers make 15 pairs"
+r text 1,2.2 ""
+
+> Find a pair with the sum 3. There are 15 pairs to try.
+quote [ -4, -1,  0,  1,  2,  3 ]
+math 6 * 5 / 2 = 15
+expect 6 a blue
+
+> The numbers are in order. Start with the smallest and the largest: sum -1.
+quote L=0, R=5 -> sum = -1 (too small) -> L++
+show L+R
+paint a[0] orange
+paint a[5] green
+set s "-4 + 3 = -1"
+
+> -4 + 3 is too small, and 3 is the largest number. So drop -4. Next sum: 2.
+quote L=1, R=5 -> sum =  2 (too small) -> L++
+quote need a bigger sum -> move left pointer right
+quote need a smaller sum -> move right pointer left
+set s ""
+set r "too small: move the left mark, too large: the right"
+dim a[0]
+move L a[1]
+then paint a[1] orange
+set s "-1 + 3 = 2"
+expect 1 a orange "-1"
+
+> -1 + 3 is too small too. So drop -1 for the same reason. Next sum: 3.
+quote L=2, R=5 -> sum =  3 (== target) -> record, move both
+set s ""
+dim a[1]
+move L a[2]
+then paint a[2] orange
+set s "0 + 3 = 3"
+expect 1 a orange "0"
+
+> Found after 3 checks. Each miss removed one number for good.
+quote -> sum =  3 (== target) -> record
+paint a[2]+a[5] gold
+set s "0 + 3 = 3, found with 3 checks"
+set r ""
+expect 2 a gold
+
+> Do you need every pair? Then go on: move both marks. 1 + 2 is 3 too.
+quote (== target) -> record, move both
+set s ""
+move L a[3]
+move R a[4]
+then paint a[3]+a[4] teal
+set s "0 + 3 = 3 and 1 + 2 = 3"
+math 1 + 2 = 3
+expect 2 a gold
+expect 2 a teal

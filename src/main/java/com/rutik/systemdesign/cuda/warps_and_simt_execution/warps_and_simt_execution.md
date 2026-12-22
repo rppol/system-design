@@ -183,6 +183,7 @@ Caption: swapping to Warp B costs the scheduler no saved/restored state (both wa
 
 ### Divergent Branch: Serialize Then Reconverge
 
+<!-- clip warp-divergence instead -->
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold

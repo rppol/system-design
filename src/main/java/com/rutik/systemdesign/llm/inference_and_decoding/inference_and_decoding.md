@@ -229,6 +229,8 @@ Notice all three cut points differ on the *same* distribution: 4, 2, and 5 token
 
 ### 4.3 KV Cache — Internals & Memory
 
+<!-- clip kv-cache -->
+
 The KV cache stores the K and V tensors computed during prefill so that decode only computes K/V for the *new* token and attends over the cached rest. Over n tokens, this cuts the K/V computations from O(n²) to O(n). Attention still reads every cached pair, which is O(n) per token and O(n²) over the whole response (see Section 4.7 for the Q/K/V asymmetry that makes this possible).
 
 **Canonical memory formula:**

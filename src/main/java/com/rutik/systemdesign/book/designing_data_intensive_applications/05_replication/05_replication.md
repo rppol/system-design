@@ -180,6 +180,8 @@ make all their reads from the leader.
 
 ### Monotonic reads
 
+<!-- clip monotonic-reads -->
+
 A user reads from an up-to-date follower (sees new data), then a later read hits a more-lagging
 follower (data *disappears* — moving backward in time). **Monotonic reads** guarantees you never
 see time go backward: a weaker guarantee than strong consistency but stronger than eventual.
