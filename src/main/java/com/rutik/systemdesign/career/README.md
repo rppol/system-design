@@ -34,8 +34,16 @@ The build reads the pages and their order from the links in this list.
 - [SRE, DevOps, and platform: new graduate](sre/entry.md)
 - [SRE, DevOps, and platform: new graduate to mid](sre/mid.md)
 - [SRE, DevOps, and platform: mid to senior](sre/senior.md)
+- [GPU: new graduate](gpu/entry.md)
+- [GPU: new graduate to mid](gpu/mid.md)
+- [GPU: mid to senior](gpu/senior.md)
 - [Forward deployed engineer](side/forward_deployed.md)
 - [Mobile](side/mobile.md)
+- [MLOps and ML platform](side/mlops.md)
+- [Data engineer](side/data.md)
+- [Security engineer](side/security.md)
+- [Trading and payments](side/trading.md)
+- [Embedded](side/embedded.md)
 - [Staff](top/staff.md): one page for every track
 - [Principal](top/principal.md)
 

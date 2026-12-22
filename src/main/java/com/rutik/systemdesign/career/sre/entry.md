@@ -1,0 +1,129 @@
+# SRE, DevOps, and platform: new graduate
+
+You finished the base, or you come from another track. At the end, you can rebuild a server and find a fault aloud. We estimate 300 to 600 hours: 95 in the tasks below, the rest in practice.
+
+**Every week until "Coding, new graduate" passes** (6 hours): solve four new problems and repeat two that you missed. Follow the [study plan](../../cs_fundamentals/dsa_patterns/study_plans.md).
+
+## Three names
+
+| Name | The work | More weight in interviews |
+|---|---|---|
+| SRE | Uptime and outages | Linux, networks, troubleshooting |
+| DevOps | Releases and cloud setup | Kubernetes, Terraform, CI/CD |
+| Platform | Internal tools for engineers | Code, tools, design |
+
+This split is from one guide. Companies mix the names, so read the duties.
+
+## Server that you can rebuild
+
+`sre-box` build, AI on, needs a network
+
+Pass when all three are true:
+
+- You deleted the server, and one command built it again with its data in 15 minutes.
+- It was online for 14 days with a check each minute, and you know the cause of each failure.
+- You explained the path from address to process to an engineer for 20 minutes, without AI.
+
+Tasks:
+
+1. **Serve one page** (13 hours): a program that saves notes, behind nginx, in a [Multipass](https://canonical.com/multipass/docs/latest/how-to-guides/install-multipass/) machine on your laptop, with 1 GB of memory. Ask an engineer now for the 20 minutes.
+2. **Explain each layer** (12 hours): command output for the name, the connection, the process, and its open files. Read [Networking: Diagnosing DNS](../../devops/networking_for_devops/networking_for_devops.md) and [Linux: Inspecting a process](../../devops/linux_and_os_fundamentals/linux_and_os_fundamentals.md).
+3. **Write it as code** (15 hours): one Ansible file, and a second run that changes nothing. Read [Configuration: Ansible playbook](../../devops/configuration_management/configuration_management.md).
+4. **Delete it** (8 hours): a new server with the old notes. Read [Shell: the empty backups](../../devops/shell_scripting_and_automation/shell_scripting_and_automation.md).
+5. **Put it online** (14 hours): a public server, and another that checks it. The [Google Cloud trial](https://docs.cloud.google.com/free/docs/free-cloud-features) gives 300 US dollars for 90 days, and asks for a card. Do not upgrade, and delete the project afterwards.
+
+## Script on a large log
+
+`sre-script` timed, 45 minutes, AI off
+
+Pass when both are true on two days:
+
+- You ran it only in the last ten minutes. At Google and Meta you cannot run it, says one guide.
+- The answer is right on a log of 1 GB with broken lines, with less than 100 MB of memory.
+
+Tasks:
+
+1. **Make the log** (3 hours): a program that writes the lines and counts the right answers.
+2. **Do six with the clock** (11 hours): six scripts, such as the busiest addresses, errors in each minute, and equal files. Read [The Missing Semester: shell](https://missing.csail.mit.edu/2026/course-shell/).
+
+## Broken server, aloud
+
+`sre-fault` timed, 30 minutes, AI off
+
+Pass when all three are true on three days:
+
+- You named the cause, and `answer.txt` agrees.
+- The recording has what you expected before each command, and what you saw.
+- The server answers `ok` again.
+
+Tasks:
+
+1. **Do six rounds** (10 hours): six recordings on the server below, and the slowest step of each.
+2. **Get other faults** (3 hours): eight new ones in `break.sh`, from a friend or an AI tool. Do not look.
+3. **Repair other servers** (6 hours): five from [SadServers](https://sadservers.com/scenarios). "Saint John" needs no account, and "Cordoba" an email address.
+
+## Setup for the broken server
+
+The container took 17 MB of memory and 360 MB of disk here. Docker Desktop, free for personal use, needs a Mac with 4 GB, or Windows with 8 GB and WSL.
+
+```bash
+mkdir outage && cd outage
+cat > app.py <<'END'
+from http.server import *
+class App(BaseHTTPRequestHandler):
+    def do_GET(self):
+        with open("/data/visits", "a") as f:
+            f.write(self.path.ljust(4096))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"ok\n")
+ThreadingHTTPServer(("", 9000), App).serve_forever()
+END
+cat > Dockerfile <<'END'
+FROM debian:13
+RUN apt-get update && apt-get install -y nginx python3 procps lsof iproute2 curl
+COPY app.py /
+CMD echo "server { listen 80; location / { proxy_pass http://app:9000; proxy_read_timeout 5; proxy_connect_timeout 5; } }" > /etc/nginx/sites-enabled/default; nginx; python3 /app.py 2> /var/log/app.log & sleep infinity
+END
+cat > break.sh <<'END'
+faults=(
+"pkill -STOP python3"
+"echo 10.9.9.9 app > /etc/hosts; nginx -s reload"
+"sed -i s/9000/9001/ /etc/nginx/sites-enabled/default; nginx -s reload"
+"head -c 40M /dev/zero > /data/core"
+"nginx -s stop"
+)
+f=${faults[RANDOM % 5]}
+echo "$f" > answer.txt
+docker restart -t 0 outage
+sleep 2
+docker exec -d outage bash -c "$f"
+END
+docker build -t outage .
+docker run -d --name outage --add-host app:127.0.0.1 --tmpfs /data:size=32m -p 127.0.0.1:8080:80 outage
+```
+
+1. To reset and break it, run `bash break.sh`. The cause is in `answer.txt`.
+2. To test it, run `curl -m 7 localhost:8080`. `ok` is healthy. To work inside, run `docker exec -it outage bash`.
+3. To remove it, run `docker rm -f outage; docker rmi outage`, and delete the folder.
+
+## The same in every track
+
+- [Coding, new graduate](../base/rounds.md): `coding-entry`
+- [Stories, new graduate](../base/rounds.md): `stories-entry`
+- [Mock, new graduate](../base/rounds.md): `mock-entry`
+
+## When to apply
+
+1. Apply for backend posts too, and do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md). In one count, 2.9% of platform posts were for entry or junior level, the lowest share.
+2. Start after "Delete it" and one passed coding day.
+3. Look at support jobs. One person went from help desk to Google SRE in five years.
+
+## Sources
+
+- [The three names](https://www.designgurus.io/blog/devops-vs-sre-vs-platform-engineer-interview) (guide that sells a course, 2026-12)
+- [Google](https://prepfully.com/interview-guides/google-site-reliability-engineer.md) and [Meta](https://prepfully.com/interview-guides/meta-production-engineer.md) rounds (guide, 2026-12)
+- [Entry level posts](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)
+- [Help desk to SRE](https://dev.to/tseknet/help-desk-intern-to-sre-google-in-five-years-j8d) (one report of 2020, 2026-12)
+
+Next: [SRE: new graduate to mid](mid.md)
