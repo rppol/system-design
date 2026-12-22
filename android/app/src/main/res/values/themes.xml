@@ -7,4 +7,7 @@
         <item name="android:statusBarColor">@color/ground</item>
         <item name="android:navigationBarColor">@color/ground</item>
     </style>
+    <style name="Theme.SDDaily.Black">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>
