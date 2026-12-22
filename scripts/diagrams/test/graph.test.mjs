@@ -243,3 +243,27 @@ test("a chain with labels folds into rows, a chain with a loop does not", async 
   assert.deepEqual((await edges(r.svg)).length, 8);
   assert.ok((await draw(chain + "\nState8 --> State0: again", "RIGHT", 900)).w > 1000);
 });
+
+const LIST = ["parallel_patterns_reduction_and_scan", "shared_memory", "warp_level_primitives_and_groups"];
+const rows = (svg) => inPage(svg, (root) => [...root.querySelectorAll("[data-n=a] tspan")].map((t) => ({ s: t.textContent, y: +t.getAttribute("y") })));
+
+test("an authored line stays whole when the view still fits", async () => {
+  const src = `flowchart TD\na["${LIST.join("<br/>")}"] --> b[Next]`, r = await draw(src);
+  assert.deepEqual((await rows(r.svg)).map((t) => t.s), LIST);
+  assert.ok(r.w * 0.93 <= 358, `${r.w}`);
+});
+
+test("a list with a wrapped line keeps its authored lines apart", async () => {
+  const list = [...LIST, "one_very_long_module_name_that_cannot_stand_on_a_single_line_of_a_phone"];
+  const r = await draw(`flowchart TD\na["${list.join("<br/>")}"] --> b[Next]`), t = await rows(r.svg);
+  assert.ok(t.length > list.length);
+  assert.ok(LIST.every((s) => t.some((x) => x.s === s)));
+  const starts = list.map((s) => t.findIndex((x) => s.startsWith(x.s)));
+  t.slice(1).forEach((x, i) => assert.equal(Math.round(x.y - t[i].y), starts.includes(i + 1) ? 26 : 21, x.s));
+  assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
+});
+
+test("a name without spaces stays whole when the view still fits", async () => {
+  const name = "cross_vendor_gpu_concept_map", r = await draw(`flowchart TD\na[${name}] --> b[Next]`);
+  assert.match(r.svg, new RegExp(`>${name}<`));
+});

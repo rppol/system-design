@@ -20,8 +20,8 @@
 
   let last = {};   // one source is drawn at several widths in a row
   window.DIA_graph = async (src, { dir, width, id }) => {
-    if (last.src !== src) last = { src, m: { ...scopes(await read(src)), seen: new Map(), laid: new Map() } };
-    const d = await fit(last.m, null, dir, width);
+    if (last.src !== src) last = { src, m: { ...scopes(await read(src)), laid: new Map() } };
+    const d = await unbroken(last.m, dir, width);
     seat(d);
     return { svg: await paint(d, id), cost: Math.ceil(d.cost), w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.edges.some((e) => e.tags.length) || d.nodes.some((n) => n.node.shape === "class" || n.node.shape === "note") ? EDGE : d.groups.some((g) => g.lines.length) ? TITLE : NODE };
   };
@@ -103,6 +103,30 @@
   const CROSS = { RIGHT: "DOWN", LEFT: "DOWN", DOWN: "RIGHT", UP: "RIGHT" };
 
   // The best drawing of one scope for a width: its unlinked parts side by side in rows.
+  // The best layout, then again with each authored line whole that the width allows.
+  async function unbroken(m, dir, width) {
+    const lay = () => { m.seen = new Map(); return fit(m, null, dir, width); };
+    const broken = () => [...d.nodes, ...d.groups, ...d.edges.flatMap((e) => e.tags)].map((b) => b.lines).filter((l) => l.of);
+    const mend = async (items, room) => {
+      const old = items.map((it) => it.room);
+      for (const it of items) it.room = room;
+      const next = await lay(), fits = (next.w * 0.93 <= width || next.w <= d.w) && next.h < d.h * 1.3;
+      if (fits) d = next; else items.forEach((it, i) => { it.room = old[i]; });
+      return fits;
+    };
+    for (const it of [...m.all.values(), ...m.edges]) it.room = 0;
+    let d = await lay();
+    if (dir === "RIGHT" && d.w * 0.93 > width) return d;   // the reader shows the DOWN view then
+    const all = broken(), tried = new Set();
+    const could = (w) => (w + 2 * PAD) * 0.93 <= width;
+    if (all.length > 1 && all.every((l) => could(l.cut[0]))) await mend(all.map((l) => l.of), Infinity);
+    for (let l; (l = broken().find((b) => !tried.has(b.of)));) {
+      tried.add(l.of);
+      for (const w of l.cut) if (could(w) && await mend([l.of], w)) break;
+    }
+    return d;
+  }
+
   async function fit(m, scope, dir, width) {
     const key = [scope, dir, Math.round(width)].join("\0");
     if (!m.seen.has(key)) m.seen.set(key, (async () => {
@@ -206,7 +230,7 @@
       } else {
         const lines = title(n, Math.min(220, width - 4 * PAD)), least = Math.ceil(longest(lines, TITLE, 500)) + 2 * PAD;
         c = { group: n, lines, children: [], edges: [], layoutOptions: {
-          ...options(dir, plan, false), "elk.padding": `[top=${lines.length ? 12 + lines.length * lead(TITLE) + 10 : PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
+          ...options(dir, plan, false), "elk.padding": `[top=${lines.length ? 12 + tall(lines, TITLE) + 10 : PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
           "elk.nodeSize.constraints": "[MINIMUM_SIZE]", "elk.nodeSize.minimum": dir === "DOWN" ? `(40, ${least})` : `(${least}, 40)`,   // ELK turns a nested box with the direction but not its minimum
         } };
         boxes.set(id, c);
@@ -223,7 +247,7 @@
     const ends = bundles(mine, cells), spine = new Set(plan.dense ? spines(mine) : []);
     mine.forEach((e, k) => {
       const room = plan.tight ? 90 : dir === "RIGHT" ? 120 : plan.room - 20;
-      const tag = (label, layoutOptions) => ({ ...tagSize(wrap(label, EDGE, room)), text: "t", layoutOptions });
+      const tag = (label, layoutOptions) => ({ ...tagSize(label === e.label ? fold(e, EDGE, room) : wrap(label, EDGE, room)), text: "t", layoutOptions });
       const home = boxes.get(e.home);
       if (plan.split && e.label) {   // ELK cannot fold a row at a label, only at a node
         const via = { ...tag(e.label), id: `t${k}`, via: true };
@@ -244,7 +268,7 @@
   }
 
   function framed(n, body) {
-    const lines = title(n, Math.max(body.w, 150)), top = lines.length ? 12 + lines.length * lead(TITLE) + 10 : PAD;
+    const lines = title(n, Math.max(body.w, 150)), top = lines.length ? 12 + tall(lines, TITLE) + 10 : PAD;
     return { id: n.id, group: n, lines, body, top, width: Math.ceil(Math.max(body.w, longest(lines, TITLE, 500))) + 2 * PAD, height: Math.ceil(body.h) + top + PAD };
   }
 
@@ -259,7 +283,7 @@
       const out = { w: box.width, h: foot, entry: body ? 30 : foot / 2, groups: [], nodes: [], edges: [] };
       if (body) { out.groups.push({ ...box, depth: 0 }); add(out, body, PAD, box.top, 1); } else out.nodes.push(box);
       const join = (e, tag, route) => { if (e.i >= 0) out.edges.push({ ...e, tags: e.label ? [tag] : [], routes: [route] }); };
-      const kids = mine.filter((e) => e.from === id).map((e) => ({ e, tag: tagSize(e.label ? wrap(e.label, EDGE, 90) : []) }));
+      const kids = mine.filter((e) => e.from === id).map((e) => ({ e, tag: tagSize(e.label ? fold(e, EDGE, 90) : []) }));
       if (kids.length === 1) {   // an only child stands straight below
         const [{ e, tag }] = kids, y = foot + (e.label ? tag.height + 34 : 28), kid = await block(e.to, space);
         add(out, kid, 0, y);
@@ -314,9 +338,17 @@
     };
   }
 
-  const tagSize = (lines) => ({ lines, width: Math.ceil(longest(lines, EDGE)) + 10, height: lines.length * lead(EDGE) + 4 });
+  // The lines of a label. Authored lines are often a list, so when one of them wraps the others stand 5px apart from it.
+  function fold(item, size, room, weight) {
+    const said = (item.label || " ").split("\n"), keep = said.length > 1 || !/\s/.test(item.label), parts = said.map((s) => wrap(s, size, keep ? Math.max(room, item.room) : room, weight)), lines = parts.flat();
+    if (keep && lines.length > said.length) Object.assign(lines, { of: item, cut: said.filter((s, i) => parts[i].length > 1).map((s) => measure(s, size, weight) + 0.5).sort((a, b) => b - a) });
+    if (said.length > 2 && lines.of) lines.drop = parts.flatMap((p, i) => p.map(() => i * 5));
+    return lines;
+  }
+  const tall = (lines, size) => lines.length * lead(size) + (lines.drop?.at(-1) || 0);
+  const tagSize = (lines) => ({ lines, width: Math.ceil(longest(lines, EDGE)) + 10, height: tall(lines, EDGE) + 4 });
   const longest = (lines, px, weight) => Math.max(0, ...lines.map((l) => measure(l, px, weight)));
-  const title = (g, room) => (g.label ? wrap(g.label, TITLE, room, 500) : []);
+  const title = (g, room) => (g.label ? fold(g, TITLE, room, 500) : []);
 
   // What sits side by side with a group: the levels when the flow runs across, else the fullest level.
   function abreast(m, ids, dir) {
@@ -370,8 +402,8 @@
   function size(n, room, width) {
     const wide = Math.min(width - 60, Math.sqrt(measure(n.label.replace(/\n/g, " "), NODE, 500) * 34));   // long text gets a wide box, not a tall one
     const beside = n.logo && n.shape !== "icon" ? MARK + 8 : 0;
-    const lines = wrap(n.label || " ", NODE, n.shape === "circle" || n.shape === "double" ? Math.min(room, 110) : Math.max(room, wide), 500);
-    const w = Math.ceil(longest(lines, NODE, 500)) + beside, h = lines.length * lead(NODE);
+    const lines = fold(n, NODE, n.shape === "circle" || n.shape === "double" ? Math.min(room, 110) : Math.max(room, wide), 500);
+    const w = Math.ceil(longest(lines, NODE, 500)) + beside, h = tall(lines, NODE);
     switch (n.shape) {
       case "class": {
         const most = Math.max(room, 126) + 40, rows = n.parts.map((p) => p.map((q) => ({ ...q, lines: wrap(q.label, EDGE, most) })));
@@ -384,7 +416,7 @@
       case "start": case "end": return { lines: [], width: 20, height: 20 };
       case "choice": return { lines: [], width: 28, height: 28 };
       case "bar": return { lines: [], width: 70, height: 6 };
-      case "note": { const small = wrap(n.label, EDGE, room); return { lines: small, width: Math.ceil(longest(small, EDGE)) + 24, height: small.length * lead(EDGE) + 16 }; }
+      case "note": { const small = fold(n, EDGE, room); return { lines: small, width: Math.ceil(longest(small, EDGE)) + 24, height: tall(small, EDGE) + 16 }; }
       case "diamond": return { lines, width: w + 60, height: h + 28 };
       case "hexagon": return { lines, width: w + 48, height: h + 22 };
       case "slant": case "subroutine": return { lines, width: w + 48, height: h + 22 };
@@ -440,7 +472,7 @@
     const under = (x, y) => { const g = d.groups.filter((b) => x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height).at(-1); return g ? tone(g) : INK.ground; };
     d.groups.sort((a, b) => a.depth - b.depth);
     const arrow = `${id}a`, at = new Map(d.nodes.map((n) => [n.id, n]));
-    const names = d.groups.filter((g) => g.lines.length).map((g) => ({ x0: g.x + PAD - 5, x1: g.x + PAD + longest(g.lines, TITLE, 500) + 5, y0: g.y + 10, y1: g.y + 14 + g.lines.length * lead(TITLE) }));
+    const names = d.groups.filter((g) => g.lines.length).map((g) => ({ x0: g.x + PAD - 5, x1: g.x + PAD + longest(g.lines, TITLE, 500) + 5, y0: g.y + 10, y1: g.y + 14 + tall(g.lines, TITLE) }));
     const lines = d.edges.map((e) => edgeSvg(e, at, arrow, names, under)), tags = d.edges.flatMap((e) => e.tags.map((t) => ({ ...t, i: e.i })));
     const parts = [
       ...d.groups.map(groupSvg),
@@ -458,7 +490,7 @@
 
   function groupSvg(b) {
     const { id, hue } = b.group, { lines } = b;
-    const title = lines.length ? text(lines, b.x + PAD, b.y + 12 + (lines.length * lead(TITLE)) / 2, TITLE, HUES[hue]?.[0] || INK.groupTitle, { weight: 500, anchor: "start" }) : "";
+    const title = lines.length ? text(lines, b.x + PAD, b.y + 12 + tall(lines, TITLE) / 2, TITLE, HUES[hue]?.[0] || INK.groupTitle, { weight: 500, anchor: "start" }) : "";
     return `<g data-g="${esc(id)}">${rect(b.x, b.y, b.width, b.height, 16, tone(b))}${title}</g>`;
   }
 
@@ -495,7 +527,7 @@
       case "double": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2)}" fill="${fill}"/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2 - 5)}" ${seam}/>`; break;
       case "cylinder": shape = `<path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 1 ${num(w)} 0v${num(h - 16)}a${num(w / 2)} 8 0 0 1 ${num(-w)} 0z" fill="${fill}"/><path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 0 ${num(w)} 0" ${seam}/>`; cy += 5; break;
       case "subroutine": shape = rect(x, y, w, h, 10, fill) + `<path d="M${num(x + 11)} ${num(y)}v${num(h)}M${num(x + w - 11)} ${num(y)}v${num(h)}" ${seam}/>`; break;
-      case "icon": shape = rect(x, y, w, h, 10, fill) + await logo(n, x + w / 2, y + 12 + LOGO / 2, LOGO, id); cy = y + h - 12 - (lines.length * lead(NODE)) / 2; break;
+      case "icon": shape = rect(x, y, w, h, 10, fill) + await logo(n, x + w / 2, y + 12 + LOGO / 2, LOGO, id); cy = y + h - 12 - tall(lines, NODE) / 2; break;
       default: shape = rect(x, y, w, h, n.shape === "stadium" ? Math.min(h / 2, 22) : 10, fill);
     }
     let mid = x + w / 2;
