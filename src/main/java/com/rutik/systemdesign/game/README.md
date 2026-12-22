@@ -177,13 +177,15 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
 - **Think-first recall** — §12 interview answers collapse behind "Show answer" buttons
   (active recall while reading); "Reveal all" on the heading, an `Answers` toggle in the
   Aa popover (`sd_reader_recall`), and in-page find auto-reveals answers containing a match.
-- **Continue your path** — module pages end with up to three cards (next unread in the
-  study order, graph-related modules, resume last read), each in its target section's hue;
-  they animate in quietly the first time the page is read to the end.
-- **Comfort + deep links** — drag-resize, fullscreen, collapsible index + module tree,
-  reading-progress bar, `A−`/`A+` font, Aa typography popover, back-to-top, working
-  cross-links, hover-to-copy heading anchors, an interactive pan/zoom **diagram
-  lightbox**, and `#/reader/<path>` deep links.
+- **Page end** — module pages end with plain links: the next topic, related topics, the
+  last page read, and the previous topic.
+- **Bars** — the top bar has the topic list, the title (opens the contents), find, `Aa` and
+  close. `Aa` holds text size, font, width, answers, summaries, diagram direction and full
+  screen. A closed contents list shows as a rail with one tick per section. A pane below
+  35rem gets a bottom bar, and both lists open as sheets that save nothing.
+- **Links and keys** — drag to resize, cross-links with Back, copy a heading link, a
+  pan and zoom **diagram lightbox**, `#/reader/<path>` deep links, `N` / `P` for the next
+  and previous topic, `F` for full screen.
 - **Hard limit (see `CLAUDE.md`):** the reader surface is pitch-black `#000000` with
   `#ffffff` prose in **every** theme — only the app chrome re-themes.
 
@@ -374,9 +376,8 @@ not the hostname, that the code needs:
 
 The `html.is-apk` class (stamped on `<html>` by `MainActivity.onPageFinished`) is
 a wrapper-injected, presentation-only CSS hook — not a fourth `app.js` seam:
-app.js logic never branches on it; it only lets `style.css` adapt the reader
-chrome for the phone WebView (slim head, thumb-reach bottom bar, no redundant
-close pill), and every such rule collapses to `display:none` on web.
+app.js logic never branches on it. In the reader it only hides the close button,
+because the system Back gesture closes the page.
 
 Progress does not carry over automatically between the Pages site and the APK
 (separate `localStorage`); a one-time Export (Pages) / Import (APK) carries it
