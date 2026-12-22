@@ -74,10 +74,9 @@ The `game/` directory is an application, not study content — see
   BOTH surfaces is only a **fallback** for un-baked fences, so it is rarely loaded.
 - **`html.is-apk` is NOT a fourth seam.** The class is wrapper-injected
   (`MainActivity.onPageFinished` stamps it on `<html>`) and is a presentation-only
-  CSS hook: `app.js` logic never branches on it — it only lets `style.css` adapt the
-  reader chrome for the phone WebView (slim head, thumb-reach bottom action bar, no
-  redundant close pill, scroll auto-hide), and every such rule is `display:none` on
-  web, so Pages output stays byte-identical. Add APK presentation via an
+  CSS hook: `app.js` logic never branches on it — in the reader
+  it only hides the close button (system Back closes the page). The phone bars come from
+  the `#reader` container query in `ui.css`, on both surfaces. Add APK presentation via an
   `html.is-apk`-scoped CSS rule, never a new `IS_APK` branch (`grep -c IS_APK
   app.js` must stay **4**).
 - **Pages-only (2026-07-03): `localStorage` `sd_progress` is the single source of

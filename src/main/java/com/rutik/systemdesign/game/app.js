@@ -18,12 +18,12 @@ function deckLen() {
 }
 const estMinutes = (n) => Math.max(1, Math.round(n * 0.5));   // ~30s/question, matches the original 10q/~5min ratio
 const SECTION_LABELS = {
-  backend: "Backend Engineering", book: "Book Summaries",
-  cs_fundamentals: "CS Fundamentals", cuda: "GPGPU Programming", database: "Databases", devops: "DevOps & Cloud", fintech: "Payments & Trading",
-  go: "Go", hld: "High-Level Design", java: "Java", lld: "Low-Level Design",
-  llm: "LLM Engineering", ml: "Machine Learning", mlops: "MLOps & ML Infra", python: "Python", rust: "Rust", fastapi: "FastAPI", spring: "Spring",
-  technologies: "Technologies", soft_skills: "Soft Skills & Leadership",
-  typescript: "TypeScript", frontend_platform: "Frontend Platform", react: "React",
+  backend: "Backend engineering", book: "Book summaries",
+  cs_fundamentals: "CS fundamentals", cuda: "GPU programming", database: "Databases", devops: "DevOps and cloud", fintech: "Payments and trading",
+  go: "Go", hld: "High-level design", java: "Java", lld: "Low-level design",
+  llm: "LLM engineering", ml: "Machine learning", mlops: "MLOps and ML infra", python: "Python", rust: "Rust", fastapi: "FastAPI", spring: "Spring",
+  technologies: "Technologies", soft_skills: "Soft skills and leadership",
+  typescript: "TypeScript", frontend_platform: "Frontend platform", react: "React",
 };
 
 // Per-section visual identity for the reader: a One-Dark-band accent (readable on
@@ -64,12 +64,12 @@ const sectionIdentity = (path) => SECTION_IDENTITY[(path || "").split("/")[0]] |
 
 // Study picker groups, in display order. A section missing here lands in "Other".
 const SECTION_GROUPS = [
-  ["System Design", ["hld", "lld", "backend", "database", "cs_fundamentals"]],
-  ["Backend Languages", ["java", "spring", "python", "fastapi", "go", "rust"]],
+  ["System design", ["hld", "lld", "backend", "database", "cs_fundamentals"]],
+  ["Backend languages", ["java", "spring", "python", "fastapi", "go", "rust"]],
   ["Frontend", ["typescript", "frontend_platform", "react"]],
   ["AI and ML", ["ml", "llm", "mlops", "cuda"]],
   ["Infrastructure", ["devops", "technologies"]],
-  ["Domains and Career", ["fintech", "soft_skills", "book"]],
+  ["Domains and career", ["fintech", "soft_skills", "book"]],
 ];
 function sectionGroups() {
   const secs = state.index.sections, grouped = SECTION_GROUPS.flatMap(([, ss]) => ss);
@@ -78,7 +78,7 @@ function sectionGroups() {
     .filter(([, ss]) => ss.length);
 }
 // Two-tone subject artwork from assets/pictograms.svg. ui.css colours each family.
-const PG_FAMILY = { "Backend Languages": "lang", Frontend: "front", "AI and ML": "ai", Infrastructure: "infra", "Domains and Career": "domain" };
+const PG_FAMILY = { "Backend languages": "lang", Frontend: "front", "AI and ML": "ai", Infrastructure: "infra", "Domains and career": "domain" };
 function pictogram(id, cls = "") {
   const group = SECTION_GROUPS.find(([, ss]) => ss.includes(id));
   const fam = group && PG_FAMILY[group[0]];
@@ -121,7 +121,7 @@ const bookLabel = (slug) => (BOOK_LABELS[slug] && BOOK_LABELS[slug].name) || tit
 // Only terms that actually appear in this repo's slugs are listed; a word that
 // is not a known acronym keeps ordinary title case.
 const ACRONYMS = new Map(Object.entries({
-  typescript: "TypeScript", javascript: "JavaScript", nodejs: "Node.js", ecmascript: "ECMAScript",
+  oop: "OOP", uml: "UML", faiss: "FAISS", typescript: "TypeScript", javascript: "JavaScript", nodejs: "Node.js", ecmascript: "ECMAScript",
   jsx: "JSX", tsx: "TSX", dom: "DOM", cssom: "CSSOM", css: "CSS", html: "HTML", svg: "SVG",
   spa: "SPA", mpa: "MPA", pwa: "PWA", ssr: "SSR", csr: "CSR", ssg: "SSG", isr: "ISR",
   ppr: "PPR", rsc: "RSC", esm: "ESM", cjs: "CJS", umd: "UMD", hoc: "HOC", hmr: "HMR",
@@ -664,116 +664,206 @@ function applyMode(mode, save = true) {
   const swap = () => { document.documentElement.dataset.mode = mode; syncThemeColor(); };
   if (document.documentElement.dataset.mode === mode) swap(); else vt(swap);
   if (save) safeSet("sd_theme_mode", mode);
-  document.querySelectorAll(".mode-opt").forEach((b) =>
-    b.setAttribute("aria-checked", b.dataset.mode === mode ? "true" : "false"));
 }
 
-// Not a modal: the page stays visible, so the mode can be judged against real content.
-function closeAppearance() {
-  const pop = document.getElementById("appearPop");
-  if (pop) { pop._release?.(); fadeOut(pop); }
-  el("#moreBtn")?.setAttribute("aria-expanded", "false");
-}
+/* ---------- panels ---------- */
+// A panel belongs to a button: a popover under it, or a bottom sheet where space is short.
+const isPhone = () => matchMedia("(max-width: 46.99rem)").matches;
+const noMotion = () => REDUCED() || document.documentElement.dataset.input === "key";
 
-function openAppearance() {
-  const ex = document.getElementById("appearPop");
-  if (ex && !ex.classList.contains("closing")) { closeAppearance(); return; }
-  const anchor = el("#moreBtn");
-  if (!anchor) return;
-  if (ex) { ex.classList.remove("closing"); armPopover(ex, anchor, closeAppearance, "#moreBtn"); return; }
-  const mode = curMode();
-  const pop = document.createElement("div");
-  pop.id = "appearPop"; pop.className = "appear-pop rk-overlays";
-  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Appearance");
-  pop.innerHTML = `
-    <div class="ap-row">
-      <span class="ap-lbl">Mode</span>
-      <div class="mode-seg" id="apMode" role="radiogroup" aria-label="Light or dark mode">
-        <button class="mode-opt" role="radio" data-mode="dark" aria-checked="${mode === "dark"}">Dark</button>
-        <button class="mode-opt" role="radio" data-mode="light" aria-checked="${mode === "light"}">Light</button>
-      </div>
-    </div>
-    <div class="ap-row">
-      <span class="ap-lbl">Sound</span>
-      <button class="ap-switch" id="apSound" role="switch" aria-checked="${sfx.isOn()}"><span class="ap-knob"></span></button>
-    </div>`;
-  document.body.appendChild(pop);
-
-  const r = anchor.getBoundingClientRect();
-  pop.style.left = Math.max(8, r.right - pop.offsetWidth) + "px";
-  pop.style.top = r.bottom + 8 + "px";
-  pop.style.transformOrigin = "right top";
-
-  const modeGrp = el("#apMode");
-  modeGrp.querySelectorAll(".mode-opt").forEach((b) => b.addEventListener("click", () => {
-    applyMode(b.dataset.mode);
-    modeGrp.querySelectorAll(".mode-opt").forEach((x) => x.setAttribute("aria-checked", x === b ? "true" : "false"));
-    announce(b.dataset.mode === "light" ? "Light mode" : "Dark mode");
-  }));
-  wireRadioGroup(modeGrp);
-  const snd = el("#apSound");
-  snd.addEventListener("click", () => {
-    sfx.toggle(); syncMuteBtn();
-    snd.setAttribute("aria-checked", sfx.isOn() ? "true" : "false");
-    announce(sfx.isOn() ? "Sound on" : "Sound off");
-  });
-  // NOT a modal: the page behind stays visible and live, so a theme pick can be
-  // judged against real content.
-  armPopover(pop, anchor, closeAppearance, "#moreBtn");
-}
-
-// Focus trap plus Esc and click-away dismissal for an anchored popover. close()
-// must call pop._release(), which also drops the dismiss listeners.
-function armPopover(pop, anchor, close, triggers) {
+// `keep` leaves the node in the page after the panel closes.
+function openPanel(node, anchor, { host = document.body, sheet = isPhone(), keep = false, focus } = {}) {
+  node.classList.add("panel", sheet ? "sheet" : "pop");
+  node.setAttribute("role", "dialog");
+  node.tabIndex = -1;
+  if (!keep) host.appendChild(node);
   anchor.setAttribute("aria-expanded", "true");
-  pop.tabIndex = -1;
-  const release = trapFocus(pop, { restoreTo: anchor });
+  const lower = sheet ? raiseSheet(node, () => node._close()) : null;
+  if (!sheet) placePopover(node, anchor, host);
+  const release = trapFocus(node, { restoreTo: anchor, initial: focus });
   const dismiss = (e) => {
-    if (e.type === "keydown") { if (e.key !== "Escape") return; e.preventDefault(); }
-    else if (pop.contains(e.target) || e.target.closest?.(triggers)) return;
-    close();
+    if (e.type === "keydown") {
+      if (e.key !== "Escape") return;
+      e.preventDefault(); e.stopPropagation();
+    } else if (node.contains(e.target) || anchor.contains(e.target)) return;
+    node._close();
   };
-  pop._release = () => {
-    release();
+  node._close = (restore = true) => {
+    node._close = () => {};
     document.removeEventListener("pointerdown", dismiss, true);
     document.removeEventListener("keydown", dismiss, true);
+    release(restore);
+    anchor.setAttribute("aria-expanded", "false");
+    if (!sheet) { fadeOut(node); return; }
+    lower(() => {
+      if (!keep) { node.remove(); return; }
+      node.classList.remove("panel", "sheet", "closing");
+      node.removeAttribute("role");
+      node.style.transform = "";
+    });
   };
   document.addEventListener("pointerdown", dismiss, true);
   document.addEventListener("keydown", dismiss, true);
 }
 
-function closeStreakPop() {
-  const pop = document.getElementById("streakPop");
-  if (pop) { pop._release?.(); fadeOut(pop); }
-  const chip = document.getElementById("streakChip");
-  if (chip) chip.setAttribute("aria-expanded", "false");
+// Opens a new panel, or closes the one already open under this id.
+function togglePanel(id, anchor, name, html, opts) {
+  const open = document.getElementById(id);
+  if (open && !open.classList.contains("closing")) { open._close(); return null; }
+  open?.remove();
+  const node = document.createElement("div");
+  node.id = id;
+  node.innerHTML = html;
+  node.setAttribute("aria-label", name);
+  openPanel(node, anchor, opts);
+  return node;
 }
+
+function placePopover(node, anchor, host) {
+  const a = anchor.getBoundingClientRect();
+  const h = host === document.body ? { left: 0, top: 0, right: innerWidth } : host.getBoundingClientRect();
+  const left = Math.max(h.left + 8, Math.min(a.right, h.right - 8) - node.offsetWidth);
+  node.style.left = left - h.left + "px";
+  node.style.top = a.bottom + 4 - h.top + "px";
+  node.style.maxHeight = innerHeight - a.bottom - 16 + "px";
+  node.style.transformOrigin = `${a.left + a.width / 2 - left}px 0`;
+}
+
+// Slides the sheet up over a scrim. Returns lower(done), which slides it away.
+function raiseSheet(node, dismiss) {
+  const scrim = document.createElement("div"), grab = document.createElement("button");
+  scrim.className = "scrim";
+  grab.className = "sheet-grab"; grab.setAttribute("aria-label", "Close");
+  node.before(scrim); node.prepend(grab);
+  const off = new AbortController(), H = () => node.offsetHeight;
+  let runs = [], speed = 0;
+  const frame = (y) => [{ transform: `translateY(${y}px)` }, { opacity: Math.min(1, 1 - y / H()) }];
+  const put = (y) => { const [n, s] = frame(y); node.style.transform = n.transform; scrim.style.opacity = s.opacity; };
+  const slide = (ys, opts, done) => {
+    put(ys[ys.length - 1]);
+    if (noMotion()) { done?.(); return; }
+    runs = [node, scrim].map((n, i) => n.animate(ys.map((y) => frame(y)[i]), opts));
+    runs[0].onfinish = done;
+  };
+  const hold = () => {
+    const y = new DOMMatrix(getComputedStyle(node).transform).m42;
+    runs.forEach((r) => r.cancel());
+    put(y);
+    return y;
+  };
+  // Critically damped spring, response 0.35 s, that starts at the speed of the finger (px/ms).
+  const spring = (to, v, done) => {
+    const w = 2 * Math.PI / 0.35, d = hold() - to, ys = [];
+    for (let i = 0; i <= 20; i++) { const t = i * 0.0225; ys.push(to + (d + (v * 1000 + w * d) * t) * Math.exp(-w * t)); }
+    ys[20] = to;
+    slide(ys, { duration: 450 }, done);
+  };
+  const atTop = () => node.classList.toggle("at-top", node.scrollTop <= 0);
+  const wire = { signal: off.signal };
+  node.addEventListener("scroll", atTop, { ...wire, passive: true });
+  scrim.addEventListener("click", dismiss);
+  grab.addEventListener("click", dismiss);
+  dragDown(node, {
+    start: (e) => e.target.closest(".sheet-grab") || (e.pointerType !== "mouse" && node.scrollTop <= 0),
+    hold,
+    move: (y) => put(y > 0 ? y : y * H() * 0.55 / (H() - 0.55 * y)),
+    drop: (y, v) => {
+      if (y > H() * 0.4 || (v > 0.5 && y > 24)) { speed = v; dismiss(); }
+      else spring(0, v);
+    },
+  }, wire);
+  atTop();
+  slide([H(), 0], { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+  return (done) => {
+    off.abort();
+    node.classList.add("closing");
+    const end = () => { scrim.remove(); grab.remove(); done(); };
+    if (speed) spring(H(), speed, end);
+    else slide([hold(), H()], { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }, end);
+  };
+}
+
+// Tracks a downward drag 1:1 after 10 px. drop() gets the offset and the speed over the last 80 ms.
+function dragDown(node, { start, hold, move, drop }, wire) {
+  let id = null, x0, y0, from, live = false, trail, dragged = false;
+  const recent = (e) => { trail = trail.filter(([t]) => e.timeStamp - t <= 80); };
+  node.addEventListener("pointerdown", (e) => {
+    dragged = false;
+    if (!e.isPrimary || !start(e)) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; live = false; trail = [];
+  }, wire);
+  node.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    if (!live) {
+      if (e.clientY - y0 < -10 || Math.abs(e.clientX - x0) > 10) { id = null; return; }
+      if (e.clientY - y0 < 10) return;
+      live = dragged = true; y0 = e.clientY; from = hold();
+      node.setPointerCapture(id);
+    }
+    recent(e);
+    trail.push([e.timeStamp, e.clientY]);
+    move(from + e.clientY - y0);
+  }, wire);
+  const up = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!live) return;
+    live = false;
+    recent(e);
+    const [t, y] = trail[0] || [e.timeStamp, e.clientY];
+    const v = e.type === "pointercancel" || e.timeStamp === t ? 0 : (e.clientY - y) / (e.timeStamp - t);
+    drop(e.type === "pointercancel" ? 0 : from + e.clientY - y0, v);
+  };
+  node.addEventListener("pointerup", up, wire);
+  node.addEventListener("pointercancel", up, wire);
+  node.addEventListener("click", (e) => { if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; } }, { ...wire, capture: true });
+}
+
+// One setting: a name and its choices, one of them on.
+const settingHTML = (key, name, choices, on) => `<div class="set-row"><span id="set-${key}">${name}</span>
+  <div class="set-opts" role="radiogroup" aria-labelledby="set-${key}" data-key="${key}">${choices.map(([v, text]) =>
+    `<button role="radio" data-v="${v}" aria-checked="${v === on}">${text}</button>`).join("")}</div></div>`;
+function wireChoices(root, pick) {
+  root.querySelectorAll("[role=radiogroup]").forEach((g) => {
+    const opts = [...g.children];
+    opts.forEach((b) => b.addEventListener("click", () => {
+      opts.forEach((x) => x.setAttribute("aria-checked", x === b));
+      g._radioSync();
+      pick(g.dataset.key, b.dataset.v);
+    }));
+    wireRadioGroup(g);
+  });
+}
+
 function toggleStreakPop() {
-  const ex = document.getElementById("streakPop");
-  if (ex && !ex.classList.contains("closing")) { closeStreakPop(); return; }
-  const anchor = document.getElementById("streakChip");
-  if (!anchor) return;
-  if (ex) { ex.classList.remove("closing"); armPopover(ex, anchor, closeStreakPop, "#streakChip"); return; }
-  const p = state.progress || {};
-  const lastFreezes = (p.freezeUsedOn || []).slice(-3).reverse();
-  const pop = document.createElement("div");
-  pop.className = "streak-pop rk-overlays"; pop.id = "streakPop";
-  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Streak detail");
-  pop.innerHTML = `
-    <div class="tp-h">Streak</div>
-    <div class="sp-row"><span>Current</span><b>${p.streak || 0} day${(p.streak || 0) === 1 ? "" : "s"}</b></div>
-    <div class="sp-row"><span>Longest</span><b>${p.longestStreak || 0} day${(p.longestStreak || 0) === 1 ? "" : "s"}</b></div>
-    <div class="sp-row"><span>Freezes held</span><b>${ICON("snow", "i-snow")} ${p.freezes || 0}</b></div>
-    <div class="sp-row"><span>Total XP</span><b id="xpVal">${p.totalXP || 0}</b></div>
-    <div class="sp-row"><span>Level</span><b>Lv ${levelFromXP(p.totalXP)} &middot; ${esc(titleForLevel(levelFromXP(p.totalXP)))}</b></div>
-    <div class="sp-rule">Earn one freeze every 7-day streak milestone, up to 3. A freeze auto-covers a single missed day.</div>
-    ${lastFreezes.length ? `<div class="sp-sub">Last used</div><div class="sp-dates">${lastFreezes.map((d) => `<span>${fmtDate(d)}</span>`).join("")}</div>` : ""}
-  `;
-  document.body.appendChild(pop);
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = (r.bottom + 8) + "px";
-  pop.style.left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 12) + "px";
-  armPopover(pop, anchor, closeStreakPop, "#streakChip");
+  const p = state.progress || {}, level = levelFromXP(p.totalXP);
+  const days = (n) => `${n || 0} day${n === 1 ? "" : "s"}`;
+  const last = (p.freezeUsedOn || []).slice(-3).reverse().map(fmtDate).join("; ");
+  togglePanel("streakPop", el("#streakChip"), "Your streak", `
+    <h2>${days(p.streak)} in a row</h2>
+    <dl class="facts">
+      <dt>Longest</dt><dd>${days(p.longestStreak)}</dd>
+      <dt>Freezes</dt><dd>${p.freezes || 0}</dd>
+      ${last ? `<dt>Last used</dt><dd>${last}</dd>` : ""}
+      <dt>Level</dt><dd>${level}, ${esc(titleForLevel(level))}</dd>
+      <dt>Total XP</dt><dd>${(p.totalXP || 0).toLocaleString("en-US")}</dd>
+    </dl>
+    <p>A freeze covers one missed day. You get one for every 7 days in a row, and you can hold 3.</p>`);
+}
+
+function toggleMore() {
+  const { total, sections } = state.index || {};
+  const node = togglePanel("morePop", el("#moreBtn"), "More", `
+    ${settingHTML("mode", "Appearance", [["light", "Light"], ["dark", "Dark"]], curMode())}
+    ${settingHTML("sound", "Sound", [["on", "On"], ["off", "Off"]], sfx.isOn() ? "on" : "off")}
+    <button class="set-act" id="moreHelp">Help</button>
+    <p>by Rutik${total ? `. ${total.toLocaleString("en-US")} questions in ${Object.keys(sections).length} subjects` : ""}</p>`);
+  if (!node) return;
+  wireChoices(node, (key, v) => {
+    if (key === "mode") applyMode(v);
+    else if (sfx.isOn() !== (v === "on")) sfx.toggle();
+  });
+  node.querySelector("#moreHelp").addEventListener("click", () => { node._close(); toggleHelp(); });
 }
 
 const app = document.getElementById("app");
@@ -813,6 +903,7 @@ const ICON = (name, cls = "") => {
     soundOn: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
     soundOff: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
     star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   };
   return `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
@@ -836,7 +927,7 @@ const announce = (msg) => { const n = el("#live"); if (n) n.textContent = msg; }
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 function trapFocus(container, opts = {}) {
   const prev = opts.restoreTo || document.activeElement;
-  const focusables = () => [...container.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null || n === document.activeElement);
+  const focusables = () => [...container.querySelectorAll(FOCUSABLE)].filter((n) => n.tabIndex >= 0 && (n.offsetParent !== null || n === document.activeElement));
   const first = opts.initial
     ? (typeof opts.initial === "string" ? container.querySelector(opts.initial) : opts.initial)
     : focusables()[0];
@@ -893,7 +984,7 @@ const REDUCED = () => window.matchMedia("(prefers-reduced-motion: reduce)").matc
 // Plays the node's .closing transition, then removes it. A re-open that drops
 // .closing first cancels the removal and the transition reverses mid-flight.
 function fadeOut(node) {
-  if (REDUCED()) { node.remove(); return; }
+  if (noMotion()) { node.remove(); return; }
   node.classList.add("closing");
   const done = () => { if (node.classList.contains("closing")) node.remove(); };
   node.ontransitionend = (e) => { if (e.target === node && e.propertyName === "opacity") done(); };
@@ -924,30 +1015,29 @@ addEventListener("pointerdown", () => { document.documentElement.dataset.input =
 // iOS Safari applies :active only when a touch listener exists.
 document.addEventListener("touchstart", () => {}, { passive: true });
 
-// Floating "+N XP" particle at the answered option.
-function floatXP(amount, anchor) {
-  if (REDUCED() || !anchor) return;
-  const f = document.createElement("span");
-  f.className = "xp-float";
-  f.textContent = "+" + amount + " XP";
-  const r = anchor.getBoundingClientRect();
-  f.style.left = Math.max(12, r.right - 86) + "px";
-  f.style.top = (r.top - 4) + "px";
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 1000);
-}
-
-/* ---------- [E1] generic toast ---------- */
-// Ephemeral auto-dismissing status bar, bottom of viewport — visual language
-// borrowed from the [D] same-day nudge, but for one-shot confirmations (no
-// dismiss button; it clears itself). REDUCED-gated via the .toast media rule.
-function showToast(msg, ms = 3600) {
+/* ---------- toast ---------- */
+// Waits for a milestone to leave, so its scrim never covers the message.
+async function showToast(msg, ms = 3600) {
+  while (el(".moment")) await new Promise((r) => setTimeout(r, 200));
   document.querySelectorAll(".toast").forEach((t) => t.remove());
   const o = document.createElement("div");
-  o.className = "toast rk-overlays"; o.textContent = msg;
-  document.body.appendChild(o);
+  o.className = "toast"; o.textContent = msg;
+  // Only the full-screen element and its children show in native full screen.
+  (document.fullscreenElement || document.body).appendChild(o);
   announce(msg);
+  swipeAway(o, () => fadeOut(o));
   setTimeout(() => fadeOut(o), ms);
+}
+function swipeAway(node, dismiss) {
+  dragDown(node, {
+    start: () => true,
+    hold: () => { node.style.transition = "none"; return 0; },
+    move: (y) => { node.style.transform = `translateY(${Math.max(0, y)}px)`; },
+    drop: (y, v) => {
+      node.style.transition = "";
+      if (y > node.offsetHeight * 0.4 || v > 0.11) dismiss(); else node.style.transform = "";
+    },
+  });
 }
 
 /* ---------- [E1] first-run coach marks ---------- */
@@ -956,7 +1046,7 @@ function showToast(msg, ms = 3600) {
 // First-run is detected as an empty progress.history at boot; veterans get
 // every id pre-seeded "seen" (see seedCoachMarksIfVeteran, called from boot())
 // so a long-time player never sees onboarding chrome.
-const COACH_MARK_IDS = ["first_question", "first_combo", "first_results", "first_cards"];
+const COACH_MARK_IDS = ["first_cards"];
 function seedCoachMarksIfVeteran() {
   if ((state.progress.history || []).length === 0) return;   // this IS a first-run: let marks fire
   for (const id of COACH_MARK_IDS) {
@@ -988,47 +1078,48 @@ function coachMark(anchorSel, text, id) {
     tip.remove();
     document.removeEventListener("pointerdown", dismiss, true);
     document.removeEventListener("keydown", dismiss, true);
+    removeEventListener("hashchange", dismiss);
   };
   // Deferred so the click/keypress that led here doesn't also dismiss it.
   setTimeout(() => {
     document.addEventListener("pointerdown", dismiss, true);
     document.addEventListener("keydown", dismiss, true);
+    addEventListener("hashchange", dismiss);
   }, 0);
 }
 
-/* ---------- keyboard-shortcuts overlay ---------- */
+/* ---------- help ---------- */
 function toggleHelp() {
   const ex = el("#helpOverlay");
-  if (ex) { ex._close(); return; }
-  const row = (k, d) => `<div class="hk"><span>${d}</span><span class="keys">${k.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")}</span></div>`;
-  const o = document.createElement("div");
-  o.className = "help-overlay"; o.id = "helpOverlay";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Shortcuts and how LORA works");
-  o.innerHTML = `<div class="help-card">
-    <h2 class="help-h2">Keyboard shortcuts</h2>
+  if (ex) { ex.close(); return; }
+  const keys = (name, rows) => `<section><h3>${name}</h3><dl class="facts">${rows.map(([k, what]) =>
+    `<dt>${what}</dt><dd>${k}</dd>`).join("")}</dl></section>`;
+  const about = (name, text) => `<section><h3>${name}</h3><p>${text}</p></section>`;
+  const o = document.createElement("dialog");
+  o.className = "help"; o.id = "helpOverlay";
+  o.setAttribute("aria-labelledby", "helpTitle");
+  o.innerHTML = `<header><h2 id="helpTitle">Help</h2><button id="helpClose" aria-label="Close">${icon("lucide:x")}</button></header>
     <div class="help-cols">
-      <div><h3>Quiz</h3>${row("1 2 3 4", "Answer")}${row("1", "Sure")}${row("2", "Not sure")}${row("Space", "Show options (recall)")}${row("↵", "Next")}${row("E", "Explain back")}${row("S", "Skip for now")}${row("D", "Double down")}${row("Esc", "Pause or leave")}</div>
-      <div><h3>Cards</h3>${row("Space", "Reveal")}${row("1", "Missed")}${row("2", "Hard")}${row("3", "Easy")}${row("E", "Explain back")}</div>
-      <div><h3>Reader</h3>${row("F", "Fullscreen")}${row("Esc", "Exit / close")}</div>
-      <div><h3>Diagram zoom</h3>${row("+ −", "Zoom")}${row("0", "Fit")}${row("← →", "Pan")}</div>
-      <div><h3>Everywhere</h3>${row("Cmd/Ctrl+K /", "Search everything")}${row("?", "This help")}</div>
+      ${about("Reviews", "Each question you answer comes back on a set day. A right answer makes the wait longer: 1 day, then 3, then more each time. If you were not sure, the wait grows less. A wrong answer comes back the next day.")}
+      ${about("Gauntlet", "Ten questions, the same all day. It takes questions that are due, today's subject, a weak subject and one hard question at the end. Only the first try counts. You can repeat it for practice.")}
+      ${about("Streak", "Your streak grows on each day you finish a quiz. Miss one day and a freeze covers it, if you have one.")}
+      ${about("XP and levels", "A right answer gives 10 XP. Three right in a row doubles it, five triples it. Hiding the options pays half as much again. Each 250 XP is one level.")}
     </div>
-    <h2 class="help-h2">How LORA works</h2>
-    <div class="help-cols help-mech">
-      <div><h3>Review</h3><p>Every question you answer is scheduled to come back. Get it right and the gap grows (1 day, then 3, then multiplying); get it wrong and it resets to tomorrow. Answering while unsure grows the gap more slowly on purpose. That is the point, not a penalty.</p></div>
-      <div><h3>Gauntlet</h3><p>Ten questions, rebuilt once a day and sealed after your scored attempt. The mix is fixed: your oldest-due reviews first, then your suggested and weakest sections, then one harder finisher. Replay any time as unscored practice.</p></div>
-      <div><h3>XP and level</h3><p>10 XP per correct answer. Three in a row doubles it and five in a row triples it. Recall mode pays 1.5&times; and boss questions pay 2&times;. Comebacks and double downs add bonuses. Your level is total XP &divide; 250, plus 1.</p></div>
-      <div><h3>Streak and freezes</h3><p>A streak counts days you studied, not days in a row you were perfect. Miss a day and a freeze covers it automatically, if you have one.</p></div>
-    </div>
-    <p class="help-hint">Press <kbd>?</kbd> anytime &middot; mouse back/forward buttons navigate too<span class="touch-hint"> &middot; more options live behind the &#8943; button on phones</span></p>
-    <button class="ghost" id="helpClose">Close <span class="key-hint">(Esc)</span></button>
-  </div>`;
+    <div class="help-keys">
+      <h2>Keys</h2>
+      <div class="help-cols">
+        ${keys("Quiz", [["1 to 4", "Pick an answer"], ["1 / 2", "Sure / not sure"], ["Space", "Show hidden options"], ["Enter", "Next question"], ["E", "Explain it in your words"], ["S", "Skip for now"], ["D", "Take the double offer"], ["Esc", "Pause or leave"]])}
+        ${keys("Reader", [["Cmd/Ctrl+F", "Find in page"], ["Enter", "Next match"], ["Shift+Enter", "Previous match"], ["N / P", "Next / previous topic"], ["F", "Full screen"], ["Esc", "Close"]])}
+        ${keys("Cards", [["Space", "Show the answer"], ["1", "Missed"], ["2", "Hard"], ["3", "Easy"], ["E", "Explain it in your words"]])}
+        ${keys("Open diagram", [["+ / -", "Zoom"], ["0", "Fit"], ["Arrows", "Move"], ["Esc", "Close"]])}
+        ${keys("Everywhere", [["Cmd/Ctrl+K or /", "Search"], ["?", "Help"], ["Mouse back / forward", "Go back / forward"]])}
+      </div>
+    </div>`;
   document.body.appendChild(o);
-  const release = trapFocus(o, { initial: "#helpClose" });
-  const close = () => { release(); o.remove(); };
-  o._close = close;
-  el("#helpClose").addEventListener("click", close);
-  o.addEventListener("click", (e) => { if (e.target === o) close(); });
+  o.addEventListener("close", () => o.remove());
+  o.addEventListener("click", (e) => { if (e.target === o) o.close(); });
+  el("#helpClose").addEventListener("click", () => o.close());
+  o.showModal();
 }
 
 /* ---------- mouse back/forward buttons ---------- */
@@ -1037,15 +1128,11 @@ function toggleHelp() {
 document.addEventListener("mouseup", (e) => {
   if (e.button !== 3 && e.button !== 4) return;
   e.preventDefault();
-  const nav = reader.nav;
   if (document.body.classList.contains("reader-open")) {
-    if (e.button === 3) {
-      if (reader.back.length) { const p = reader.back.pop(); openReaderPath(p.path, p.title, p.nav); }
-      else if (nav && nav.idx > 0) openReaderPath(nav.list[nav.idx - 1].path, nav.list[nav.idx - 1].title, { list: nav.list, idx: nav.idx - 1 });
-      else closeReader();
-    } else if (nav && nav.idx < nav.list.length - 1) {
-      openReaderPath(nav.list[nav.idx + 1].path, nav.list[nav.idx + 1].title, { list: nav.list, idx: nav.idx + 1 });
-    }
+    if (e.button === 4) readerStep(1);
+    else if (reader.back.length) readerBack();
+    else if (reader.nav && reader.nav.idx > 0) readerStep(-1);
+    else closeReader();
     return;
   }
   if (e.button === 3) history.back();              // outside the reader: walk the hash history
@@ -1056,13 +1143,15 @@ document.addEventListener("mousedown", (e) => {   // suppress browser history na
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const label = (s) => SECTION_LABELS[s] || s;
 
-// Inline markdown for quiz surfaces: escape first, then render only `code` and
-// **bold** (the two constructs the *Md display variants use). Callers pass the
-// *Md field when present, falling back to the plain field.
+// Inline markdown for quiz surfaces: escape first, then render only `code`, **bold**
+// and *emphasis* (never inside code, where * is an operator or a wildcard). Callers
+// pass the *Md field when present, falling back to the plain field.
 function qInline(t) {
   return esc(t == null ? "" : t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/<code>.*?<\/code>|(^|[\s(;])\*([^\s*<](?:[^*<]*[^\s*<])?)\*(?=$|[\s.,;:!?)&])/g,
+      (m, pre, txt) => (txt ? `${pre}<em>${txt}</em>` : m));
 }
 
 function shuffle(a) {
@@ -1297,53 +1386,6 @@ const haptic = (() => {
   const P = { correct: 8, wrong: [0, 26], combo: [0, 10, 40, 10], levelup: [0, 18, 55, 18, 55], tier: [0, 20, 40, 20], seal: [0, 30, 40, 12] };
   return (kind) => { if (canBuzz()) { try { navigator.vibrate(P[kind] || 8); } catch { /* blocked */ } } };
 })();
-
-function confetti() {
-  if (REDUCED()) return;
-  const cs = getComputedStyle(document.documentElement);
-  const colors = ["--accent", "--accent-2", "--good", "--warn", "--bad"]
-    .map((v) => cs.getPropertyValue(v).trim() || "#7cabff");
-  const c = document.createElement("div");
-  c.className = "confetti";
-  for (let i = 0; i < 110; i++) {
-    const p = document.createElement("i");
-    const s = 5 + Math.random() * 7;                       // mixed sizes
-    p.style.width = s + "px"; p.style.height = s + "px";
-    if (i % 3 === 0) p.style.borderRadius = "50%";         // mixed shapes
-    p.style.left = Math.random() * 100 + "vw";
-    p.style.background = colors[i % colors.length];
-    p.style.animationDelay = (Math.random() * 0.5).toFixed(2) + "s";
-    p.style.animationDuration = (1.8 + Math.random() * 1.2).toFixed(2) + "s";
-    p.style.setProperty("--rot", (Math.random() * 720 - 360) + "deg");
-    p.style.setProperty("--dx", (Math.random() * 160 - 80).toFixed(0) + "px");  // sideways drift
-    c.appendChild(p);
-  }
-  document.body.appendChild(c);
-  setTimeout(() => c.remove(), 3400);
-}
-
-// Radial shockwave at combo milestones.
-function ripple(anchor) {
-  if (REDUCED() || !anchor) return;
-  const r = anchor.getBoundingClientRect();
-  const w = document.createElement("span");
-  w.className = "combo-ripple";
-  w.style.left = (r.left + r.width / 2) + "px";
-  w.style.top = (r.top + r.height / 2) + "px";
-  document.body.appendChild(w);
-  setTimeout(() => w.remove(), 700);
-}
-
-function countUp(node, to) {
-  if (REDUCED()) { node.textContent = "+" + Math.round(to); return; }   // no tween — land on the final value
-  const dur = 600, start = performance.now();
-  function step(now) {
-    const k = Math.min(1, (now - start) / dur);
-    node.textContent = "+" + Math.round(to * (1 - Math.pow(1 - k, 3)));
-    if (k < 1) requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
-}
 
 /* ---------- persistence ---------- */
 // Quota-safe localStorage write. Never throws. Returns true on success.
@@ -1713,43 +1755,12 @@ function rustiestSection() {
 }
 
 function refreshStats() {
-  // Pop-animate a stat when its value actually changes.
-  const set = (sel, val, also) => {
-    const n = el(sel);
-    if (!n) return;
-    const s = String(val);
-    if (n.textContent === s) return;
-    n.textContent = s;
-    for (const x of [n, also]) {
-      if (!x) continue;
-      x.classList.remove("pop"); void x.getBoundingClientRect();   // restart the animation
-      x.classList.add("pop");
-    }
-  };
-  set("#streakVal", state.progress.streak || 0, el("#streakChip .i-flame"));
-  set("#xpVal", state.progress.totalXP || 0);
-  set("#lvlVal", levelFromXP(state.progress.totalXP));
-  set("#lvlTitle", titleForLevel(levelFromXP(state.progress.totalXP)));  // [B] career ladder
+  const p = state.progress, lvl = levelFromXP(p.totalXP);
+  const set = (sel, val) => { const n = el(sel); if (n) n.textContent = val; };
+  set("#streakVal", p.streak || 0);
+  set("#lvlVal", lvl);
+  set("#lvlTitle", titleForLevel(lvl));  // [B] career ladder
   updateLevelRing();
-}
-
-/* ---------- home ---------- */
-function goalRing() {
-  const xp = todaysXp(), pct = Math.min(1, xp / DAILY_XP_GOAL);
-  const r = 26, circ = 2 * Math.PI * r, off = circ * (1 - pct);
-  const done = xp >= DAILY_XP_GOAL;
-  return `<div class="goal" role="img" aria-label="Daily goal: ${xp} of ${DAILY_XP_GOAL} XP today">
-      <svg width="72" height="72" viewBox="0 0 64 64">
-        <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" style="stop-color:var(--accent)"/>
-          <stop offset="1" style="stop-color:var(--accent-2)"/>
-        </linearGradient></defs>
-        <circle cx="32" cy="32" r="${r}" class="ring-bg"/>
-        <circle cx="32" cy="32" r="${r}" class="ring-fg ${done ? "done" : ""}"
-          stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>
-      </svg>
-      <div class="goal-txt">${done ? "✓" : xp}<span>/${DAILY_XP_GOAL}</span></div>
-    </div>`;
 }
 
 /* ---------- [NAV] sub-navigation + breadcrumb primitives ------------------
@@ -1780,175 +1791,108 @@ function wireCrumb() {
     b.addEventListener("click", () => guardedNav(() => go(b.dataset.route))));
 }
 
-/* ---------- [NAV] Practice — the drilling destination ---------------------
-   Owns #/topics/<section>, #/quiz/*, and #/interview/<section>. The Interview
-   view is what finally gives renderInterviewIntro a permanent door: before
-   this, #/interview/<section> had no card anywhere in the app. */
+/* ---------- Practice: Subjects, Due, Weak and Interview ---------- */
 const PRACTICE_VIEWS = ["sections", "due", "weak", "interview"];
 function practiceTabs() {
-  const n = dueReviews().length;
   return [
-    { id: "sections", label: "Sections", route: "#/practice" },
-    { id: "due", label: "Due", route: "#/practice/due", n },
+    { id: "sections", label: "Subjects", route: "#/practice" },
+    { id: "due", label: "Due", route: "#/practice/due", n: dueReviews().length },
     { id: "weak", label: "Weak", route: "#/practice/weak" },
     { id: "interview", label: "Interview", route: "#/practice/interview" },
   ];
+}
+const subjectRow = (s, state, route = "#/topics/" + s) =>
+  `<button class="pr-row" data-route="${route}">${pictogram(s)}<span class="pr-name">${esc(label(s))}</span><span class="pr-state">${state}</span></button>`;
+const startLabel = (n) => `Start ${count(n, "question", inWords)}`;
+const nextAct = (next) => ({ act: next.cta === "Resume" ? next.cta : startLabel(next.size), run: next.run });
+
+function practiceSubjects() {
+  const next = nextRound(), due = {};
+  for (const [, r] of dueReviews()) due[r.section] = (due[r.section] || 0) + 1;
+  const tile = (s) => `<button class="pr-sub" data-route="#/topics/${s}">${pictogram(s)}
+      <span class="pr-name">${esc(label(s))}</span>${due[s] ? `<span class="pr-due">${digits(due[s])} due</span>` : ""}</button>`;
+  return {
+    title: "What do you want to practice?", why: whyHTML(next),
+    ...nextAct(next),
+    body: sectionGroups().map(([name, ss]) => `<h2 class="h2">${esc(name)}</h2><div class="pr-subs">${ss.map(tile).join("")}</div>`).join(""),
+  };
+}
+
+function practiceDue() {
+  const due = dueReviews(), next = nextRound();
+  const tomorrow = toISO(isoAdd(new Date(todayISO() + "T00:00:00"), 1));
+  const soon = Object.values(state.progress.reviews || {}).filter((r) => r.due === tomorrow).length;
+  const later = soon ? `${digits(soon)} more tomorrow.` : "";
+  if (!due.length) {
+    return { title: "Nothing is due.", why: `A question comes back here just before you forget it. ${later}`,
+      ...nextAct(next), body: "" };
+  }
+  const by = {};
+  for (const [, r] of due) by[r.section] = (by[r.section] || 0) + 1;
+  const take = Math.min(due.length, deckLen());
+  return {
+    title: roundTitle(take), why: `Oldest first. Answer from memory before you look. ${later}`,
+    act: "Start", run: startReview,
+    body: `<div class="pr-rows">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([s, n]) => subjectRow(s, `${digits(n)} due`)).join("")}</div>`,
+  };
+}
+
+function practiceWeak() {
+  const pool = weakPool(), pair = topConfusion();
+  const pairHTML = pair ? `<h2 class="h2">A pair you mix up</h2><button class="pr-row pr-pair" id="pracConfuse"><span class="pr-name">${esc(pair.names)}</span><span class="pr-state">Practice both</span></button>` : "";
+  if (!pool.length) {
+    const next = nextRound();
+    return { title: "No weak spots yet.", why: "Answer five questions in a subject and its accuracy counts here.",
+      ...nextAct(next), body: pairHTML };
+  }
+  return {
+    title: "Work on your weak spots.", why: "Missed questions first, from your lowest subjects.",
+    act: startLabel(deckLen()), run: startWeakSpots,
+    body: `<div class="pr-rows">${pool.map((w) => subjectRow(w.s, `${Math.floor(w.acc * 100)}% right`)).join("")}</div>${pairHTML}`,
+  };
+}
+
+function practiceInterview() {
+  const need = TIER_NEED.Silver, awards = state.progress.awards || {}, all = sectionsInOrder().map((s) => {
+    const st = (state.progress.sections || {})[s] || { seen: 0, correct: 0 }, acc = st.seen ? st.correct / st.seen : 0;
+    return { s, st, acc, tier: tierOf(s), near: Math.min(st.seen / need.seen, 1) * Math.min(acc / need.acc, 1) };
+  });
+  const open = all.filter((x) => x.tier === "silver" || x.tier === "gold");
+  const [first, ...rest] = all.filter((x) => !open.includes(x)).sort((a, b) => b.near - a.near);
+  const openState = (x) => awards["panel_" + x.s] || (x.tier === "silver" && awards["interview_" + x.s]) ? "Passed"
+    : x.tier === "gold" ? "Ready, hard" : "Ready";
+  const shut = (x) => subjectRow(x.s, !x.st.seen ? "New" : x.st.seen < need.seen ? `${need.seen - x.st.seen} answers to go` : `${Math.floor(x.acc * 100)}% right`);
+  return {
+    title: open.length ? "Pick an interview." : "No interview is open yet.",
+    why: "Twelve questions on one subject, with follow-ups. You cannot pause it.",
+    body: `${open.length ? `<div class="pr-rows">${open.map((x) => subjectRow(x.s, openState(x), "#/interview/" + x.s)).join("")}</div>` : ""}
+      ${first ? `<h2 class="h2">Opens next, at ${need.seen} answers and ${Math.round(need.acc * 100)}% right</h2><div class="pr-rows">${shut(first)}</div>` : ""}
+      ${rest.length ? `<details class="pr-more"><summary class="quiet">Other subjects</summary><div class="pr-rows">${rest.map(shut).join("")}</div></details>` : ""}`,
+  };
 }
 
 function renderPractice(view) {
   state.inQuiz = false;
   refreshStats();
   if (!PRACTICE_VIEWS.includes(view)) view = "sections";
-  const p = state.progress, secs = state.index.sections;
-  let body = "", head = "";
-  const blitzCta = () => {
-    const s = pickSection();
-    return `<button class="cta" id="pracBlitz" data-section="${s}">Start today's suggested blitz<small>${esc(label(s))} &middot; ${deckLen()} questions &middot; ~${estMinutes(deckLen())} min</small></button>`;
-  };
-
-  if (view === "sections") {
-    let lastMastery = {};
-    try { lastMastery = JSON.parse(localStorage.getItem("sd_last_mastery")) || {}; } catch { /* first visit */ }
-    const curMastery = {};
-    const suggested = state.today && state.today.section;
-    const dueBy = {};
-    dueReviews().forEach(([, r]) => { dueBy[r.section] = (dueBy[r.section] || 0) + 1; });
-    const qOf = (s) => (areaFilter(s) && state.index.moduleCounts
-      ? inArea(s, modulesFromIndex(s)).reduce((n, m) => n + m.count, 0) : secs[s]);
-    const unit = (s, i) => {
-      const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-      const pct = st.seen ? Math.round((st.correct / st.seen) * 100) : null, due = dueBy[s] || 0, tier = tierOf(s);
-      if (pct !== null) curMastery[s] = pct;
-      const delta = pct !== null && lastMastery[s] != null && lastMastery[s] !== pct;
-      const passChip = (p.awards && (p.awards["interview_" + s] || p.awards["panel_" + s]))
-        ? `<span class="c-chip pass sm">Passed</span>` : "";
-      const health = pct === null ? "" : pct >= 70 ? "g" : pct < 60 ? "r" : "";
-      const lamp = `${due ? `${due} due` : "nothing due"}, ${pct === null ? "not started" : health === "g" ? "accuracy 70% or more" : health === "r" ? "accuracy under 60%" : "accuracy 60 to 69%"}`;
-      return unitSlot(`<button class="pr-unit pr-sec${s === suggested ? " sug" : ""}${delta ? " mastery-delta" : ""}" data-section="${s}" style="--h:${hueOf(s)}">
-          <span class="pr-hue"></span>
-          <span class="pr-nm"><span class="pr-t">${esc(label(s))}</span>${tier ? `<span class="pr-tier ${tier}">${titleize(tier)}</span>` : ""}${passChip}${s === suggested ? `<span class="sr-only">, suggested today</span>` : ""}</span>
-          <span class="led" role="img" aria-label="${lamp}"><i${due ? ' class="on a"' : ""}></i><i${health ? ` class="on ${health}"` : ""}></i></span>
-          <span class="pr-q">${qOf(s)}q</span>
-          ${pct === null ? `<span class="pr-pct off">new</span><span></span>` : `<span class="pr-pct">${pct}%</span><span class="pr-bar"><i style="width:${pct}%"></i></span>`}
-        </button>`);
-    };
-    body = `<div class="pr-cabs">${sectionGroups().map(([name, ss]) => cabinetHTML(name,
-      `${ss.length} unit${ss.length === 1 ? "" : "s"} &middot; ${ss.reduce((n, s) => n + qOf(s), 0).toLocaleString("en-US")} questions`,
-      ss.map(unit).join(""))).join("")}</div>
-      <p class="pr-legend"><span><span class="led"><i class="on a"></i></span>reviews due</span><span><span class="led"><i class="on g"></i></span>70%+ accuracy</span><span><span class="led"><i class="on r"></i></span>under 60%</span><span><span class="pr-sugkey"></span>suggested today</span><span>bar = accuracy</span></p>`;
-    head = blitzCta();
-    safeSet("sd_last_mastery", JSON.stringify(curMastery));
-  }
-
-  if (view === "due") {
-    const due = dueReviews();
-    if (!due.length) {
-      body = `<p class="hm-empty">Nothing due. Reviews appear here the day they come round. Answer a blitz to start scheduling them.</p>${blitzCta()}`;
-    } else {
-      const rounds = Math.ceil(due.length / deckLen());
-      const bySec = {};
-      due.forEach(([, r]) => { bySec[r.section] = (bySec[r.section] || 0) + 1; });
-      const tomorrow = toISO(isoAdd(new Date(todayISO() + "T00:00:00"), 1));
-      const dueTomorrow = Object.values(p.reviews || {}).filter((r) => r.due === tomorrow).length;
-      const rows = Object.entries(bySec).sort((a, b) => b[1] - a[1]);
-      const top = rows[0][1];
-      head = `<button class="cta" id="pracReview">Start review<small>${Math.min(due.length, deckLen())} questions &middot; ~${estMinutes(Math.min(due.length, deckLen()))} min</small></button>`;
-      body = `<div class="pr-cabs">${cabinetHTML(`${due.length} due, cleared in ${rounds} round${rounds === 1 ? "" : "s"}`,
-        dueTomorrow ? `+${dueTomorrow} due tomorrow` : "",
-        rows.map(([s, n]) => unitSlot(`<div class="pr-unit pr-row" style="--h:${hueOf(s)}"><span class="pr-hue"></span>
-            <span class="pr-nm">${esc(label(s))}</span><span class="pr-pct">${n}</span>
-            <span class="pr-bar warn"><i style="width:${Math.round((n / top) * 100)}%"></i></span></div>`)).join(""),
-        "Resurface what you have missed before it fades.")}</div>`;
-    }
-  }
-
-  if (view === "weak") {
-    const weak = weakSections();
-    const conf = p.confusions || {};
-    let topPair = null;
-    for (const [k, n] of Object.entries(conf)) if (n >= 3 && (!topPair || n > topPair.n)) topPair = { k, n };
-    if (weak.length) {
-      head = `<button class="cta" id="pracWeak">Drill the bottom three<small>${deckLen()} questions from your lowest-accuracy sections</small></button>`;
-      body = cabinetHTML("Lowest accuracy", "sections with 5+ answers", weak.slice(0, 8).map((w, i) => {
-        const pct = Math.round(w.acc * 100);
-        return unitSlot(`<div class="pr-unit pr-row${i < 3 ? " pick" : ""}" style="--h:${hueOf(w.s)}"><span class="pr-hue"></span>
-            <span class="pr-nm">${esc(label(w.s))}</span><span class="pr-pct">${pct}%</span>
-            <span class="pr-bar"><i style="width:${pct}%"></i></span></div>`);
-      }).join(""));
-    } else {
-      body = `<p class="hm-empty">Answer at least five questions in a section and its accuracy shows up here.</p>${blitzCta()}`;
-    }
-    if (topPair) {
-      const [ma, mb] = topPair.k.split("|");
-      body += `<button class="review-card confuse" id="pracConfuse">
-          <div><h2>You keep mixing up ${esc(modDisplay(ma))} and ${esc(modDisplay(mb))}</h2>
-          <p class="msg">Missed ${topPair.n}&times; by picking one when the other was right. Drill the pair.</p></div>
-          <span class="review-go warn">Drill &rarr;</span>
-        </button>`;
-    }
-    if (weak.length) body = `<div class="pr-cabs">${body}</div>`;
-  }
-
-  if (view === "interview") {
-    const awards = p.awards || {};
-    const need = TIER_NEED.Silver;
-    const cards = Object.keys(secs).sort().map((s) => {
-      const tier = tierOf(s);
-      const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-      const acc = st.seen ? st.correct / st.seen : 0;
-      const open = tier === "silver" || tier === "gold";
-      return { s, tier, st, acc, open, near: open ? 2 : Math.min(st.seen / need.seen, 1) * Math.min(acc / need.acc, 1) };
-    }).sort((a, b) => b.near - a.near).map(({ s, tier, st, acc, open }, i) => {
-      const passed = awards["interview_" + s] || awards["panel_" + s];
-      const stateTxt = tier === "gold" ? "Panel unlocked: 12 advanced questions, one HP bar."
-        : tier === "silver" ? "Interviewer unlocked: core to advanced escalation."
-          : `${Math.min(st.seen, need.seen)}/${need.seen} seen${st.seen ? ` &middot; ${Math.round(acc * 100)}%` : ""} (need ${Math.round(need.acc * 100)}%)`;
-      return unitSlot(`<button class="pr-unit pr-iv${open ? "" : " locked"}" data-route="${open ? "#/interview/" : "#/topics/"}${s}" style="--h:${hueOf(s)}">
-          <span class="pr-hue"></span>
-          <span class="led" role="img" aria-label="${open ? "unlocked" : "locked"}"><i${open ? ` class="on ${tier === "gold" ? "g" : "b"}"` : ""}></i></span>
-          <span class="pr-nm"><span class="pr-t">${esc(label(s))}</span>${passed ? `<span class="c-chip pass sm">Passed</span>` : ""}</span>
-          <span class="pr-state">${stateTxt}</span>
-          <span class="pr-go">${open ? (tier === "gold" ? "Panel" : "Enter") : "Practice to unlock"} &rarr;</span>
-        </button>`);
-    }).join("");
-    body = `<p class="prac-lede">A sealed twelve-question interview per section, with follow-ups drawn from the module graph. Pass it and the section carries a plaque.</p>
-      ${cabinetHTML("Interview rooms", `${Object.keys(secs).length} sections`, cards)}`;
-  }
-
-  app.innerHTML = `<div class="rk-practice pr-${view}">
-    <div class="pr-head">
-      <div class="hero"><h1>Practice</h1><p>Everything that puts a question in front of you.</p></div>
-      <div class="pr-act">${subnavHTML(practiceTabs(), view)}${head}</div>
-    </div>
-    ${body}</div>`;
+  const v = { sections: practiceSubjects, due: practiceDue, weak: practiceWeak, interview: practiceInterview }[view]();
+  app.innerHTML = `<div class="practice">
+    ${subnavHTML(practiceTabs(), view)}
+    <h1 class="h1">${v.title}</h1><p class="lede">${v.why}</p>
+    ${v.act ? `<button class="pill" id="pracStart">${v.act}</button>` : ""}
+    ${v.body}</div>`;
   wireSubnav();
   announce("Practice: " + view);
-  document.querySelectorAll(".pr-sec").forEach((b) => {
-    b.addEventListener("click", () => go("#/topics/" + b.dataset.section));
-    b.addEventListener("pointerenter", () => prefetchBank(b.dataset.section), { once: true });
-    b.addEventListener("focus", () => prefetchBank(b.dataset.section), { once: true });
+  el("#pracStart")?.addEventListener("click", v.run);
+  el("#pracConfuse")?.addEventListener("click", () => startConfusionDrill(topConfusion().key));
+  document.querySelectorAll(".practice [data-route^='#/topics/'], .practice [data-route^='#/interview/']").forEach((b) => {
+    const warm = () => prefetchBank(b.dataset.route.split("/").pop());
+    b.addEventListener("click", () => go(b.dataset.route));
+    b.addEventListener("pointerenter", warm, { once: true });
+    b.addEventListener("focus", warm, { once: true });
   });
-  el("#pracReview")?.addEventListener("click", startReview);
-  el("#pracWeak")?.addEventListener("click", startWeakSpots);
-  const cf = el("#pracConfuse");
-  if (cf) {
-    const conf = p.confusions || {};
-    let top = null;
-    for (const [k, n] of Object.entries(conf)) if (n >= 3 && (!top || n > top.n)) top = { k, n };
-    if (top) cf.addEventListener("click", () => startConfusionDrill(top.k));
-  }
-  el("#pracBlitz")?.addEventListener("click", (e) => startBlitz(e.currentTarget.dataset.section));
-  document.querySelectorAll(".pr-iv[data-route]").forEach((b) =>
-    b.addEventListener("click", () => go(b.dataset.route)));
-}
-const hueOf = (s) => (SECTION_IDENTITY[s] || {}).accent || "var(--accent)";
-const unitSlot = (unit) => `<div class="pr-slot">${unit}</div>`;
-function cabinetHTML(title, meta, units, lede = "") {
-  return `<section class="pr-cab"><div class="pr-cab-h"><h2>${title}</h2>${meta ? `<span class="pr-silk">${meta}</span>` : ""}</div>
-    ${lede ? `<p class="pr-lede">${lede}</p>` : ""}${units}</section>`;
 }
 
-/* ---------- Today: the morning status panel ---------- */
 function weekChartHTML() {
   const start = weekStart(todayISO());
   const today = todayISO();
@@ -1971,246 +1915,149 @@ function weekChartHTML() {
   }).join("")}</div></section>`;
 }
 
+/* ---------- the next round: Today and Practice both ask nextRound() ---------- */
+const NUMBER_WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
+const digits = (n) => n.toLocaleString("en-US");
+const inWords = (n) => NUMBER_WORDS[n] || digits(n);
+const count = (n, noun, say = digits) => `${say(n)} ${noun}${n === 1 ? "" : "s"}`;
+const roundTitle = (n) => `${titleize(inWords(n))} question${n === 1 ? "" : "s"},<br>${count(estMinutes(n), "minute", inWords)}.`;
+
+// A hyphenated name stays on one line.
+const whyHTML = (next) => esc(next.why).replace(/\w+-\w+/g, "<span>$&</span>");
+
+// Order: a paused quiz, then due reviews, then the coach's subject.
+function nextRound() {
+  const len = deckLen(), paused = resumeSummary();
+  if (paused) {
+    const { snap, done, total } = paused, left = total - done;
+    const what = { review: "a review", gauntlet: "today's Gauntlet" }[snap.section]
+      || (snap.section in state.index.sections ? `a ${label(snap.section)} quiz` : "a quiz");
+    return { title: left ? `${titleize(inWords(left))} question${left === 1 ? "" : "s"} left.` : "Almost done.", why: `You paused ${what}.`,
+      cta: "Resume", size: left, run: resumeDeck, subjects: [...new Set(snap.items.map((it) => it.id.split("/")[0]))] };
+  }
+  const back = reboardingInfo() ? "Welcome back. " : "", due = dueReviews();
+  if (due.length) {
+    // startReview() deals subject by subject from a slightly longer list, so count the same way.
+    const head = due.slice(0, len + 4).map(([, r]) => r.section), tally = {};
+    [...new Set(head)].flatMap((s) => head.filter((x) => x === s)).slice(0, len).forEach((s) => { tally[s] = (tally[s] || 0) + 1; });
+    const subjects = Object.keys(tally).sort((a, b) => tally[b] - tally[a]), size = Math.min(due.length, len);
+    return { title: roundTitle(size), why: `${back}Due for review${subjects.length > 2 ? ", mostly" : ":"} ${subjects.slice(0, 2).map(label).join(" and ")}.`,
+      cta: "Start", size, run: startReview, subjects };
+  }
+  const section = pickSection(), says = state.today?.message || "";
+  return { title: roundTitle(len), why: back ? `${back}Nothing is due, so start with ${label(section)}.` : says.includes(label(section)) ? says : `${says} Next up: ${label(section)}.`.trim(),
+    cta: "Start", size: len, run: () => startBlitz(section), subjects: [section] };
+}
+
+// The module pair picked for each other most often, once it has happened three times.
+function topConfusion() {
+  const [key, n] = Object.entries(state.progress.confusions || {}).sort((a, b) => b[1] - a[1])[0] || [];
+  return n >= 3 ? { key, names: key.split("|").map(modDisplay).join(" and ") } : null;
+}
+
+// Radio choices for the session length and the deck type.
+function choiceHTML(name, attr, options, current) {
+  return `<div class="choice" role="radiogroup" aria-label="${name}">${options.map(([v, text]) =>
+    `<button role="radio" ${attr}="${v}" aria-checked="${v === current}">${text}</button>`).join("")}</div>`;
+}
+const lengthChoiceHTML = () => choiceHTML("Number of questions", "data-len", [[5, "5"], [10, "10"], [20, "20 questions"]], deckLen());
+
+/* ---------- Today ---------- */
+// One idea beyond the round and the Gauntlet: the first that applies.
+function todaySuggestion() {
+  if (debriefReady()) return { title: "Your weekly debrief is ready", sub: "What changed, and what to work on next.", run: () => go("#/debrief") };
+  const stats = moduleStats(state.progress), week = toISO(isoAdd(new Date(todayISO() + "T00:00:00"), 7));
+  const fading = Object.entries(state.progress.reviews || {})
+    .filter(([, r]) => r.due && r.due <= week && stats[r.module]?.retention < 0.5).map(([id]) => id);
+  if (fading.length >= 5) return { title: `${count(fading.length, "question")} are fading`, sub: "Refresh them before you forget them.", run: () => startRefresh(fading) };
+  const pair = topConfusion();
+  if (pair) return { title: `You mix up ${pair.names}`, sub: "Practice them side by side.", run: () => startConfusionDrill(pair.key) };
+  const worst = weakSections()[0];
+  if (worst && worst.acc < 0.7) return { title: "Work on your weak spots", sub: `${label(worst.s)} is the lowest, at ${Math.floor(worst.acc * 100)}%.`, run: startWeakSpots };
+  const rusty = rustiestSection();
+  return rusty && { title: `Go back to ${label(rusty.s)}`, sub: `You last practiced it ${rusty.days} days ago.`, run: () => startBlitz(rusty.s) };
+}
+
+function streakRow() {
+  const { streak = 0, freezes = 0, lastPlayed } = state.progress, run = () => go("#/progress");
+  if (lastPlayed === todayISO()) return { title: "Your streak is safe today", sub: "Come back tomorrow to add a day.", run };
+  return { title: streak ? "Keep your streak" : "Start a streak",
+    sub: `Finish one round today.${streak && freezes ? " A freeze covers one missed day." : ""}`, run };
+}
+
+// The round's own subjects first, then what was played last, then one from each group.
+function artSubjects(first) {
+  const played = Object.entries(state.progress.sections || {}).filter(([, st]) => st.seen)
+    .sort((a, b) => (b[1].lastPlayed || "").localeCompare(a[1].lastPlayed || "")).map(([s]) => s);
+  const groups = sectionGroups().map(([, ss]) => ss);
+  return [...new Set([...first, ...played, ...groups.map((ss) => ss[0]), ...groups.map((ss) => ss[1])])]
+    .filter((s) => s in state.index.sections).slice(0, 8);
+}
+
 function renderHome() {
   state.inQuiz = false;
   refreshStats();
-  const p = state.progress, section = pickSection();
-  const streak = p.streak || 0, freezes = p.freezes || 0;
-  const due = dueReviews();
-  const reboard = reboardingInfo();
-  const resume = resumeSummary();
-  const whyChip = state.today && WHY_CHIP[state.today.why];
-  const flash = deckMode() === "flash";
+  const next = nextRound(), paused = next.cta === "Resume";
+  const drift = !sessionStorage.getItem("sd_drift");
+  sessionStorage.setItem("sd_drift", "1");
 
-  /* --- exactly one primary action. Precedence: paused blitz >
-     reboarding card > review-due > the coach's suggested section. --- */
-  let primary;
-  if (reboard) {
-    primary = {
-      head: "Coach",
-      title: `It&rsquo;s been ${reboard.days} days.`,
-      body: reboard.dueCount
-        ? `Doesn&rsquo;t matter. The reviews kept your place. ${reboard.dueCount} ${reboard.dueCount === 1 ? "is" : "are"} waiting; the oldest ${Math.min(reboard.dueCount, deckLen())} take about ${estMinutes(deckLen())} minutes.`
-        : `Doesn&rsquo;t matter. The reviews kept your place. Nothing waiting, so ${esc(label(section))} picks up the rotation.`,
-      cta: reboard.dueCount ? "Start review" : `Start ${deckLen()} questions`,
-      ctaSub: `${reboard.dueCount ? Math.min(reboard.dueCount, deckLen()) : deckLen()} questions &middot; ~${estMinutes(deckLen())} min`,
-      run: () => (reboard.dueCount ? startReview() : startBlitz(section)),
-    };
-  } else if (due.length) {
-    const take = Math.min(due.length, deckLen());
-    const rounds = Math.ceil(due.length / deckLen());
-    primary = {
-      head: "Review queue",
-      title: `${due.length} due, cleared in ${rounds} round${rounds === 1 ? "" : "s"}`,
-      stats: [[due.length, "due"], [rounds, `round${rounds === 1 ? "" : "s"} of ${deckLen()}`], [take, "in this round"], [`~${estMinutes(take)} min`, "this round"]],
-      body: `${take} of them come up in this round. Every one is a question you have already answered, resurfaced on the day it was about to fade. About ${estMinutes(take)} minutes.`,
-      cta: "Start review", ctaSub: `${take} questions &middot; ${flash ? "flashcards" : "multiple choice"}`,
-      run: () => startReview(),
-    };
-  } else {
-    primary = {
-      head: whyChip ? `Coach &middot; ${esc(whyChip)}` : "Suggested for today",
-      title: esc(label(section)),
-      body: `${esc((state.today && state.today.message) || `${deckLen()} questions pulled from your ${label(section)} notes.`)} All ${deckLen()} are new to this round, about ${estMinutes(deckLen())} minutes.`,
-      cta: `Start ${deckLen()} questions`, ctaSub: `~${estMinutes(deckLen())} min &middot; ${flash ? "flashcards" : "multiple choice"}`,
-      run: () => startBlitz(section),
-    };
-  }
-
-  /* --- the waiting rows, ranked: today's pick (when a paused blitz takes the
-     primary slot) > gauntlet > debrief > fading > confusion > weak > rusty >
-     a sealed gauntlet. The top two render as units, the rest as nudges. --- */
-  const rows = [];
-  if (resume) {
-    rows.push({ id: "pick", lamp: "g", verb: "Start",
-      title: `${primary.head}: ${primary.title}`, sub: primary.ctaSub, run: primary.run });
-    primary = {
-      head: "Paused",
-      title: `Resume your blitz &middot; ${resume.done}/${resume.total}`,
-      body: `${resume.combo >= 2 ? `${resume.combo}x combo alive. ` : ""}Pick up where you left off.`,
-      cta: "Resume", ctaSub: `${resume.total - resume.done} left`,
-      run: resumeDeck,
-    };
-  }
   const g = loadGauntlet();
-  const sealed = !!(g && g.sealed);
-  const gauntletRow = sealed
-    ? { id: "gauntlet", lamp: "b", verb: "Replay",
-      title: `Gauntlet sealed &middot; ${g.score}/${(g.qids || []).length}`, sub: "Today's run is scored and closed. Replay it as unscored practice.", run: () => go("#/gauntlet") }
-    : { id: "gauntlet", lamp: "b", verb: "Start",
-      title: "Today's Gauntlet", sub: "Sealed &middot; 10 questions, one attempt, one score.", run: () => go("#/gauntlet") };
-  if (!sealed) rows.push(gauntletRow);
-  if (debriefReady()) rows.push({ id: "debrief", lamp: "b", verb: "Open",
-    title: "Weekly debrief ready", sub: "Your week, summarized: deltas, a held-memory highlight, three quests for next week.", run: () => go("#/debrief") });
+  const rows = (state.progress.history || []).length ? [
+    { ...(g?.sealed ? { title: `Today's Gauntlet: ${g.score} of ${(g.qids || []).length}`, sub: "Replay it without a score." }
+      : { title: "Today's Gauntlet", sub: "Ten questions, one attempt, one score." }), run: () => go("#/gauntlet") },
+    todaySuggestion(), streakRow(),
+  ].filter(Boolean) : [];
 
-  const mstats = moduleStats(p);
-  const t7 = toISO(isoAdd(new Date(todayISO() + "T00:00:00"), 7));
-  const fadingIds = [], fadingMods = new Set();
-  for (const [id, rv] of Object.entries(p.reviews || {})) {
-    if (!rv.due || rv.due > t7) continue;
-    const ms = mstats[rv.module];
-    if (ms && ms.retention < 0.5) { fadingIds.push(id); fadingMods.add(rv.module); }
-  }
-  if (fadingIds.length >= 5) rows.push({ id: "fading", lamp: "a", verb: "Refresh",
-    title: `Fading this week: ${fadingIds.length} questions across ${fadingMods.size} modules`,
-    sub: "Retention is slipping on these. Refresh them before they are gone.", run: () => startRefresh(fadingIds) });
-
-  const conf = p.confusions || {};
-  let topPair = null;
-  for (const [k, n] of Object.entries(conf)) if (n >= 3 && (!topPair || n > topPair.n)) topPair = { k, n };
-  if (topPair) {
-    const [ma, mb] = topPair.k.split("|");
-    rows.push({ id: "confuse", lamp: "a", verb: "Drill",
-      title: `You keep mixing up ${esc(modDisplay(ma))} and ${esc(modDisplay(mb))}`,
-      sub: `Missed ${topPair.n}&times; by picking one when the other was right.`, run: () => startConfusionDrill(topPair.k) });
-  }
-  const worst = weakSections().filter((x) => x.acc < 0.7)[0];
-  if (worst) rows.push({ id: "weak", lamp: "r", verb: "Drill",
-    title: "Drill your weak spots", sub: `Lowest accuracy: <b>${esc(label(worst.s))}</b> at ${Math.round(worst.acc * 100)}%.`, run: startWeakSpots });
-  const rusty = rustiestSection();
-  if (rusty) rows.push({ id: "rusty", lamp: "", verb: "Practice",
-    title: `${esc(label(rusty.s))} is getting rusty`, sub: `${rusty.days} days since you practiced it.`, run: () => startBlitz(rusty.s) });
-  if (sealed) rows.push(gauntletRow);
-
-  const rowHTML = (r, i) => `<button class="wait-row ${i < 2 ? "td-unit" : "td-nudge"}" data-row="${r.id}">
-      <span class="led" aria-hidden="true"><i${r.lamp ? ` class="on ${r.lamp}"` : ""}></i></span>
-      <span class="wr-body"><span class="wr-title">${r.title}</span><span class="wr-sub">${r.sub}</span></span>
-      <span class="wr-go">${r.verb}${icon("lucide:arrow-right")}</span>
-    </button>`;
-  const rowsHTML = rows.map(rowHTML);
-  const units = rowsHTML.slice(0, 2).join(""), nudges = rowsHTML.slice(2).join("");
-
-  /* --- section status: one row per played section, weakest first --- */
-  const secs = p.sections || {};
-  const dueBy = {};
-  for (const [, r] of due) { const s = String(r.module).split("/")[0]; dueBy[s] = (dueBy[s] || 0) + 1; }
-  const played = Object.entries(secs)
-    .filter(([s, st]) => st.seen && state.index.sections[s])
-    .map(([s, st]) => ({ s, st, acc: st.correct / st.seen }))
-    .sort((a, b) => a.acc - b.acc);
-  const idle = Object.keys(state.index.sections).filter((s) => !secs[s]?.seen).length;
-  const secRow = ({ s, st, acc }) => {
-    const pct = Math.round(acc * 100), n = dueBy[s] || 0, tier = sectionTier(st);
-    return `<button class="td-sec" data-sec="${s}" style="--hue:${sectionIdentity(s)?.accent || "var(--accent)"}"
-        aria-label="${esc(label(s))}: ${n} due, ${pct}% accuracy, ${st.seen} seen, ${tier || "no"} tier">
-      <span class="led" aria-hidden="true"><i${n ? ' class="on a"' : ""}></i><i class="on ${acc >= 0.7 ? "g" : "r"}"></i></span>
-      <span class="td-hue"></span><span class="td-name">${esc(label(s))}</span>
-      <span class="td-due n${n ? "" : " faint"}">${n}<small> due</small></span>
-      <span class="td-acc n">${pct}%</span>
-      <span class="td-seen n faint">${st.seen}<small> seen</small></span>
-      <span class="td-tier">${tier ? `<span class="tier ${tier.toLowerCase()}">${tier}</span>` : "none"}</span>
-      <span class="td-load"><i style="width:${pct}%"></i></span>
-    </button>`;
-  };
-  const secPanel = `<section class="td-cab td-secs">
-      <div class="td-ph"><h2>Section status</h2><span class="td-silk">weakest first &middot; lamp 1 due, lamp 2 green at 70%+ accuracy</span></div>
-      ${played.length ? `<div class="td-sec td-sec-h" aria-hidden="true"><span></span><span></span><span class="td-name">Section</span><span class="td-due">Due</span><span class="td-acc">Acc</span><span class="td-seen">Seen</span><span class="td-tier">Tier</span><span class="td-load">Accuracy</span></div>` : ""}
-      ${played.map(secRow).join("")}
-      ${idle ? `<div class="td-sec td-idle"><span class="led" aria-hidden="true"><i></i><i></i></span><span class="td-hue"></span><span class="td-name">${idle} section${idle === 1 ? "" : "s"} never opened</span></div>` : ""}
-    </section>`;
-
-  const quests = ensureQuests();
-  const questsDone = quests.filter((q) => { const { done, target } = questProgress(q); return done >= target; }).length;
-  const questCard = quests.length ? `<section class="td-plate td-quests"><div class="td-ph"><h2>Weekly quests</h2><span class="td-silk">${questsDone} of ${quests.length} done</span></div>${questChipsHTML(quests)}</section>` : "";
-
-  const xp = todaysXp();
-  const rd = p.reading || {};
-  const readToday = rd.day === todayISO() ? (rd.count || 0) : 0;
-  const dateLine = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-  const streakLine = streak > 0 ? `You're on a <b>${streak}-day</b> streak. Keep it alive.` : `Start your streak today. It takes about ${estMinutes(deckLen())} minutes.`;
-
-  app.innerHTML = `
-    <div class="rk-today today-grid">
-      <header class="td-head">
-        <div><h1>Today</h1><p class="td-sub">${esc(dateLine)} &middot; ${streakLine}</p></div>
-        <div class="td-act">
-          <button class="btn2" id="pickOther">Pick a different section</button>
-          <button class="cta" id="startBtn">${primary.cta}<small>${primary.ctaSub}</small></button>
-        </div>
-      </header>
-      <div class="td-grid">
-        <div class="td-col">
-          <section class="td-plate td-screws td-primary">
-            <div class="td-ph"><h2>${primary.head}</h2>
-              ${resume ? "" : `<div class="deckseg" role="radiogroup" aria-label="Deck mode">
-                <button role="radio" data-deck="quiz" aria-checked="${!flash}">Quiz</button>
-                <button role="radio" data-deck="flash" aria-checked="${flash}">Cards</button>
-              </div>`}
-            </div>
-            ${primary.stats
-    ? `<div class="td-counts" role="img" aria-label="${primary.title}">${primary.stats.map(([v, k]) => `<div><span class="n">${v}</span><span class="td-silk">${k}</span></div>`).join("")}</div>`
-    : `<p class="td-title">${primary.title}</p>`}
-            <p class="td-msg">${primary.body}</p>
-          </section>
-          ${secPanel}
-        </div>
-        <aside class="td-col">
-          <section class="td-plate td-screws td-stat">
-            ${goalRing()}
-            <dl class="td-kv">
-              <div class="td-xp"><dt class="td-silk">XP today</dt><dd class="n">${xp} / ${DAILY_XP_GOAL}${xp >= DAILY_XP_GOAL ? ` <span class="led" aria-hidden="true"><i class="on g"></i></span><span class="td-met">goal met</span>` : ""}</dd></div>
-              <div><dt class="td-silk">Streak</dt><dd class="n">${streak}d</dd></div>
-              <div title="Streak freezes auto-cover a single missed day"><dt class="td-silk">Freezes</dt><dd class="n">${freezes} left</dd></div>
-              <div><dt class="td-silk">Reading</dt><dd class="n">${readToday} today${rd.streak > 1 ? ` &middot; ${rd.streak}d` : ""}</dd></div>
-            </dl>
-          </section>
-          ${units ? `<div class="td-units">${units}</div>` : ""}
-          ${nudges ? `<div class="td-nudges">${nudges}</div>` : ""}
-          ${questCard}
-          ${weekChartHTML()}
-        </aside>
+  app.innerHTML = `<div class="today-grid">
+    <section class="td-first">
+      <div class="td-art${drift ? " drift" : ""}" aria-hidden="true">${artSubjects(next.subjects).map((s) => pictogram(s)).join("")}</div>
+      <div class="td-lead">
+        <h1 class="h1">${next.title}</h1><p class="lede">${whyHTML(next)}</p>
+        <button class="pill" id="startBtn">${next.cta}</button>
+        ${paused ? `<button class="quiet" id="pickOther">Choose something else</button>` : `<details class="td-change"><summary class="quiet">Change</summary><div>
+          ${lengthChoiceHTML()}
+          ${choiceHTML("Question type", "data-deck", [["quiz", "Quiz"], ["flash", "Cards"]], deckMode())}
+          <button class="quiet" id="pickOther">Choose another subject</button></div></details>`}
       </div>
-    </div>`;
+    </section>
+    ${rows.length ? `<section class="td-more"><h2 class="h2">Also today</h2>${rows.map((r, i) =>
+      `<button class="td-row" data-row="${i}"><b>${esc(r.title)}</b><span>${esc(r.sub)}</span></button>`).join("")}</section>` : ""}
+  </div>`;
 
-  el("#startBtn").addEventListener("click", primary.run);
+  el("#startBtn").addEventListener("click", next.run);
   el("#pickOther").addEventListener("click", () => go("#/practice"));
-  document.querySelectorAll(".deckseg [role=radio]").forEach((b) => b.addEventListener("click", () => {
-    if (b.getAttribute("aria-checked") === "true") return;
-    safeSet("sd_mode", b.dataset.deck === "flash" ? "flash" : "quiz");
-    syncModeBtn();
-    renderHome();
-    if (deckMode() === "flash") coachMark(".deckseg", "Flashcards: recall, then self-grade. Flat 10 XP, no combos or bosses.", "first_cards");
-  }));
-  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
-  document.querySelectorAll(".wait-row").forEach((b) =>
-    b.addEventListener("click", () => byId[b.dataset.row]?.run()));
-  document.querySelectorAll(".td-sec[data-sec]").forEach((b) =>
-    b.addEventListener("click", () => go(`#/study/${b.dataset.sec}`)));
-  wireQuestChips();
+  document.querySelectorAll(".td-row").forEach((b) => b.addEventListener("click", () => rows[b.dataset.row].run()));
+  document.querySelectorAll(".td-change .choice").forEach((group) => {
+    wireRadioGroup(group);
+    group.addEventListener("click", (e) => {
+      const b = e.target.closest("[role=radio]");
+      if (!b || b.getAttribute("aria-checked") === "true") return;
+      if (b.dataset.len) safeSet("sd_deck_len", b.dataset.len);
+      else { safeSet("sd_mode", b.dataset.deck); syncModeBtn(); }
+      renderHome();
+      el(".td-change").open = true;
+      el(b.dataset.len ? `[data-len="${b.dataset.len}"]` : `[data-deck="${b.dataset.deck}"]`).focus();
+      if (b.dataset.deck === "flash") coachMark(".td-change", "Cards: recall the answer, then grade yourself.", "first_cards");
+    });
+  });
 }
 
-/* ---------- [E1] friendly error screens + loading skeletons ---------- */
-// Full-app dead-end replacement for a bare `.error` div: a welcoming headline,
-// [Try again] (re-invokes the exact loader closure that failed) and [Home];
-// any developer command is demoted into a collapsed <details> so the message
-// stays readable for a non-maintainer.
+/* ---------- error and loading screens ---------- */
 const devDetail = (innerHTML) => `<details class="error-detail"><summary>For the maintainer</summary>${innerHTML}</details>`;
 function errorScreen(title, hint, retryFn) {
-  app.innerHTML = `<div class="error-screen">
-      <div class="error-title">${esc(title)}</div>
-      <p class="error-hint">${hint}</p>
-      <div class="row">
-        <button class="primary" id="errRetry">Try again</button>
-        <button class="ghost" id="errHome">Home</button>
-      </div>
+  app.innerHTML = `<div class="error-screen">${pictogram("empty")}
+      <h1 class="h1">${esc(title)}</h1><div class="lede">${hint}</div>
+      <button class="pill" id="errRetry">Try again</button>
+      <button class="quiet" id="errHome">Go to Today</button>
     </div>`;
   el("#errRetry").addEventListener("click", retryFn);
   el("#errHome").addEventListener("click", () => go("#/home"));
 }
 
-// Glass placeholder blocks with a shimmer pulse (static under reduced motion),
-// replacing the bare ".loading" spinner on quiz/topics/study entry points —
-// the loads a slow/cold bank fetch actually delays.
+// Still shapes in the place of the content. ui.css shows them only when a load is slow.
 function skeletonHTML(kind) {
-  const st = REDUCED() ? " static" : "";
-  const block = (cls) => `<div class="sk-block ${cls}${st}"></div>`;
-  if (kind === "quiz") {
-    return `<div class="skeleton sk-quiz">${block("sk-head")}${block("sk-qtext")}${block("sk-opt")}${block("sk-opt")}${block("sk-opt")}${block("sk-opt")}</div>`;
-  }
-  if (kind === "topics") {
-    return `<div class="skeleton sk-topics">${block("sk-hero")}${Array.from({ length: 6 }, () => block("sk-row")).join("")}</div>`;
-  }
-  return `<div class="skeleton sk-study">${block("sk-hero")}<div class="sk-grid">${Array.from({ length: 8 }, () => block("sk-tile")).join("")}</div></div>`;
+  const blocks = { quiz: 4, topics: 8 }[kind] || 12;
+  return `<div class="skeleton sk-${kind}" aria-hidden="true"><i class="sk-head"></i><div>${"<i></i>".repeat(blocks)}</div></div>`;
 }
 
 /* ---------- [E1] bank prefetch ---------- */
@@ -2363,48 +2210,30 @@ async function openTopics(section) {
         .sort((a, b) => rank(a.file) - rank(b.file) || a.name.localeCompare(b.name)));
     }
   }
-  const stats = moduleStats(state.progress), due = dueModules(), hue = hueOf(section);
-  const rows = mods.map((m, i) => {
-    const subs = subMap.get(m.module);
-    const led = ledHTML(unitHealth(m.module, stats, due));
-    const check = `<input type="checkbox" class="modcheck" value="${esc(m.module)}" checked /><span class="pr-hue"></span>
-       <span class="pr-nm mname">${esc(m.name)}</span>`;
-    if (!subs) {
-      return `<div class="pr-slot filterrow">
-       <label class="pr-unit pr-mod" style="--h:${hue}">${check}${led}<span class="pr-q">${m.count}q</span></label></div>`;
-    }
-    const subRows = subs.map((s) =>
-      `<label class="pr-sub"><input type="checkbox" class="subcheck" data-mod="${esc(m.module)}" value="${esc(s.file)}" checked />
-         <span class="pr-nm">${esc(s.name)}</span><span class="pr-q">${s.count}q</span></label>`).join("");
-    return `<div class="pr-slot filterrow modrow-wrap" data-mod="${esc(m.module)}">
-        <div class="pr-unit pr-mod" style="--h:${hue}">
-          <label class="modrow-lbl">${check}</label>${led}
-          <button type="button" class="subtoggle" aria-expanded="false" aria-label="Show ${subs.length} sub-files of ${esc(m.name)}"><span class="pr-q">${m.count}q</span>${icon("lucide:chevron-down", "subchev")}</button>
-        </div>
-        <div class="sublist" hidden>${subRows}</div>
+  const stats = moduleStats(state.progress), due = dueModules();
+  const rows = mods.map((m) => {
+    const subs = subMap.get(m.module), { health } = unitHealth(m.module, stats, due);
+    const check = `<label class="tp-check"><input type="checkbox" class="modcheck" value="${esc(m.module)}" checked /><span class="mname">${esc(m.name)}</span></label>
+      <span class="tp-state">${{ weak: "Weak", due: "Due" }[health] || ""}</span>`;
+    if (!subs) return `<div class="tp-row">${check}</div>`;
+    return `<div class="tp-row">${check}
+        <button type="button" class="subtoggle" aria-expanded="false" aria-label="Pages in ${esc(m.name)}">${icon("lucide:chevron-down")}</button>
+        <div class="sublist" hidden>${subs.map((s) =>
+    `<label class="tp-check"><input type="checkbox" class="subcheck" data-mod="${esc(m.module)}" value="${esc(s.file)}" checked /><span>${esc(s.name)}</span></label>`).join("")}</div>
       </div>`;
   }).join("");
-  // [E1] session length: 5/10/20 segmented control, persisted as sd_deck_len.
-  const lenOpts = [5, 10, 20].map((n) =>
-    `<button class="lenopt${deckLen() === n ? " on" : ""}" role="radio" aria-checked="${deckLen() === n}" data-len="${n}">${n}</button>`).join("");
-  app.innerHTML = `<div class="rk-practice pr-topics">
-    ${crumbHTML([{ label: "Practice", route: "#/practice" }, { label: label(section) }])}
-    <div class="hero"><h1>${esc(label(section))}</h1><p>Pick the sub-topics to drill, or keep them all.</p>
-      ${areaOn ? `<p>Areas: ${esc(studyAreas(section).filter((a) => areaOn.includes(a.id)).map((a) => a.label).join(", "))}. <a href="#/study/${esc(section)}">Change on the Study page</a></p>` : ""}</div>
-    <div class="topicbar">
-      <button class="ghost" id="allBtn">Select all</button>
-      <button class="ghost" id="noneBtn">Clear</button>
-      <input type="search" class="filter" id="modFilter" placeholder="Filter topics" aria-label="Filter topics" />
-      <span class="selcount" id="selCount"></span>
+  app.innerHTML = `<div class="topics">
+    ${crumbHTML([{ label: "Practice", route: "#/practice" }])}
+    <div class="tp-head">${pictogram(section)}<h1 class="h1">${esc(label(section))}</h1></div>
+    ${areaOn ? `<p class="lede">Only ${esc(studyAreas(section).filter((a) => areaOn.includes(a.id)).map((a) => a.label).join(", "))}. <a href="#/study/${esc(section)}">Change areas in Study</a></p>` : ""}
+    ${lengthChoiceHTML()}
+    <div class="tp-tools">
+      <input type="search" id="modFilter" placeholder="Find a topic" aria-label="Find a topic" />
+      <button class="quiet" id="allBtn"></button>
     </div>
-    <div class="lenbar" role="radiogroup" aria-label="Session length">
-      <span class="lenbar-label">Session length</span>${lenOpts}
-    </div>
-    <section class="pr-cab modlist" aria-label="Topics">${rows}</section>
-    <div class="qactions">
-      <button class="ghost" id="backBtn">&larr; Back</button>
-      <button class="cta inline" id="startSel">Start blitz</button>
-    </div></div>`;
+    <div class="tp-list" role="group" aria-label="Topics">${rows}</div>
+    <p class="lede" id="modFilterNote" hidden>No topic matches. <button type="button" class="quiet" id="modFilterClear">Show all topics</button></p>
+    <div class="tp-go"><button class="pill" id="startSel"></button></div></div>`;
   const checks = () => [...document.querySelectorAll(".modcheck")];
   const selected = () => checks().filter((c) => c.checked).map((c) => c.value);
   const subBoxes = (mod) => [...document.querySelectorAll(`.subcheck[data-mod="${mod}"]`)];
@@ -2439,8 +2268,9 @@ async function openTopics(section) {
       const on = new Set(subBoxes(m.module).filter((b) => b.checked).map((b) => b.value));
       for (const s of subs) if (on.has(s.file)) n += s.count;
     }
-    el("#selCount").textContent = `${sel.length} topic${sel.length === 1 ? "" : "s"} · ${n} questions`;
-    el("#startSel").disabled = sel.length === 0 || n === 0;
+    el("#startSel").textContent = n ? startLabel(Math.min(n, deckLen())) : "Pick a topic";
+    el("#startSel").disabled = !n;
+    el("#allBtn").textContent = sel.length ? "Clear" : "Select all";
   };
   checks().forEach((c) => c.addEventListener("change", () => {
     if (subMap.has(c.value)) {                         // parent toggles every sub-file under it
@@ -2452,59 +2282,37 @@ async function openTopics(section) {
   document.querySelectorAll(".subcheck").forEach((b) =>
     b.addEventListener("change", () => { syncParent(b.dataset.mod); updateCount(); }));
   document.querySelectorAll(".subtoggle").forEach((btn) => btn.addEventListener("click", () => {
-    const wrap = btn.closest(".modrow-wrap");
-    const list = wrap.querySelector(".sublist");
-    const opening = list.hidden;
-    list.hidden = !opening;
-    btn.setAttribute("aria-expanded", opening ? "true" : "false");
-    wrap.classList.toggle("open", opening);
+    const list = btn.nextElementSibling;
+    list.hidden = !list.hidden;
+    btn.setAttribute("aria-expanded", String(!list.hidden));
   }));
   const setAll = (val) => {
     checks().forEach((c) => { c.checked = val; c.indeterminate = false; });
     document.querySelectorAll(".subcheck").forEach((b) => (b.checked = val));
     updateCount();
   };
-  el("#allBtn").addEventListener("click", () => setAll(true));
-  el("#noneBtn").addEventListener("click", () => setAll(false));
-  // [E4] a filter matching nothing used to hide every row with no count, no message
-  // and no reset -- renderTech's emptyHTML() already solves this properly; same shape.
+  el("#allBtn").addEventListener("click", () => setAll(!selected().length));
   const modFilterApply = () => {
-    const inp = el("#modFilter"); if (!inp) return;
-    const f = inp.value.trim().toLowerCase();
-    const rows = document.querySelectorAll(".filterrow");
-    let vis = 0;
-    rows.forEach((r) => {
-      const hit = r.querySelector(".mname").textContent.toLowerCase().includes(f);
-      r.style.display = hit ? "" : "none";
-      if (hit) vis++;
-    });
-    let note = el("#modFilterNote");
-    if (f && !vis) {
-      if (!note) {
-        note = document.createElement("div");
-        note.id = "modFilterNote"; note.className = "tx-empty";
-        rows[0]?.parentNode?.appendChild(note);
-      }
-      // only wire the button once the note is actually in the document
-      if (note.parentNode) {
-        note.innerHTML = `No topic matches that. <button type="button" class="ghost tx-widen" id="modFilterClear">Clear filter</button>`;
-        const clr = el("#modFilterClear");
-        if (clr) clr.onclick = () => { inp.value = ""; modFilterApply(); inp.focus(); };
-      }
-    } else if (note) note.remove();
-    if (f) announce(`${vis} of ${rows.length} topics match`);
+    const f = el("#modFilter").value.trim().toLowerCase(), rows = [...document.querySelectorAll(".tp-row")];
+    rows.forEach((r) => { r.hidden = !r.querySelector(".mname").textContent.toLowerCase().includes(f); });
+    const shown = rows.filter((r) => !r.hidden).length;
+    el("#modFilterNote").hidden = !!shown;
+    if (f) announce(`${shown} of ${rows.length} topics match`);
   };
+  el("#modFilterClear").addEventListener("click", () => { el("#modFilter").value = ""; modFilterApply(); el("#modFilter").focus(); });
   el("#modFilter").addEventListener("input", modFilterApply);
   el("#modFilter").addEventListener("search", modFilterApply);
-  document.querySelectorAll(".lenopt").forEach((b) => b.addEventListener("click", () => {
+  const lengths = el(".topics .choice");
+  wireRadioGroup(lengths);
+  lengths.addEventListener("click", (e) => {
+    const b = e.target.closest("[role=radio]");
+    if (!b) return;
     safeSet("sd_deck_len", b.dataset.len);
-    document.querySelectorAll(".lenopt").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b ? "true" : "false"); });
-    el(".lenbar")?._radioSync?.();   // re-sync roving tabindex to the new checked option
-    announce(`Session length set to ${b.dataset.len} questions.`);
-  }));
-  wireRadioGroup(el(".lenbar"));
+    lengths.querySelectorAll("[role=radio]").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    lengths._radioSync();
+    updateCount();
+  });
   wireCrumb();
-  el("#backBtn").addEventListener("click", () => go("#/practice"));
   el("#startSel").addEventListener("click", () => startBlitz(section, selected(), selectedSourceFiles()));
   updateCount();
 }
@@ -2565,8 +2373,6 @@ function resetPhaseBState() {
 function dropStaleDeckState() {
   if (state.section !== "interview") {
     state.interview = null;
-    document.body.classList.remove("interview-mode");
-    el("#ivStage")?.remove();
   }
   if (state.section !== "gauntlet" && state.section !== "gauntlet-practice") state.gauntlet = null;
 }
@@ -2577,28 +2383,28 @@ function startDeck(questions, replayFn, opts = {}) {
   else dealDeck(questions, replayFn, opts);
 }
 
+// Without startNew the sheet only offers the paused quiz and leaves the screen below as it is.
 async function showResumeSheet(r, startNew) {
   await vtDone;                                    // taps during the route cross-fade hit the transition, not the sheet
   el("#resumeSheet.closing")?.remove();
   if (el("#resumeSheet")) return;
   const o = document.createElement("div");
-  o.className = "pause-sheet rk-overlays"; o.id = "resumeSheet";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Unfinished blitz");
+  o.className = "pause-sheet"; o.id = "resumeSheet";
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Unfinished quiz");
   o.innerHTML = `<div class="pause-card">
-      <div class="rk-bar" aria-hidden="true"><span class="led"><i class="a on"></i></span>paused deck</div>
-      <h2>You have an unfinished blitz (${r.done}/${r.total})</h2>
-      <div class="rk-load" aria-hidden="true"><i style="width:${Math.round((r.done / r.total) * 100)}%"></i></div>
-      <p>A new one replaces it as soon as you answer or skip.</p>
+      <h2>Pick up where you left off?</h2>
+      <p>${r.done} of ${r.total} answered.${startNew ? " A new quiz replaces it when you answer." : ""}</p>
       <div class="pause-btns">
-        <button class="primary" id="resumeOld">Resume it</button>
-        <button class="ghost" id="resumeNew">Start new</button>
+        <button class="pill" id="resumeOld">Resume</button>
+        <button class="quiet" id="resumeNew">${startNew ? "Start a new quiz" : "Not now"}</button>
       </div>
     </div>`;
   document.body.appendChild(o);
   const release = trapFocus(o, { initial: "#resumeOld" });
   const close = () => { release(false); fadeOut(o); };
+  o._close = () => { close(); if (startNew) redispatch(); };
   el("#resumeOld").addEventListener("click", () => { close(); resumeDeck(); });
-  el("#resumeNew").addEventListener("click", () => { close(); startNew(); });
+  el("#resumeNew").addEventListener("click", () => { close(); startNew?.(); });
 }
 
 function dealDeck(questions, replayFn, opts) {
@@ -2646,7 +2452,7 @@ function dealDeck(questions, replayFn, opts) {
   state.replayFn = replayFn;
   state.startedAt = Date.now();
   setQuizHash(state.section);
-  state.mode === "flash" ? renderCard() : renderQuestion();
+  renderCurrent();
 }
 
 // [SF] sourceFiles: optional allow-list of "<module>|<sourceFile>" composite keys
@@ -2767,10 +2573,14 @@ function weakSections() {
     .sort((a, b) => a.acc - b.acc);
 }
 
+// The subjects a weak-spots round draws from.
+function weakPool() {
+  const all = weakSections(), weak = all.filter((x) => x.acc < 0.7);
+  return weak.length ? weak.slice(0, 4) : all.slice(0, 3);
+}
 async function startWeakSpots() {
   app.innerHTML = skeletonHTML("quiz");
-  const weak = weakSections().filter((x) => x.acc < 0.7).slice(0, 4);
-  const pool = (weak.length ? weak : weakSections().slice(0, 3));
+  const pool = weakPool();
   if (!pool.length) {
     showToast("Not enough data for weak spots yet. Play a few rounds first.");
     redispatch(); return;
@@ -2866,39 +2676,37 @@ function maybePrime(section, m, bank, justRead) {
   return true;
 }
 function showPrimeSheet(section, m, justRead) {
-  el("#primeSheet.closing")?.remove();
   if (el("#primeSheet")) return;
   const o = document.createElement("div");
-  o.className = "pause-sheet"; o.id = "primeSheet";  // same glass-confirm pattern as the pause sheet
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Prime your brain");
+  o.className = "pause-sheet"; o.id = "primeSheet";
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-labelledby", "primeTitle");
   o.innerHTML = `<div class="pause-card">
-      <h2>Prime your brain</h2>
-      <p>3 quick guesses before you read. Nothing counts.</p>
+      <h2 id="primeTitle">Guess before you read?</h2>
+      <p>Three quick questions on ${esc(m.name)}. They do not count.</p>
       <div class="pause-btns">
-        <button class="primary" id="primeGo">Prime me</button>
-        <button class="ghost" id="primeSkip">Just read</button>
+        <button class="pill" id="primeGo">Try three questions</button>
+        <button class="quiet" id="primeSkip">Just read</button>
       </div>
     </div>`;
   document.body.appendChild(o);
   const release = trapFocus(o, { initial: "#primeGo" });
-  const close = () => { release(false); fadeOut(o); };   // every prime close path navigates away
-  el("#primeGo").addEventListener("click", () => {
+  // The sheet owns one history entry, so Back closes it and stays on the section.
+  let then = null;
+  const leave = (fn) => { if (o.inert) return; o.inert = true; then = fn; history.back(); };
+  history.pushState(null, "", location.hash);
+  addEventListener("popstate", () => { o.inert = true; release(!then); o.id = ""; fadeOut(o); then?.(); }, { once: true });
+  const skip = () => leave(() => {
+    let opt = 0; try { opt = +localStorage.getItem("sd_prime_opt") || 0; } catch { }
+    safeSet("sd_prime_opt", String(opt + 1));
+    justRead();
+  });
+  el("#primeGo").addEventListener("click", () => leave(() => {
     safeSet("sd_prime_opt", "0");   // engagement resets the opt-out
-    close(); startPrime(section, m.module, m.name);
-  });
-  el("#primeSkip").addEventListener("click", () => {
-    let opt = 0; try { opt = +localStorage.getItem("sd_prime_opt") || 0; } catch { }
-    safeSet("sd_prime_opt", String(opt + 1));
-    close(); justRead();
-  });
-  // [E4] backdrop dismissal IS an opt-out signal -- routing it straight to justRead()
-  // never incremented sd_prime_opt, so a backdrop-dismisser saw the interstitial forever.
-  o.addEventListener("click", (e) => {
-    if (e.target !== o) return;
-    let opt = 0; try { opt = +localStorage.getItem("sd_prime_opt") || 0; } catch { }
-    safeSet("sd_prime_opt", String(opt + 1));
-    close(); justRead();
-  });
+    startPrime(section, m.module, m.name);
+  }));
+  el("#primeSkip").addEventListener("click", skip);
+  o.addEventListener("click", (e) => { if (e.target === o) skip(); });
+  o.addEventListener("keydown", (e) => { if (e.key === "Escape") leave(null); });
 }
 async function startPrime(section, module, moduleName) {
   const bank = await loadBank(section);
@@ -2918,11 +2726,12 @@ function finishPrime() {
   const results = state.deck.map((d) => ({ id: d.q.id, section: d.q.section, module: d.q.module, status: "learned" }));
   saveSessionLocal({ date: todayISO(), section: "prime", results, bonusXp: 0 }, { quiet: true });
   refreshStats();
-  history.replaceState(null, "", "#/study/" + first.section);   // Back from the reader lands on the path, not #/quiz/prime
+  const under = ownerHashFor(`${first.module}/${modulePage(first.module)}`);
+  history.replaceState(null, "", under);             // Back from the reader lands on the path, not #/quiz/prime
   // Render the real underlayer before the reader opens: leaving the stale
   // prime screen mounted let its leftover Finish button re-record the pretest
   // as a graded session (XP/streak/SM-2 corruption) after the reader closed.
-  openStudySection(first.section);
+  openStudySection(under.slice("#/study/".length));
   openReader(first.module, first.moduleName);
 }
 
@@ -2934,10 +2743,10 @@ const a2Explained = new Set();                       // qids that earned the bon
 function explainBackHTML(item) {
   if (!(item.q.concepts || []).length) return "";    // nothing to match against
   return `<details class="explain-back" data-qid="${esc(item.q.id)}">
-      <summary>Say it in your own words (E)</summary>
+      <summary>Explain in your words <kbd class="key-hint">E</kbd></summary>
       <div class="eb-body">
-        <textarea class="eb-input" rows="3" placeholder="Explain the idea from memory&hellip;"></textarea>
-        <button class="ghost eb-submit">Check my words</button>
+        <textarea class="eb-input" rows="3" aria-label="Your explanation" placeholder="Explain the idea from memory"></textarea>
+        <button class="pill small eb-submit">Check</button>
         <div class="eb-result" aria-live="polite"></div>
       </div>
     </details>`;
@@ -2966,24 +2775,25 @@ function runExplainBack(det, item) {
   if (words.length >= 8 && !a2Explained.has(item.q.id)) {   // +5 XP once per question per session
     a2Explained.add(item.q.id);
     state.sessionXp += 5;
-    bonus = ` &middot; <b>+5 XP</b>`;
-    floatXP(5, det);
+    bonus = ". +5 XP";
   }
-  resEl.innerHTML = `<div class="eb-score">Key terms covered: ${hit.length}/${concepts.length}${bonus}</div>
+  resEl.innerHTML = `<div class="eb-score">${hit.length} of ${concepts.length} key terms${bonus}</div>
       <div class="eb-echo">${echoed || "(nothing written)"}</div>
       <div class="eb-ans"><b>Model answer:</b> ${ans}</div>`;
 }
 
 /* ---------- [E1] flag-for-review + copy question (reveal panel) ---------- */
-// Two small icon buttons pinned to the top of any reveal panel (quiz + card).
 function revealActionsHTML(item) {
-  const flagged = !!(state.progress.reviews || {})[item.q.id]?.flagged;
+  const { q } = item, flagged = !!(state.progress.reviews || {})[q.id]?.flagged;
   return `<div class="reveal-actions">
-      <button class="ra-btn ra-flag${flagged ? " on" : ""}" ${flagged ? "disabled" : ""} title="${flagged ? "Flagged for review" : "Flag for review"}" aria-label="Flag for review">${ICON("star", "i-star")}</button>
-      <button class="ra-btn ra-copy" title="Copy question and answer" aria-label="Copy question and answer">${ICON("copy", "i-copy")}</button>
+      <button class="quiet deeper" id="deeperBtn" aria-label="Read ${esc(titleize(q.moduleName))}">Read the topic</button>
+      <button class="ra-btn ra-flag${flagged ? " on" : ""}" ${flagged ? "disabled" : ""} title="${flagged ? "Flagged for review" : "Flag for review"}" aria-label="${flagged ? "Flagged for review" : "Flag for review"}">${ICON("star")}</button>
+      <button class="ra-btn ra-copy" title="Copy question and answer" aria-label="Copy question and answer">${ICON("copy")}</button>
     </div>`;
 }
 function wireRevealActions(root, item) {
+  const { q } = item;
+  el("#deeperBtn").addEventListener("click", () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName));
   const flagBtn = root.querySelector(".ra-flag");
   if (flagBtn && !flagBtn.disabled) flagBtn.addEventListener("click", () => flagForReview(item, flagBtn));
   const copyBtn = root.querySelector(".ra-copy");
@@ -2998,7 +2808,7 @@ function flagForReview(item, btn) {
   rv.due = todayISO(); rv.flagged = 1; rv.section = item.q.section; rv.module = item.q.module;
   reviews[item.q.id] = rv;
   safeSet("sd_progress", JSON.stringify(p));
-  btn.classList.add("on"); btn.disabled = true; btn.title = "Flagged for review";
+  btn.classList.add("on"); btn.disabled = true; btn.title = "Flagged for review"; btn.setAttribute("aria-label", btn.title);
   announce("Flagged. It'll appear in your next review.");
 }
 function copyQuestion(item, btn) {
@@ -3006,6 +2816,7 @@ function copyQuestion(item, btn) {
   navigator.clipboard?.writeText(text).then(() => {
     btn.classList.add("ok");
     setTimeout(() => btn.classList.remove("ok"), 1400);
+    announce("Copied.");
   }).catch(() => announce("Couldn't copy. The clipboard is blocked."));
 }
 
@@ -3117,7 +2928,7 @@ async function resumeDeck() {
   state.inQuiz = true;
   setQuizHash(state.section);
   if (cursor >= queue.length) { finish(); return; } // every card answered: go straight to results
-  state.mode === "flash" ? renderCard() : renderQuestion();
+  renderCurrent();
 }
 
 /* ---------- quiz ---------- */
@@ -3125,54 +2936,62 @@ function isLastInQueue() { return state.cursor >= state.queue.length - 1; }
 
 function comboMult() { return state.combo >= 5 ? 3 : state.combo >= 3 ? 2 : 1; }
 
+/* ---------- quiz frame ---------- */
+// A double tap or a double key press must not carry over to the control that
+// appears next, so input rests briefly after every change of the screen.
+function settle() { state.readyAt = performance.now() + 300; }
+const settling = () => state.inQuiz && performance.now() < (state.readyAt || 0);
+app.addEventListener("click", (e) => {
+  if (settling()) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
+function renderCurrent() { state.mode === "flash" ? renderCard() : renderQuestion(); }
+
 // Position over the stable deck, not the queue: the queue grows when items
-// requeue for redemption or teach-then-test.
-function deckPos() {
-  const total = Math.max(1, state.deck.length);
-  return { pos: Math.min(answeredCount() + 1, total), total };
+// requeue for a second try or teach-then-test.
+function quizTopBarHTML(unit) {
+  const DONE = ["correct", "wrong", "learned"], cur = state.queue[state.cursor];
+  const total = state.deck.length, pos = Math.min(answeredCount() + 1, total);
+  const steps = total > 20 ? `<span class="qcount">${pos} of ${total}</span>`
+    : `<span class="dots${total > 12 ? " many" : ""}" role="img" aria-label="${unit} ${pos} of ${total}">${state.deck.map((it, i) =>
+      `<i${i === cur || DONE.includes(it.status) ? ' class="on"' : ""}></i>`).join("")}</span>`;
+  return `<div class="qtop"><button class="quiet" id="qExitBtn">Leave</button>${steps}</div>`;
 }
-function dotsHTML(idx, unit = "Question") {
-  const DONE = ["correct", "wrong", "learned"];
-  const { pos, total } = deckPos();
-  return `<span class="dots" role="img" aria-label="${unit} ${pos} of ${total}">${state.deck.map((it, i) =>
-    `<span class="dot ${DONE.includes(it.status) ? "done" : ""} ${it.boss ? "boss" : ""} ${i === idx ? "cur" : ""}"></span>`).join("")}</span>`;
+const setQuizBar = (html) => { el("#quizBar").innerHTML = html; };
+
+// The one layout every quiz step uses. Controls live in #quizBar, outside .qcard,
+// because the swipe transform on .qcard would capture its fixed position.
+function quizScreen({ q, head, note = "", body, bar = "", unit = "Question" }) {
+  state.inQuiz = true; state.answered = false; state.awaitingConf = false; state.curOptsLen = 0;
+  state.qShownAt = performance.now();
+  settle();
+  if (!note && state.gauntlet?.practice) note = "Practice, not scored";
+  app.innerHTML = `<div class="quiz">
+    ${quizTopBarHTML(unit)}
+    <section class="qcard">
+      <h1 class="qtext${head.length > 110 ? " long" : ""}">${qInline(head)}</h1>
+      <p class="qctx">${note ? `<b>${note}</b>` : ""}<span>${esc(label(q.section))}, ${esc(titleize(q.moduleName))}</span>${state.interview ? `<span id="ivPoints"></span>` : ""}</p>
+      ${body}
+    </section>
+    <div class="qbar" id="quizBar">${bar}</div>
+  </div>`;
+  el("#qExitBtn").addEventListener("click", () => guardedNav(() => go(quizExitRoute())));
+  updateInterviewPoints();
+  scrollTo(0, 0);
+  app.focus({ preventScroll: true });              // keep keyboard + SR context on the new question
 }
 
-/* ---------- [B] combo HUD slot ---------- */
-// Shows the multiplier the NEXT correct answer would pay.
-function comboChipHTML(combo) {
-  if (combo < 2) return "";
-  const nextMult = combo + 1 >= 5 ? 3 : combo + 1 >= 3 ? 2 : 1;
-  return `<span class="combo${combo >= 5 ? " hot" : ""}">${ICON("flame", "i-flame")} ${combo} combo &middot; ${nextMult}&times; XP</span>`;
-}
-function refreshComboSlot() {
-  const slot = el("#comboSlot");
-  if (slot) slot.innerHTML = comboChipHTML(state.combo);
-  if (state.combo >= 2) coachMark("#comboSlot", "Streak bonus. One more correct doubles the XP.", "first_combo");   // [E1]
-}
-
-/* ---------- [B] boss staging ---------- */
-// 1.2s interstitial the first time the cursor reaches a boss item in a deck.
-// Tap/keypress skips ahead; body.boss-mode dims the backdrop toward warn/gold
-// for the duration of the boss zone (toggled per-render in renderQuestion).
+/* ---------- [B] hard-question intro ---------- */
+// Short interstitial the first time the cursor reaches a double-XP item in a deck.
 function renderBossIntro(bossCount, cb) {
-  document.body.classList.add("boss-mode");
-  const comboLine = state.combo >= 3
-    ? `<div class="boss-intro-combo">Your x${comboMult()} combo carries in.</div>` : "";
-  // Appended to <body>, not #app: #app's perspective makes it the containing
-  // block for fixed children, so a fixed overlay inside it would not cover the viewport.
+  // Appended to <body>, not #app, so it also covers the quiz bar.
   const o = document.createElement("div");
-  o.className = "boss-intro rk-quiz"; o.id = "bossIntro";
-  o.innerHTML = `<div class="boss-intro-card">
-      <span class="led">${'<i class="a on"></i>'.repeat(bossCount)}</span>
-      <div class="boss-intro-title">BOSS ROUND</div>
-      <div class="boss-intro-sub">${bossCount} question${bossCount === 1 ? "" : "s"} &middot; 2&times; XP</div>
-      ${comboLine}
-      <div class="boss-intro-hint">tap or press any key to continue</div>
-    </div>`;
+  o.className = "boss-intro"; o.id = "bossIntro";
+  o.innerHTML = `<h2 class="h1">${bossCount === 1 ? "One hard question" : `${bossCount} hard questions`}</h2>
+    <p class="lede">Right answers earn double XP.</p>`;
   document.body.appendChild(o);
   sfx.bossSting();
-  announce(`Boss round. ${bossCount} questions, double XP.`);
+  announce(o.innerText);
   let done = false;
   const go = () => {
     if (done) return; done = true;
@@ -3184,11 +3003,11 @@ function renderBossIntro(bossCount, cb) {
     if (state.inQuiz && state.deck[state.queue[state.cursor]]) cb();
   };
   // stopImmediatePropagation: the dismiss key must never leak through to the
-  // quiz handler and answer the just-revealed boss question (keys 1-4).
+  // quiz handler and answer the just-revealed question (keys 1-4).
   const onKey = (e) => { e.preventDefault(); e.stopImmediatePropagation(); go(); };
   o.addEventListener("click", go);
   document.addEventListener("keydown", onKey, true);
-  const timer = setTimeout(go, 1200);
+  const timer = setTimeout(go, 1600);
 }
 
 /* ---------- [B] double-down ---------- */
@@ -3208,33 +3027,12 @@ function bonusXpSoFar() {
 /* ---------- [NAV] quiz chrome ---------------------------------------------
    Quiz stays a full-screen MODE with the primary nav suppressed — but it now
    names itself and names its exit, instead of leaving you nowhere with every
-   nav item inactive. Exiting returns to the screen the deck started from. */
+   nav item inactive. Leaving returns to the screen the deck started from. */
 function quizExitRoute() {
   if (state.originHash) return state.originHash;
   const s = state.section;
   if (state.interview) return "#/topics/" + state.interview.section;
   return (s && state.index && state.index.sections[s]) ? "#/topics/" + s : "#/practice";
-}
-function deckTitle() {
-  const s = state.section;
-  if (state.interview) return `${label(state.interview.section)} ${state.interview.panel ? "panel" : "interview"}`;
-  if (s === "gauntlet" || s === "gauntlet-practice") return "Daily Gauntlet";
-  if (s === "review") return "Review";
-  if (s === "weakspots") return "Weak spots";
-  if (s === "refresh") return "Refresh";
-  return `${label(s)} blitz`;
-}
-function quizTopBarHTML(unit = "question", comboHTML = comboChipHTML(state.combo)) {
-  const { pos, total } = deckPos();
-  const redo = state.deck.filter((it) => it.retry && !it.retried).length;
-  return `<div class="qtop">
-      <button class="qexit" id="qExitBtn">${icon("lucide:arrow-left")}Exit</button>
-      <span class="qtop-title"><span class="qt-deck">${esc(deckTitle())}</span><span class="qt-pos">&nbsp;&middot; ${unit} ${pos} of ${total}${redo ? ` &middot; ${redo} redo` : ""}</span></span>
-      <span class="qmeter">${dotsHTML(state.queue[state.cursor], unit === "card" ? "Card" : "Question")}<span class="combo-slot" id="comboSlot">${comboHTML}</span></span>
-    </div>`;
-}
-function wireQuizTop() {
-  el("#qExitBtn")?.addEventListener("click", () => guardedNav(() => go(quizExitRoute())));
 }
 
 function renderQuestion() {
@@ -3245,97 +3043,69 @@ function renderQuestion() {
   if (item.status === "skipped" && !item.taught) { renderTeach(item); return; }
   const testView = item.status === "skipped" && item.taught;                    // A5 lock-it-in test
   const retryView = item.status === "wrong" && item.retry && !item.retried;     // A1 redemption re-test
-  // [B] boss staging: 1.2s interstitial the first time the cursor reaches a boss
-  // item; body.boss-mode stays on for the whole boss zone, off outside it.
-  document.body.classList.toggle("boss-mode", !!item.boss && !testView && !retryView);
   if (item.boss && !testView && !retryView && !state._bossIntroShown) {
     state._bossIntroShown = true;
-    renderBossIntro(state.deck.filter((d) => d.boss).length, () => renderQuestion());
+    state.inQuiz = true;
+    renderBossIntro(state.deck.filter((d) => d.boss).length, renderQuestion);
     return;
   }
   if (retryView) { shuffle(item.opts); item.optOrder = item.opts.map((o) => o.src); }  // fresh arrangement
   const opts = item.opts;
-  state.inQuiz = true; state.answered = false; state.awaitingConf = false; state.curOptsLen = opts.length;
-  state.qShownAt = performance.now();
   const gated = state.hard && !item.revealed;                                    // A3 recall-first reveal gate
-  const bossBanner = item.boss && !testView && !retryView
-    ? `<div class="boss-banner"><span class="led"><i class="a on"></i></span>BOSS QUESTION &middot; 2&times; XP</div>` : "";
-  const chip = retryView ? `<span class="redo-chip">Redemption round</span>`
-    : testView ? `<span class="lockin-chip">Lock it in</span>` : "";
-  // "hard for you" (calibrated) overrides the positional difficulty label.
-  if (state._medMs == null) state._medMs = medianReviewMs();
-  const pd = personalDifficulty(q, (state.progress.reviews || {})[q.id], state._medMs);
-  const diffChip = pd != null && pd >= 0.55
-    ? `<span class="diff d-personal">hard for you</span>`
-    : `<span class="diff d-${esc(q.difficulty)}">${esc(q.difficulty)}</span>`;
-  const comboSlotHTML = !testView && !retryView ? comboChipHTML(state.combo) : "";
   // [B] double-down: one-time offer before the LAST fresh question of a quiz deck.
   if (!state.hard && item.status === "pending" && isLastInQueue() && state._doubleDown == null) {
     const { acc, n } = sessionAccuracySoFar();
     if (n >= 3 && acc >= 0.7) { state._doubleDown = "offered"; state._doubleDownIdx = idx; state._doubleDownWager = bonusXpSoFar(); }
   }
-  const ddBar = (state._doubleDown === "offered" && state._doubleDownIdx === idx && state._doubleDownWager > 0)
-    ? `<div class="dd-bar" id="ddBar">Double down? Your bonus XP (<b>${state._doubleDownWager}</b>) rides on this one.
-         <button class="dd-yes" id="ddYes">Double down <kbd>D</kbd></button>
-         <button class="dd-no" id="ddNo">No thanks</button>
-       </div>` : "";
+  const wager = state._doubleDown === "offered" && state._doubleDownIdx === idx && state._doubleDownWager > 0;
   // Prefer the *Md display variant per option (src 0 = correct, i+1 = distractors[i]).
   // [A2] flip items carry their own option texts (questions), each with its md.
   const optText = (o) => item.flip ? (o.md || o.t)
     : o.src === 0 ? (q.correctMd || q.correct)
     : (q.distractorsMd && q.distractorsMd[o.src - 1]) || o.t;
-  // [A2] flip prompt: the ANSWER is shown; the options are candidate questions.
-  const prompt = item.flip
-    ? `<div class="flip-eyebrow">Which question does this answer?</div>
-       <div class="qtext flip-item">${qInline(q.correctMd || q.correct)} ${chip}</div>`
-    : `<div class="qtext">${qInline(q.questionMd || q.question)} ${chip}</div>`;
   const skippable = item.status === "pending" && !item.flip && !state.prime;   // [A2] no skip-teach on flips/prime
-  app.innerHTML = `<div class="rk-quiz">
-    ${quizTopBarHTML("question", comboSlotHTML)}
-    <section class="qcard">
-    <div class="qhead">
-      <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)} ${diffChip}</span>
-    </div>
-    ${bossBanner}
-    ${prompt}
-    ${ddBar}
-    ${gated ? `<button class="showopts" id="showOptsBtn">Show options <kbd>Space</kbd></button>` : ""}
-    <div class="options${gated ? " gated" : ""}">
-      ${opts.map((o, i) => `<button class="opt" data-i="${i}"><kbd>${i + 1}</kbd>${qInline(optText(o))}<span class="mark"></span></button>`).join("")}
-    </div>
-    <div class="reveal" id="reveal"></div>
-    <div class="qactions">
-      ${skippable ? `<button class="skip" id="skipBtn">Skip for now <kbd class="key-hint">S</kbd></button><span class="qhint">Tap or press 1 to 4. Not sure? Skip it and it returns as a lesson.</span>` : "<span></span>"}
-      <button class="next" id="nextBtn">${isLastInQueue() ? "Finish" : `Next <kbd class="key-hint">↵</kbd>`}</button>
-    </div>
-    </section></div>`;
+  quizScreen({
+    q,
+    note: retryView ? "Second try" : testView ? "Now answer it" : "",
+    // [A2] flip prompt: the ANSWER is shown; the options are candidate questions.
+    head: item.flip ? "Which question does this answer?" : q.questionMd || q.question,
+    body: `${item.flip ? `<p class="flip-item">${qInline(q.correctMd || q.correct)}</p>` : ""}
+      <div class="options${gated ? " gated" : ""}">
+        ${opts.map((o, i) => `<button class="opt" data-i="${i}"><kbd>${i + 1}</kbd><span>${qInline(optText(o))}</span><span class="mark"></span></button>`).join("")}
+      </div>
+      <div class="qmore">
+        ${skippable ? `<button class="quiet" id="skipBtn" title="Learn it first, then answer it (S)">Not sure</button>` : ""}
+        ${wager ? `<button class="quiet" id="ddYes" title="Double down (D)">Double or nothing</button><span class="dd-on">${state._doubleDownWager} bonus XP at stake</span>` : ""}
+      </div>
+      <div class="reveal" id="reveal" tabindex="-1"></div>`,
+    bar: gated ? `<button class="pill" id="showOptsBtn">Show answers</button>` : "",
+  });
+  state.curOptsLen = opts.length;
   document.querySelectorAll(".opt").forEach((b) =>
     b.addEventListener("click", () => answer(parseInt(b.dataset.i, 10))));
-  if (gated) el("#showOptsBtn").addEventListener("click", revealHardOptions);
-  if (skippable) el("#skipBtn").addEventListener("click", skipQuestion);
-  if (ddBar) {
-    el("#ddYes").addEventListener("click", () => { state._doubleDown = "accepted"; el("#ddBar")?.remove(); announce("Double down accepted."); });
-    el("#ddNo").addEventListener("click", () => { state._doubleDown = "declined"; el("#ddBar")?.remove(); });
-  }
-  el("#nextBtn").addEventListener("click", nextQuestion);
-  wireQuizTop();
-  /* [C] interviewer stage (avatar + HP bar) / gauntlet practice banner */
-  if (state.interview) renderInterviewStage();
-  else if (state.gauntlet && state.gauntlet.practice) renderPracticeBanner();
-  app.focus({ preventScroll: true });              // keep keyboard + SR context on the new question
-  coachMark(".options", "Tap or press 1-4. Not sure? Skip it and it returns as a lesson.", "first_question");   // [E1]
+  el("#showOptsBtn")?.addEventListener("click", revealHardOptions);
+  el("#skipBtn")?.addEventListener("click", skipQuestion);
+  el("#ddYes")?.addEventListener("click", (e) => {
+    state._doubleDown = "accepted";
+    e.currentTarget.remove();
+    el(".dd-on").textContent += ", doubled if you are right";
+    announce("Double down accepted.");
+  });
+  wireSwipe(el(".qcard"));
 }
 
 // A3: reveal the hidden options for a recall-first (hard-deck) question. Leave
 // qShownAt untouched so the recorded time spans think + answer as one number.
+
 function revealHardOptions() {
   const item = state.deck[state.queue[state.cursor]];
   if (!item || item.revealed) return;
   item.revealed = true;
-  const wrap = el(".options"); if (wrap) wrap.classList.remove("gated");
-  const btn = el("#showOptsBtn"); if (btn) btn.remove();
-  const first = document.querySelector(".opt"); if (first) first.focus();
-  announce("Options shown.");
+  settle();
+  el(".options").classList.remove("gated");
+  setQuizBar("");
+  el(".opt").focus({ preventScroll: true });
+  announce("Answers shown.");
 }
 
 // A5: full-width concept card for a skipped question. Its key concept tokens
@@ -3357,39 +3127,24 @@ function clozeHTML(text, concepts) {
       const before = str.slice(0, off);
       if (/<[^>]*$/.test(before) || /&[^;]*$/.test(before)) return m;
       hit = true;
-      return `<button class="cloze" type="button">${g1}</button>`;
+      return `<button class="cloze" type="button" aria-label="Hidden word">${g1}</button>`;
     });
     if (hit) made++;
   }
   return html;
 }
+
 function renderTeach(item) {
   const { q } = item;
-  document.body.classList.remove("boss-mode");     // [B] teach card is never a boss screen
-  state.inQuiz = true; state.answered = false; state.awaitingConf = false; state.curOptsLen = 0;
-  state.qShownAt = performance.now();
-  const hasCloze = (q.concepts || []).length > 0;
-  app.innerHTML = `<div class="rk-quiz">
-    ${quizTopBarHTML("question")}
-    <section class="qcard">
-    <div class="qhead">
-      <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)}</span>
-    </div>
-    <div class="teach-chip">Concept preview &middot; you skipped this. Learn it and we quiz you shortly</div>
-    <div class="qtext teach-head">${qInline(q.questionMd || q.question)}</div>
-    <div class="reveal concept show teach-concept">${clozeHTML(q.answerFullMd || q.answerFull, q.concepts)}${hasCloze ? `<div class="cloze-hint">Tap the blurred terms to reveal them</div>` : ""}</div>
-    <div class="qactions">
-      <span></span>
-      <button class="next show" id="gotItBtn">Got it, quiz me later <kbd class="key-hint">↵</kbd></button>
-    </div>
-    </section></div>`;
-  document.querySelectorAll(".cloze").forEach((c) => c.addEventListener("click", () => c.classList.add("shown")));
+  const text = clozeHTML(q.answerFullMd || q.answerFull, q.concepts);
+  quizScreen({
+    q, head: q.questionMd || q.question,
+    body: `<p class="teach-hint">Read this first. The question comes back later in this quiz.${text.includes("cloze") ? " Select a covered word to show it." : ""}</p>
+      <div class="teach-concept">${text}</div>`,
+    bar: `<button class="pill" id="gotItBtn">Got it</button>`,
+  });
+  document.querySelectorAll(".cloze").forEach((c) => c.addEventListener("click", () => { c.classList.add("shown"); c.removeAttribute("aria-label"); }));
   el("#gotItBtn").addEventListener("click", teachDone);
-  wireQuizTop();
-  /* [C] keep the interviewer stage / practice banner across the teach card */
-  if (state.interview) renderInterviewStage();
-  else if (state.gauntlet && state.gauntlet.practice) renderPracticeBanner();
-  app.focus({ preventScroll: true });
 }
 function teachDone() {
   const item = state.deck[state.queue[state.cursor]];
@@ -3412,28 +3167,26 @@ function answer(i) {
   if (!testMode && !retryMode) { lockChoice(i); return; }
   gradeAnswer(i, null);
 }
+
 function lockChoice(i) {
   const repick = state.awaitingConf;
   state.awaitingConf = true; state.pendingPick = i;
   document.querySelectorAll(".opt").forEach((b, k) => {
     b.classList.toggle("picked", k === i);
-    b.classList.toggle("dim", k !== i);
+    b.setAttribute("aria-pressed", k === i);
   });
-  if (repick) { announce(`Option ${i + 1} picked. How sure are you?`); return; }
-  const acts = el(".qactions");
-  acts.classList.add("confirming");
-  acts.insertAdjacentHTML("afterbegin", `<div class="confbar" id="confBar"><span class="conf-q">How sure?</span>
-    <button class="conf-btn" id="confSure"><kbd>1</kbd> Sure</button>
-    <button class="conf-btn" id="confUnsure"><kbd>2</kbd> Not sure</button></div>`);
+  announce(`Answer ${i + 1} picked. How sure are you?`);
+  if (repick) return;
+  settle();
+  setQuizBar(`<span class="conf-q">How sure are you?</span>
+    <button class="pill" id="confSure">Sure <kbd class="key-hint">1</kbd></button>
+    <button class="pill soft" id="confUnsure">A guess <kbd class="key-hint">2</kbd></button>`);
   el("#confSure").addEventListener("click", () => pickConfidence("high"));
   el("#confUnsure").addEventListener("click", () => pickConfidence("low"));
-  announce("Choice locked. How sure are you?");
 }
 function pickConfidence(conf) {
   if (!state.awaitingConf) return;
   state.awaitingConf = false;
-  el("#confBar")?.remove();
-  el(".qactions")?.classList.remove("confirming");
   gradeAnswer(state.pendingPick, conf);
 }
 
@@ -3449,9 +3202,11 @@ function gradeAnswer(i, conf) {
   const right = opts[i].ok;
   const optBtns = document.querySelectorAll(".opt");
   optBtns.forEach((b, k) => {
-    b.disabled = true; b.classList.remove("dim", "picked");
-    if (opts[k].ok) { b.classList.add("correct"); b.querySelector(".mark").textContent = "✓"; }
-    if (k === i && !opts[k].ok) { b.classList.add("wrong"); b.querySelector(".mark").textContent = "✗"; }
+    b.disabled = true; b.classList.remove("picked");
+    const cls = opts[k].ok ? "correct" : k === i ? "wrong" : "";
+    if (!cls) return;
+    b.classList.add(cls);
+    b.querySelector(".mark").innerHTML = opts[k].ok ? `${ICON("check")}<b>${right ? "Correct" : "Answer"}</b>` : `${icon("lucide:x")}<b>Wrong</b>`;
   });
   announce(right ? "Correct." : `Incorrect. The answer is: ${opts.find((o) => o.ok).t}`);
 
@@ -3479,7 +3234,7 @@ function gradeAnswer(i, conf) {
     if (right) { sfx.correct(); haptic("correct"); } else { sfx.wrong(); haptic("wrong"); }
   } else if (retryMode) {
     item.retried = true;
-    if (right) { item.redeemed = true; state.sessionXp += 5; floatXP(5, optBtns[i]); sfx.correct(); }  // flat bonus, no combo
+    if (right) { item.redeemed = true; state.sessionXp += 5; sfx.correct(); }  // flat bonus, no combo
     else sfx.wrong();                                                                                   // still shaky
   } else if (testMode) {
     if (right) { item.status = "learned"; sfx.correct(); }                                              // no XP for a lock-in
@@ -3492,12 +3247,11 @@ function gradeAnswer(i, conf) {
       let gain = Math.round(10 * comboMult() * (item.boss ? 2 : 1) * (state.hard ? 1.5 : 1));            // A3 recall pays 1.5x
       // [B] comeback engine: a correct answer after >=2 consecutive misses recovers.
       const recovered = (state._missStreak || 0) >= 2;
-      if (recovered) { gain += 5; item._recovered = true; }
+      if (recovered) gain += 5;
       state.sessionXp += gain;
-      floatXP(gain, optBtns[i]);
       state._missStreak = 0;
       state._answerLog.push("correct");
-      if (state.combo === 3 || state.combo === 5 || state.combo >= 7) { sfx.combo(); ripple(optBtns[i]); haptic("combo"); }
+      if (state.combo === 3 || state.combo === 5 || state.combo >= 7) { sfx.combo(); haptic("combo"); }
       else if (recovered) { sfx.recovered(); haptic("correct"); }
       else { sfx.correct(); haptic("correct"); }
     } else {
@@ -3512,7 +3266,6 @@ function gradeAnswer(i, conf) {
         state.queue.splice(at, 0, state.queue[state.cursor]);
       }
     }
-    refreshComboSlot();                              // [B] update the HUD slot immediately, not next render
   }
 
   // [B] double-down payout — applies once, to the exact item it was wagered on.
@@ -3522,10 +3275,10 @@ function gradeAnswer(i, conf) {
     else { const amt = Math.min(state._doubleDownWager, state.sessionXp); state.sessionXp -= amt; item._ddOutcome = { win: false, amount: amt }; }
   }
 
-  const sk = el("#skipBtn"); if (sk) sk.remove();
-  const ddBar = el("#ddBar"); if (ddBar) ddBar.remove();
-  buildReveal(item, i, right, { testMode, retryMode, conf });
-  el("#nextBtn").classList.add("show");
+  el(".qmore")?.remove();
+  buildReveal(item, i, right, conf);
+  setQuizBar(`<button class="pill" id="nextBtn">${isLastInQueue() ? "Finish" : "Next"}</button>`);
+  el("#nextBtn").addEventListener("click", nextQuestion);
   /* [C] ledger tracking (first attempts only, never prime pretests) + interviewer HP / follow-up */
   if (!testMode && !retryMode && !state.prime) {
     if (right) {
@@ -3538,47 +3291,44 @@ function gradeAnswer(i, conf) {
     (state.sessSeq = state.sessSeq || []).push(right ? "c" : "w");                           // comeback
     if (state.interview) interviewAfterAnswer(item, right);
   }
+  showReveal();
   saveDeckSnapshot();
 }
 
-// The reveal panel: full answer (A2 honest provenance for a wrong pick, plus a
-// hypercorrection lead on a high-confidence miss), and dive-deeper to the exact
-// source file the Q&A came from.
-function buildReveal(item, pickIdx, right, ctx) {
+
+// The explanation: full answer, then why a wrong pick was wrong (A2 honest
+// provenance), then the reader link to the exact source file, flag and copy.
+function buildReveal(item, pickIdx, right, conf) {
   const { q, opts } = item;
   const rev = el("#reveal");
-  const hyper = !right && ctx.conf === "high";                     // wrong + sure
-  let prov = "";
-  // [A2] provenance is skipped for flip items — their options ARE questions.
-  if (!right && !item.flip) {
-    const src = distractorSource(q, opts[pickIdx]);
-    if (src) prov = `<div class="prov">You picked the answer to: <span class="prov-q">${qInline(src.questionMd || src.question)}</span>, from ${esc(src.moduleName)}.
-      <button class="deeper prov-read" data-mod="${esc(src.module)}" data-src="${esc(src.sourceFile || modulePage(src.module))}" data-name="${esc(src.moduleName)}">Read that instead &rarr;</button></div>`;
-  }
-  rev.className = "reveal show" + (hyper ? " hyper" : "");
-  // [B] comeback + double-down outcome chips, above the usual reveal content.
-  const recoveredChip = item._recovered ? `<span class="recovered-chip">Recovered.</span>` : "";
-  const ddNote = item._ddOutcome
-    ? `<div class="dd-outcome ${item._ddOutcome.win ? "win" : "lose"}">Double-down ${item._ddOutcome.win ? "paid" : "lost"}: ${item._ddOutcome.win ? "+" : "−"}${item._ddOutcome.amount}</div>` : "";
-  rev.innerHTML = `${recoveredChip}${ddNote}${hyper ? `<div class="hyper-lead">High-confidence miss. Worth a careful read.</div>` : ""}<b>Full answer:</b> ${qInline(q.answerFullMd || q.answerFull)}${prov}
-    <button class="deeper" id="deeperBtn">Dive deeper into ${esc(q.moduleName)} &rarr;</button>`;
-  // [E1] flag-for-review + copy-question icons, pinned to the top of the panel.
-  rev.insertAdjacentHTML("afterbegin", revealActionsHTML(item));
+  // [A2] provenance is skipped for flip items: their options ARE questions.
+  const src = !right && !item.flip && distractorSource(q, opts[pickIdx]);
+  const dd = item._ddOutcome;
+  const lead = [
+    dd && `Double down ${dd.win ? "paid" : "cost"} ${dd.amount} XP.`,
+    !right && conf === "high" && "You were sure, so read this one with care.",
+  ].filter(Boolean).join(" ");
+  rev.innerHTML = `${lead ? `<p class="rv-lead">${lead}</p>` : ""}
+    <p>${qInline(q.answerFullMd || q.answerFull)}</p>
+    ${src ? `<p class="prov">Your pick answers a different question: ${qInline(src.questionMd || src.question)}${src.module === q.module ? "" : `
+      <button class="prov-read" aria-label="Read ${esc(titleize(src.moduleName))}">Read that topic</button>`}</p>` : ""}
+    ${revealActionsHTML(item)}
+    ${!right && !item.flip && !state.prime ? explainBackHTML(item) : ""}`;
   wireRevealActions(rev, item);
-  // [A2] explain-back on any wrong reveal (first attempt and failed redemption);
-  // not on flips (prompt is the answer already) and not in prime (nothing counts).
-  if (!right && !item.flip && !state.prime) {
-    rev.insertAdjacentHTML("beforeend", explainBackHTML(item));
-    wireExplainBack(rev, item);
-  }
-  el("#deeperBtn").addEventListener("click", () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName));
+  wireExplainBack(rev, item);
   const pr = rev.querySelector(".prov-read");
-  if (pr) pr.addEventListener("click", () => openReaderPath(`${pr.dataset.mod}/${pr.dataset.src}`, pr.dataset.name));
-  /* [C] deep_habit: dive-deeper opens from a MISS reveal bump the persisted counter */
-  if (!right) {
-    el("#deeperBtn").addEventListener("click", bumpDeepReads);
-    if (pr) pr.addEventListener("click", bumpDeepReads);
-  }
+  pr?.addEventListener("click", () => openReaderPath(`${src.module}/${src.sourceFile || modulePage(src.module)}`, src.moduleName));
+  /* [C] deep_habit: reader opens from a MISS bump the persisted counter */
+  if (!right) for (const b of [el("#deeperBtn"), pr]) b?.addEventListener("click", bumpDeepReads);
+}
+function showReveal() {
+  const rev = el("#reveal");
+  settle();
+  rev.classList.add("show");
+  rev.focus({ preventScroll: true });
+  // Bring the explanation into view when the answers fill the screen.
+  const hidden = rev.getBoundingClientRect().top + 96 - el("#quizBar").getBoundingClientRect().top;
+  if (hidden > 0) scrollBy({ top: hidden + 72, behavior: REDUCED() || document.documentElement.dataset.input === "key" ? "instant" : "smooth" });
 }
 
 // A5: skip now teaches then re-tests. The teach card is rendered next; the test
@@ -3595,41 +3345,80 @@ function skipQuestion() {
   saveDeckSnapshot();                                // reflects the advanced cursor + re-queued teach/test
 }
 
+
 function nextQuestion() {
   state.cursor++;
   // No vt() here: taps during a view transition hit the pseudo-element overlay and are lost.
-  if (state.cursor < state.queue.length) renderQuestion();
+  if (state.cursor < state.queue.length) { renderCurrent(); el(".qcard")?.classList.add("enter"); }
   else if (state.prime) finishPrime();               // [A2] prime: quiet save, then open the reader
   else finish();
 }
 
+/* ---------- swipe left for Next (touch) ---------- */
+function wireSwipe(card) {
+  let from = null, live = false, dx = 0, trail = [], spring = null;
+  const place = () => { card.style.transform = dx ? `translateX(${-dx}px)` : ""; };
+  const speed = () => {                              // px/ms to the left, over the last 80 ms
+    const a = trail[0], b = trail[trail.length - 1];
+    return trail.length > 1 && b.t > a.t ? (a.x - b.x) / (b.t - a.t) : 0;
+  };
+  const springBack = (v) => {                        // critically damped, response 0.35 s
+    const w = (2 * Math.PI) / 0.35, x0 = dx, b = v * 1000 + w * x0;
+    dx = 0; place();
+    if (REDUCED() || !x0) return;
+    const at = (t) => (x0 + b * t) * Math.exp(-w * t);
+    spring = card.animate(Array.from({ length: 21 }, (_, k) => ({ transform: `translateX(${-(k < 20 ? at(k * 0.02) : 0)}px)` })), 400);
+  };
+  card.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || from || e.clientX < 24 || e.clientX > innerWidth - 24 || e.target.closest("textarea")) return;
+    dx = Math.max(0, -new DOMMatrix(getComputedStyle(card).transform).e);
+    spring?.cancel(); place();
+    from = { id: e.pointerId, x: e.clientX + dx, y: e.clientY };
+    live = dx > 0; trail = [];
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (!from || e.pointerId !== from.id) return;
+    const x = e.clientX - from.x, y = e.clientY - from.y;
+    if (!live) {
+      if (Math.hypot(x, y) < 10) return;
+      if (Math.abs(x) <= 1.5 * Math.abs(y)) { from = null; return; }
+      live = true; from.x += Math.sign(x) * 10;      // start from the finger, without a jump
+      card.setPointerCapture(e.pointerId);
+    }
+    const d = Math.max(0, from.x - e.clientX), w = card.offsetWidth;
+    dx = state.answered ? d : Math.min(24, (d * w * 0.55) / (w + 0.55 * d));
+    trail.push({ x: e.clientX, t: e.timeStamp });
+    while (trail.length > 2 && e.timeStamp - trail[0].t > 80) trail.shift();
+    place();
+  });
+  const end = (e) => {
+    if (!from || e.pointerId !== from.id) return;
+    from = null;
+    if (!live) return;
+    live = false;
+    const v = speed();
+    if (e.type === "pointerup" && state.answered && !settling() && (dx > card.offsetWidth * 0.35 || (v > 0.5 && dx > 24))) {
+      if (REDUCED()) { nextQuestion(); return; }
+      settle();
+      const out = innerWidth - dx;
+      card.animate([{ transform: `translateX(${-dx}px)` }, { transform: `translateX(${-innerWidth}px)` }],
+        { duration: Math.min(200, out / Math.max(v, 0.5)), fill: "forwards" }).onfinish = nextQuestion;
+    } else springBack(v);
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+}
+
 /* ---------- flashcard (self-grade) mode ---------- */
+
 function renderCard() {
-  const idx = state.queue[state.cursor];
-  const item = state.deck[idx];
-  const { q } = item;
-  document.body.classList.remove("boss-mode");     // [B] flashcards never boss-stage
-  state.inQuiz = true; state.answered = false; state.curOptsLen = 0;
-  state.qShownAt = performance.now();
-  // [B] recall-streak chip — accumulated Got-it/Easy grades in a row this deck.
-  const streakChip = state._cardStreak >= 2 ? ` <span class="card-streak">${state._cardStreak} in a row</span>` : "";
-  app.innerHTML = `<div class="rk-quiz">
-    ${quizTopBarHTML("card")}
-    <section class="qcard">
-    <div class="qhead">
-      <span class="module">${esc(label(q.section))} &middot; ${esc(q.moduleName)}</span>
-    </div>
-    <div class="flash-label">Flashcard &middot; recall it, then grade yourself${streakChip}</div>
-    <div class="qtext">${qInline(q.questionMd || q.question)}</div>
-    <div class="reveal" id="reveal"></div>
-    <div class="qactions" id="cardActions">
-      <span></span>
-      <button class="next show" id="revealBtn">Reveal answer <kbd class="key-hint">Space</kbd></button>
-    </div>
-    </section></div>`;
+  const { q } = state.deck[state.queue[state.cursor]];
+  quizScreen({
+    q, unit: "Card", head: q.questionMd || q.question,
+    body: `<div class="reveal" id="reveal" tabindex="-1"></div>`,
+    bar: `<button class="pill" id="revealBtn">Show answer</button>`,
+  });
   el("#revealBtn").addEventListener("click", revealCard);
-  wireQuizTop();
-  app.focus({ preventScroll: true });
 }
 
 function revealCard() {
@@ -3638,25 +3427,20 @@ function revealCard() {
   const item = state.deck[state.queue[state.cursor]];
   const { q } = item;
   const rev = el("#reveal");
-  rev.innerHTML = `<b>Answer:</b> ${qInline(q.answerFullMd || q.answerFull)}
-    <button class="deeper" id="deeperBtn">Dive deeper into ${esc(q.moduleName)} &rarr;</button>`;
-  rev.insertAdjacentHTML("afterbegin", revealActionsHTML(item));   // [E1] flag + copy
+  rev.innerHTML = `<p>${qInline(q.answerFullMd || q.answerFull)}</p>${revealActionsHTML(item)}${explainBackHTML(item)}`;
   wireRevealActions(rev, item);
-  rev.insertAdjacentHTML("beforeend", explainBackHTML(item));   // [A2] explain-back on card reveal
   wireExplainBack(rev, item);
-  rev.classList.add("show");
-  if (!REDUCED()) rev.classList.add("card-flip");  // [B] 3D flip; instant swap when reduced-motion
   announce(`Answer: ${q.answerFull}`);
-  el("#deeperBtn").addEventListener("click", () => openReaderPath(`${q.module}/${q.sourceFile || modulePage(q.module)}`, q.moduleName));
-  // A4: three-way self-grade folds into the confidence signal — Hard/Easy both
+  // A4: three-way self-grade folds into the confidence signal. Hard and Easy both
   // count correct, but record how sure the recall felt.
-  el("#cardActions").innerHTML = `
-    <button class="grade miss" id="missBtn"><kbd>1</kbd> Missed</button>
-    <button class="grade hard" id="hardBtn"><kbd>2</kbd> Hard</button>
-    <button class="grade got" id="easyBtn"><kbd>3</kbd> Easy</button>`;
+  setQuizBar(`<div class="grades">
+    <button class="pill soft" id="missBtn">Missed <kbd class="key-hint">1</kbd></button>
+    <button class="pill soft" id="hardBtn">Hard <kbd class="key-hint">2</kbd></button>
+    <button class="pill soft" id="easyBtn">Easy <kbd class="key-hint">3</kbd></button></div>`);
   el("#missBtn").addEventListener("click", () => gradeCard(false, null));
   el("#hardBtn").addEventListener("click", () => gradeCard(true, "low"));
   el("#easyBtn").addEventListener("click", () => gradeCard(true, "high"));
+  showReveal();
 }
 
 // Self-grade feeds the SAME results pipeline as the MCQ blitz, so it drives the
@@ -3672,7 +3456,6 @@ function gradeCard(got, conf) {
     state._cardStreak = (state._cardStreak || 0) + 1;
     if (state._cardStreak === 3 || state._cardStreak === 5 || state._cardStreak >= 7) sfx.combo();
     else sfx.correct();
-    floatXP(10, el("#easyBtn") || el("#hardBtn"));
   } else {
     item.status = "wrong"; state._cardStreak = 0; sfx.wrong();
   }
@@ -3685,16 +3468,12 @@ function gradeCard(got, conf) {
     }
   }
   (state.sessSeq = state.sessSeq || []).push(got ? "c" : "w");
-  state.cursor++;
-  if (state.cursor < state.queue.length) renderCard();
-  else finish();
+  nextQuestion();
   saveDeckSnapshot();                              // guarded: no-op once finish() ends the deck
 }
 
-async function finish(opts = {}) {
+function finish(opts = {}) {
   state.inQuiz = false;
-  document.body.classList.remove("boss-mode");     // [B] the deck is ending; drop the boss dim
-  app.innerHTML = `<div class="loading">Saving your progress&hellip;</div>`;
   const DONE = ["correct", "wrong", "learned"];
   // Early finish ("Finish now") records only attempted cards; a normal finish
   // records the whole deck (every card has a terminal status by then).
@@ -3727,139 +3506,109 @@ async function finish(opts = {}) {
   // keeps the run resumable instead of losing it silently.
   if (saved !== false) clearOwnSnapshot();
   else showToast("Couldn't save this session. Storage is full. Your run is kept for resume; export a backup.", 8000);
-  const cExtra = cAfterSave(cCtx, { correct, total });   // [C] seal gauntlet · resolve interview · detect ledger awards
+
+  const cExtra = cAfterSave(cCtx, { correct, total });   // [C] seal gauntlet, resolve interview, detect awards
   const post = progressSnapshot();                 // (after the save)
   // [B] time capsules: returns that came due this session, and a new capsule on a
-  // flawless, full-length, non-flash/non-hard blitz. Both queue with the deck's extras.
+  // flawless, full-length, non-flash/non-hard quiz.
   const capsules = (state._capsuleReturns || []).map((cr) =>
-    ({ tier: "capsule", icon: ICON("clock"), title: "Capsule recovered", sub: `You planted this on ${fmtDate(cr.plantedOn)}. It kept.`, play: () => sfx.chime() }));
-  const pct = total ? Math.round((correct / total) * 100) : 0;
-  const flawless = pct === 100 && total > 0;
+    ({ title: "You kept it", sub: `${titleize(cr.moduleName)}, set aside on ${fmtDate(cr.plantedOn)}`, play: sfx.chime }));
+  const flawless = correct === total && total > 0;
   if (flawless && total === deckLen() && !opts.early && state.mode !== "flash" && !state.hard
       && state.section !== "review" && state.section !== "weakspots" && !state.deck.some((d) => d.retry)) {
     state._capsuleBuried = null;
     maybeBuryCapsule();
     if (state._capsuleBuried)
-      capsules.push({ tier: "capsule", icon: ICON("clock"), title: "Time capsule buried", sub: `${state._capsuleBuried.moduleName}. Returns ${fmtDate(state._capsuleBuried.due)}.`, play: () => sfx.chime() });
+      capsules.push({ title: "Set aside for later", sub: `${titleize(state._capsuleBuried.moduleName)}, back on ${fmtDate(state._capsuleBuried.due)}`, play: sfx.chime });
   }
-  await queueMoments(pre, post, [...cExtra, ...capsules]);   // celebrate before the results ([C] extras lead)
+  const moments = queueMoments(pre, post, [...cExtra, ...capsules]);
   refreshStats();
-  if (flawless) { confetti(); sfx.finish(); }
-  const cheer = flawless ? "Flawless! " : pct >= 70 ? "Strong work. " : pct >= 40 ? "Good progress. " : "Every rep counts. ";
-  announce(`Blitz finished. ${correct} of ${total} correct. ${xp} XP earned.`);
-  const freezeNote = freezeUsed
-    ? `<div class="freeze-saved">${ICON("snow", "i-snow")} Streak saved. 1 freeze used (${state.progress.freezes || 0} left)</div>` : "";
-  const backupNote = backupNudgeHTML();
-  // [B] boss/comeback badges alongside the existing learned/combo ones.
-  const bossItems = recorded.filter((d) => d.boss);
-  const bossCorrect = bossItems.filter((d) => d.status === "correct").length;
-  const extraBadges =
-    (learned ? `<div class="badge"><div class="n">${learned}</div><div class="l">Learned</div></div>` : "") +
-    (state.maxCombo >= 2 ? `<div class="badge"><div class="n">${state.maxCombo}&times;</div><div class="l">Best combo</div></div>` : "") +
-    (bossItems.length ? `<div class="badge"><div class="n">${bossCorrect}/${bossItems.length}</div><div class="l">Boss cleared</div></div>` : "") +
-    (comeback ? `<div class="badge"><div class="n">&#8635;</div><div class="l">Comeback</div></div>` : "");
-  // [B] results reward moments: daily goal ring, elapsed stopwatch, streak-advance line.
-  const goalRemain = Math.max(0, DAILY_XP_GOAL - post.todaysXp);
-  const goalLineTxt = post.todaysXp >= DAILY_XP_GOAL
-    ? `Daily goal complete: ${post.todaysXp} XP today`
-    : `Daily goal: ${post.todaysXp}/${DAILY_XP_GOAL}, ${goalRemain} to go`;
-  const mm = Math.floor(durationSec / 60), ss = durationSec % 60;
-  const elapsedStr = `${mm}:${String(ss).padStart(2, "0")}`;
-  const fastChip = durationSec > 0 && durationSec < 300 ? `<span class="fast-chip">under 5 minutes</span>` : "";
-  const streakAdvanceLine = post.streak > pre.streak
-    ? `<p class="streak-advance">+${post.streak - pre.streak} day, ${post.streak}-day streak</p>` : "";
-  // [E1] Ghost: "vs you, <date>: 6/10 in 5:40 -> 9/10 in 4:12."
-  const ghostLine = (ghostBest && durationSec > 0)
-    ? `<p class="ghost-line">vs you, ${fmtDate(ghostBest.date)}: ${ghostBest.correct}/${ghostBest.answered} in ${Math.floor(ghostBest.durationSec / 60)}:${String(ghostBest.durationSec % 60).padStart(2, "0")} &rarr; ${correct}/${total} in ${elapsedStr}</p>`
-    : "";
-  const resultsMeta = `
-    <div class="results-meta">
-      <div class="elapsed-line">Finished in <b>${elapsedStr}</b> ${fastChip}</div>
-      ${ghostLine}
-    </div>`;
-  // Post-round review: misses split into Redeemed (retry-correct) and Still
-  // shaky, plus questions learned from a skip. Each is a <details> — summary is
-  // the correct sentence, expanding reveals the full answer (+ honest provenance
-  // for a wrong pick). Redeemed items still recorded their first-attempt wrong.
+
+  const items = (arr, word) => arr.map((d) => ({ d, word }));
   const wrongs = recorded.filter((d) => d.status === "wrong");
-  const redeemed = wrongs.filter((d) => d.redeemed);
-  const shaky = wrongs.filter((d) => !d.redeemed);
-  const learnedItems = recorded.filter((d) => d.status === "learned");
-  const missItem = (m) => {
-    let body = qInline(m.q.answerFullMd || m.q.answerFull);
-    if (m.status === "wrong" && m.pickedOpt) {
-      const src = distractorSource(m.q, m.pickedOpt);
-      if (src) body += `<div class="prov">You picked the answer to: <span class="prov-q">${qInline(src.questionMd || src.question)}</span>, from ${esc(src.moduleName)}.</div>`;
-    }
-    return `<details class="miss-item ${m.status}${m.redeemed ? " redeemed" : ""}">
-        <summary class="miss-q">${qInline(m.q.correctMd || m.q.correct)}</summary>
-        <div class="miss-a">${body}</div>
-        <button class="deeper miss-deeper" data-mod="${esc(m.q.module)}" data-src="${esc(m.q.sourceFile || modulePage(m.q.module))}" data-name="${esc(m.q.moduleName)}">Dive deeper into ${esc(m.q.moduleName)} &rarr;</button>
+  const missed = [
+    ...items(wrongs.filter((d) => !d.redeemed), "Missed"),
+    ...items(wrongs.filter((d) => d.redeemed), "Right on second try"),
+    ...items(recorded.filter((d) => d.status === "learned"), "Learned"),
+  ];
+  const missRow = ({ d: m, word }) => {
+    const src = m.status === "wrong" && m.pickedOpt && !m.flip && distractorSource(m.q, m.pickedOpt);
+    return `<details class="miss-item">
+        <summary><span class="miss-q">${qInline(m.q.questionMd || m.q.question)}</span><span class="miss-s">${word}</span>${icon("lucide:chevron-down")}</summary>
+        <div class="miss-a"><p>${qInline(m.q.answerFullMd || m.q.answerFull)}</p>
+        ${src ? `<p class="prov">Your pick answers a different question: ${qInline(src.questionMd || src.question)}</p>` : ""}
+        <button class="quiet deeper" data-path="${esc(`${m.q.module}/${m.q.sourceFile || modulePage(m.q.module)}`)}" data-name="${esc(m.q.moduleName)}" aria-label="Read ${esc(titleize(m.q.moduleName))}">Read the topic</button></div>
       </details>`;
   };
-  const group = (title, cls, arr) => arr.length ? `<h3 class="miss-group ${cls}">${title}</h3>${arr.map(missItem).join("")}` : "";
-  const missList = (wrongs.length || learnedItems.length) ? `
-    <div class="miss-wrap">
-      <h2 class="section-h">Review this round</h2>
-      ${group("Redeemed", "good", redeemed)}
-      ${group("Still shaky", "warn", shaky)}
-      ${group("Learned from a skip", "", learnedItems)}
-    </div>` : "";
-  const R = 56, CIRC = +(2 * Math.PI * R).toFixed(1);
-  // [E1] no-repeat sampling only reshuffles a real content-section blitz —
-  // review/weak/drill/refresh/gauntlet/interview replays aren't "a fresh mix".
-  const isContentSection = !!(state.index.sections && Object.prototype.hasOwnProperty.call(state.index.sections, state.section));
+
+  // One line per gain; the milestone that plays full screen is not repeated here.
+  const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  const toGoal = DAILY_XP_GOAL - post.todaysXp;
+  const hard = recorded.filter((d) => d.boss);
+  const big = moments.find((m) => m.art);
+  const gains = [
+    { title: `+${xp} XP`, sub: toGoal > 0 ? `${toGoal} to today's goal` : pre.todaysXp < DAILY_XP_GOAL ? "Daily goal met" : "" },
+    post.streak > pre.streak && { title: `${post.streak}-day streak`, sub: freezeUsed ? `A freeze covered the day you missed. ${state.progress.freezes || 0} left` : "" },
+    state.maxCombo >= 3 && { title: `${state.maxCombo} right in a row` },
+    hard.length && { title: `${hard.filter((d) => d.status === "correct").length} of ${hard.length} hard questions` },
+    comeback && { title: "Comeback", sub: "Five right after a run of misses" },
+    // [E1] Ghost: this section's previous-best run.
+    ghostBest && durationSec > 0 && { title: `Finished in ${clock(durationSec)}`, sub: `Your best here: ${ghostBest.correct} of ${ghostBest.answered} in ${clock(ghostBest.durationSec)}` },
+    ...moments.filter((m) => m !== big),
+  ].filter(Boolean);
+
+  const isContentSection = Object.hasOwn(state.index.sections || {}, state.section);
+  const art = isContentSection ? state.section : state.interview ? state.interview.section : "practice";
+  const verdict = cVerdict(cCtx), returns = returnsLine(recorded);
   const origin = state.originHash;
-  app.innerHTML = `
-    <div class="result staged rk-quiz">
-      <div class="score-wrap">
-        <svg class="score-ring" viewBox="0 0 128 128" aria-hidden="true">
-          <defs><linearGradient id="scoreGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" style="stop-color:var(--accent)"/>
-            <stop offset="1" style="stop-color:var(--accent-2)"/>
-          </linearGradient></defs>
-          <circle class="sr-bg" cx="64" cy="64" r="${R}"/>
-          <circle class="sr-fg" cx="64" cy="64" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC}"/>
-        </svg>
-        <div class="scorering">${correct}<small>/${total}</small></div>
+  app.innerHTML = `<div class="result">
+      <div class="rs-head">${pictogram(art)}<div>
+        <h1 class="h1">${correct} of ${total} correct</h1>
+        <p class="lede">${verdict ? verdict + " " : ""}${returns}</p>
+      </div></div>
+      <div class="rs-acts">
+        <button class="pill" id="againBtn">${state.gauntlet ? "Practice again" : state.interview ? "Try again" : "Another round"}</button>
+        <button class="quiet" id="homeBtn">Done</button>
       </div>
-      <p class="sub">${cheer}${pct}% known${learned ? ` &middot; ${learned} learned` : ""}</p>
-      ${resultsMeta}
-      ${missList}
-      <div class="row">
-        <button class="primary" id="againBtn">${isContentSection ? "Another round &middot; same mix" : "Play another"}</button>
-        <button class="ghost" id="homeBtn">${origin ? `Back to ${(NAV.find((n) => n.id === destOf(origin)) || NAV[0]).label}` : "Home"}</button>
-        <button class="ghost" id="progBtn">View progress</button>
-      </div>
-      <div class="badges">
-        <div class="badge"><div class="n" id="xpCount">+0</div><div class="l">XP</div></div>
-        ${extraBadges}
-      </div>
-      <div class="results-meta"><div class="goal-line">${goalLineTxt}</div>${streakAdvanceLine}</div>
-      ${freezeNote}${backupNote}
+      ${missed.length ? `<h2 class="h2">To review</h2>${missed.map(missRow).join("")}` : ""}
+      <h2 class="h2">This round</h2>
+      <ul class="gains">${gains.map((g) => `<li><b>${esc(g.title)}</b>${g.sub ? `<span>${esc(g.sub)}</span>` : ""}</li>`).join("")}</ul>
+      ${backupNudgeHTML()}
     </div>`;
-  countUp(el("#xpCount"), xp);
-  requestAnimationFrame(() => {                    // animate the score arc in
-    const f = el(".sr-fg");
-    if (f) f.style.strokeDashoffset = (CIRC * (1 - correct / Math.max(1, total))).toFixed(1);
-  });
+  announce(`Quiz finished. ${correct} of ${total} correct. ${verdict} ${returns}`);
   el("#againBtn").addEventListener("click", () => (state.replayFn ? state.replayFn() : go("#/home")));
   el("#homeBtn").addEventListener("click", () => go(origin || "#/home"));
-  el("#progBtn").addEventListener("click", () => go("#/progress"));
-  document.querySelectorAll(".miss-deeper").forEach((b) =>
-    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openReaderPath(`${b.dataset.mod}/${b.dataset.src}`, b.dataset.name); }));
+  document.querySelectorAll(".miss-item .deeper").forEach((b) =>
+    b.addEventListener("click", () => openReaderPath(b.dataset.path, b.dataset.name)));
+  scrollTo(0, 0);
   app.focus({ preventScroll: true });
-  coachMark(".result .sub", "Missed questions return on a schedule. Miss a day? A freeze covers you.", "first_results");   // [E1]
-  /* [C] gauntlet / interviewer result banners, then drop the deck-scoped state */
-  cApplyResults(cCtx, { correct });
-  document.body.classList.remove("interview-mode");
   state.interview = null; state.gauntlet = null;
   if (origin) { history.replaceState(null, "", origin); updateNav(); }
+
+  // The score is on screen first; at most one milestone then plays over it.
+  const screen = el(".result");
+  if (big) setTimeout(() => {
+    if (!screen.isConnected || document.body.classList.contains("reader-open")) return;
+    big.play(); moment(big);
+  }, 900);
+  else if (flawless) sfx.finish();
+  else moments[0]?.play();
+}
+
+// When the round comes back, read from the schedule the save has just written.
+function returnsLine(recorded) {
+  const reviews = state.progress.reviews || {};
+  const dues = recorded.map((d) => reviews[d.q.id]?.due).filter(Boolean).sort();
+  if (!dues.length) return "";
+  const n = dues.filter((d) => d === dues[0]).length, tomorrow = isoAdd(new Date(todayISO() + "T00:00:00"), 1);
+  const when = dues[0] <= todayISO() ? "today" : dues[0] === toISO(tomorrow) ? "tomorrow" : `on ${fmtDate(dues[0])}`;
+  const who = n === 1 ? "1 question returns" : `${n} questions return`;
+  return `${who} for review ${when}${n < dues.length ? ", the rest later" : ""}.`;
 }
 
 /* ---------- moments engine ---------- */
-// A moment is a full-screen glass overlay celebrating a milestone. Moments are
-// awaitable so finish() can play them one after another before the results.
+// A moment is a milestone: { title, sub, play }, plus `art` (a pictogram id) when it
+// is big enough to play full screen. finish() plays one and lists the others.
 const TIER_RANK = { Bronze: 1, Silver: 2, Gold: 3 };
 const STREAK_MILES = [7, 14, 30, 50, 100];
 
@@ -3876,104 +3625,52 @@ function progressSnapshot() {
   };
 }
 
-function moment({ tier = "", title, sub = "", icon = "" }) {
-  return new Promise((resolve) => {
-    const reduced = REDUCED();
-    // celebratory buzz on phones, keyed by tier (paired with the moment's own sfx)
-    const HAP = { title: "levelup", level: "levelup", gold: "tier", foil: "tier", silver: "tier", bronze: "tier", streak: "tier", gauntlet: "seal", ledger: "tier" };
-    if (HAP[tier]) haptic(HAP[tier]);
-    const o = document.createElement("div");
-    o.className = "moment rk-overlays" + (tier ? " m-" + tier : "") + (reduced ? " reduced" : "");
-    o.innerHTML = `${reduced ? "" : `<span class="moment-burst"></span>`}
-      <div class="moment-card">
-        <div class="rk-bar" aria-hidden="true"><span class="led"><i class="on"></i></span>milestone</div>
-        ${icon ? `<div class="moment-icon">${icon}</div>` : ""}
-        <div class="moment-title">${esc(title)}</div>
-        ${sub ? `<div class="moment-sub">${esc(sub)}</div>` : ""}
-        <div class="moment-hint" aria-hidden="true">Any key or click continues</div>
-      </div>`;
-    document.body.appendChild(o);
-    announce(title + (sub ? ". " + sub : ""));
-    let done = false;
-    const close = () => {
-      if (done) return; done = true;
-      clearTimeout(timer);
-      document.removeEventListener("keydown", onKey, true);
-      o.classList.add("out");
-      setTimeout(() => { o.remove(); resolve(); }, reduced ? 0 : 180);
-    };
-    const onKey = (e) => { e.preventDefault(); e.stopPropagation(); close(); };
-    o.addEventListener("click", close);
-    document.addEventListener("keydown", onKey, true);
-    const timer = setTimeout(close, 2500);
-  });
+
+// Runs over the results. One tap or any key ends it.
+function moment({ title, sub = "", art }) {
+  haptic("tier");
+  const o = document.createElement("div");
+  o.className = "moment";
+  o.innerHTML = `<div class="mo-field"></div>
+    <div class="mo-art">${pictogram(art, "mo-line")}${pictogram(art, "mo-fill")}</div>
+    <h2 class="h1">${esc(title)}</h2>${sub ? `<p class="lede">${esc(sub)}</p>` : ""}`;
+  document.body.appendChild(o);
+  announce(title + (sub ? ". " + sub : ""));
+  const close = () => {
+    clearTimeout(timer);
+    document.removeEventListener("keydown", onKey, true);
+    fadeOut(o);
+  };
+  const onKey = (e) => { e.preventDefault(); e.stopPropagation(); close(); };
+  o.addEventListener("click", close, { once: true });
+  document.addEventListener("keydown", onKey, true);
+  const timer = setTimeout(close, 3200);
 }
 
-// Diff pre/post progress snapshots into an ordered moment list, then play them
-// sequentially. [C] extra: pre-built deck-headline moments (gauntlet seal,
-// interview verdict, ledger awards, time capsules) that lead the queue.
-// At most two play in full: the first extra, then the biggest milestone, else
-// the next in queue order. One "Also" moment names the rest.
-const BIG_MOMENTS = ["title", "gold", "level", "silver", "bronze", "streak"];
-async function queueMoments(pre, post, extra = []) {
+// Diff pre/post progress snapshots into an ordered moment list, biggest first.
+// [C] extra: moments the deck itself earned (interview pass, awards, time capsules).
+function queueMoments(pre, post, extra = []) {
   const list = [];
   if (post.level > pre.level) {
-    // [B] career ladder: crossing a title band gets a bigger celebration than a plain level-up.
-    const preTitle = titleForLevel(pre.level), postTitle = titleForLevel(post.level);
-    if (postTitle !== preTitle) {
-      list.push({ tier: "title", icon: ICON("bolt"), title: `Level ${post.level}: ${postTitle}`, sub: `You made ${postTitle}.`, play: () => { sfx.levelup(); confetti(); } });
-    } else {
-      list.push({ tier: "level", icon: ICON("bolt"), title: `Level ${post.level}`, sub: "New level reached.", play: () => sfx.levelup() });
-    }
+    // [B] career ladder: crossing a title band outranks a plain level-up.
+    const title = titleForLevel(post.level), crossed = title !== titleForLevel(pre.level);
+    list.push({ rank: crossed ? 0 : 2, art: "progress", title: `Level ${post.level}`, sub: crossed ? `You are now ${title}` : "", play: sfx.levelup });
   }
-  let firstGold = post.anyGold && !pre.anyGold;
-  for (const s of Object.keys(post.tiers)) {
-    const before = TIER_RANK[pre.tiers[s]] || 0, after = TIER_RANK[post.tiers[s]] || 0;
-    if (after <= before) continue;
-    const t = post.tiers[s];
-    if (t === "Gold" && firstGold) {
-      firstGold = false;
-      list.push({ tier: "gold", icon: `<span class="moment-tier gold">Gold</span>`, title: "First Gold", sub: `${label(s)} is your first Gold-tier section.`, play: () => sfx.gold() });
-    } else {
-      list.push({ tier: t.toLowerCase(), icon: `<span class="moment-tier ${t.toLowerCase()}">${t}</span>`, title: `${t}: ${label(s)}`, sub: "Mastery tier promoted.", play: () => sfx.tier() });
-    }
+  for (const [s, t] of Object.entries(post.tiers)) {
+    if ((TIER_RANK[t] || 0) <= (TIER_RANK[pre.tiers[s]] || 0)) continue;
+    list.push({ rank: t === "Gold" ? 1 : 3, art: s, title: `${label(s)} is ${t}`,
+      sub: t === "Gold" && !pre.anyGold ? "Your first Gold subject" : "", play: t === "Gold" ? sfx.gold : sfx.tier });
   }
   const mile = STREAK_MILES.find((m) => pre.streak < m && post.streak >= m);
-  if (mile)
-    list.push({ tier: "streak", icon: ICON("flame", "i-flame"), title: `${mile}-day streak`, sub: "Consistency compounds.", play: () => sfx.finish() });
-  if (pre.due > 0 && post.due === 0)
-    list.push({ tier: "backlog", icon: ICON("clock"), title: "Backlog cleared", sub: "Nothing due. Your memory is current.", play: () => sfx.bell() });
-  if (pre.todaysXp < DAILY_XP_GOAL && post.todaysXp >= DAILY_XP_GOAL)
-    list.push({ tier: "goal", icon: ICON("bolt"), title: "Daily goal met", sub: `${DAILY_XP_GOAL} XP today.`, play: () => sfx.chime() });
+  if (mile) list.push({ rank: 4, art: "today", title: `${mile} days in a row`, play: sfx.finish });
+  if (pre.due > 0 && post.due === 0) list.push({ title: "Nothing left to review", play: sfx.bell });
   /* [C] codex captures/foils crossed by this deck (diffed from the snapshots) */
   for (const mod of Object.keys(post.codex || {})) {
     const a = (pre.codex || {})[mod] || {}, b = post.codex[mod];
-    if (b.captured && !a.captured)
-      list.push({ tier: "capture", icon: `<span class="c-flipcard"></span>`, title: `Captured: ${b.name}`, sub: "Added to your Codex.", play: () => sfx.capture() });
-    if (b.foil && !a.foil)
-      list.push({ tier: "foil", icon: `<span class="c-flipcard foil"></span>`, title: `Foil: ${b.name}`, sub: "Proven over 21 days.", play: () => sfx.gold() });
+    if (b.captured && !a.captured) list.push({ title: titleize(b.name), sub: "Added to your collection", play: sfx.capture });
+    if (b.foil && !a.foil) list.push({ title: titleize(b.name), sub: "Remembered for 21 days", play: sfx.gold });
   }
-  const big = list.filter((m) => BIG_MOMENTS.includes(m.tier))
-    .sort((a, b) => BIG_MOMENTS.indexOf(a.tier) - BIG_MOMENTS.indexOf(b.tier))[0];
-  const queue = [...extra, ...list];
-  const full = [...new Set([extra[0], big, ...queue].filter(Boolean))].slice(0, 2);
-  const rest = queue.filter((m) => !full.includes(m));
-  if (rest.length) full.push({ title: "Also", sub: alsoLine(rest) });
-  for (const m of full) {
-    m.play?.();
-    await moment(m);
-  }
-}
-// "Daily goal met · Captured: Kafka, Raft": titles sharing a "Prefix: " fold into one entry.
-function alsoLine(moments) {
-  const parts = new Map();
-  for (const { title } of moments) {
-    const i = title.indexOf(": ");
-    const key = i > 0 ? title.slice(0, i) : title;
-    if (!parts.has(key)) parts.set(key, []);
-    if (i > 0) parts.get(key).push(title.slice(i + 2));
-  }
-  return [...parts].map(([k, v]) => (v.length ? `${k}: ${v.join(", ")}` : k)).join(" · ");
+  return [...extra, ...list.sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9))];
 }
 
 /* ---------- [B] time capsules ---------- */
@@ -4008,13 +3705,14 @@ function maybeBuryCapsule() {
 /* ---------- progress durability ---------- */
 // The whole game lives in this browser's localStorage — a backup is the only
 // safety net. Nudge on results every 25 sessions if no export in 30 days.
+
 function backupNudgeHTML() {
   const n = (state.progress.history || []).length;
   if (!(n > 0 && n % 25 === 0)) return "";
   const last = localStorage.getItem("sd_last_export");
   const recent = last && (Date.now() - new Date(last + "T00:00:00").getTime()) < 30 * 86400000;
   if (recent) return "";
-  return `<div class="backup-note">Your progress lives in this browser. Export a backup from Progress.</div>`;
+  return `<p class="backup-note">Your progress lives in this browser only. Export a backup from Progress.</p>`;
 }
 
 // Keys that make up a full save. Excludes transient/derived state: sd_active_deck
@@ -4040,11 +3738,12 @@ function exportProgress() {
   const done = () => {
     safeSet("sd_last_export", todayISO());
     if (el("#exportBtn")) {
-      const refocus = document.activeElement?.id === "exportBtn";
+      const y = scrollY;
       renderProgress("overview");
-      if (refocus) el("#exportBtn").focus({ preventScroll: true });
+      scrollTo(0, y);
+      el("#exportBtn").focus({ preventScroll: true });
     }
-    announce("Backup exported.");
+    showToast("Backup exported.");
   };
   // APK: no browser download chrome — hand the same filename + pretty JSON to the
   // native bridge, which writes it to shared storage, then run the shared tail.
@@ -4066,22 +3765,39 @@ function exportProgress() {
 const hasMarkup = (v) => typeof v === "string" ? /[<>"]/.test(v)
   : !!v && typeof v === "object" && Object.entries(v).some(([k, x]) => /[<>"]/.test(k) || hasMarkup(x));
 function importProgress(file) {
+  const box = el("#importNote"), btn = el("#importBtn");
+  const fail = (msg) => { box.innerHTML = `<p>${msg}</p>`; };
   const reader = new FileReader();
+  reader.onerror = () => fail("That file could not be read. Try another copy.");
   reader.onload = () => {
-    let blob;
-    try { blob = JSON.parse(reader.result); } catch { alert("That file isn't a valid backup."); return; }
-    if (!blob || typeof blob !== "object" || !blob.data || typeof blob.data !== "object" || blob.data.sd_progress == null) {
-      alert("That file isn't a valid LORA backup."); return;
-    }
-    // sd_progress values reach innerHTML templates unescaped, so a backup carrying markup is refused.
-    let prog = blob.data.sd_progress;
-    try { if (typeof prog === "string") prog = JSON.parse(prog); } catch { prog = null; }
-    if (!prog || typeof prog !== "object" || hasMarkup(prog)) { alert("That file isn't a valid LORA backup."); return; }
-    if (!confirm("Import this backup? It replaces all current progress in this browser.")) return;
+    const bad = "That file is not a LORA backup. Your progress has not changed.";
+    let blob, prog;
     try {
-      for (const k of BACKUP_KEYS) { if (blob.data[k] != null) localStorage.setItem(k, blob.data[k]); }
-    } catch { alert("Import failed. Your browser storage may be full. Free up space and try again."); return; }
-    location.reload();
+      blob = JSON.parse(reader.result);
+      prog = blob.data.sd_progress;
+      if (typeof prog === "string") prog = JSON.parse(prog);
+    } catch { fail(bad); return; }
+    // sd_progress values reach innerHTML templates unescaped, so a backup carrying markup is refused.
+    if (!prog || typeof prog !== "object" || Array.isArray(prog) || hasMarkup(prog)) { fail(bad); return; }
+    const answers = (Array.isArray(prog.history) ? prog.history : []).reduce((n, h) => n + (Number(h && h.answered) || 0), 0);
+    const from = new Date(blob.exportedAt);
+    box.innerHTML = `<p>Replace all progress in this browser with this backup${isNaN(from) ? "" : ` from ${fmtDate(toISO(from))}`}? It holds ${plural(answers, "answer")}.</p>
+      <button class="pill small" id="importGo">Replace my progress</button><button class="quiet" id="importNo">Cancel</button>`;
+    el("#importNo").addEventListener("click", () => { box.innerHTML = ""; btn.focus(); });
+    el("#importGo").addEventListener("click", () => {
+      const before = BACKUP_KEYS.map((k) => [k, localStorage.getItem(k)]);
+      try {
+        for (const k of BACKUP_KEYS) {
+          const v = blob.data[k];
+          if (v != null) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+        }
+      } catch {
+        for (const [k, v] of before) { if (v == null) localStorage.removeItem(k); else safeSet(k, v); }
+        fail("The import failed because browser storage is full. Free up space and try again."); return;
+      }
+      location.reload();
+    });
+    el("#importGo").focus();
   };
   reader.readAsText(file);
 }
@@ -4103,31 +3819,25 @@ function guardedNav(fn) {
   openPauseSheet(fn);
 }
 
-// pending: a function to run on leave (Pause & leave / Finish now). null -> Home.
+
+// pending: a function to run on leave. null -> Home.
 function openPauseSheet(pending) {
   el("#pauseSheet.closing")?.remove();
   if (el("#pauseSheet")) return;
   const leave = pending || (() => go("#/home"));
   const done = answeredCount(), total = state.deck.length;
-  const correct = state.deck.filter((d) => d.status === "correct").length;
   const iv = state.section === "interview", sealing = state.section === "gauntlet";
   const o = document.createElement("div");
   o.className = "pause-sheet"; o.id = "pauseSheet";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", iv ? "Leave the interview" : "Pause this blitz");
-  o.innerHTML = iv ? `<div class="pause-card">
-      <h2>Leave the interview?</h2>
-      <p>Interviews can't be paused. ${done}/${total} answered.</p>
+  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", iv ? "Leave the interview" : "Leave this quiz");
+  o.innerHTML = `<div class="pause-card">
+      <h2>${iv ? "End the interview?" : "Leave this quiz?"}</h2>
+      <p>${done} of ${total} answered. ${iv ? "An interview cannot be paused."
+        : sealing ? "Your place is saved until midnight. This is today's only scored attempt." : "Your place is saved until midnight."}</p>
       <div class="pause-btns">
-        <button class="primary" id="pauseKeep">Keep going</button>
-        <button class="ghost" id="pauseFinish">End and score</button>
-      </div>
-    </div>` : `<div class="pause-card">
-      <h2>Pause this blitz?</h2>
-      <p>Your progress is saved. Resume it from Today. ${done}/${total} answered.${sealing ? " This is today's only scored attempt." : ""}</p>
-      <div class="pause-btns">
-        <button class="primary" id="pauseKeep">Keep playing</button>
-        <button class="ghost" id="pauseLeave">Pause &amp; leave</button>
-        <button class="ghost" id="pauseFinish">${sealing ? `Seal now at ${correct}/${total}` : "Finish now"}</button>
+        <button class="pill" id="pauseKeep">Keep going</button>
+        ${iv ? "" : `<button class="quiet" id="pauseLeave">Leave</button>`}
+        <button class="quiet" id="pauseFinish">${iv ? "End and score" : "Finish now"}</button>
       </div>
     </div>`;
   document.body.appendChild(o);
@@ -4140,78 +3850,34 @@ function openPauseSheet(pending) {
   o.addEventListener("click", (e) => { if (e.target === o) closeSheet(); });
 }
 
-/* ---------- [W3] mobile "More" options sheet (<=640px topbar overflow) ---------- */
-// The <=640px topbar hides mode/theme/mute; this glass sheet (same pattern as the
-// pause sheet) surfaces them plus Search + Help. Reuses trapFocus + wireRadioGroup.
-/* [NAV] The header overflow. Everything that had a home elsewhere is gone from
-   it — theme, mode and sound now live in the Appearance popover, deck mode on
-   the Today start card, Search and Shortcuts in the rail — so there is exactly
-   ONE place to change each setting. What is left is Appearance and Search (the
-   only doors to them in short landscape, where the rail's footer group is
-   hidden) and the About line the removed .foot used to carry. */
-function openMoreSheet() {
-  el("#moreSheet.closing")?.remove();
-  if (el("#moreSheet")) return;
-  const o = document.createElement("div");
-  o.className = "pause-sheet rk-overlays"; o.id = "moreSheet";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "More options");
-  o.innerHTML = `<div class="pause-card more-card">
-      <h2>More</h2>
-      <div class="more-actions">
-        <button class="ghost" id="moreAppear">${icon("lucide:contrast")}Appearance&hellip;</button>
-        <button class="ghost" id="moreSearch">${icon("lucide:search")}Search&hellip;</button>
-        <button class="ghost" id="moreHelp">${icon("lucide:keyboard")}Help</button>
-        <button class="primary" id="moreClose">Done</button>
-      </div>
-      <p class="more-about">Built from your own repo &middot; ${esc(state.bankInfo || "")}</p>
-    </div>`;
-  document.body.appendChild(o);
-  const release = trapFocus(o, { initial: "#moreClose", restoreTo: el("#moreBtn") });
-  const close = (restore = true) => { release(restore); fadeOut(o); };
-  o._close = close;
-  el("#moreAppear").addEventListener("click", () => { close(false); openAppearance(); });
-  el("#moreSearch").addEventListener("click", () => { close(); openPalette(); });
-  el("#moreHelp").addEventListener("click", () => { close(false); toggleHelp(); });
-  el("#moreClose").addEventListener("click", () => close());
-  o.addEventListener("click", (e) => { if (e.target === o) close(); });
+/* ---------- progress ---------- */
+const plural = (n, one, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+// days: [{ n, label, title, today?, key? }]. A key day always shows its number, the others on hover.
+function barsHTML(days, summary) {
+  const max = Math.max(1, ...days.map((d) => d.n));
+  return `<div class="bars" role="img" aria-label="${esc(`${summary} ${days.map((d) => d.title).join(", ")}`)}">${days.map((d) =>
+    `<div class="bar-day${d.today ? " today" : ""}${d.key ? " key" : ""}${d.n ? "" : " none"}" title="${esc(d.title)}">
+      <b>${d.n}</b><i style="--v:${(d.n / max).toFixed(3)}"></i><span>${esc(d.label)}</span></div>`).join("")}</div>`;
 }
 
-/* ---------- progress ---------- */
-// GitHub-style contribution grid from the (already persisted) history array.
-// Columns are weeks (start aligns to a Sunday); cells are coloured by XP bucket.
+// One column a week, Monday first, coloured by answers a day.
 function heatmapHTML(history) {
-  const xpByDay = new Map();
-  for (const h of history || []) xpByDay.set(h.date, (xpByDay.get(h.date) || 0) + (h.xp || 0));
-  const gauntDays = new Set((history || []).filter((h) => h.section === "gauntlet").map((h) => h.date));  // [C] sealed-gauntlet days
-  const WEEKS = 17;
-  const today = new Date(todayISO() + "T00:00:00");
-  const end = new Date(today); end.setDate(end.getDate() + (6 - today.getDay())); // Sat of this week
-  const start = new Date(end); start.setDate(start.getDate() - (WEEKS * 7 - 1));   // a Sunday
-  let cells = "";
-  let activeDays = 0, totalXp = 0;
-  for (let i = 0; i < WEEKS * 7; i++) {
-    const d = new Date(start); d.setDate(d.getDate() + i);   // setDate is DST-safe; raw ms math is not
-    const iso = d.toLocaleDateString("en-CA");
-    const xp = xpByDay.get(iso) || 0;
-    if (d > today) { cells += `<span class="hmcell hm-future" aria-hidden="true"></span>`; continue; }
-    if (xp > 0) { activeDays++; totalXp += xp; }
-    const lvl = xp === 0 ? 0 : xp < 30 ? 1 : xp < 70 ? 2 : xp < 120 ? 3 : 4;
-    const gaunt = gauntDays.has(iso) ? " hm-gaunt" : "";                       // [C] gold-dot overlay
-    cells += `<span class="hmcell hm-l${lvl}${gaunt}" title="${iso}: ${xp} XP${gaunt ? " · gauntlet" : ""}" aria-hidden="true"></span>`;
+  const WEEKS = 26, byDay = new Map(), gaunt = new Set();
+  for (const h of history) {
+    byDay.set(h.date, (byDay.get(h.date) || 0) + (h.answered || 0));
+    if (h.section === "gauntlet") gaunt.add(h.date);
   }
-  const empty = !(history || []).length
-    ? `<p class="hm-empty">No activity yet. Your first blitz lights up this grid.</p>` : "";
-  const summary = `Activity, last ${WEEKS} weeks: ${activeDays} active day${activeDays === 1 ? "" : "s"}, ${totalXp} XP`;
-  return `<section class="pg-cab pg-act">
-      <div class="pg-cab-h"><h2>Activity</h2><span class="silk">${start.toLocaleDateString("en-CA")} to ${todayISO()}</span></div>
-      <div class="heatmap-scroll"><div class="heatmap" role="img" aria-label="${esc(summary)}">${cells}</div></div>
-      <div class="pg-act-k">
-        <div class="hmlegend">Less
-          <span class="hmcell hm-l0" aria-hidden="true"></span><span class="hmcell hm-l1" aria-hidden="true"></span><span class="hmcell hm-l2" aria-hidden="true"></span><span class="hmcell hm-l3" aria-hidden="true"></span><span class="hmcell hm-l4" aria-hidden="true"></span>
-          More<span class="hmlegend-gaunt"><span class="hmcell hm-l2 hm-gaunt" aria-hidden="true"></span> gauntlet</span></div>
-        <span class="silk">${activeDays} active day${activeDays === 1 ? "" : "s"} &middot; ${totalXp.toLocaleString()} XP</span>
-      </div>${empty}
-    </section>`;
+  const today = todayISO(), start = isoAdd(weekStart(today), -7 * (WEEKS - 1));
+  let cells = "", active = 0;
+  for (let i = 0; i < WEEKS * 7; i++) {
+    const iso = toISO(isoAdd(start, i));
+    if (iso > today) break;
+    const n = byDay.get(iso) || 0;
+    if (n) active++;
+    cells += `<i class="hm${n < 1 ? 0 : n < 10 ? 1 : n < 25 ? 2 : 3}" title="${fmtDate(iso)}: ${plural(n, "answer")}${gaunt.has(iso) ? ", with the Gauntlet" : ""}"></i>`;
+  }
+  return `<h2 class="h2">Last six months</h2>
+    <div class="heat" role="img" aria-label="Answers a day over ${WEEKS} weeks. You answered on ${plural(active, "day")}.">${cells}</div>`;
 }
 
 /* ============================================================================
@@ -4223,40 +3889,24 @@ function heatmapHTML(history) {
 
 /* ---------- [E2] Insights: analytics on the Progress screen ---------- */
 
-// 14-day review-due forecast. Overdue (due <= today) rolls into today's bar so
-// the "clear it now" backlog is visible rather than hidden in the past.
+// Reviews that come due on each of the next 14 days. Today and overdue are not here:
+// a backlog would flatten every other bar.
 function forecastData() {
-  const today = todayISO();
-  const base = new Date(today + "T00:00:00");
-  const days = [];
-  for (let i = 0; i < 14; i++) { const d = new Date(base); d.setDate(d.getDate() + i); days.push({ iso: d.toLocaleDateString("en-CA"), n: 0 }); }
-  const last = days[13].iso, idxOf = {};
-  days.forEach((d, i) => (idxOf[d.iso] = i));
-  for (const rv of Object.values(state.progress.reviews || {})) {
-    if (!rv.due) continue;
-    if (rv.due <= today) days[0].n++;
-    else if (rv.due <= last) days[idxOf[rv.due]].n++;
-  }
-  return days;
+  const today = todayISO(), n = {};
+  for (const rv of Object.values(state.progress.reviews || {})) n[rv.due] = (n[rv.due] || 0) + 1;
+  return Array.from({ length: 14 }, (_, i) => { const iso = toISO(isoAdd(today + "T00:00:00", i + 1)); return { iso, n: n[iso] || 0 }; });
 }
 function forecastHTML() {
-  const days = forecastData();
-  const total = days.reduce((s, d) => s + d.n, 0);
-  const max = Math.max(1, ...days.map((d) => d.n));
-  const today = todayISO();
-  const bars = days.map((d) => {
-    const h = d.n ? Math.max(8, Math.round((d.n / max) * 100)) : 0;
-    const dd = new Date(d.iso + "T00:00:00");
-    const wd = dd.toLocaleDateString("en-US", { weekday: "narrow" });
-    return `<div class="fc-col${d.iso === today ? " today" : ""}" title="${d.iso}: ${d.n} due">
-        <span class="fc-n">${d.n || ""}</span>
-        <div class="fc-track"><div class="fc-bar" style="height:${h}%"></div></div>
-        <span class="fc-d">${esc(wd)}</span></div>`;
-  }).join("");
-  return `<div class="ins-card">
-      <h3 class="ins-h">Memory forecast</h3>
-      <div class="forecast">${bars}</div>
-      <p class="ins-cap">${total} due over the next two weeks.</p></div>`;
+  const days = forecastData(), peak = Math.max(...days.map((d) => d.n));
+  if (!peak) return "";
+  let marked = false;
+  return `<h2 class="h2">Coming due in the next 14 days</h2>${barsHTML(days.map((d) => {
+    const key = !marked && d.n === peak;
+    marked = marked || key;
+    const at = new Date(d.iso + "T00:00:00");
+    return { n: d.n, key, label: at.toLocaleDateString("en-US", { weekday: "narrow" }),
+      title: `${at.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}: ${d.n} due` };
+  }), "Reviews that come due.")}`;
 }
 
 // Per-module accuracy proxy from spaced-repetition state: reps are graded passes,
@@ -4273,55 +3923,45 @@ function moduleAccStats(progress) {
     const denom = s.reps + s.lapses;
     // denom 0 (only brand-new records) -> fall back to a normalized ease (1.3..2.5).
     const a = denom ? s.reps / denom : Math.max(0, Math.min(1, (s.easeSum / s.count - 1.3) / 1.2));
-    return { module: mod, section: s.section, count: s.count, lapses: s.lapses, acc: Math.max(0, Math.min(1, a)) };
+    return { module: mod, section: s.section, count: s.count, answers: denom, lapses: s.lapses, acc: Math.max(0, Math.min(1, a)) };
   });
 }
-function modRow(m) {
-  const pct = Math.round(m.acc * 100);
-  return `<div class="mod-row">
-      <span class="mr-name">${esc(modDisplay(m.module))}</span>
-      <span class="mr-bar"><i style="width:${pct}%"></i></span>
-      <span class="mr-seen">${m.count}</span>
-      <button class="ghost sm ins-drill" data-sec="${esc(m.section)}" data-mod="${esc(m.module)}">Drill</button>
-    </div>`;
+// A topic that opens in the reader, with an optional second action at the end of the row.
+function topicRowHTML(mod, note, action = "") {
+  return `<li><button class="topic-open" data-mod="${esc(mod)}">${esc(modDisplay(mod))}<small>${esc(note)}</small></button>${action}</li>`;
 }
-function strongestShakiestHTML() {
-  const all = moduleAccStats(state.progress).filter((m) => m.count >= 1);
+function wireTopics() {
+  document.querySelectorAll("[data-mod].topic-open").forEach((b) =>
+    b.addEventListener("click", () => { reader.back = []; openReaderPath(`${b.dataset.mod}/${modulePage(b.dataset.mod)}`, modDisplay(b.dataset.mod)); }));
+  document.querySelectorAll("[data-quiz]").forEach((b) =>
+    b.addEventListener("click", () => startBlitz(b.dataset.quiz.split("/")[0], [b.dataset.quiz])));
+}
+function strongestWeakestHTML() {
+  const all = moduleAccStats(state.progress).filter((m) => m.answers >= 5).sort((a, b) => b.acc - a.acc || b.answers - a.answers);
   if (all.length < 2) return "";
-  const strong = [...all].sort((a, b) => b.acc - a.acc || b.count - a.count).slice(0, 5);
-  const shaky = [...all].sort((a, b) => a.acc - b.acc || b.lapses - a.lapses).slice(0, 5);
-  return `<div class="ins-card">
-      <h3 class="ins-h">Strongest modules</h3>
-      <div class="mod-list">${strong.map(modRow).join("")}</div></div>
-    <div class="ins-card">
-      <h3 class="ins-h">Shakiest modules</h3>
-      <div class="mod-list">${shaky.map(modRow).join("")}</div></div>`;
+  const n = Math.min(5, Math.floor(all.length / 2));
+  const list = (title, mods) => `<section><h2 class="h2">${title}</h2><ul class="topic-list">${mods.map((m) =>
+    topicRowHTML(m.module, `${label(m.section)}, ${Math.round(m.acc * 100)}% right`,
+      `<button class="quiet" data-quiz="${esc(m.module)}" aria-label="Quiz ${esc(modDisplay(m.module))}">Quiz</button>`)).join("")}</ul></section>`;
+  return `<div class="two">${list("Weakest topics", all.slice(-n).reverse())}${list("Strongest topics", all.slice(0, n))}</div>`;
 }
 
 // Leeches: questions missed 3+ times. Question text is looked up lazily (banks
 // are multi-MB) — fillLeeches() runs only when the <details> is first expanded.
-// [E4] the .slice(0, 7) display cap used to live in here, so the drill and the count
-// only ever saw the worst 7 no matter how many leeches existed. The cap belongs to the
-// RENDERER, not to the data.
-function leechIds(limit) {
-  const all = Object.entries(state.progress.reviews || {})
+function leechIds() {
+  return Object.entries(state.progress.reviews || {})
     .filter(([, r]) => (r.lapses || 0) >= 3)
     .sort((a, b) => (b[1].lapses || 0) - (a[1].lapses || 0))
     .map(([id]) => id);
-  return limit ? all.slice(0, limit) : all;
 }
 function leechesHTML() {
-  // [E4] the COUNT must be the true total -- fillLeeches() renders every leech, so
-  // capping here made the summary say "7" above a list of 40.
-  const ids = leechIds();
-  if (!ids.length) return "";
-  return `<div class="ins-card">
-      <h3 class="ins-h">Your hardest questions</h3>
-      <details class="leeches" id="leechDetails">
-        <summary>${ids.length} question${ids.length === 1 ? "" : "s"} missed 3+ times</summary>
-        <div class="leech-list" id="leechList"><div class="leech-note">Loading&hellip;</div></div>
-        <button class="ghost" id="leechDrill">Drill these &rarr;</button>
-      </details></div>`;
+  const n = leechIds().length;
+  if (!n) return "";
+  return `<details class="fold" id="leechDetails">
+      <summary>${plural(n, "question")} you missed three times or more</summary>
+      <button class="quiet more" id="leechDrill">Quiz these</button>
+      <ul class="topic-list" id="leechList"><li>Loading</li></ul>
+    </details>`;
 }
 async function fillLeeches() {
   const ids = leechIds();
@@ -4333,12 +3973,11 @@ async function fillLeeches() {
   const rows = ids.map((id) => {
     const rv = state.progress.reviews[id] || {}, q = byId.get(id);
     if (!q) return "";
-    return `<button class="leech-row" data-path="${esc(q.module + "/" + (q.sourceFile || modulePage(q.module)))}" data-name="${esc(q.moduleName)}">
-        <span class="leech-q">${qInline(q.questionMd || q.question)}</span>
-        <span class="leech-meta">${rv.lapses}&times; missed &middot; ${esc(q.moduleName)}</span></button>`;
+    return `<li><button class="topic-open leech-row" data-path="${esc(q.module + "/" + (q.sourceFile || modulePage(q.module)))}" data-name="${esc(q.moduleName)}">${qInline(q.questionMd || q.question)}
+        <small>${esc(q.moduleName)}, missed ${rv.lapses} times</small></button></li>`;
   }).join("");
-  list.innerHTML = rows || `<div class="leech-note">Those questions are no longer in the bank.</div>`;
-  list.querySelectorAll(".leech-row").forEach((b) => b.addEventListener("click", () => openReaderPath(b.dataset.path, b.dataset.name)));
+  list.innerHTML = rows || `<li>The questions could not be loaded, or they are no longer in the app.</li>`;
+  list.querySelectorAll(".leech-row").forEach((b) => b.addEventListener("click", () => { reader.back = []; openReaderPath(b.dataset.path, b.dataset.name); }));
 }
 
 // Per-section confidence calibration. Only sections with >= 10 confidence-tagged
@@ -4350,89 +3989,22 @@ function calibrationHTML() {
     if (tagged < 10) continue;
     const sureAcc = st.sureSeen ? Math.round((st.sureCorrect || 0) / st.sureSeen * 100) : null;
     const unsureAcc = st.unsureSeen ? Math.round((st.unsureCorrect || 0) / st.unsureSeen * 100) : null;
-    const over = sureAcc != null && unsureAcc != null && sureAcc < unsureAcc;
-    rows.push(`<div class="cal-row">
-        <span class="cal-sec">${esc(label(s))}${over ? ` <span class="warn-chip">overconfident</span>` : ""}</span>
-        <span class="cal-val">When sure: <b>${sureAcc == null ? "n/a" : sureAcc + "%"}</b> &middot; When unsure: <b>${unsureAcc == null ? "n/a" : unsureAcc + "%"}</b></span>
-      </div>`);
+    const pct = (v) => (v == null ? "no answers" : v + "%");
+    rows.push(`<tr><th scope="row">${esc(label(s))}</th><td>${pct(sureAcc)}</td><td>${pct(unsureAcc)}</td></tr>`);
   }
   if (!rows.length) return "";
-  return `<div class="ins-card"><h3 class="ins-h">Calibration</h3>${rows.join("")}</div>`;
+  return `<details class="fold"><summary>How often you were right when you felt sure</summary>
+    <table class="plain"><thead><tr><th scope="col">Subject</th><th scope="col">Sure</th><th scope="col">Not sure</th></tr></thead><tbody>${rows.join("")}</tbody></table></details>`;
 }
 
-// 30-day trend: XP per day (bars) + a 7-day rolling accuracy line, both from history.
-function trendHTML() {
-  const base = new Date(todayISO() + "T00:00:00");
-  const days = [];
-  for (let i = 29; i >= 0; i--) { const d = new Date(base); d.setDate(d.getDate() - i); days.push({ iso: d.toLocaleDateString("en-CA"), xp: 0, answered: 0, correct: 0 }); }
-  const idxOf = {};
-  days.forEach((d, i) => (idxOf[d.iso] = i));
-  for (const h of state.progress.history || []) {
-    const i = idxOf[h.date];
-    if (i == null) continue;
-    days[i].xp += h.xp || 0; days[i].answered += h.answered || 0; days[i].correct += h.correct || 0;
-  }
-  const roll = days.map((_, i) => {
-    let a = 0, c = 0;
-    for (let j = Math.max(0, i - 6); j <= i; j++) { a += days[j].answered; c += days[j].correct; }
-    return a ? c / a : null;
-  });
-  const W = 320, H = 92, pad = 3, plot = H - 16, bw = (W - pad * 2) / 30;
-  const maxXp = Math.max(1, ...days.map((d) => d.xp));
-  const bars = days.map((d, i) => {
-    const bh = d.xp ? Math.max(1.5, (d.xp / maxXp) * plot) : 0;
-    const x = pad + i * bw;
-    return bh ? `<rect x="${(x + 0.8).toFixed(1)}" y="${(plot - bh + 2).toFixed(1)}" width="${(bw - 1.6).toFixed(1)}" height="${bh.toFixed(1)}" class="tr-bar" rx="1"/>` : "";
-  }).join("");
-  const pts = [];
-  roll.forEach((r, i) => { if (r == null) return; const x = pad + i * bw + bw / 2; const y = (plot + 2) - r * plot; pts.push(`${x.toFixed(1)},${y.toFixed(1)}`); });
-  const line = pts.length > 1 ? `<polyline class="tr-line" points="${pts.join(" ")}" fill="none" vector-effect="non-scaling-stroke"/>` : "";
-  const totalXp = days.reduce((s, d) => s + d.xp, 0);
-  return `<div class="ins-card">
-      <h3 class="ins-h">30-day trend</h3>
-      <svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily XP bars with a 7-day rolling accuracy line">${bars}${line}</svg>
-      <p class="ins-cap"><b>${totalXp}</b> XP over 30 days &middot; line is 7-day rolling accuracy.</p></div>`;
-}
-
-// Session log: the last 10 recorded runs, newest first.
 function sessionLogHTML() {
-  const h = (state.progress.history || []).slice(-10).reverse();
-  if (!h.length) return "";
-  const rows = h.map((e) => {
-    const secs = e.durationSec || 0, mm = Math.floor(secs / 60), ss = secs % 60;
-    const dur = secs > 0 ? `${mm}:${String(ss).padStart(2, "0")}` : "n/a";
-    return `<div class="log-row">
-        <span class="log-date">${fmtDate(e.date)}</span>
-        <span class="log-sec">${esc(label(e.section))}</span>
-        <span class="log-score">${e.correct}/${e.answered}</span>
-        <span class="log-xp">+${e.xp} XP</span>
-        <span class="log-dur">${dur}</span></div>`;
+  const rows = (state.progress.history || []).slice(-10).reverse().map((e) => {
+    const t = e.durationSec || 0;
+    return `<tr><th scope="row">${esc(label(e.section))}<small>${new Date(e.date + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small></th>
+      <td>${e.correct} of ${e.answered}</td><td>${t ? `${Math.max(1, Math.round(t / 60))} min` : ""}</td></tr>`;
   }).join("");
-  return `<div class="ins-card"><h3 class="ins-h">Session log</h3><div class="log-list">${rows}</div></div>`;
-}
-
-// The whole Insights region, ordered what's-due -> what's-weak -> how-am-I-doing.
-function insightsHTML() {
-  if (!(state.progress.history || []).length && !Object.keys(state.progress.reviews || {}).length) return "";
-  const more = calibrationHTML() + sessionLogHTML();
-  return `<div class="ins-region">
-      <h2 class="section-h">Insights</h2>
-      ${forecastHTML()}
-      <div class="ins-two">${strongestShakiestHTML()}</div>
-      ${leechesHTML()}
-      ${trendHTML()}
-      ${more ? `<details class="more-ins"><summary>More insights</summary>${more}</details>` : ""}
-    </div>`;
-}
-function wireInsights() {
-  document.querySelectorAll(".ins-drill").forEach((b) =>
-    b.addEventListener("click", () => startBlitz(b.dataset.sec, [b.dataset.mod])));
-  const ld = el("#leechDetails");
-  if (ld) ld.addEventListener("toggle", () => { if (ld.open && !ld.dataset.filled) { ld.dataset.filled = "1"; fillLeeches(); } });
-  const drill = el("#leechDrill");
-  if (drill) drill.addEventListener("click", (e) => { e.preventDefault(); const ids = leechIds(); if (ids.length) startRefresh(ids); });
-  const hs = el(".heatmap-scroll");
-  if (hs) hs.scrollLeft = hs.scrollWidth;             // [E2] mobile: land on today (right edge)
+  return rows && `<details class="fold"><summary>Last ten rounds</summary>
+    <table class="plain"><thead><tr><th scope="col">Round</th><th scope="col">Right</th><th scope="col">Time</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 /* ---------- [E2] Cmd+K command palette ---------- */
@@ -4602,19 +4174,21 @@ function openPalette() {
   _palette._release = trapFocus(o, { initial: "#palInput" });
 }
 
-/* ---------- [NAV] Progress — Overview · Codex · Debrief · Awards -----------
-   The sub-nav is what gives renderCodex and renderDebrief permanent addresses;
-   before it, both were reachable only from a conditional card on Home. The
-   four zero-tiles (XP / streak / level / answered) are gone on purpose:
-   cumulative accuracy only ever goes up, so it cannot show decay — the one
-   thing a recall app exists to fight. */
+/* ---------- [NAV] Progress: Overview, Topics, Week, Awards ---------- */
 function progressTabs() {
   return [
     { id: "overview", label: "Overview", route: "#/progress" },
-    { id: "codex", label: "Codex", route: "#/codex" },
-    { id: "debrief", label: "Debrief", route: "#/debrief" },
+    { id: "topics", label: "Topics", route: "#/codex" },
+    { id: "week", label: "Week", route: "#/debrief" },
     { id: "awards", label: "Awards", route: "#/awards" },
   ];
+}
+function paintProgress(view, body) {
+  state.inQuiz = false;
+  app.innerHTML = `<div class="prog">${subnavHTML(progressTabs(), view)}${body}</div>`;
+  wireSubnav();
+  refreshStats();
+  announce("Progress: " + view);
 }
 
 // Modules whose recall is slipping, scored against the day they were last
@@ -4641,178 +4215,104 @@ function slippingModules(limit = 5) {
     .slice(0, limit);
 }
 
-// Screen header shared by the four Progress views: title, then the view switch.
-function progressHead(view) {
-  return `<div class="pg-head"><div class="hero"><h1>Progress</h1></div>${subnavHTML(progressTabs(), view)}</div>`;
+// One row for each subject. share is the part of its topics that are held, the one measure of mastery.
+function subjectStats() {
+  const cs = codexState(state.progress, capturableModules()), by = {};
+  for (const [mod, v] of cs) {
+    const s = mod.split("/")[0], r = by[s] || (by[s] = { mods: 0, held: 0, due: 0, started: false });
+    r.mods++;
+    if (v.captured) r.held++;
+  }
+  for (const rv of Object.values(state.progress.reviews || {})) if (by[rv.section]) by[rv.section].started = true;
+  for (const [, rv] of dueReviews()) if (by[rv.section]) by[rv.section].due++;
+  return sectionsInOrder().filter((s) => by[s]).map((s) => {
+    const r = by[s], share = r.held / r.mods;
+    return { s, ...r, share, started: r.started || !!((state.progress.sections || {})[s] || {}).seen,
+      word: share >= 0.6 ? "Solid" : share >= 0.2 ? "Building" : "Thin" };
+  });
 }
+const restFold = (rest, row) => (rest.length ? `<details class="fold rest"><summary>${plural(rest.length, "subject")} not started</summary>${rest.map(row).join("")}</details>` : "");
 
 function renderProgress(view) {
-  state.inQuiz = false;
-  if (view === "insights") view = "overview";       // #/insights is an alias, kept live
-  if (view !== "awards") view = "overview";
-  const p = state.progress, secs = state.index.sections;
-  let body = "";
+  if (view === "awards") { renderAwards(); return; }
+  const p = state.progress, history = p.history || [];
+  const all = subjectStats(), rest = all.filter((x) => !x.started);
+  const rows = all.filter((x) => x.started).sort((a, b) => b.due - a.due || a.share - b.share);
+  const due = dueReviews().length, slip = slippingModules(), top = rows[0];
+  const [title, lede] = !top ? ["Nothing to show yet.", "Answer your first questions and each subject appears here."]
+    : top.due ? [`${label(top.s)} needs you most.`, `${plural(due, "answer is", "answers are")} due for review.`]
+      : ["Nothing is due today.", `${label(top.s)} has the most left to learn.`];
 
-  if (view === "overview") {
-    const xp = p.totalXP || 0, lvl = levelFromXP(xp), toNext = 250 - (xp % 250);
-    const levelCard = `<section class="pg-plate pg-lvl">
-        <div class="pg-lv-row"><h2>Lv ${lvl} &middot; ${esc(titleForLevel(lvl))}</h2>
-          <span class="pg-n">${xp.toLocaleString()} XP &middot; ${toNext} to Lv ${lvl + 1}</span></div>
-        <div class="pg-load" role="img" aria-label="${xp % 250} of 250 XP to the next level"><i style="width:${((xp % 250) / 250 * 100).toFixed(1)}%"></i></div>
-        <div class="silk">level progress ${xp % 250} / 250 XP</div>
-      </section>`;
+  const lastExport = localStorage.getItem("sd_last_export");
+  const stale = history.length > 0 && (!lastExport || daysBetweenISO(lastExport, todayISO()) > 30);
+  const saved = lastExport ? `Last backup: ${fmtDate(lastExport)}.` : "No backup yet.";
+  const subject = (x) => `<button class="subj" data-section="${x.s}">
+      ${pictogram(x.s)}<span class="subj-name">${esc(label(x.s))}</span>
+      <span class="meter" role="img" aria-label="${x.held} of ${x.mods} topics held"><i style="width:${(x.share * 100).toFixed(1)}%"></i></span>
+      <span class="subj-due">${x.due ? `${x.due} due` : ""}</span><span class="subj-word">${x.word}</span></button>`;
+  const idle = (x) => `<button class="subj idle" data-section="${x.s}">${pictogram(x.s)}<span class="subj-name">${esc(label(x.s))}</span></button>`;
 
-    // Readiness, in plain words, from numbers already computed.
-    const scored = Object.keys(secs).map((s) => {
-      const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-      return { s, seen: st.seen || 0, acc: st.seen ? st.correct / st.seen : null };
-    });
-    const solid = scored.filter((x) => x.seen >= 10 && x.acc >= 0.8).sort((a, b) => b.acc - a.acc).slice(0, 3);
-    const thin = scored.filter((x) => x.seen >= 5 && x.acc < 0.6).sort((a, b) => a.acc - b.acc).slice(0, 2);
-    const never = scored.filter((x) => !x.seen);
-    const listOf = (a) => a.map((x) => esc(label(x.s))).reduce((acc, cur, i, arr) =>
-      i === 0 ? cur : i === arr.length - 1 ? `${acc} and ${cur}` : `${acc}, ${cur}`, "");
-    const sentence = [
-      solid.length ? `Solid on ${listOf(solid)}.` : "",
-      thin.length ? `Thin on ${listOf(thin)}.` : "",
-      never.length ? `${never.length} section${never.length === 1 ? "" : "s"} you have never opened.` : "",
-    ].filter(Boolean).join(" ") || "Nothing measured yet. Answer a blitz and this sentence fills in.";
+  paintProgress("overview", `
+    <h1 class="h1">${esc(title)}</h1><p class="lede">${esc(lede)}</p>
+    ${due ? `<button class="pill" id="progReview">Start review</button>` : !top ? `<button class="pill" id="progStart">Start a quiz</button>` : ""}
+    ${stale ? `<p class="stale">${saved} <button class="quiet" id="exportTop">Export a backup</button></p>` : ""}
+    <div class="subjects">${rows.map(subject).join("")}</div>
+    ${restFold(rest, idle)}
+    ${forecastHTML()}
+    ${slip.length ? `<h2 class="h2">Slipping from memory</h2>
+      <ul class="topic-list">${slip.map((m) => topicRowHTML(m.module, `${label(m.section)}, last seen ${plural(m.days, "day")} ago`)).join("")}</ul>
+      <button class="quiet more" id="slipCta">Review these</button>` : ""}
+    ${leechesHTML()}
+    <h2 class="h2">Backup</h2>
+    <p class="backup">Your progress lives only in this browser.${stale ? "" : ` ${saved}`}</p>
+    <div class="backup-act"><button class="quiet" id="exportBtn">Export</button><button class="quiet" id="importBtn">Import</button></div>
+    <input type="file" id="importFile" accept="application/json,.json" hidden />
+    <div id="importNote" role="alert"></div>`);
 
-    const slip = slippingModules();
-    const slipQs = slip.reduce((n, m) => n + m.ids.length, 0);
-    const slipHTML = `<section class="pg-slip">
-        <h2>Slipping</h2>
-        ${slip.length ? `<div class="slip-list">${slip.map((m) => `
-          <div class="slip-row">
-            <span class="sl-name">${esc(modDisplay(m.module))}</span>
-            <span class="sl-sec">${esc(label(m.section))}</span>
-            <span class="sl-was">${m.acc == null ? "" : `was ${Math.round(m.acc * 100)}% &middot; `}${m.days}d</span>
-          </div>`).join("")}</div>
-        <button class="cta" id="slipCta">Build a session from these<small>${slipQs} questions across ${slip.length} module${slip.length === 1 ? "" : "s"}</small></button>`
-        : `<p class="hm-empty">Nothing slipping. Reviews you answer keep their intervals long.</p>`}
-      </section>`;
-
-    const lastExport = localStorage.getItem("sd_last_export");
-    const backupStale = !lastExport || daysBetweenISO(lastExport, todayISO()) > 30;
-    const backupRow = `<section class="pg-plate pg-bk">
-        <span class="led" role="img" aria-label="${backupStale ? "backup older than 30 days" : "backup current"}"><i class="on ${backupStale ? "a" : "g"}"></i></span>
-        <div class="pg-bk-copy"><div>Your progress lives only in this browser.</div><div class="silk">Last backup: ${lastExport ? fmtDate(lastExport) : "never"}</div></div>
-        <div class="pg-bk-act">
-          <button class="ghost" id="exportBtn">Export backup</button>
-          <button class="ghost" id="importBtn">Import backup</button>
-          <input type="file" id="importFile" accept="application/json,.json" hidden />
-        </div>
-      </section>`;
-
-    body = `<div class="pg-top">${levelCard}${backupRow}</div>
-      <p class="readiness">${sentence}</p>
-      ${slipHTML}
-      ${rackFillHTML(p)}
-      ${heatmapHTML(p.history)}
-      ${insightsHTML()}`;
-  } else {
-    body = `${ledgerStripHTML()}${skylineSVG(p)}`;
-  }
-
-  app.innerHTML = `<div class="rk-progress pg-${view}">${progressHead(view)}${body}</div>`;
-  wireSubnav();
-  announce("Progress: " + view);
-  refreshStats();
-  if (view === "overview") {
-    el("#exportBtn").addEventListener("click", exportProgress);
-    el("#importBtn").addEventListener("click", () => el("#importFile").click());
-    el("#importFile").addEventListener("change", (e) => { if (e.target.files[0]) importProgress(e.target.files[0]); });
-    const sc = el("#slipCta");
-    if (sc) sc.addEventListener("click", () => startRefresh(slippingModules().flatMap((m) => m.ids)));
-    wireInsights();
-  }
-}
-
-// One cabinet per started section, one slot per module, filled from the bottom:
-// mastered (mean interval 21d+), in review, read with no reviews, untouched.
-function rackFillHTML(p) {
-  const recs = {};
-  for (const rv of Object.values(p.reviews || {})) {
-    if (!rv.module) continue;
-    const r = recs[rv.module] || (recs[rv.module] = { n: 0, iv: 0 });
-    r.n++; r.iv += rv.interval || 0;
-  }
-  const idle = [];
-  const cabs = sectionsInOrder().map((s, i) => {
-    const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-    const mods = modulesFromIndex(s);
-    const hue = `--h:${(SECTION_IDENTITY[s] || {}).accent || "var(--accent)"}`;
-    if (!st.seen) {
-      idle.push(`<span class="pg-idle-sec" style="${hue}"><i class="pg-hue"></i>${esc(label(s))}<span class="pg-n">${mods.length}U</span></span>`);
-      return "";
-    }
-    let m = 0, r = 0, d = 0;
-    for (const { module } of mods) {
-      const rec = recs[module];
-      if (rec && rec.iv / rec.n >= 21) m++; else if (rec) r++; else if (anyFileRead(module)) d++;
-    }
-    const u = mods.length - m - r - d, tier = sectionTier(st);
-    const lbl = `${label(s)}: ${m} mastered, ${r} in review, ${d} read with no reviews, ${u} untouched, of ${mods.length} modules`;
-    return `<div class="pg-cab-unit" style="${hue};--i:${i}">
-        <div class="pg-slots" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">
-          <div class="pg-fill${mods.length > 64 ? " dense" : ""}" style="--u:${Math.max(1, mods.length)}">
-            <i class="sm" style="flex-grow:${m}"></i><i class="sv" style="flex-grow:${r}"></i><i class="sd" style="flex-grow:${d}"></i><i style="flex-grow:${u}"></i>
-          </div>
-        </div>
-        <div class="pg-cl"><i class="pg-hue"></i><span>${esc(label(s))}</span></div>
-        <div class="silk">${m}/${mods.length} &middot; ${Math.round((st.correct / st.seen) * 100)}%</div>
-        <div class="silk">${st.seen} seen</div>
-        ${tier ? `<span class="tier ${tier.toLowerCase()}">${tier}</span>` : `<span class="silk">no tier</span>`}
-      </div>`;
-  }).join("");
-  return `<section class="pg-cab pg-room">
-      <div class="pg-cab-h"><h2>Sections</h2><span class="silk">one cabinet per section &middot; one slot per module &middot; filled from the bottom</span></div>
-      ${cabs ? `<div class="pg-row">${cabs}</div>
-      <div class="pg-leg silk"><span><i class="sm"></i>mastered, mean interval 21d+</span><span><i class="sv"></i>in review</span><span><i class="sd"></i>read, no reviews</span><span><i></i>untouched</span></div>` : ""}
-      ${idle.length ? `<div class="pg-idle"><span class="silk">Not started</span>${idle.join("")}</div>` : ""}
-    </section>`;
+  document.querySelectorAll(".subj").forEach((b) => b.addEventListener("click", () => go("#/study/" + b.dataset.section)));
+  wireTopics();
+  el("#progReview")?.addEventListener("click", () => startReview());
+  el("#progStart")?.addEventListener("click", () => startBlitz(pickSection()));
+  el("#slipCta")?.addEventListener("click", () => startRefresh(slip.flatMap((m) => m.ids)));
+  el("#leechDetails")?.addEventListener("toggle", fillLeeches, { once: true });
+  el("#leechDrill")?.addEventListener("click", () => startRefresh(leechIds()));
+  el("#exportTop")?.addEventListener("click", exportProgress);
+  el("#exportBtn").addEventListener("click", exportProgress);
+  el("#importBtn").addEventListener("click", () => el("#importFile").click());
+  el("#importFile").addEventListener("change", (e) => {
+    if (e.target.files[0]) importProgress(e.target.files[0]);
+    e.target.value = "";                           // the same file must fire change again
+  });
 }
 
 /* ---------- study mode (pure reading) ---------- */
+// The stop to continue with: the next one in the section read last, on its saved Path.
+function continueStop() {
+  const read = state.progress.readModules || {};
+  const path = lastOpenedPath() || Object.keys(read).reduce((best, p) => (read[p] > (read[best] || "") ? p : best), "");
+  const section = path.split("/")[0], book = bookOf(path), saved = savedView(section, book);
+  if (path.includes("/case_studies/")) saved.path = "cases";
+  else if (saved.path === "cases") saved.path = "full";
+  const stops = studyStops(section, saved);
+  return stops[nextStop(stops)] || null;
+}
+
 function renderStudy() {
   state.inQuiz = false;
   refreshStats();
-  let lastRead = null;
-  try { lastRead = JSON.parse(localStorage.getItem("sd_last_read")); } catch { }
-  const contCard = lastRead && lastRead.path
-    ? `<button class="review-card st-here" id="contBtn">
-         <span class="st-here-k">Continue</span><span class="st-here-t">${esc(lastRead.title || lastRead.path)}</span><span class="st-here-go">Open</span>
-       </button>` : "";
-  const dueMods = dueByModule();
-  const tile = (s) => {
-    const id = SECTION_IDENTITY[s];
-    const mods = inArea(s, modulesFromIndex(s));
-    let read = 0, due = 0;
-    const slots = mods.map((m) => {
-      const r = anyFileRead(m.module), d = dueMods.get(m.module) || 0;
-      read += r; due += d;
-      return `<i${d ? ' class="due"' : r ? ' class="on"' : ""}></i>`;
-    }).join("");
-    const mark = (id && id.icon && icon(id.icon, "cab-logo")) || (id ? `<span class="cab-glyph" aria-hidden="true">${id.glyph}</span>` : "");
-    return `<button class="tile cab-tile" data-section="${s}" style="--tile-accent:${id ? id.accent : "var(--accent)"}">
-       <span class="cab-mark">${mark}</span>
-       <span class="tname">${esc(label(s))}</span>
-       <span class="tmeta">${read} of ${mods.length} read${due ? `<span class="cab-due">${due} due</span>` : ""}</span>
-       <span class="cab-slots${mods.length > 40 ? " dense" : ""}" aria-hidden="true">${slots}</span>
-     </button>`;
-  };
-  const tiles = sectionGroups()
-    .map(([name, ss]) => `<h3 class="cab-group">${esc(name)}</h3><div class="cab-grid">${ss.map(tile).join("")}</div>`)
-    .join("");
-  app.innerHTML = `<div class="rk-study">
-    <div class="hero"><div class="st-title"><h1>Study</h1><p class="st-meta">Read your notes in a focused reader. No quiz, no clock.</p></div>
-      <div class="study-head"><button class="ghost" id="studyTech" title="Every tool this repo teaches, and where">${icon("lucide:wrench")}<span>Technologies</span></button><button class="ghost" id="studySearch" aria-label="Search or jump to a topic" title="Search (press /)">${icon("lucide:search")}<span>Search</span></button></div></div>
-    ${contCard}
-    ${tiles}</div>`;
-  document.querySelectorAll(".cab-tile").forEach((b) => b.addEventListener("click", () => go("#/study/" + b.dataset.section)));
-  if (contCard) el("#contBtn").addEventListener("click", () => { reader.back = []; openReaderPath(lastRead.path, lastRead.title, null); });
-  el("#studySearch").addEventListener("click", () => openPalette());
-  el("#studyTech").addEventListener("click", () => go("#/tech"));
+  const due = {}, next = continueStop();
+  for (const [, r] of dueReviews()) due[r.section] = (due[r.section] || 0) + 1;
+  const subject = (s) => `<button class="subject-tile" data-section="${s}">${pictogram(s)}
+      <span class="subject-name">${esc(label(s))}</span>${due[s] ? `<span class="subject-due">${due[s]} due</span>` : ""}</button>`;
+  app.innerHTML = `<div class="study-home"><h1 class="h1">What do you want to read?</h1>
+    ${next ? `<p class="lede">Continue with <button class="inlink" id="contBtn" data-k="continue">${esc(next.name)}</button></p>` : ""}
+    ${sectionGroups().map(([name, ss]) => `<section><h2 class="h2">${esc(name)}</h2><div class="subjects">${ss.map(subject).join("")}</div></section>`).join("")}</div>`;
+  app.firstElementChild._paint = () => keepFocus(renderStudy);
+  document.querySelectorAll(".subject-tile").forEach((b) => b.addEventListener("click", () => {
+    b.firstElementChild.style.viewTransitionName = "subject";
+    go("#/study/" + b.dataset.section);
+  }));
+  el("#contBtn")?.addEventListener("click", () => { reader.back = []; openReaderPath(unreadFiles(next)[0], null, null); });
 }
 
 /* ---------- [TECH] technologies index (a top-level screen) ---------- */
@@ -5038,16 +4538,16 @@ async function renderTech() {
     <input type="search" class="tx-search" id="techFilter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
     <div class="tx-bar">
       <div class="tx-tabs" role="radiogroup" aria-label="Index">${tabBtn("tech", "Tools")}${tabBtn("trade", "Tradeoffs")}</div>
-      <details class="tx-filter"><summary id="techFilterName"></summary>
-        <div class="tx-sels">
+      <button id="techFilters" aria-expanded="false" aria-controls="techSels">Filter</button>
+    </div>
+    <div class="tx-sels" id="techSels" hidden>
           ${bankOn ? sel("techTier", "Shelf", "") : ""}
           ${sel("techSec", "Subject", option("all", "All subjects") + secsPresent.map((s) => option(s, label(s))).join(""))}
           ${bankOn ? sel("techLang", "Language", Object.entries(LANGS).map(([l, text]) => option(l, text)).join(""))
             + sel("techKind", "Kind", KINDS.map((k) => option(k.id, k.label)).join("")) : ""}
           <label class="tx-check"><input type="checkbox" id="techDeep" /><span>Deep dives only</span></label>
-        </div></details>
-      <button class="quiet" id="techClear" aria-label="Clear filters">Clear</button>
     </div>
+    <p class="tx-only" id="techOnly"></p>
     <div id="techShelf"></div>
     <p class="sr-only" id="techCount" role="status"></p>
     <div id="techList"></div>`;
@@ -5103,8 +4603,7 @@ async function renderTech() {
     findEl.placeholder = onTech ? "Search by name or by job" : "Search the tables";
     findEl.setAttribute("aria-label", onTech ? "Search technologies" : "Search tradeoff tables");
     const names = filterNames();
-    el("#techFilterName").textContent = names.length ? `Filter: ${names.join(", ")}` : "Filter";
-    el("#techClear").hidden = !names.length;
+    el("#techOnly").innerHTML = names.length ? `Only ${esc(names.join(", "))}. <button class="tx-link" id="techClear">Clear filters</button>` : "";
     el("#techSec").value = secPick;
     document.querySelectorAll("#techTier, #techLang, #techKind, #techDeep").forEach((n) => { n.closest("label").hidden = !onTech; });
     el("#techDeep").checked = !!F.d;
@@ -5234,8 +4733,13 @@ async function renderTech() {
 
   findEl.addEventListener("input", repaint);
   el("#techLede").addEventListener("click", (e) => { if (e.target.id === "techHome") openShelf([], []); });
-  el("#techClear").addEventListener("click", clearFilters);
-  el(".tx-sels").addEventListener("change", ({ target: { id, value, checked } }) => {
+  el("#techOnly").addEventListener("click", (e) => { if (e.target.id === "techClear") clearFilters(); });
+  el("#techFilters").addEventListener("click", (e) => {
+    const open = el("#techSels").hidden;
+    el("#techSels").hidden = !open;
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+  });
+  el("#techSels").addEventListener("change", ({ target: { id, value, checked } }) => {
     if (id === "techSec") { secPick = value; safeSet("sd_tech_sec", secPick); }
     else if (id === "techTier") { F.t = value ? [value] : []; F.r = []; }
     else if (id === "techLang") F.l = value;
@@ -5282,749 +4786,346 @@ async function renderTech() {
   });
 }
 
-/* ---------- Study section: rack, topology, inspector ---------- */
-// In topology mode (sd_study_view ego|network) a unit click selects instead of opening.
-const studyView = () => {
-  const v = localStorage.getItem("sd_study_view");
-  return ["ego", "network"].includes(v) ? v : "rack";
-};
-const pad2 = (n) => String(n).padStart(2, "0");
+/* ---------- Study: one subject as an ordered line of stops ---------- */
+function lastOpenedPath() {
+  try { return JSON.parse(localStorage.getItem("sd_last_read")).path || ""; } catch { return ""; }
+}
+const unreadFiles = (stop) => stop.files.filter((f) => !isModuleRead(f));
 
-// Book picker: one tile per book (reading order = STUDY_ORDER order), each opening that
-// book's own chapter rack at #/study/book/<book_slug>.
-function renderBookPicker(section, mods) {
-  const groups = [];
-  const byBook = new Map();
-  mods.forEach((m) => {
-    const slug = bookOf(m.module) || m.module.split("/")[1] || m.module;
-    if (!byBook.has(slug)) { byBook.set(slug, { slug, chapters: 0, read: 0 }); groups.push(byBook.get(slug)); }
-    const g = byBook.get(slug);
-    if (bookOf(m.module)) { g.chapters++; if (anyFileRead(m.module)) g.read++; }   // the book's own index page is not a chapter
+// The stops of one line in reading order. `files` holds reader paths, module page first.
+function studyStops(section, { book = null, path = "full", tier = "all", areas = null } = {}, mods = modulesFromIndex(section)) {
+  const paths = STUDY_PATHS[section] || {};
+  if (path === "cases") {
+    const keep = (paths.cases || {})[tier];
+    return caseStudiesFromIndex(section)
+      .filter((c) => (!areas || areas.kase(c.file)) && (!keep || keep.includes(c.file)))
+      .map((c) => ({ id: c.file, name: c.name, page: c.file, files: [c.file], hidden: 0, count: 0 }));
+  }
+  const keep = paths[path], keepFiles = paths[path + "Files"] || {};
+  return mods
+    .filter((m) => (!book || bookOf(m.module) === book) && (!areas || areas.mod(m.module)) && (!keep || keep.includes(m.module)))
+    .map((m) => {
+      const id = m.module, all = ((state.index && state.index.files) || {})[id] || [modulePage(id)];
+      const files = keepFiles[id] ? all.filter((f) => keepFiles[id].includes(f)) : all;
+      const [, num, slug] = (book && id.split("/").pop().match(/^(\d+)_(.+)$/)) || [];
+      return { id, name: slug ? titleize(slug) : m.name, num: num && String(+num), page: `${id}/${modulePage(id)}`,
+        files: files.map((f) => `${id}/${f}`), hidden: all.length - files.length, count: m.count };
+    });
+}
+
+// The saved Path, level and areas of a section. A choice the section no longer offers reads as the default.
+function savedView(section, book) {
+  if (book) return { book };
+  const paths = STUDY_PATHS[section] || {}, has = (list) => !!(list && list.length);
+  let path = getStudyPath(section), tier = getCaseTier(section);
+  if (path === "cases" ? caseStudiesFromIndex(section).length < 2 : !has(paths[path])) path = "full";
+  if (!has((paths.cases || {})[tier])) tier = "all";
+  return { path, tier, areas: areaFilter(section) };
+}
+
+// Index of the stop to read next: the last opened one while it has unread files, then the
+// first unread one after it, then any unread one. -1 when all are read.
+function nextStop(stops) {
+  const read = state.progress.readModules || {}, last = lastOpenedPath();
+  let at = stops.findIndex((s) => s.files.includes(last));
+  if (at < 0) {
+    let newest = "";
+    stops.forEach((s, i) => s.files.forEach((f) => { if (read[f] > newest) { newest = read[f]; at = i; } }));
+  }
+  const open = (s) => unreadFiles(s).length > 0;
+  if (at >= 0 && open(stops[at])) return at;
+  const after = stops.findIndex((s, i) => i > at && open(s));
+  return after >= 0 ? after : stops.findIndex(open);
+}
+
+// The opening sentence of a page, when it defines the topic by name. "" otherwise.
+async function pageSummary({ page, name }) {
+  if (readerCache[page] == null) {
+    try {
+      const r = await fetch(`../${page}`, { cache: "no-store" });
+      if (!r.ok) return "";
+      capInsert(readerCache, page, await r.text(), READER_CACHE_CAP);
+    } catch { return ""; }
+  }
+  const para = (readerCache[page].match(/^## 1\. Concept Overview\s+([^\n]+(?:\n[^\n]+)*)/m) || [])[1] || "";
+  const first = (stripMd(para.replace(/\s+/g, " ")).match(/^.{30,190}?[.?!](?=\s+[A-Z"(]|$)/) || [])[0] || "";
+  const topic = name.toLowerCase().split(/[\s-]/)[0].replace(/s$/, "");
+  return first.toLowerCase().replace(/^(an?|the) /, "").startsWith(topic) ? first : "";
+}
+
+// Repaints a Study screen and keeps focus on the same control.
+function keepFocus(paint) {
+  const k = document.activeElement?.dataset?.k;
+  paint();
+  if (k) el(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+}
+
+const subjectHead = (section, title, line = "") => `<header class="subject-head">${pictogram(section)}
+    <div><h1 class="h1">${esc(title)}</h1><p class="lede" id="subjectLine">${esc(line)}</p></div></header>`;
+
+function renderBookPicker(mods) {
+  const books = [...new Set(mods.map((m) => bookOf(m.module)).filter(Boolean))].map((slug) => {
+    const stops = studyStops("book", { book: slug }, mods);
+    return { slug, total: stops.length, read: stops.filter((s) => !unreadFiles(s).length).length };
   });
-  const tiles = groups.map((g, i) => {
-    const meta = BOOK_LABELS[g.slug] || {};
-    return `<button class="tile cab-tile" data-book="${esc(g.slug)}">
-      <span class="cab-u">U${pad2(i + 1)}</span>
-      <span class="tname">${esc(bookLabel(g.slug))}</span>
-      <span class="tmeta">${meta.author ? esc(meta.author) + ", " : ""}${g.read} of ${g.chapters} read</span>
-      <span class="cab-fill" aria-hidden="true"><i style="width:${g.chapters ? Math.round(g.read / g.chapters * 100) : 0}%"></i></span>
-    </button>`;
-  }).join("");
-  app.innerHTML = `<div class="rk-study">
-    ${crumbHTML([{ label: "Study", route: "#/study" }, { label: label(section) }])}
-    <div class="hero"><h1>${esc(label(section))}</h1>
-      <p class="st-meta">${groups.length} books, ${groups.reduce((n, g) => n + g.chapters, 0)} chapters</p></div>
-    <div class="cab-grid">${tiles}</div></div>`;
-  wireCrumb();
-  document.querySelectorAll(".cab-tile").forEach((b) =>
-    b.addEventListener("click", () => go("#/study/book/" + b.dataset.book)));
+  const open = (b) => b.read > 0 && b.read < b.total;
+  books.sort((a, b) => open(b) - open(a));
+  app.innerHTML = `<div class="subject">
+    ${subjectHead("book", label("book"), `${books.length} books.`)}
+    <ul class="books">${books.map((b) => `<li><button class="book" data-book="${esc(b.slug)}">
+      <span class="stop-name">${esc(bookLabel(b.slug))}</span>
+      <span class="book-by">${esc((BOOK_LABELS[b.slug] || {}).author || "")}</span>
+      <span class="book-by">${b.read} of ${b.total} read</span></button></li>`).join("")}</ul></div>`;
+  document.querySelectorAll(".book").forEach((b) => b.addEventListener("click", () => go("#/study/book/" + b.dataset.book)));
 }
 
 async function openStudySection(sectionPath) {
   const myHash = location.hash;
-  // The book section adds one navigation level: "#/study/book" shows one tile per
-  // book; "#/study/book/<book_slug>" is that book's own chapter rack.
-  const [section, ...scopeRest] = (sectionPath || "").split("/");
-  const bookScope = section === "book" && scopeRest.length ? scopeRest.join("/") : null;
-  app.innerHTML = skeletonHTML("study");
-  // [PERF] Units come from the boot-loaded index, not the multi-MB bank, which is only
-  // warmed in the background for the first quiz or Prime.
-  // [CS] Case Studies track: units come from index.caseStudies, open read-only, not in the bank.
-  const allCases = caseStudiesFromIndex(section);
-  const hasCases = allCases.length >= 2;
-  // [TIERS] Senior (the craft) and Principal (the judgment) are different cuts, not depths.
-  const _sp = STUDY_PATHS[section] || {};
-  const tierPath = { senior: _sp.senior, principal: _sp.principal };
-  let studyPath = getStudyPath(section);       // "full" | "senior" | "principal" | "cases"
-  if (studyPath === "cases" && !hasCases) studyPath = "full";
-  if ((studyPath === "senior" || studyPath === "principal") && !(tierPath[studyPath] || []).length) studyPath = "full";
-  const activeTier = (studyPath === "senior" || studyPath === "principal") ? studyPath : null;
-  const caseTiers = (_sp.cases || { senior: [], principal: [] });
-  const caseTier = getCaseTier(section);                // "all" | "senior" | "principal"
-  const af = bookScope ? null : areaFilter(section);
-  const areaCases = af ? allCases.filter((c) => af.kase(c.file)) : allCases;
-  const tierCases = (t) => (caseTiers[t] || []).filter((f) => !af || af.kase(f));
-  const casesList = (caseTier !== "all" && (caseTiers[caseTier] || []).length)
-    ? areaCases.filter((c) => caseTiers[caseTier].includes(c.file))
-    : areaCases;
-  const casesMode = studyPath === "cases" && hasCases;
-
-  let mods;
-  if (casesMode) {
-    // module = the reader path itself (unique; never collides with a real module id).
-    mods = casesList.map((c) => ({ module: c.file, name: c.name, count: 0 }));
-  } else {
-    mods = modulesFromIndex(section);
-    if (!mods.length) {                                // index unavailable (pre-boot / cold offline) — fall back to the bank
-      const bank = await loadBank(section);
-      if (location.hash !== myHash) return;            // navigated away during the fetch
-      if (!bank || !bank.length) {
-        errorScreen(`Couldn't load ${label(section)}`, `Check your connection and try again.${devDetail(`Run <code>python3 extract.py</code>.`)}`, () => openStudySection(sectionPath));
-        return;
-      }
-      mods = modulesOf(bank);
-    } else {
-      loadBank(section).catch(() => {});               // non-blocking warm-up for the first quiz
+  const [section, ...rest] = (sectionPath || "").split("/");
+  const book = section === "book" && rest.length ? rest.join("/") : null;
+  let mods = modulesFromIndex(section);
+  if (mods.length) loadBank(section).catch(() => {});       // warm-up for the first quiz and for Prime
+  else {
+    app.innerHTML = skeletonHTML("study");
+    const bank = await loadBank(section);
+    if (location.hash !== myHash) return;
+    if (!bank || !bank.length) {
+      errorScreen(`Couldn't load ${label(section)}`, `Check your connection and try again.${devDetail(`Run <code>python3 extract.py</code>.`)}`, () => openStudySection(sectionPath));
+      return;
     }
-    if (section === "book" && !bookScope) { renderBookPicker(section, mods); return; }
-    if (bookScope) {
-      mods = mods.filter((m) => bookOf(m.module) === bookScope);
-      if (!mods.length) { go("#/study/book"); return; }   // unknown/renamed book slug
-    }
-    if (af) mods = mods.filter((m) => af.mod(m.module));
-    if (activeTier) {
-      const keep = new Set(tierPath[activeTier]);
-      mods = mods.filter((m) => keep.has(m.module));
-    }
+    mods = modulesOf(bank);
   }
-  // [TIERS] `<tier>Files` names the sourceFiles a tier wants; a module with no entry keeps all.
-  const tierFiles = activeTier ? ((STUDY_PATHS[section] || {})[activeTier + "Files"] || {}) : {};
-  // Book chapters get no topology: graph pairs are book-level.
-  const topoAllowed = !casesMode && !bookScope;
-  const list = casesMode
-    ? mods.map((m) => ({ path: m.module, title: m.name }))
-    : mods.map((m) => ({ path: `${m.module}/${modulePage(m.module)}`, title: m.name }));
-  const files = (state.index && state.index.files) || {};
-  const filesOf = (m) => (casesMode ? [] : files[m.module] || [modulePage(m.module)]);
-  const isRead = (m) => (casesMode ? isModuleRead(m.module) : anyFileRead(m.module));
-  const readMods = mods.filter(isRead);
-  const readModules = state.progress.readModules || {};
-  const lastReadISO = (m) => (casesMode ? [m.module] : filesOf(m).map((f) => `${m.module}/${f}`))
-    .reduce((best, p) => (readModules[p] && readModules[p] > best ? readModules[p] : best), "");
-  const readAge = (m) => {
-    const iso = lastReadISO(m);
-    if (!iso) return null;
-    const d = daysBetweenISO(iso, todayISO());
-    return d <= 0 ? ["today", "read today"] : d === 1 ? ["1d", "read yesterday"] : [`${d}d`, `read ${d} days ago`];
-  };
-  const mstats = moduleStats(state.progress);
-  const dueCount = casesMode ? new Map() : dueByModule();
-  const dueSet = new Set(dueCount.keys());
-  // LEDs pulse once for modules that became due since the last visit; the stored set is
-  // every due module, not just this rack, so another section's visit does not re-pulse them.
-  let pulse = new Set();
-  if (!casesMode) {
-    let seen = [];
-    try { seen = JSON.parse(localStorage.getItem("sd_led_seen")) || []; } catch { }
-    pulse = new Set([...dueSet].filter((id) => !seen.includes(id)));
-    safeSet("sd_led_seen", JSON.stringify([...dueSet]));
-  }
-  // "You are here" = last page opened in the reader, if it lives in this section.
-  let lastRead = null;
-  try { lastRead = JSON.parse(localStorage.getItem("sd_last_read")); } catch { }
-  const herePath = lastRead && lastRead.path && lastRead.path.startsWith(section + "/") ? lastRead.path : null;
-  // Prefix match against the real module list: book modules are three segments deep.
-  const hereMod = herePath
-    ? (casesMode
-        ? (mods.find((m) => herePath === m.module) || {}).module
-        : (mods.find((m) => herePath === `${m.module}/${modulePage(m.module)}` || herePath.startsWith(m.module + "/")) || {}).module) || null
-    : null;
-  // The file list opens on arrival only when "here" is a sub-file of its module.
-  const openFan = herePath && hereMod && herePath !== `${hereMod}/${modulePage(hereMod)}` ? hereMod : null;
-  const healthOf = (m) => (casesMode ? { read: isRead(m), health: "" } : unitHealth(m.module, mstats, dueSet));
-  const retOf = (m) => (mstats[m.module] ? Math.round(mstats[m.module].retention * 100) : null);
-  const ledsOf = (m) => (casesMode
-    ? `<span class="led" role="img" aria-label="${isRead(m) ? "read" : "not read"}"><i${isRead(m) ? ' class="on g"' : ""}></i></span>`
-    : ledHTML(healthOf(m)));
+  if (section === "book" && !book) { renderBookPicker(mods); return; }
+  const everyStop = studyStops(section, { book }, mods);
+  if (!everyStop.length) { redirect("#/study/book"); return; }
 
-  const leafLabel = (fn, mod) => (fn === modulePage(mod) ? "Overview" : fileLabel(fn));
-  const unitHTML = (m, i) => {
-    const allFiles = filesOf(m);
-    const allow = tierFiles[m.module];
-    const mFiles = allow ? allFiles.filter((fn) => allow.includes(fn)) : allFiles;
-    const hidden = allFiles.length - mFiles.length;
-    const multi = mFiles.length > 1, open = m.module === openFan, here = m.module === hereMod;
-    const ret = retOf(m), age = readAge(m), due = dueCount.get(m.module) || 0, read = isRead(m);
-    const aria = [`U${pad2(i + 1)}`, m.name, casesMode ? "case study" : `${m.count} questions`,
-      read ? (age ? age[1] : "read") : "not read",
-      casesMode ? "" : ret === null ? "no review data yet" : `retention ${ret}%`,
-      due ? `${due} due` : "", here ? "you are here" : ""].filter(Boolean).join(", ");
-    const leaves = multi ? mFiles.map((fn) => {
-      const p = `${m.module}/${fn}`;
-      return `<button class="ru-leaf${p === herePath ? " here" : ""}" data-idx="${i}" data-p="${esc(p)}">
-        <i class="ru-ear"></i><i class="ru-bz"></i>
-        <span class="ru-nm"><span class="ru-t">${esc(leafLabel(fn, m.module))}</span></span><i class="ru-ear"></i></button>`;
-    }).join("") : "";
-    return `<li class="ru-row${pulse.has(m.module) ? " pulse" : ""}" data-idx="${i}">
-      <span class="ru-rail" aria-hidden="true">${i + 1}</span>
-      <button class="ru${here ? " here" : ""}" data-idx="${i}" aria-label="${esc(aria)}">
-        <i class="ru-ear"></i><i class="ru-bz"></i><span class="ru-u">U${pad2(i + 1)}</span>
-        <span class="ru-nm"><span class="ru-t">${esc(m.name)}</span>${here ? `<b class="ru-here">here</b>` : ""}${age ? `<span class="ru-age">${age[0]}</span>` : ""}</span>${ledsOf(m)}
-        <span class="ru-q">${casesMode ? "" : m.count + "q"}</span>
-        <span class="ru-bar"><i style="width:${ret || 0}%"></i></span><i class="ru-ear"></i>
-      </button>
-      ${multi ? `<button class="ru-fan" aria-expanded="${open}" aria-controls="fan-${i}" aria-label="${mFiles.length} files in ${esc(m.name)}${hidden ? `, ${hidden} more on the Full path` : ""}">${mFiles.length}${icon("lucide:chevron-down", "ru-chev")}</button>
-      <div class="ru-files" id="fan-${i}"${open ? "" : " hidden"}>${leaves}</div>` : ""}
-    </li>`;
-  };
+  const areas = book ? [] : studyAreas(section);
+  // Case studies with no area tags belong to every area, so there is nothing to choose.
+  const areaChoice = (cases) => (cases && !Object.keys(tiers.caseAreas || {}).length ? [] : areas);
+  const areaOf = new Map(areas.flatMap((a) => a.modules.map((m) => [m, a])));
+  const tiers = STUDY_PATHS[section] || {};
+  const openRows = new Set(), summaries = new Map();
+  const byId = new Map(everyStop.map((s) => [s.id, s]));
+  let graph = null, stops = [], shown = [], next = null, dueIds = [], quizIds = [];
 
-  // [TIERS] Path toggle: Full always; Senior and Principal iff curated; Case Studies iff >=2.
-  const pathOpts = [
-    { v: "full", label: "Full" },
-    (tierPath.senior || []).length ? { v: "senior", label: "Senior" } : null,
-    (tierPath.principal || []).length ? { v: "principal", label: "Principal" } : null,
-    hasCases ? { v: "cases", label: "Case Studies" } : null,
-  ].filter(Boolean);
-  const radio = (set, text, on) => `<button class="pathopt${on ? " on" : ""}" role="radio" aria-checked="${on}" ${set}>${text}</button>`;
-  const pathSwitchHtml = pathOpts.length >= 2 ? `
-      <div class="pathswitch st-seg" role="radiogroup" aria-label="Learning path">
-        ${pathOpts.map((o) => radio(`data-path="${o.v}"`, o.label, studyPath === o.v)).join("")}
-      </div>` : "";
-  const caseTierOpts = casesMode ? [
-    { v: "all", label: `All ${areaCases.length}` },
-    (caseTiers.senior || []).length ? { v: "senior", label: `Senior ${tierCases("senior").length}` } : null,
-    (caseTiers.principal || []).length ? { v: "principal", label: `Principal ${tierCases("principal").length}` } : null,
-  ].filter(Boolean) : [];
-  const caseTierHtml = caseTierOpts.length >= 2 ? `
-      <div class="pathswitch st-seg" role="radiogroup" aria-label="Case study level">
-        ${caseTierOpts.map((o) => radio(`data-casetier="${o.v}"`, o.label, caseTier === o.v)).join("")}
-      </div>` : "";
-  const areas = bookScope ? [] : studyAreas(section), areaOn = getStudyAreas(section);
-  const areaHtml = areas.length >= 2 ? `
-      <div class="pathswitch st-areas" role="group" aria-label="Areas">
-        ${[{ id: "", label: "All", modules: areas.flatMap((a) => a.modules) }, ...areas].map((a) => {
-          const on = a.id ? !!areaOn && areaOn.includes(a.id) : !areaOn;
-          return `<button class="pathopt${on ? " on" : ""}" aria-pressed="${on}" data-area="${esc(a.id)}">${esc(a.label)}<span class="st-an">${a.modules.length}</span></button>`;
-        }).join("")}
-      </div>` : "";
-  const viewSegHtml = topoAllowed ? `
-      <div class="pathswitch st-seg st-viewseg" role="radiogroup" aria-label="View">
-        ${radio('data-set="rack"', "Rack", false)}${radio('data-set="topo"', "Rack + topology", false)}
-      </div>` : "";
-  const tabsHtml = topoAllowed ? `
-    <div class="pathswitch st-seg st-tabs" role="radiogroup" aria-label="Pane">
-      ${radio('data-set="rack"', "Rack", false)}${radio('data-set="ptopo"', "Topology", false)}${radio('data-set="pdetails"', "Details", false)}
-    </div>` : "";
-  const bookMeta = bookScope ? (BOOK_LABELS[bookScope] || {}) : null;
-  const _secId = sectionIdentity(section);
-  /* [NAV] The read->recall bridge: quiz the read modules, else the whole section or book. */
-  const quizMods = readMods.length ? readMods : mods;
-  const quizQs = quizMods.reduce((n, m) => n + (m.count || 0), 0);
-  const quizBtn = (!casesMode && quizQs > 0)
-    ? `<button class="cta iv-cta" id="studyQuiz">${readMods.length ? "Quiz what you've read" : `Quiz this ${bookScope ? "book" : areaOn ? "selection" : "section"}`} (${quizQs})</button>` : "";
-  const due = mods.reduce((n, m) => n + (dueCount.get(m.module) || 0), 0);
-  const qTotal = mods.reduce((n, m) => n + (m.count || 0), 0);
-  const metaBits = casesMode
-    ? [`${mods.length} case studies`, `${readMods.length} read`]
-    : [bookMeta && bookMeta.author, `${mods.length} ${bookScope ? "chapters" : "units"}`, `${qTotal} questions`, `${readMods.length} read`, `${due} due`];
-  const hereCard = hereMod ? `
-    <button class="review-card st-here" id="hereBtn">
-      <span class="st-here-k">Continue</span><span class="st-here-t">${esc(lastRead.title || herePath)}</span><span class="st-here-go">Open</span>
-    </button>` : "";
-  const cabinet = bookScope ? (bookMeta.short || bookLabel(bookScope)) : section;
-  app.innerHTML = `
-    <div class="path-screen rk-study${casesMode ? " st-cases" : ""}" style="--tile-accent:${_secId ? _secId.accent : "var(--accent)"}" data-view="rack" data-tab="topo">
-    <div class="st-grid" id="stGrid">
-    <div class="st-head">
-    ${crumbHTML(bookScope
-      ? [{ label: "Study", route: "#/study" }, { label: "Books", route: "#/study/book" }, { label: bookLabel(bookScope) }]
-      : [{ label: "Study", route: "#/study" }, { label: label(section) }])}
-    <div class="hero"><div class="st-title"><h1>${esc(bookScope ? bookLabel(bookScope) : label(section))}</h1>
-      <p class="st-meta">${metaBits.filter(Boolean).map(esc).join(", ")}</p></div></div>
-    ${hereCard}
-    <div class="topicbar">
-      ${pathSwitchHtml}${caseTierHtml}${areaHtml}${viewSegHtml}
-      <input type="search" class="filter" id="studyFilter" placeholder="Filter topics" aria-label="Filter topics" />
-      <span class="selcount" id="pathCount" role="status"></span>
+  app.innerHTML = `<div class="subject">
+    ${subjectHead(section, book ? bookLabel(book) : label(section))}
+    <div class="subject-tools">
+      <label class="subject-find">${icon("lucide:search")}<input type="search" id="studyFilter" autocomplete="off" /></label>
+      ${book ? `<button class="quiet" id="allBooks">All books</button>`
+        : `<button class="quiet" id="viewBtn" aria-haspopup="dialog" aria-expanded="false">View${icon("lucide:chevron-down")}</button>`}
     </div>
-    ${tabsHtml}
-    <div class="st-strip" id="stStrip"></div>
-    </div>
-    <section class="st-rack" aria-label="Rack">
-      <div class="st-fh"><span class="st-t">Cabinet ${esc(cabinet)}</span><span class="st-sub">${mods.length} ${casesMode ? "case studies" : "units"}</span><span class="st-note" id="rackNote"></span></div>
-      <ol class="ru-list" id="rackList">${mods.map(unitHTML).join("")}</ol>
-    </section>
-    ${topoAllowed ? `
-    <section class="st-topo" aria-label="Topology">
-      <div class="st-fh"><span class="st-t">Topology</span>
-        <div class="pathswitch st-seg st-mode" role="radiogroup" aria-label="Topology view">
-          ${radio('data-set="ego"', "Ego", false)}${radio('data-set="network"', "Network", false)}
-        </div><span class="st-note" id="topoNote"></span></div>
-      <div class="st-graph" id="topoGraph">
-        <svg class="st-cables" id="topoCables" aria-hidden="true"></svg>
-        <p class="st-empty" id="topoEmpty" hidden></p>
-        <div class="st-legend" aria-hidden="true">
-          <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="cb-link" stroke-width="3"/></svg>page link, width = link count</span>
-          <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="cb-lex"/></svg>lexical overlap</span>
-        </div>
-      </div>
-    </section>
-    <aside class="st-ins" id="stIns" aria-label="Inspector"></aside>` : ""}
-    </div>
+    <p class="subject-filter" id="filterLine" hidden></p>
+    <div class="line-wrap" id="line"></div></div>`;
+  const root = el(".subject"), find = el("#studyFilter"), line = el("#line");
+  // On <body>, so the phone sheet covers the tab bar.
+  const menu = document.createElement("div");
+  menu.className = "view-menu"; menu.id = "viewMenu"; menu.hidden = true;
+  menu.setAttribute("role", "dialog"); menu.setAttribute("aria-label", "View");
+
+  const segments = (list) => {
+    const out = [];
+    for (const s of list) {
+      const area = areas.length > 1 ? areaOf.get(s.id) : null;
+      const last = out[out.length - 1];
+      if (last && last.area === area) last.stops.push(s);
+      else out.push({ area, again: out.some((g) => g.area === area), stops: [s] });
+    }
+    return out;
+  };
+  const neighbours = (id) => {
+    return ((graph && graph.pairs) || [])
+      .filter((p) => (p.a === id || p.b === id) && byId.has(p.a === id ? p.b : p.a))
+      .sort((x, y) => (y.links > 0) - (x.links > 0) || (y.w || 0) - (x.w || 0))
+      .map((p) => byId.get(p.a === id ? p.b : p.a));
+  };
+  const fileName = (s, f) => (f === s.page ? "Overview" : fileLabel(f.slice(s.id.length + 1)));
+  const stateOf = (s) => { const n = unreadFiles(s).length; return !n ? "read" : n < s.files.length ? "half" : ""; };
+
+  const detailHTML = (s, ctx) => {
+    const found = ctx.fileOnly(s) && !openRows.has(s.id), files = ctx.fileHits(s), linked = neighbours(s.id).slice(0, 6), st = ctx.stats[s.id], due = ctx.due.get(s.id) || 0;
+    const read = state.progress.readModules || {}, lastISO = s.files.map((f) => read[f] || "").sort().pop();
+    const days = lastISO ? daysBetweenISO(lastISO, todayISO()) : 0;
+    const facts = [lastISO && (days <= 0 ? "Read today" : days === 1 ? "Read yesterday" : `Read ${days} days ago`),
+      due && `${due} due`, st && `recall ${Math.round(st.retention * 100)}%`].filter(Boolean).join(", ");
+    const pages = `<ul>${files.map((f) => `<li><button class="leaf${isModuleRead(f) ? " read" : ""}" data-act="file" data-id="${esc(s.id)}" data-p="${esc(f)}" data-k="file:${esc(f)}"><i class="dot" aria-hidden="true"></i><span>${esc(fileName(s, f))}</span>${isModuleRead(f) ? `<span class="sr-only">, read</span>` : ""}</button></li>`).join("")}</ul>`;
+    return `<div class="stop-more" id="more-${esc(s.id)}">${found ? pages : `
+      ${facts ? `<p class="stop-facts">${facts[0].toUpperCase() + facts.slice(1)}.</p>` : ""}
+      ${s.files.length > 1 ? `<h3>Pages</h3>${pages}${s.hidden ? `<p class="stop-facts">${s.hidden} more on the Full path.</p>` : ""}` : ""}
+      ${linked.length ? `<h3>Linked topics</h3><ul>${linked.map((n) => `<li><button class="leaf" data-act="linked" data-p="${esc(n.page)}" data-k="linked:${esc(s.id)}:${esc(n.id)}">${esc(n.name)}</button></li>`).join("")}</ul>` : ""}
+      ${s.count ? `<button class="quiet" data-act="quiz" data-id="${esc(s.id)}" data-k="quiz:${esc(s.id)}">Quiz this ${book ? "chapter" : "topic"}</button>` : ""}`}
     </div>`;
-  wireCrumb();
-  insertInterviewControl(section);                 // [C] Face the Interviewer / Panel / lock chip on the path header
-  el(".path-screen .iv-cta-wrap")?.insertAdjacentHTML("beforeend", quizBtn);
-  el("#studyQuiz")?.addEventListener("click", () =>
-    startBlitz(section, quizMods.map((m) => m.module)));
-  el("#hereBtn")?.addEventListener("click", () => {
-    reader.back = [];
-    openReaderPath(herePath, lastRead.title, { list, idx: mods.findIndex((m) => m.module === hereMod) });
-  });
-
-  const root = el(".rk-study"), rackList = el("#rackList");
-  const rows = [...rackList.children], units = rows.map((r) => r.querySelector(".ru"));
-  // [A2] Prime: a 3-question pretest before reading a never-quizzed module. The bank is
-  // warmed in the background, so Prime is skipped until it has loaded.
-  const openUnit = (idx) => {
-    const openIt = () => { reader.back = []; openReaderPath(list[idx].path, list[idx].title, { list, idx }); };
-    const bank = bankCache[section];
-    if (!casesMode && bank && maybePrime(section, mods[idx], bank, openIt)) return;
-    openIt();
   };
-  let visIdx = mods.map((_, i) => i);
-  const firstVisible = () => {
-    const h = mods.findIndex((m) => m.module === hereMod);
-    if (h >= 0 && visIdx.includes(h)) return h;
-    let best = -1, bestISO = "";
-    for (const i of visIdx) { const iso = lastReadISO(mods[i]); if (iso > bestISO) { bestISO = iso; best = i; } }
-    return best >= 0 ? best : visIdx[0] ?? -1;
+  const nextHTML = (s, ctx) => {
+    const half = stateOf(s) === "half", sum = summaries.get(s.id);
+    const text = half ? `Next page: ${fileName(s, unreadFiles(s)[0])}` : sum;
+    return `${text === "" ? "" : `<p class="stop-sum" id="stopSum">${esc(text || "")}</p>`}
+      <div class="stop-acts"><button class="pill small" data-act="read" data-id="${esc(s.id)}" data-k="read">Read</button>${ctx.review("quiet")}</div>`;
   };
-  let sel = firstVisible();
-  let view = topoAllowed ? studyView() : "rack";
-  let topoMode = view === "network" ? "network" : "ego";
-  let tab = "ptopo", popOpen = true;
-
-  rackList.addEventListener("animationend", (e) => e.target.closest(".ru-row")?.classList.remove("pulse"));   // a row shown again after a filter must not pulse twice
-  rackList.addEventListener("click", (e) => {
-    const fan = e.target.closest(".ru-fan");
-    if (fan) {
-      const box = fan.nextElementSibling, willOpen = box.hidden;
-      box.hidden = !willOpen;
-      fan.setAttribute("aria-expanded", String(willOpen));
-      return;
-    }
-    const leaf = e.target.closest(".ru-leaf");
-    if (leaf) { reader.back = []; openReaderPath(leaf.dataset.p, null, { list, idx: +leaf.dataset.idx }); return; }
-    const u = e.target.closest(".ru");
-    if (!u) return;
-    if (view === "rack") openUnit(+u.dataset.idx);
-    else select(+u.dataset.idx);
-  });
-
-  const filterIn = el("#studyFilter"), countEl = el("#pathCount");
-  const applyFilter = () => {
-    const f = filterIn.value.trim().toLowerCase();
-    visIdx = [];
-    rows.forEach((r, i) => {
-      const hit = !f || mods[i].name.toLowerCase().includes(f);
-      r.hidden = !hit;
-      if (hit) visIdx.push(i);
-    });
-    countEl.textContent = f ? `${visIdx.length} of ${mods.length} topics` : "";
-    // [E4] a way back other than deleting the text.
-    let clr = el("#pathFilterClear");
-    if (f && !visIdx.length) {
-      if (!clr) {
-        clr = document.createElement("button");
-        clr.type = "button"; clr.className = "ghost tx-widen"; clr.id = "pathFilterClear";
-        clr.textContent = "Clear filter";
-        clr.onclick = () => { filterIn.value = ""; applyFilter(); filterIn.focus(); };
-        countEl.parentNode?.insertBefore(clr, countEl.nextSibling);
-      }
-    } else if (clr) clr.remove();
-    if (f) announce(`${visIdx.length} of ${mods.length} topics match`);
-    if (topoAllowed) select(visIdx.includes(sel) ? sel : firstVisible(), true);
-  };
-  filterIn.addEventListener("input", applyFilter);
-  filterIn.addEventListener("search", applyFilter);   // native x button / Esc clear
-  filterIn.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !filterIn.value.trim() || !visIdx.length) return;
-    const idx = visIdx[0];
-    reader.back = [];
-    openReaderPath(list[idx].path, list[idx].title, { list, idx });
-  });
-  document.querySelectorAll(".pathopt[data-path], .pathopt[data-casetier]").forEach((b) => b.addEventListener("click", () => {
-    if (b.classList.contains("on")) return;
-    if (b.dataset.casetier) {                          // [TIERS] case-study level filter
-      setCaseTier(section, b.dataset.casetier);
-      announce(b.dataset.casetier === "all" ? "All case studies"
-        : b.dataset.casetier === "senior" ? "Senior case studies" : "Principal case studies");
-    } else {
-      setStudyPath(section, b.dataset.path);
-      announce(b.dataset.path === "senior" ? "Senior path" : b.dataset.path === "principal" ? "Principal path"
-        : b.dataset.path === "cases" ? "Case Studies (read-only)" : "Full path");
-    }
-    openStudySection(sectionPath);
-  }));
-  document.querySelectorAll(".pathopt[data-area]").forEach((b) => b.addEventListener("click", () => {
-    const id = b.dataset.area;
-    if (!id && !areaOn) return;
-    setStudyAreas(section, !id ? null : !areaOn ? [id] : areaOn.includes(id) ? areaOn.filter((x) => x !== id) : [...areaOn, id]);
-    const now = getStudyAreas(section);
-    announce(now ? "Areas: " + areas.filter((a) => now.includes(a.id)).map((a) => a.label).join(", ") : "All areas");
-    openStudySection(sectionPath).then(() => el(`.st-areas [data-area="${id}"]`)?.focus());
-  }));
-  root.querySelectorAll(".st-seg").forEach(wireRadioGroup);
-  if (sel >= 0) units[sel].classList.add("sel");
-  if (!topoAllowed) return;
-
-  const graphEl = el("#topoGraph"), cables = el("#topoCables"), insEl = el("#stIns"), stripEl = el("#stStrip");
-  const idxOf = new Map(mods.map((m, i) => [m.module, i]));
-  let graph = null, loading = false, drawn = "", selXY = null, egoN = 8, zk = 1, zx = 0, zy = 0, zRaf = 0;
-  const neighbours = (i) => {
-    if (!graph || i < 0) return [];
-    const id = mods[i].module, vis = new Set(visIdx), out = [];
-    for (const p of graph.pairs) {
-      if (p.a !== id && p.b !== id) continue;
-      const j = idxOf.get(p.a === id ? p.b : p.a);
-      if (j !== undefined && vis.has(j)) out.push({ i: j, links: p.links || 0, lex: p.lex || 0, w: p.w || 0 });
-    }
-    return out.sort((x, y) => (y.links > 0) - (x.links > 0) || y.w - x.w);
-  };
-  const isOn = {
-    rack: () => view === "rack", topo: () => view !== "rack", ego: () => view === "ego", network: () => view === "network",
-    ptopo: () => view !== "rack" && tab === "ptopo", pdetails: () => view !== "rack" && tab === "pdetails",
-  };
-  const sync = () => {
-    root.dataset.view = view;
-    root.dataset.tab = tab;
-    root.querySelectorAll("[data-set]").forEach((b) => {
-      const on = isOn[b.dataset.set]();
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-checked", String(on));
-    });
-    root.querySelectorAll(".st-seg").forEach((g) => g._radioSync && g._radioSync());
-  };
-  const setView = (v) => {
-    view = v;
-    if (v !== "rack") topoMode = v;
-    safeSet("sd_study_view", v);
-    sync();
-    if (v === "rack") return;
-    popOpen = true;
-    if (graph) refresh(true);
-    else loadTopology();
-  };
-  const actions = {
-    rack: () => setView("rack"), topo: () => setView(topoMode), ego: () => setView("ego"), network: () => setView("network"),
-    ptopo: () => { tab = "ptopo"; setView(topoMode); }, pdetails: () => { tab = "pdetails"; setView(topoMode); },
-  };
-  root.querySelectorAll("[data-set]").forEach((b) => b.addEventListener("click", () => {
-    if (!b.classList.contains("on")) actions[b.dataset.set]();
-  }));
-
-  async function loadTopology() {
-    if (loading) return;
-    loading = true;
-    showEmpty("Loading the module graph.");
-    const g = await loadGraph(section);
-    loading = false;
-    if (location.hash !== myHash || !root.isConnected) return;
-    if (!g || !Array.isArray(g.pairs)) {
-      showEmpty(`No module graph for ${label(section)}. It is built with the question bank, so an offline first visit does not have it.`);
-      renderInspector(); renderStrip();
-      return;
-    }
-    graph = g;
-    if (view !== "rack") refresh(true);
-  }
-  const showEmpty = (msg) => {
-    const p = el("#topoEmpty");
-    p.hidden = !msg;
-    p.textContent = msg || "";
-    if (msg) { graphEl.querySelectorAll(".tn").forEach((n) => n.remove()); cables.innerHTML = ""; drawn = ""; }
+  const stopHTML = (s, ctx) => {
+    const st = stateOf(s), isNext = s === next, more = s.count > 0 || s.files.length > 1;
+    const isOpen = more && (openRows.has(s.id) || ctx.fileOnly(s));
+    return `<li class="stop ${st}${isNext ? " now" : ""}" data-stop="${esc(s.id)}"><i class="dot" aria-hidden="true"></i>
+      <div class="stop-main"><div class="stop-row">
+        <button class="stop-name" data-act="open" data-id="${esc(s.id)}" data-k="open:${esc(s.id)}"${isNext ? ` aria-current="step"` : ""}>${s.num ? `<span class="stop-num">${s.num}</span> ` : ""}${esc(s.name)}<span class="sr-only">, ${st === "read" ? "read" : st === "half" ? "partly read" : "not read"}</span></button>
+        ${more ? `<button class="stop-toggle" data-act="more" data-id="${esc(s.id)}" data-k="more:${esc(s.id)}" aria-expanded="${isOpen}" aria-controls="more-${esc(s.id)}" aria-label="More about ${esc(s.name)}">${icon("lucide:chevron-down")}</button>` : ""}
+      </div>${isNext ? nextHTML(s, ctx) : ""}${isOpen ? detailHTML(s, ctx) : ""}</div></li>`;
   };
 
-  function select(i, still = false) {
-    if (i === undefined || i < 0) return;
-    sel = i;
-    popOpen = true;
-    units.forEach((u, k) => {
-      u.classList.toggle("sel", k === i);
-      if (k === i) u.setAttribute("aria-current", "true"); else u.removeAttribute("aria-current");
-    });
-    const top = rows[i].offsetTop, h = rows[i].offsetHeight;
-    if (top < rackList.scrollTop || top + h > rackList.scrollTop + rackList.clientHeight) rackList.scrollTop = top - rackList.clientHeight / 2 + h / 2;
-    refresh(still);
-  }
-  function refresh(still) {
-    if (view === "rack") return;
-    const nb = neighbours(sel);
-    units.forEach((u) => u.classList.remove("nb", "lx"));
-    nb.forEach((n) => units[n.i].classList.add(n.links ? "nb" : "lx"));
-    el("#rackNote").textContent = graph && sel >= 0 ? `lit port = linked to U${pad2(sel + 1)}` : "";
-    drawTopology(still);
-    renderInspector();
-    renderStrip();
-  }
+  const paint = () => {
+    const view = savedView(section, book), cases = view.path === "cases";
+    const base = cases ? studyStops(section, { path: "cases" }) : everyStop;
+    const unit = (n) => (cases ? `case stud${n === 1 ? "y" : "ies"}` : `${book ? "chapter" : "topic"}${n === 1 ? "" : "s"}`);
+    stops = studyStops(section, view, mods);
+    next = stops[nextStop(stops)] || null;
+    if (next && (cases || book)) summaries.set(next.id, "");      // these pages open with no definition
+    find.placeholder = find.ariaLabel = `Find a ${unit(1)}`;
+    const q = find.value.trim().toLowerCase();
+    const named = (s) => s.name.toLowerCase().includes(q);
+    const hits = (s) => s.files.filter((f) => f !== s.page && fileName(s, f).toLowerCase().includes(q));
+    const fileOnly = (s) => !!q && !named(s);
+    shown = q ? stops.filter((s) => named(s) || hits(s).length) : stops;
 
-  function drawTopology(still) {
-    const W = graphEl.clientWidth, H = graphEl.clientHeight;
-    if (!graph || view === "rack" || sel < 0 || !W || !H) return;
-    showEmpty("");
-    if (drawn !== view) { graphEl.querySelectorAll(".tn").forEach((n) => n.remove()); drawn = view; still = true; zk = 1; zx = zy = 0; }
-    const nb = neighbours(sel);
-    const pos = view === "ego" ? egoLayout(nb, W, H) : netLayout(W, H);
-    if (view === "network" && zk !== 1) pos.forEach(([x, y], i) => pos.set(i, [x * zk + zx, y * zk + zy]));
-    graphEl.classList.toggle("still", !!still);
-    graphEl.classList.toggle("zoomable", view === "network");
-    const keep = new Map();
-    graphEl.querySelectorAll(".tn:not(.leave)").forEach((n) => keep.set(+n.dataset.idx, n));
-    keep.forEach((n, i) => {
-      if (pos.has(i)) return;
-      n.classList.add("leave"); n.tabIndex = -1;
-      setTimeout(() => n.remove(), 260);
-    });
-    const nbOf = new Map(nb.map((n) => [n.i, n]));
-    const top8 = new Set(nb.slice(0, view === "ego" ? egoN : 8).map((n) => n.i));
-    pos.forEach(([x, y], i) => {
-      let n = keep.get(i);
-      if (!n) {
-        n = document.createElement("button");
-        n.type = "button"; n.dataset.idx = i;
-        graphEl.appendChild(n);
-      }
-      const m = mods[i], k = nbOf.get(i), d = dueCount.get(m.module) || 0;
-      const tag = i === sel && d ? `${d} due` : `${m.count}q`;
-      n.className = `tn ${view === "ego" ? "tn-ego" : "tn-net"}${i === sel ? " sel" : k ? (k.links ? " nb" : " lx") : ""}${top8.has(i) ? " top" : ""}`;
-      n.setAttribute("aria-label", `${m.name}, U${pad2(i + 1)}, ${tag}${i === sel ? ", selected" : ""}`);
-      if (view === "ego") n.innerHTML = `<span class="tn-nm">${esc(m.name)}</span><small>U${pad2(i + 1)}, ${tag}</small>`;
-      else if (!n.firstChild) n.innerHTML = `<span class="tn-lb"></span>`;
-      if (view === "network") n.style.setProperty("--r", (2.5 + Math.sqrt(m.count || 1) / 4).toFixed(1) + "px");
-      n.style.translate = `calc(${x.toFixed(1)}px - 50%) calc(${y.toFixed(1)}px - 50%)`;
-    });
-    selXY = pos.get(sel);
-    if (view === "network") netLabels(pos, nb, top8, W, H);
-    cables.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    cables.innerHTML = cableSVG(pos, nb);
-    el("#topoNote").textContent = view === "ego"
-      ? `${Math.min(egoN, nb.length)} of ${nb.length} drawn`
-      : `U${pad2(sel + 1)}, ${nb.length} of ${pos.size - 1} lit`;
-    placePopover();
-  }
-
-  // With the popover inspector the centre moves left so the popover fits beside the selected unit.
-  function egoLayout(nb, W, H) {
-    const cx = isPopover() && W - 420 >= 200 ? Math.min(W / 2, W - 420) : W / 2, cy = H / 2 - 12;
-    const rx = Math.max(40, Math.min(W * 0.38, cx - 62)), ry = Math.max(40, Math.min(H * 0.38, H / 2 - 58));
-    egoN = W < 480 ? 6 : 8;
-    const pos = new Map([[sel, [cx, cy]]]), d = nb.slice(0, egoN);
-    d.forEach((n, k) => {
-      const a = (-90 + k * 360 / d.length) * Math.PI / 180;
-      pos.set(n.i, [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
-    });
-    return pos;
-  }
-  let net = null;
-  function netLayout(W, H) {
-    const key = visIdx.join(",") + "@" + (W / H).toFixed(1);
-    if (!net || net.key !== key) net = { key, at: forceLayout(visIdx, graph.pairs, idxOf, W / H) };
-    const m = 26, pos = new Map();
-    net.at.forEach(([x, y], i) => pos.set(i, [m + x * (W - 2 * m), m + 18 + y * (H - 2 * m - 54)]));
-    return pos;
-  }
-  function netLabels(pos, nb, top8, W, H) {
-    const placed = [], dots = [...pos].map(([i, [x, y]]) => [i, x - 6, y - 6, x + 6, y + 6]);
-    const over = (b, list) => list.reduce((n, q) => n + (b[0] < q[2] && q[0] < b[2] && b[1] < q[3] && q[1] < b[3] ? 1 : 0), 0);
-    graphEl.querySelectorAll(".tn-lb").forEach((s) => { s.textContent = ""; s.className = "tn-lb"; });
-    [sel, ...nb.map((n) => n.i)].forEach((i) => {
-      const lb = graphEl.querySelector(`.tn[data-idx="${i}"]:not(.leave) .tn-lb`);
-      if (!lb) return;
-      const named = i === sel || top8.has(i);
-      const text = named ? mods[i].name : `U${pad2(i + 1)}`;
-      const w = text.length * (i === sel ? 7.9 : named ? 6.9 : 6.4) + 10, h = i === sel ? 20 : 16;
-      const [x, y] = pos.get(i), g = 9;
-      const others = dots.filter((d) => d[0] !== i).map((d) => d.slice(1));
-      let best = null;
-      [[g, -h / 2], [-g - w, -h / 2], [-w / 2, -g - h], [-w / 2, g], [g, -h - 3], [g, 3], [-g - w, -h - 3], [-g - w, 3],
-        [g + 6, -h - 12], [g + 6, 12], [-g - w - 6, -h - 12], [-g - w - 6, 12]].forEach(([dx, dy], k) => {
-        const b = [x + dx, y + dy, x + dx + w, y + dy + h];
-        const out = b[0] < 2 || b[1] < 2 || b[2] > W - 2 || b[3] > H - 2;
-        const score = over(b, placed) * 100 + over(b, others) * 3 + (out ? 1000 : 0) + k * 0.1;
-        if (!best || score < best[0]) best = [score, dx, dy, b];
-      });
-      if (!named && best[0] >= 100) return;
-      placed.push(best[3]);
-      lb.textContent = text;
-      lb.style.translate = `${best[1].toFixed(0)}px ${best[2].toFixed(0)}px`;
-      lb.className = `tn-lb${i === sel ? " s" : named ? " t" : " u"}`;
-    });
-  }
-  function cableSVG(pos, nb) {
-    const line = (a, b, cls, sw, curve) => {
-      const [x1, y1] = pos.get(a), [x2, y2] = pos.get(b);
-      if (!curve) return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="${cls}"${sw ? ` stroke-width="${sw}"` : ""}/>`;
-      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
-      const qx = (x1 + x2) / 2 - dy / L * curve, qy = (y1 + y2) / 2 + dx / L * curve;
-      return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} Q${qx.toFixed(1)} ${qy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" class="${cls}"/>`;
+    const inScope = (m) => !book || bookOf(m) === book;
+    dueIds = dueReviews().filter(([, r]) => r.section === section && inScope(r.module)).map(([id]) => id);
+    const ctx = {
+      stats: moduleStats(state.progress), due: dueByModule(), fileOnly,
+      fileHits: (s) => (fileOnly(s) ? hits(s) : s.files),
+      review: (cls) => (dueIds.length ? `<button class="${cls}" data-act="review" data-k="review">Review ${dueIds.length} due</button>` : ""),
     };
-    const near = new Set(nb.map((n) => n.i));
-    let s = "";
-    for (const p of graph.pairs) {
-      const a = idxOf.get(p.a), b = idxOf.get(p.b);
-      if (a === sel || b === sel || !pos.has(a) || !pos.has(b)) continue;
-      if (view === "ego") s += line(a, b, p.links ? "cb-dim" : "cb-dim lx", 0, 18);
-      else if (p.links) s += line(a, b, near.has(a) && near.has(b) ? "cb-dim hot" : "cb-dim", 0, 0);
+
+    const read = base.filter((s) => stateOf(s) === "read").length, half = base.filter((s) => stateOf(s) === "half").length;
+    const done = [read && `read\u00a0${read}`, half && `started\u00a0${half}`].filter(Boolean).join(" and ");
+    el("#subjectLine").innerHTML = [book && (BOOK_LABELS[book] || {}).author, `${base.length} ${unit(base.length)}`, done && `You have ${done}`]
+      .filter(Boolean).map((t) => esc(t) + ".").join(" ") + (!q && stops.indexOf(next) > 5
+      ? ` <button class="inlink" data-act="jump" data-k="jump">Go to the next one</button>` : "");
+
+    const picked = areaChoice(cases).filter((a) => (getStudyAreas(section) || []).includes(a.id));
+    const level = cases ? view.tier : view.path;
+    const filters = [level === "senior" ? "Senior" : level === "principal" ? "Principal" : "", ...picked.map((a) => a.label)].filter(Boolean);
+    const note = el("#filterLine");
+    note.hidden = !filters.length;
+    note.innerHTML = filters.length ? `${esc(filters.join(", "))}: ${stops.length} of ${base.length} ${unit(base.length)}. <button class="inlink" data-act="all" data-k="all">Show all</button>` : "";
+
+    if (!book) paintMenu(view, cases, base);
+    const groups = segments(shown);
+    const quizStops = stops.filter((s) => s.count && stateOf(s)), quizFrom = quizStops.length ? quizStops : stops.filter((s) => s.count);
+    quizIds = quizFrom.map((s) => s.id);
+    const empty = q ? `<p class="line-empty">Nothing here matches "${esc(find.value.trim())}". <button class="inlink" data-act="clear" data-k="clear">Clear</button>${filters.length ? ` <button class="inlink" data-act="all" data-k="all2">Search all ${base.length} ${unit(base.length)}</button>` : ""}</p>`
+      : `<p class="line-empty">No ${unit(2)} in this view. <button class="inlink" data-act="all" data-k="all2">Show all</button></p>`;
+    line.innerHTML = `${groups.length > 1 && !q ? `<nav class="area-index" aria-label="Areas">${groups.map((g, i) => (g.again || !g.area ? "" : `<button data-act="area" data-i="${i}" data-k="area:${i}">${esc(g.area.label)}</button>`)).join("")}</nav>` : ""}
+      ${!q && stops.length && !next ? `<div class="line-done"><p>You have read all ${stops.length}.</p>${ctx.review("pill small")}</div>` : ""}
+      ${shown.length ? "" : empty}
+      <div class="line">${groups.map((g, i) => `<section>${g.area ? `<h2 class="line-area" id="area-${i}" tabindex="-1">${esc(g.area.label)}${g.again ? ", continued" : ""}</h2>` : ""}
+        <ol>${g.stops.map((s) => stopHTML(s, ctx)).join("")}</ol></section>`).join("")}</div>
+      ${cases || q || !stops.length ? "" : `<div class="line-end">${quizIds.length ? `<button class="quiet" data-act="quizread" data-k="quizread">${quizStops.length ? "Quiz what you have read" : `Quiz these ${unit(2)}`}</button>` : ""}${book ? "" : interviewHTML(section)}</div>`}`;
+
+    if (next && !stateOf(next) && !summaries.has(next.id)) {
+      const s = next;
+      pageSummary(s).then((text) => {
+        summaries.set(s.id, text);
+        const p = el("#stopSum");
+        if (!root.isConnected || next !== s || !p) return;
+        if (text) p.textContent = text; else p.remove();
+      });
     }
-    for (const n of nb) if (pos.has(n.i)) s += line(sel, n.i, n.links ? "cb-link" : "cb-lex", n.links ? cableWidth(n.links) : 0, 0);
-    return s;
-  }
-
-  const isPopover = () => getComputedStyle(insEl).position === "absolute";
-  function placePopover() {
-    if (!isPopover()) return;
-    const node = graphEl.querySelector(`.tn[data-idx="${sel}"]:not(.leave)`);
-    const show = popOpen && node && selXY && view !== "rack";
-    insEl.classList.toggle("open", !!show);
-    if (!show) return;
-    const g = el("#stGrid").getBoundingClientRect(), p = graphEl.getBoundingClientRect();
-    const ox = p.left - g.left, oy = p.top - g.top, half = node.offsetWidth / 2 + 14;
-    const pw = insEl.offsetWidth, ph = insEl.offsetHeight;
-    const clamp = (v, max) => Math.max(8, Math.min(v, max - 8));
-    let left = selXY[0] + half, top = selXY[1] - 96;
-    if (left + pw > p.width - 8) left = selXY[0] - half - pw;
-    if (left < 8) {                                    // no room either side: below or above the unit
-      const nh = node.offsetHeight / 2 + 12;
-      left = selXY[0] - pw / 2;
-      top = selXY[1] + nh + ph < p.height || selXY[1] < p.height / 2 ? selXY[1] + nh : selXY[1] - nh - ph;
-    }
-    left = clamp(left, p.width - pw);
-    top = clamp(top, p.height - ph);
-    insEl.style.left = `${ox + left}px`;
-    insEl.style.top = `${oy + top}px`;
-  }
-
-  const cableWidth = (links, max = 5) => (1.4 + Math.min(links, 29) / 29 * (max - 1.4)).toFixed(1);
-  const cableGlyph = (n) => `<svg class="cb-glyph" width="18" height="8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" class="${n.links ? "cb-link" : "cb-lex"}"${n.links ? ` stroke-width="${cableWidth(n.links, 3.6)}"` : ""}/></svg>`;
-  function renderInspector() {
-    if (sel < 0) { insEl.innerHTML = ""; return; }
-    const m = mods[sel], nb = neighbours(sel), ret = retOf(m), d = dueCount.get(m.module) || 0, age = readAge(m);
-    const drawnSet = new Set(view === "ego" ? nb.slice(0, egoN).map((n) => n.i) : nb.map((n) => n.i));
-    const meta = [`U${pad2(sel + 1)}`, `${m.count}q`, graph ? `${nb.length} neighbours` : "", age ? age[1] : ""].filter(Boolean).join(", ");
-    const rowsHtml = !graph ? `<p class="si-empty">${loading ? "Loading neighbours." : "No module graph, so no neighbours."}</p>`
-      : !nb.length ? `<p class="si-empty">No neighbours in this rack.</p>`
-      : `<div class="si-lh" aria-hidden="true"><span></span><span>Neighbour</span></div>
-        <div class="si-list">${nb.map((n) => `<button class="si-row${drawnSet.has(n.i) ? "" : " off"}" data-idx="${n.i}" aria-label="${esc(mods[n.i].name)}, ${n.links ? "page link" : "lexical overlap"}">${cableGlyph(n)}<span class="si-nm">${esc(mods[n.i].name)}</span></button>`).join("")}</div>`;
-    insEl.innerHTML = `<div class="st-fh"><span class="st-t">Inspector</span><span class="st-note">U${pad2(sel + 1)}</span>
-        <button class="si-close" aria-label="Close inspector">${icon("lucide:x")}</button></div>
-      <div class="si-body">
-        <h2 class="si-name">${esc(m.name)}</h2>
-        <p class="si-meta">${esc(meta)}</p>
-        <div class="si-st">${ledsOf(m)}<span>${d} due</span><span class="ru-bar" role="img" aria-label="retention ${ret === null ? "unknown" : ret + "%"}"><i style="width:${ret || 0}%"></i></span><span>${ret === null ? "no reviews" : ret + "% retention"}</span></div>
-        <div class="si-acts"><button class="ghost" data-act="open">Open in reader</button>${m.count ? `<button class="cta" data-act="quiz">Quiz ${Math.min(deckLen(), m.count)}</button>` : ""}</div>
-        ${rowsHtml}
-      </div>`;
-  }
-  function renderStrip() {
-    if (sel < 0) { stripEl.innerHTML = ""; return; }
-    const m = mods[sel], d = dueCount.get(m.module) || 0;
-    stripEl.innerHTML = `<span class="st-strip-nm">${esc(m.name)}</span><span class="st-strip-k">U${pad2(sel + 1)}</span>${ledsOf(m)}${d ? `<span class="st-strip-k">${d} due</span>` : ""}
-      <button class="ghost" data-act="open">Open</button>${m.count ? `<button class="cta" data-act="quiz">Quiz ${Math.min(deckLen(), m.count)}</button>` : ""}`;
-  }
-
-  // Network zoom is pinch only (trackpad ctrl+wheel, Safari gestures, two touch points); it spreads positions and nodes keep their size.
-  const zoomAt = (f, fx, fy, dx = 0, dy = 0) => {
-    if (view !== "network") return;
-    const k = Math.min(4, Math.max(1, zk * f));
-    zx = k === 1 ? 0 : fx - (fx - zx) * (k / zk) + dx;
-    zy = k === 1 ? 0 : fy - (fy - zy) * (k / zk) + dy;
-    zk = k;
-    if (!zRaf) zRaf = requestAnimationFrame(() => { zRaf = 0; drawTopology(true); });
   };
-  const local = (x, y) => { const r = graphEl.getBoundingClientRect(); return [x - r.left, y - r.top]; };
-  graphEl.addEventListener("wheel", (e) => {
-    if (view !== "network") return;
-    if (e.ctrlKey) { e.preventDefault(); zoomAt(Math.exp(-e.deltaY / 100), ...local(e.clientX, e.clientY)); }
-    else if (zk > 1) { e.preventDefault(); zoomAt(1, 0, 0, -e.deltaX, -e.deltaY); }
-  }, { passive: false });
-  const touches = new Map();
-  let gScale = 1, pinch = null;
-  graphEl.addEventListener("gesturestart", (e) => { e.preventDefault(); gScale = 1; });
-  graphEl.addEventListener("gesturechange", (e) => {
-    e.preventDefault();
-    if (touches.size < 2) zoomAt(e.scale / gScale, ...local(e.clientX, e.clientY));
-    gScale = e.scale;
-  });
-  graphEl.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]); });
-  graphEl.addEventListener("pointermove", (e) => {
-    if (!touches.has(e.pointerId)) return;
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
-    if (touches.size !== 2) return;
-    const [[ax, ay], [bx, by]] = [...touches.values()];
-    const d = Math.hypot(ax - bx, ay - by), [mx, my] = local((ax + bx) / 2, (ay + by) / 2);
-    if (pinch) zoomAt(d / pinch.d, mx, my, mx - pinch.mx, my - pinch.my);
-    pinch = { d, mx, my };
-  });
-  const lift = (e) => { touches.delete(e.pointerId); pinch = null; };
-  graphEl.addEventListener("pointerup", lift);
-  graphEl.addEventListener("pointercancel", lift);
-  graphEl.addEventListener("click", (e) => {
-    const n = e.target.closest(".tn:not(.leave)");
-    if (!n) return;
-    const i = +n.dataset.idx;
-    if (i === sel) { popOpen = true; placePopover(); return; }
-    select(i);
-    n.focus({ preventScroll: true });
-  });
+
+  const paintMenu = (view, cases, base) => {
+    const pick = (type, name, value, text, on, n) => `<label><input type="${type}" name="${name}" value="${esc(value)}" data-k="${name}:${esc(value)}"${on ? " checked" : ""} /><span>${esc(text)}</span><small>${n}</small></label>`;
+    const field = (title, rows) => (rows.length > 1 ? `<fieldset><legend>${title}</legend>${rows.join("")}</fieldset>` : "");
+    const count = (v) => studyStops(section, { areas: view.areas, ...v }, mods).length;
+    const all = count(cases ? { path: "cases" } : {});
+    const levels = (key, first, list) => [["all", first], ["senior", "Senior"], ["principal", "Principal"]]
+      .filter(([v]) => v === "all" || ((list || {})[v] || []).length)
+      .map(([v, text]) => {
+        const n = v === "all" ? all : count(cases ? { path: "cases", tier: v } : { path: v });
+        return pick("radio", key, v === "all" && !cases ? "full" : v, text, (cases ? view.tier : view.path) === (v === "all" && !cases ? "full" : v), v !== "all" && n === all ? `${n}, same as ${first}` : n);
+      });
+    const nCases = caseStudiesFromIndex(section).length;
+    menu.innerHTML = field("Show", nCases < 2 ? [] : [pick("radio", "show", "full", "Topics", !cases, everyStop.length), pick("radio", "show", "cases", "Case studies", cases, nCases)])
+      + (cases ? field("Level", levels("tier", "All", tiers.cases)) : field("Path", levels("path", "Full", tiers)))
+      + field("Only these areas", areaChoice(cases).map((a) => pick("checkbox", "area", a.id, a.label, (getStudyAreas(section) || []).includes(a.id),
+        cases ? studyStops(section, { path: "cases", areas: { kase: (f) => !(tiers.caseAreas || {})[f] || tiers.caseAreas[f].includes(a.id) } }).length : a.modules.length)))
+      + `<button class="quiet" id="viewDone">Done</button>`;
+  };
+
+  const openPage = (path, title, s) => {
+    reader.back = [];
+    openReaderPath(path, title, s ? { list: shown.map((x) => ({ path: x.page, title: x.name })), idx: shown.indexOf(s) } : null);
+  };
+  const openStop = (s) => {
+    const openIt = () => openPage(s.page, s.name, s);
+    if (!(s.count && bankCache[section] && maybePrime(section, { module: s.id, name: s.name }, bankCache[section], openIt))) openIt();
+  };
+  const jumpTo = (node, focusEl) => {
+    node.scrollIntoView({ block: "center", behavior: REDUCED() || document.documentElement.dataset.input === "key" ? "auto" : "smooth" });
+    focusEl.focus({ preventScroll: true });
+  };
+  const repaint = () => keepFocus(paint);
+  const actions = {
+    open: (s) => openStop(s),
+    read: (s) => { const f = unreadFiles(s)[0]; if (f === s.page) openStop(s); else openPage(f, null, s); },
+    file: (s, d) => openPage(d.p, null, s),
+    linked: (s, d) => openPage(d.p, null, null),
+    more: (s) => { if (!openRows.delete(s.id)) openRows.add(s.id); repaint(); },
+    quiz: (s) => startBlitz(section, [s.id]),
+    quizread: () => startBlitz(section, quizIds),
+    review: () => startRefresh(dueIds),
+    interview: () => go("#/interview/" + section),
+    jump: () => { const row = el(".stop.now"); jumpTo(row, row.querySelector("[data-act=read]")); },
+    area: (s, d) => { const h = el("#area-" + d.i); h.scrollIntoView({ block: "start" }); h.focus({ preventScroll: true }); },
+    clear: () => { find.value = ""; paint(); find.focus(); },
+    all: () => {
+      if (savedView(section).path === "cases") setCaseTier(section, "all"); else setStudyPath(section, "full");
+      setStudyAreas(section, null);
+      paint(); find.focus({ preventScroll: true });
+      announce(`All ${stops.length} shown`);
+    },
+  };
   root.addEventListener("click", (e) => {
-    const a = e.target.closest("[data-act]");
-    if (a && sel >= 0) { a.dataset.act === "open" ? openUnit(sel) : startBlitz(section, [mods[sel].module]); return; }
-    const r = e.target.closest(".si-row");
-    if (r) { select(+r.dataset.idx); return; }
-    if (e.target.closest(".si-close")) closePopover();
+    const b = e.target.closest("[data-act]");
+    if (b) actions[b.dataset.act](stops.find((s) => s.id === b.dataset.id), b.dataset);
   });
-  const closePopover = () => {
-    popOpen = false;
-    placePopover();
-    graphEl.querySelector(`.tn[data-idx="${sel}"]:not(.leave)`)?.focus({ preventScroll: true });
+  menu.addEventListener("change", (e) => {
+    const { name, value } = e.target;
+    if (name === "tier") setCaseTier(section, value);
+    else if (name === "area") {
+      const on = getStudyAreas(section) || [];
+      setStudyAreas(section, on.includes(value) ? on.filter((x) => x !== value) : [...on, value]);
+    } else setStudyPath(section, value);
+    repaint();
+    announce(`${stops.length} shown`);
+  });
+  const viewBtn = el("#viewBtn");
+  const closeMenu = () => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    viewBtn.setAttribute("aria-expanded", "false");
+    menu._release();
+    setTimeout(() => { if (menu.hidden) menu.remove(); }, 250);
   };
-  insEl.addEventListener("keydown", (e) => { if (e.key === "Escape" && isPopover()) closePopover(); });
-
-  let rzRaf = 0;
-  const ro = new ResizeObserver(() => {
-    if (!root.isConnected) { ro.disconnect(); return; }
-    cancelAnimationFrame(rzRaf);
-    rzRaf = requestAnimationFrame(() => drawTopology(true));
+  viewBtn?.addEventListener("click", () => {
+    if (!menu.hidden) { closeMenu(); return; }
+    const r = viewBtn.getBoundingClientRect();
+    menu.style.setProperty("--menu-top", `${r.bottom + 8}px`);
+    menu.style.setProperty("--menu-right", `${document.documentElement.clientWidth - r.right}px`);
+    document.body.append(menu);
+    menu.hidden = false;
+    armPopover(menu, viewBtn, closeMenu, "#viewBtn");
+    addEventListener("hashchange", closeMenu, { once: true });
   });
-  ro.observe(graphEl);
-  sync();
-  if (view !== "rack") { renderInspector(); renderStrip(); loadTopology(); }
-}
-
-// Seeded, so the same rack always draws the same map.
-function forceLayout(ids, pairs, idxOf, aspect) {
-  let seed = 3;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const W = aspect, H = 1, n = ids.length;
-  const at = new Map(ids.map((i, k) => [i, k]));
-  const P = ids.map(() => [(0.2 + 0.6 * rnd()) * W, (0.2 + 0.6 * rnd()) * H]);
-  const E = [];
-  for (const p of pairs) {
-    const a = at.get(idxOf.get(p.a)), b = at.get(idxOf.get(p.b));
-    if (p.links > 0 && a !== undefined && b !== undefined) E.push([a, b, p.w || 0]);
-  }
-  const k = Math.sqrt(W * H / Math.max(1, n)) * 1.1;
-  let t = W / 8;
-  for (let it = 0; it < 300; it++) {
-    const D = P.map(() => [0, 0]);
-    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
-      const dx = P[a][0] - P[b][0], dy = P[a][1] - P[b][1], d = Math.hypot(dx, dy) || 0.001, f = k * k / d;
-      D[a][0] += dx / d * f; D[a][1] += dy / d * f; D[b][0] -= dx / d * f; D[b][1] -= dy / d * f;
-    }
-    for (const [a, b, w] of E) {
-      const dx = P[a][0] - P[b][0], dy = P[a][1] - P[b][1], d = Math.hypot(dx, dy) || 0.001, f = d * d / k * (0.4 + w);
-      D[a][0] -= dx / d * f; D[a][1] -= dy / d * f; D[b][0] += dx / d * f; D[b][1] += dy / d * f;
-    }
-    for (let a = 0; a < n; a++) {
-      D[a][0] += (W / 2 - P[a][0]) * 0.6 * k;
-      D[a][1] += (H / 2 - P[a][1]) * 0.6 * k;
-      const d = Math.hypot(D[a][0], D[a][1]) || 0.001, s = Math.min(d, t);
-      P[a][0] += D[a][0] / d * s; P[a][1] += D[a][1] / d * s;
-    }
-    t = Math.max(0.002, t * 0.985);
-  }
-  // Unlinked nodes drift far out on repulsion alone; pull them in so min-max scaling does not crush the linked core.
-  const quantile = (v, q) => v.sort((a, b) => a - b)[Math.floor(v.length * q)];
-  const cx = quantile(P.map((p) => p[0]), 0.5), cy = quantile(P.map((p) => p[1]), 0.5);
-  const cap = 1.25 * quantile(P.map((p) => Math.hypot(p[0] - cx, p[1] - cy)), 0.75);
-  for (const p of P) {
-    const d = Math.hypot(p[0] - cx, p[1] - cy);
-    if (d > cap) { p[0] = cx + (p[0] - cx) * cap / d; p[1] = cy + (p[1] - cy) * cap / d; }
-  }
-  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
-  const x0 = Math.min(...xs), y0 = Math.min(...ys), xw = Math.max(...xs) - x0 || 1, yh = Math.max(...ys) - y0 || 1;
-  return new Map(ids.map((i, k2) => [i, [(P[k2][0] - x0) / xw, (P[k2][1] - y0) / yh]]));
+  menu.addEventListener("click", (e) => { if (e.target.id === "viewDone") closeMenu(); });
+  el("#allBooks")?.addEventListener("click", () => go("#/study/book"));
+  const onFind = () => { paint(); if (find.value.trim()) announce(`${shown.length} of ${stops.length} match`); };
+  find.addEventListener("input", onFind);
+  find.addEventListener("keydown", (e) => {
+    const q = find.value.trim().toLowerCase();
+    if (e.key === "Enter" && q && shown.length) line.querySelector(shown[0].name.toLowerCase().includes(q) ? ".stop-name" : ".leaf[data-act=file]").click();
+  });
+  root._paint = repaint;
+  paint();
+  if (!book) loadGraph(section).then((g) => { graph = g; if (openRows.size && root.isConnected) repaint(); });
 }
 
 /* ---------- code syntax highlighting (hand-rolled, One Dark) ---------- */
@@ -6363,12 +5464,8 @@ function mmExtra(n) {
   if (!main || !body) return 0;
   const mr = main.getBoundingClientRect(), br = body.getBoundingClientRect();
   const cs = getComputedStyle(body);
-  let leftEdge = br.left + parseFloat(cs.paddingLeft || 0);
-  let rightEdge = br.right - parseFloat(cs.paddingRight || 0) - (body.offsetWidth - body.clientWidth);
-  const mods = body.querySelector(".reader-modules");
-  const toc = body.querySelector(".reader-toc");
-  if (mods && mods.offsetWidth) leftEdge = Math.max(leftEdge, mods.getBoundingClientRect().right + 20);
-  if (toc && toc.offsetWidth) rightEdge = Math.min(rightEdge, toc.getBoundingClientRect().left - 20);
+  const leftEdge = br.left + parseFloat(cs.paddingLeft || 0);
+  const rightEdge = br.right - parseFloat(cs.paddingRight || 0) - (body.offsetWidth - body.clientWidth);
   return Math.max(0, Math.floor(Math.min(mr.left - leftEdge, rightEdge - mr.right))) * 2;
 }
 
@@ -6508,11 +5605,10 @@ function mmObserve(n) {
     }
   }
   _mmRO.observe(n);
-  // Sidebar collapse can change only the GUTTERS (mmExtra) while the prose
-  // column stays at its cap — the container never resizes, so watch the
-  // sidebars too. Re-observing the same element is a no-op.
-  n.closest(".reader-body")?.querySelectorAll(".reader-modules, .reader-toc")
-    .forEach((s) => _mmRO.observe(s));
+  // Opening a list can change only the gutters (mmExtra) while the prose column
+  // stays at its cap, so watch the scroll body too.
+  const body = n.closest(".reader-body");
+  if (body) _mmRO.observe(body);
 }
 
 // Render one diagram into its container: pick the orientation that reads best
@@ -7643,7 +6739,7 @@ function wireSidebarGrips() {
   attachGrip(el("#modulesGrip"),
     ev => {
       const left = el("#reader").getBoundingClientRect().left;
-      css.setProperty("--modules-w", Math.round(Math.min(320, Math.max(100, ev.clientX - left))) + "px");
+      css.setProperty("--modules-w", Math.round(Math.min(360, Math.max(160, ev.clientX - left))) + "px");
     },
     () => { const v = getComputedStyle(document.documentElement).getPropertyValue("--modules-w").trim(); if (v.endsWith("px")) safeSet("sd_modules_w", v); }
   );
@@ -7663,18 +6759,13 @@ function restoreReaderWidth() {
   const mw = localStorage.getItem("sd_modules_w");  if (mw) css.setProperty("--modules-w", mw);
   const tw = localStorage.getItem("sd_toc_w");      if (tw) css.setProperty("--toc-w", tw);
   reader.full    = localStorage.getItem("sd_reader_full")    === "1";
-  // First visit on this origin (no saved prefs): default the Contents index on
-  // for wide viewports and the module tree on for very wide ones — a blank
-  // gutter reads as broken. A saved "0"/"1" pref always wins.
-  const tocPref = localStorage.getItem("sd_reader_toc");
-  reader.toc     = tocPref == null ? window.innerWidth >= 1100 : tocPref === "1";
-  const modPref = localStorage.getItem("sd_reader_modules");
-  reader.modules = modPref == null ? window.innerWidth >= 1400 : modPref === "1";
+  reader.toc     = localStorage.getItem("sd_reader_toc") === "1";
+  reader.modules = localStorage.getItem("sd_reader_modules") === "1";
   applyReaderFont();
   applyReaderTypography();
 }
 
-// Reader font size: A− / A+ in the reader head, persisted, clamped 12–19px.
+// Reader font size: the Text size row of the reading options, persisted, clamped 12–19px.
 function applyReaderFont(delta = 0) {
   let fs = +(localStorage.getItem("sd_reader_fs") || 14.5) + delta;
   fs = Math.min(19, Math.max(12, fs));
@@ -7695,75 +6786,41 @@ function applyReaderTypography() {
   if (mw) de.style.setProperty("--reader-measure", mw);
   else de.style.removeProperty("--reader-measure");
 }
-// The "Aa" popover: three segmented controls. Toggling this button again (or an
-// outside click / Esc) closes it. Choices persist and apply live.
-function openReaderTypeMenu(anchorBtn) {
-  const panel = el("#reader"); if (!panel) return;
-  const existing = el("#readerTypePop");
-  if (existing) { existing._release?.(); existing.remove(); return; }
-  const font = localStorage.getItem("sd_reader_font") || "sans";
-  const measure = localStorage.getItem("sd_reader_measure") || "default";
-  const dropcap = localStorage.getItem("sd_reader_dropcap") !== "0";
-  const recall = localStorage.getItem("sd_reader_recall") !== "0";
-  const shortOn = localStorage.getItem("sd_reader_short") === "1";
-  const seg = (k, opts, cur) => `<div class="rtp-seg" data-k="${k}">` +
-    opts.map(([v, lbl]) => `<button data-v="${v}" class="${v === cur ? "on" : ""}">${lbl}</button>`).join("") + `</div>`;
-  const pop = document.createElement("div");
-  pop.id = "readerTypePop"; pop.className = "reader-typepop"; pop.setAttribute("role", "menu");
-  pop.innerHTML =
-    // Size row: only surfaced on the APK phone build (CSS keeps .rtp-size hidden
-    // elsewhere), where the top-bar A-/A+ buttons are moved off the slim head.
-    // Drives the existing font-size handler and does NOT close the popover.
-    `<div class="rtp-row rtp-size"><span class="rtp-lbl">Size</span><div class="rtp-seg"><button data-fs="-1" aria-label="Smaller text">A&#8722;</button><button data-fs="1" aria-label="Larger text">A+</button></div></div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Font</span>${seg("sd_reader_font", [["sans", "Sans"], ["serif", "Serif"]], font)}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Width</span>${seg("sd_reader_measure", [["narrow", "Narrow"], ["cozy", "Cozy"], ["wide", "Wide"], ["default", "Auto"]], measure)}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Drop-cap</span>${seg("sd_reader_dropcap", [["1", "On"], ["0", "Off"]], dropcap ? "1" : "0")}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Answers</span>${seg("sd_reader_recall", [["1", "Hidden"], ["0", "Shown"]], recall ? "1" : "0")}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Summaries</span>${seg("sd_reader_short", [["0", "Hidden"], ["1", "Shown"]], shortOn ? "1" : "0")}</div>` +
-    /* [NAV] Six independent persisted prefs (three pane widths, immersive,
-       serif, drop-cap) had no reset, so experimenting with the drag grips was
-       a one-way door. One item makes it safe. */
-    `<div class="rtp-row"><span class="rtp-lbl">Layout</span><div class="rtp-seg"><button id="rtpReset">Reset</button></div></div>`;
-  panel.appendChild(pop);
-  pop.querySelectorAll(".rtp-seg").forEach((s) => {
-    if (!s.dataset.k) return;   // the Size seg drives font-size directly (below), not a pref key
-    s.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
-      safeSet(s.dataset.k, b.dataset.v);
-      s.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-      if (s.dataset.k === "sd_reader_recall") applyRecallPref();
-      else if (s.dataset.k === "sd_reader_short") applyShortPref();
-      else applyReaderTypography();
-    }));
+function toggleReaderOptions() {
+  const pref = (key, or) => localStorage.getItem(key) || or;
+  const hidden = [["1", "Hidden"], ["0", "Shown"]];
+  const node = togglePanel("readerTypePop", el("#readerType"), "Reading options", `
+    <div class="set-row"><span>Text size</span><div class="set-opts"><button data-fs="-1">Smaller</button><button data-fs="1">Larger</button></div></div>
+    ${settingHTML("sd_reader_font", "Font", [["sans", "Sans"], ["serif", "Serif"]], pref("sd_reader_font", "sans"))}
+    ${settingHTML("sd_reader_measure", "Width", [["narrow", "Narrow"], ["cozy", "Medium"], ["wide", "Wide"], ["default", "Auto"]], pref("sd_reader_measure", "default"))}
+    ${settingHTML("sd_reader_dropcap", "Large first letter", [["1", "On"], ["0", "Off"]], pref("sd_reader_dropcap", "1"))}
+    ${settingHTML("sd_reader_recall", "Answers", hidden, pref("sd_reader_recall", "1"))}
+    ${settingHTML("sd_reader_short", "Summaries", [["0", "Hidden"], ["1", "Shown"]], pref("sd_reader_short", "0"))}
+    ${settingHTML("sd_diagram_dir", "Diagrams", [["auto", "Auto"], ["lr", "Across"], ["td", "Down"]], diagramDir())}
+    <button class="set-act" id="readerFull">${reader.full ? "Leave full screen" : "Full screen"}</button>
+    <button class="set-act" id="rtpReset">Reset layout</button>`, { host: el("#reader"), sheet: readerNarrow() });
+  if (!node) return;
+  wireChoices(node, (key, v) => {
+    safeSet(key, v);
+    if (key === "sd_reader_recall") applyRecallPref();
+    else if (key === "sd_reader_short") applyShortPref();
+    else if (key === "sd_diagram_dir") applyDiagramDir();
+    else applyReaderTypography();
   });
-  // Size row: bump the font and keep the popover open (no `done()` call).
-  pop.querySelectorAll(".rtp-size button[data-fs]").forEach((b) =>
-    b.addEventListener("click", () => applyReaderFont(parseInt(b.dataset.fs, 10))));
-  pop.querySelector("#rtpReset")?.addEventListener("click", () => {
+  node.querySelectorAll("[data-fs]").forEach((b) => b.addEventListener("click", () => applyReaderFont(+b.dataset.fs)));
+  node.querySelector("#readerFull").addEventListener("click", () => { node._close(); setReaderFull(!reader.full); });
+  node.querySelector("#rtpReset").addEventListener("click", () => {
+    node._close();
     ["sd_reader_w", "sd_modules_w", "sd_toc_w", "sd_reader_full", "sd_reader_font",
       "sd_reader_measure", "sd_reader_dropcap", "sd_reader_fs"].forEach((k) => localStorage.removeItem(k));
-    document.documentElement.style.removeProperty("--reader-w");
-    document.documentElement.style.removeProperty("--modules-w");
-    document.documentElement.style.removeProperty("--toc-w");
+    for (const v of ["--reader-w", "--modules-w", "--toc-w"]) document.documentElement.style.removeProperty(v);
     if (reader.full) setReaderFull(false);
-    applyReaderFont(0);
-    applyReaderTypography();
     restoreReaderWidth();
+    applyReaderModes();
     showToast("Reader layout reset.");
   });
-  const release = trapFocus(pop, { restoreTo: anchorBtn });
-  pop._release = release;
-  setTimeout(() => {
-    const done = () => { release(); pop.remove(); document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc, true); };
-    const off = (ev) => { if (!pop.contains(ev.target) && ev.target !== anchorBtn) done(); };
-    // capture + stopPropagation so Esc closes only the menu, not the reader behind it
-    const esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); done(); } };
-    document.addEventListener("mousedown", off); document.addEventListener("keydown", esc, true);
-  }, 0);
 }
 
-// Populate the always-accessible sidebar index from the rendered headings (ids
-// assigned by mdRender, so anchors always match). Returns the heading count so the
-// caller can hide the Index toggle when there's nothing to index.
 // Reliably scroll the reader to a heading — always lands ON the clicked heading,
 // never the next. The trap: lazy diagrams between here and the target render (and
 // then ResizeObserver-reclamp ~250ms later), shifting the target by ~1400px. A
@@ -7788,14 +6845,23 @@ async function scrollToHeading(root, id) {
   }, 320);
 }
 
+// The contents list, plus a rail of one tick per section for when the list is closed.
+// Returns the heading count.
 function buildToc(tocEl, main) {
   const heads = [...main.querySelectorAll("h2[id], h3[id]")];
-  if (!heads.length) { tocEl.innerHTML = ""; return 0; }
+  if (!heads.length) return 0;
   const items = heads.map((h) =>
-    `<li class="${h.tagName === "H3" ? "lvl3" : ""}"><a href="#" data-tid="${esc(h.id)}" title="${esc(h.textContent)}">${esc(h.textContent)}</a></li>`).join("");
-  tocEl.innerHTML = `<div class="toc-h">Contents<span class="toc-pos"></span></div><ul>${items}</ul>`;
-  tocEl.querySelectorAll("a[data-tid]").forEach((a) =>
-    a.addEventListener("click", (e) => { e.preventDefault(); scrollToHeading(main, a.dataset.tid); }));
+    `<li class="${h.tagName === "H3" ? "lvl3" : ""}"><a href="#" data-tid="${esc(h.id)}">${esc(h.textContent)}</a></li>`).join("");
+  tocEl.innerHTML = `<button class="toc-rail" aria-label="Contents">${"<i></i>".repeat(main.querySelectorAll("h2[id]").length)}</button>
+    <div class="toc-list"><div class="list-h">Contents<span class="toc-pos"></span></div><ul>${items}</ul></div>`;
+  // Safari does not focus a clicked button, and focus is what opens the list.
+  tocEl.querySelector(".toc-rail").addEventListener("click", (e) => e.currentTarget.focus());
+  tocEl.querySelectorAll("a[data-tid]").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (tocEl.classList.contains("sheet")) tocEl._close(false);
+    if (!el("#reader").classList.contains("toc-open")) el("#readerBody").focus({ preventScroll: true });
+    scrollToHeading(main, a.dataset.tid);
+  }));
   return heads.length;
 }
 
@@ -7826,7 +6892,7 @@ function buildMasthead(main, path) {
 }
 
 // Scroll-spy: highlight the section currently at the top of the viewport in the
-// TOC, and update the "§X / M" counter in the TOC header. Stored on `reader._spy`
+// contents list and on its rail, and update the "4 of 14" counter. Stored on `reader._spy`
 // and driven by the reader-body scroll handler (which already runs on scroll), so
 // there is no second scroll listener to leak across navigations.
 function wireScrollSpy(main, scrollBox) {
@@ -7835,6 +6901,7 @@ function wireScrollSpy(main, scrollBox) {
   const links = toc ? new Map([...toc.querySelectorAll("a[data-tid]")].map((a) => [a.dataset.tid, a])) : new Map();
   const h2count = main.querySelectorAll("h2[id]").length;
   const posEl = toc ? toc.querySelector(".toc-pos") : null;
+  const ticks = toc ? toc.querySelectorAll(".toc-rail i") : [];
   if (!heads.length) { reader._spy = null; return; }
   let activeId = null, lastPos = "";
   // Heading offsets are cached and refreshed only when the document height
@@ -7860,10 +6927,10 @@ function wireScrollSpy(main, scrollBox) {
       activeId = cur.id;
     }
     if (posEl && h2count) {
-      const pos = `§ ${Math.max(1, h2idx)} / ${h2count}`;
+      const at = Math.max(1, h2idx), pos = `${at} of ${h2count}`;
       // Write only on change — an unconditional textContent write dirties
       // layout every frame and turns the next offset read into a reflow.
-      if (pos !== lastPos) { lastPos = pos; posEl.textContent = pos; }
+      if (pos !== lastPos) { lastPos = pos; posEl.textContent = pos; ticks.forEach((t, i) => t.classList.toggle("on", i === at - 1)); }
     }
   };
   reader._spy();
@@ -7896,15 +6963,17 @@ function savedScrollFor(path) {
 // Wraps matches in <mark> by walking TEXT NODES only — never innerHTML — so code
 // and ASCII-diagram DOM survive intact; clearing unwraps + normalize()s back to
 // the original tree. Mermaid SVG subtrees are skipped (can't wrap text there).
-const _find = { open: false, matches: [], idx: -1 };
+const _find = { q: "", from: null, matches: [], idx: -1 };
 function readerFindClear(main) {
   main.querySelectorAll("mark.rd-find").forEach((m) => m.replaceWith(document.createTextNode(m.textContent)));
   main.normalize();
   _find.matches = []; _find.idx = -1;
 }
-function readerFindRun(main, q) {
+function readerFindRun(q) {
+  const main = el("#readerMain"); if (!main) return;
+  _find.q = q;
   readerFindClear(main);
-  const needle = (q || "").toLowerCase();
+  const needle = q.toLowerCase();
   if (needle) {
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -7948,48 +7017,46 @@ function readerFindRun(main, q) {
 }
 function readerFindFocus() {
   _find.matches.forEach((m, k) => m.classList.toggle("rd-find-cur", k === _find.idx));
-  const cur = _find.matches[_find.idx];
-  if (cur) cur.scrollIntoView({ block: "center", behavior: REDUCED() ? "auto" : "smooth" });
+  _find.matches[_find.idx]?.scrollIntoView({ block: "center" });
   const c = el(".rd-find-count");
-  if (c) c.textContent = _find.matches.length ? `${_find.idx + 1} / ${_find.matches.length}` : "0 / 0";
+  if (c) c.textContent = _find.matches.length ? `${_find.idx + 1} of ${_find.matches.length}` : _find.q ? "No matches" : "";
 }
 function readerFindStep(d) {
   if (!_find.matches.length) return;
   _find.idx = (_find.idx + d + _find.matches.length) % _find.matches.length;
   readerFindFocus();
 }
+// The find bar takes the place of the title, or of the whole top bar on a narrow pane.
 function openReaderFind() {
-  const panel = el("#reader"); if (!panel) return;
-  let bar = el("#readerFind");
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "readerFind"; bar.className = "reader-find";
-    bar.innerHTML = `<span class="rd-find-ic" aria-hidden="true">&#8981;</span>
-      <input type="text" class="rd-find-input" placeholder="Find in page" aria-label="Find in page">
-      <span class="rd-find-count">0 / 0</span>
-      <button class="rd-find-btn" data-d="-1" title="Previous (Shift+Enter)" aria-label="Previous match">&lsaquo;</button>
-      <button class="rd-find-btn" data-d="1" title="Next (Enter)" aria-label="Next match">&rsaquo;</button>
-      <button class="rd-find-btn rd-find-x" title="Close (Esc)" aria-label="Close find">&times;</button>`;
-    panel.appendChild(bar);
-    const input = bar.querySelector(".rd-find-input");
-    input.addEventListener("input", () => { const m = el("#readerMain"); if (m) readerFindRun(m, input.value); });
+  let input = el("#readerFind input");
+  if (!input) {
+    _find.from = document.activeElement;
+    const bar = document.createElement("div");
+    bar.id = "readerFind"; bar.className = "reader-find"; bar.setAttribute("role", "search");
+    bar.innerHTML = `<input type="text" placeholder="Find in page" aria-label="Find in page" enterkeyhint="search" autocomplete="off">
+      <span class="rd-find-count" aria-live="polite"></span>
+      <button data-d="-1" title="Previous match (Shift+Enter)" aria-label="Previous match">${icon("lucide:chevron-up")}</button>
+      <button data-d="1" title="Next match (Enter)" aria-label="Next match">${icon("lucide:chevron-down")}</button>
+      <button id="readerFindX" title="Close find (Esc)" aria-label="Close find">${icon("lucide:x")}</button>`;
+    el("#readerTitle").after(bar);
+    el(".reader-head").classList.add("finding");
+    input = bar.querySelector("input");
+    input.value = _find.q;
+    input.addEventListener("input", () => readerFindRun(input.value));
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); readerFindStep(e.shiftKey ? -1 : 1); }
-      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeReaderFind(); }
     });
-    bar.querySelectorAll(".rd-find-btn[data-d]").forEach((b) => b.addEventListener("click", () => readerFindStep(+b.dataset.d)));
-    bar.querySelector(".rd-find-x").addEventListener("click", closeReaderFind);
+    bar.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => readerFindStep(+b.dataset.d)));
+    el("#readerFindX").addEventListener("click", closeReaderFind);
+    if (input.value) readerFindRun(input.value);
   }
-  _find.open = true; bar.classList.add("show");
-  const input = bar.querySelector(".rd-find-input");
   input.focus(); input.select();
-  const m = el("#readerMain");
-  if (m && input.value) readerFindRun(m, input.value);
 }
 function closeReaderFind() {
-  const bar = el("#readerFind"); if (bar) bar.classList.remove("show");
-  _find.open = false;
+  el("#readerFind").remove();
+  el(".reader-head").classList.remove("finding");
   const m = el("#readerMain"); if (m) readerFindClear(m);
+  (_find.from?.isConnected ? _find.from : el("#readerBody")).focus({ preventScroll: true });
 }
 
 // [SD] Resolve a reader path to its owning module + module-relative file name.
@@ -8040,13 +7107,14 @@ function buildModuleNav(modEl, navCtx, currentPath) {
       readerExpanded.add(mKey);
   });
 
+  const readNote = '<span class="sr-only">, read</span>';
   const itemHtml = navCtx.list.map((m, i) => {
     const mKey = modKeyOf(m.path);
     const mFiles = files[mKey] || [modulePage(mKey)];
 
     if (mFiles.length <= 1) {
       const isActive = m.path === currentPath;
-      return `<li><a href="#" class="mod-item${isActive ? " active" : ""}${isModuleRead(m.path) ? " read" : ""}" data-midx="${i}" title="${esc(m.title)}">${esc(m.title)}</a></li>`;
+      return `<li><a href="#" class="mod-item${isActive ? " active" : ""}${isModuleRead(m.path) ? " read" : ""}" data-midx="${i}">${esc(m.title)}${isModuleRead(m.path) ? readNote : ""}</a></li>`;
     }
 
     // Multi-file module: collapsible folder
@@ -8057,11 +7125,11 @@ function buildModuleNav(modEl, navCtx, currentPath) {
       // The module page is named for its folder, so fileLabel would repeat the folder
       // row directly above it (where "Readme" used to sit). Same rule as the Study tree.
       const label = fn === modulePage(mKey) ? "Overview" : fileLabel(fn);
-      return `<li><a href="#" class="mod-file${isFileCurrent ? " active" : ""}${isModuleRead(filePath) ? " read" : ""}" data-path="${esc(filePath)}" title="${esc(label)}">${esc(label)}</a></li>`;
+      return `<li><a href="#" class="mod-file${isFileCurrent ? " active" : ""}${isModuleRead(filePath) ? " read" : ""}" data-path="${esc(filePath)}">${esc(label)}${isModuleRead(filePath) ? readNote : ""}</a></li>`;
     }).join("");
 
     return `<li class="mod-group${isOpen ? " open" : ""}">
-      <button class="mod-folder" data-midx="${i}" title="${esc(m.title)}" aria-expanded="${isOpen}" aria-controls="modsub-${i}"><span class="mod-arrow">&#9654;</span><span class="mod-fname">${esc(m.title)}</span></button>
+      <button class="mod-folder" data-midx="${i}" aria-expanded="${isOpen}" aria-controls="modsub-${i}">${icon("lucide:chevron-down", "mod-arrow")}<span class="mod-fname">${esc(m.title)}</span></button>
       <ul class="mod-subfiles" id="modsub-${i}">${subItems}</ul>
     </li>`;
   });
@@ -8086,13 +7154,13 @@ function buildModuleNav(modEl, navCtx, currentPath) {
       const open = readerBooksOpen.has(r.b);
       const meta = BOOK_LABELS[r.b] || {};
       return `<li class="mod-book${open ? " open" : ""}">
-        <button class="mod-bookh" data-book="${esc(r.b)}" aria-expanded="${open}" aria-controls="modbook-${k}" title="${esc(bookLabel(r.b))}${meta.author ? " — " + esc(meta.author) : ""}"><span class="mod-arrow">&#9654;</span><span class="mod-bkname">${esc(meta.short || bookLabel(r.b))}</span><span class="mod-bkn">${r.idx.length}</span></button>
+        <button class="mod-bookh" data-book="${esc(r.b)}" aria-expanded="${open}" aria-controls="modbook-${k}" title="${esc(bookLabel(r.b))}${meta.author ? ", " + esc(meta.author) : ""}">${icon("lucide:chevron-down", "mod-arrow")}<span class="mod-bkname">${esc(meta.short || bookLabel(r.b))}</span><span class="mod-bkn">${r.idx.length}</span></button>
         <ul class="mod-bookul" id="modbook-${k}">${r.idx.map((i) => itemHtml[i]).join("")}</ul>
       </li>`;
     }).join("");
   } else items = itemHtml.join("");
 
-  modEl.innerHTML = `<div class="mod-h">Modules</div><ul>${items}</ul>`;
+  modEl.innerHTML = `<div class="list-h">Topics</div><ul>${items}</ul>`;
 
   modEl.querySelectorAll(".mod-bookh").forEach((h) => h.addEventListener("click", () => {
     const li = h.closest(".mod-book");
@@ -8131,17 +7199,42 @@ function buildModuleNav(modEl, navCtx, currentPath) {
   if (active) active.scrollIntoView({ block: "nearest" });
 }
 
-// Reflect fullscreen / index-open state onto the DOM.
+// Below 35rem the bars and lists change form; the container query in ui.css decides.
+const readerNarrow = () => getComputedStyle(el(".reader-bottombar")).display !== "none";
+
+// Reflect the saved full-screen and list choices onto the pane. Below 900 px only one list fits.
 function applyReaderModes() {
   const p = el("#reader"); if (!p) return;
+  const lists = { modules: reader.modules, toc: reader.toc && !(reader.modules && p.clientWidth < 900) };
   p.classList.toggle("full", reader.full);
-  p.classList.toggle("toc-open", reader.toc);
-  p.classList.toggle("modules-open", reader.modules);
   document.body.classList.toggle("reader-full", reader.full);
-  const fb = el("#readerFull"); if (fb) fb.classList.toggle("on", reader.full);
-  const ib = el("#readerIdx"); if (ib) ib.classList.toggle("on", reader.toc);
-  const mb = el("#readerMod"); if (mb) mb.classList.toggle("on", reader.modules);
+  for (const [k, btn] of [["modules", "#readerMod"], ["toc", "#readerTitle"]]) {
+    p.classList.toggle(k + "-open", lists[k]);
+    el(btn)?.setAttribute("aria-expanded", lists[k]);
+  }
 }
+window.addEventListener("resize", applyReaderModes);
+
+// k is "modules" or "toc". A narrow pane shows the list as a sheet and saves nothing,
+// or the next page would open covered.
+function toggleReaderList(k, anchor) {
+  const p = el("#reader"), node = el(k === "toc" ? "#readerToc" : "#readerModules");
+  const active = node.querySelector(".active, .toc-active");
+  if (readerNarrow()) openPanel(node, anchor, { host: p, sheet: true, keep: true, focus: active });
+  else {
+    reader[k] = !p.classList.contains(k + "-open");
+    safeSet("sd_reader_" + k, reader[k] ? "1" : "0");
+    if (reader[k] && p.clientWidth < 900) reader[k === "toc" ? "modules" : "toc"] = false;
+    applyReaderModes();
+  }
+  if (active) node.scrollTop = active.offsetTop - node.clientHeight / 2;
+}
+
+const readerStep = (d) => {
+  const nav = reader.nav, to = nav && nav.list[nav.idx + d];
+  if (to) openReaderPath(to.path, to.title, { list: nav.list, idx: nav.idx + d });
+};
+const readerBack = () => { const p = reader.back.pop(); if (p) openReaderPath(p.path, p.title, p.nav); };
 
 // Native Fullscreen API — best-effort, with the old webkit spelling for Safari.
 // Requested on #reader (already position:fixed full-viewport) so the FS layer is
@@ -8168,7 +7261,7 @@ function setReaderFull(on) {
   reader.full = on;
   safeSet("sd_reader_full", on ? "1" : "0");
   applyReaderModes();
-  if (on) enterNativeFS(); else exitNativeFS();
+  if (on) { enterNativeFS(); el("#readerBody")?.focus({ preventScroll: true }); } else exitNativeFS();
 }
 // Keep a body class in sync with native FS so CSS can react (e.g. drop the pane
 // shadow at the screen edge). Fires on OS/Esc-driven exit too, not just our calls.
@@ -8315,8 +7408,6 @@ function appendEvalBlock(main, path) {
   // 2026-07-30 rename, silently narrowing the module page's quiz to its own file and
   // mislabelling the button "Quiz this sub-topic".
   const isReadme = base === modulePage(dir);
-  const csName = isCase ? (caseStudiesFromIndex(section).find((c) => c.file === path) || {}).name : null;
-  const name = csName || (isReadme ? titleize(dir.split("/").pop()) : fileLabel(base));
   const inScope = isReadme
     ? (q) => q.module === dir
     : (q) => q.module === dir && (q.sourceFile || modulePage(q.module)) === base;
@@ -8326,20 +7417,18 @@ function appendEvalBlock(main, path) {
     ? () => startBlitz(section, [dir])
     : (limit) => startBlitz(section, [dir], [dir + "|" + base], limit);
   const block = document.createElement("div");
-  block.className = "eval-block";
-  block.innerHTML = `<div class="eval-h">Evaluate yourself</div>
-    <p class="eval-sub" id="evalSub">Quick check on ${esc(name)} &mdash; misses feed your review deck.</p>
-    <div class="eval-actions"><button class="eval-btn" id="evalBtn">Quiz this ${isCase ? "case study" : isReadme ? "topic" : "sub-topic"}</button></div>`;
+  block.className = "reader-end";
+  block.innerHTML = `<button class="pill small" id="evalBtn">Quiz this ${isCase ? "case study" : isReadme ? "topic" : "page"}</button>`;
   main.appendChild(block);
   block.querySelector("#evalBtn").addEventListener("click", async () => {
     const bank = await loadPool(section);
     const pool = (bank || []).filter(inScope);
     if (!pool.length) {
       // [E4] was announce()-only: sighted users saw the click do nothing at all.
-      announce("No questions extracted for this page yet.");
-      const note = block.querySelector(".eb-note") || document.createElement("div");
-      note.className = "eb-note"; note.textContent = "No questions for this page yet.";
-      if (!note.parentNode) block.appendChild(note);
+      announce("No questions for this page yet.");
+      const note = block.querySelector("p") || document.createElement("p");
+      note.textContent = "No questions for this page yet.";
+      block.appendChild(note);
       return;
     }
     closeReader();
@@ -8352,108 +7441,67 @@ function appendEvalBlock(main, path) {
     loadPool(section).then((bank) => {
       const n = (bank || []).filter(inScope).length;
       if (!n) { block.remove(); return; }
-      const sub = block.querySelector("#evalSub");
-      if (sub) sub.textContent = `${n} questions on ${name} — misses feed your review deck.`;
-      // [SF] On a sub-file with more questions than a quick deck holds, offer an
-      // "all N" run alongside the quick one. When N <= deckLen() the two are
-      // identical, so keep the single button (today's behavior).
+      // A sub-file with more questions than one quiz holds also offers all of them.
       if (!isReadme && n > deckLen()) {
-        const actions = block.querySelector(".eval-actions");
-        block.querySelector("#evalBtn").textContent = `Quick quiz (${deckLen()})`;
-        const allBtn = document.createElement("button");
-        allBtn.className = "eval-btn secondary";
-        allBtn.textContent = `Quiz all ${n}`;
-        allBtn.addEventListener("click", () => { closeReader(); launch(n); });
-        actions.appendChild(allBtn);
+        const all = document.createElement("button");
+        all.className = "quiet";
+        all.textContent = `All ${n} questions`;
+        all.addEventListener("click", () => { closeReader(); launch(n); });
+        block.appendChild(all);
       }
     }).catch(() => {});
   }
 }
 
-// "Continue your path": up to three cards at the end of every module page — the
-// next unread module in the study order, the strongest graph-related modules,
-// and a resume-last-read card — so reading flows into more reading without a
-// trip back to Study. Each card carries its TARGET's section hue (resume may be
-// cross-section). Quietly animated in the first time the page is read to the
-// end — see revealClosure().
+// The way on from the end of a page: next topic, up to four more, previous topic.
+// Links across the repo go on the back stack; next and previous do not.
 async function appendWhatNext(main, path) {
-  if (state.inQuiz) return;
-  const loc = splitModulePath(path);                 // [SD] pages can sit below their module
-  const dir = loc && loc.mod;
-  if (!dir || !reader.nav) return;                   // needs a module page + nav context
-  // sd_last_read still holds the PREVIOUS page here (this render pass overwrites
-  // it after us) — but read it before the graph await can lose that race.
+  const nav = reader.nav;
+  if (!nav) return;
+  const section = path.split("/")[0], dir = (splitModulePath(path) || {}).mod;
+  // Read before the first await: this render pass then stores the current page under the key.
   let last = null;
   try { last = JSON.parse(localStorage.getItem("sd_last_read") || "null"); } catch { /* corrupt */ }
-  const section = dir.split("/")[0];
-  const myPath = path;
-  const g = await loadGraph(section);                // cached; null offline / no graph file
-  if (reader.path !== myPath) return;                // user navigated away during the fetch
-  const cards = [], seen = new Set([dir]);
-  const push = (p, kind, title) => {
-    const d = p.replace(/\/[^/]+$/, "");
-    if (seen.has(d) || cards.length >= 3) return;
-    seen.add(d);
-    cards.push({ path: p, kind, title: title || titleize(d.split("/").pop()) });
+  const list = document.createElement("ul");
+  list.className = "reader-end reader-next";
+  const row = (kind, title, note, go) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<button><span>${kind}</span><b>${esc(title)}</b>${note ? `<small>${esc(note)}</small>` : ""}</button>`;
+    li.firstChild.addEventListener("click", go);
+    return li;
   };
-  const list = reader.nav.list || [];
-  for (let i = reader.nav.idx + 1; i < list.length; i++) {
-    if (!isModuleRead(list[i].path)) { push(list[i].path, "Up next", list[i].title); break; }
-  }
-  if (g && Array.isArray(g.pairs)) {
-    const rel = g.pairs.filter((pr) => pr.a === dir || pr.b === dir)
-      .sort((x, y) => (y.w || 0) - (x.w || 0))
-      .map((pr) => (pr.a === dir ? pr.b : pr.a));
-    const relPage = (m) => m + "/" + modulePage(m);
-    const unread = rel.filter((m) => !isModuleRead(relPage(m)));
-    for (const m of unread.concat(rel.filter((m) => isModuleRead(relPage(m))))) {
-      if (cards.length >= 2) break;                  // related takes at most 2; leave room for resume
-      push(relPage(m), "Related");
-    }
-  }
-  if (last && last.path && last.path !== path) push(last.path, "Resume", last.title);
-  // [E4] terminal card: with no unread next, no graph-related pair and no different
-  // resume page, this used to append nothing at all -- a bare dead end. That is a
-  // routine OFFLINE state too, since loadGraph() returns null on a failed fetch.
-  if (!cards.length) {
-    const sec = (path || "").split("/")[0];
-    const block = document.createElement("div");
-    block.className = "whatnext";
-    block.innerHTML = `<div class="wn-rule" aria-hidden="true"></div>
-      <div class="wn-h">End of this path</div>
-      <div class="wn-done">You've reached the end of <strong>${esc(label(sec))}</strong>'s reading order from here.</div>
-      <div class="wn-cards"></div>`;
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "wn-card";
-    b.innerHTML = `<span class="wn-kind">Section</span><span class="wn-title">Back to ${esc(label(sec))}</span>`;
-    b.onclick = () => { closeReader(); go("#/study/" + sec); };
-    block.querySelector(".wn-cards").appendChild(b);
-    main.appendChild(block);
-    return;
-  }
-  const block = document.createElement("div");
-  block.className = "whatnext";
-  block.innerHTML = `<div class="wn-rule" aria-hidden="true"></div>
-    <div class="wn-h">Continue your path</div><div class="wn-cards"></div>`;
-  const wrap = block.querySelector(".wn-cards");
-  for (const c of cards) {
-    const tdir = c.path.replace(/\/[^/]+$/, "");
-    const tid = sectionIdentity(tdir);
-    const read = isModuleRead(c.path);
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "wn-card";
-    if (tid) b.style.setProperty("--sec-accent", tid.accent);
-    b.setAttribute("aria-label", `${c.kind}: ${c.title}${read ? " (read)" : ""}`);
-    b.innerHTML = `<span class="wn-kind">${esc(c.kind)}</span>
-      <span class="wn-title">${esc(c.title)}</span>
-      <span class="wn-sec"><span class="wn-glyph" aria-hidden="true">${esc(tid ? tid.glyph : "§")}</span>${esc(SECTION_LABELS[tdir.split("/")[0]] || tdir.split("/")[0])}${read ? `<span class="wn-read">✓ read</span>` : ""}</span>`;
-    b.addEventListener("click", () => {
+  const next = nav.list[nav.idx + 1], prev = nav.list[nav.idx - 1];
+  if (next) list.append(row("Next", next.title, "", () => readerStep(1)));
+  else if (!state.inQuiz) list.append(row("End", `Back to ${label(section)}`, "", () => { closeReader(); go("#/study/" + section); }));
+  const prevRow = prev && row("Previous", prev.title, "", () => readerStep(-1));
+  if (prevRow) list.append(prevRow);
+  main.append(list);
+  if (state.inQuiz || !dir) return;
+
+  const g = await loadGraph(section);                // cached; null offline / no graph file
+  if (reader.path !== path) return;                  // user navigated away during the fetch
+  const dirOf = (p) => p.replace(/\/[^/]+$/, "");
+  const seen = new Set([dir, next && dirOf(next.path), prev && dirOf(prev.path)]);
+  const add = (kind, to, title) => {
+    const d = dirOf(to), sec = d.split("/")[0];
+    if (seen.has(d)) return false;
+    seen.add(d);
+    const note = [sec !== section && label(sec), isModuleRead(to) && "read"].filter(Boolean).join(", ");
+    list.insertBefore(row(kind, title || titleize(d.split("/").pop()), note, () => {
       reader.back.push({ path: reader.path, title: reader.titleText, nav: reader.nav });
-      openReaderPath(c.path, c.title, null);         // navFromIndex synthesizes the target's nav
-    });
-    wrap.appendChild(b);
-  }
-  main.appendChild(block);
+      openReaderPath(to, title, null);               // navFromIndex synthesizes the target's nav
+    }), prevRow || null);
+    return true;
+  };
+  const unread = nav.list.slice(nav.idx + 1).find((m) => !isModuleRead(m.path));
+  if (unread) add("Next unread", unread.path, unread.title);
+  const related = ((g && g.pairs) || []).filter((pr) => pr.a === dir || pr.b === dir)
+    .sort((x, y) => (y.w || 0) - (x.w || 0))
+    .map((pr) => (pr.a === dir ? pr.b : pr.a)).map((m) => m + "/" + modulePage(m));
+  let left = 2;
+  for (const p of [...related.filter((x) => !isModuleRead(x)), ...related.filter(isModuleRead)])
+    if (left && add("Related", p)) left--;
+  if (last && last.path && last.path !== path) add("Resume", last.path, last.title);
 }
 
 // Heading anchors: hovering a section heading reveals a "#" that copies the
@@ -8473,20 +7521,10 @@ function wireHeadingAnchors(main, path) {
       navigator.clipboard?.writeText(url).then(() => {
         b.textContent = "✓"; b.classList.add("ok");
         setTimeout(() => { b.textContent = "#"; b.classList.remove("ok"); }, 1200);
-      }).catch(() => announce("Couldn't copy the link — clipboard is blocked."));
+      }).catch(() => announce("Could not copy the link."));
     });
     h.appendChild(b);
   });
-}
-
-// Quiet end-of-read closure: the first time a page is read to the end, the
-// what-next rule draws itself and the cards rise in. Deliberately below the
-// moments-engine celebration bar — no confetti, no sound, one soft haptic.
-function revealClosure() {
-  const block = el("#readerBody .whatnext");
-  if (!block || block.classList.contains("wn-live")) return;
-  block.classList.add("wn-live");
-  haptic("correct");
 }
 
 // Open any repo content file by path. Pushing onto the back-stack is the caller's
@@ -8540,86 +7578,67 @@ async function openReaderPath(path, title, navCtx, frag) {
   // captured only on the first open, never overwritten while browsing.
   if (!document.body.classList.contains("reader-open")) _readerInvoker = document.activeElement;
   let panel = el("#reader");
+  const held = panel && panel.contains(document.activeElement) ? document.activeElement : null;
+  const refocus = held && (held.closest("#readerModules") ? "#readerModules .active" : held.id && "#" + held.id);
+  panel?.querySelector(".panel")?._close(false);
   if (!panel) { panel = document.createElement("aside"); panel.id = "reader"; document.body.appendChild(panel); }
+  panel.classList.remove("chrome-hide", "head-peek");
+  panel.classList.add("no-toc");                     // until the page shows at least 3 headings
   // Section identity: one JS-set property scopes every accent consumer (progress
-  // bar, TOC, drop-cap, masthead, what-next cards) to the section's hue.
+  // line, contents, drop-cap, masthead) to the section's hue.
   const ident = sectionIdentity(path);
   panel.style.setProperty("--sec-accent", ident ? ident.accent : "var(--accent)");
-  const nav = reader.nav;
-  const backBtn = reader.back.length
-    ? `<button class="reader-nav" id="readerBack" title="Back">&lsaquo; Back</button>` : "";
-  const modBtn = nav
-    ? `<button class="reader-nav reader-icon" id="readerMod" title="Module list" aria-label="Module list">&#9776;</button>` : "";
-  const navBtns = nav
-    ? `<button class="reader-nav" id="readerPrev" title="Previous topic" ${nav.idx <= 0 ? "disabled" : ""}>&lsaquo; Prev</button>
-       <button class="reader-nav" id="readerNext" title="Next topic" ${nav.idx >= nav.list.length - 1 ? "disabled" : ""}>Next &rsaquo;</button>` : "";
-  // Thumb-reach bottom action bar. Only ever visible on the APK phone build
-  // (html.is-apk + narrow width; base CSS keeps .reader-bottombar display:none),
-  // so this node is inert on web — the buttons mirror the moved top-bar controls.
-  const bottomBar = `<div class="reader-bottombar" role="toolbar" aria-label="Reader actions">
-      ${nav ? `<button class="reader-bnav" id="readerModB" aria-label="Module list">&#9776;</button>` : ""}
-      ${nav ? `<button class="reader-bnav" id="readerPrevB" aria-label="Previous topic" ${nav.idx <= 0 ? "disabled" : ""}>&lsaquo;</button>` : ""}
-      <button class="reader-bnav" id="readerIdxB" aria-label="Contents">&#8801;</button>
-      ${nav ? `<button class="reader-bnav" id="readerNextB" aria-label="Next topic" ${nav.idx >= nav.list.length - 1 ? "disabled" : ""}>&rsaquo;</button>` : ""}
-      <button class="reader-bnav" id="readerFindB" aria-label="Find in page">&#8981;</button>
-    </div>`;
+  const nav = reader.nav, back = reader.back[reader.back.length - 1];
+  const edge = (d) => (nav.list[nav.idx + d] ? "" : "disabled");
   panel.innerHTML = `<div class="reader-grip" id="readerGrip"></div>
     <div class="reader-peek" aria-hidden="true"></div>
     <div class="reader-head">
-      ${backBtn}${modBtn}
-      <span class="reader-title">${esc(reader.titleText)}</span>
-      ${navBtns}
-      <button class="reader-nav reader-icon rfs" id="readerFsDn" title="Smaller text" aria-label="Smaller text">A&#8722;</button>
-      <button class="reader-nav reader-icon rfs" id="readerFsUp" title="Larger text" aria-label="Larger text">A+</button>
-      <button class="reader-nav reader-icon" id="readerType" title="Reading options (font, width, drop-cap)" aria-label="Reading options">Aa</button>
-      <button class="reader-nav reader-icon" id="readerDir" title="Diagram orientation" aria-label="Diagram orientation">&#10530;</button>
-      <button class="reader-nav reader-icon" id="readerFindBtn" title="Find in page (Ctrl/Cmd+F)" aria-label="Find in page">&#8981;</button>
-      <button class="reader-nav reader-icon" id="readerIdx" title="Contents" aria-label="Contents">&#8801;</button>
-      <button class="reader-nav reader-icon" id="readerFull" title="Immersive reading (F)" aria-label="Immersive reading">&#11036;</button>
-      <button class="reader-close" id="readerClose" title="Close (Esc)" aria-label="Close reader">&times;</button>
+      ${nav ? `<button id="readerMod" title="Topics" aria-label="Topics">${icon("lucide:list")}</button>` : ""}
+      ${back ? `<button id="readerBack" title="Back to ${esc(back.title)}" aria-label="Back to ${esc(back.title)}">${icon("lucide:corner-up-left")}</button>` : ""}
+      <button class="reader-title" id="readerTitle" title="Contents"><b>${esc(reader.titleText)}</b>${nav ? ` <span>${nav.idx + 1} of ${nav.list.length}</span>` : ""}</button>
+      <button id="readerFindBtn" title="Find in page (Cmd/Ctrl+F)" aria-label="Find in page">${icon("lucide:text-search")}</button>
+      <button id="readerType" title="Reading options" aria-label="Reading options">Aa</button>
+      <button class="reader-close" id="readerClose" title="Close (Esc)" aria-label="Close reader">${icon("lucide:x")}</button>
+      <i class="reader-progress" id="readerProg" aria-hidden="true"></i>
     </div>
-    <div class="reader-progress" aria-hidden="true"><i id="readerProg"></i></div>
-    ${bottomBar}
-    <button class="reader-exit" id="readerExit" title="Exit immersive reading (Esc)" aria-label="Exit immersive reading">&#10530; Exit</button>
-    <div class="reader-body" id="readerBody"><div class="loading">Loading&hellip;</div></div>
-    <button class="reader-top" id="readerTop" title="Back to top" aria-label="Back to top">&uarr;</button>`;
+    <div class="reader-mid">
+      <nav class="reader-modules" id="readerModules" aria-label="Topics"></nav><div class="modules-grip" id="modulesGrip"></div>
+      <div class="reader-body" id="readerBody" tabindex="-1"><div class="loading">Loading&hellip;</div></div>
+      <div class="toc-grip" id="tocGrip"></div><nav class="reader-toc" id="readerToc" aria-label="Contents"></nav>
+    </div>
+    <div class="reader-bottombar" role="group" aria-label="Reader">
+      ${nav ? `<button id="readerModB">${icon("lucide:list")}Topics</button>
+      <button id="readerPrevB" ${edge(-1)}>${icon("lucide:arrow-left")}Previous</button>` : ""}
+      <button id="readerIdxB">${icon("lucide:table-of-contents")}Contents</button>
+      ${nav ? `<button id="readerNextB" ${edge(1)}>${icon("lucide:arrow-right")}Next</button>` : ""}
+      <button id="readerFindB">${icon("lucide:text-search")}Find</button>
+    </div>
+    <button class="reader-exit" id="readerExit" title="Leave full screen (Esc)">Leave full screen</button>
+    <button class="reader-top" id="readerTop" title="Back to top" aria-label="Back to top">${icon("lucide:arrow-up")}</button>`;
   document.body.classList.add("reader-open");
-  panel.tabIndex = -1;
-  panel.focus({ preventScroll: true });          // soft-focus the panel (page behind stays interactive ≥47rem)
+  _find.matches = []; _find.idx = -1;
+  buildModuleNav(el("#readerModules"), nav, path);
   applyReaderModes();
   wireGrips();
-  el("#readerClose").addEventListener("click", closeReader);
-  el("#readerFsDn").addEventListener("click", () => applyReaderFont(-1));
-  el("#readerFsUp").addEventListener("click", () => applyReaderFont(1));
-  el("#readerType").addEventListener("click", (e) => openReaderTypeMenu(e.currentTarget));
-  // Diagram-orientation toggle: Auto (width-based) -> Horizontal -> Vertical ->
-  // Auto. Overrides mmChooseVariant's width heuristic for every diagram in the
-  // reader and persists via safeSet so the choice sticks across pages/sessions.
-  {
-    const dirBtn = el("#readerDir");
-    if (dirBtn) {
-      const GLYPH = { auto: "⤢", lr: "⇄", td: "⇅" };   // ⤢ auto · ⇄ horiz · ⇅ vert
-      const NEXT = { auto: "lr", lr: "td", td: "auto" };
-      const NAME = { auto: "Auto", lr: "Horizontal", td: "Vertical" };
-      const sync = () => {
-        const d = diagramDir();
-        dirBtn.textContent = GLYPH[d];
-        dirBtn.title = `Diagram orientation: ${NAME[d]} — tap for ${NAME[NEXT[d]]}`;
-        dirBtn.setAttribute("aria-label", dirBtn.title);
-      };
-      sync();
-      dirBtn.addEventListener("click", () => { safeSet("sd_diagram_dir", NEXT[diagramDir()]); sync(); applyDiagramDir(); });
-    }
-  }
-  // Reading progress bar + back-to-top, driven by the body's scroll position.
+  const again = refocus && el(refocus);
+  (again && !again.disabled && again.offsetParent ? again : el("#readerBody")).focus({ preventScroll: true });
+  const on = (id, fn) => el("#" + id)?.addEventListener("click", (e) => fn(e.currentTarget));
+  on("readerMod", (b) => toggleReaderList("modules", b)); on("readerModB", (b) => toggleReaderList("modules", b));
+  on("readerTitle", (b) => toggleReaderList("toc", b)); on("readerIdxB", (b) => toggleReaderList("toc", b));
+  on("readerFindBtn", openReaderFind); on("readerFindB", openReaderFind);
+  on("readerPrevB", () => readerStep(-1)); on("readerNextB", () => readerStep(1));
+  on("readerBack", readerBack);
+  on("readerType", toggleReaderOptions);
+  on("readerClose", closeReader);
+  on("readerExit", () => setReaderFull(false));
+  // Touch has no hover, so a tap on the top strip shows the bars in full screen.
+  el(".reader-peek").addEventListener("click", () => panel.classList.toggle("head-peek"));
+  // Reading progress and back-to-top, driven by the body's scroll position.
   {
     const body = el("#readerBody"), prog = el("#readerProg"), top = el("#readerTop");
-    // Coalesced to one update per frame, with every layout READ done before any
-    // style WRITE: the old handler wrote the progress width and then let the
-    // scrollspy read heading offsets, forcing a synchronous reflow per scroll
-    // event — visible jitter on phones. Progress moves via transform (scaleX),
-    // which the compositor animates without touching layout at all.
-    let scrollRaf = 0, lastST = 0;
+    // One update per frame, every layout READ before any style WRITE, or phones
+    // reflow on each scroll event.
+    let scrollRaf = 0, lastST = null;
     body.addEventListener("scroll", () => {
       if (scrollRaf) return;
       scrollRaf = requestAnimationFrame(() => {
@@ -8630,53 +7649,18 @@ async function openReaderPath(path, title, navCtx, frag) {
         maybeMarkRead(reader.path, body);            // reading feeds the game (Phase 6)
         prog.style.transform = `scaleX(${max > 0 ? st / max : 0})`;
         top.classList.toggle("show", st > 600);
-        // Auto-hide the reader chrome while scrolling down; reveal when scrolling
-        // up or near either edge. Unconditional JS; the `chrome-hide` class is
-        // CSS-gated to html.is-apk phones, so it is inert on web/desktop.
-        const nearBottom = max > 0 && st > max - 8;
-        if (st > 80 && st > lastST && !nearBottom) panel.classList.add("chrome-hide");
-        else if (st < lastST || st <= 80 || nearBottom) panel.classList.remove("chrome-hide");
-        lastST = st;
-        if (panel.classList.contains("head-peek")) panel.classList.remove("head-peek");
+        // Bars leave after 8 px down and return after 8 px up; only a narrow pane hides them.
+        if (lastST === null) lastST = st;            // the first event is the restored position
+        const step = st - lastST;
+        if (st <= 80 || step < -8 || (max > 0 && st > max - 8)) panel.classList.remove("chrome-hide");
+        else if (step > 8) panel.classList.add("chrome-hide");
+        if (Math.abs(step) > 8) lastST = st;
+        panel.classList.remove("head-peek");
         scheduleScrollSave(reader.path, st);
-        if (reader._read && !reader._closed) { reader._closed = true; revealClosure(); }
+        if (reader._read && !reader._closed) { reader._closed = true; haptic("correct"); }
       });
     }, { passive: true });
-    top.addEventListener("click", () => body.scrollTo({ top: 0, behavior: REDUCED() ? "auto" : "smooth" }));
-  }
-  if (nav) {
-    const toggleModules = () => {
-      reader.modules = !reader.modules;
-      safeSet("sd_reader_modules", reader.modules ? "1" : "0");
-      applyReaderModes();
-    };
-    el("#readerMod").addEventListener("click", toggleModules);
-    const modB = el("#readerModB"); if (modB) modB.addEventListener("click", toggleModules);
-  }
-  const toggleToc = () => {
-    reader.toc = !reader.toc; safeSet("sd_reader_toc", reader.toc ? "1" : "0"); applyReaderModes();
-  };
-  el("#readerIdx").addEventListener("click", toggleToc);
-  { const idxB = el("#readerIdxB"); if (idxB) idxB.addEventListener("click", toggleToc); }
-  el("#readerFull").addEventListener("click", () => setReaderFull(!reader.full));
-  el("#readerExit").addEventListener("click", () => setReaderFull(false));
-  el("#readerFindBtn").addEventListener("click", openReaderFind);
-  { const findB = el("#readerFindB"); if (findB) findB.addEventListener("click", openReaderFind); }
-  // Touch has no hover: tapping the top peek strip momentarily reveals the head
-  // (so font/nav/close stay reachable without leaving immersive). Auto-hides on
-  // the next scroll or a second tap.
-  {
-    const peek = el(".reader-peek");
-    if (peek) peek.addEventListener("click", () => panel.classList.toggle("head-peek"));
-  }
-  if (backBtn) el("#readerBack").addEventListener("click", () => { const p = reader.back.pop(); if (p) openReaderPath(p.path, p.title, p.nav); });
-  if (nav) {
-    const goPrev = () => { if (nav.idx > 0) openReaderPath(nav.list[nav.idx - 1].path, nav.list[nav.idx - 1].title, { list: nav.list, idx: nav.idx - 1 }); };
-    const goNext = () => { if (nav.idx < nav.list.length - 1) openReaderPath(nav.list[nav.idx + 1].path, nav.list[nav.idx + 1].title, { list: nav.list, idx: nav.idx + 1 }); };
-    el("#readerPrev").addEventListener("click", goPrev);
-    el("#readerNext").addEventListener("click", goNext);
-    const prevB = el("#readerPrevB"); if (prevB) prevB.addEventListener("click", goPrev);
-    const nextB = el("#readerNextB"); if (nextB) nextB.addEventListener("click", goNext);
+    top.addEventListener("click", () => body.scrollTo({ top: 0, behavior: noMotion() ? "auto" : "smooth" }));
   }
   try {
     if (readerCache[path] == null) {
@@ -8686,13 +7670,12 @@ async function openReaderPath(path, title, navCtx, frag) {
     }
     if (reader.path !== path) return;              // user navigated away during the fetch
     const b = el("#readerBody");
-    b.innerHTML = `<nav class="reader-modules" id="readerModules"></nav><div class="modules-grip" id="modulesGrip"></div><div class="md-body" id="readerMain">${mdRender(readerCache[path])}</div><div class="toc-grip" id="tocGrip"></div><nav class="reader-toc" id="readerToc"></nav>`;
+    b.innerHTML = `<div class="md-body" id="readerMain">${mdRender(readerCache[path])}</div>`;
     wireSidebarGrips();
     const main = el("#readerMain");
-    buildModuleNav(el("#readerModules"), reader.nav, path);
-    const headCount = buildToc(el("#readerToc"), main);
-    el("#readerIdx").style.display = headCount >= 3 ? "" : "none";   // nothing to index -> hide toggle
-    { const idxB = el("#readerIdxB"); if (idxB) idxB.style.display = headCount >= 3 ? "" : "none"; }
+    const short = buildToc(el("#readerToc"), main) < 3;   // nothing to index
+    panel.classList.toggle("no-toc", short);
+    el("#readerTitle").disabled = el("#readerIdxB").disabled = short;
     buildMasthead(main, path);                     // badge + title + rule + "~N min read"
     wireReaderBody(main);
     wireRecallPrompts(main);                       // think-first: collapse §12 answers
@@ -8701,11 +7684,11 @@ async function openReaderPath(path, title, navCtx, frag) {
     wireTables(main);                              // wrap wide tables in a horizontal-scroll box
     renderMermaid(main);                           // no-op when page has no mermaid fences
     wireHeadingAnchors(main, path);                // hover-to-copy section deep links
-    appendEvalBlock(main, path);                   // "Evaluate me" quiz launcher
-    appendWhatNext(main, path);                    // "Continue your path" cards (async, appends when ready)
+    appendEvalBlock(main, path);                   // quiz launcher
+    appendWhatNext(main, path);                    // next, related and previous (async, adds when ready)
     wireScrollSpy(main, b);                        // active-section highlight + §X/M
     reader._read = false;                          // reset per-page read-completion latch (Phase 6)
-    reader._closed = false;                        // reset per-page closure-reveal latch
+    reader._closed = false;                        // reset per-page end-of-read latch
     // Restore scroll: an explicit #frag wins; else resume the saved offset; else top.
     if (frag) { b.scrollTop = 0; const t = main.querySelector("#" + CSS.escape(frag)); if (t) t.scrollIntoView({ block: "start" }); }
     else { b.scrollTop = savedScrollFor(path); if (reader._spy) reader._spy(); }
@@ -8713,7 +7696,7 @@ async function openReaderPath(path, title, navCtx, frag) {
     setTimeout(() => {
       if (reader.path !== path) return;
       if (!reader._read) maybeMarkRead(path, b);
-      if (reader._read && !reader._closed) { reader._closed = true; revealClosure(); }
+      if (reader._read && !reader._closed) { reader._closed = true; haptic("correct"); }
     }, 1600);
     safeSet("sd_last_read", JSON.stringify({ path, title: reader.titleText }));   // Study's "Continue reading"
   } catch (e) {
@@ -8729,8 +7712,8 @@ async function openReaderPath(path, title, navCtx, frag) {
       const homeDir = path.replace(/\/[^/]+$/, "");
       const home = homeDir + "/" + modulePage(homeDir);
       const isReadme = path === home;
-      b.innerHTML = `<div class="error">This page isn't in the repo — it may have moved.
-          <div class="row" style="margin-top:10px">
+      b.innerHTML = `<div class="error">This page is not here. It may have moved.
+          <div class="row">
             ${isReadme ? "" : `<button class="ghost" id="readerHome">Open module home</button>`}
             <button class="ghost" id="readerCloseErr">Close</button>
           </div>
@@ -8740,7 +7723,7 @@ async function openReaderPath(path, title, navCtx, frag) {
       el("#readerCloseErr").addEventListener("click", closeReader);
     } else if (b) {
       b.innerHTML = `<div class="error">Couldn't load this page. Check your connection and try again.
-          <div class="row" style="margin-top:10px"><button class="ghost" id="readerRetry">Try again</button></div>
+          <div class="row"><button class="ghost" id="readerRetry">Try again</button></div>
         </div>`;
       el("#readerRetry").addEventListener("click", () => openReaderPath(path, title, navCtx, frag));
     }
@@ -8763,12 +7746,14 @@ function closeDiagramZoom() {
 }
 
 function closeReaderDom() {
+  el("#reader .panel")?._close(false);
   closeDiagramZoom();                                // never let a zoom overlay outlive the reader that spawned it
   document.body.classList.remove("reader-open", "reader-full");
   const p = el("#reader"); if (p) p.remove();
   reader.path = null; reader.back = []; reader.nav = null;
   if (_readerInvoker && _readerInvoker.isConnected) _readerInvoker.focus({ preventScroll: true });
   _readerInvoker = null;
+  app.firstElementChild?._paint?.();                 // the page just read changes the Study line under it
 }
 
 // User-initiated close (X / Esc): drop the overlay and restore the underlying
@@ -8777,8 +7762,7 @@ function closeReaderDom() {
 // the destination that OWNS it. A book chapter returns to that book's chapter
 // list; any other module page returns to its section's study path.
 function ownerHashFor(path) {
-  const mod = splitModulePath(path).mod || "";
-  const seg = mod.split("/");
+  const seg = (splitModulePath(path)?.mod || path).split("/");   // a case study has no module
   if (seg[0] === "book" && seg[1]) return "#/study/book/" + seg[1];
   return seg[0] ? "#/study/" + seg[0] : "#/study";
 }
@@ -8960,12 +7944,11 @@ function reboardingInfo() {
 // + streak))) so the choice is stable across reloads the same day but varies
 // day to day. Never repeats a template in sd_coach.lastTemplates when another
 // eligible one exists. NO exclamation marks; terse, specific, remembers.
-const WHY_CHIP = { new: "new territory", weak: "weak spot", least: "least practiced", rotation: "rotation" };
 const COACH_PRIORITY = ["firstEver", "comeback", "dueHigh", "streakMilestone", "goalStreak", "accDelta", "weekend", "byWhy"];
 const COACH_LINES = [
-  { id: "first1", group: "firstEver", when: (c) => c.isFirstEver, text: (c) => `First one. ${deckLen()} questions, about ${estMinutes(deckLen())} minutes. Start with ${label(c.section)}.` },
-  { id: "first2", group: "firstEver", when: (c) => c.isFirstEver, text: () => `Nothing recorded yet. No baseline to protect, so just answer.` },
-  { id: "first3", group: "firstEver", when: (c) => c.isFirstEver, text: (c) => `Day one. ${label(c.section)} is as good a place to start as any.` },
+  { id: "first1", group: "firstEver", when: (c) => c.isFirstEver, text: (c) => `Your first round. Start with ${label(c.section)}.` },
+  { id: "first2", group: "firstEver", when: (c) => c.isFirstEver, text: () => `Your first round. Nothing to lose, so just answer.` },
+  { id: "first3", group: "firstEver", when: (c) => c.isFirstEver, text: (c) => `Day one. ${label(c.section)} is a good place to start.` },
 
   { id: "cb1", group: "comeback", when: (c) => !!c.comeback, text: (c) => `Back ${c.comeback.gapDays} days now. Yesterday: ${c.comeback.yesterdayPct}% cold. Memory held better than you feared.` },
   { id: "cb2", group: "comeback", when: (c) => !!c.comeback, text: (c) => `${c.comeback.gapDays} days off, then ${c.comeback.yesterdayPct}% on the first try back. The spaced reviews did their job.` },
@@ -8989,22 +7972,22 @@ const COACH_LINES = [
   { id: "we2", group: "weekend", when: (c) => c.isWeekend, text: (c) => `Weekend pace is fine. ${label(c.section)}, whenever you get to it.` },
   { id: "we3", group: "weekend", when: (c) => c.isWeekend, text: (c) => `No rush today. ${label(c.section)} will still be there in five minutes.` },
 
-  { id: "new1", group: "byWhy", why: "new", when: () => true, text: (c) => `Untouched section. ${label(c.section)} has nothing recorded yet.` },
-  { id: "new2", group: "byWhy", why: "new", when: () => true, text: (c) => `${label(c.section)} hasn't been touched. Today's as good a day as any.` },
-  { id: "new3", group: "byWhy", why: "new", when: () => true, text: (c) => `Fresh ground: ${label(c.section)}. No baseline yet, so anything right is a start.` },
-  { id: "new4", group: "byWhy", why: "new", when: () => true, text: (c) => `${label(c.section)} is new territory. ${deckLen()} questions set the first baseline.` },
+  { id: "new1", group: "byWhy", why: "new", when: () => true, text: (c) => `You have not tried ${label(c.section)} yet.` },
+  { id: "new2", group: "byWhy", why: "new", when: () => true, text: (c) => `You have not opened ${label(c.section)} yet. Try it today.` },
+  { id: "new3", group: "byWhy", why: "new", when: () => true, text: (c) => `${label(c.section)} is new to you. See what you already know.` },
+  { id: "new4", group: "byWhy", why: "new", when: () => true, text: (c) => `${label(c.section)} is new to you, so start there.` },
 
-  { id: "wk1", group: "byWhy", why: "weak", when: () => true, text: (c) => `${label(c.section)} sits at ${c.acc}% over ${c.seen} questions, the softest spot right now.` },
-  { id: "wk2", group: "byWhy", why: "weak", when: () => true, text: (c) => `Lowest accuracy: ${label(c.section)} at ${c.acc}%. Ten more questions moves that number.` },
-  { id: "wk3", group: "byWhy", why: "weak", when: () => true, text: (c) => `${label(c.section)} is dragging at ${c.acc}%. Time to close the gap.` },
-  { id: "wk4", group: "byWhy", why: "weak", when: () => true, text: (c) => `${c.acc}% in ${label(c.section)} after ${c.seen} questions. Worth the ten minutes.` },
+  { id: "wk1", group: "byWhy", why: "weak", when: () => true, text: (c) => `${label(c.section)} is your weakest subject, at ${c.acc}%.` },
+  { id: "wk2", group: "byWhy", why: "weak", when: () => true, text: (c) => `${label(c.section)} is lowest, at ${c.acc}%. One round moves that.` },
+  { id: "wk3", group: "byWhy", why: "weak", when: () => true, text: (c) => `${label(c.section)} is behind, at ${c.acc}%.` },
+  { id: "wk4", group: "byWhy", why: "weak", when: () => true, text: (c) => `You get ${c.acc}% right in ${label(c.section)}. Work on it today.` },
 
-  { id: "ls1", group: "byWhy", why: "least", when: () => true, text: (c) => `${label(c.section)} has the fewest reps of anything you've touched: ${c.seen} so far.` },
-  { id: "ls2", group: "byWhy", why: "least", when: () => true, text: (c) => `Least practiced: ${label(c.section)}, ${c.seen} questions in. Building the baseline.` },
-  { id: "ls3", group: "byWhy", why: "least", when: () => true, text: (c) => `${label(c.section)} trails everything else on reps. Ten more closes some of that.` },
+  { id: "ls1", group: "byWhy", why: "least", when: () => true, text: (c) => `You have practiced ${label(c.section)} the least.` },
+  { id: "ls2", group: "byWhy", why: "least", when: () => true, text: (c) => `${label(c.section)} has had the least practice so far.` },
+  { id: "ls3", group: "byWhy", why: "least", when: () => true, text: (c) => `${label(c.section)} needs more practice than the rest.` },
 
-  { id: "rot1", group: "byWhy", why: "rotation", when: () => true, text: (c) => `Back to ${label(c.section)}. Every other section was touched more recently.` },
-  { id: "rot2", group: "byWhy", why: "rotation", when: () => true, text: (c) => `${label(c.section)} again. The rotation loops here until something else opens up.` },
+  { id: "rot1", group: "byWhy", why: "rotation", when: () => true, text: (c) => `Back to ${label(c.section)}. You have not seen it for the longest time.` },
+  { id: "rot2", group: "byWhy", why: "rotation", when: () => true, text: (c) => `${label(c.section)} is next in turn.` },
 ];
 
 function buildCoachCtx(pick, coach) {
@@ -9113,7 +8096,7 @@ function generateQuests(friKey) {
   // quest (at the real due count) only when there is actually something due.
   const quests = [due > 0 ? {
     id: "q-reviews-" + friKey, type: "reviews", target: due, weekKey: friKey,
-    text: `Clear ${due} review${due === 1 ? "" : "s"}`,
+    text: `Answer ${due} due review${due === 1 ? "" : "s"}`,
   } : {
     id: "q-answers-" + friKey, type: "answers", target: 15, weekKey: friKey,
     text: "Answer 15 fresh questions",
@@ -9122,7 +8105,7 @@ function generateQuests(friKey) {
   if (tierPick) {
     quests.push({
       id: "q-tier-" + friKey, type: "tier", section: tierPick.section, nextTier: tierPick.nextTier,
-      target: tierPick.need.seen, weekKey: friKey, text: `Push ${label(tierPick.section)} to ${tierPick.nextTier}`,
+      target: tierPick.need.seen, weekKey: friKey, text: `Reach ${tierPick.nextTier} in ${label(tierPick.section)}`,
     });
   }
   const touched = touchedModules();
@@ -9132,7 +8115,7 @@ function generateQuests(friKey) {
     const modules = seededShuffle(untouched, rng).slice(0, n);
     quests.push({
       id: "q-modules-" + friKey, type: "modules", modules, target: n, weekKey: friKey,
-      text: `Touch ${n} untouched module${n === 1 ? "" : "s"}`,
+      text: `Start ${n} new topic${n === 1 ? "" : "s"}`,
     });
   }
   return quests;
@@ -9200,20 +8183,15 @@ function questChipsHTML(quests) {
   const rows = quests.map((q) => {
     const { done, target } = questProgress(q);
     const pct = target ? Math.min(100, Math.round((done / target) * 100)) : 0;
-    return `<button class="quest-chip${done >= target ? " done" : ""}" data-qid="${esc(q.id)}"${done >= target ? " disabled" : ""}>
-        <span class="qc-text">${esc(q.text)}</span>
-        <span class="qc-bar"><i style="width:${pct}%"></i></span>
-        <span class="qc-count">${done}/${target}</span>
+    return `<button class="quest-chip" data-qid="${esc(q.id)}"${done >= target ? " disabled" : ""}>
+        <span>${esc(q.text)}</span><span class="meter"><i style="width:${pct}%"></i></span>
+        <span class="quest-n">${done >= target ? "Done" : `${done} of ${target}`}</span>
       </button>`;
   }).join("");
-  return `<div class="quest-row">${rows}</div>`;
+  return `<div class="quests">${rows}</div>`;
 }
 
 /* ---------- [D] Weekly debrief ---------- */
-function moduleLabel(moduleKey) {
-  const parts = (moduleKey || "").split("/");
-  return titleize(parts[1] || parts[0] || moduleKey || "");
-}
 function weekAgg(history, startISO, endISO, section) {
   const rows = history.filter((h) => h.date >= startISO && h.date <= endISO && h.section === section);
   const answered = rows.reduce((s, h) => s + (h.answered || 0), 0);
@@ -9236,14 +8214,6 @@ function reviewsAnsweredInRange(startISO, endISO) {
   }
   return out.sort((a, b) => b.interval - a.interval);
 }
-function debriefHeadline(deltas, held) {
-  const bestUp = deltas.find((d) => d.delta >= 5);
-  if (bestUp) return `${label(bestUp.section)} climbed ${bestUp.delta} points this week. That's the number that moved.`;
-  if (held.length) return `You held ${moduleLabel(held[0].module)} across a ${held[0].interval}-day gap. Spaced repetition, working as designed.`;
-  const worseDown = deltas.find((d) => d.delta <= -8);
-  if (worseDown) return `${label(worseDown.section)} slipped ${Math.abs(worseDown.delta)} points. Worth a look next week.`;
-  return `Quiet week by the numbers. Still logged, still counts.`;
-}
 // Home shows a "Debrief ready" card once a new week's debrief is available and
 // hasn't been opened yet — this naturally covers Fri-Sun of the current week
 // and every day after if a previous week's was never opened.
@@ -9253,77 +8223,43 @@ function debriefReady() {
 }
 
 function renderDebrief() {
-  state.inQuiz = false;
-  refreshStats();
-  const coach = loadCoach();
-  const today = todayISO();
+  const coach = loadCoach(), today = todayISO();
   coach.lastDebrief = mostRecentFriday(today);
   saveCoach(coach);
-
-  const thisStart = weekStart(today), thisStartISO = toISO(thisStart), thisEndISO = toISO(isoAdd(thisStart, 6));
-  const lastStart = isoAdd(thisStart, -7), lastStartISO = toISO(lastStart), lastEndISO = toISO(isoAdd(lastStart, 6));
   const history = state.progress.history || [];
-  const todayDate = new Date(today + "T00:00:00");
+  const start = weekStart(today), from = toISO(start), to = toISO(isoAdd(start, 6));
+  const lastFrom = toISO(isoAdd(start, -7)), lastTo = toISO(isoAdd(start, -1));
 
-  const dayCells = [];
-  for (let i = 0; i < 7; i++) {
-    const d = isoAdd(thisStart, i), iso = toISO(d);
-    const xp = history.filter((h) => h.date === iso).reduce((s, h) => s + (h.xp || 0), 0);
-    const future = d > todayDate;
-    const lvl = future ? -1 : xp === 0 ? 0 : xp < 30 ? 1 : xp < 70 ? 2 : xp < 120 ? 3 : 4;
-    dayCells.push({ iso, xp, lvl, label: d.toLocaleDateString("en-US", { weekday: "short" }) });
-  }
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = isoAdd(start, i), iso = toISO(d);
+    const n = history.filter((h) => h.date === iso).reduce((s, h) => s + (h.answered || 0), 0);
+    return { n, today: iso === today, key: n > 0, label: d.toLocaleDateString("en-US", { weekday: "short" }),
+      title: `${d.toLocaleDateString("en-US", { weekday: "long" })}: ${iso > today ? "not yet" : plural(n, "answer")}` };
+  });
+  const total = days.reduce((s, d) => s + d.n, 0), active = days.filter((d) => d.n).length;
+  const title = `This week${today < to ? " so far" : ""}: ${total ? `${plural(total, "answer")} in ${plural(active, "day")}` : "no answers"}.`;
 
-  const deltas = Object.keys((state.index && state.index.sections) || {}).map((s) => {
-    const thisWk = weekAgg(history, thisStartISO, thisEndISO, s), lastWk = weekAgg(history, lastStartISO, lastEndISO, s);
-    if (thisWk.answered < 5 && lastWk.answered < 5) return null;
-    if (thisWk.acc == null || lastWk.acc == null) return null;
-    return { section: s, delta: Math.round((thisWk.acc - lastWk.acc) * 100), thisAcc: Math.round(thisWk.acc * 100), lastAcc: Math.round(lastWk.acc * 100) };
-  }).filter(Boolean).sort((a, b) => b.delta - a.delta);
+  const held = reviewsAnsweredInRange(from, to).find((r) => r.interval >= 14), best = bestSessionThisWeek(from, to);
+  const lede = held ? `You still knew ${modDisplay(held.module)} after ${held.interval} days.`
+    : best ? `Best round: ${best.correct} of ${best.answered} right in ${label(best.section)}.` : "";
 
-  const held = reviewsAnsweredInRange(thisStartISO, thisEndISO).filter((r) => r.interval >= 14);
-  const momentHTML = held.length
-    ? `You held <b>${esc(moduleLabel(held[0].module))}</b> across a ${held[0].interval}-day gap.`
-    : (() => {
-        const best = bestSessionThisWeek(thisStartISO, thisEndISO);
-        return best
-          ? `Best session this week: <b>${Math.round((best.correct / best.answered) * 100)}%</b> in ${esc(label(best.section))} (${best.correct}/${best.answered}).`
-          : `Quiet week. No sessions recorded yet.`;
-      })();
+  const deltas = Object.keys(state.index.sections).map((s) => {
+    const now = weekAgg(history, from, to, s), was = weekAgg(history, lastFrom, lastTo, s);
+    if (now.answered < 5 || was.answered < 5) return null;
+    return { s, now: Math.round(now.acc * 100), was: Math.round(was.acc * 100) };
+  }).filter(Boolean).sort((a, b) => (b.now - b.was) - (a.now - a.was));
 
-  const headline = debriefHeadline(deltas, held);
-  const quests = ensureQuests();
-  const day = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-  const stripHTML = `<div class="week-strip">${dayCells.map((c) => `
-      <div class="week-cell ${c.lvl < 0 ? "wc-future" : "wc-l" + c.lvl}">
-        ${c.lvl < 0 ? "" : `<span class="wc-xp">${c.xp} XP</span>`}<span class="wc-day">${c.label}</span>
-      </div>`).join("")}</div>`;
-  const deltaHTML = deltas.length ? deltas.map((d) => `
-      <div class="delta-row ${d.delta >= 0 ? "up" : "down"}">
-        <span class="dr-name">${esc(label(d.section))}</span>
-        <span class="dr-num">${d.delta >= 0 ? "+" : ""}${d.delta} pts</span>
-        <span class="dr-sub">${d.lastAcc}% &rarr; ${d.thisAcc}%</span>
-      </div>`).join("") : `<p class="hm-empty">Not enough volume in any section this week or last (5+ answers needed) to compare.</p>`;
-
-  app.innerHTML = `<div class="rk-progress pg-debrief">${progressHead("debrief")}
-    <section class="pg-cab">
-      <div class="pg-cab-h"><h2>Weekly debrief</h2><span class="silk">${day(thisStart)} to ${day(isoAdd(thisStart, 6))}</span></div>
-      <p class="prac-lede">${esc(headline)}</p>
-      ${stripHTML}
-    </section>
-    <div class="pg-split">
-      <section class="pg-cab"><div class="pg-cab-h"><h2>Section deltas</h2><span class="silk">this week vs last</span></div>
-        <div class="delta-list">${deltaHTML}</div></section>
-      <div class="pg-stack">
-        <section class="pg-cab"><div class="pg-cab-h"><h2>Moment of the week</h2></div>
-          <p class="moment-week">${momentHTML}</p></section>
-        <section class="pg-cab"><div class="pg-cab-h"><h2>Quests</h2></div>${questChipsHTML(quests)}</section>
-      </div>
-    </div></div>`;
-  wireSubnav();
+  paintProgress("week", `
+    <h1 class="h1">${esc(title)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}
+    ${barsHTML(days, "Answers each day.")}
+    <h2 class="h2">Do next, before ${mostRecentFriday(today) === today ? "next " : ""}Friday</h2>
+    ${questChipsHTML(ensureQuests())}
+    ${deltas.length ? `<h2 class="h2">Right answers, last week and this week</h2>
+      <table class="plain"><thead class="sr-only"><tr><th scope="col">Subject</th><th scope="col">Last week</th><th scope="col">This week</th></tr></thead>
+      <tbody>${deltas.map((d) => `<tr><th scope="row">${esc(label(d.s))}</th><td>${d.was}%</td><td>${d.now}%</td></tr>`).join("")}</tbody></table>` : ""}
+    ${history.length ? heatmapHTML(history) : ""}
+    ${sessionLogHTML()}${calibrationHTML()}`);
   wireQuestChips();
-  announce("Progress: debrief");
 }
 
 /* ---------- [D] same-day streak nudge (tab-open only) ---------- */
@@ -9336,22 +8272,22 @@ function maybeShowNudge() {
   if (streak < 3) return;
   if ((state.progress.history || []).some((h) => h.date === today)) return;   // already played today
   if (nowHM() < "16:00") return;
-  const due = dueReviews().length;
   const o = document.createElement("div");
-  o.className = "nudge-toast rk-overlays"; o.id = "nudgeToast";
+  o.className = "nudge-toast"; o.id = "nudgeToast";
   o.setAttribute("role", "status");
-  o.innerHTML = `<span class="led" aria-hidden="true"><i class="a on"></i></span><span>Your ${streak}-day streak ends at midnight. ${due ? Math.min(due, deckLen()) : deckLen()} questions cover it.</span>
-    <button class="nudge-start" id="nudgeStart">Start</button>
-    <button class="nudge-dismiss" id="nudgeDismiss" aria-label="Dismiss">${icon("lucide:x")}</button>`;
+  o.innerHTML = `<span>Your ${streak}-day streak ends at midnight.</span>
+    <button class="pill small" id="nudgeStart">Start</button>
+    <button class="nudge-x" id="nudgeDismiss" aria-label="Dismiss">${icon("lucide:x")}</button>`;
   document.body.appendChild(o);
   const dismiss = () => {
     const c = loadCoach(); c.nudgedOn = todayISO(); saveCoach(c);
     fadeOut(o);
   };
+  swipeAway(o, dismiss);
   el("#nudgeDismiss").addEventListener("click", dismiss);
   el("#nudgeStart").addEventListener("click", () => {
     dismiss();
-    guardedNav(() => (dueReviews().length ? startReview() : startBlitz(pickSection())));
+    guardedNav(() => nextRound().run());
   });
 }
 /* ---------- end [D] Coach ---------- */
@@ -9515,14 +8451,14 @@ function dispatch(route) {
   if (route.startsWith("#/quiz/")) {
     if (state.inQuiz) return;                        // deck already live and rendered
     const sec = route.slice("#/quiz/".length);       // a live deck can't survive refresh -> fall back
-    if (sec !== "review" && sec !== "weak" && state.index.sections[sec]) { redirect("#/topics/" + sec); return; }
+    if (state.index.sections[sec] && !resumeSummary()) { redirect("#/topics/" + sec); return; }
     redirect("#/home"); return;
   }
   /* [C] tentpole routes (previously reserved) — and leaving the quiz drops any
-     lingering interviewer/gauntlet skin before the next screen paints. */
-  if (!state.inQuiz) { document.body.classList.remove("interview-mode"); state.interview = null; state.gauntlet = null; }
+     lingering interviewer/gauntlet state before the next screen paints. */
+  if (!state.inQuiz) { state.interview = null; state.gauntlet = null; }
   refreshStats();
-  if (route === "#/gauntlet") { startGauntlet(); return; }
+  if (route === "#/gauntlet") { renderGauntlet(); return; }
   /* [NAV] Practice + Progress sub-navs are REAL routes, so back/forward and
      reload land on the view you were looking at. #/topics/<section> stays the
      drill-down and #/quiz/* keeps its own guards, both unrenamed. */
@@ -9547,12 +8483,10 @@ document.addEventListener("keydown", (e) => {
   const typing = tag === "input" || tag === "textarea";   // [A2] textarea: explain-back input
   // [A2] toggle explain-back with E (guarded against typing into its own textarea)
   const toggleEB = () => { const det = el(".explain-back"); if (det) { det.open = !det.open; if (det.open) det.querySelector(".eb-input")?.focus(); } };
-  if (e.key === "Escape" && el("#helpOverlay")) { el("#helpOverlay")._close(); return; }
-  if (e.key === "Escape" && el("#moreSheet:not(.closing)")) { el("#moreSheet")._close(); return; }
-  if (e.key === "Escape" && el("#pauseSheet:not(.closing)")) { el("#pauseSheet")._close(); return; }
+  if (e.key === "Escape" && el(".pause-sheet:not(.closing)")) { el(".pause-sheet:not(.closing)")._close?.(); return; }
   // Any other key while a modal sheet is up must not fall through to the quiz
   // handler below — it would lock/grade the question hidden behind the overlay.
-  if (el("#helpOverlay") || el(".pause-sheet:not(.closing)")) return;
+  if (el("#helpOverlay") || el(".pause-sheet:not(.closing)") || el("body > .panel:not(.closing)")) return;
   // [E2] command palette: Cmd/Ctrl+K toggles anywhere; "/" opens when not typing.
   if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) { e.preventDefault(); _palette ? closePalette() : openPalette(); return; }
   if (e.key === "/" && !typing && !_palette) { e.preventDefault(); openPalette(); return; }
@@ -9563,7 +8497,7 @@ document.addEventListener("keydown", (e) => {
       openReaderFind();
       return;
     }
-    if (_find.open && e.key === "Escape") {          // close find before touching the reader
+    if (el("#readerFind") && e.key === "Escape") {          // close find before touching the reader
       e.preventDefault();
       closeReaderFind();
       return;
@@ -9574,11 +8508,10 @@ document.addEventListener("keydown", (e) => {
       else closeReader();
       return;
     }
-    if ((e.key === "f" || e.key === "F") && (e.target.tagName || "").toLowerCase() !== "input") {
-      e.preventDefault();
-      setReaderFull(!reader.full);
-      return;
-    }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === "f") { e.preventDefault(); setReaderFull(!reader.full); }
+    else if (k === "n" || k === "p") { e.preventDefault(); readerStep(k === "n" ? 1 : -1); }
     return;   // reader is open: never let keys drive the quiz hidden behind it
   }
   if (!state.inQuiz) return;
@@ -9586,52 +8519,34 @@ document.addEventListener("keydown", (e) => {
   if (typing) return;
   // A popover or coach mark that closed on this Esc has already called preventDefault.
   if (e.key === "Escape") { if (!e.defaultPrevented) guardedNav(() => go(quizExitRoute())); return; }
+
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (settling()) { if (e.key !== "Tab") e.preventDefault(); return; }
+  // Enter and Space on a focused control belong to that control.
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, summary, a")) return;
+  const press = (sel) => { const b = el(sel); if (b) { e.preventDefault(); b.click(); } };
   if (state.mode === "flash") {
     if (!state.answered) {
-      if (e.key === " " || e.key === "Enter") { e.preventDefault(); revealCard(); }
-    } else if (e.key === "1") { e.preventDefault(); gradeCard(false, null); }      // Missed
-    else if (e.key === "2") { e.preventDefault(); gradeCard(true, "low"); }         // Hard
-    else if (e.key === "3" || e.key === "Enter") { e.preventDefault(); gradeCard(true, "high"); }  // Easy
-    else if (e.key === "e" || e.key === "E") { e.preventDefault(); toggleEB(); }    // [A2]
+      if (e.key === " " || e.key === "Enter") press("#revealBtn");
+    } else if (/^[1-3]$/.test(e.key)) press(["#missBtn", "#hardBtn", "#easyBtn"][+e.key - 1]);
+    else if (e.key.toLowerCase() === "e") { e.preventDefault(); toggleEB(); }    // [A2]
     return;
   }
-  const cur = state.deck[state.queue[state.cursor]];
+  const key = e.key.toLowerCase();
   // [B] double-down: D accepts the one-time offer whenever it's live.
-  if ((e.key === "d" || e.key === "D") && state._doubleDown === "offered") {
-    e.preventDefault(); el("#ddYes")?.click(); return;
-  }
-  // A5 teach concept card: Enter/Space moves on (no answer to give here).
-  if (cur && cur.status === "skipped" && !cur.taught) {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); teachDone(); }
-    return;
-  }
-  // A3 recall-first gate: Space reveals the hidden options; block option keys
-  // until then so a blind 1-4 can't answer an unseen list.
-  if (state.hard && cur && !cur.revealed && !state.answered) {
-    if (e.key === " ") { e.preventDefault(); revealHardOptions(); }
-    return;
-  }
-  // A4 confidence step: after locking a pick, 1 = sure, 2 = not sure.
-  if (state.awaitingConf) {
-    if (e.key === "1") { e.preventDefault(); pickConfidence("high"); }
-    else if (e.key === "2") { e.preventDefault(); pickConfidence("low"); }
-    return;
-  }
-  if (state.answered) {
-    if (e.key === "Enter") { e.preventDefault(); nextQuestion(); }
-    else if (e.key === "e" || e.key === "E") { e.preventDefault(); toggleEB(); }   // [A2]
-    return;
-  }
-  if (/^[1-4]$/.test(e.key)) {
-    const i = +e.key - 1;
-    if (i < state.curOptsLen) { e.preventDefault(); answer(i); }
-  } else if (e.key.toLowerCase() === "s") {
-    if (cur && cur.status === "pending" && !cur.flip && !state.prime) { e.preventDefault(); skipQuestion(); }   // [A2] no skip on flips/prime
-  }
+  if (key === "d") press("#ddYes");
+  else if (key === "s" && !state.awaitingConf) press("#skipBtn");
+  // A5 teach concept card, then A3 recall-first gate: a blind 1-4 can't answer an unseen list.
+  else if (el("#gotItBtn")) { if (key === "enter" || key === " ") press("#gotItBtn"); }
+  else if (el("#showOptsBtn")) { if (key === " ") press("#showOptsBtn"); }
+  // A4 confidence step: after locking a pick, 1 = sure, 2 = a guess.
+  else if (state.awaitingConf) { if (key === "1") press("#confSure"); else if (key === "2") press("#confUnsure"); }
+  else if (state.answered) { if (key === "enter") press("#nextBtn"); else if (key === "e") { e.preventDefault(); toggleEB(); } }
+  else if (/^[1-4]$/.test(key)) press(`.opt[data-i="${key - 1}"]`);
 });
 
 /* ============================================================================
-   [C] PHASE C — Gauntlet · Codex · Skyline · Ledger · Interviewer
+   [C] PHASE C: Gauntlet, Topics, Awards, Interviewer
    Built on the Phase 0/A1 architecture: real cyrb53/mulberry32 + seededShuffle,
    the moments engine (extra moments feed queueMoments), the hash router's
    previously-reserved routes, and the two-step confidence answer flow (hooks
@@ -9653,11 +8568,9 @@ function bumpDeepReads() {
 }
 
 /* ---------- [C] codex model (100% derived from review records) ---------- */
-// needed = 5 captures, or the module's whole bank when it holds fewer than 5.
+// needed = 5 captures, or every question of a module that holds fewer than 5.
 function moduleNeeded(mod) {
-  const sec = mod.split("/")[0], bank = bankCache[sec];
-  if (bank) { const n = bank.filter((q) => q.module === mod).length; if (n && n < 5) return n; }
-  return 5;
+  return Math.min(5, ((state.index && state.index.moduleCounts) || {})[mod] || 5);
 }
 // Modules that can actually be captured: >=1 bank question. Reader-only dirs
 // (nested lld pattern folders, the DDIA master index) are excluded. Falls back
@@ -9773,8 +8686,25 @@ async function buildGauntletDeck() {
   return picks.slice(0, 10);
 }
 
+
+// The scored attempt is one a day, so it starts from a button, never from the route.
+function renderGauntlet() {
+  const g = loadGauntlet(), paused = resumeSummary();
+  const live = paused && paused.snap.section === "gauntlet" ? paused : null;
+  const n = (g && g.qids && g.qids.length) || 10;
+  const [title, text, go1] = g && g.sealed
+    ? [`${g.score} of ${n} today`, "Your scored attempt is done. The next one opens tomorrow.", "Practice again"]
+    : live ? ["Daily gauntlet", `${live.done} of ${live.total} answered. It closes at midnight.`, "Resume"]
+      : ["Daily gauntlet", `${n} questions, one scored attempt a day.`, "Start"];
+  app.innerHTML = `<div class="qstart">${pictogram("practice")}
+      <h1 class="h1">${title}</h1><p class="lede">${text}</p>
+      <button class="pill" id="gauntletGo">${go1}</button>
+    </div>`;
+  el("#gauntletGo").addEventListener("click", live ? resumeDeck : startGauntlet);
+  app.focus({ preventScroll: true });
+}
 async function startGauntlet() {
-  app.innerHTML = `<div class="loading">Sealing today's gauntlet&hellip;</div>`;
+  app.innerHTML = skeletonHTML("quiz");
   let g = loadGauntlet(), questions;
   try {
     if (g && g.qids && g.qids.length) {
@@ -9789,11 +8719,11 @@ async function startGauntlet() {
       saveGauntlet(g);
     }
   } catch {
-    errorScreen("Couldn't seal today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
+    errorScreen("Couldn't load today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
   }
   if (!questions.length) {
-    errorScreen("Couldn't seal today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
+    errorScreen("Couldn't load today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
   }
   const practice = !!g.sealed;                     // one scored attempt/day; then unscored practice
@@ -9805,136 +8735,47 @@ async function startGauntlet() {
   else startDeck(questions, startGauntlet, { keepOrder: true });              // sealed run: the recipe IS the arc
 }
 
-function gauntletCardHTML() {
-  const g = loadGauntlet();
-  if (g && g.sealed) {
-    const n = (state.progress.history || []).filter((h) => h.section === "gauntlet").length;
-    return `<button class="c-gaunt-card sealed" id="gauntBtn">
-        <div class="c-gaunt-seal broken" aria-hidden="true"></div>
-        <div class="c-gaunt-body">
-          <div class="eyebrow gold">Daily Gauntlet</div>
-          <h2>Gauntlet #${n} &middot; ${g.score}/${(g.qids || []).length}</h2>
-          <p class="msg">Sealed for today. Replay as unscored practice.</p>
-        </div>
-        <span class="c-gaunt-go">Practice &rarr;</span>
-      </button>`;
-  }
-  return `<button class="c-gaunt-card" id="gauntBtn">
-      <div class="c-gaunt-seal" aria-hidden="true"></div>
-      <div class="c-gaunt-body">
-        <div class="eyebrow gold">Daily Gauntlet</div>
-        <h2>Today's Gauntlet</h2>
-        <p class="msg">Sealed &middot; 10 questions, one attempt.</p>
-      </div>
-      <span class="c-gaunt-go">Enter &rarr;</span>
-    </button>`;
-}
-function renderPracticeBanner() {
-  if (el("#cPracticeBanner")) return;
-  const b = document.createElement("div");
-  b.className = "c-practice-banner"; b.id = "cPracticeBanner";
-  b.innerHTML = `<span class="c-chip practice">practice</span> today's gauntlet is sealed`;
-  app.prepend(b);
-}
-
 /* ---------- [C] 2. THE CODEX — collection, 100% derived ---------- */
 function codexModulesOf(sec) {
   const order = STUDY_ORDER[sec] || [];
   return capturableModules().filter((k) => k.split("/")[0] === sec)
     .sort((a, b) => (order.indexOf(a) === -1 ? 9999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 9999 : order.indexOf(b)));
 }
+// Shape carries the state, so the marks read without colour.
+const TOPIC_MARKS = { none: "not started", part: "started", held: "held", long: "held for 21 days or more" };
+const topicMark = (v) => (v.captured ? (v.foil ? "long" : "held") : v.heldEver ? "part" : "none");
+const markHTML = (m) => `<i class="mk mk-${m}" aria-hidden="true"></i>`;
 function renderCodex() {
-  state.inQuiz = false;
-  refreshStats();
   const cs = codexState(state.progress, capturableModules());
-  let captured = 0, foil = 0;
-  cs.forEach((v) => { if (v.captured) captured++; if (v.foil) foil++; });
-  const shelves = sectionsInOrder().map((sec) => {
-    const mods = codexModulesOf(sec);
-    if (!mods.length) return "";
-    const got = mods.filter((m) => cs.get(m)?.captured).length;
-    const cards = mods.map((mod) => {
-      const v = cs.get(mod) || { held: 0, needed: 5, captured: false, foil: false, tarnished: false };
-      const cls = [v.captured ? "captured" : "", v.foil ? "foil" : "", v.tarnished ? "tarnished" : "",
-        (!v.captured && !v.tarnished) ? "dim" : ""].filter(Boolean).join(" ");
-      const dots = Array.from({ length: v.needed }, (_, i) => `<span class="cx-dot ${i < v.held ? "on" : ""}"></span>`).join("");
-      const cardLbl = `${esc(prettyMod(mod))}: ${v.held}/${v.needed} held${v.foil ? " · foil" : ""}${v.tarnished ? " · fading" : ""}`;
-      return `<button class="cx-card ${cls}" data-mod="${esc(mod)}" title="${cardLbl}" aria-label="${cardLbl}">
-          <span class="cx-name">${esc(prettyMod(mod))}</span>
-          <span class="cx-dots">${dots}</span>
-        </button>`;
-    }).join("");
-    return `<details class="cx-shelf"${got ? " open" : ""}><summary><h2 class="section-h">${esc(label(sec))}</h2><span class="cx-count">${got}/${mods.length} captured</span></summary><div class="cx-grid">${cards}</div></details>`;
-  }).join("");
-  app.innerHTML = `<div class="rk-progress pg-codex">${progressHead("codex")}
-    <p class="prac-lede"><b>${captured}</b>/${cs.size} modules captured &middot; <b>${foil}</b> foil. Captured means 5 questions held (answered and not yet due), or all of them in a smaller module.</p>
-    <div class="cx-legend">
-      <span class="cx-legkey captured"><span class="cx-legdot"></span>captured</span>
-      <span class="cx-legkey foil"><span class="cx-legdot"></span>foil</span>
-      <span class="cx-legkey tarnished"><span class="cx-legdot"></span>fading</span>
-      <span class="cx-legkey dim"><span class="cx-legdot"></span>unexplored</span>
-    </div>
-    ${shelves}</div>`;
-  wireSubnav();
-  announce("Progress: codex");
-  document.querySelectorAll(".cx-card").forEach((b) =>
-    b.addEventListener("click", () => { reader.back = []; openReaderPath(b.dataset.mod + "/" + modulePage(b.dataset.mod), prettyMod(b.dataset.mod)); }));
-}
-
-/* ---------- [C] 3. THE SKYLINE — ambient retention city ---------- */
-// One building per CAPTURED module, grouped into section districts in
-// STUDY_ORDER order. Height tracks held count (3 tiers); windows lit in
-// proportion to current retention (dark = overdue). Neglect darkens windows,
-// never removes buildings. Hidden entirely at 0 captured.
-function skylineSVG(p) {
-  const cs = codexState(p);
-  const captured = [];
-  cs.forEach((v, mod) => { if (v.captured) captured.push({ mod, v }); });
-  if (!captured.length) return "";
-  const secOrder = Object.keys(STUDY_ORDER);
-  const key = (mod) => {
-    const sec = mod.split("/")[0], order = STUDY_ORDER[sec] || [];
-    return [(secOrder.indexOf(sec) === -1 ? 99 : secOrder.indexOf(sec)), (order.indexOf(mod) === -1 ? 999 : order.indexOf(mod))];
+  const all = subjectStats(), held = all.reduce((n, x) => n + x.held, 0), total = all.reduce((n, x) => n + x.mods, 0);
+  const row = (x) => {
+    const mods = codexModulesOf(x.s).map((m) => [m, topicMark(cs.get(m))]);
+    return `<details class="shelf"><summary>${pictogram(x.s)}<span class="subj-name">${esc(label(x.s))}</span>
+        <span class="marks" role="img" aria-label="${x.held} of ${x.mods} topics held">${mods.map(([, k]) => markHTML(k)).join("")}</span></summary>
+      <div class="shelf-names">${mods.map(([m, k]) =>
+        `<button class="topic-open" data-mod="${esc(m)}">${markHTML(k)}<span>${esc(modDisplay(m))}<span class="sr-only">, ${TOPIC_MARKS[k]}</span></span></button>`).join("")}</div></details>`;
   };
-  captured.sort((a, b) => { const ka = key(a.mod), kb = key(b.mod); return ka[0] - kb[0] || ka[1] - kb[1]; });
-  const BW = 13, GAP = 4, DGAP = 12, H = 72, PAD = 6;
-  const rnd = mulberry32(cyrb53("skyline|" + todayISO()) >>> 0);   // seeded flicker picks
-  let x = PAD, prevSec = null, buildings = "";
-  for (const { mod, v } of captured) {
-    const sec = mod.split("/")[0];
-    if (prevSec !== null) x += (sec !== prevSec ? DGAP : GAP);
-    prevSec = sec;
-    const bh = v.held >= 12 ? 56 : v.held >= 8 ? 42 : 30;
-    const by = H - bh - 2;
-    const winTotal = Math.max(2, Math.min(6, v.heldEver || v.needed));
-    const lit = Math.max(0, Math.min(winTotal, Math.round(winTotal * (v.held / Math.max(1, v.heldEver)))));
-    let wins = "";
-    for (let i = 0; i < winTotal; i++) {
-      const col = i % 2, row = (i / 2) | 0;
-      const wx = x + 3 + col * 5, wy = by + 4 + row * 5, on = i < lit;
-      const flick = (!REDUCED() && on && rnd() < 0.18) ? ' class="sky-flicker"' : "";
-      wins += `<rect x="${wx}" y="${wy}" width="3" height="3" fill="${on ? "var(--warn)" : "var(--faint)"}" fill-opacity="${on ? 0.9 : 0.15}"${flick}/>`;
-    }
-    buildings += `<g><title>${esc(prettyMod(mod))}: ${lit}/${winTotal} lit</title>` +
-      `<rect x="${x}" y="${by}" width="${BW}" height="${bh}" rx="2" fill="var(--accent)" fill-opacity="0.14" stroke="var(--accent)" stroke-opacity="0.22"/>${wins}</g>`;
-    x += BW;
-  }
-  return `<div class="skyline" aria-label="Retention skyline: ${captured.length} captured modules">` +
-    `<svg viewBox="0 0 ${x + PAD} ${H}" width="100%" height="${H}" preserveAspectRatio="xMinYMax meet" role="img" aria-hidden="true">${buildings}</svg>` +
-    `<p class="ins-cap">Skyline: one building per captured module. Lit windows show current retention.</p></div>`;
+  paintProgress("topics", `
+    <h1 class="h1">${held ? `${held} of ${total} topics held.` : "No topics held yet."}</h1>
+    <p class="lede">You hold a topic when five of its answers are not yet due again.</p>
+    <p class="mark-key">${Object.entries(TOPIC_MARKS).map(([k, t]) => `<span>${markHTML(k)}${t}</span>`).join("")}</p>
+    ${all.filter((x) => x.started).map(row).join("")}
+    ${restFold(all.filter((x) => !x.started), row)}
+    ${strongestWeakestHTML()}`);
+  wireTopics();
 }
 
-/* ---------- [C] 4. THE LEDGER — achievements certifying learning events ---------- */
+/* ---------- [C] 3. AWARDS ---------- */
 const AWARDS = [
-  { id: "clean_slate", title: "Clean Slate", hint: "Clear every due review with 10+ tracked." },
-  { id: "long_memory", title: "Long Memory", hint: "Answer right at a 30-day interval." },
-  { id: "comeback", title: "Comeback", hint: "3+ misses, then 7 straight correct in a session." },
-  { id: "cold_open", title: "Cold Open", hint: "8/10+ on a gauntlet after a 7-day gap." },
-  { id: "cartographer", title: "Cartographer", hint: "Touch every module of a section once." },
-  { id: "triple_gold", title: "Triple Gold", hint: "Reach Gold tier in three sections." },
-  { id: "restored", title: "Restored", hint: "Revive a 3x-lapsed question to full ease." },
-  { id: "deep_habit", title: "Deep Habit", hint: "Open 10 dive-deepers from misses." },
-  { id: "foil_row", title: "Foil Row", hint: "Hold a 21-day interval in every module of a section." },
+  { id: "clean_slate", title: "Clean slate", hint: "Finish every due review, with 10 or more answers tracked." },
+  { id: "long_memory", title: "Long memory", hint: "Be right about something after 30 days." },
+  { id: "comeback", title: "Comeback", hint: "Miss three, then get seven right in a row." },
+  { id: "cold_open", title: "Cold open", hint: "Score 8 or more in the Gauntlet after a week away." },
+  { id: "cartographer", title: "Cartographer", hint: "Answer a question in every topic of one subject." },
+  { id: "triple_gold", title: "Triple gold", hint: "Reach Gold in three subjects." },
+  { id: "restored", title: "Restored", hint: "Win back a question you missed three times." },
+  { id: "deep_habit", title: "Deep habit", hint: "Open the notes from 10 missed questions." },
+  { id: "foil_row", title: "Deep roots", hint: "Hold every topic of one subject for 21 days." },
 ];
 function comebackHit(seq) {
   let misses = 0, run = 0;
@@ -9955,7 +8796,7 @@ function checkAwards(ctx, stats) {
     const def = AWARDS.find((a) => a.id === id); if (!def) return;
     p.awards[id] = ctx.today; out.push(def);
   };
-  if (Object.keys(reviews).length >= 10 && dueReviews().length === 0) grant("clean_slate");
+  if (ctx.hadDue && Object.keys(reviews).length >= 10 && dueReviews().length === 0) grant("clean_slate");
   if ((state.sessMaxInterval || 0) >= 30) grant("long_memory");
   if (comebackHit(state.sessSeq)) grant("comeback");
   if (state.section === "gauntlet" && stats.correct >= 8 && stats.total >= 10 && ctx.daysSinceLast >= 7) grant("cold_open");
@@ -9973,29 +8814,44 @@ function checkAwards(ctx, stats) {
   }
   return out;
 }
-function ledgerStripHTML() {
-  const awards = (state.progress && state.progress.awards) || {};
-  const lamp = (on) => `<span class="led" aria-hidden="true"><i${on ? ` class="on ${on}"` : ""}></i></span>`;
-  const chips = AWARDS.map((a) => awards[a.id]
-    ? `<div class="ledger-chip earned" title="${esc(a.title)}">${lamp("g")}<span class="lg-t">${esc(a.title)}</span><span class="lg-d">${esc(awards[a.id])}</span></div>`
-    : `<div class="ledger-chip" title="${esc(a.hint)}">${lamp("")}<span class="lg-t">${esc(a.title)}</span><span class="lg-h">${esc(a.hint)}</span></div>`).join("");
-  const passes = Object.keys(awards).filter((k) => k.startsWith("interview_") || k.startsWith("panel_")).map((k) => {
-    const sec = k.replace(/^(interview|panel)_/, ""), kind = k.startsWith("panel_") ? "Panel" : "Interview";
-    return `<div class="ledger-chip earned pass">${lamp("a")}<span class="lg-t">${kind}: ${esc(label(sec))}</span><span class="lg-d">${esc(awards[k])}</span></div>`;
-  }).join("");
-  const earned = AWARDS.filter((a) => awards[a.id]).length;
-  return `<section class="pg-cab"><div class="pg-cab-h"><h2>Ledger</h2><span class="silk">${earned} of ${AWARDS.length} earned</span></div>
-    <div class="ledger-strip">${chips}${passes}</div></section>`;
+// How near each countable award is: { id: [done, needed, unit] }.
+function awardCounts() {
+  const p = state.progress, seen = {}, long = {}, all = {};
+  for (const m of capturableModules()) { const s = m.split("/")[0]; all[s] = (all[s] || 0) + 1; }
+  for (const r of Object.values(p.reviews || {})) {
+    if (!r.module || !all[r.section]) continue;
+    (seen[r.section] || (seen[r.section] = new Set())).add(r.module);
+    if ((r.interval || 0) >= 21) (long[r.section] || (long[r.section] = new Set())).add(r.module);
+  }
+  const nearest = (by) => {
+    const s = Object.keys(by).sort((a, b) => by[b].size / all[b] - by[a].size / all[a])[0];
+    return s && [by[s].size, all[s], `topics in ${label(s)}`];
+  };
+  return {
+    triple_gold: [Object.values(p.sections || {}).filter((s) => sectionTier(s) === "Gold").length, 3, "subjects"],
+    deep_habit: [p.deepReads || 0, 10, "opened"],
+    cartographer: nearest(seen), foil_row: nearest(long),
+  };
+}
+function renderAwards() {
+  const p = state.progress, got = p.awards || {}, counts = awardCounts();
+  const near = (a) => { const c = counts[a.id]; return got[a.id] ? 2 : c ? c[0] / c[1] : 0; };
+  const list = [...AWARDS].sort((a, b) => near(b) - near(a));
+  const earned = AWARDS.filter((a) => got[a.id]).length, lvl = levelFromXP(p.totalXP), left = 250 - ((p.totalXP || 0) % 250);
+  const item = (art, title, text, date) => `<li class="${date ? "" : "off"}">${art}<h3>${esc(title)}</h3><p>${esc(text)}</p>${date ? `<p>${fmtDate(date)}</p>` : `<span class="sr-only">Not earned yet</span>`}</li>`;
+  const passes = Object.keys(got).map((k) => k.match(/^(interview|panel)_(.+)$/)).filter(Boolean);
+  paintProgress("awards", `
+    <h1 class="h1">${earned ? `${earned} of ${AWARDS.length} awards earned.` : "No awards yet."}</h1>
+    <p class="lede">Level ${lvl}, ${titleForLevel(lvl)}. ${left} XP to level ${lvl + 1}.</p>
+    <ul class="awards">${list.map((a) => {
+      const c = !got[a.id] && counts[a.id];
+      return item(pictogram(`aw-${a.id}`, "aw"), a.title, a.hint + (c && c[0] ? ` ${c[0]} of ${c[1]} ${c[2]}.` : ""), got[a.id]);
+    }).join("")}</ul>
+    ${passes.length ? `<h2 class="h2">Interviews passed</h2><ul class="awards">${passes.map(([k, kind, sec]) =>
+      item(pictogram(sec), label(sec), kind === "panel" ? "Panel interview" : "Interview", got[k])).join("")}</ul>` : ""}`);
 }
 
 /* ---------- [C] 5. THE INTERVIEWER — graph-driven boss battle ---------- */
-const IV_AVATAR_SVG = `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
-    <defs><linearGradient id="ivg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs>
-    <circle cx="32" cy="22" r="12" fill="url(#ivg)" fill-opacity="0.5"/>
-    <path d="M12 58c0-13 9-20 20-20s20 7 20 20z" fill="url(#ivg)" fill-opacity="0.42"/>
-    <rect x="20" y="46" width="24" height="12" rx="2" fill="var(--bg-2)" fill-opacity="0.55"/>
-  </svg>`;
-
 // "He probes the weakness": highest-w graph edge from the missed module whose
 // pool still has questions; fall back to the same module, then any pool.
 function pickFollowUp(module, pairs, iv) {
@@ -10029,64 +8885,30 @@ function injectFollowUp(item) {
   iv.lastFollowUp = res;
   return res;
 }
+
 function interviewAfterAnswer(item, right) {
   const iv = state.interview; if (!iv) return;
   if (right) {
-    const crit = state.combo >= 3;                 // combo crit: 2 damage
-    iv.hp = Math.max(0, iv.hp - (crit ? 2 : 1));
+    iv.hp = Math.max(0, iv.hp - (state.combo >= 3 ? 2 : 1));   // third right in a row and later: 2 points
     if (iv.hp <= 0) iv.won = true;
-    updateInterviewHP(crit);
+    updateInterviewPoints();
   } else {
     const res = injectFollowUp(item);
-    if (res) {
-      const rev = el("#reveal");
-      if (rev) {
-        const line = document.createElement("div");
-        line.className = "iv-followup";
-        line.textContent = `He follows up on ${prettyMod(res.mod)}.`;
-        rev.appendChild(line);
-      }
-    }
-    updateInterviewHP(false);
+    if (res) el(".reveal-actions").insertAdjacentHTML("beforebegin", `<p class="rv-lead">Next, a follow-up on ${esc(prettyMod(res.mod))}.</p>`);
   }
 }
-function updateInterviewHP(crit) {
-  const iv = state.interview, f = el("#ivHpFill"); if (!iv || !f) return;
-  f.style.transform = `scaleX(${(iv.hp / iv.maxHp).toFixed(3)})`;
-  el("#ivHpNum").textContent = `${iv.hp}/${iv.maxHp} HP`;
-  if (crit && !REDUCED()) { const s = el("#ivStage"); if (s) { s.classList.remove("hit"); void s.offsetWidth; s.classList.add("hit"); } }
-}
-function renderInterviewStage() {
-  const iv = state.interview; if (!iv) return;
-  if (!el("#ivStage")) {
-    const stage = document.createElement("div");
-    stage.className = "iv-stage"; stage.id = "ivStage";
-    stage.innerHTML = `<div class="iv-avatar">${IV_AVATAR_SVG}</div>
-      <div class="iv-hpwrap">
-        <div class="iv-hplabel">Interviewer${iv.panel ? " · panel" : ""}<span class="iv-hpnum" id="ivHpNum"></span></div>
-        <div class="iv-hpbar"><i id="ivHpFill"></i></div>
-      </div>`;
-    el(".qtop").after(stage);
-  }
-  updateInterviewHP(false);
-}
-function typewriter(node, text) {
-  if (REDUCED()) { node.textContent = text; return; }
-  node.textContent = ""; let i = 0;
-  const tick = () => { node.textContent = text.slice(0, ++i); if (i < text.length) setTimeout(tick, 26); };
-  tick();
+function updateInterviewPoints() {
+  const iv = state.interview, n = el("#ivPoints"); if (!iv || !n) return;
+  n.textContent = iv.hp ? `${iv.hp} ${iv.hp === 1 ? "point" : "points"} to pass` : "Passed";
 }
 function renderInterviewIntro(section, panel, deckQ) {
   state.inQuiz = false;
-  const line = panel
-    ? `A panel today. ${deckQ.length} hard questions on ${label(section)}. No warm-up.`
-    : `Let's talk about ${label(section)}. ${deckQ.length} questions. Take your time. I won't.`;
-  app.innerHTML = `<div class="iv-intro rk-quiz">
-      <div class="iv-avatar big" aria-hidden="true">${IV_AVATAR_SVG}</div>
-      <div class="iv-type" id="ivType" role="status"></div>
-      <button class="cta inline" id="ivBegin">Begin</button>
+  const n = deckQ.length;
+  app.innerHTML = `<div class="qstart">${pictogram(section)}
+      <h1 class="h1">${esc(label(section))} ${panel ? "panel" : "interview"}</h1>
+      <p class="lede">${n}${panel ? " hard" : ""} questions, ${n} points to pass. A right answer is worth 1 point, or 2 from the third in a row. You cannot pause.</p>
+      <button class="pill" id="ivBegin">Begin</button>
     </div>`;
-  typewriter(el("#ivType"), line);
   el("#ivBegin").addEventListener("click", () => {
     state.section = "interview"; state.modules = null;
     startDeck(deckQ, () => startInterview(section, panel), { keepOrder: true });
@@ -10101,7 +8923,7 @@ async function startInterview(section, panel) {
     redirect("#/study/" + section); return;
   }
   if (panel === undefined) panel = tier === "gold";
-  app.innerHTML = `<div class="loading">Preparing the interview&hellip;</div>`;
+  app.innerHTML = skeletonHTML("quiz");
   const bank = (await loadBank(section)) || [];
   const graph = await fetchJSON(`graph/${section}.json`, null, "default");
   const pairs = (graph && graph.pairs) || [];
@@ -10131,20 +8953,13 @@ async function startInterview(section, panel) {
   }
   state.interview = { section, panel, hp: deckQ.length, maxHp: deckQ.length, pairs, pool, usedIds, lastFollowUp: null, won: false };
   state.gauntlet = null;
-  document.body.classList.add("interview-mode");
   renderInterviewIntro(section, panel, deckQ);
 }
-function insertInterviewControl(section) {
-  const hero = el(".path-screen .hero"); if (!hero) return;
+function interviewHTML(section) {
   const tier = tierOf(section), awards = state.progress.awards || {};
-  const passed = awards["interview_" + section] || awards["panel_" + section];
-  const wrap = document.createElement("div"); wrap.className = "iv-cta-wrap";
-  let html = passed ? `<span class="c-chip pass">Passed</span>` : "";
-  if (tier === "gold") html += `<button class="ghost iv-cta" id="ivGoBtn">${awards["panel_" + section] ? "Panel again" : "Panel"} &rarr;</button>`;
-  else if (tier === "silver") html += `<button class="ghost iv-cta" id="ivGoBtn">Face the Interviewer &rarr;</button>`;
-  else html += `<span class="c-chip lock">Silver unlocks the Interviewer</span>`;
-  wrap.innerHTML = html; hero.appendChild(wrap);
-  const b = el("#ivGoBtn"); if (b) b.addEventListener("click", () => go("#/interview/" + section));
+  if (tier !== "gold" && tier !== "silver") return `<p>The practice interview opens after 20 questions at 70% right.</p>`;
+  const panel = tier === "gold", again = panel ? awards["panel_" + section] : awards["interview_" + section];
+  return `<button class="quiet" data-act="interview" data-k="interview">${again ? "Retake" : "Take"} the ${panel ? "panel" : "interview"}</button>`;
 }
 
 /* ---------- [C] finish() hooks: seal · verdict · awards ---------- */
@@ -10160,9 +8975,10 @@ function cBeforeFinish() {
     const g = loadGauntlet();
     if (g && !g.sealed) state.sessionXp += 40;      // seal bonus (one scored attempt/day)
   }
-  return { today, daysSinceLast, mods, interviewWon: false };
+  return { today, daysSinceLast, mods, hadDue: dueReviews().length > 0, interviewWon: false };
 }
 // Post-save: seal the gauntlet, resolve the interview, detect ledger awards.
+
 // Returns moment entries for queueMoments' extra slot.
 function cAfterSave(ctx, stats) {
   const p = state.progress;
@@ -10174,7 +8990,7 @@ function cAfterSave(ctx, stats) {
       g.sealed = true; g.score = stats.correct; g.attempt = state.deck.map((d) => d.status);
       saveGauntlet(g);
       const n = (p.history || []).filter((h) => h.section === "gauntlet").length;   // includes today's entry
-      extra.push({ tier: "gauntlet", icon: `<span class="c-seal-stamp"></span>`, title: `Gauntlet #${n} sealed`, sub: `${stats.correct}/${state.deck.length}`, play: () => sfx.seal() });
+      extra.push({ title: `Gauntlet number ${n}`, sub: "40 bonus XP", play: sfx.seal });
     }
   }
   if (state.interview) {
@@ -10183,33 +8999,22 @@ function cAfterSave(ctx, stats) {
     if (ctx.interviewWon) {
       const id = iv.panel ? ("panel_" + iv.section) : ("interview_" + iv.section);
       if (!p.awards[id]) p.awards[id] = ctx.today;
-      extra.push({ tier: "gold", icon: `<span class="moment-tier gold">Passed</span>`, title: `Passed: ${label(iv.section)}`, sub: iv.panel ? "Panel cleared." : "The interviewer is satisfied.", play: () => sfx.gold() });
+      extra.push({ art: iv.section, title: `${label(iv.section)} ${iv.panel ? "panel" : "interview"} passed`, play: sfx.gold });
     }
   }
   for (const a of checkAwards(ctx, stats))
-    extra.push({ tier: "ledger", icon: `<span class="moment-tier">Ledger</span>`, title: `Ledger: ${a.title}`, sub: a.hint, play: () => sfx.chime() });
+    extra.push({ title: a.title, sub: a.hint.replace(/\.$/, ""), play: sfx.chime });
   safeSet("sd_progress", JSON.stringify(p));   // persist awards written above
   return extra;
 }
-// Results-screen banners for the two special decks (called at the end of finish).
-function cApplyResults(ctx, stats) {
-  const result = el(".result"); if (!result) return;
-  if (state.section === "gauntlet" || state.section === "gauntlet-practice") {
-    const b = document.createElement("div"); b.className = "c-gaunt-banner";
-    if (state.section === "gauntlet-practice") b.innerHTML = `<span class="c-chip practice">practice</span> today's gauntlet is sealed`;
-    else {
-      const g = loadGauntlet(), n = (state.progress.history || []).filter((h) => h.section === "gauntlet").length;
-      b.innerHTML = `<span class="c-seal-mini"></span> Gauntlet #${n} sealed &middot; ${g ? g.score : stats.correct}/${state.deck.length}`;
-    }
-    result.insertBefore(b, result.firstChild);
-  }
+// Results sentence for the two special decks, "" for the others.
+function cVerdict(ctx) {
   if (state.interview) {
-    const b = document.createElement("div"); b.className = "c-iv-banner " + (ctx.interviewWon ? "won" : "resched");
-    b.innerHTML = ctx.interviewWon
-      ? `<span class="c-chip pass">Passed</span> ${esc(label(state.interview.section))} &middot; the interviewer is satisfied.`
-      : `We'll continue another day. Review what we covered.`;
-    result.insertBefore(b, result.firstChild);
+    const { hp } = state.interview;
+    return ctx.interviewWon ? "You passed the interview." : `Not a pass yet, ${hp} ${hp === 1 ? "point" : "points"} short.`;
   }
+  if (!state.gauntlet) return "";
+  return state.gauntlet.practice ? "Practice run, today's score stays." : "Today's scored attempt is done.";
 }
 
 /* ---------- [C] ?qa=1 debug handle (documented in qa_phaseC.mjs) ---------- */
@@ -10245,15 +9050,6 @@ if (new URLSearchParams(location.search).get("qa") === "1") {
 }
 
 /* ---------- boot ---------- */
-function syncMuteBtn() {
-  const b = el("#muteBtn");
-  if (!b) return;
-  const on = sfx.isOn();
-  b.innerHTML = ICON(on ? "soundOn" : "soundOff");
-  b.setAttribute("aria-pressed", on ? "true" : "false");
-  b.setAttribute("aria-label", on ? "Sound on" : "Sound off");
-}
-
 function syncModeBtn() {
   const b = el("#modeBtn");
   if (!b) return;
@@ -10293,7 +9089,6 @@ async function boot() {
     errorScreen("No question bank found", `Check your connection, or the question bank hasn't been built yet.${devDetail(`Run <code>python3 extract.py</code> then reload.`)}`, () => location.reload());
     return;
   }
-  state.bankInfo = `${state.index.total} questions across ${Object.keys(state.index.sections).length} sections`;   // [NAV] shown in the overflow sheet (the .foot line is gone)
   state.progress = loadProgress();
   migrateReadModulesForRename();                   // [SD] pre-rename "<mod>/README.md" read keys
   seedCoachMarksIfVeteran();                     // [E1] a non-empty history means every coach mark is pre-seen
@@ -10313,7 +9108,7 @@ async function boot() {
   const skb = el("#streakChip");                    // [E1] day chip -> streak/level/XP detail popover
   if (skb) skb.addEventListener("click", toggleStreakPop);
   const moreB = el("#moreBtn");                     // [NAV] the header's one overflow door
-  if (moreB) moreB.addEventListener("click", openMoreSheet);
+  if (moreB) moreB.addEventListener("click", toggleMore);
   // [A2] QA-only debug handle (guarded by ?qa=1): read state + call helpers headlessly.
   // Additive: merges with the [C] and [B] handles instead of clobbering them.
   if (new URLSearchParams(location.search).get("qa") === "1") {
