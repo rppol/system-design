@@ -8422,7 +8422,7 @@ let heading = null;
 new MutationObserver(() => {
   const h = el("#app h1");
   if (!h || h === heading) return;
-  document.title = `${h.innerText.replace(/\s+/g, " ").trim()} | LORA`;
+  document.title = `${(h.innerText || h.textContent).replace(/\s+/g, " ").trim()} | LORA`;
   if (heading && document.activeElement === document.body && !document.body.classList.contains("reader-open")) {
     h.tabIndex = -1;
     h.focus({ preventScroll: true });

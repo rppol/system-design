@@ -1,6 +1,6 @@
 /* LORA tokens, base, reader and Markdown. The shell and the screens are in ui.css. */
 
-/* ---------- 1. Tokens & themes ------------------------------------------ */
+/* ---------- 1. Tokens ------------------------------------------ */
 
 :root {
   color-scheme: dark;
@@ -13,12 +13,10 @@
 
   --accent: #8ab8ff;
   --accent-2: var(--accent);
-  --accent-ink: #101a30;
   --accent-text: var(--accent);
   --good: #6fce80;
   --bad: #ff8a75;
   --warn: #ffc247;
-  --warn-text: var(--warn);
   --flame: #f58a3c;
 
   /* Artwork colours. Only pictograms, marks and data use them. */
@@ -26,18 +24,15 @@
   --orange: #f58a3c; --yellow: #ffc247; --silver: #b5c1d0;
   --read: var(--sky); --next: var(--orange); --left: color-mix(in srgb, var(--muted) 60%, var(--bg));
 
---mesh-3: var(--green);
-  --door: var(--bg); --face: var(--bg);
+  --door: var(--bg);
   --glass: transparent;
-  --glass-2: color-mix(in srgb, var(--text) 8%, var(--bg));
   --glass-brd: var(--line);
   --glass-brd-hi: color-mix(in srgb, var(--text) 30%, var(--bg));
   --glass-hilite: 0 0 transparent;
   --shadow: 0 16px 48px rgba(3, 8, 20, 0.45);
-  --shadow-sm: 0 0 transparent;
 
   /* reader surface — HARD LIMIT (see game/CLAUDE.md): pitch-black #000 opaque
-     background and #ffffff pure-white prose in EVERY theme. */
+     background and #ffffff pure-white prose in both modes. */
   --rd-bg: #000000;
   --rd-bg2: rgba(255, 255, 255, 0.035);
   --rd-line: rgba(255, 255, 255, 0.09);
@@ -49,7 +44,6 @@
   --md-code-fg: #98c379;
   --md-code-brd: rgba(255, 255, 255, 0.09);
 
-  --radius: 16px;
   --radius-lg: 20px;
   --radius-sm: 12px;
 
@@ -57,13 +51,8 @@
   --fs-2xs: 0.65625rem;
   --fs-sm: 0.78125rem;
   /* UI type roles (size / leading / tracking). The reader keeps --font and --fs-*. */
-  --fs-display: clamp(1.75rem, 1.2rem + 2.2vw, 2.375rem); --lh-display: 1.1; --tr-display: -0.022em;
-  --lh-title: 1.15; --tr-title: -0.02em;
   --fs-headline: 1.25rem; --lh-headline: 1.3; --tr-headline: -0.012em;
-  --lh-section: 1.35; --tr-section: -0.01em;
   --fs-body: 1rem;
-  --lh-callout: 1.5;
-  --lh-eyebrow: 1.3; --tr-eyebrow: 0.1em;
   --font-ui: Archivo, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
@@ -89,11 +78,6 @@
      these, and because they are rem the thresholds move with the user's font
      size — raise Android's system font to 1.3x and the layout learns it has less
      room, which a px breakpoint never does. See style §22 for the full rule. */
-  --measure: 34rem;              /* minimum legible content column */
-
-  /* Bar/meter TRACK, distinct from the glass SURFACE tokens. Never use
-     --glass-2 as a track: it is near-white in light mode. */
-  --track: var(--glass-brd-hi);
 }
 
 /* Step responses: damping 1.0 / response 0.30 s, and damping 0.8 / response 0.35 s. */
@@ -223,8 +207,8 @@ button:active { transform: scale(0.98); }
 /* text selection inside the reader carries the section hue (prose stays white) */
 #reader ::selection { background: color-mix(in srgb, var(--sec-accent, var(--accent)) 30%, transparent); }
 /* ---------- 12. Markdown & code -------------------------------------------- */
-/* Prose follows the theme; code, ASCII diagrams, and Mermaid stay dark islands
-   in every theme so the One Dark tokenizer palette is always correct. */
+/* Prose follows the mode; code, ASCII diagrams, and Mermaid stay dark islands
+   in both modes so the One Dark tokenizer palette is always correct. */
 
 .md-body { color: var(--od-text); font-size: var(--rd-fs, 14.5px); line-height: 1.65; }
 .md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 { line-height: 1.3; margin: 18px 0 8px; letter-spacing: -0.01em; }
@@ -461,7 +445,7 @@ button:active { transform: scale(0.98); }
 /* keyboard focus ring for zoomable diagram triggers — One-Dark token so it reads on the black reader canvas */
 .md-body .mermaid:focus-visible, .md-body pre:has(code.diagram):focus-visible { outline: 2px solid var(--md-h2); outline-offset: 2px; }
 
-/* Mermaid diagrams: dark canvas in all themes; click to open the lightbox */
+/* Mermaid diagrams: dark canvas in both modes; click to open the lightbox */
 .md-body .mermaid {
   background: #0a0d13; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px;
   padding: 18px; margin: 14px 0; text-align: center; overflow-x: auto;
@@ -537,7 +521,7 @@ button:active { transform: scale(0.98); }
 /* Cluster (subgraph) borders — dashed blue outline, very subtle fill */
 .md-body .mermaid svg .cluster rect, .mermaid-zoom-inner svg .cluster rect { stroke-dasharray: 5 3 !important; stroke-width: 1.5px !important; }
 
-/* One Dark code token colours (fixed — code islands are dark in every theme).
+/* One Dark code token colours (fixed — code islands are dark in both modes).
    Comment/scaffolding greys lifted from #5c6370 for WCAG contrast on #0a0d13. */
 .md-body .tok-com { color: #7f848e; font-style: italic; }
 .md-body .tok-kw  { color: #c678dd; }
@@ -609,7 +593,6 @@ button:active { transform: scale(0.98); }
   main { padding-bottom: calc(40px + var(--tabbar-h)); }
   #tabbar { display: flex; }
   /* sticky quiz actions ride just above the tab bar */
-
 }
 
 /* Phone-only typography and density (unchanged threshold). */
@@ -620,7 +603,6 @@ button:active { transform: scale(0.98); }
    /* [rebrand] byline yields space on narrow viewports */
   .tab { min-width: 0; padding: 0 2px; }
   .tab span { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-
 }
 
 @media (pointer: coarse) {
@@ -630,20 +612,11 @@ button:active { transform: scale(0.98); }
   /* px ON PURPOSE: 16 is an absolute iOS threshold, not a visual size. As rem it breaks
      on any root under 16px and reintroduces the zoom-on-focus bug this line prevents. */
   /* [W3] enlarge tap targets that are mouse-sized affordances. */
-  /* Topbar and footer chrome were never in the list above, so on a phone the
-     only door to theme/sound/search/shortcuts (#moreBtn) was 37px wide, and
-     the streak, wordmark and shortcuts controls were 18-27px tall. Persistent
-     chrome is exactly what gets tapped one-handed, in motion. */
   #moreBtn { min-width: 44px; min-height: 44px; }
   #streakChip { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   #brandHome { min-height: 44px; display: inline-flex; align-items: center; }
   .codecopy { padding: 8px 12px; }
   .mm-grip { width: 32px; height: 32px; }
-  /* [perf] Scroll-path glass diet: these cards live INSIDE the scrolling
-     content, so each one re-samples and re-blurs its backdrop every frame
-     while it moves — the main scroll-jank source on phone GPUs. Fixed chrome (topbar, tabbar)
-     and transient overlays keep their glass. */
-
 }
 /* [W3] the mermaid resize grip only appears on :hover — keep it visible on touch. */
 @media (hover: none) { .md-body .mermaid .mm-grip { opacity: 0.5; } }
@@ -674,7 +647,7 @@ button:active { transform: scale(0.98); }
 /* Token overrides sit on every top-level node except the reader (and its diagram
    lightbox), so the reader computes the same values in every mode. */
 @media (prefers-reduced-transparency: reduce) {
-  :where(body > :not(#reader, .mermaid-overlay)) { --glass: var(--bg-2); --glass-2: var(--bg-2); }
+  :where(body > :not(#reader, .mermaid-overlay)) { --glass: var(--bg-2); }
   body > :not(#reader, .mermaid-overlay), body > :not(#reader, .mermaid-overlay) * {
     -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
@@ -685,7 +658,6 @@ button:active { transform: scale(0.98); }
     --glass: var(--bg-2);
     --glass-brd: color-mix(in srgb, var(--text) 40%, transparent);
     --glass-brd-hi: color-mix(in srgb, var(--text) 65%, transparent);
-    --track: var(--glass-brd-hi);
     --muted: color-mix(in srgb, var(--text) 82%, var(--bg));
     --faint: color-mix(in srgb, var(--text) 68%, var(--bg));
   }
@@ -716,24 +688,6 @@ button:active { transform: scale(0.98); }
 
 /* ---------- [D] Coach ---------- */
 
-/* ============================================================================
-   [C] PHASE C — Gauntlet · Codex · Skyline · Ledger · Interviewer
-   Tokens only (theme-aware); gold matches .tier.gold (#fbbf24 / #ffe08a).
-   Moments reuse main's .moment overlay — only the icon add-ons live here.
-   All motion is auto-disabled by the prefers-reduced-motion block above.
-   ========================================================================== */
-
-/* ---- [C] gauntlet card + banners ---- */
-
-/* ---- [C] chips ---- */
-
-/* ==========================================================================
-   [E2] PHASE E2 — Insights · Command palette · Mobile tab bar · Beauty
-   Token-only colors (every value flows from :root / [data-theme]); all motion is
-   REDUCED-gated by the global prefers-reduced-motion rule (view transitions gate
-   in JS via vt()'s !REDUCED() check).
-   ========================================================================== */
-
 /* ---------- Mobile bottom tab bar (< 47rem only) ------------------------ */
 .tabbar {
   display: none;   /* the < 47rem media query flips this to flex */
@@ -751,58 +705,12 @@ button:active { transform: scale(0.98); }
 .tab.active { color: var(--accent-text); }
 .tab:active { background: var(--glass); }
 
-/* ============================================================================
-   16. [NAV] Shell — rail, bottom bar, sub-nav, breadcrumb
-   Five destinations own all twelve routes; the same five on every viewport.
-   Every value below is a token: the eight themes are pure token swaps and
-   light mode is a token override block, so a literal breaks one of ten
-   combinations. --track (not --glass-2) is the bar/meter track — see §1.
-   ========================================================================== */
-
 /* --- bottom bar (< 47rem) ------------------------------------------------ */
 body.nav-hidden #tabbar { display: none !important; }
 @media (max-width: 46.99rem) {
   body.nav-hidden main { padding-bottom: 40px; }
-
 }
 .tab { min-height: 46px; }
 
-/* --- secondary button (the calm sibling of .cta) ------------------------- */
-
-/* ---------- 18. [NAV] Practice ------------------------------------------- */
-
-/* ============================================================================
-   22. [NAV] Sizing rule — NOTHING IS SIZED TO A DEVICE
-   Every layout decision derives from available space, input type and
-   orientation. Read this before adding a media query.
-
-   1. Name the content quantity, then derive the threshold from it. The two
-      named breakpoints are the ONLY ones:
-        --bp-rail   47rem  = --rail-w (13rem) + --measure (34rem)
-                             "a rail and a legible column both fit"
-        --bp-split  46rem  = the container query on .td-grid
-      Plus one density threshold at 40rem for phone typography. Was SEVEN px thresholds — 420, 520, 639, 640, 899,
-      899.98, 900 — whose near-duplicate pairs were the signature of numbers
-      chosen to dodge device widths rather than derived from content.
-   2. The operands are rem ON PURPOSE. The type scale is already rem; when every
-      threshold was px, raising Android's system font to 1.3x grew the text while
-      the breakpoints stayed put, so the layout still believed it had room it no
-      longer had. That contradiction is the reason for this section.
-   3. Prefer @container to @media for anything inside a pane or card — the rail
-      and the reader's three panes make the content box far narrower than the
-      viewport, and a media query cannot see that.
-   4. Let intrinsic sizing work: repeat(auto-fit, minmax(min(100%, N), 1fr)),
-      clamp(), min()/max()/fit-content. Not a column count per breakpoint.
-   5. Branch on INPUT for ergonomics — (pointer: coarse) sets the 44px floor,
-      (hover: hover) gates hover-only affordances. Never infer touch from width:
-      Android tablets and touch laptops are wide AND coarse.
-   6. Never hide content by width alone. Truncate, wrap, or reflow.
-   7. dvh/svh/lvh, never a bare vh.
-   8. Target minimums (--rail-w-collapsed: 3.75rem = 44px) and env(safe-area-*)
-      are the only absolute quantities allowed. Both come from ergonomics, not
-      from a screen.
-
-   The model to copy is already in this codebase: diagram auto-flip does not
-   guess, it measures the available width with a ResizeObserver and re-renders
-   (mmChartDirective, _mmRO). Layout works the same way.
-   ========================================================================== */
+/* Two breakpoints, both in rem so they follow the text size: 47rem for the header links,
+   and a container query inside the reader. Touch rules use (pointer: coarse), not width. */
