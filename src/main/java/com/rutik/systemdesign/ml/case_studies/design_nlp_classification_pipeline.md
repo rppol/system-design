@@ -638,7 +638,7 @@ The cascade (TF-IDF+LR → DistilBERT → LLM) achieves 0.89 macro F1 at 8ms ave
 xychart-beta
     title "Macro F1 by Model and Cascade"
     x-axis ["TF-IDF+LR", "DistilBERT", "BERT-base", "LLM few-shot", "Cascade"]
-    y-axis "Macro F1" 0.8 --> 0.92
+    y-axis "Macro F1" 0 --> 1
     bar [0.82, 0.88, 0.90, 0.85, 0.89]
 ```
 

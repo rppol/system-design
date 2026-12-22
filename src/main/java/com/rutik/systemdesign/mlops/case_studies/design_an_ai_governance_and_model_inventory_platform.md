@@ -648,8 +648,8 @@ xychart-beta
     title "Periodic review hours per month, month 12 cliff vs planned"
     x-axis [m6, m7, m8, m9, m10, m11, m12, m13]
     y-axis "Validator hours" 0 --> 7000
-    bar [248, 248, 248, 248, 248, 248, 6728, 248]
-    line [1016, 1200, 1200, 1200, 1200, 1200, 1200, 248]
+    bar "due-date load" [248, 248, 248, 248, 248, 248, 6728, 248]
+    line "planned load" [1016, 1200, 1200, 1200, 1200, 1200, 1200, 248]
 ```
 
 Bars are the due-date load; the line is the planned load under the 1,200-hour cap.

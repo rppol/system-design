@@ -332,8 +332,8 @@ xychart-beta
     title "1,000 x 1 KB writes/s for a month, us-east-1 list price"
     x-axis ["10%", "20%", "30%", "40%", "50%", "70%", "90%"]
     y-axis "USD per month" 0 --> 5000
-    line [4745, 2373, 1582, 1186, 949, 678, 527]
-    line [1643, 1643, 1643, 1643, 1643, 1643, 1643]
+    line "provisioned" [4745, 2373, 1582, 1186, 949, 678, 527]
+    line "on-demand" [1643, 1643, 1643, 1643, 1643, 1643, 1643]
 ```
 
 The falling line is provisioned capacity at the given average utilization (WCUs = 1,000 /

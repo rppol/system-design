@@ -277,9 +277,9 @@ xychart-beta
     title "Support chat, weekday, replicas needed vs provisioned"
     x-axis "Hour (Europe/Berlin)" [0, 2, 4, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22]
     y-axis "Replicas (TP=2, 7 req/s each)" 0 --> 12
-    bar [2, 2, 2, 4, 7, 9, 10, 10, 10, 9, 8, 6, 4, 3]
-    line [2, 2, 2, 3, 5, 7, 9, 10, 10, 10, 9, 7, 5, 3]
-    line [2, 2, 2, 4, 10, 10, 10, 10, 10, 10, 10, 10, 6, 3]
+    bar "needed" [2, 2, 2, 4, 7, 9, 10, 10, 10, 9, 8, 6, 4, 3]
+    line "reactive fleet" [2, 2, 2, 3, 5, 7, 9, 10, 10, 10, 9, 7, 5, 3]
+    line "with cron floor" [2, 2, 2, 4, 10, 10, 10, 10, 10, 10, 10, 10, 6, 3]
 ```
 
 Bars are replicas needed (demand x 1.25 burst factor / 7). The lower line is a reactive fleet that

@@ -429,8 +429,8 @@ xychart-beta
     title "Five-year cost: doing nothing (bars) vs. Project Confluence (line)"
     x-axis [Y1, Y2, Y3, Y4, Y5]
     y-axis "Annual cost, dollars" 0 --> 3500000
-    bar [1655000, 1935000, 2271000, 2674200, 3158040]
-    line [2555000, 2367500, 610000, 610000, 610000]
+    bar "status quo" [1655000, 1935000, 2271000, 2674200, 3158040]
+    line "Project Confluence" [2555000, 2367500, 610000, 610000, 610000]
 ```
 
 *Caption: the bars are the status-quo cost, compounding at PipeStream's 20% growth rate;

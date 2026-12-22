@@ -272,8 +272,8 @@ xychart-beta
     title "Saturating vs linear (bars are a schematic shape, not a benchmark)"
     x-axis "max_wait_ms" [0, 2, 5, 10, 20]
     y-axis "multiplier (x)  /  added ms" 0 --> 25
-    bar [1, 4, 7, 11, 15]
-    line [0, 2, 5, 10, 20]
+    bar "throughput (schematic)" [1, 4, 7, 11, 15]
+    line "added P99 latency" [0, 2, 5, 10, 20]
 ```
 
 Read the two series differently, because only one of them is a real quantity. The **line** is exact by construction: added P99 latency equals `max_wait`, since that is the longest a request can sit in the queue. The **bars** are a schematic of the *shape* — throughput saturates — and the specific multipliers are not attributable to any benchmark; the real values depend on arrival rate, model, and batch-size cap, so measure them on your own service. What the picture is for is the divergence: a saturating curve crossed with a linear one, which is why `max_wait` should be capped near 20% of the P99 budget. Beyond the knee you buy latency without buying throughput.

@@ -109,8 +109,8 @@ xychart-beta
     title "Llama-3-70B on 2x H100: KV per request (bars) vs 20GB headroom (line)"
     x-axis ["8K context", "32K context", "128K context"]
     y-axis "GB" 0 --> 45
-    bar [2.56, 10.24, 40.96]
-    line [20, 20, 20]
+    bar "KV per request" [2.56, 10.24, 40.96]
+    line "headroom" [20, 20, 20]
 ```
 
 Llama-3-70B's 140GB of BF16 weights already need 2×H100 (160GB), leaving only 20GB of headroom for KV cache — the flat line. Against it: 8K context (2.56GB/request) fits `20/2.56 ≈ 7` concurrent requests, 32K (10.24GB) fits `≈ 1`, and a single 128K request (40.96GB) does not fit at all without eviction/quantization/sharing. This is why a "128K context window" marketing number and "128K context window that 10 users can use concurrently" are completely different engineering problems.

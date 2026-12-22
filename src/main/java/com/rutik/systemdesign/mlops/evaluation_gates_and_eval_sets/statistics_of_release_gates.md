@@ -153,7 +153,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ci@{ icon: "logos:github-actions", form: "square", label: "Gate run<br/>3 arms, same items", pos: "b", h: 44 }
+    ci("Gate run<br/>3 arms, same items")
     cls("Classify<br/>pass, fail, infra error")
     inv(["INVALID<br/>infra above 2%"])
     pair("Paired counts<br/>b, c per slice")
@@ -228,9 +228,9 @@ xychart-beta
     title "P(pass) by true delta, 2,400 items"
     x-axis "true delta (pp)" ["-3", "-2.5", "-2", "-1.5", "-1", "-0.5", "0", "+0.5", "+1"]
     y-axis "P(pass)" 0 --> 1
-    line [0.00, 0.01, 0.03, 0.07, 0.17, 0.31, 0.50, 0.69, 0.83]
-    line [0.00, 0.00, 0.00, 0.01, 0.05, 0.22, 0.53, 0.83, 0.97]
-    line [0.00, 0.00, 0.00, 0.00, 0.05, 0.41, 0.88, 1.00, 1.00]
+    line "vs stored champion" [0.00, 0.01, 0.03, 0.07, 0.17, 0.31, 0.50, 0.69, 0.83]
+    line "paired NI, 8% discordant" [0.00, 0.00, 0.00, 0.01, 0.05, 0.22, 0.53, 0.83, 0.97]
+    line "paired NI, 3% discordant" [0.00, 0.00, 0.00, 0.00, 0.05, 0.41, 0.88, 1.00, 1.00]
 ```
 
 The flat curve is "challenger at least stored champion" (unpaired, standard error 1.03 points at

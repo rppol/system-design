@@ -226,8 +226,8 @@ xychart-beta
     title "A/A delta per run vs the 5 percent effect you want to detect"
     x-axis "A/A run pair" [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     y-axis "Measured delta, percent" -8 --> 8
-    bar [2.1, -4.4, 5.9, -1.2, 3.8, -6.1, 0.4, 4.7, -3.3, 6.4, -2.0, 1.5]
-    line [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+    bar "A/A delta" [2.1, -4.4, 5.9, -1.2, 3.8, -6.1, 0.4, 4.7, -3.3, 6.4, -2.0, 1.5]
+    line "5% regression to catch" [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
 ```
 
 *Twelve A/A comparisons on a shared CI runner: identical code both sides, so every bar is

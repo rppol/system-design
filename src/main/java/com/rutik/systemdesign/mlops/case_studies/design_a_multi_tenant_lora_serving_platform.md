@@ -684,8 +684,8 @@ xychart-beta
     title "b8 campaign: GPUs per pool by week"
     x-axis ["wk0", "wk1", "wk2", "wk3", "wk4", "wk6", "wk8", "wk12"]
     y-axis "GPUs" 0 --> 110
-    line [102, 102, 60, 30, 12, 6, 2, 0]
-    line [0, 24, 52, 80, 96, 100, 102, 102]
+    line "old pool" [102, 102, 60, 30, 12, 6, 2, 0]
+    line "new pool" [0, 24, 52, 80, 96, 100, 102, 102]
 ```
 
 The first line is the old pool, the second the new one. The overlap from week 1 to week 4 is

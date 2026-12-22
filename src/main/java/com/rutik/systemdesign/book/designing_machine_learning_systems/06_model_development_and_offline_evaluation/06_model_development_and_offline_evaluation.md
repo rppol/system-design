@@ -685,8 +685,8 @@ xychart-beta
     title "Calibration curve — predicted probability vs observed frequency"
     x-axis "Predicted probability (binned)" [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
     y-axis "Observed frequency" 0 --> 1
-    line [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
-    line [0.04, 0.10, 0.17, 0.27, 0.40, 0.55, 0.70, 0.84, 0.95]
+    line "perfect calibration" [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+    line "overconfident model" [0.04, 0.10, 0.17, 0.27, 0.40, 0.55, 0.70, 0.84, 0.95]
 ```
 
 Caption: the straight diagonal is perfect calibration (predicted 70% actually happens 70% of the

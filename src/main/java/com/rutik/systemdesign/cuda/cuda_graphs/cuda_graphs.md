@@ -675,8 +675,8 @@ xychart-beta
     title "CPU overhead per iteration: eager launches vs graph replay (us)"
     x-axis ["N=10", "N=25", "N=50", "N=100"]
     y-axis "CPU overhead (microseconds)" 0 --> 800
-    bar [75, 188, 375, 750]
-    line [8, 8, 8, 8]
+    bar "eager launches" [75, 188, 375, 750]
+    line "graph replay" [8, 8, 8, 8]
 ```
 
 The bars (eager, ~5-10us per kernel) grow linearly with kernel count N; the

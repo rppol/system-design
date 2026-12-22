@@ -429,9 +429,9 @@ xychart-beta
     title "Soft-margin SVM: sweeping C trades margin width for training fit"
     x-axis "C (log scale)" [0.01, 0.1, 1, 10, 100]
     y-axis "error / normalized margin width" 0 --> 1
-    line [0.28, 0.15, 0.08, 0.03, 0.01]
-    line [0.30, 0.18, 0.12, 0.16, 0.24]
-    line [1.0, 0.72, 0.5, 0.32, 0.2]
+    line "training error" [0.28, 0.15, 0.08, 0.03, 0.01]
+    line "test error" [0.30, 0.18, 0.12, 0.16, 0.24]
+    line "margin width" [1.0, 0.72, 0.5, 0.32, 0.2]
 ```
 
 Three curves versus C: training error (top-to-bottom monotone decrease), test error

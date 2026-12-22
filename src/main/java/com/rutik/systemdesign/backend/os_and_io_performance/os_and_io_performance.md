@@ -317,8 +317,8 @@ xychart-beta
     title "CPU consumed per 10ms slice, cpu.max = 400000 100000 (4 cores)"
     x-axis ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]
     y-axis "core-milliseconds consumed in the slice" 0 --> 90
-    bar [80, 80, 80, 80, 80, 0, 0, 0, 0, 0]
-    bar [40, 40, 40, 40, 40, 40, 40, 40, 40, 40]
+    bar "8 threads" [80, 80, 80, 80, 80, 0, 0, 0, 0, 0]
+    bar "4 threads" [40, 40, 40, 40, 40, 40, 40, 40, 40, 40]
 ```
 
 *Both series consume exactly 400 core-milliseconds over the 100 ms period — identical total CPU, identical average utilization, both exactly at the 4-core limit. The first is 8 runnable threads burning 8 core-ms per wall-ms: it exhausts the period's entire quota in 50 ms and is then **frozen for the remaining 50 ms**. The second is 4 threads at 4 core-ms per wall-ms, which paces exactly to the quota and never throttles. Thread count, not CPU consumption, decides whether a pod stalls.*

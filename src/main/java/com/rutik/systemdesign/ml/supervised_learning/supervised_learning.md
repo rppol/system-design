@@ -227,9 +227,9 @@ xychart-beta
     title "Bias-Variance Tradeoff vs Model Complexity"
     x-axis "Model complexity (simple to complex)" [1, 2, 3, 4, 5, 6, 7]
     y-axis "Expected test error" 0 --> 50
-    line [40, 25, 15, 9, 5, 3, 2]
-    line [2, 3, 5, 9, 16, 26, 40]
-    line [47, 33, 25, 23, 26, 34, 47]
+    line "bias²" [40, 25, 15, 9, 5, 3, 2]
+    line "variance" [2, 3, 5, 9, 16, 26, 40]
+    line "total error" [47, 33, 25, 23, 26, 34, 47]
 ```
 
 Three curves: Bias² (falling — complex models underfit less), Variance (rising — complex

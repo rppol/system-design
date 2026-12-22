@@ -1187,8 +1187,8 @@ xychart-beta
     title "Recompute probability as TTL nears expiry"
     x-axis ["TTL 100%", "75%", "50%", "25%", "10%", "0% expiry"]
     y-axis "P(this request recomputes)" 0 --> 100
-    line [2, 5, 15, 35, 65, 100]
-    bar [0, 0, 0, 0, 0, 100]
+    line "XFetch" [2, 5, 15, 35, 65, 100]
+    bar "mutex" [0, 0, 0, 0, 0, 100]
 ```
 
 *Illustrative shape, not measured data: XFetch's recompute probability (line) climbs smoothly

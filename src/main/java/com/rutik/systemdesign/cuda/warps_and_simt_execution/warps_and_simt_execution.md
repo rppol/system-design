@@ -679,8 +679,8 @@ xychart-beta
     title "Checkerboard vs. warp-aligned: Nsight Compute metrics"
     x-axis ["Warp exec eff", "Branch eff", "Duration (us, inv)"]
     y-axis "Percent (duration inverted to 100=fastest)" 0 --> 100
-    bar "checkerboardKernel" [50.1, 50.0, 52.9]
     bar "warpAlignedKernel" [99.8, 100.0, 100.0]
+    bar "checkerboardKernel" [50.1, 50.0, 52.9]
 ```
 
 Caption: warp and branch efficiency roughly double while duration (plotted inverted, so taller = faster) nearly doubles in the other direction — the same 2x the ASCII lockstep diagram in §5 predicts for a 2-way divergence.

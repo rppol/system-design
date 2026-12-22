@@ -75,7 +75,7 @@ On `--bg`, `--text` and `--muted` pass WCAG AA in all modes, as do `--faint`, `-
 
 ## Typography
 
-Archivo is a local variable font, `assets/fonts/archivo.woff2`. The UI uses it at normal width. Weight and size show rank. Use the monospace stack `--mono` only for code.
+Archivo is a local variable font, `assets/fonts/archivo.woff2`. The arrows, Greek and maths signs that it does not have come from `assets/fonts/symbols.woff2`, a subset of Inter and Noto Sans Math, under the same family name. The UI uses it at normal width. Weight and size show rank. Use the monospace stack `--mono` only for code.
 
 | Role | Size | Weight | Line height |
 |---|---|---|---|
@@ -226,6 +226,18 @@ These rules are fixed in all modes:
 - A table has row lines only. A code name in a cell does not split.
 - A code block or table that scrolls sideways shows a light edge until the end.
 - The back-to-top button hides on scroll down, with the bars.
+- A diagram has no box. It starts at the left edge of the text, in the UI font, on the reader ground.
+- A node of a flowchart is a picture with a white name under it or at its right side. It has no box. The picture is a scene from `scripts/diagrams/scenes.js`, a Phosphor duotone icon or a product logo, in the colour of the node.
+- The hues are blue `#5fb2f5`, green `#58c987`, orange `#ff9550`, gold `#ffc94d`, purple `#a18cff`, red `#ff6f91` and teal `#54cfc4`. A node without a colour uses `#a9b8d6`.
+- A node without a picture is a small dot. A decision without a picture is a small diamond. A short value, such as `7`, stands inside a circle.
+- A name is 15px at weight 560. The lines below it are 13px in `#9aa7bf`.
+- A link is a 2px line in `#66748f` with round corners, 1.6px in a sequence diagram. Its arrow head is brighter, `#aab7d0`. Links that part from one node or meet at one node share a line.
+- The text of a link is 13px in `#c4cede`. It stands on the line, in a gap of the line. It stands beside the line only when the line has no room. In a sequence diagram it stands above the line.
+- Nodes that have the same neighbours stand in the order of the source. Names in one row are at least 16px apart, and texts of links at least 12px.
+- A group has a faint fill, `#0b0f17` or `#131a26`, a grey title and no edge.
+- A class box and an actor are a dark tint of one hue with a 1px edge. `tint()` in `scripts/diagrams/kit.js` mixes them.
+- Chart marks and coloured group titles have the same hues, without a tint. Text inside a bar is `#000000`.
+- Diagram text is never under 11px. A drawing that is wider than the column scrolls sideways.
 - The pane is `min(58%, 760px)` wide, and the user can drag its edge. It takes the full width on a phone.
 
 A shell change must not touch `.md-body`. The bars around the prose follow the shell rules with `#ffffff` text, `#a0a9ba` muted text and `#262a32` lines. The module list is closed by default. The contents show as a thin rail with one tick for each section. On a phone the bars hide on scroll down.

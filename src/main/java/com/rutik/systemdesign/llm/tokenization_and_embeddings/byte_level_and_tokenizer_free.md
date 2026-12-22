@@ -162,14 +162,14 @@ xychart-beta
     title "Self-attention FLOPs vs. document size (same content, three encodings)"
     x-axis ["512", "1024", "2048", "4096", "8192 BPE-tokens"]
     y-axis "Attention FLOPs (relative, billions)" 0 --> 9000
-    line [2.15, 8.59, 34.36, 137.44, 549.76]
-    line [34.36, 137.44, 549.76, 2199.02, 8796.09]
-    line [1.70, 6.78, 27.14, 108.60, 434.40]
+    line "BPE tokens" [2.15, 8.59, 34.36, 137.44, 549.76]
+    line "naive bytes" [34.36, 137.44, 549.76, 2199.02, 8796.09]
+    line "patched bytes" [1.70, 6.78, 27.14, 108.60, 434.40]
 ```
 
-Bottom line: BPE-token baseline (2048 attention positions for a 2048-token document). Middle line:
+Middle line: BPE-token baseline (2048 attention positions for a 2048-token document). Top line:
 naive byte-level attention with no patching — the same document is ~4x more bytes, and attention
-cost is quadratic, so FLOPs are ~16x higher at every point. Top-looking-but-actually-lowest line at
+cost is quadratic, so FLOPs are ~16x higher at every point. Bottom line at
 each x: entropy-patched bytes at BLT's measured ~4.5-bytes/patch average — this lands *below* the
 token baseline (~21% fewer attention FLOPs), because the average patch is slightly larger than
 BPE's own ~4-bytes/token fertility. Patching does not merely fix the byte penalty — at BLT's

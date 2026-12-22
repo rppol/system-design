@@ -30,8 +30,9 @@ Browser (index.html + app.js + style.css + sw.js)
    GET  questions/tech.json        Technologies screen index (+ tech_index.json knowledge bank)
    GET  case_questions/<section>.json  case-study reader quiz pool
    GET  graph/<section>.json       prerequisite edges for the Learning Path (optional)
-   GET  diagrams/<key>.mmz         pre-rendered Mermaid SVG (gzipped JSON)
-   GET  vendor/icons-<pack>.json   iconify packs, only when the Mermaid engine loads
+   GET  diagrams/<key>.mmz         diagram drawings, one view per column width (gzipped JSON)
+   GET  diagrams/sizes/<section>.json  view sizes, so the page keeps the room before a drawing loads
+   GET  vendor/icons-tech.json     product logos, with the first tool list on the Tech screen
    GET  ../<section>/<module>/…md  raw repo Markdown, rendered in the in-app reader
    localStorage  sd_progress       ← streak · XP · mastery · SM-2 review schedule · history
 ```
@@ -104,7 +105,9 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
   section's modules and case studies by sub-topic. All of these are in the **View** menu.
 - **Technologies** (`#/tech`): Tools and Tradeoffs tabs, shelves, a subject filter, and
   role facets, from `questions/tech.json` and `tech_index.json`.
-- **Light, dark and OLED mode**, in the More menu. OLED is dark mode on a pure black ground.
+- **Settings menu** in the header: light, dark or OLED mode (dark mode on a pure black ground), sound,
+  linked topics below a topic in Study (hidden by default), the guess before reading, and the
+  "How sure are you?" step.
 
 ### The learning engine
 
@@ -160,11 +163,9 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
 
 - **Dive deeper** — every revealed answer opens its exact source module beside the quiz.
 - **One Dark surface** — code gets IntelliJ-style highlighting; ASCII §5 diagrams get
-  alignment-safe colouring; **Mermaid** fences render from build-time SVGs
-  (`diagrams/<key>.mmz`), and the pinned `mermaid@11.16.0` engine loads only for a fence
-  with no pre-rendered asset (flowchart, sequence, state, xychart, pie, quadrant,
-  timeline, sankey), fitted to the column.
-  Authored diagrams follow four style rules — **colour every node**, **horizontal-first**
+  alignment-safe colouring; **Mermaid** fences show as drawings that our own code made at
+  build time (`diagrams/<key>.mmz`), in the layout that fits the column.
+  Authored diagrams follow four style rules: **colour every node**, **horizontal-first**
   (`LR`), **no spillover text**, **rounded corners** (see the authoring contract below).
 - **Evaluate me** — every module page ends with a "Quiz this topic" launcher.
 - **Section identity + masthead** — each section has an accent hue + glyph
@@ -248,7 +249,9 @@ numerals, and no emojis.
 | `sd_mode` | `quiz` \| `flash` (flashcard self-grade). |
 | `sd_deck_len` | Session length `5` \| `10` \| `20`. |
 | `sd_mute` | Sound on/off. |
-| `sd_prime_opt` | Count of "just read" opt-outs; 3 stops the prime offer. |
+| `sd_prime_opt` | Count of "just read" opt-outs; 3 stops the prime offer. Settings writes `0` or `3`. |
+| `sd_ask_sure` | `"0"` skips the "How sure are you?" step, so an answer has no `conf`. |
+| `sd_linked` | `"1"` shows the linked topics below a topic in Study. |
 | `sd_cm_<id>` | First-run coach marks seen (`first_question`/`first_combo`/`first_results`/`first_cards`). |
 | `sd_reader_fs` / `sd_reader_full` / `sd_reader_toc` / `sd_reader_modules` / `sd_reader_w` / `sd_modules_w` / `sd_toc_w` | Reader font size, fullscreen, TOC/module-tree open state, pane/sidebar widths. |
 | `sd_reader_font` / `sd_reader_measure` / `sd_reader_dropcap` / `sd_reader_recall` / `sd_reader_scroll` | Reader typography (serif, measure, drop-cap), think-first answers pref (`"1"` hidden = default), per-path scroll-resume map. |
@@ -299,12 +302,12 @@ python3 extract.py     # re-run after editing ANY module's Q&A, then reload the 
   `@id  Label` area header. `--strict` fails on a gap either way.
 - Mermaid fences are valid only in study section files, never in `game/` or `CLAUDE.md`.
 - **Mermaid diagram style rules (owner-set 2026-07-07) — all four, every diagram:**
-  (1) **Colour every node** with the One-Dark `classDef` palette, semantic-by-role — the
-  reader's grey auto-tint is only a fallback for legacy diagrams, not the target.
+  (1) **Colour every node** with the One-Dark `classDef` palette, semantic-by-role. An
+  uncoloured node is drawn in neutral navy.
   (2) **Horizontal-first** — default `flowchart LR`; `TD`/`TB` only for genuinely vertical
   hierarchies/lifecycles or when `LR` would overflow (then `subgraph`s).
   (3) **No spillover text** — short labels, wrap long ones with `<br/>`.
-  (4) **Rounded corners** — the reader rounds every box; use rounded shapes
+  (4) **Rounded corners**: the drawing rounds every box; use rounded shapes
   `(label)`/`([label])` for GitHub parity. Full detail: root `CLAUDE.md` → "Mermaid
   Diagrams" and the `/mermaid-diagrams` skill.
 
@@ -324,8 +327,8 @@ python3 extract.py     # re-run after editing ANY module's Q&A, then reload the 
 | `questions/`, `graph/` | Generated data, gitignored; Pages CI rebuilds both on every deploy (locally: `bash scripts/build_banks.sh`). |
 | `case_questions/` | Case-study reader quiz pools (generated). |
 | `tech_index.json` | Technology knowledge bank (generated). |
-| `diagrams/` | Pre-rendered Mermaid `.mmz` (generated by `scripts/build_diagrams.mjs`). |
-| `vendor/` | Iconify icon packs (generated by `scripts/build_icons.mjs`); the APK build also adds `mermaid.min.js` to its asset copy. |
+| `diagrams/` | Diagram drawings and their sizes (generated by `scripts/build_diagrams.mjs`). |
+| `vendor/` | Icons and logos (generated by `scripts/build_icons.mjs`). |
 
 ---
 
@@ -334,9 +337,8 @@ python3 extract.py     # re-run after editing ANY module's Q&A, then reload the 
 LORA also ships as a fully-offline, sideloadable Android APK — a raw-WebView
 wrapper (no Capacitor/frameworks) built by `scripts/build_android_assets.sh`,
 which mirrors the whole repo (every section's Markdown + freshly regenerated
-question banks/graphs) plus a vendored `mermaid@11.16.0` UMD build into the
-app's assets, plus the pre-rendered diagram assets (`game/diagrams/*.mmz`) and icon
-packs. The CI smoke test accepts an APK of 15-200 MiB.
+question banks/graphs) into the app's assets, plus the diagram drawings
+(`game/diagrams/`) and the icons. The CI smoke test accepts an APK of 15-200 MiB.
 `.github/workflows/android-apk.yml` builds and publishes a signed GitHub
 Release on **every push to `main`, newest push wins** (builds are
 cancel-in-progress, so a burst of commits yields one release for the last of
@@ -344,19 +346,15 @@ them and the release numbering skips; green-skip if any signing secret is
 absent). It also `node --check`s the SPA before building and smoke-tests the
 assembled APK: required entries (including `paths.json` and `tech.json`), a
 parseable shipped `app.js`, graph count equal to the section count, bank count
-equal to sections + 3, at least 3,000 pre-rendered `.mmz` diagrams, an unstamped
+equal to sections + 3, one drawing for each diagram key, no diagram engine, an unstamped
 `sw.js`, and a size in the 15-200 MiB window, so a white-screen build cannot reach the stable download at
 `releases/latest/download/systemdesign-daily.apk`.
 
-Three seams in `app.js` are the only places behavior forks from the Pages
-build. Two are gated on `IS_APK` (`location.hostname ===
-"appassets.androidplatform.net"`); the third is feature-detected on the
-injected bridge object, which is the more honest test since it is the bridge,
-not the hostname, that the code needs:
+Two seams in `app.js` are the only places behavior forks from the Pages
+build. The first is gated on `IS_APK` (`location.hostname ===
+"appassets.androidplatform.net"`). The second is feature-detected on the
+injected bridge object, because the code needs the bridge, not the hostname:
 
-- **Vendored Mermaid loader** — `_loadMermaidModule()` injects the bundled
-  `vendor/mermaid.min.js` UMD script instead of the jsDelivr ESM import, since
-  the CDN is unreachable offline.
 - **Service worker skipped** — `registerServiceWorker()` returns early in the
   APK; every asset is already local and SW registration would just fail noisily
   against the WebView's asset loader.
@@ -368,7 +366,7 @@ not the hostname, that the code needs:
   `true` so a failed write cannot suppress the backup nudge.
 
 The `html.is-apk` class (stamped on `<html>` by `MainActivity.onPageFinished`) is
-a wrapper-injected, presentation-only CSS hook — not a fourth `app.js` seam:
+a wrapper-injected, presentation-only CSS hook, not a third `app.js` seam:
 app.js logic never branches on it. In the reader it only hides the close button,
 because the system Back gesture closes the page.
 

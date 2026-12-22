@@ -902,7 +902,6 @@ xychart-beta
     title "GC cycles per second vs allocations per event"
     x-axis ["map any (47)", "typed json (12)", "json v2 (3)", "scanner (0)"]
     y-axis "GC cycles per second" 0 --> 4
-    bar [3.4, 0.98, 0.42, 0.31]
     line [3.4, 0.98, 0.42, 0.31]
 ```
 

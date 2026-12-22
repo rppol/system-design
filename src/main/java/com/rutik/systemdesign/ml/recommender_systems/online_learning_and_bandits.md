@@ -346,8 +346,8 @@ xychart-beta
     title "Cumulative regret vs time — eps-greedy (linear) vs UCB/Thompson (sublinear)"
     x-axis "Time step t (thousands)" [1, 10, 20, 40, 80, 100]
     y-axis "Cumulative regret (clicks lost)" 0 --> 300
-    line [3, 30, 60, 120, 240, 300]
-    line [35, 46, 50, 53, 56, 58]
+    line "fixed epsilon-greedy" [3, 30, 60, 120, 240, 300]
+    line "UCB / Thompson" [35, 46, 50, 53, 56, 58]
 ```
 
 The steep line is fixed-epsilon exploration at the 0.003 clicks/step toll computed in

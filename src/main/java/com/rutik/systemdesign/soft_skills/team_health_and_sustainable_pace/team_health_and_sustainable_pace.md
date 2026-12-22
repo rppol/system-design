@@ -131,7 +131,7 @@ xychart-beta
     title "Weekly output vs. weekly hours worked (illustrative, after Pencavel 2015)"
     x-axis ["40h", "49h", "56h", "63h", "70h"]
     y-axis "Relative weekly output" 90 --> 135
-    bar [100, 122, 130, 129, 131]
+    line [100, 122, 130, 129, 131]
 ```
 
 Illustrative curve, not the literal historical data — it shows the *shape* of Stanford

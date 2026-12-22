@@ -557,8 +557,8 @@ xychart-beta
     title "Same imbalanced classifier: ROC vs PR"
     x-axis "Recall (or FPR)" 0 --> 1
     y-axis "Precision (or TPR)" 0 --> 1
-    line [0.05, 0.6, 0.78, 0.86, 0.91, 0.95, 0.98]
-    line [0.95, 0.7, 0.5, 0.38, 0.28, 0.18, 0.1]
+    line "ROC curve" [0.05, 0.6, 0.78, 0.86, 0.91, 0.95, 0.98]
+    line "PR curve" [0.95, 0.7, 0.5, 0.38, 0.28, 0.18, 0.1]
 ```
 
 Caption: the upper line is the ROC curve (TPR vs FPR) hugging the top-left — looks excellent; the lower line is the PR curve (precision vs recall) collapsing as recall rises — the honest picture for a rare positive. When positives are rare, trust PR, not ROC-AUC.

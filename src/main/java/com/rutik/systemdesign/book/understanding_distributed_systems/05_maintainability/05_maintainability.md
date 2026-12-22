@@ -1082,8 +1082,8 @@ xychart-beta
     title "Error budget remaining over a 30-day window (%)"
     x-axis ["day 0", "day 5", "day 10", "day 15", "day 20", "day 25", "day 30"]
     y-axis "Budget remaining (%)" 0 --> 100
-    line [100, 100, 100, 40, 5, 5, 5]
-    line [100, 90, 80, 68, 55, 40, 28]
+    line "fast burn" [100, 100, 100, 40, 5, 5, 5]
+    line "slow burn" [100, 90, 80, 68, 55, 40, 28]
 ```
 
 Caption: the steep line is a **fast burn** — an acute outage around day 15 spends most of the budget

@@ -4,12 +4,15 @@
   "type": "module",
   "description": "CI-only build tooling for the LORA game (Mermaid pre-rendering, icon-pack bundling, render checks). The app itself ships as hand-authored static files with no runtime dependencies.",
   "scripts": {
+    "test": "node --test scripts/diagrams/test/*.test.mjs",
     "build:diagrams": "node scripts/build_diagrams.mjs"
   },
   "devDependencies": {
     "@iconify-json/logos": "^1.2.11",
     "@iconify-json/lucide": "^1.2.164",
+    "@iconify-json/ph": "^1.2.2",
     "@iconify-json/simple-icons": "^1.2.91",
+    "elkjs": "0.12.2",
     "mermaid": "11.16.0",
     "puppeteer": "^23.10.4"
   }

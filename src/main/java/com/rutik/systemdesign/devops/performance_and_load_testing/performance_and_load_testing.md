@@ -696,8 +696,8 @@ xychart-beta
     title "DB Connections Requested vs Aurora Cap (30 pods)"
     x-axis ["Broken (pool=50)", "Fixed (pool=25)"]
     y-axis "Connections requested" 0 --> 1600
-    bar [1500, 750]
-    line [1000, 1000]
+    bar "connections requested" [1500, 750]
+    line "Aurora cap" [1000, 1000]
 ```
 30 pods × 50 connections = 1,500 blows through Aurora's 1,000-connection cap (line), which is what actually triggered the cascading 500s; 30 × 25 = 750 stays safely under it, with RDS Proxy multiplexing added on top for further headroom.
 

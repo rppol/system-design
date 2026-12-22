@@ -312,9 +312,9 @@ xychart-beta
     title "Annual cost in $M by useful GPU-hours (thousands)"
     x-axis [100, 250, 500, 1000, 2000, 4000]
     y-axis "Annual cost ($M)" 0 --> 30
-    line [3.96, 4.49, 5.39, 7.17, 10.74, 17.89]
-    line [2.48, 3.06, 4.02, 5.95, 9.79, 17.48]
-    line [1.29, 2.34, 4.07, 7.54, 14.49, 28.38]
+    line "build" [3.96, 4.49, 5.39, 7.17, 10.74, 17.89]
+    line "assemble" [2.48, 3.06, 4.02, 5.95, 9.79, 17.48]
+    line "buy" [1.29, 2.34, 4.07, 7.54, 14.49, 28.38]
 ```
 
 Three lines from the model in §6.2: build (starts at 3.96), assemble (starts at 2.48) and buy

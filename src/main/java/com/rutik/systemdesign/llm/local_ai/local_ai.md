@@ -354,8 +354,8 @@ xychart-beta
     title "Qwen 3.8 27B BF16 decode, tok/s: ceiling bars, measured line"
     x-axis ["M3 Ultra 819 GB/s", "M5 Ultra 1.2 TB/s"]
     y-axis "tok/s" 0 --> 25
-    bar [15.2, 22.2]
-    line [12.46, 19.69]
+    bar "ceiling" [15.2, 22.2]
+    line "measured" [12.46, 19.69]
 ```
 
 The ceiling is bandwidth divided by about 54 GB of BF16 weights. Apple's measured MLX numbers

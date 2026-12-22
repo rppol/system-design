@@ -741,8 +741,8 @@ xychart-beta
     title "GNN depth: neighborhood reach vs embedding usefulness"
     x-axis "Number of message-passing layers K" [1, 2, 3, 4, 5]
     y-axis "Relative usefulness" 0 --> 10
-    bar [5, 9, 8, 4, 2]
-    line [2, 4, 6, 8, 9]
+    bar "embedding usefulness" [5, 9, 8, 4, 2]
+    line "hop reach" [2, 4, 6, 8, 9]
 ```
 
 Caption: the bar is embedding usefulness, peaking at `K=2–3` where the model sees the

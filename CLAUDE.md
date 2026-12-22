@@ -440,36 +440,49 @@ volumes. Keep ASCII only for constraint grids/masks, alignment-critical layout
 maps, and vector geometry, which Mermaid cannot draw.
 
 **Four style rules (owner-set 2026-07-07) — every Mermaid diagram must satisfy all four:**
-(1) **Colour every node** with the One-Dark `classDef` palette, semantic-by-role — the
-reader's grey auto-tint is a fallback for legacy diagrams, not the target.
+(1) **Colour every node** with the One-Dark `classDef` palette, semantic-by-role. The
+app gives the picture of the node its own shade of that hue. A node without a class is grey.
 (2) **Horizontal-first** — default to `flowchart LR`; use `TD`/`TB` only for genuinely
 vertical hierarchies/lifecycles or when an `LR` row would overflow (then use `subgraph`s).
-(3) **No spillover text** — short labels, wrap with `<br/>`; don't rely on the reader's
-auto-widen of under-measured boxes.
-(4) **Rounded corners** — the reader rounds every box; for GitHub parity prefer rounded node
+(3) **No spillover text**: short labels, wrap with `<br/>`. The app wraps a long label,
+but GitHub does not.
+(4) **Rounded corners**: the app draws no boxes in a flowchart. For GitHub prefer rounded node
 shapes `(label)`/`([label])`, and never hand-set a light fill or a square-corner override.
 
 **`\n` in a node label is NOT a bug — do not sweep it (tested 2026-08-04).** `<br/>` is the
 house style under rule 3, but **3,381 existing labels use a literal `\n`** instead (ml 1305,
 llm 1068, spring 417, java 327, cuda 264). An audit agent flagged these as possibly
-rendering the literal escape. They do not: rendered through the pinned `mermaid@11.16.0`
-with the repo's exact config (`htmlLabels: false`), `\n` and `<br/>` produce the same label
-text and **neither leaves a `\n` anywhere in the SVG**. Use `<br/>` in new diagrams for
+rendering the literal escape. They do not: `\n` and `<br/>` produce the same label
+text on GitHub and in the app, and **neither leaves a `\n` anywhere in the SVG**. Use `<br/>` in new diagrams for
 consistency; never open a mass rewrite of the existing ones, and do not re-flag this.
 
 **Product logos (icon nodes) — owner-set 2026-07-24.** A node standing for a **concrete
 product or service** (S3, Lambda, Kafka, Redis, PostgreSQL, Kubernetes, PyTorch, …)
 should render its **real logo** via a Mermaid icon node:
-`n@{ icon: "logos:aws-s3", form: "square", label: "S3", pos: "b", h: 44 }` (or an
-`architecture-beta` diagram for a pure deployment topology). Icons come from the
-**bundled** iconify `logos` pack (`game/vendor/icons-<name>.json`, built by
-`scripts/build_icons.mjs`, registered offline — never the iconify CDN) and bake into the
-pre-rendered `.mmz`. Rules: (a) **every icon node MUST carry a text `label`** — GitHub
+`n@{ icon: "logos:aws-s3", form: "square", label: "S3", pos: "b", h: 44 }`. The build
+takes the logo from the iconify `logos` or `simple-icons` pack and puts it in the drawing. A
+plain node whose label names a product in `scripts/diagrams/logos.js` gets that logo too.
+Do not use `architecture-beta`: no drawer supports it. Rules: (a) **every icon node MUST carry a text `label`**: GitHub
 does not register icon packs, so on GitHub the icon degrades to a placeholder but the
 label still reads; (b) icons are for **concrete products only** — conceptual boxes
 ("Rate limiter", "Read path") keep the One-Dark `classDef` palette; (c) find the id in
-the pack (2091 `logos:` ids, all 64 `aws-*` services) — an unknown id degrades to a
-placeholder. This is additive to the four rules above, not a replacement.
+the pack (2091 `logos:` ids, all 64 `aws-*` services), an unknown id fails
+the build. This is additive to the four rules above, not a replacement.
+
+**Pictures (owner-set 2026-12).** The app draws each flowchart node as a picture with its
+name, without a box. GitHub shows the plain Mermaid boxes. The pictures are in
+`scripts/diagrams/pictures/<section>.json`, keyed by a hash of the Mermaid text:
+
+- `"gear"` is a Phosphor icon, `"scene:cache"` is one of our own scenes in
+  `scripts/diagrams/scenes.js`, and `"-"` is a plain dot.
+- The logo of a known product wins over the picture. `"=scene:cache"` shows the picture and
+  not the logo.
+- The same part always has the same scene: `scene:server`, `scene:cache`, `scene:worker`,
+  `scene:queue` and so on. Use a scene before an icon.
+- A changed flowchart has a new key. Run `node scripts/check_render.mjs FILE.md`, and move
+  the entry to the key that it prints. An entry without a block fails the build.
+
+The text of a link stands on its line, so keep it to a few words.
 
 **Skill:** run `/mermaid-diagrams` (at `.claude/skills/mermaid-diagrams/`) before
 authoring or converting any diagram. The skill contains the full decision table
@@ -486,26 +499,20 @@ ordering, `data-processed`, square brackets inside labels).
 `src/main/java/com/rutik/systemdesign/<section>/`). Do not add mermaid fences to
 CLAUDE.md files, skill files, or the `game/` tooling directory.
 
-**The game reader renders Mermaid** (`game/app.js` → `renderMermaid()`) from build-time SVGs
-in `game/diagrams/<key>.mmz`; the pinned engine (CDN on Pages, vendored UMD on the APK)
-loads only for a fence with no pre-rendered asset. GitHub renders mermaid fences natively.
+**The app does not run Mermaid.** `scripts/build_diagrams.mjs` parses the fence and draws it
+with our own code in `scripts/diagrams/`, once for each column width (358, 588 and 900px).
+The reader mounts the view that fits. GitHub renders the same fence with its own Mermaid, so a
+fence must work in both. Do not add a per-diagram workaround for either: fix the drawer.
+The rules of the drawings are in `game/CLAUDE.md`.
 
-**Reader post-processing is already wired** — `renderMermaid()`/`mmRenderNode()`
-round ALL diagram boxes (flowchart nodes, sequence actors/notes, frames, timeline
-periods — chart data marks exempt; Mermaid has no border-radius themeVariable),
-match the sequence renderer's measurement fonts to the display font AND widen
-under-measured note/actor rects so text never spills onto the canvas, color
-`<marker>` arrowheads blue (they ignore `lineColor` themeVariable — SVG `<defs>`
-elements must be patched via `setAttribute`), make edge label backgrounds
-transparent, and add a fit-to-width button on any diagram that overflows its
-column (auto re-fits when sidebars collapse/expand). Do not add per-diagram
-workarounds; these are handled globally.
+**Charts:** give each series a name when there is more than one (`line "p99" [..]`), start a
+bar axis at zero, and do not draw the same data two times.
 
 ### A fence that does not parse FAILS THE BUILD (owner-set 2026-07-30)
 
-`scripts/build_diagrams.mjs` pre-renders every fence to `game/diagrams/<hash>.mmz`
-and now **exits 1 on any parse failure**, taking both Pages and the APK red. It used
-to exit 0 on the theory that the reader live-renders a failed fence anyway — which
+`scripts/build_diagrams.mjs` draws every fence to `game/diagrams/<key>.mmz` and **exits 1
+on any fence that Mermaid or our drawers cannot draw**, taking both Pages and the APK red.
+An earlier version exited 0, which
 hid **20 broken diagrams across 8 sections**, each shipping as a raw-source blob to
 anyone offline or on the APK. Do not restore the non-blocking behaviour.
 
@@ -514,8 +521,8 @@ them. GitHub silently shows a broken fence as an error box, so "it looked fine i
 diff" proves nothing:
 
 ```bash
-npm ci                                             # once — Puppeteer + pinned mermaid
-node scripts/check_render.mjs <absolute-file.md>   # exit 0 = every fence renders
+npm ci                                             # once: Puppeteer + pinned mermaid parser
+node scripts/check_render.mjs <absolute-file.md>   # exit 0 = every fence is drawn, with no fault
 ```
 
 **The traps that caused all 20.** Every one of these is a *silent* parse failure — the
@@ -548,9 +555,9 @@ silently dropped from the game or renders wrong. These rules are derived from
 `game/CLAUDE.md` — do not contradict them.
 
 - **Android APK exception:** the game also ships as an offline-sideloadable APK
-  (see `android/README.md`). Three APK seams in `game/app.js` are the ONLY
-  APK-conditional branches: two gated on `IS_APK` (vendored Mermaid UMD loader, skipped
-  service-worker registration; keyed on the `appassets.androidplatform.net` hostname) and
+  (see `android/README.md`). Two APK seams in `game/app.js` are the ONLY
+  APK-conditional branches: one gated on `IS_APK` (skipped service-worker registration;
+  keyed on the `appassets.androidplatform.net` hostname) and
   the `SDAndroid.saveBackup` export bridge, feature-detected on `window.SDAndroid`. The
   Pages build must stay byte-identical outside them.
 
@@ -755,21 +762,14 @@ silently dropped from the game or renders wrong. These rules are derived from
 
 ### Mermaid render rules (so diagrams draw in the reader)
 
-- The reader renders every ```` ```mermaid ```` fence from its pre-rendered `.mmz`
-  (engine fallback: pinned `mermaid@11.16.0`) (flowchart, sequenceDiagram,
-  stateDiagram-v2, xychart-beta, pie, quadrantChart, timeline, sankey-beta). A fence with
-  no asset and no reachable engine shows its raw source.
+- The build draws flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, xychart-beta,
+  pie, quadrantChart, timeline, sankey-beta and gantt. Another type fails the build.
 - **Flowcharts: colour EVERY node** with the One-Dark `classDef` block (from
-  `/mermaid-diagrams`), semantic-by-role — that is the standard (owner-set 2026-07-07).
-  The reader's grey auto-tint fills **only** the nodes you leave unstyled, assigning
-  One-Dark hues in node order (`mmTintPlain`, `app.js`) — authored colours are always
-  respected, so it degrades **per node**, never all-or-nothing and never a flat-grey
-  bail. Colour every node anyway: the auto-tint's order-based hues are semantically
-  arbitrary and can collide with your authored ones (an auto-blue box beside your
-  authored-blue box), so hand-colouring every node is the only way each colour *means*
-  something. Also **horizontal-first**
-  (`flowchart LR` default), **short labels** (no spillover — wrap with `<br/>`), and
-  **rounded shapes** (the reader rounds every box; use `(label)`/`([label])` for GitHub parity).
+  `/mermaid-diagrams`), semantic-by-role. That is the standard (owner-set 2026-07-07). A
+  node without a class is grey, so its colour has no meaning. Give each node a picture (see
+  "Mermaid Diagrams"). Also
+  **horizontal-first** (`flowchart LR` default), **short labels** and **rounded shapes**.
+  The app can turn a flowchart to fit the screen, so do not write "on the left" in a caption.
 - The reader surface is **pitch-black One-Dark in every theme** — never hand-set a
   light background or theme-tinted colors inside a diagram.
 - Mermaid fences are valid **only** in study section files (`<section>/…`) — never

@@ -200,8 +200,8 @@ xychart-beta
     title "p99 by commit -- a 6 percent step hidden inside 4 percent noise"
     x-axis "Commit index" [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39]
     y-axis "p99 latency, ms" 90 --> 125
-    line [101, 99, 103, 98, 102, 100, 97, 104, 100, 99, 102, 101, 98, 103, 100, 101, 99, 102, 100, 98]
-    line [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 106, 106, 106, 106, 106, 106, 106, 106, 106, 106]
+    line "raw p99" [101, 99, 103, 98, 102, 100, 97, 104, 100, 99, 102, 101, 98, 103, 100, 101, 99, 102, 100, 98]
+    line "change-point fit" [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 106, 106, 106, 106, 106, 106, 106, 106, 106, 106]
 ```
 
 *The jagged line is the raw measurement, which happens to be flat here so the second line

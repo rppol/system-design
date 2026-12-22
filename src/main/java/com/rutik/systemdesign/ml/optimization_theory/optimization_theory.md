@@ -392,10 +392,10 @@ xychart-beta
     title "Optimizer convergence — training loss vs step"
     x-axis "Training step" [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
     y-axis "Training loss" 0 --> 5
-    line [5.0, 4.4, 3.9, 3.5, 3.2, 2.95, 2.75, 2.6, 2.5, 2.42, 2.38]
-    line [5.0, 3.9, 3.1, 2.55, 2.15, 1.9, 1.72, 1.6, 1.52, 1.47, 1.44]
-    line [5.0, 3.6, 2.7, 2.1, 1.7, 1.45, 1.3, 1.2, 1.14, 1.1, 1.08]
-    line [5.0, 3.2, 2.2, 1.6, 1.25, 1.05, 0.92, 0.85, 0.81, 0.79, 0.78]
+    line "SGD" [5.0, 4.4, 3.9, 3.5, 3.2, 2.95, 2.75, 2.6, 2.5, 2.42, 2.38]
+    line "momentum" [5.0, 3.9, 3.1, 2.55, 2.15, 1.9, 1.72, 1.6, 1.52, 1.47, 1.44]
+    line "RMSProp" [5.0, 3.6, 2.7, 2.1, 1.7, 1.45, 1.3, 1.2, 1.14, 1.1, 1.08]
+    line "Adam" [5.0, 3.2, 2.2, 1.6, 1.25, 1.05, 0.92, 0.85, 0.81, 0.79, 0.78]
 ```
 
 All four optimizers start at loss 5.0 (arbitrary units). Top to bottom at step
@@ -412,9 +412,9 @@ xychart-beta
     title "Learning-rate schedules — lr vs training step"
     x-axis "Training progress (% of steps)" [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
     y-axis "Learning rate (×1e-4)" 0 --> 3.2
-    line [3.0, 3.0, 3.0, 1.5, 1.5, 1.5, 0.75, 0.75, 0.75, 0.37, 0.37]
-    line [3.0, 2.93, 2.74, 2.44, 2.07, 1.65, 1.23, 0.86, 0.56, 0.37, 0.3]
-    line [0, 3.0, 2.92, 2.68, 2.33, 1.89, 1.42, 0.98, 0.62, 0.38, 0.3]
+    line "step decay" [3.0, 3.0, 3.0, 1.5, 1.5, 1.5, 0.75, 0.75, 0.75, 0.37, 0.37]
+    line "cosine" [3.0, 2.93, 2.74, 2.44, 2.07, 1.65, 1.23, 0.86, 0.56, 0.37, 0.3]
+    line "warmup + cosine" [0, 3.0, 2.92, 2.68, 2.33, 1.89, 1.42, 0.98, 0.62, 0.38, 0.3]
 ```
 
 Step decay (the staircase) holds the rate flat then cuts it by gamma at fixed
@@ -432,8 +432,8 @@ xychart-beta
     title "Convex vs non-convex loss landscape (1-D slice)"
     x-axis "Parameter theta" [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]
     y-axis "Loss" 0 --> 4.5
-    line [4.25, 2.9, 1.85, 1.1, 0.65, 0.5, 0.65, 1.1, 1.85, 2.9, 4.25]
-    line [3.8, 2.3, 3.0, 2.75, 2.65, 2.6, 2.5, 1.6, 0.7, 0.4, 1.5]
+    line "convex" [4.25, 2.9, 1.85, 1.1, 0.65, 0.5, 0.65, 1.1, 1.85, 2.9, 4.25]
+    line "non-convex" [3.8, 2.3, 3.0, 2.75, 2.65, 2.6, 2.5, 1.6, 0.7, 0.4, 1.5]
 ```
 
 The convex curve (logistic regression) is a single bowl with one global minimum

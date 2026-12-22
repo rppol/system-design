@@ -519,8 +519,8 @@ xychart-beta
     title "Relative iteration speed vs. peak-performance ceiling by layer (qualitative, 0-100 scale)"
     x-axis ["cuBLAS/cuDNN", "Triton", "CUTLASS", "CUDA C++", "Raw PTX/SASS"]
     y-axis "Score (0-100)" 0 --> 100
-    bar "Iteration speed" [95, 85, 45, 30, 10]
     bar "Peak-perf ceiling" [90, 85, 98, 92, 100]
+    bar "Iteration speed" [95, 85, 45, 30, 10]
 ```
 
 cuBLAS/cuDNN is fastest to use but only for shapes/fusions the library already

@@ -362,8 +362,8 @@ xychart-beta
     title "DDP scaling: ideal linear (line) vs measured throughput (bars)"
     x-axis "Number of GPUs" [1, 8, 16, 32, 64]
     y-axis "Throughput (x single-GPU)" 0 --> 64
-    bar [1, 7.6, 14.8, 28.5, 54]
-    line [1, 8, 16, 32, 64]
+    bar "measured" [1, 7.6, 14.8, 28.5, 54]
+    line "ideal linear" [1, 8, 16, 32, 64]
 ```
 
 The straight line is perfect linear scaling; the bars are realistic measured throughput. The gap widens with scale because AllReduce communication grows with GPU count — the reason well-tuned DDP lands at ~90-95% efficiency and why communication, not compute, is the scaling bottleneck.
@@ -435,8 +435,8 @@ xychart-beta
     title "Per-GPU memory, 7B model, Adam mixed precision, 8-way sharding"
     x-axis "Strategy" ["DDP", "ZeRO-1", "ZeRO-2", "ZeRO-3 / FSDP"]
     y-axis "GB per GPU" 0 --> 120
-    bar [112, 40, 26, 14]
-    line [80, 80, 80, 80]
+    bar "per-GPU memory" [112, 40, 26, 14]
+    line "A100 80 GB" [80, 80, 80, 80]
 ```
 
 DDP replicates all ~16 bytes/param (params + grads + fp32 master + Adam m/v) = 112 GB, which does not fit under the 80 GB A100 ceiling (the flat line); ZeRO-1 shards optimizer state, ZeRO-2 adds gradients, and ZeRO-3/FSDP shards everything down to ~14 GB — each stage trading more communication for less resident memory.

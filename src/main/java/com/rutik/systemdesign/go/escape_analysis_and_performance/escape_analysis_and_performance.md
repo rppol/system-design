@@ -249,8 +249,8 @@ xychart-beta
     title "Allocations per ingest request, before and after"
     x-axis ["json decode", "log line", "key build", "response", "total"]
     y-axis "allocs/op" 0 --> 40
-    bar [14, 9, 6, 6, 35]
-    bar [4, 0, 0, 1, 5]
+    bar "before" [14, 9, 6, 6, 35]
+    bar "after" [4, 0, 0, 1, 5]
 ```
 
 These are the numbers from the case study in §14: 35 allocations per request down to 5, which moved GC

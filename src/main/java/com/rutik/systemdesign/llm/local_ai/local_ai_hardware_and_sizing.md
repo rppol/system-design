@@ -173,8 +173,8 @@ xychart-beta
     title "llama.cpp decode tok/s: DGX Spark bars, M2 Ultra line"
     x-axis ["gpt-oss-20b", "gpt-oss-120b", "Qwen3-Coder-30B", "Qwen2.5-Coder-7B", "Gemma-3-4B QAT", "GLM-4.7-Flash"]
     y-axis "tok/s" 0 --> 140
-    bar [83.4, 58.7, 61.1, 29.4, 81.1, 48.7]
-    line [130.0, 85.6, 79.0, 79.7, 134.3, 59.6]
+    bar "DGX Spark" [83.4, 58.7, 61.1, 29.4, 81.1, 48.7]
+    line "M2 Ultra" [130.0, 85.6, 79.0, 79.7, 134.3, 59.6]
 ```
 
 Decode follows bandwidth: the 800 GB/s M2 Ultra wins every model, by the widest margin (2.7x) on the

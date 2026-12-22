@@ -70,7 +70,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    C(["Clients<br/>Web / Mobile App"]) --> GW@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
+    C(["Clients<br/>Web / Mobile App"]) --> GW("API Gateway")
     GW --> SS("Search Service<br/>read path §4.4")
     GW --> BS("Booking Service<br/>write path / saga §4.2-4.3")
     SS -.->|"cache-aside"| CACHE@{ icon: "logos:redis", form: "square", label: "Search Cache<br/>TTL 30-120s", pos: "b", h: 44 }

@@ -143,8 +143,8 @@ xychart-beta
     title "Learned Q vs true value across the action range — behavior policy concentrated near 0"
     x-axis "Action (e.g. price offset)" [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0]
     y-axis "Value" -2 --> 12
-    line [1.0, 3.5, 5.8, 6.2, 3.0, 0.5]
-    line [9.5, 4.0, 5.9, 6.3, 3.9, 11.0]
+    line "true value" [1.0, 3.5, 5.8, 6.2, 3.0, 0.5]
+    line "learned Q" [9.5, 4.0, 5.9, 6.3, 3.9, 11.0]
 ```
 
 The flat line is the true value of each action; it peaks near 0.2 and tapers off, exactly what a sane reward surface looks like. The spiking line is an *unconstrained* Q-network trained on logs from a behavior policy that rarely visited the extremes (std ~0.3 around 0) — at the two actions the data barely covers, `-1.0` and `1.0`, the network's own generalization error becomes a confident, wrong peak. Nothing in ordinary TD learning tells the network these two numbers are less trustworthy than the well-supported middle three; greedy policy improvement reads the spike as "this is clearly the best action" and ships a policy that has never once been validated there. CQL's regularizer and IQL's in-sample constraint (§4.2, §6) exist specifically to flatten spikes like these back toward the data-supported line.

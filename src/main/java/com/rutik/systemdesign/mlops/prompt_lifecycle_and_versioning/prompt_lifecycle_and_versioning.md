@@ -166,7 +166,7 @@ flowchart LR
     gate -->|pass| reg[("Registry<br/>v15 immutable<br/>hash 7f3a")]
     gate -->|fail| reject("Rejected<br/>no version")
     reg --> alias("Alias move<br/>staging, canary")
-    alias --> ld@{ icon: "logos:launchdarkly-icon", form: "square", label: "Rollout flag<br/>per conversation", pos: "b", h: 44 }
+    alias --> ld("Rollout flag<br/>per conversation")
     ld --> app("App pods<br/>cache TTL 60 s")
     app --> llm@{ icon: "logos:anthropic-icon", form: "square", label: "Pinned snapshot", pos: "b", h: 44 }
     app -.-> drift("Drift check<br/>deployed vs registry")

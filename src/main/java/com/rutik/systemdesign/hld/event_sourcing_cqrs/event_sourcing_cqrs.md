@@ -713,8 +713,8 @@ flowchart LR
     Events(Event Stream)
 
     CustStatus(Customer Order Status<br/>Redis / PostgreSQL<br/>p99 under 5ms)
-    Fulfillment@{ icon: "logos:postgresql", form: "square", label: "Warehouse Fulfillment<br/>p99 under 50ms", pos: "b", h: 44 }
-    Revenue@{ icon: "logos:elasticsearch", form: "square", label: "Finance Revenue<br/>30s lag OK", pos: "b", h: 44 }
+    Fulfillment("Warehouse Fulfillment<br/>p99 under 50ms")
+    Revenue("Finance Revenue<br/>30s lag OK")
 
     Events -->|"OrderPlaced, OrderShipped,<br/>OrderDelivered, OrderCancelled"| CustStatus
     Events -->|"InventoryReserved,<br/>PaymentConfirmed"| Fulfillment

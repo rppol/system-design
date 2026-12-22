@@ -255,9 +255,9 @@ xychart-beta
     title "Live heap climbing under GOGC=100 against a 900 MiB soft limit"
     x-axis ["t0", "t1", "t2", "t3", "t4", "t5", "t6"]
     y-axis "MiB of runtime-managed memory" 0 --> 1100
-    line [600, 640, 700, 780, 860, 890, 895]
-    line [300, 320, 350, 390, 430, 460, 480]
-    line [900, 900, 900, 900, 900, 900, 900]
+    line "heap peak target" [600, 640, 700, 780, 860, 890, 895]
+    line "live heap" [300, 320, 350, 390, 430, 460, 480]
+    line "GOMEMLIMIT" [900, 900, 900, 900, 900, 900, 900]
 ```
 
 The lower line is the live heap, the upper line is the peak the pacer aims for, and the flat line is

@@ -222,8 +222,8 @@ xychart-beta
     title "Illustrative error shape only - not a published benchmark"
     x-axis [Seasonal-naive, Tuned-LightGBM, Zero-shot-TSFM, Fine-tuned-TSFM]
     y-axis "Volume-weighted error (illustrative, lower is better)" 0 --> 100
-    bar [58, 22, 55, 38]
-    bar [62, 68, 24, 26]
+    bar "head SKUs" [58, 22, 55, 38]
+    bar "sparse tail" [62, 68, 24, 26]
 ```
 
 The two bars are the shape described in the Pitfall 1 war story (§10) — the first series is the 200

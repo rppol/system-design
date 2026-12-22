@@ -226,7 +226,6 @@ xychart-beta
     title "Daily cost of staleness plus refresh, C = 6000 USD, k = 120 USD per day per day of age"
     x-axis "Refresh interval (days)" [3, 5, 7, 10, 14, 21, 30]
     y-axis "USD per day" 0 --> 2400
-    bar [2180, 1500, 1277, 1200, 1269, 1546, 2000]
     line [2180, 1500, 1277, 1200, 1269, 1546, 2000]
 ```
 

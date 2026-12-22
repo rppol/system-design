@@ -190,8 +190,8 @@ xychart-beta
     title "One request: bars = share of cost (%), line = share of tokens (%)"
     x-axis ["Uncached input", "Cached input", "Visible output", "Reasoning"]
     y-axis "Percent" 0 --> 60
-    bar [23.1, 4.6, 20.2, 52.0]
-    line [27.6, 55.2, 4.8, 12.4]
+    bar "share of cost" [23.1, 4.6, 20.2, 52.0]
+    line "share of tokens" [27.6, 55.2, 4.8, 12.4]
 ```
 
 The request from §6.1: 6,000 input tokens (4,000 cached), 350 visible output tokens and 900 reasoning
@@ -205,8 +205,8 @@ xychart-beta
     title "US cents per call vs volume (1x = 4.56M calls per month)"
     x-axis ["1x", "2x", "5x", "10x", "20x"]
     y-axis "US cents per call" 0 --> 2.5
-    line [1.73, 1.73, 1.73, 1.73, 1.73]
-    line [1.92, 0.96, 0.60, 0.47, 0.40]
+    line "API" [1.73, 1.73, 1.73, 1.73, 1.73]
+    line "self-hosted" [1.92, 0.96, 0.60, 0.47, 0.40]
 ```
 
 The flat line is the API at $0.0173 per call. The falling line is the self-hosted fleet from §6.4:

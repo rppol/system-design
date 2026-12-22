@@ -207,7 +207,7 @@ flowchart LR
     FeedSvc --> Merger((Feed Merger<br/>pull users))
     Merger --> PostSvc(Post Service<br/>fetch post details)
 
-    Gateway@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
+    Gateway("API Gateway")
     ZSet@{ icon: "logos:redis", form: "square", label: "Redis ZSet<br/>feed:uid", pos: "b", h: 44 }
 
     class Client io

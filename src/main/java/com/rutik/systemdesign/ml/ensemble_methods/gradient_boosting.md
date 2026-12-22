@@ -547,7 +547,7 @@ xychart-beta
     title "Validation AUC: small learning rate + more trees generalises better"
     x-axis "learning rate / trees" ["0.5 / 50", "0.1 / 200", "0.05 / 500", "0.01 / 2000"]
     y-axis "Validation AUC" 0.88 --> 0.95
-    bar [0.91, 0.93, 0.94, 0.94]
+    line [0.91, 0.93, 0.94, 0.94]
 ```
 
 Shrinkage and tree count trade off directly. A big step (η=0.5) with few trees overshoots and overfits; halving the rate and multiplying the tree count buys better generalization — up to a plateau where more trees stop helping. This is why the recipe is "set η small, set n_estimators high, and let early stopping pick the count."
@@ -559,8 +559,8 @@ xychart-beta
     title "Train vs validation loss — early stopping halts at the val minimum"
     x-axis "Boosting rounds" [50, 100, 200, 300, 400, 500]
     y-axis "Log loss (deviance)" 0.20 --> 0.52
-    line [0.48, 0.40, 0.32, 0.27, 0.24, 0.22]
-    line [0.50, 0.43, 0.36, 0.37, 0.40, 0.44]
+    line "train loss" [0.48, 0.40, 0.32, 0.27, 0.24, 0.22]
+    line "validation loss" [0.50, 0.43, 0.36, 0.37, 0.40, 0.44]
 ```
 
 The lower line (train loss) falls monotonically toward zero as trees keep memorizing; the upper line (validation loss) bottoms out around round 200 and then rises as the model overfits. Early stopping monitors that upper curve and halts at its minimum — the extra 300 rounds only hurt.

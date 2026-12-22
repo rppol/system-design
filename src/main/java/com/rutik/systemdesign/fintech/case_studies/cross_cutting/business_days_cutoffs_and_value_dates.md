@@ -160,7 +160,7 @@ A funds-transfer business day starts at 9:00 p.m. ET on the preceding calendar d
 xychart-beta
     title "Frankfurt minus New York, hours, 2026"
     x-axis ["Jan", "Mar 1", "Mar 16", "Apr 6", "Jul", "Oct 1", "Oct 28", "Nov 4", "Dec"]
-    y-axis "hours" 4 --> 7
+    y-axis "hours" 0 --> 7
     bar [6, 6, 5, 6, 6, 6, 5, 6, 6]
 ```
 

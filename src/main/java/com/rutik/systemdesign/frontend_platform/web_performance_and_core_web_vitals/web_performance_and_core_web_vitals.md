@@ -155,8 +155,8 @@ xychart-beta
     title "INP by percentile for one origin, 28-day CrUX window"
     x-axis ["p50", "p75", "p90", "p95", "p99"]
     y-axis "INP in milliseconds" 0 --> 900
-    bar [96, 480, 690, 780, 860]
-    line [200, 200, 200, 200, 200]
+    bar "INP" [96, 480, 690, 780, 860]
+    line "good threshold" [200, 200, 200, 200, 200]
 ```
 
 Bars are the origin's INP distribution, the flat line the 200ms good threshold. The p50 of 96ms is
@@ -959,8 +959,8 @@ xychart-beta
     title "Field p75 as a percentage of each metric good threshold, before then after"
     x-axis ["LCP", "INP", "CLS", "TTFB", "FCP"]
     y-axis "Percent of the good threshold" 0 --> 300
-    bar [168, 240, 280, 144, 133]
-    bar [72, 73, 20, 69, 50]
+    bar "before" [168, 240, 280, 144, 133]
+    bar "after" [72, 73, 20, 69, 50]
 ```
 
 Each pair is one metric as a percentage of its own good threshold — first bar before, second after,

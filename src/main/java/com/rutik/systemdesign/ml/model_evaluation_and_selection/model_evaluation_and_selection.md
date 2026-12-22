@@ -286,8 +286,8 @@ xychart-beta
     title "ROC Curve — TPR vs FPR"
     x-axis "False Positive Rate" 0 --> 1
     y-axis "True Positive Rate" 0 --> 1
-    line [0, 0.45, 0.65, 0.78, 0.86, 0.91, 0.94, 0.96, 0.98, 0.99, 1.0]
-    line [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    line "model" [0, 0.45, 0.65, 0.78, 0.86, 0.91, 0.94, 0.96, 0.98, 0.99, 1.0]
+    line "random baseline" [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 ```
 
 The upper curve is the model; the straight diagonal is the random baseline (AUC-ROC = 0.5). AUC-ROC is the area under the model curve — the probability it ranks a random positive above a random negative — and the curve bowing toward the top-left is what a high AUC looks like.
@@ -297,8 +297,8 @@ xychart-beta
     title "Precision-Recall Curve (5% positive prevalence)"
     x-axis "Recall" 0 --> 1
     y-axis "Precision" 0 --> 1
-    line [1.0, 0.97, 0.93, 0.88, 0.82, 0.75, 0.66, 0.55, 0.42, 0.25, 0.05]
-    line [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]
+    line "model" [1.0, 0.97, 0.93, 0.88, 0.82, 0.75, 0.66, 0.55, 0.42, 0.25, 0.05]
+    line "prevalence baseline" [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]
 ```
 
 Precision starts near 1.0 and decays toward the positive prevalence (the flat line at 0.05). The model curve staying high as recall grows is exactly what a large AUC-PR measures — the reason AUC-PR is preferred over AUC-ROC below 5% positives.
@@ -358,8 +358,8 @@ xychart-beta
     title "Precision and Recall vs Decision Threshold"
     x-axis "Decision threshold" 0 --> 1
     y-axis "Precision / Recall" 0 --> 1
-    line [0.10, 0.20, 0.34, 0.48, 0.60, 0.71, 0.80, 0.87, 0.93, 0.97, 1.0]
-    line [1.0, 0.99, 0.97, 0.93, 0.88, 0.80, 0.68, 0.53, 0.36, 0.18, 0.0]
+    line "precision" [0.10, 0.20, 0.34, 0.48, 0.60, 0.71, 0.80, 0.87, 0.93, 0.97, 1.0]
+    line "recall" [1.0, 0.99, 0.97, 0.93, 0.88, 0.80, 0.68, 0.53, 0.36, 0.18, 0.0]
 ```
 
 The rising line is precision, the falling line is recall: raising the threshold trades recall away for precision. To meet the case study's regulatory 90%-recall constraint you slide left to a low threshold and read off the precision there — exactly how the loan-default operating point is chosen.
@@ -371,9 +371,9 @@ xychart-beta
     title "Bias-Variance Tradeoff — Error vs Model Complexity"
     x-axis "Model complexity: simple to complex" 1 --> 10
     y-axis "Error" 0 --> 1
-    line [0.80, 0.55, 0.38, 0.26, 0.18, 0.13, 0.10, 0.08, 0.07, 0.06]
-    line [0.05, 0.07, 0.10, 0.14, 0.20, 0.28, 0.38, 0.50, 0.64, 0.80]
-    line [0.90, 0.67, 0.53, 0.45, 0.43, 0.46, 0.53, 0.63, 0.76, 0.91]
+    line "bias" [0.80, 0.55, 0.38, 0.26, 0.18, 0.13, 0.10, 0.08, 0.07, 0.06]
+    line "variance" [0.05, 0.07, 0.10, 0.14, 0.20, 0.28, 0.38, 0.50, 0.64, 0.80]
+    line "total error" [0.90, 0.67, 0.53, 0.45, 0.43, 0.46, 0.53, 0.63, 0.76, 0.91]
 ```
 
 Bias (the falling line) shrinks and variance (the rising line) grows with complexity, so total error (the U-shaped line) bottoms out at moderate complexity. A low training and low CV score together sit on the left (underfit, high bias); a high training but low CV score sits on the right (overfit, high variance).
@@ -420,8 +420,8 @@ xychart-beta
     title "Reliability Diagram — Calibration"
     x-axis "Mean predicted probability" 0 --> 1
     y-axis "Observed frequency" 0 --> 1
-    line [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
-    line [0.03, 0.11, 0.19, 0.27, 0.35, 0.43, 0.50, 0.55, 0.58, 0.60, 0.62]
+    line "perfect calibration" [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    line "overconfident model" [0.03, 0.11, 0.19, 0.27, 0.35, 0.43, 0.50, 0.55, 0.58, 0.60, 0.62]
 ```
 
 The diagonal is perfect calibration; the lower curve is an overconfident model — where it predicts 0.9 the event actually occurs only ~0.6 of the time (the churn-model failure in Pitfall 4). The vertical gap between the two lines is the calibration error that Platt scaling or isotonic regression removes.

@@ -403,8 +403,8 @@ xychart-beta
     title "Full-finetuning state memory vs. LoRA state memory, 7B model (log-scale intuition)"
     x-axis ["Weights", "Gradients", "Optimizer states", "Total (excl. activations)"]
     y-axis "GB (approx.)" 0 --> 120
-    bar [14, 28, 56, 112]
-    bar [14, 0.13, 0.26, 14.4]
+    bar "full finetuning" [14, 28, 56, 112]
+    bar "LoRA, rank 16" [14, 0.13, 0.26, 14.4]
 ```
 
 Caption: full finetuning (first bar series) pays gradient and optimizer-state cost on all 7B

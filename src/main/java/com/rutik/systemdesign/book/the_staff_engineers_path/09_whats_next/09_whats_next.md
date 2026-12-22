@@ -352,8 +352,8 @@ xychart-beta
     title "What a reset costs: effectiveness after changing roles"
     x-axis ["month 0", "month 1", "month 3", "month 6", "month 12"]
     y-axis "ability to get things done" 0 --> 100
-    line [95, 95, 95, 95, 95]
-    line [95, 35, 50, 75, 100]
+    line "skills and judgment" [95, 95, 95, 95, 95]
+    line "what you can accomplish" [95, 35, 50, 75, 100]
 ```
 
 Caption: the flat line is your skills and judgment, which do not move. The dipping line is what you

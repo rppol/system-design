@@ -14,11 +14,10 @@ const MD_CAP = 80;
 // lazily on first fetch (see the fetch handler) so we never precache the whole repo.
 const SHELL = [
   "./", "index.html", "app.js", "style.css", "ui.css",
-  "assets/fonts/archivo.woff2", "assets/pictograms.svg",
+  "assets/fonts/archivo.woff2", "assets/fonts/symbols.woff2", "assets/pictograms.svg",
   "manifest.webmanifest", "questions/index.json",
   "apple-touch-icon.png", "icon-512.png", "icon-512-maskable.png",
   "vendor/icons-ui.json",
-  "vendor/icons-tech.json",
 ];
 
 self.addEventListener("install", (e) => {
@@ -34,7 +33,7 @@ self.addEventListener("activate", (e) => {
 });
 
 // Stale-while-revalidate: serve the cached copy immediately, refresh it in the
-// background. Used for question/graph JSON so a redeploy's new banks land on the
+// background. Used for question, graph and diagram-size JSON so a redeploy's new banks land on the
 // next load without a version bump.
 function staleWhileRevalidate(req) {
   return caches.open(CACHE).then((cache) =>
@@ -87,7 +86,7 @@ self.addEventListener("fetch", (e) => {
   // blocked on the network every visit, making it SLOWER than the flat screen it replaces.
   // It is deliberately NOT in SHELL: cache.addAll is atomic, so one missing file there
   // would take offline support for the whole app down, not just this screen.
-  if (/\/(questions|graph)\/[^/]+\.json$/.test(url.pathname) || /\/tech_index\.json$/.test(url.pathname)) {
+  if (/\/(questions|graph|sizes)\/[^/]+\.json$/.test(url.pathname) || /\/(tech_index|vendor\/icons-tech)\.json$/.test(url.pathname)) {
     e.respondWith(staleWhileRevalidate(req));
   } else if (/\.md$/i.test(url.pathname)) {
     e.respondWith(networkFirstMd(req));           // [W5] capped content-page bucket

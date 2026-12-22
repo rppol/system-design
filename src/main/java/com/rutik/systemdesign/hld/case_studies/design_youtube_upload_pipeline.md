@@ -118,7 +118,7 @@ flowchart LR
     RawStore@{ icon: "logos:aws-s3", form: "square", label: "Raw object store", pos: "b", h: 44 }
     MetaSvc(Metadata and State<br/>Service)
     Orchestrator(DAG Orchestrator)
-    Queue@{ icon: "logos:aws-sqs", form: "square", label: "Work queue", pos: "b", h: 44 }
+    Queue("Work queue")
     CPUFleet(CPU worker<br/>fleet)
     HWFleet(Hardware-accel<br/>worker fleet)
     Packager(Packaging and<br/>Manifest builder)

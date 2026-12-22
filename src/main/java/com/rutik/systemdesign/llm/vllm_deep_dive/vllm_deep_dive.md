@@ -2230,7 +2230,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    lb@{ icon: "logos:nginx", form: "square", label: "Load Balancer L7", pos: "b", h: 44 }
+    lb("Load Balancer L7")
     pod0(vLLM Pod 0<br/>TP=2, GPU 0-1<br/>+1 spare)
     pod1(vLLM Pod 1<br/>TP=2, GPU 2-3<br/>+1 spare)
     pod2(vLLM Pod 2<br/>TP=2, GPU 4-7)

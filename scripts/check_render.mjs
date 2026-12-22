@@ -1,55 +1,29 @@
-// Render-validation gate for Mermaid fences. Extracts every ```mermaid fence from a
-// file and renders each through the pinned engine with the logos icon pack registered
-// (the runtime also registers simple-icons; this check does not). Exit 0 = all render; exit 1 = prints the failing fences.
+#!/usr/bin/env node
+// Draws every Mermaid block of one file the way the build does, and checks the drawings.
+// Run it on a file whose diagrams you changed, before you commit: a block that cannot be
+// drawn fails the build, and GitHub shows only an error box for it.
 //
-// Run this on any file whose diagrams you touched, BEFORE committing. A fence that
-// does not parse fails the build (scripts/build_diagrams.mjs exits 1), and GitHub
-// renders a broken fence as a silent error box — so "it looked fine in the diff"
-// proves nothing. Every one of the 20 broken diagrams found on 2026-07-30 read
-// perfectly as source.
-//
-// Needs `npm ci` first (Puppeteer + the pinned mermaid are CI-only build tooling,
-// gitignored under node_modules/).
-//
-//   node scripts/check_render.mjs <absolute-file.md>
-import fs from "node:fs";
-import puppeteer from "puppeteer";
-import logos from "@iconify-json/logos/icons.json" with { type: "json" };
+// Needs `npm ci` first.
+//   node scripts/check_render.mjs FILE.md [--strict]
+// For a flowchart without pictures it prints an empty entry for scripts/diagrams/pictures/<section>.json.
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { collect, drawAll, measure, printFaults } from "./build_diagrams.mjs";
+import { appPage } from "./diagrams/test/harness.mjs";
 
-const file = process.argv[2];
-if (!file || !fs.existsSync(file)) { console.error("usage: check_render.mjs <file.md>"); process.exit(2); }
-const md = fs.readFileSync(file, "utf8");
-const fences = [...md.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
-if (!fences.length) { console.log("no mermaid fences"); process.exit(0); }
+const file = process.argv.slice(2).find((a) => !a.startsWith("--"));
+if (!file || !existsSync(file)) { console.error("usage: check_render.mjs FILE.md [--strict]"); process.exit(2); }
 
-setTimeout(() => { console.error("HARD TIMEOUT"); process.exit(3); }, 120000).unref();
-const MERMAID_UMD = fs.readFileSync("node_modules/mermaid/dist/mermaid.min.js", "utf8");
-const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] });
-let failed = 0;
+const { page, close } = await appPage();
 try {
-  const page = await browser.newPage();
-  page.on("pageerror", () => {});
-  await page.setContent("<!doctype html><html><body></body></html>");
-  await page.addScriptTag({ content: MERMAID_UMD });
-  const results = await page.evaluate(async (logosJson, fences) => {
-    const m = window.mermaid;
-    m.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose", flowchart: { htmlLabels: false } });
-    m.registerIconPacks([{ name: "logos", icons: logosJson }]);
-    const out = [];
-    for (let i = 0; i < fences.length; i++) {
-      try { await m.render("chk" + i, fences[i]); out.push({ i, ok: true }); }
-      catch (e) { out.push({ i, ok: false, err: String((e && e.message) || e).split("\n")[0].slice(0, 200) }); }
-    }
-    return out;
-  }, logos, fences);
-  for (const r of results) {
-    if (!r.ok) {
-      failed++;
-      console.error(`\nFENCE #${r.i + 1} FAILED: ${r.err}`);
-      console.error(fences[r.i].split("\n").slice(0, 4).join("\n"));
-    }
+  const blocks = await collect([page], [resolve(file)]), assets = new Map();
+  const failed = await drawAll([page], blocks, (b, asset) => assets.set(b, asset));
+  const rows = await measure([page], blocks.filter((b) => assets.has(b)), (b) => ({ asset: assets.get(b), bytes: 0 }));
+  const faults = printFaults(rows);
+  for (const b of blocks.filter((b) => b.type === "flowchart" && !b.pictures && assets.has(b))) {
+    const { nodes } = await page.evaluate((src) => DIA_model(src), b.src);
+    console.log(`line ${b.line} has no pictures: "${b.key}": ${JSON.stringify(Object.fromEntries(nodes.map((n) => [n.id, "-"])))}`);
   }
-} finally { await browser.close(); }
-if (failed) { console.error(`\n${failed}/${fences.length} fence(s) failed to render.`); process.exit(1); }
-console.log(`OK: ${fences.length} mermaid fence(s) render.`);
-process.exit(0);
+  if (failed || (faults && process.argv.includes("--strict"))) process.exitCode = 1;
+  console.log(`${blocks.length} mermaid blocks: ${failed} not drawn, ${faults} with a fault.`);
+} finally { await close(); }

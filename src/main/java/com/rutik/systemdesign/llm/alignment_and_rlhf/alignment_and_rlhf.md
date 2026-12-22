@@ -791,8 +791,8 @@ xychart-beta
     title "Overoptimization: proxy reward keeps rising, gold reward peaks and falls"
     x-axis "sqrt(KL) from the reference policy" 1 --> 9
     y-axis "Reward (illustrative units)" 0 --> 7
-    line [2.00, 2.83, 3.46, 4.00, 4.47, 4.90, 5.29, 5.66, 6.00]
-    line [2.00, 2.75, 3.03, 3.01, 2.76, 2.32, 1.74, 1.03, 0.20]
+    line "proxy reward" [2.00, 2.83, 3.46, 4.00, 4.47, 4.90, 5.29, 5.66, 6.00]
+    line "gold reward" [2.00, 2.75, 3.03, 3.01, 2.76, 2.32, 1.74, 1.03, 0.20]
 ```
 
 The upper monotone line is the proxy reward the trainer logs; the lower peaked line is

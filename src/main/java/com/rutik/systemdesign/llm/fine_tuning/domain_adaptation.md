@@ -298,8 +298,8 @@ xychart-beta
     title "General-data mix ablation (legal CPT)"
     x-axis ["5%", "10%", "15%", "20%", "30%"]
     y-axis "percent" 0 --> 20
-    bar [8.1, 5.4, 4.3, 2.1, 0.9]
-    line [18.3, 17.1, 16.8, 16.2, 13.7]
+    bar "MMLU forgetting" [8.1, 5.4, 4.3, 2.1, 0.9]
+    line "LegalBench F1 gain" [18.3, 17.1, 16.8, 16.2, 13.7]
 ```
 
 Bars = MMLU forgetting (absolute % drop); line = LegalBench F1 gain (+%).

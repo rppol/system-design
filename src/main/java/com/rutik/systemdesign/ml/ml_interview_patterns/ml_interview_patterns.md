@@ -243,9 +243,9 @@ xychart-beta
     title "Bias-variance tradeoff vs model complexity"
     x-axis "Model complexity →" [1, 2, 3, 4, 5, 6, 7]
     y-axis "Error" 0 --> 13
-    line [9, 6, 4, 3, 2.5, 2.2, 2]
-    line [1, 1.5, 2, 3, 4.5, 6.5, 9]
-    line [11, 8.5, 7, 7, 8, 9.7, 12]
+    line "bias²" [9, 6, 4, 3, 2.5, 2.2, 2]
+    line "variance" [1, 1.5, 2, 3, 4.5, 6.5, 9]
+    line "total error" [11, 8.5, 7, 7, 8, 9.7, 12]
 ```
 
 Total error = Bias² + Variance + irreducible noise (the decomposition is exact for squared-error loss; for 0-1 loss it is only an analogy). The falling line is bias² (shrinks as the model grows), the rising line is variance (grows with complexity), and the U-shaped line is total error — minimized at intermediate complexity. High bias (underfit) shows high train AND val loss; high variance (overfit) shows low train loss but a large train-val gap.
@@ -257,8 +257,8 @@ xychart-beta
     title "Precision and recall across decision thresholds"
     x-axis "Decision threshold →" [0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
     y-axis "Rate" 0 --> 1
-    line [0.60, 0.70, 0.80, 0.88, 0.93, 0.95]
-    line [0.90, 0.80, 0.70, 0.55, 0.40, 0.30]
+    line "precision" [0.60, 0.70, 0.80, 0.88, 0.93, 0.95]
+    line "recall" [0.90, 0.80, 0.70, 0.55, 0.40, 0.30]
 ```
 
 The rising line is precision, the falling line is recall: raising the threshold buys precision at the cost of recall. Pick the operating point with F_beta = (1 + beta²)·P·R / (beta²·P + R) — beta > 1 weights recall (medical diagnosis), beta < 1 weights precision (spam), beta = 1 is F1.

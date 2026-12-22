@@ -145,8 +145,8 @@ xychart-beta
     title "Expected daily cost by threshold, two products, same classifier"
     x-axis ["tau 0.90", "tau 0.70", "tau 0.50", "tau 0.30", "tau 0.10"]
     y-axis "Expected cost, USD/day" 0 --> 50000
-    line [41616, 20080, 8392, 4768, 8640]
-    line [2180, 1500, 2850, 9960, 49040]
+    line "consumer assistant" [41616, 20080, 8392, 4768, 8640]
+    line "internal tool" [2180, 1500, 2850, 9960, 49040]
 ```
 
 Both lines use the identical confusion matrices from the parent module's threshold sweep. The falling-then-rising line is a consumer assistant where a leaked harmful response costs 50× a wrongly blocked user; its minimum is at `tau = 0.30`. The rising line is an internal engineering tool where a blocked employee costs 2.5× a bad answer; its minimum is at `tau = 0.70`. F1 is maximised at `tau = 0.50` for both — a threshold that is optimal for neither product. Arithmetic in §6.3.

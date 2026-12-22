@@ -131,7 +131,7 @@ flowchart LR
     oai --> gout(["Output hooks<br/>un-redact, filter"])
     aws --> gout
     gout --> settle(["Settle quota<br/>emit cost tags"])
-    settle --> otel@{ icon: "logos:opentelemetry-icon", form: "square", label: "Traces and<br/>cost records", pos: "b", h: 44 }
+    settle --> otel("Traces and<br/>cost records")
     quota -.->|"over limit"| deny(["429 or 403"])
 
     class app io

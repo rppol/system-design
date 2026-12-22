@@ -12,10 +12,9 @@ diagram family is preferred** wherever it expresses the concept; ASCII remains
 only for shapes Mermaid genuinely cannot draw (see below). The first Mermaid
 file was `llm/fine_tuning/lora.md`.
 
-The game reader (`game/app.js`) already renders Mermaid via lazy CDN import
-(v11). GitHub renders mermaid fences natively — including xychart-beta, pie,
-quadrantChart, timeline, stateDiagram-v2, and sankey-beta. Both surfaces work;
-no build step needed.
+The study file holds Mermaid text. GitHub shows it with its own Mermaid. The app does not run
+Mermaid: `scripts/build_diagrams.mjs` parses the text and draws it with our own code in
+`scripts/diagrams/`, once for each column width. A fence must work in both places.
 
 ---
 
@@ -23,10 +22,43 @@ no build step needed.
 
 Every Mermaid diagram in this repo must satisfy all four:
 
-1. **Colour every node.** Copy the One-Dark `classDef` block (see [Color System](#color-system)) and give *every* node a semantic class — colour by role, never leave a node unclassed. The reader's grey auto-tint is a fallback for legacy diagrams, NOT the target; the standard is a fully-classed, vividly-coloured diagram. (The reader tints only the nodes you leave unstyled — it always respects authored colours and degrades per node, so a half-coloured diagram is never flat grey. But the auto-tint picks hues by node *order*, which is semantically arbitrary and can collide with your authored ones — colour every node so each colour *means* something.)
+1. **Colour every node.** Copy the One-Dark `classDef` block (see [Color System](#color-system)) and give *every* node a semantic class, colour by role, never leave a node unclassed. A node without a class is grey, so its colour has no meaning.
 2. **Horizontal-first.** Default to `flowchart LR`. Use `TD`/`TB` only when the topology is genuinely vertical (a tall hierarchy, a top-down lifecycle) or when an `LR` row would be too wide — then group with `subgraph`s rather than one endless line. `sequenceDiagram`/`stateDiagram-v2`/`xychart-beta` keep their natural orientation.
-3. **No spillover text.** Keep node labels to a few words; wrap long labels with `<br/>` rather than letting text overflow the box. The reader auto-widens under-measured boxes, but short labels are the real fix — don't lean on the auto-widen.
-4. **Rounded corners.** The reader rounds every box automatically; for GitHub parity prefer rounded node shapes (`id(label)` round, `id([label])` stadium) over sharp `id[label]` rectangles. Never hand-set a light fill or a square-corner override.
+3. **No spillover text.** Keep node labels to a few words; wrap long labels with `<br/>` rather than letting text overflow the box. The app wraps a long label. GitHub does not.
+4. **Rounded corners.** The app draws no boxes in a flowchart. For GitHub prefer rounded node shapes (`id(label)` round, `id([label])` stadium) over sharp `id[label]` rectangles. Never hand-set a light fill or a square-corner override.
+
+---
+
+## Pictures
+
+Give each flowchart node a picture. The app draws a flowchart node as a picture with its name. The picture has the colour of the
+`classDef` hue. GitHub does not show pictures, so the label must say everything.
+
+`scripts/diagrams/pictures/<section>.json` holds one entry for each flowchart:
+
+```json
+"24q96epx49g-r2": {"req": "scene:request", "gw": "scene:gateway", "db": "database", "ok": "-"}
+```
+
+| Value | Draws |
+|-------|-------|
+| `"scene:NAME"` | our own scene from `scripts/diagrams/scenes.js` |
+| `"NAME"` | the duotone icon of the Phosphor set |
+| `"-"` | a plain dot, or a small diamond for a decision |
+| `"=scene:NAME"`, `"=NAME"` | this picture, also when the label names a product with a logo |
+
+- Take the scene for a common part: server, service, cache, queue, worker, database replica,
+  balancer, gateway. One part has one picture in all sections.
+- Pick the picture for what the node does. If nothing fits, use `"-"`. A wrong picture is
+  worse than a dot.
+- A label that names a product in `logos.js` shows the logo. No entry is necessary.
+- A label with a short value (`7`, `O(1)`) stands inside a circle. Use `"-"`.
+- Do not give two nodes with a different meaning the same picture in one diagram.
+- The key is a hash of the Mermaid text, so a changed flowchart has a new key.
+  `node scripts/check_render.mjs FILE.md` prints the key and the node ids of each flowchart
+  that has no entry.
+
+State and class diagrams, sequences and charts have no entries.
 
 ---
 
@@ -90,7 +122,10 @@ Assign every node exactly one class. If none fits, use the closest analogy
 ### Edge style conventions
 - Solid arrow `-->` — forward pass, data flow, normal call
 - Dotted arrow `-.->` — backward pass, gradient signal, soft dependency
-- Label on edge `-->|"× alpha/r"|` — use for scale factors or transformation names
+- Label on edge `-->|"× alpha/r"|`: use for scale factors or transformation names. The app puts
+  the text on the line, so keep it to a few words
+- The children of one node stand in the order of the source. Write them in reading order. "left"
+  and "right" labels, and values around a parent value, set the sides
 
 ---
 
@@ -134,10 +169,11 @@ Do NOT use for ML model internals — they are not actor-based.
 1. **Decide** — run the Mermaid vs ASCII checklist above. Stop if ASCII wins.
 2. **Pick type** — `flowchart LR`, `flowchart TD`, or `sequenceDiagram`.
 3. **Draft** — write the mermaid fence. Copy the full `classDef` block at the top. Assign a class to every node via `class nodeId className`.
-4. **Verify in reader** — open the file in the game reader (`http://127.0.0.1:8777`), navigate to the file; the diagram renders as SVG with colors. Confirm node colors match semantic roles.
-5. **Check classDef is applied** — open browser console, run: `[...document.querySelectorAll(".mermaid .node")].map(n => ({id: n.id, cls: n.className?.baseVal}))`. Every node should have a class like `"node default io"`, not just `"node default"`.
-6. **Caption** — add a 1–2 sentence caption below the fence tying the diagram to the insight.
-7. **Don't touch** the adjacent ASCII visual-intuition diagrams (grids, charts) in the same file.
+4. **Pictures**: run `node scripts/check_render.mjs <absolute-file.md>`. Add the entry that it prints to the picture file of the section, and choose the pictures.
+5. **Check the drawing**: run the same command with `--strict`. Exit 0 means that every fence is drawn with no fault. Then open the file in the game reader (`http://127.0.0.1:8777`), navigate to the file; the diagram renders as SVG with colors. Confirm node colors match semantic roles.
+6. **Charts**: name each series when there is more than one (`line "p99" [..]`), start a bar axis at zero, and do not draw the same data two times.
+7. **Caption**: add a caption of 1 or 2 sentences below the fence tying the diagram to the insight.
+8. **Don't touch** the adjacent ASCII visual-intuition diagrams (grids, charts) in the same file.
 
 ### Common failure: stale readerCache
 If colors show correctly in the JS test but not in the reader, the reader has
@@ -145,7 +181,6 @@ cached the pre-edit version of the file. Fix:
 ```js
 // In browser console while reader is open:
 Object.keys(readerCache).filter(k => k.includes("lora")).forEach(k => delete readerCache[k]);
-_mermaidReady = null;
 openReaderPath("llm/fine_tuning/lora.md", "LoRA", null);
 ```
 
@@ -211,6 +246,9 @@ and before/after pairs untouched even if they are in the same section.
 
 ## Node Shape Reference
 
+GitHub draws these shapes. The app draws a picture, and uses the shape only for a decision and a
+circle with a value.
+
 | Syntax | Shape | Use for |
 |--------|-------|---------|
 | `id["label"]` | Rectangle | Weight matrices, model components, processing steps |
@@ -221,105 +259,25 @@ and before/after pairs untouched even if they are in the same section.
 
 ---
 
-## Reader Rendering Architecture
+## Where the drawing code is
 
-The game reader's `renderMermaid()` in `game/app.js` does three things:
+| File | Draws |
+|------|-------|
+| `scripts/diagrams/graph.js` | flowchart, stateDiagram-v2, classDiagram |
+| `scripts/diagrams/sequence.js` | sequenceDiagram |
+| `scripts/diagrams/charts*.js` | xychart-beta, pie, quadrantChart, timeline, sankey-beta, gantt |
+| `scripts/diagrams/scenes.js` | our own pictures for common parts |
+| `scripts/diagrams/pictures/<section>.json` | the picture of each flowchart node |
+| `scripts/diagrams/logos.js` | the list of product logos |
+| `scripts/diagrams/kit.js` | colours, text, arrows, icons |
+| `scripts/diagrams/check.js` | the checks for cut text, crossed text, order, gaps and a difference from the source |
 
-1. **Lazy CDN import** — `import("mermaid@11/dist/mermaid.esm.min.mjs")` is only
-   fetched when a page has `.mermaid` divs; zero cost for non-mermaid pages.
-2. **`mermaid.initialize()`** — called once with `theme:"dark"` and `themeVariables`
-   plus `flowchart: { curve:"basis", padding:20, nodeSpacing:45, rankSpacing:55 }`.
-3. **SVG post-processing after `mermaid.run()`** — required for three things that
-   Mermaid's themeVariables cannot reach:
-
-```js
-nodes.forEach(n => {
-  // Widen sequence note/actor rects that under-measure their text (mermaid
-  // under-measures long monospace runs by a few %; text poking onto the
-  // black canvas is unreadable) — geometric fix, see mmRenderNode()
-  n.querySelectorAll("rect.note, rect.actor").forEach(/* measure text bbox, widen rect */);
-  // Round EVERY box ≥12px tall — flowchart nodes, sequence actors/notes,
-  // alt/opt frames, timeline periods. Chart DATA MARKS exempt (xychart bars,
-  // pie, quadrant fills): rx there reshapes the mark itself.
-  if (!["xychart", "pie", "quadrant"].includes(ctype)) {
-    n.querySelectorAll("svg rect").forEach(r => {
-      const h = r.height?.baseVal?.value || 0;
-      if (h < 12) return;
-      const rx = Math.min(8, Math.round(h / 3));
-      r.setAttribute("rx", rx); r.setAttribute("ry", rx);
-    });
-  }
-  n.querySelectorAll(".cluster rect").forEach(r => {
-    r.setAttribute("rx", "12"); r.setAttribute("ry", "12");
-  });
-  // Color arrowhead markers — <marker> elements in SVG <defs> are separate
-  // from the edge path and ignore lineColor themeVariable entirely; only
-  // setAttribute("fill") after render reaches them
-  n.querySelectorAll("marker path, marker polygon").forEach(m => {
-    m.setAttribute("fill", "#61afef"); m.removeAttribute("stroke");
-  });
-});
-```
-
-Two more reader-level behaviors (wired in `renderMermaid()`/`mmRenderNode()`,
-never per-diagram):
-
-- **Measurement fonts match the display font.** `themeVariables.fontFamily`
-  only *styles* the rendered SVG; the sequence renderer *measures* actor, note,
-  and message text with `sequence.actorFontFamily` / `noteFontFamily` /
-  `messageFontFamily` (proportional Open Sans/Trebuchet defaults). The reader
-  passes the same monospace stack to all four so measured width = drawn width.
-- **Fit-to-width pill.** Every diagram gets a `.mm-fit` button, CSS-shown only
-  while the container has `.h-scroll` (the diagram overflows its column).
-  Clicking scales the SVG to the live width between the sidebars and sets
-  `data-mm-fit` on the container; the ResizeObserver — which also watches
-  `.reader-modules`/`.reader-toc`, since collapsing a sidebar can change only
-  the gutters without resizing the column — keeps re-fitting on every layout
-  change. Grip double-click resets to auto sizing.
-
-CSS in `game/style.css` adds the remaining polish:
-```css
-.md-body .mermaid svg .edgePath .path { stroke: #61afef !important; stroke-width: 2px !important; }
-.md-body .mermaid svg .edgeLabel .label rect { fill: transparent !important; stroke: none !important; }
-.md-body .mermaid svg .edgeLabel foreignObject > div { background: transparent !important; color: #e5c07b !important; }
-.md-body .mermaid svg .cluster rect { stroke-dasharray: 5 3 !important; stroke-width: 1.5px !important; }
-```
-
-**Why `themeVariables.edgeLabelBackground:"transparent"`** — the default `"#000000"`
-paints a black rect behind every edge label, visible as an ugly pill on the dark
-diagram background. Setting it to `"transparent"` removes the rect; the CSS rule
-above adds belt-and-suspenders to also nullify the SVG rect fill.
+If a drawing looks wrong, fix the drawer. Do not change the source to work around it.
 
 ---
 
 ## Gotchas
 
-- **Grey arrowheads even with `lineColor` set** — `lineColor` only colors the edge
-  path stroke; arrowhead `<marker>` elements in SVG `<defs>` are separate and get
-  their fill from SVG attributes, not CSS or themeVariables. Fix: the JS
-  post-processing block above (already wired in `renderMermaid()`).
-- **Black pill around edge labels** — caused by `edgeLabelBackground:"#000000"` in
-  themeVariables. Already fixed to `"transparent"` in the reader. If you see it
-  reappear, check that `_mermaidReady` was reset (stale init from a previous page
-  load may have the old value cached).
-- **Square boxy nodes** — Mermaid has no corner-radius themeVariable; JS
-  post-processing sets `rx` on **every rect ≥12px tall** (flowchart nodes,
-  sequence actors/notes, alt/opt frames, timeline periods) after every render —
-  only chart data marks (xychart bars, pie, quadrant fills) stay square.
-  Already in `mmRenderNode()`; does not need to be added per-diagram.
-- **Sequence text spills out of actor/note boxes** (dark text on the black
-  canvas = unreadable) — TWO stacked causes, both fixed reader-side (2026-07-03):
-  1. *Measure/display font mismatch*: the sequence renderer sizes boxes with
-     `sequence.actorFontFamily`/`noteFontFamily`/`messageFontFamily` (default
-     proportional Open Sans/Trebuchet) while `themeVariables.fontFamily`
-     displays monospace — boxes ~25% too narrow. Fix: pass the same mono stack
-     to all four (done in `renderMermaid()`'s initialize).
-  2. *Intrinsic under-measurement*: even with matched fonts, mermaid measures
-     long monospace runs a few % narrow (same disease `mmFixViewBox` patches at
-     canvas level). Fix: post-render, each `rect.note`/`rect.actor` is widened
-     to cover its own text bbox (done in `mmRenderNode()`).
-  If a diagram still shows spill, do NOT hack the diagram source — check that
-  both fixes are intact in `game/app.js`.
 - **`classDef` must come before the first node definition** in the block. Mermaid
   parses classDef declarations top-down; placing them after node definitions causes
   silent failures where nodes get no class.
@@ -333,10 +291,6 @@ above adds belt-and-suspenders to also nullify the SVG rect fill.
 - **Subgraph title quotes** — `subgraph tr["During Training"]` — the title must be
   double-quoted if it contains spaces. After `esc()` in the reader, `"` becomes
   `&quot;`; the browser decodes this back before Mermaid reads `textContent`. Safe.
-- **`data-processed` attribute** — Mermaid sets this after rendering. The reader's
-  `renderMermaid()` removes it before re-calling `mermaid.run()` on nav. If you
-  call `mermaid.run()` from the console on an already-rendered node, remove the
-  attribute first: `node.removeAttribute("data-processed")`.
 - **Em dash `—` in labels** is one Mermaid "character" and renders fine in SVG.
   Middle dot `·` and times `×` also render fine.
 - **`[ ]` square brackets in node labels cause syntax errors** — Mermaid's lexer
@@ -347,7 +301,7 @@ above adds belt-and-suspenders to also nullify the SVG rect fill.
   2. Replace `[x]` with `(x)` or omit the brackets entirely
   This applies to edge labels too — `|"[Retrieve]"|` works because it is
   inside a quoted string, but `{[Retrieve] token\ngenerated?}` fails. Confirmed
-  in Mermaid v11.16.0 (the CDN version the reader loads).
+  in Mermaid v11.16.0.
 - **Semicolon inside a `sequenceDiagram` Note/message breaks it** — `;` is a
   statement separator in sequenceDiagram, so `Note over A,B: charge undone; reserve
   kept` either errors or silently spawns stray floating nodes. Use a comma or em dash
@@ -371,16 +325,13 @@ above adds belt-and-suspenders to also nullify the SVG rect fill.
 - **classDiagram generics use tildes, not angle brackets** — write `class Node~K,V~`
   (renders as `Node<K,V>`) and `+get(key K) V`; a raw `<`/`>` misparses as HTML. And
   do NOT put the flowchart `classDef` palette on a `classDiagram`/`sequenceDiagram`/
-  `stateDiagram-v2` — those are not flowcharts; leave them unclassed (reader dark theme
-  styles them). Only flowcharts and decision-tree flowcharts take the One-Dark classDef.
+  `stateDiagram-v2`, those are not flowcharts; leave them unclassed (the drawer
+  colours them). Only flowcharts and decision-tree flowcharts take the One-Dark classDef.
 - **Structural linting cannot catch these — render to verify.** A classDef/bracket
   linter validates flowchart *convention* but is blind to sequenceDiagram/classDiagram/
-  quadrantChart *syntax*. Before committing non-flowchart diagrams at scale, render each
-  block with `mermaid-cli` (`mmdc -i block.mmd -o out.svg`) pinned to v11.16.0 (the
-  reader's CDN version). The rollout's render pass caught 6 real parse errors that both
+  quadrantChart *syntax*. Before committing non-flowchart diagrams at scale, run
+  `node scripts/check_render.mjs <absolute-file.md>` on each file. The rollout's render pass caught 6 real parse errors that both
   the linter and the authoring agents' self-checks missed.
 - **Click-to-zoom is wired globally** — `renderMermaid()` adds a click listener to
-  every rendered `.mermaid` div. Clicking opens a full-screen dark overlay with the
-  cloned SVG; `−`/`+` buttons and mouse-wheel adjust zoom (25% and 10% steps
-  respectively); Escape/background-click/`✕` closes. No per-diagram work required;
+  every rendered `.mermaid` div. A click opens the drawing full screen, with zoom and drag. No per-diagram work required;
   all diagrams get this automatically.

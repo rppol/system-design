@@ -421,8 +421,8 @@ xychart-beta
     title "Reliability diagram: perfect vs overconfident model"
     x-axis [0.1, 0.3, 0.5, 0.7, 0.9]
     y-axis "Empirical accuracy" 0 --> 1
-    line [0.1, 0.3, 0.5, 0.7, 0.9]
-    line [0.08, 0.22, 0.38, 0.55, 0.72]
+    line "perfect calibration" [0.1, 0.3, 0.5, 0.7, 0.9]
+    line "overconfident model" [0.08, 0.22, 0.38, 0.55, 0.72]
 ```
 
 The x-axis is the model's stated confidence bucket. The straight diagonal line is perfect calibration (accuracy = confidence, ECE ≈ 0); the lower line is an overconfident model whose accuracy trails its confidence in every bucket. ECE is the bucket-size-weighted average of that vertical gap.

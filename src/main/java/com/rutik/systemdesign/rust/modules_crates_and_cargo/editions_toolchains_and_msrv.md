@@ -135,7 +135,7 @@ Each stable is six weeks after the last. An N-2 policy on 2026-11-06 means 1.97.
 xychart-beta
     title "Published rust-version (1.x minor) of pinned crates"
     x-axis ["serde", "bytes", "hyper", "tower", "tracing", "rustls", "axum", "tokio", "tonic", "sqlx", "parking_lot"]
-    y-axis "MSRV minor version" 50 --> 100
+    y-axis "MSRV minor version" 0 --> 100
     bar [56, 57, 63, 64, 65, 71, 80, 85, 88, 94, 95]
 ```
 

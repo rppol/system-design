@@ -231,8 +231,8 @@ xychart-beta
     title "Per-trial success 0.75: pass@k rises, pass^k falls"
     x-axis [1, 2, 3, 4, 5]
     y-axis "probability" 0 --> 1
-    line [0.75, 0.9375, 0.984, 0.996, 0.999]
-    line [0.75, 0.5625, 0.4219, 0.3164, 0.2373]
+    line "pass@k" [0.75, 0.9375, 0.984, 0.996, 0.999]
+    line "pass^k" [0.75, 0.5625, 0.4219, 0.3164, 0.2373]
 ```
 
 **Caption.** With a 75 percent per-trial success rate, the chance that at least one of k attempts succeeds (`pass@k`, upper line) approaches 1, while the chance that all k succeed (`pass^k`, lower line) falls to 42 percent at k=3, the figure Anthropic uses. A harness meant to run unattended is judged on the lower line.

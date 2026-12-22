@@ -362,8 +362,8 @@ xychart-beta
     title "Invoice total in cents by usage, illustrative tiers"
     x-axis "units" [500, 1000, 1001, 2000, 5000, 5001, 6000]
     y-axis "cents" 0 --> 30000
-    line [2500, 5000, 5004, 9000, 21000, 21003, 24000]
-    line [2500, 5000, 4004, 8000, 20000, 15003, 18000]
+    line "graduated" [2500, 5000, 5004, 9000, 21000, 21003, 24000]
+    line "volume" [2500, 5000, 4004, 8000, 20000, 15003, 18000]
 ```
 
 The upper line is graduated and the lower line is volume. The volume line drops at each tier

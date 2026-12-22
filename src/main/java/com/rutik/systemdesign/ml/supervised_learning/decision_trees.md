@@ -294,8 +294,8 @@ xychart-beta
     title "Impurity vs class-1 proportion — pure at the ends, maximal at a 50/50 split"
     x-axis "proportion of class 1 in the node" [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     y-axis "impurity" 0 --> 1.0
-    line [0, 0.47, 0.72, 0.88, 0.97, 1.0, 0.97, 0.88, 0.72, 0.47, 0]
-    line [0, 0.18, 0.32, 0.42, 0.48, 0.5, 0.48, 0.42, 0.32, 0.18, 0]
+    line "entropy" [0, 0.47, 0.72, 0.88, 0.97, 1.0, 0.97, 0.88, 0.72, 0.47, 0]
+    line "Gini" [0, 0.18, 0.32, 0.42, 0.48, 0.5, 0.48, 0.42, 0.32, 0.18, 0]
 ```
 
 The upper curve peaking at 1.0 is entropy; the lower curve peaking at 0.5 is Gini. CART chooses the threshold that most reduces the weighted average of whichever curve you pick, pushing child nodes toward the pure ends. Because the two curves are nearly proportional, Gini and entropy produce almost identical trees.
@@ -321,8 +321,8 @@ xychart-beta
     title "Cost-complexity pruning — test accuracy peaks at a moderate alpha"
     x-axis "ccp_alpha (larger = more pruning)" [0.0, 0.01, 0.10]
     y-axis "accuracy" 0.6 --> 1.0
-    line [1.0, 0.97, 0.88]
-    line [0.73, 0.91, 0.85]
+    line "training" [1.0, 0.97, 0.88]
+    line "test" [0.73, 0.91, 0.85]
 ```
 
 The line falling monotonically from 1.00 is training accuracy; the line that rises to 0.91 then dips to 0.85 is test accuracy. The full tree (alpha=0, depth 10, 50 leaves) memorizes the training set; heavy pruning (alpha=0.10, depth 2, 4 leaves) underfits. The optimal alpha=0.01 (depth 6, 18 leaves), chosen by cross-validation, closes the train/test gap and maximizes test accuracy.
@@ -334,8 +334,8 @@ xychart-beta
     title "A single tree overfits — train accuracy climbs while test accuracy turns over"
     x-axis "max_depth" [1, 2, 4, 6, 8, 12, 20]
     y-axis "accuracy" 0.6 --> 1.0
-    line [0.72, 0.80, 0.88, 0.93, 0.97, 0.99, 1.0]
-    line [0.71, 0.79, 0.86, 0.90, 0.89, 0.82, 0.75]
+    line "training" [0.72, 0.80, 0.88, 0.93, 0.97, 0.99, 1.0]
+    line "test" [0.71, 0.79, 0.86, 0.90, 0.89, 0.82, 0.75]
 ```
 
 The line reaching 1.0 is training accuracy — an unconstrained tree eventually places one leaf per sample and memorizes the data. The line that peaks near depth 6 (~0.90) then falls to ~0.75 is test accuracy; the widening vertical gap is variance. The sweet spot (depth 4–8 here) minimizes that gap — beyond it, extra depth only fits noise.

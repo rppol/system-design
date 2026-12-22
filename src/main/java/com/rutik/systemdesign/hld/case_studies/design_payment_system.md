@@ -67,8 +67,8 @@ xychart-beta
     title "Average vs Peak Throughput by Subsystem (req or writes / sec)"
     x-axis ["Transactions", "Ledger writes", "Webhook deliveries"]
     y-axis "Per second" 0 --> 1200
-    bar [580, 1160, 1000]
-    line [116, 232, 200]
+    bar "peak" [580, 1160, 1000]
+    line "daily average" [116, 232, 200]
 ```
 
 Bars show peak per-second load, the line shows the daily average — peak runs roughly 5x average across every subsystem, and ledger writes (double-entry) run at roughly double the raw transaction rate, exactly as computed above (116 to 580 TPS, 232 to 1,160 ledger writes/sec, ~200 to ~1,000 webhook deliveries/sec).

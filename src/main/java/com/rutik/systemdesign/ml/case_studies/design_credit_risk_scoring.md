@@ -641,7 +641,7 @@ At ~5 requests/second peak the serving question is not throughput; it is reprodu
 xychart-beta
     title "2-year default AUC by model (illustrative) - accuracy rises as auditability falls"
     x-axis ["Scorecard", "Logistic+WOE", "LGBM monotonic", "LGBM uncon.", "Neural net"]
-    y-axis "AUC" 0.80 --> 0.90
+    y-axis "AUC" 0 --> 1
     bar [0.845, 0.852, 0.865, 0.873, 0.890]
 ```
 

@@ -570,7 +570,7 @@ The `dep_`, `head`, and `children` attributes expose the full tree; `doc.noun_ch
 xychart-beta
     title "English PTB (Stanford deps) test UAS by parser generation"
     x-axis ["Greedy transition", "Graph MST", "Neural stack-LSTM", "Biaffine", "Biaffine + BERT"]
-    y-axis "UAS %" 88 --> 98
+    y-axis "UAS %" 0 --> 100
     bar [89.4, 90.7, 93.1, 95.7, 96.8]
 ```
 

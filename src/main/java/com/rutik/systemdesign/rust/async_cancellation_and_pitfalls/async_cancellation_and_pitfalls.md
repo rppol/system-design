@@ -153,8 +153,8 @@ xychart-beta
     title "Queue memory during a 60 s burst, 50k msg/s in, 30k msg/s out, 2 KB each"
     x-axis "seconds" [0, 10, 20, 30, 40, 50, 60]
     y-axis "MB" 0 --> 2600
-    line [0, 400, 800, 1200, 1600, 2000, 2400]
-    line [0, 20, 20, 20, 20, 20, 20]
+    line "unbounded channel" [0, 400, 800, 1200, 1600, 2000, 2400]
+    line "bounded channel" [0, 20, 20, 20, 20, 20, 20]
 ```
 
 The rising line is an unbounded channel: 20,000 extra messages per second at 2 KB each add 40 MB per second, 2.4 GB after a minute. The flat line is a bounded channel of 10,000 messages, which caps the queue at 20 MB and pushes the excess back to the producer as waiting `send` calls.

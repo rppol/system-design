@@ -124,9 +124,9 @@ xychart-beta
     title "Heap over time: same workload, three configurations"
     x-axis "seconds" [0, 5, 10, 15, 20, 25, 30, 35, 40]
     y-axis "MB" 0 --> 800
-    line [221, 442, 221, 442, 221, 442, 221, 442, 221]
-    line [221, 400, 600, 630, 400, 600, 630, 400, 600]
-    line [221, 330, 221, 330, 221, 330, 221, 330, 221]
+    line "GOGC=100" [221, 442, 221, 442, 221, 442, 221, 442, 221]
+    line "GOGC=off, GOMEMLIMIT=630MiB" [221, 400, 600, 630, 400, 600, 630, 400, 600]
+    line "GOGC=50" [221, 330, 221, 330, 221, 330, 221, 330, 221]
 ```
 
 Three lines, all with a live heap of 221 MB. The first is `GOGC=100` with no limit: a clean sawtooth peaking at 442 MB, one collection per tooth. The second is `GOGC=off, GOMEMLIMIT=630MiB`: the heap climbs unimpeded to the ceiling, then the collector runs back-to-back to hold it there — fewer cycles overall, far more CPU once it arrives. The third is `GOGC=50`: teeth half as tall, twice as many, peak 330 MB.

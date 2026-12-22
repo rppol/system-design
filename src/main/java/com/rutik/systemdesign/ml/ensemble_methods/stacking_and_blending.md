@@ -708,7 +708,7 @@ xychart-beta
     title "Typical AUC by ensemble level (tabular data)"
     x-axis ["Best single", "Simple avg", "Level-1 stack", "Level-2 stack", "Level-3 stack"]
     y-axis "AUC" 0.875 --> 0.900
-    bar [0.880, 0.887, 0.894, 0.897, 0.898]
+    line [0.880, 0.887, 0.894, 0.897, 0.898]
 ```
 
 Caption: the jump from best-single to level-1 stacking captures most of the gain (0.880 to 0.894); each further level flattens toward a ceiling while training cost keeps multiplying — the visual argument for stopping at level 2.
