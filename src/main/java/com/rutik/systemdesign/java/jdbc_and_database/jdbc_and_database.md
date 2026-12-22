@@ -1015,3 +1015,4 @@ conn.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
 - [Case Study: Connection Pool](../case_studies/design_connection_pool.md) — complete connection pool design including eviction, validation, and sizing
 - [Connection Pool Management (Database)](../../database/connection_pool_management/connection_pool_management.md) — PgBouncer, ProxySQL, K8s connection storm prevention
 - [SQL Query Optimization (Database)](../../database/sql_query_optimization/sql_query_optimization.md) — EXPLAIN ANALYZE, CBO statistics, window functions
+- [Spring Data JDBC and JdbcClient](../../spring/spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md): the Spring layer directly above raw JDBC

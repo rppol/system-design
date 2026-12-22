@@ -416,8 +416,9 @@ public ConcurrentKafkaListenerContainerFactory<String, OrderEvent> kafkaListener
         KafkaTemplate<String, OrderEvent> kafkaTemplate) {
 
     // Retry up to 3 times with exponential backoff before sending to DLT
-    ExponentialBackOff backOff = new ExponentialBackOff(1_000L, 2.0); // 1s, 2s, 4s
-    backOff.setMaxElapsedTime(10_000L);
+    var backOff = new ExponentialBackOffWithMaxRetries(3); // 1s, 2s, 4s
+    backOff.setInitialInterval(1_000L);
+    backOff.setMultiplier(2.0);
 
     DefaultErrorHandler errorHandler = new DefaultErrorHandler(
         new DeadLetterPublishingRecoverer(kafkaTemplate), backOff);

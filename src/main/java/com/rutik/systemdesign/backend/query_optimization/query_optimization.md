@@ -8,6 +8,8 @@ This module covers EXPLAIN ANALYZE plan reading, the N+1 detection and fix workf
 
 > **See also:** [Batch Processing & Scheduling](../batch_processing_and_scheduling/batch_processing_and_scheduling.md) for keyset pagination and chunked reads in batch jobs that run against the OLTP database.
 
+> **In Spring:** [Hibernate Performance](../../spring/spring_data_jpa/hibernate_performance.md) covers fetch plans, batching and query-count tests.
+
 ---
 
 ## 2. Intuition

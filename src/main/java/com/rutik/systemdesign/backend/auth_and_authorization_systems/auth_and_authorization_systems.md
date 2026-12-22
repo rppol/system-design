@@ -10,6 +10,8 @@ Authentication answers the question "who are you?" — it verifies the identity 
 
 Modern backend systems rely on two dominant standards: OAuth 2.0 (RFC 6749) for delegated authorization and OpenID Connect (OIDC, built on top of OAuth 2.0) for federated authentication. JSON Web Tokens (JWT, RFC 7519) are the dominant format for access tokens and ID tokens in these flows. Role-Based Access Control (RBAC) and Attribute-Based Access Control (ABAC) are the primary models for making authorization decisions once identity is established.
 
+> **In Spring:** [Authorization at Scale](../../spring/spring_security_architecture/authorization_at_scale.md) covers calls to an external policy or relationship engine from Spring Security.
+
 ---
 
 ## 2. Intuition

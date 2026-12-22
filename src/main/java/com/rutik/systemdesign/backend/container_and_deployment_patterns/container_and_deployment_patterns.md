@@ -4,6 +4,8 @@
 
 Container and deployment patterns address how to package, configure, and deploy backend services reliably and repeatedly. Docker multi-stage builds produce minimal, secure container images. Kubernetes deployment strategies (rolling update, blue-green, canary) control how new versions replace old ones with varying tradeoffs of speed, risk, and resource cost. Health probes gate traffic and trigger restarts. Resource requests and limits govern scheduling and throttling behavior. These patterns collectively enable zero-downtime deployments and predictable system behavior.
 
+> **In Spring:** [Spring Boot Containers and Kubernetes](../../spring/spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md) covers layered jars, the AOT cache, probes and graceful shutdown.
+
 ---
 
 ## 2. Intuition
