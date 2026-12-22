@@ -178,16 +178,16 @@ flowchart LR
 
     subgraph VAL["Validation"]
         direction LR
-        A(["User.__init__(raw_data)"]) -.->|optional| B("mode=before<br/>@model_validator")
-        B --> C["Per-field pipeline<br/>x N fields"]
-        C -.->|optional| D("mode=after<br/>@model_validator")
-        D --> E(["Model instance stored"])
+        A(["Raw data"]) -.-> B("Before validator<br/>optional")
+        B --> C["Field pipeline<br/>x N fields"]
+        C -.-> D("After validator<br/>optional")
+        D --> E(["Model instance"])
     end
 
     subgraph SER["Serialization"]
         direction LR
-        F(["model.model_dump()"]) --> G["Serializer pipeline<br/>(include / exclude)"]
-        G --> H(["dict / JSON output"])
+        F(["Dump call"]) --> G["Serializer<br/>include / exclude"]
+        G --> H(["dict / JSON"])
     end
 
     E -->|later| F
@@ -215,12 +215,11 @@ flowchart LR
     B --> C{"pydantic-core (Rust via PyO3)<br/>validate_python()"}
     C -->|cached validators| D["Fast path"]
     C -->|custom validators| E["Slow path"]
-    D --> M((·))
-    E --> M
-    M --> F(["Validated Python object"])
+    D --> F(["Validated Python object"])
+    E --> F
 
     class A,F io
-    class B,C,M mathOp
+    class B,C mathOp
     class D train
     class E frozen
 ```

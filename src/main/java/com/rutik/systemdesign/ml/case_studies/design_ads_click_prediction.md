@@ -138,12 +138,11 @@ Offline Spark builds hashed, negatively-downsampled training data; DeepFM sums a
 
 ```mermaid
 sankey-beta
-Daily impressions,Clicks,1
 Daily impressions,Non-clicks,99
-Clicks,Training set,1
-Non-clicks,Kept 1% sample,1
+Daily impressions,Clicks,1
 Non-clicks,Discarded,98
-Kept 1% sample,Training set,1
+Non-clicks,Training set (all clicks + 1% sample),1
+Clicks,Training set (all clicks + 1% sample),1
 ```
 
 At ~1% CTR, 99% of examples are negatives; subsampling keeps just 1-in-100 of them. Note the two halves do not shrink equally: every positive is kept, so the surviving set is roughly half positives and half sampled negatives, and the training corpus is about 2% of the raw log — not 1%. A q-correction then restores the calibration the skew would otherwise destroy.

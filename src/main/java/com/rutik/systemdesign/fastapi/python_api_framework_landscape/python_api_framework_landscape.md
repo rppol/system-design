@@ -241,8 +241,8 @@ quadrantChart
     "Quart": [0.85, 0.3]
     "Sanic": [0.9, 0.28]
     "Falcon": [0.55, 0.25]
-    "BlackSheep": [0.93, 0.15]
-    "Robyn": [0.9, 0.1]
+    "BlackSheep": [0.93, 0.2]
+    "Robyn": [0.8, 0.14]
 ```
 
 *Positions are judgements about category, not measurements. The useful reading is the diagonal:

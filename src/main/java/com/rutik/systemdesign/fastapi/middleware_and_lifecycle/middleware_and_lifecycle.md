@@ -214,8 +214,7 @@ flowchart LR
     handler -.->|"response reverses<br/>through same stack"| httpResp(["HTTP Response"])
 
     class httpReq,httpResp io
-    class cors,corr,timing,router mathOp
-    class exc lossN
+    class cors,corr,timing,router,exc mathOp
     class di base
     class handler train
 ```
@@ -234,15 +233,16 @@ stateDiagram-v2
     note right of Startup
         DB pool created
         Redis client connected
-        ML model loaded, 2.3 GB VRAM
+        ML model, 2.3 GB VRAM
     end note
 
     Startup --> Serving: yield
 
     state "Serving Requests" as Serving
     note right of Serving
-        Request 1 reads app.state.db
-        Request 2 reads app.state.redis
+        Requests read
+        app.state.db and
+        app.state.redis
     end note
 
     Serving --> Draining: SIGTERM received
@@ -258,6 +258,9 @@ stateDiagram-v2
     end note
 
     Shutdown --> [*]: process exit
+
+    classDef io fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    class Startup,Shutdown io
 ```
 
 Startup runs exactly once before the first request and shutdown runs exactly once after the
@@ -268,18 +271,18 @@ ML model — lives for the entire serving window in between.
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser (app.example.com)
-    participant S as Server (api.example.com)
+    participant B as Browser<br/>app.example.com
+    participant S as Server<br/>api.example.com
 
-    B->>S: OPTIONS /api/items<br/>Origin: app.example.com<br/>Access-Control-Request-Method: POST
-    Note over B,S: preflight request
-    S-->>B: 200 OK · ~1 ms overhead<br/>Access-Control-Allow-Origin<br/>Access-Control-Allow-Methods: POST<br/>Access-Control-Max-Age: 600
-    Note over B,S: preflight response
+    B->>S: OPTIONS /api/items<br/>Origin: app.example.com
+    Note over B,S: preflight request<br/>Access-Control-Request-Method: POST
+    S-->>B: 200 OK · ~1 ms overhead
+    Note over B,S: preflight response<br/>Access-Control-Allow-Origin<br/>Access-Control-Allow-Methods: POST<br/>Access-Control-Max-Age: 600
 
     B->>S: POST /api/items<br/>Origin: app.example.com<br/>Authorization: Bearer token
     Note over B,S: actual request
-    S-->>B: 201 Created<br/>Access-Control-Allow-Origin
-    Note over B,S: actual response
+    S-->>B: 201 Created
+    Note over B,S: actual response<br/>Access-Control-Allow-Origin
 ```
 
 The browser caches the preflight result for `max_age` seconds (600 by default), so only the
@@ -588,7 +591,8 @@ flowchart LR
     class inside train
     class escape lossN
     class mw lossN
-    class resp1,resp2 io
+    class resp1 io
+    class resp2 lossN
 ```
 
 An exception only reaches `@app.exception_handler` if a handler is registered for its exact
@@ -1232,10 +1236,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    incoming(["Incoming Request"]) --> cors["CORSMiddleware<br/>added last · outermost<br/>preflight returns here"]
-    cors --> security["SecurityHeadersMiddleware<br/>pure ASGI · CSP, HSTS"]
-    security --> corr["CorrelationIDMiddleware<br/>sets correlation_id"]
-    corr --> timing["TimingMiddleware<br/>added first · innermost"]
+    incoming(["Incoming Request"]) --> cors["CORS middleware<br/>added last · outermost<br/>preflight returns here"]
+    cors --> security["Security headers middleware<br/>pure ASGI · CSP, HSTS"]
+    security --> corr["Correlation ID middleware<br/>sets correlation_id"]
+    corr --> timing["Timing middleware<br/>added first · innermost"]
     timing --> router["FastAPI Router<br/>route matching"]
     router --> depends["Depends graph<br/>DB session, tenant, auth"]
     depends --> handler["Route Handler<br/>business logic only"]

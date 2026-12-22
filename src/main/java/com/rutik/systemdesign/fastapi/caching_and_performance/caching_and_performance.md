@@ -198,8 +198,7 @@ flowchart LR
 
     class A1,A2,A3,A4 io
     class C1,C2,C3,C4 base
-    class D1,D2,D4 frozen
-    class D3 lossN
+    class D1,D2,D3,D4 frozen
 ```
 
 *The arrow direction is the tell: the application drives cache-aside and write-through, the
@@ -1186,7 +1185,7 @@ redundant recomputations.
 xychart-beta
     title "Recompute probability as TTL nears expiry"
     x-axis ["TTL 100%", "75%", "50%", "25%", "10%", "0% expiry"]
-    y-axis "P(this request recomputes)" 0 --> 100
+    y-axis "P(this request recomputes), %" 0 --> 100
     line "XFetch" [2, 5, 15, 35, 65, 100]
     bar "mutex" [0, 0, 0, 0, 0, 100]
 ```

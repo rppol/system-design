@@ -86,12 +86,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    src(["Source systems\nPostgreSQL · S3 · Kafka · REST"]) --> raw(["Raw zone\ns3://raw/date= · Parquet / JSON"])
+    src(["Source systems\nPostgreSQL · S3 · Kafka · REST"]) --> raw(["Raw zone\ns3://raw/date=\nParquet / JSON"])
     raw --> ge{"Great Expectations\nvalidation gate"}
     ge -->|pass| spark["PySpark cluster\nEMR / Databricks\ntransform + feature compute"]
     ge -->|fail| stop["Alert + stop\nlog to observability"]
     spark --> fs["Feature store\noffline Delta · online Redis"]
-    spark --> ds(["Training dataset\ns3://datasets/v3/train.parquet"])
+    spark --> ds(["Training dataset\ns3://datasets/v3/\ntrain.parquet"])
     fs --> tr["Model training\nPyTorch / XGBoost"]
     ds --> tr
 

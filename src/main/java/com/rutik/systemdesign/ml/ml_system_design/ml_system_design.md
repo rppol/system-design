@@ -612,17 +612,17 @@ flowchart TD
     ad(["Ad serving"]) --> kafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>impression + click events", pos: "b", h: 44 }
     kafka --> flink@{ icon: "simple-icons:apacheflink", form: "square", label: "Flink streaming job<br/>join within attribution window", pos: "b", h: 44 }
     flink --> fs["Feature Store — Feast<br/>online Redis 2ms<br/>offline warehouse"]
-    fs --> model["Step 3 — LightGBM<br/>AUC 0.78"]
-    model --> serve["Step 4 — ONNX Runtime<br/>2ms p99"]
-    serve --> mon["Step 5 — Monitoring<br/>PSI, online AUC"]
-    mon --> retrain["Step 6 — Retraining<br/>daily full + hourly delta"]
+    fs --> model["LightGBM<br/>AUC 0.78"]
+    model --> serve["ONNX Runtime<br/>2ms p99"]
+    serve --> mon["Monitoring<br/>PSI, online AUC"]
+    mon --> retrain["Retraining<br/>daily full + hourly delta"]
 
     class ad io
     class fs base
     class model train
     class serve req
     class mon mathOp
-    class retrain lossN
+    class retrain train
 ```
 
 **Read it like this.** "The daily full run is the safety net; the hourly delta is the freshness lever. What the cadence actually buys is a bound on how old the model scoring a live impression is allowed to be."

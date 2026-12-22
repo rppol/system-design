@@ -838,8 +838,8 @@ flowchart LR
     R --> BG["Background task<br/>runs after response"]
     BG -->|"scope=request default:<br/>teardown HERE"| TD["yield dep teardown<br/>session.close()"]
     BG --> DEC{"Task touches a live<br/>ORM object?"}
-    DEC -->|"Yes"| FAIL(["DetachedInstanceError /<br/>ResourceClosedError"])
-    DEC -->|"No - passes ID only"| OK(["Opens its own session<br/>- succeeds"])
+    DEC -->|"Yes"| FAIL(["Fails<br/>DetachedInstanceError or<br/>ResourceClosedError"])
+    DEC -->|"No - passes ID only"| OK(["Succeeds<br/>opens its own session"])
 
     class H train
     class R io
@@ -1115,10 +1115,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph LIFESPAN["lifespan (app scope)"]
-        POOL["app.state.pool<br/>asyncpg.Pool<br/>min=5, max=20"]
-        REDIS@{ icon: "logos:redis", form: "square", label: "Redis<br/>max_connections=20", pos: "b", h: 44 }
-        HTTPC["app.state.http_client<br/>httpx.AsyncClient<br/>persistent, keep-alive"]
+    subgraph LIFESPAN["app.state, set in lifespan (app scope)"]
+        POOL["pool<br/>asyncpg.Pool<br/>min=5, max=20"]
+        REDIS@{ icon: "logos:redis", form: "square", label: "redis<br/>at most 20 connections", pos: "b", h: 44 }
+        HTTPC["http_client<br/>httpx.AsyncClient<br/>persistent, keep-alive"]
     end
 
     subgraph REQSCOPE["yield deps (request scope)"]

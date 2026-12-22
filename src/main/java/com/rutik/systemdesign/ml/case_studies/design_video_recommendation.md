@@ -313,9 +313,9 @@ flowchart LR
 
     x(["(user, video) features"])
     subgraph EX["Shared experts"]
-        e1["Expert 1"]
-        e2["Expert 2"]
-        e3["Expert 3"]
+        e1["MLP 1"]
+        e2["MLP 2"]
+        e3["MLP 3"]
     end
     gWT["Gate · watch time"]
     gLike["Gate · like"]
@@ -327,10 +327,10 @@ flowchart LR
     fuse["Score fusion<br/>w1·WT + w2·Like − w3·Skip"]
     out(["Final score"])
 
-    x --> e1 & e2 & e3
-    e1 & e2 & e3 --> gWT --> hWT
-    e1 & e2 & e3 --> gLike --> hLike
-    e1 & e2 & e3 --> gSkip --> hSkip
+    x --> EX
+    EX --> gWT --> hWT
+    EX --> gLike --> hLike
+    EX --> gSkip --> hSkip
     x --> shallow
     hWT & hLike & hSkip --> fuse
     shallow -->|"debias"| fuse

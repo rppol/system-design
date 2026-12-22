@@ -131,7 +131,7 @@ flowchart LR
     class dataset base
     class constrain train
     class gate req
-    class canary lossN
+    class canary train
 ```
 
 The online loop touches the real environment on every single step — that is exactly the exposure offline RL is built to avoid. The offline pipeline never touches production until the OPE gate passes: everything left of the gate runs against a frozen dataset, and the gate is the one place a bad candidate is stopped before it can cost a real customer anything.

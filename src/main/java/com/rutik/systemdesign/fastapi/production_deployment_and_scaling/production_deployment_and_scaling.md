@@ -75,9 +75,9 @@ flowchart LR
     IO(I/O-bound<br/>DB queries, HTTP calls)
     CPUB(CPU-bound<br/>image processing, crypto)
     Mixed(Mixed workload)
-    F1(["2 × CPU_count + 1"])
-    F2(["CPU_count"])
-    F3(["Profile first,<br/>start at 2 × CPU + 1"])
+    F1(["2 × CPU + 1"])
+    F2(["1 × CPU"])
+    F3(["2 × CPU + 1<br/>to start, then profile"])
 
     Start --> IO --> F1
     Start --> CPUB --> F2
@@ -297,15 +297,15 @@ sequenceDiagram
     participant K8s
     participant Pod as Uvicorn + FastAPI
 
-    K8s->>Pod: SIGTERM
+    K8s->>K8s: Remove pod from Service endpoints
+    K8s->>Pod: SIGTERM, in parallel
     Pod->>Pod: Stop accepting new connections
     Note over Pod: Drain in-flight requests<br/>up to timeout-graceful-shutdown 30s
     Pod->>Pod: lifespan shutdown block<br/>close DB engine, flush OTel spans,<br/>drain Kafka producer queue
     Pod-->>K8s: Process exits 0
-    K8s->>K8s: Remove pod from Service endpoints
 ```
 
-The shutdown handoff runs entirely between Kubernetes and the pod: SIGTERM stops new connections, in-flight requests drain for up to `--timeout-graceful-shutdown` (set to 30s here — Uvicorn leaves it unbounded by default), then FastAPI's `lifespan` shutdown block releases the DB engine, telemetry, and queue resources before the process exits and the pod leaves the Service endpoint list.
+The shutdown handoff runs entirely between Kubernetes and the pod. Kubernetes starts to remove the pod from the Service endpoints and sends SIGTERM in parallel. SIGTERM stops new connections, in-flight requests drain for up to `--timeout-graceful-shutdown` (set to 30s here — Uvicorn leaves it unbounded by default), then FastAPI's `lifespan` shutdown block releases the DB engine, telemetry, and queue resources before the process exits.
 
 ---
 
@@ -1339,7 +1339,7 @@ flowchart LR
 
     Internet([Internet]) --> ALB(ALB / Ingress<br/>:443 TLS termination)
     ALB --> Svc(K8s Service<br/>ClusterIP)
-    subgraph Pods["Pods — HPA: 3..30 replicas"]
+    subgraph Pods["Pods, HPA: 3..30 replicas"]
         direction TB
         Pod1(Pod 1<br/>uvicorn :8000)
         Pod2(Pod 2<br/>uvicorn :8000)

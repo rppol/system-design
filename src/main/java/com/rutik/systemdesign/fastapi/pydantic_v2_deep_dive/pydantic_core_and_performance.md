@@ -340,16 +340,16 @@ sequenceDiagram
     participant R as Rust validator
 
     Note over U,R: Request Time - model_validate(data)
-    U->>F: Order.model_validate(data)
+    U->>F: model_validate(data)
     F->>R: validate_python(data)
-    Note right of R: walk validator tree<br/>coerce types, check constraints
+    Note over F,R: walk validator tree<br/>coerce types, check constraints
     R-->>F: model instance built
     F-->>U: order: Order
 
     Note over U,R: JSON fast path - model_validate_json(raw)
-    U->>F: Order.model_validate_json(raw_bytes)
+    U->>F: model_validate_json(raw)
     F->>R: validate_json(bytes)
-    Note right of R: parse JSON via jiter<br/>no Python dict allocated
+    Note over F,R: parse JSON via jiter<br/>no Python dict allocated
     R-->>F: model instance built
     F-->>U: order: Order
 ```

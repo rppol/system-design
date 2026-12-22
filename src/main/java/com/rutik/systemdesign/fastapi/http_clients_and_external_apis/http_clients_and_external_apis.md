@@ -308,21 +308,21 @@ The circuit breaker gates every call before a single retry is attempted; a 5xx o
 
 ```mermaid
 sequenceDiagram
-    participant Ext as External Service
-    participant API as FastAPI Endpoint
-    participant Queue as asyncio.Queue / Kafka
-    participant Worker as Background Worker
+    participant Ext as Stripe
+    participant API as FastAPI<br/>endpoint
+    participant Queue as Queue
+    participant Worker as Worker
 
     Ext->>API: POST /webhooks/stripe
     API->>API: read raw body bytes
-    API->>API: verify HMAC-SHA256<br/>== X-Stripe-Signature
+    Note over Ext,Queue: verify HMAC-SHA256<br/>against Stripe-Signature
     alt signature invalid
         API-->>Ext: 400
     else signature valid
         API->>Queue: publish event
-        API-->>Ext: 200 (immediately)
+        API-->>Ext: 200 at once
         Queue->>Worker: consume event
-        Worker->>Worker: process event<br/>(db write, downstream call)
+        Worker->>Worker: process<br/>event
     end
 ```
 
@@ -611,7 +611,7 @@ WEBHOOK_SECRET = b"super-secret-key"  # load from environment in production
 @app.post("/webhooks/stripe")
 async def stripe_webhook(request: Request):
     raw_body = await request.body()
-    sig_header = request.headers.get("X-Stripe-Signature", "")
+    sig_header = request.headers.get("Stripe-Signature", "")
 
     # Parse t= and v1= from "t=1614556800,v1=abc123"
     parts = dict(kv.split("=", 1) for kv in sig_header.split(",") if "=" in kv)
@@ -1294,9 +1294,9 @@ flowchart LR
 
     user(["User request"]) --> route["FastAPI route<br/>/analytics/symbol"]
 
-    route --> market["fetch_market_data<br/>timeout 1.0s · breaker A"]
-    route --> news["fetch_news_sentiment<br/>timeout 2.5s · breaker B"]
-    route --> econ["fetch_economic_indicators<br/>Redis cache TTL 3600s"]
+    route --> market["Market data<br/>timeout 1.0s · breaker A"]
+    route --> news["News sentiment<br/>timeout 2.5s · breaker B"]
+    route --> econ["Economic indicators<br/>Redis cache TTL 3600s"]
 
     market --> gather((" gather "))
     news --> gather

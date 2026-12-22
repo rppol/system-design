@@ -111,7 +111,7 @@ flowchart TD
         LB --> GW
         GW --> CACHE
         CACHE -->|hit| RESP(["category + top5"])
-        CACHE -->|miss| TS["Triton 20 GPU\nbatch 64 / 5ms delay"]
+        CACHE -->|miss| TS["Triton\n20 GPUs\nbatch 64\n5ms delay"]
         TS --> RESP
     end
     subgraph Mon["Monitoring and Drift"]

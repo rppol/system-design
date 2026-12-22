@@ -123,11 +123,11 @@ flowchart TD
     img([Input image]) --> bb["ResNet-50 / Xception backbone"]
     bb --> enc([Encoder features\nstride 16 · dilated conv])
     subgraph aspp["ASPP · Atrous Spatial Pyramid Pooling"]
-        a1["1×1 conv"]
-        a2["3×3 conv · d=6"]
-        a3["3×3 conv · d=12"]
-        a4["3×3 conv · d=18"]
-        a5["Global Avg Pool"]
+        a1["1×1\nconv"]
+        a2["3×3\nd=6"]
+        a3["3×3\nd=12"]
+        a4["3×3\nd=18"]
+        a5["global\npool"]
     end
     enc --> a1
     enc --> a2

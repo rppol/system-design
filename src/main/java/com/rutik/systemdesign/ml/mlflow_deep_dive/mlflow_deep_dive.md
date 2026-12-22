@@ -345,7 +345,7 @@ sequenceDiagram
     participant Pod as Serving pod
     participant Art as Artifact store
 
-    Ops->>Reg: set_registered_model_alias(fraud, champion, v8)
+    Ops->>Reg: set alias champion to v8
     Note over Reg: one row updated, no bytes moved
     Pod->>Reg: resolve models:/fraud@champion
     Reg-->>Pod: version 8, source URI

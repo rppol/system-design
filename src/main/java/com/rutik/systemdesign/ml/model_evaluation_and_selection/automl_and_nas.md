@@ -184,7 +184,7 @@ flowchart LR
     class SS,BEST io
     class SAMP train
     class EST mathOp
-    class REW lossN
+    class REW train
     class UPD frozen
 ```
 

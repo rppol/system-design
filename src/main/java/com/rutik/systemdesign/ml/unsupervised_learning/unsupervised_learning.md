@@ -278,7 +278,7 @@ flowchart TD
     center --> cov["Covariance matrix\nC = X_c^T · X_c / (n−1) · d×d"]
     cov --> eig["Eigendecomposition\nC = V · diag(λ) · V^T"]
     eig --> sort["Sort eigenvectors by\neigenvalue, descending"]
-    sort --> project["Project onto top-k → X_reduced\n= X_c · V(:, :k) · n×k"]
+    sort --> project["Project onto top-k\nX_reduced =\nX_c · V(:, :k)\nn×k"]
     project --> evr([explained_variance_ratio\n= λ_i / Σλ])
 
     class X,evr io

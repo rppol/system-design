@@ -244,12 +244,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    THETA(["Meta-parameters"]) --> T1["Task 1 support:\nk gradient steps"]
-    THETA --> T2["Task 2 support:\nk gradient steps"]
-    THETA --> T3["Task 3 support:\nk gradient steps"]
-    T1 --> Q1["Adapted weights,\nevaluated on task 1 query"]
-    T2 --> Q2["Adapted weights,\nevaluated on task 2 query"]
-    T3 --> Q3["Adapted weights,\nevaluated on task 3 query"]
+    THETA(["Meta-parameters"]) --> T1["Task 1\nsupport set\nk gradient\nsteps"]
+    THETA --> T2["Task 2\nsupport set\nk gradient\nsteps"]
+    THETA --> T3["Task 3\nsupport set\nk gradient\nsteps"]
+    T1 --> Q1["Task 1\nquery\nloss after\nadaptation"]
+    T2 --> Q2["Task 2\nquery\nloss after\nadaptation"]
+    T3 --> Q3["Task 3\nquery\nloss after\nadaptation"]
     Q1 --> SUM["Sum the\nquery losses"]
     Q2 --> SUM
     Q3 --> SUM

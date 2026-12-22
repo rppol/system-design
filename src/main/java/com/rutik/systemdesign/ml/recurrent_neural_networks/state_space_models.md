@@ -677,13 +677,13 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    sensors(["200k sensor streams<br/>12 channels @ 10Hz"]) --> norm["Per-channel<br/>running normalization"]
+    sensors(["200k sensor streams<br/>12 channels @ 10Hz"]) --> norm["Per-channel<br/>normalization"]
     norm --> ssm["Mamba-2 encoder<br/>d_model=256, d_state=32<br/>4 layers, per-stream state"]
     ssm --> state[("Per-stream state<br/>~128KB, fixed size")]
     ssm --> head["Forecast head<br/>60s-ahead risk score"]
     head --> alert{"Risk ><br/>threshold?"}
-    alert --> page(["Maintenance<br/>alert queue"])
-    alert --> ok(["Continue streaming"])
+    alert -->|"yes"| page(["Maintenance<br/>alert queue"])
+    alert -->|"no"| ok(["Continue<br/>streaming"])
 
     class sensors io
     class norm,ssm,head train

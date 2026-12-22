@@ -404,13 +404,13 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    start(["Init: α = 0, b = 0"]) --> s1["Select αᵢ\nworst KKT violator"]
+    start(["Init\nα = 0, b = 0"]) --> s1["Select αᵢ\nworst KKT violator"]
     s1 --> s2["Select αⱼ\nmax-progress heuristic"]
     s2 --> s3["Solve 2-variable QP\nanalytically (closed form)"]
     s3 --> s4["Update bias b"]
     s4 --> chk{"All KKT\nconditions met?"}
     chk -->|"no"| s1
-    chk -->|"yes"| done(["Converged — support\nvectors are the αᵢ > 0"])
+    chk -->|"yes"| done(["Converged\nsupport vectors\nhave αᵢ > 0"])
 
     class start,done io
     class s1,s2,s3,s4 mathOp

@@ -162,15 +162,15 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    FS(["feature_store_and<br/>_pit_correctness"]) --> CHURN(["design_churn<br/>_prediction"])
-    MC(["model_calibration<br/>_and_thresholding"]) --> CHURN
-    MC --> CREDIT(["design_credit_risk<br/>_scoring"])
-    RAI(["responsible_ai<br/>_fairness"]) --> CREDIT
-    EXP(["experimentation<br/>_and_online_eval"]) --> CHURN
-    EXP --> ETA(["design_eta<br/>_prediction"])
-    EXP --> MKT(["design_marketplace<br/>_matching"])
-    DRIFT(["drift_monitoring<br/>_and_retraining"]) --> ALL4(["All 4 principal-template<br/>studies"])
-    MSEL(["model_selection_and<br/>_algorithm_choice"]) --> ALL4
+    FS(["feature_store_and_pit_correctness"]) --> CHURN(["design_churn_prediction"])
+    MC(["model_calibration_and_thresholding"]) --> CHURN
+    MC --> CREDIT(["design_credit_risk_scoring"])
+    RAI(["responsible_ai_fairness"]) --> CREDIT
+    EXP(["experimentation_and_online_eval"]) --> CHURN
+    EXP --> ETA(["design_eta_prediction"])
+    EXP --> MKT(["design_marketplace_matching"])
+    DRIFT(["drift_monitoring_and_retraining"]) --> ALL4(["All 4 principal-template<br/>studies"])
+    MSEL(["model_selection_and_algorithm_choice"]) --> ALL4
 
     class FS,MC,RAI,EXP,DRIFT,MSEL req
     class CHURN,CREDIT,ETA,MKT,ALL4 base

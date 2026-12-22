@@ -143,7 +143,7 @@ flowchart LR
         Lua --> Down{Redis unavailable?}
         Down -->|"yes"| FailOpen(Fail-open<br/>log warning + continue)
         Down -->|"no"| Limit{count over limit?}
-        Limit -->|"yes"| Raise(raise RateLimitExceeded)
+        Limit -->|"yes"| Raise(Raise<br/>RateLimitExceeded)
         Limit -->|"no"| SetState(set request.state)
         FailOpen -.->|"bypass"| Handler(Route Handler)
         SetState --> Handler

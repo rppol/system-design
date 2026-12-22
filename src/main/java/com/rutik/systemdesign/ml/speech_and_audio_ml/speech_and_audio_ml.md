@@ -325,9 +325,9 @@ Each partial hypothesis is emitted from only past and current audio, which is th
 ```mermaid
 xychart-beta
     title "mel(f) = 2595*log10(1+f/700) compresses high Hz into fewer mel units"
-    x-axis ["0", "250", "500", "1000", "2000", "4000", "8000"]
+    x-axis "Frequency (Hz)" 0 --> 8000
     y-axis "Mel" 0 --> 3000
-    line [0, 344, 607, 1000, 1521, 2146, 2840]
+    line [0, 1000, 1521, 1876, 2146, 2363, 2546, 2702, 2840]
 ```
 
 Doubling frequency from 250 Hz to 500 Hz adds about 263 mel units, but doubling from 4000 Hz to 8000 Hz adds only about 694 mel units on a much larger Hz range — the mel filterbank spends most of its 80 bins on the low frequencies where phonetic information is densest.

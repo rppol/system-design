@@ -265,7 +265,7 @@ The four attacks share one root cause — the model's behavior depends measurabl
 xychart-beta
     title "Privacy budget (epsilon) vs model utility — smaller epsilon costs accuracy"
     x-axis "epsilon (smaller = stronger privacy)" ["0.5", "1", "2", "4", "8", "no DP"]
-    y-axis "test accuracy (%)" 70 --> 100
+    y-axis "test accuracy (%)" 78 --> 100
     line [79, 85, 89, 92, 94, 96]
 ```
 

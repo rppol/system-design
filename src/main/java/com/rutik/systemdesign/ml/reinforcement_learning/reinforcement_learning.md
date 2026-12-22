@@ -878,7 +878,7 @@ flowchart TD
     class feat base
     class linucb,thompson mathOp
     class rank train
-    class reward lossN
+    class reward train
 ```
 
 The context and feature stages feed a bandit policy engine running LinUCB and

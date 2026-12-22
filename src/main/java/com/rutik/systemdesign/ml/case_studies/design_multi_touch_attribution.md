@@ -245,17 +245,17 @@ flowchart LR
     DISP --> SRCH
     DISP --> RETG["Retargeting"]
     SRCH --> RETG
-    SRCH --> CONV([Conversion])
-    RETG --> CONV
-    RETG --> NULL([Null · no conversion])
-    DISP --> NULL
+    SRCH ==> CONV([Conversion])
+    RETG ==> CONV
+    RETG -.-> NULL([Null · no conversion])
+    DISP -.-> NULL
 
     class START,CONV io
     class DISP,SRCH,RETG req
     class NULL frozen
 ```
 
-The Markov model treats channels as states on the walk from Start to Conversion or Null; a channel's removal effect is the drop in reachable Conversion probability when its node is deleted and its inflow is redirected to Null.
+The Markov model treats channels as states on the walk from Start to Conversion or Null; a channel's removal effect is the drop in reachable Conversion probability when its node is deleted and its inflow is redirected to Null. Thick arrows end in a conversion, and dotted arrows end in Null.
 
 ```python
 import numpy as np

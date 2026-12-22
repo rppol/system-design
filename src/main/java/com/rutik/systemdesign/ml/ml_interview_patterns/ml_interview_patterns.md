@@ -219,7 +219,7 @@ flowchart TD
     fs --> o1
     t3 --> o2
     o3 --> m1
-    m1 -->|"PSI > 0.2 → retrain"| t1
+    m1 -.->|"PSI > 0.2 → retrain"| t1
 
     class s1 io
     class p1 base
@@ -395,9 +395,9 @@ flowchart TD
     class q3 mathOp
     class q4 mathOp
     class fixdata base
-    class overfit train
-    class drift lossN
-    class leak lossN
+    class overfit base
+    class drift base
+    class leak base
     class rollback frozen
 ```
 

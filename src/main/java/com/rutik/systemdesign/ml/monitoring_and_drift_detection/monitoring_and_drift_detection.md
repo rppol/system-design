@@ -149,10 +149,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ref([Reference data\ntraining window]) --> bin["Bin into k buckets\nfrom reference quantiles"]
+    ref([Reference data\ntraining window]) --> bin["k buckets from\nreference quantiles"]
     prod([Production window\ncurrent]) --> bin
-    bin --> pct["expected % vs actual %\nper bucket"]
-    pct --> formula["PSI = Σ (a − e) · ln(a / e)"]
+    bin --> pct["expected % vs\nactual % per bucket"]
+    pct --> formula["PSI = Σ\n(a − e) · ln(a / e)"]
     formula --> out([PSI score])
 
     class ref,prod,out io
@@ -206,7 +206,9 @@ xychart-beta
     title "Per-feature PSI vs alert bands (0.1 watch, 0.2 alert)"
     x-axis ["age", "income", "device", "session", "geo"]
     y-axis "PSI" 0 --> 0.5
-    bar [0.04, 0.12, 0.31, 0.08, 0.22]
+    bar "PSI" [0.04, 0.12, 0.31, 0.08, 0.22]
+    line "watch" [0.1, 0.1, 0.1, 0.1, 0.1]
+    line "alert" [0.2, 0.2, 0.2, 0.2, 0.2]
 ```
 
 The two thresholds carve three zones: below 0.1 is stable (age, session), 0.1–0.2 is a watch band (income at 0.12), and ≥ 0.2 fires an alert (device 0.31, geo 0.22). On small windows where PSI binning is noisy, a KS-test p-value complements these bars as the drift signal.
@@ -885,7 +887,7 @@ flowchart LR
     scoring(["Production scoring"]) --> log["Log: features,<br/>score, decision"]
 
     subgraph weekly["Weekly job"]
-        psi["PSI per feature 20<br/>alert if PSI > 0.2<br/>on >= 3 features"]
+        psi["PSI for each of<br/>20 features<br/>alert if PSI > 0.2<br/>on >= 3 features"]
         ks["Two-proportion test<br/>on default rate<br/>target drift alert"]
         shap["SHAP importance drift<br/>regulatory audit alert"]
     end

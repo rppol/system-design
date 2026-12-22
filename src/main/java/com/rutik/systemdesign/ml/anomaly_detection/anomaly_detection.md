@@ -308,12 +308,12 @@ flowchart LR
 xychart-beta
     title "Anomaly-score histogram: normal bulk vs anomaly tail"
     x-axis "Anomaly score bin" ["0.30", "0.40", "0.50", "0.60", "0.70", "0.80", "0.90"]
-    y-axis "Count (log-ish)" 0 --> 1000
+    y-axis "Count (normal points in thousands)" 0 --> 1000
     bar "normal points" [820, 640, 210, 55, 18, 6, 2]
-    line "anomalies" [0, 1, 3, 9, 17, 22, 19]
+    bar "anomalies" [0, 1, 3, 9, 17, 22, 19]
 ```
 
-*Bars = normal points (thousands, clustered at low scores); line = anomalies (a handful, in the high tail). The two overlap between 0.55 and 0.75 — that overlap band is exactly the precision/recall you are trading when you place the threshold.*
+*Blue bars = normal points (thousands, clustered at low scores); orange bars = anomalies (a handful, in the high tail). The two overlap between 0.55 and 0.75 — that overlap band is exactly the precision/recall you are trading when you place the threshold.*
 
 ### Threshold sweep: precision and recall trade off
 

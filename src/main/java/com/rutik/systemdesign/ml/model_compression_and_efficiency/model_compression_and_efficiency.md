@@ -280,7 +280,7 @@ flowchart LR
 xychart-beta
     title "Compression Pareto (schematic shape, not measured)"
     x-axis ["1x FP32", "1.4x Prune", "4x INT8", "8x INT4", "10x Distill", "40x Distill+INT4"]
-    y-axis "Relative quality retained (schematic)" 90 --> 100
+    y-axis "Relative quality retained (schematic)" 94 --> 100
     line [100, 99.5, 99.3, 98, 97, 95]
 ```
 

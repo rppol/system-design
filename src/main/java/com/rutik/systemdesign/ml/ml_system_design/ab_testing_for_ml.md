@@ -133,7 +133,7 @@ flowchart TD
     class merger mathOp
     class clk io
     class attr,agg mathOp
-    class win lossN
+    class win train
 ```
 
 Both models' items compete at every position inside one merged list, so position bias cancels out. A single interleaved query yields far more signal than an A/B test of the same query — Netflix reports needing roughly 100x fewer subscribers than a population-split A/B test to reach 95% power, and the retrieval literature generally puts the gain at one to two orders of magnitude.
@@ -261,7 +261,7 @@ flowchart LR
     class theta mathOp
     class adj mathOp
     class out io
-    class dur lossN
+    class dur train
 ```
 
 CUPED subtracts the part of each user's metric that a pre-experiment covariate already explains, shrinking variance without shifting the expected value. A 0.7 correlation between X and Y cuts variance ~49%, roughly halving the required sample size.

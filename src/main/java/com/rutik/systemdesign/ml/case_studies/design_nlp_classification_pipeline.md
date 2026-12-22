@@ -114,7 +114,7 @@ flowchart TD
     ROUTE --> STORE["Prediction Store + Audit Log\ndoc_id · label · confidence · tier"]
     STORE --> DOWN([Downstream\nrouting · alerts · dashboards])
     STORE --> AL["Active Learning\nembed · select uncertain/diverse"]
-    AL -.-> T2
+    AL -.-> RT["Retrain Tier-2\non new labels"]
 
     class ING,DOWN io
     class PRE,STORE base
@@ -122,7 +122,7 @@ flowchart TD
     class T2 train
     class T3 mathOp
     class ROUTE req
-    class AL train
+    class AL,RT train
 ```
 
 Every document is tokenized once, then a confidence-gated cascade router sends it to the cheapest tier that can classify it confidently — most exit at TF-IDF+LR, ambiguous cases escalate to DistilBERT, novel categories fall through to the LLM — while the active-learning loop feeds fresh labels back into the DistilBERT tier.

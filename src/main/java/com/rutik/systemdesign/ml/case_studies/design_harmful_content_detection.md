@@ -137,7 +137,7 @@ The same funnel in daily volumes (millions of items, illustrative split consiste
 sankey-beta
 Uploads,Stage 0 hash match,2
 Uploads,Stage 1 cheap filters,4998
-Stage 1 cheap filters,Allowed at Stage 1,4898
+Stage 1 cheap filters,Allowed,4898
 Stage 1 cheap filters,Stage 2 models,100
 Stage 2 models,Allowed at Stage 2,75
 Stage 2 models,Auto-action,15
