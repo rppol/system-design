@@ -112,7 +112,7 @@ export async function strays(pages, blocks, all = pictures()) {
       const ids = new Set((await DIA_model(src)).nodes.map((n) => String(n.id)));
       for (const [id, name] of Object.entries(entry)) {
         if (!ids.has(id)) wrong.push(`${key}: no node ${id}`);
-        else if (name !== "-" && !(await DIA_kit.picture(name.replace("=", "")))) wrong.push(`${key}: no picture ${name}`);
+        else if (!/^-(\||$)/.test(name) && !(await DIA_kit.picture(name.replace("=", "").split("|")[0]))) wrong.push(`${key}: no picture ${name}`);
       }
     }
     return wrong;

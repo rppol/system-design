@@ -130,14 +130,14 @@ flowchart LR
     subgraph CP["Control Plane (hub-and-spoke)"]
         direction LR
         apiserver("kube-apiserver<br/>(the ONLY hub)")
-        scheduler("kube-scheduler")
-        ctrlmgr("controller-manager")
-        cloudctrl("cloud-controller-mgr")
+        subgraph CTL["Schedulers and controllers"]
+            scheduler("kube-scheduler")
+            ctrlmgr("controller-manager")
+            cloudctrl("cloud-controller-mgr")
+        end
         etcd[("etcd<br/>Raft · 3 or 5 nodes")]
 
-        scheduler -.->|"watch"| apiserver
-        ctrlmgr -.->|"watch"| apiserver
-        cloudctrl -.->|"watch"| apiserver
+        CTL -.->|"watch"| apiserver
         apiserver -->|"only writer"| etcd
     end
 
