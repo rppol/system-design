@@ -1,4 +1,4 @@
-// Finds drawing faults in a mounted SVG. All sizes are in viewBox units.
+// Finds drawing faults in a mounted SVG (sizes in viewBox units) and compares a drawing with its model.
 (() => {
   const SLACK = 1, STEP = 2;
   const UNPAINTED = "defs,marker,clipPath,mask,symbol,pattern";
@@ -37,6 +37,47 @@
     }));
     const t = Math.min(...seen.map((l) => l.size));
     return { cut, overlap, through, fo: svg.querySelectorAll("foreignObject").length, t: isFinite(t) ? +t.toFixed(2) : 0, why };
+  };
+
+  window.DIA_parity = (svg, model) => {
+    const diffs = [], groups = new Map(model.groups.map((g) => [g.id, g]));
+    const only = (mark, id) => {
+      const els = [...svg.querySelectorAll(`[data-${mark}]`)].filter((e) => e.getAttribute(`data-${mark}`) === String(id));
+      if (mark === "e") return els;
+      if (els.length !== 1) diffs.push(`${mark === "n" ? "node" : "group"} ${id}: drawn ${els.length} times`);
+      return els.slice(0, 1);
+    };
+    const boxOf = (el) => (el.querySelector("rect,path,circle,ellipse,polygon") || el).getBoundingClientRect();
+    const parents = (item) => { const up = []; for (let g = item.group; g != null; g = groups.get(g)?.group) up.push(g); return up; };
+
+    const frames = new Map(model.groups.flatMap((g) => only("g", g.id).map((el) => [g.id, boxOf(el)])));
+    const place = (kind, item, el) => {
+      const got = squash(el.textContent), b = boxOf(el), up = parents(item);
+      if (got !== squash(item.label)) diffs.push(`${kind} ${item.id}: "${got}" for "${squash(item.label)}"`);
+      for (const [id, f] of frames) {
+        if (id === item.id) continue;
+        const inside = b.left >= f.left - 1 && b.right <= f.right + 1 && b.top >= f.top - 1 && b.bottom <= f.bottom + 1;
+        if (inside !== up.includes(id)) diffs.push(`${kind} ${item.id}: ${inside ? "inside" : "outside"} group ${id}`);
+      }
+    };
+    model.nodes.forEach((n) => only("n", n.id).forEach((el) => place("node", n, el)));
+    model.groups.forEach((g) => only("g", g.id).forEach((el) => place("group", g, el)));
+
+    model.edges.forEach((e, i) => {
+      const els = only("e", i), paths = els.filter((el) => el.tagName !== "text");
+      if (paths.length !== 1) return diffs.push(`edge ${i}: drawn ${paths.length} times`);
+      const css = getComputedStyle(paths[0]);
+      const line = css.strokeDasharray !== "none" ? "dotted" : parseFloat(css.strokeWidth) > 2 ? "thick" : "solid";
+      const texts = els.filter((el) => el.tagName === "text").map((el) => squash(el.textContent)).filter(Boolean);
+      const want = [e.line, e.start, e.end, ...[e.label, ...(e.cards || [])].map(squash).filter(Boolean).sort()].join(" | ");
+      const got = [line, paths[0].dataset.s, paths[0].dataset.t, ...texts.sort()].join(" | ");
+      if (got !== want) diffs.push(`edge ${i}: ${got} for ${want}`);
+    });
+    for (const [mark, list] of [["n", model.nodes], ["g", model.groups], ["e", model.edges]]) {
+      const ids = new Set(list.map((x, i) => String(mark === "e" ? i : x.id)));
+      svg.querySelectorAll(`[data-${mark}]`).forEach((el) => { const id = el.getAttribute(`data-${mark}`); if (!ids.has(id)) diffs.push(`data-${mark} ${id}: not in the model`); });
+    }
+    return diffs;
   };
 
   function cutBy(l, painted, view) {
@@ -136,6 +177,7 @@
     return out;
   }
 
+  const squash = (s) => String(s || "").replace(/\s+/g, "");
   const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const alpha = (color) => { const m = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color); return m ? +m[1] : 1; };
   function opacity(el) {

@@ -20,9 +20,9 @@ const node = (w, label) => `<g transform="translate(20 20)"><rect width="${w}" h
 const label = `<text x="100" y="55" text-anchor="middle">Edge label</text>`;
 const line = `<path d="M10 50H190" stroke="#8d9ab4" fill="none"/>`;
 
-test("the harness loads the engine, the layout library and the font", async () => {
-  const got = await app.page.evaluate(() => ({ elk: typeof ELK, font: document.fonts.check("500 16px Archivo") }));
-  assert.deepEqual(got, { elk: "function", font: true });
+test("the harness loads the parser, the layout library and the font", async () => {
+  const got = await app.page.evaluate(() => ({ parser: typeof mermaid.parse, elk: typeof ELK, font: document.fonts.check("500 16px Archivo") }));
+  assert.deepEqual(got, { parser: "function", elk: "function", font: true });
 });
 
 test("a clean drawing has no finding", async () => {
@@ -94,4 +94,41 @@ test("HTML labels are counted and measured", async () => {
 
 test("the smallest text size includes the scale of its group", async () => {
   assert.equal((await check(`<g transform="scale(0.5)">${label}</g>`)).t, 7.5);
+});
+
+const model = {
+  nodes: [{ id: "a", label: "Order <T>", group: "g" }, { id: "b", label: "Store", group: null }],
+  edges: [{ label: "reads", cards: ["1", "*"], line: "dotted", start: "none", end: "arrow" }],
+  groups: [{ id: "g", label: "Core", group: null }],
+};
+const drawn = `<g data-g="g"><rect x="5" y="5" width="90" height="90" fill="#0c1322"/><text x="10" y="20">Core</text></g>
+  <path data-e="0" data-s="none" data-t="arrow" d="M80 50H120" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 6"/>
+  <text data-e="0" x="100" y="40">reads</text><text data-e="0" x="85" y="48">1</text><text data-e="0" x="112" y="48">*</text>
+  <g data-n="a"><rect x="20" y="40" width="60" height="30" fill="#58b368"/><text><tspan x="25" y="50">Order</tspan><tspan x="25" y="65">&lt;T&gt;</tspan></text></g>
+  <g data-n="b"><rect x="120" y="40" width="60" height="30" fill="#58b368"/><text x="125" y="60">Store</text></g>`;
+const parity = (from, to) => app.page.evaluate((html, m) => {
+  const box = document.createElement("div");
+  box.innerHTML = `<svg viewBox="0 0 200 100" width="400">${html}</svg>`;
+  document.body.prepend(box);
+  try { return DIA_parity(box.firstChild, m); } finally { box.remove(); }
+}, drawn.replace(from, to), model);
+
+test("a drawing equal to its model has no difference", async () => {
+  assert.deepEqual(await parity("", ""), []);
+});
+
+for (const [name, from, to, want] of [
+  ["a lost node", 'data-n="b"', "", /node b/],
+  ["a node drawn twice", 'data-n="b"', 'data-n="a"', /node a/],
+  ["a changed node label", "Store", "Stor", /node b.*Stor/],
+  ["a lost edge", 'path data-e="0"', "path", /edge 0/],
+  ["another line style", ' stroke-dasharray="2 6"', "", /edge 0.*solid/],
+  ["another arrow head", 'data-t="arrow"', 'data-t="none"', /edge 0.*none/],
+  ["a lost edge label", ">reads<", "><", /edge 0.*reads/],
+  ["a lost cardinality", ">*<", "><", /edge 0/],
+  ["a node outside its group", 'x="20" y="40"', 'x="60" y="40"', /node a.*group g/],
+  ["a node inside a foreign group", 'x="120" y="40"', 'x="30" y="60"', /node b.*group g/],
+]) test(`parity finds ${name}`, async () => {
+  const got = await parity(from, to);
+  assert.ok(got.some((d) => want.test(d)), JSON.stringify(got));
 });
