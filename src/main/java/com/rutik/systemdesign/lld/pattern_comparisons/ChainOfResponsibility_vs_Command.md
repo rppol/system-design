@@ -275,7 +275,7 @@ classDiagram
     SupportHandler <|-- L1Support : extends
     SupportHandler <|-- L2Support : extends
     SupportHandler <|-- L3Support : extends
-    SupportHandler "1" --> "0..1" SupportHandler : nextHandler
+    SupportHandler --> SupportHandler : nextHandler, 0..1
 ```
 
 Request travels along the chain until a handler claims it (or it falls off the end).
@@ -296,8 +296,8 @@ classDiagram
 
     class RemoteControl {
         -history Deque~Command~
-        +pressButton(command Command) void
-        +pressUndo() void
+        +pressButton(command)
+        +pressUndo()
     }
 
     class TurnOnLightCommand {
@@ -322,16 +322,16 @@ classDiagram
 
     class Thermostat {
         -temperature int
-        +setTemperature(temp int) void
+        +setTemperature(temp)
         +getTemperature() int
     }
 
-    Client --> RemoteControl : presses buttons on
-    Command <|.. TurnOnLightCommand : implements
-    Command <|.. SetThermostatCommand : implements
-    RemoteControl "1" --> "*" Command : history
-    TurnOnLightCommand --> Light : receiver
-    SetThermostatCommand --> Thermostat : receiver
+    Client --> RemoteControl : presses
+    Command <|.. TurnOnLightCommand
+    Command <|.. SetThermostatCommand
+    RemoteControl --> Command : history
+    TurnOnLightCommand --> Light : calls
+    SetThermostatCommand --> Thermostat : calls
 ```
 
 The Invoker (`RemoteControl`) never references `Light` or `Thermostat` directly — it only calls `Command.execute()`/`undo()`, so new receiver types can be added without touching the invoker.

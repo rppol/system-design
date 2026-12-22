@@ -248,9 +248,9 @@ classDiagram
     Flyable <|.. Duck
     Swimmable <|.. Duck
     Flyable <|.. Eagle
-    Duck *-- FlyingBehavior : owns
-    Duck *-- SwimmingBehavior : owns
-    Eagle *-- FlyingBehavior : owns
+    Duck *-- "1" FlyingBehavior : owns
+    Duck *-- "1" SwimmingBehavior : owns
+    Eagle *-- "1" FlyingBehavior : owns
     Animal o-- Flyable : injected, swappable
     Animal o-- Swimmable : injected, swappable
 ```

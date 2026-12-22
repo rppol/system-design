@@ -91,7 +91,7 @@ is why weak review comments are so common.
 
 ```mermaid
 quadrantChart
-    title Radical Candor - Care Personally vs Challenge Directly
+    title Radical Candor: care vs challenge
     x-axis Do Not Challenge Directly --> Challenge Directly
     y-axis Do Not Care Personally --> Care Personally
     quadrant-1 Radical Candor
@@ -100,8 +100,8 @@ quadrantChart
     quadrant-4 Obnoxious Aggression
     "Direct + warm feedback": [0.85, 0.85]
     "Sugarcoated, saved-up feedback": [0.2, 0.8]
-    "Political, withheld feedback": [0.15, 0.15]
-    "Blunt with no relationship": [0.85, 0.2]
+    "Political, withheld feedback": [0.15, 0.3]
+    "Blunt with no relationship": [0.85, 0.3]
 ```
 
 Kim Scott's *Radical Candor* (2017) plots two axes — Care Personally and Challenge
@@ -127,7 +127,7 @@ flowchart LR
 
     s(Situation - when and where) --> b(Behavior - what was observed)
     b --> i(Impact - what it caused)
-    i --> intent(Optional - ask their intent)
+    i --> intent(Ask their intent<br/>optional)
     intent --> plan(Agree what changes next time)
 
     class s info

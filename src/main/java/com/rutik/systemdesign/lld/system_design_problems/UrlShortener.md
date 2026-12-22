@@ -200,8 +200,7 @@ flowchart LR
 
     class A io
     class B,C,F mathOp
-    class D,E train
-    class G,H lossN
+    class D,E,G,H train
 ```
 
 *Green schemes never collide; red schemes collide at the birthday bound and depend on the repository's atomic insert plus a retry.*

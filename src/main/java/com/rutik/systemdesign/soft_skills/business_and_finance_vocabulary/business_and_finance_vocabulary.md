@@ -696,7 +696,7 @@ quadrantChart
     "Auth / SSO": [0.35, 0.2]
     "Internal admin tooling": [0.25, 0.15]
     "Core recommendation engine": [0.7, 0.9]
-    "Payment processing": [0.55, 0.15]
+    "Payment processing": [0.58, 0.3]
     "Proprietary ranking model": [0.75, 0.85]
     "CI/CD pipeline": [0.3, 0.3]
 ```

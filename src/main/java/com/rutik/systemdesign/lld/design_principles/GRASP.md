@@ -142,8 +142,8 @@ classDiagram
         +makePayment(amount)
     }
     class Sale {
-        -lineItems List~SalesLineItem~
-        +makeLineItem(desc, qty)
+        -lineItems List
+        +makeLineItem()
         +getTotal() Money
     }
     class SalesLineItem {

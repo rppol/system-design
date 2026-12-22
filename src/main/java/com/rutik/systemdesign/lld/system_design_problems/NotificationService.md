@@ -252,7 +252,7 @@ flowchart LR
     Pref -->|"yes"| Quiet{"Inside quiet<br/>hours?"}
     Quiet -->|"yes, not TRANSACTIONAL"| Drop2(["Dropped:<br/>quiet hours"])
     Quiet -->|"no, or TRANSACTIONAL"| Prio{"Priority is<br/>TRANSACTIONAL?"}
-    Prio -->|"yes"| Send(["Dispatch:<br/>bypasses throttle"])
+    Prio -->|"yes, bypasses throttle"| Send(["Dispatch"])
     Prio -->|"no"| Throttle{"Bucket has<br/>a token?"}
     Throttle -->|"yes"| Send
     Throttle -->|"no"| Drop3(["Dropped:<br/>throttled"])

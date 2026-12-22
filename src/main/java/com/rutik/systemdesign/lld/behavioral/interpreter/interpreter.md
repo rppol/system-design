@@ -94,9 +94,7 @@ classDiagram
     Client ..> Expression : builds & evaluates AST
     Client ..> Context : creates
 
-    note for TerminalExpression "interpret() returns its own literal/variable value"
-    note for AndExpression "interpret() = left.interpret() AND right.interpret() (short-circuits)"
-    note for OrExpression "interpret() = left.interpret() OR right.interpret()"
+    note for Expression "Terminal returns its own value. And returns left AND right (short-circuits). Or returns left OR right."
     note for Client "Builds the AST, creates Context, calls root.interpret(context)"
 ```
 

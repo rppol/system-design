@@ -93,14 +93,14 @@ Convincing Mikael is most of convincing everyone.
 
 ```mermaid
 quadrantChart
-    title Stakeholder map -- influence vs current position
+    title Stakeholder map: influence vs current position
     x-axis "Skeptical" --> "Supportive"
     y-axis "Low influence on outcome" --> "High influence on outcome"
     quadrant-1 "Natural allies, sequence last"
     quadrant-2 "Win first, in private"
     quadrant-3 "Monitor only"
     quadrant-4 "Keep informed, low effort"
-    "Mikael Voss": [0.15, 0.92]
+    "Mikael Voss": [0.15, 0.8]
     "Dana Osei": [0.4, 0.7]
     "Grace Lin": [0.45, 0.6]
     "Tomas Rivera": [0.55, 0.45]

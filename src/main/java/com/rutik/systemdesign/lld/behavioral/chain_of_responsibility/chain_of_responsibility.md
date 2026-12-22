@@ -314,7 +314,7 @@ flowchart LR
 The canonical Java Chain of Responsibility in production is Spring Security's `FilterChainProxy`, which threads every HTTP request through 15+ filters in a strictly-ordered pipeline. A typical chain:
 
 ```mermaid
-flowchart LR
+flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -323,7 +323,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    REQ([HTTP Request]) --> F1
+    REQ([HTTP Request]) --> SGA
 
     subgraph SGA["Context and Headers (1-4)"]
         direction LR
@@ -345,9 +345,9 @@ flowchart LR
 
     subgraph SGD["Post-Auth Context (10-13)"]
         direction LR
-        F10("10 RequestCacheAware") --> F11("11 SecurityContextHolder<br/>AwareRequest")
+        F10("10 RequestCache<br/>Aware") --> F11("11 SecurityContext<br/>HolderAwareRequest")
         F11 --> F12("12 Anonymous<br/>Authentication")
-        F12 --> F13("13 SessionManagement")
+        F12 --> F13("13 Session<br/>Management")
     end
 
     subgraph SGE["Authorization Decision (14-15)"]
@@ -355,11 +355,11 @@ flowchart LR
         F14("14 ExceptionTranslation<br/>(AccessDenied to 403)") --> F15("15 AuthorizationFilter<br/>final authz decision")
     end
 
-    F4 --> F5
-    F6 --> F7
-    F9 --> F10
-    F13 --> F14
-    F15 --> CTRL(["@Controller method"])
+    SGA --> SGB
+    SGB --> SGC
+    SGC --> SGD
+    SGD --> SGE
+    SGE --> CTRL(["@Controller method"])
 
     class REQ,CTRL io
     class F1,F2,F3,F4 base
@@ -369,7 +369,7 @@ flowchart LR
     class F14,F15 lossN
 ```
 
-*Every filter only knows about forwarding to the next link (or short-circuiting by writing a response directly) — the strict left-to-right order shown here is a security invariant, not an implementation detail (see the reordering anti-pattern below).*
+*Every filter only knows about forwarding to the next link (or short-circuiting by writing a response directly) — the strict order from 1 to 15 shown here is a security invariant, not an implementation detail (see the reordering anti-pattern below).*
 
 Illustrative numbers for a 50k req/sec, 16-vCPU JVM cluster (order-of-magnitude, not a published benchmark):
 - Full 15-filter traversal overhead: **< 2 ms p99** (most filters are no-ops on cache hit).

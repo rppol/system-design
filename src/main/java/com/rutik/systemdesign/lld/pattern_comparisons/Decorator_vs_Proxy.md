@@ -68,7 +68,7 @@ classDiagram
 
     Subject <|.. RealSubject
     Subject <|.. Proxy
-    Proxy *-- RealSubject : creates/controls
+    Proxy "1" *-- "1" RealSubject : creates/controls
 ```
 
 Both hierarchies wrap the same interface, but the wrapping edge differs in kind: `Decorator` only aggregates a `Component` it never created (`wrappee`) — matching "Who creates the wrapped object: Client creates the component, wraps externally" below — while `Proxy` typically composes its `RealSubject`, creating and owning it directly (`realSubject`), matching "Lifecycle control: Often yes — lazy init, pooling, caching." `ConcreteDecoratorA`/`ConcreteDecoratorB` each layer one new behavior around `super.operation()`; `Proxy.request()` wraps `realSubject.request()` with pre-/post-processing instead of changing what the call does.

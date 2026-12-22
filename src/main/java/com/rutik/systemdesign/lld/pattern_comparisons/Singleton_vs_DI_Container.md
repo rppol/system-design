@@ -191,8 +191,7 @@ flowchart LR
     class Start io
     class Q1,Q2,Q3 mathOp
     class Flyweight,RuntimeCase base
-    class DI req
-    class StillDI lossN
+    class DI,StillDI req
 ```
 
 *The only branch that reaches a classic Singleton and stays there is "no mutable state, and no test will ever need to swap it out" — every other path lands on the container.*

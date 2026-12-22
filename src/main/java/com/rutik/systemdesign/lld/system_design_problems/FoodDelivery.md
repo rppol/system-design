@@ -96,8 +96,11 @@ classDiagram
         <<Strategy>>
         +calculateFee(distanceKm) double
     }
-    class StandardDeliveryFeeStrategy
-    class SurgeDeliveryFeeStrategy
+    class FeeStrategies["Fee strategies"] {
+        <<2 classes>>
+        Standard fee
+        Surge fee
+    }
 
     class PriceCalculator {
         <<interface>>
@@ -108,24 +111,33 @@ classDiagram
         <<abstract>>
         #wrapped PriceCalculator
     }
-    class TaxDecorator
-    class PercentageDiscountCouponDecorator
-    class FlatDiscountCouponDecorator
+    class PriceDecorators["Price decorators"] {
+        <<3 classes>>
+        TaxDecorator
+        PercentageDiscountCouponDecorator
+        FlatDiscountCouponDecorator
+    }
 
     class DeliveryPartnerAssignmentStrategy {
         <<Strategy>>
         +assign(available, restaurantLocation) DeliveryPartner
     }
-    class NearestAvailableStrategy
-    class RoundRobinStrategy
+    class AssignmentStrategies["Assignment strategies"] {
+        <<2 classes>>
+        NearestAvailableStrategy
+        RoundRobinStrategy
+    }
 
     class OrderObserver {
         <<Observer>>
         +onOrderStatusChanged(Order)
     }
-    class CustomerNotifier
-    class RestaurantNotifier
-    class DeliveryPartnerNotifier
+    class Notifiers {
+        <<3 classes>>
+        CustomerNotifier
+        RestaurantNotifier
+        DeliveryPartnerNotifier
+    }
 
     class Order {
         -status OrderStatus
@@ -155,22 +167,16 @@ classDiagram
     Order --> Restaurant : restaurant
     Order --> DeliveryPartner : deliveryPartner
     Order "1" --> "*" OrderObserver : notifies
-    OrderObserver <|.. CustomerNotifier
-    OrderObserver <|.. RestaurantNotifier
-    OrderObserver <|.. DeliveryPartnerNotifier
+    OrderObserver <|.. Notifiers : implement
 
-    DeliveryFeeStrategy <|.. StandardDeliveryFeeStrategy
-    DeliveryFeeStrategy <|.. SurgeDeliveryFeeStrategy
+    DeliveryFeeStrategy <|.. FeeStrategies : implement
 
     PriceCalculator <|.. BasePriceCalculator
     PriceCalculator <|.. PriceDecorator
-    PriceDecorator <|-- TaxDecorator
-    PriceDecorator <|-- PercentageDiscountCouponDecorator
-    PriceDecorator <|-- FlatDiscountCouponDecorator
+    PriceDecorator <|-- PriceDecorators : extend
     PriceDecorator o-- PriceCalculator : wrapped
 
-    DeliveryPartnerAssignmentStrategy <|.. NearestAvailableStrategy
-    DeliveryPartnerAssignmentStrategy <|.. RoundRobinStrategy
+    DeliveryPartnerAssignmentStrategy <|.. AssignmentStrategies : implement
 
     FoodDeliveryService --> RestaurantCatalogue : uses
     FoodDeliveryService "1" --> "*" Order : orchestrates

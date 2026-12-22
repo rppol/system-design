@@ -564,7 +564,7 @@ Nothing is a committed date until it's been scoped and we've said so explicitly.
 
 ```mermaid
 quadrantChart
-    title Radical Candor: Care Personally x Challenge Directly
+    title Radical Candor: care vs challenge
     x-axis "Low challenge" --> "High challenge"
     y-axis "Low care" --> "High care"
     quadrant-1 "Radical Candor: the goal"

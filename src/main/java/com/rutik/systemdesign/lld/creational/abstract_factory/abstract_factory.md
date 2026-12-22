@@ -94,14 +94,14 @@ classDiagram
 
     AbstractFactory <|.. ConcreteFactory1
     AbstractFactory <|.. ConcreteFactory2
-    AbstractProductA <|.. ProductA1
-    AbstractProductA <|.. ProductA2
-    AbstractProductB <|.. ProductB1
-    AbstractProductB <|.. ProductB2
-    ConcreteFactory1 ..> ProductA1 : creates
-    ConcreteFactory1 ..> ProductB1 : creates
-    ConcreteFactory2 ..> ProductA2 : creates
-    ConcreteFactory2 ..> ProductB2 : creates
+    ConcreteFactory1 ..> ProductA1 : factory 1 creates
+    ConcreteFactory1 ..> ProductB1 : factory 1 creates
+    ConcreteFactory2 ..> ProductA2 : factory 2 creates
+    ConcreteFactory2 ..> ProductB2 : factory 2 creates
+    ProductA1 ..|> AbstractProductA
+    ProductA2 ..|> AbstractProductA
+    ProductB1 ..|> AbstractProductB
+    ProductB2 ..|> AbstractProductB
 ```
 
 ConcreteFactory1 realizes the "Family 1" set (ProductA1 + ProductB1); ConcreteFactory2 realizes the "Family 2" set (ProductA2 + ProductB2) — the dashed `creates` arrows show which concrete products each factory is wired to, and the two families never cross.

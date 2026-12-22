@@ -166,7 +166,7 @@ flowchart TD
     OBS --> CR["Car Rental<br/>interval calendar<br/>+ Decorator pricing"]
     OBS --> AUC["Online Auction<br/>one lock per auction<br/>+ proxy bidding"]
 
-    subgraph SA["Standalone — Algorithms and Data Structures (any order)"]
+    subgraph SA["Standalone: Algorithms and Data Structures (any order)"]
         LRU["LRU Cache<br/>DLL + HashMap, O(1)"]
         RL["Rate Limiter<br/>4 Strategy algorithms"]
         TTT["Tic-Tac-Toe<br/>Win-check + Strategy AI"]
@@ -183,13 +183,12 @@ flowchart TD
         TS["Task Scheduler<br/>delay queue, no lost wakeup"]
         KV["Key-Value Store<br/>transaction layers + TTL"]
         PS["Pub-Sub<br/>partitioned log + groups"]
-        CM["Cache Manager<br/>pluggable eviction + TTL"]
+        CM["Cache Manager<br/>pluggable eviction + TTL<br/>after LRU Cache"]
         URL["URL Shortener<br/>code uniqueness + cache"]
     end
 
     TTT --> C4
-    LRU --> CM
-    OME --> OSB["Online Stock Brokerage<br/>buying power + settlement"]
+    OSB["Online Stock Brokerage<br/>buying power + settlement<br/>after Order Matching Engine"]
 
     class F base
     class VM,ATM,PL,ES,PP train

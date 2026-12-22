@@ -169,11 +169,11 @@ quadrantChart
     quadrant-2 Sounds Good, No Evidence
     quadrant-3 Weak Answer
     quadrant-4 Hides Behind the Team
-    "I fixed the retry bug myself, cut errors 40%": [0.88, 0.9]
+    "I fixed the retry bug myself, cut errors 40%": [0.88, 0.92]
     "We improved reliability this quarter": [0.2, 0.25]
-    "I drove the migration end to end, made the call on rollback": [0.9, 0.85]
+    "I drove the migration end to end, made the call on rollback": [0.92, 0.79]
     "The team decided to refactor the service": [0.3, 0.15]
-    "I pushed back on the plan and we changed direction": [0.75, 0.8]
+    "I pushed back on the plan and we changed direction": [0.7, 0.66]
     "There were some challenges but it worked out": [0.1, 0.2]
 ```
 

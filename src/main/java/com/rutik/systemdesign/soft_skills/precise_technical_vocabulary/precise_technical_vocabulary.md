@@ -116,10 +116,10 @@ quadrantChart
     title Fowler's Technical Debt Quadrant
     x-axis Reckless --> Prudent
     y-axis Inadvertent --> Deliberate
-    quadrant-1 "Prudent, deliberate: ship now, repay on purpose"
-    quadrant-2 "Reckless, deliberate: no time for clean code"
-    quadrant-3 "Reckless, inadvertent: unaware of good design"
-    quadrant-4 "Prudent, inadvertent: now we know the better design"
+    quadrant-1 "Ship now, repay on purpose"
+    quadrant-2 "No time for clean code"
+    quadrant-3 "Unaware of good design"
+    quadrant-4 "Now we know better"
     "Skip tests, no design, deadline": [0.12, 0.88]
     "Ship the MVP, refactor after signal": [0.85, 0.85]
     "Learned the right pattern too late": [0.8, 0.15]

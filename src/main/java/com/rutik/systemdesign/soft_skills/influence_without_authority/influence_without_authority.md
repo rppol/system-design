@@ -158,6 +158,8 @@ pre-wire budget you need for the actual objector.
 
 ```mermaid
 stateDiagram-v2
+    state "Pre-wiring" as PreWiring
+    state "Decision meeting" as DecisionMeeting
     [*] --> Draft
     Draft --> PreWiring: share with likely objector
     PreWiring --> Revised: objection folded in
@@ -176,9 +178,9 @@ stateDiagram-v2
     class Committed good
 ```
 
-A proposal that goes straight from Draft to DecisionMeeting has skipped the entire module.
-Every loop back into PreWiring is cheap; every objection that first surfaces inside
-DecisionMeeting is expensive, because now it is being litigated in front of an audience whose
+A proposal that goes straight from Draft to Decision meeting has skipped the entire module.
+Every loop back into Pre-wiring is cheap; every objection that first surfaces inside
+Decision meeting is expensive, because now it is being litigated in front of an audience whose
 attention span for revisions in real time is a few minutes.
 
 ---
@@ -412,7 +414,7 @@ flowchart LR
     s1(["Assume all are<br/>potential allies"])
     s2("Clarify your goals<br/>and priorities")
     s3("Diagnose the world<br/>of the other person")
-    s4("Identify relevant<br/>currencies, theirs and yours")
+    s4("Identify relevant<br/>currencies<br/>theirs and yours")
     s5("Deal with<br/>relationships")
     s6(["Influence through<br/>give and take"])
 

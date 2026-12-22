@@ -88,32 +88,27 @@ Now:
 
 ```mermaid
 classDiagram
-    class Abstraction {
+    class Abstraction["Abstraction (Shape)"] {
         -Implementor impl
         +operation()
     }
-    class Implementor {
+    class Implementor["Implementor (Renderer)"] {
         <<interface>>
         +operationImpl()
     }
-    class RefinedAbstraction {
+    class RefinedAbstraction["RefinedAbstraction (Circle)"] {
         +operation()
     }
-    class ConcreteImplA {
+    class ConcreteImplA["ConcreteImplA (OpenGLRenderer)"] {
         +operationImpl()
     }
-    class ConcreteImplB {
+    class ConcreteImplB["ConcreteImplB (DirectXRenderer)"] {
         +operationImpl()
     }
-    Abstraction --> Implementor : impl
+    Abstraction --> "1" Implementor : impl
     Abstraction <|-- RefinedAbstraction
     Implementor <|.. ConcreteImplA
     Implementor <|.. ConcreteImplB
-    note for Abstraction "aka Shape"
-    note for RefinedAbstraction "aka Circle"
-    note for Implementor "aka Renderer"
-    note for ConcreteImplA "aka OpenGLRenderer"
-    note for ConcreteImplB "aka DirectXRenderer"
 ```
 
 *`Abstraction.operation()` delegates to `this.impl.operationImpl()` — the one call that crosses from the Abstraction hierarchy into the Implementor hierarchy.*
@@ -136,16 +131,16 @@ classDiagram
 sequenceDiagram
     participant Client
     participant C as Circle
-    participant GL as OpenGLRenderer
-    participant DX as DirectXRenderer
+    participant GL as OpenGL<br/>Renderer
+    participant DX as DirectX<br/>Renderer
 
-    Client->>C: new Circle(new OpenGLRenderer())
+    Client->>C: new Circle(openGL)
     Client->>C: draw()
     C->>GL: operationImpl()
     GL-->>C: rendered via OpenGL
 
     Note over Client,DX: swap the implementor - same Circle class, new Renderer
-    Client->>C: new Circle(new DirectXRenderer())
+    Client->>C: new Circle(directX)
     Client->>C: draw()
     C->>DX: operationImpl()
     DX-->>C: rendered via DirectX
@@ -264,14 +259,22 @@ classDiagram
         +contentType() String
         +format(Message) String
     }
-    NotificationSender --> MessageFormatter : formatter
-    NotificationSender <|-- EmailSender
-    NotificationSender <|-- SmsSender
-    NotificationSender <|-- PushSender
-    MessageFormatter <|.. MarkdownFormatter
-    MessageFormatter <|.. PlainTextFormatter
-    MessageFormatter <|.. HtmlFormatter
-    MessageFormatter <|.. AmpEmailFormatter
+    NotificationSender --> "1" MessageFormatter : formatter
+    class Senders {
+        <<3 classes>>
+        EmailSender
+        SmsSender
+        PushSender
+    }
+    class Formatters {
+        <<4 classes>>
+        MarkdownFormatter
+        PlainTextFormatter
+        HtmlFormatter
+        AmpEmailFormatter
+    }
+    NotificationSender <|-- Senders : extend
+    MessageFormatter <|.. Formatters : implement
 ```
 
 *The channel axis (`NotificationSender` subclasses) and the format axis (`MessageFormatter` subclasses) vary independently — the `formatter` field is the bridge; adding WhatsApp or AMP-Email is one new leaf class, never a cross-product of both.*

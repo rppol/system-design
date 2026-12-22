@@ -289,7 +289,7 @@ flowchart TD
 
     Start(["allowRequest(clientId)"]) --> Lookup["bucket = buckets.computeIfAbsent(clientId)<br/>new Bucket(capacity, now) if absent"]
 
-    subgraph Sync["synchronized(bucket)"]
+    subgraph Sync["synchronized<br/>(bucket)"]
         Now["now = currentTimeMillis()"] --> Elapsed["elapsedMs =<br/>now - lastRefillTimestamp"]
         Elapsed --> Refill["tokensToAdd =<br/>elapsedMs / 1000.0 * refillRate"]
         Refill --> Cap["tokens = min(capacity,<br/>tokens + tokensToAdd)"]
