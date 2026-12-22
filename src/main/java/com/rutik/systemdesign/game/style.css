@@ -529,11 +529,10 @@ button:active { transform: scale(0.98); }
   #streakChip { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   #brandHome { min-height: 44px; display: inline-flex; align-items: center; }
   .codecopy { padding: 8px 12px; }
-  .mm-grip { width: 44px; height: 44px; }
   .mm-fit { min-height: 44px; }
 }
-/* [W3] the diagram resize grip only appears on :hover — keep it visible on touch. */
-@media (hover: none) { .md-body .mermaid .mm-grip { opacity: 0.5; } }
+/* On touch a tap opens the diagram at full size, so there is no resize grip. */
+@media (hover: none) { .mm-grip { display: none; } }
 /* [W3] keyboard hints are noise on touch devices with no physical keyboard. */
 
 /* Transitions, not keyframes: a re-open while .closing (fadeOut in app.js) reverses
