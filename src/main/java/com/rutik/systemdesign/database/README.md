@@ -486,8 +486,8 @@ matches, -> `backend/` 5 / 9, -> `spring/` still zero. Narrower, not closed.
 
 `database_fundamentals` §4 and §5 were retitled to the canonical template slots
 ("Types / Architectures / Strategies", "Architecture Diagrams") with their original subject kept
-in the heading. §5 still carries **no architecture diagram** — it is the isolation-level anomaly
-table — so the slot is named but not yet filled.
+in the heading. §5 holds the isolation-level anomaly table and a sequence diagram of
+per-statement and per-transaction snapshots. The write-skew interleaving stays in §6.
 
 ---
 
