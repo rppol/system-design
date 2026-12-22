@@ -1,7 +1,7 @@
 // Draws flowchart, state and class diagrams: Mermaid parses them, ELK places them, this file sizes and paints them.
 (() => {
   const { esc, HUES, INK, hueOf, plain, measure, wrap, text, icon, lead, num } = DIA_kit;
-  const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, MARK = 24, PAD = 16, ROW = { x: 14, y: 8 };
+  const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, MARK = 24, PAD = 16, TALL = 900, ROW = { x: 14, y: 8 };
   const SHAPES = {
     squareRect: "rect", roundedRect: "round", stadium: "stadium", diamond: "diamond", circle: "circle", doublecircle: "double",
     cylinder: "cylinder", subroutine: "subroutine", hexagon: "hexagon", lean_right: "slant", iconSquare: "icon",
@@ -158,7 +158,7 @@
     const run = async (plan) => {
       const found = await (plan.outline ? outline(m, ids, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
       if (!found) return null;
-      const d = { ...found, fit: Math.min(1, width / found.w), cost: found.h * (plan.cost || 1) };   // a layout can serve two plans
+      const over = Math.max(1, found.w / width), d = { ...found, fit: over * (scope === null ? 0.93 : 1) <= 1 ? 1 : 1 / over, cost: found.h * (plan.cost || 1) * over ** 2 };   // the reader takes 0.93 as full size
       const gain = win && win.cost - d.cost;
       if (!win || d.fit > win.fit + 0.01 || (d.fit > win.fit - 0.01 && (gain > 6 || (gain > -6 && wire(d) < wire(win) * 0.95)))) win = d;
       return d;
@@ -167,21 +167,25 @@
     const rooms = [200, 160, 126].filter((w, i) => i === 2 || w <= width - 40);
     for (const room of rooms) {
       const flat = await run({ room });
-      if (flat?.fit === 1) break;
+      if (flat?.w <= width) break;
       if (flat && dir === "RIGHT" && !tangled && ids.length > 2 && m.all.get(ids[0]).shape !== "class") {
         const rows = Math.ceil(flat.w / width), chained = !m.edges.some((e) => e.back) && m.edges.length <= m.all.size;
-        for (const r of [0, 1, 2, 3].map((k) => rows + k)) if ((await run({ room, aspect: flat.w / r / (flat.h * r), cost: chained ? 1.2 : 1.6 }))?.fit === 1) break;
+        for (const r of [0, 1, 2, 3].map((k) => rows + k)) if ((await run({ room, aspect: flat.w / r / (flat.h * r), cost: chained ? 1.2 : 1.6 }))?.w <= width) break;
       }
     }
     if (nested && (win.fit < 1 || win.h > 300)) for (const room of rooms) {
       await run({ room, turn: true, cost: 1.25 });
       await run({ room, turn: true, share: true, cost: 1.25 });
       await run({ room, share: true, cost: 1.1 });
-      if (win.fit === 1) break;
+      if (win.w <= width) break;
     }
     if (win?.fit < 1) await run({ room: 126, dense: true });
-    if (win?.fit < 0.85 && dir === "DOWN" && !nested) for (const room of [160, 126]) if ((await run({ room, outline: true, cost: 1.5 }))?.fit === 1) break;
+    if (win?.fit < 0.85 && dir === "DOWN" && !tangled) for (const room of [160, 126]) if ((await run({ room, outline: true, cost: 1.5 }))?.w <= width) break;
     if (win?.fit < 0.85) for (const bound of [4, 3, 2]) await run({ room: 126, bound, dense: true, turn: nested, cost: 1.5 });
+    if (win?.h > TALL && width > 400) {   // use the width: longer lines, or a list in columns
+      await run({ room: 300 });
+      if (dir === "DOWN" && !tangled) for (const room of [200, 160]) await run({ room, outline: true, cost: 1.2 });
+    }
     if (!win) throw fault;
     return win;
   }
@@ -196,9 +200,8 @@
       let c;
       if (!m.kids.has(id)) c = { ...size(n, plan.room, width), node: n };
       else if (!m.open.has(id)) {
-        const flow = FLOW[n.dir] || dir, body = await fit(m, id, plan.turn ? CROSS[flow] : flow, inner);
-        const lines = title(n, Math.max(body.w, 150)), top = lines.length ? 12 + lines.length * lead(TITLE) + 10 : PAD;
-        c = { group: n, lines, body, top, width: Math.ceil(Math.max(body.w, longest(lines, TITLE, 500))) + 2 * PAD, height: Math.ceil(body.h) + top + PAD, layoutOptions: { "elk.alignment": dir === "DOWN" ? "TOP" : "LEFT" } };
+        const flow = FLOW[n.dir] || dir;
+        c = { ...framed(n, await fit(m, id, plan.turn ? CROSS[flow] : flow, inner)), layoutOptions: { "elk.alignment": dir === "DOWN" ? "TOP" : "LEFT" } };
       } else {
         const lines = title(n, Math.min(220, width - 4 * PAD)), least = Math.ceil(longest(lines, TITLE, 500)) + 2 * PAD;
         c = { group: n, lines, children: [], edges: [], layoutOptions: {
@@ -232,36 +235,61 @@
     return layout(m, root);
   }
 
-  // A tree as an indented list: children below their parent, each on a branch of its trunk.
+  function framed(n, body) {
+    const lines = title(n, Math.max(body.w, 150)), top = lines.length ? 12 + lines.length * lead(TITLE) + 10 : PAD;
+    return { id: n.id, group: n, lines, body, top, width: Math.ceil(Math.max(body.w, longest(lines, TITLE, 500))) + 2 * PAD, height: Math.ceil(body.h) + top + PAD };
+  }
+
+  // A tree as an indented list: children below their parent, each on a branch of its trunk. Where the
+  // width allows it, a long list of children stands in columns.
   async function outline(m, ids, room, width) {
     const mine = m.edges.filter((e) => ids.includes(e.from));
-    if (mine.length !== ids.length - 1 || mine.some((e) => e.cards.some(Boolean)) || new Set(mine.map((e) => e.to)).size !== mine.length) throw new Error("not a tree");
-    const out = { w: 0, h: 0, groups: [], nodes: [], edges: [] };
-    const put = (id, x) => {
-      const n = m.all.get(id), box = { ...size(n, room, width), id, node: n, x, y: out.h };
-      out.nodes.push(box);
-      out.w = Math.max(out.w, x + box.width); out.h += box.height + 16;
-      const trunk = x + Math.min(30, box.width / 2), foot = box.y + box.height, kids = mine.filter((e) => e.from === id);
-      for (const e of kids) {
-        const tag = tagSize(e.label ? wrap(e.label, EDGE, 90) : []);
-        let route;
-        if (kids.length === 1) {   // an only child stands straight below
-          out.h = foot + (e.label ? tag.height + 34 : 28);
-          Object.assign(tag, { x: Math.max(0, trunk - tag.width / 2), y: foot + 11 });
-          route = [{ x: trunk, y: foot }, { x: trunk, y: put(e.to, x).y }];
-        } else {
-          out.h = Math.max(out.h, foot + 14) + Math.max(0, (tag.height - size(m.all.get(e.to), room, width).height) / 2);
-          const kid = put(e.to, trunk + (e.label ? tag.width + 34 : 28)), y = kid.y + kid.height / 2;
-          Object.assign(tag, { x: trunk + 12, y: y - tag.height / 2 });
-          out.h = Math.max(out.h, tag.y + tag.height + 16);
-          route = [{ x: trunk, y: foot }, { x: trunk, y }, { x: kid.x, y }];
-        }
-        if (e.i >= 0) out.edges.push({ ...e, tags: e.label ? [tag] : [], routes: [route] });
+    if (mine.length !== ids.length - 1 || mine.some((e) => !ids.includes(e.to) || e.cards.some(Boolean)) || new Set(mine.map((e) => e.to)).size !== mine.length) throw new Error("not a tree");
+    const block = async (id, space) => {
+      const n = m.all.get(id), body = m.kids.has(id) && await fit(m, id, FLOW[n.dir] || "DOWN", space - 2 * PAD);
+      const box = { ...(body ? framed(n, body) : { ...size(n, room, width), id, node: n }), x: 0, y: 0 }, foot = box.height, trunk = Math.min(30, box.width / 2);
+      const out = { w: box.width, h: foot, entry: body ? 30 : foot / 2, groups: [], nodes: [], edges: [] };
+      if (body) { out.groups.push({ ...box, depth: 0 }); add(out, body, PAD, box.top, 1); } else out.nodes.push(box);
+      const join = (e, tag, route) => { if (e.i >= 0) out.edges.push({ ...e, tags: e.label ? [tag] : [], routes: [route] }); };
+      const kids = mine.filter((e) => e.from === id).map((e) => ({ e, tag: tagSize(e.label ? wrap(e.label, EDGE, 90) : []) }));
+      if (kids.length === 1) {   // an only child stands straight below
+        const [{ e, tag }] = kids, y = foot + (e.label ? tag.height + 34 : 28), kid = await block(e.to, space);
+        add(out, kid, 0, y);
+        Object.assign(tag, { x: Math.max(0, trunk - tag.width / 2), y: foot + 11 });
+        join(e, tag, [{ x: trunk, y: foot }, { x: trunk, y }]);
+        return Object.assign(out, { w: Math.max(out.w, kid.w, e.label ? tag.x + tag.width : 0), h: y + kid.h });
       }
-      return box;
+      const items = [];
+      for (const { e, tag } of kids) {
+        const inset = e.label ? tag.width + 34 : 28, kid = await block(e.to, space - trunk - inset), rise = Math.max(0, tag.height / 2 - kid.entry);
+        items.push({ e, tag, kid, inset, rise, w: inset + kid.w, h: rise + Math.max(kid.h, kid.entry + tag.height / 2) + 16 });
+      }
+      const tall = (list) => list.reduce((h, i) => h + i.h, 0), wide = (list) => Math.max(...list.map((i) => i.w));
+      const split = (limit) => items.reduce((cols, i) => { if (tall(cols.at(-1)) + i.h > limit && cols.at(-1).length) cols.push([]); cols.at(-1).push(i); return cols; }, [[]]);
+      let cols = [items];
+      for (const count of width > 400 && items.length > 3 ? [2, 3] : []) {
+        let limit = tall(items) / count;
+        while (split(limit).length > count) limit += 8;
+        const trial = split(limit);
+        if (trunk + trial.reduce((w, c) => w + wide(c) + 24, -24) <= space) cols = trial;
+      }
+      let x = trunk;
+      cols.forEach((list, c) => {
+        let y = foot + (cols.length > 1 ? 28 : 16);
+        for (const { e, tag, kid, inset, rise, h } of list) {
+          const mid = y + rise + kid.entry;
+          add(out, kid, x + inset, y + rise);
+          Object.assign(tag, { x: x + 12, y: mid - tag.height / 2 });
+          join(e, tag, [{ x: trunk, y: foot }, ...(c ? [{ x: trunk, y: foot + 14 }, { x, y: foot + 14 }] : []), { x, y: mid }, { x: x + inset, y: mid }]);
+          y += h;
+        }
+        out.w = Math.max(out.w, x + wide(list)); out.h = Math.max(out.h, y - 16);
+        x += wide(list) + 24;
+      });
+      return out;
     };
-    put(ids.find((id) => !mine.some((e) => e.to === id)), 1);
-    out.w += 1; out.h -= 15;
+    const tree = await block(ids.find((id) => !mine.some((e) => e.to === id)), width - 2), out = { w: tree.w + 2, h: tree.h + 2, groups: [], nodes: [], edges: [] };
+    add(out, tree, 1, 1);
     return out;
   }
 

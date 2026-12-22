@@ -79,7 +79,7 @@ test("an icon node shows its logo and its label", async () => {
 
 test("the wide layout wraps a long chain", async () => {
   const r = await draw("flowchart LR\n" + Array.from({ length: 9 }, (_, i) => `n${i}[Stage number ${i}]`).join(" --> "), "RIGHT", 588);
-  assert.ok(r.w <= 588, `${r.w}`);
+  assert.ok(r.w * 0.93 <= 588, `${r.w}`);
 });
 
 test("an unknown shape and a bad source throw", async () => {
@@ -217,4 +217,20 @@ test("a drawing does not depend on the sizes drawn before it", async () => {
   await draw("flowchart LR\nX --> Y");
   await draw(src, "DOWN", 358); await draw(src, "RIGHT", 900);
   assert.deepEqual(await draw(src, "RIGHT", 588), alone);
+});
+
+test("a long list of children stands in columns when the width allows it", async () => {
+  const src = "flowchart TD\nE[Exception]\n" + Array.from({ length: 16 }, (_, i) => `E --> K${i}[Error number ${i}]\nK${i} --> L${i}[Its cause ${i}]`).join("\n");
+  const phone = await draw(src, "DOWN", 358), wide = await draw(src, "DOWN", 588);
+  assert.ok(wide.w * 0.93 <= 588 && wide.h < phone.h * 0.7, `${wide.w}x${wide.h}, phone ${phone.h}`);
+  assert.deepEqual(await faults(wide.svg), { n: 0, why: [] });
+});
+
+test("groups that hang from one box form a list on a phone", async () => {
+  const src = "flowchart TD\nR[The book]\n" + ["P", "Q", "S"].map((g) => `subgraph ${g}["Part ${g}"]\n${g}1[Chapter one of ${g}] --> ${g}2[Chapter two of ${g}]\nend\nR --> ${g}`).join("\n");
+  const r = await draw(src);
+  assert.ok(r.w * 0.93 <= 358, `${r.w}`);
+  const at = (await boxes(r.svg, "[data-g]")).map((g) => g.y);
+  assert.deepEqual(at, at.toSorted((a, b) => a - b));
+  assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
 });
