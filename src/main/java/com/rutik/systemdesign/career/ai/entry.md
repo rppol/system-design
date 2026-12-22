@@ -77,10 +77,10 @@ Tasks:
 
 ## When to apply
 
-1. If you are a student, first read "When to apply" in [Backend: new graduate](../backend/entry.md) for internships and dates.
+1. Students: first read "When to apply" in [Backend: new graduate](../backend/entry.md).
 2. Apply for backend posts too. In [Backend: new graduate](../backend/entry.md), use your assistant for "Service in public" and do "Bug in unknown code".
 3. Start after "Publish it" and one passed coding day.
-4. If you have an engineering job, ask for AI work there first. One author calls that easier.
+4. If you have an engineering job, ask for AI work there first.
 
 ## Why people stop here
 
@@ -90,7 +90,6 @@ Tasks:
 ## Sources
 
 - [techinterview.org](https://www.techinterview.org/post/3233476824/ai-engineer-interview-rag-agents-evals/) and [Aced](https://www.aced.io/blog/ai-engineer-interview-questions) (guide, 2026-12)
-- [From software to AI engineer](https://newsletter.pragmaticengineer.com/p/from-software-engineer-to-ai-engineer) (one report, 2026-12)
 - Posts: [0 to 2 years](https://app.joinhandshake.com/jobs/12157369/share_preview) and [4+ years](https://job-boards.greenhouse.io/anthropic/jobs/5057647008) (official, 2026-12)
 - Gemini API [prices](https://aistudio.google.com/docs/pricing) and [billing](https://aistudio.google.com/docs/billing) (official, 2026-12)
 
