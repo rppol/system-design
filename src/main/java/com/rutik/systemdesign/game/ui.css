@@ -33,6 +33,7 @@ main { max-width: 65rem; padding: 4.5rem 1.5rem 7.5rem; }
   position: sticky; top: 0; z-index: 5; background: var(--bg);
 }
 .brand { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; font-weight: 700; font-size: 1.25rem; letter-spacing: -0.02em; cursor: pointer; justify-self: start; }
+.nb { white-space: nowrap; }
 h1[tabindex="-1"] { outline: none; }
 .mainnav { display: flex; gap: 0.5rem; }
 .mainnav button, .stats button {
@@ -204,16 +205,15 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
 
 .practice .pill { margin-top: 2rem; }
 .practice .lede { max-width: 40rem; text-wrap: pretty; }
-.lede span { white-space: nowrap; }
 .pr-name { font-weight: 550; font-size: 1.0625rem; line-height: 1.25; overflow-wrap: break-word; }
 .pr-subs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2.5rem 1rem; }
 .pr-sub { padding: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
 .pr-sub .pg { margin: 0 0 0.875rem -0.125rem; }
 .pr-due { margin-top: 0.25rem; color: var(--muted); font-size: 0.9375rem; }
 
-.pr-rows { max-width: 44rem; margin-top: 3rem; }
+.pr-rows { margin-top: 3rem; }
 .h2 + .pr-rows { margin-top: 0; }
-.pr-row { display: grid; grid-template-columns: 2.75rem minmax(min-content, 1fr) auto; gap: 1.5rem; align-items: center; width: 100%; max-width: 44rem; min-height: 4.25rem; padding: 0; text-align: left; }
+.pr-row { display: grid; grid-template-columns: 2.75rem minmax(min-content, 1fr) auto; gap: 1.5rem; align-items: center; width: 100%; min-height: 4.25rem; padding: 0; text-align: left; }
 .pr-row .pg { width: 2.75rem; height: 2.75rem; }
 .pr-pair { grid-template-columns: minmax(min-content, 1fr) auto; }
 .pr-state { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
@@ -240,6 +240,7 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
 .tp-check { display: flex; align-items: center; gap: 1rem; min-height: 3rem; padding-block: 0.375rem; font-size: 1.0625rem; line-height: 1.3; cursor: pointer; }
 .tp-check input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; accent-color: var(--text); }
 .tp-state { color: var(--muted); }
+.tp-row:not(:has(.subtoggle)) > .tp-state { grid-column: 2 / -1; }
 .subtoggle { padding: 0; width: 2.75rem; height: 2.75rem; color: var(--muted); }
 .subtoggle .icon { width: 1.25rem; height: 1.25rem; transition: rotate var(--dur-fast) var(--ease-out); }
 .subtoggle[aria-expanded="true"] .icon { rotate: 180deg; }
@@ -500,7 +501,7 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
 /* [/UI:study] */
 
 /* [UI:section] */
-.subject { --art: 7rem; --gap: 1.75rem; --col: calc(var(--art) + var(--gap)); position: relative; max-width: 47.5rem; margin: 0 auto; }
+.subject { --art: 7rem; --gap: 1.75rem; --col: calc(var(--art) + var(--gap)); position: relative; max-width: 47.5rem; }
 .subject-head { display: grid; grid-template-columns: var(--art) minmax(0, 1fr); gap: var(--gap); align-items: center; }
 .subject-head .pg { width: var(--art); height: var(--art); view-transition-name: subject; }
 .subject-head .h1 { overflow-wrap: break-word; }
@@ -733,7 +734,6 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
 /* [UI:progress] */
 .prog { --mark: var(--sky); }
 [data-mode="light"] .prog { --mark: var(--blue); }
-.prog .subnav { margin-bottom: 3rem; }
 .prog :is(.lede, .topic-open, small, summary), .awards p { text-wrap: balance; }
 .prog .pill { margin-top: 2rem; }
 .prog button:not(.pill, .quiet, .subtab) { padding-inline: 0; text-align: left; }
@@ -830,7 +830,6 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
   .fold > summary:hover { color: var(--text); }
 }
 @media (max-width: 46.99rem) {
-  .prog .subnav { margin-bottom: 2rem; }
   .subj-list { margin-top: 2rem; }
   .subj { grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: 0.375rem 1.125rem; min-height: 5.25rem; padding: 0.75rem 0; }
   .subj:not(.idle) .pg { grid-row: span 2; }

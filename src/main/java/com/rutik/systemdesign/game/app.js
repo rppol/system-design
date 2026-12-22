@@ -18,7 +18,7 @@ function deckLen() {
 }
 const estMinutes = (n) => Math.max(1, Math.round(n * 0.5));   // ~30s/question, matches the original 10q/~5min ratio
 const SECTION_LABELS = {
-  backend: "Backend engineering", book: "Book summaries",
+  backend: "Backend", book: "Book summaries",
   cs_fundamentals: "CS fundamentals", cuda: "GPU programming", database: "Databases", devops: "DevOps and cloud", fintech: "Payments and trading",
   go: "Go", hld: "High-level design", java: "Java", lld: "Low-level design",
   llm: "LLM engineering", ml: "Machine learning", mlops: "MLOps and ML infra", python: "Python", rust: "Rust", fastapi: "FastAPI", spring: "Spring",
@@ -1110,12 +1110,12 @@ function toggleHelp() {
       ${about("Reviews", "Each question you answer comes back on a set day. A right answer makes the wait longer: 1 day, then 3, then more each time. If you were not sure, the wait grows less. A wrong answer comes back the next day.")}
       ${about("Gauntlet", "Ten questions, the same all day. It takes questions that are due, today's subject, a weak subject and one hard question at the end. Only the first try counts. You can repeat it for practice.")}
       ${about("Streak", "Your streak grows on each day you finish a quiz. Miss one day and a freeze covers it, if you have one.")}
-      ${about("XP and levels", "A right answer gives 10 XP. Three right in a row doubles it, five triples it. Hiding the options pays half as much again. Each 250 XP is one level.")}
+      ${about("XP and levels", "A right answer gives 10 XP. Three right in a row doubles it, five triples it. A question that hides its answers pays half as much again. Each 250 XP is one level.")}
     </div>
     <div class="help-keys">
       <h2>Keys</h2>
       <div class="help-cols">
-        ${keys("Quiz", [["1 to 4", "Pick an answer"], ["1 / 2", "Sure / not sure"], ["Space", "Show hidden options"], ["Enter", "Next question"], ["E", "Explain it in your words"], ["S", "Skip for now"], ["D", "Take the double offer"], ["Esc", "Pause or leave"]])}
+        ${keys("Quiz", [["1 to 4", "Pick an answer"], ["1 / 2", "Sure / a guess"], ["Space", "Show answers"], ["Enter", "Next question"], ["E", "Explain it in your words"], ["S", "Not sure"], ["D", "Double or nothing"], ["Esc", "Pause or leave"]])}
         ${keys("Reader", [["Cmd/Ctrl+F", "Find in page"], ["Enter", "Next match"], ["Shift+Enter", "Previous match"], ["N / P", "Next / previous topic"], ["F", "Full screen"], ["Esc", "Close"]])}
         ${keys("Cards", [["Space", "Show the answer"], ["1", "Missed"], ["2", "Hard"], ["3", "Easy"], ["E", "Explain it in your words"]])}
         ${keys("Open diagram", [["+ / -", "Zoom"], ["0", "Fit"], ["Arrows", "Move"], ["Esc", "Close"]])}
@@ -1153,12 +1153,14 @@ const label = (s) => SECTION_LABELS[s] || s;
 // Inline markdown for quiz surfaces: escape first, then render only `code`, **bold**
 // and *emphasis* (never inside code, where * is an operator or a wildcard). Callers
 // pass the *Md field when present, falling back to the plain field.
+// Takes HTML. A short hyphenated word stays on one line.
+const keepHyphens = (html) => html.replace(/<[^>]*>|\w+(?:-\w+)+/g, (m) => (m[0] === "<" || m.length > 22 ? m : `<span class="nb">${m}</span>`));
 function qInline(t) {
-  return esc(t == null ? "" : t)
+  return keepHyphens(esc(t == null ? "" : t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/<code>.*?<\/code>|(^|[\s(;])\*([^\s*<](?:[^*<]*[^\s*<])?)\*(?=$|[\s.,;:!?)&])/g,
-      (m, pre, txt) => (txt ? `${pre}<em>${txt}</em>` : m));
+      (m, pre, txt) => (txt ? `${pre}<em>${txt}</em>` : m)));
 }
 
 function shuffle(a) {
@@ -1814,7 +1816,7 @@ function practiceSubjects() {
   const tile = (s) => `<button class="pr-sub" data-route="#/topics/${s}">${pictogram(s)}
       <span class="pr-name">${esc(label(s))}</span>${due[s] ? `<span class="pr-due">${digits(due[s])} due</span>` : ""}</button>`;
   return {
-    title: "What do you want to practice?", why: whyHTML(next),
+    title: "What do you want to practice?", why: keepHyphens(esc(next.why)),
     ...nextAct(next),
     body: sectionGroups().map(([name, ss]) => `<h2 class="h2">${esc(name)}</h2><div class="pr-subs">${ss.map(tile).join("")}</div>`).join(""),
   };
@@ -1862,7 +1864,7 @@ function practiceInterview() {
   const open = all.filter((x) => x.tier === "silver" || x.tier === "gold");
   const [first, ...rest] = all.filter((x) => !open.includes(x)).sort((a, b) => b.near - a.near);
   const openState = (x) => awards["panel_" + x.s] || (x.tier === "silver" && awards["interview_" + x.s]) ? "Passed"
-    : x.tier === "gold" ? "Ready, hard" : "Ready";
+    : x.tier === "gold" ? "Ready, hard interview" : "Ready";
   const shut = (x) => subjectRow(x.s, !x.st.seen ? "New" : x.st.seen < need.seen ? `${need.seen - x.st.seen} answers to go` : `${Math.floor(x.acc * 100)}% right`);
   return {
     title: open.length ? "Pick an interview." : "No interview is open yet.",
@@ -1903,7 +1905,6 @@ const count = (n, noun, say = digits) => `${say(n)} ${noun}${n === 1 ? "" : "s"}
 const roundTitle = (n) => `${titleize(inWords(n))} question${n === 1 ? "" : "s"},<br>${count(estMinutes(n), "minute", inWords)}.`;
 
 // A hyphenated name stays on one line.
-const whyHTML = (next) => esc(next.why).replace(/\w+-\w+/g, "<span>$&</span>");
 
 // Order: a paused quiz, then due reviews, then the coach's subject.
 function nextRound() {
@@ -1945,7 +1946,7 @@ const lengthChoiceHTML = () => choiceHTML("Number of questions", "data-len", [[5
 /* ---------- Today ---------- */
 // One idea beyond the round and the Gauntlet: the first that applies.
 function todaySuggestion() {
-  if (debriefReady()) return { title: "Your weekly debrief is ready", sub: "What changed, and what to work on next.", run: () => go("#/debrief") };
+  if (debriefReady()) return { title: "Your week in review is ready", sub: "What changed, and what to work on next.", run: () => go("#/debrief") };
   const stats = moduleStats(state.progress), week = toISO(isoAdd(new Date(todayISO() + "T00:00:00"), 7));
   const fading = Object.entries(state.progress.reviews || {})
     .filter(([, r]) => r.due && r.due <= week && stats[r.module]?.retention < 0.5).map(([id]) => id);
@@ -1992,7 +1993,7 @@ function renderHome() {
     <section class="td-first">
       <div class="td-art${drift ? " drift" : ""}" aria-hidden="true">${artSubjects(next.subjects).map((s) => pictogram(s)).join("")}</div>
       <div class="td-lead">
-        <h1 class="h1">${next.title}</h1><p class="lede">${whyHTML(next)}</p>
+        <h1 class="h1">${next.title}</h1><p class="lede">${keepHyphens(esc(next.why))}</p>
         <button class="pill" id="startBtn">${next.cta}</button>
         ${paused ? `<button class="quiet" id="pickOther">Choose something else</button>` : `<details class="td-change"><summary class="quiet">Change</summary><div>
           ${lengthChoiceHTML()}
@@ -2013,7 +2014,7 @@ function renderHome() {
       const b = e.target.closest("[role=radio]");
       if (!b || b.getAttribute("aria-checked") === "true") return;
       if (b.dataset.len) safeSet("sd_deck_len", b.dataset.len);
-      else { safeSet("sd_mode", b.dataset.deck); syncModeBtn(); }
+      else safeSet("sd_mode", b.dataset.deck);
       renderHome();
       el(".td-change").open = true;
       el(b.dataset.len ? `[data-len="${b.dataset.len}"]` : `[data-deck="${b.dataset.deck}"]`).focus();
@@ -2204,7 +2205,7 @@ async function openTopics(section) {
   }).join("");
   app.innerHTML = `<div class="topics">
     ${crumbHTML([{ label: "Practice", route: "#/practice" }])}
-    <div class="tp-head">${pictogram(section)}<h1 class="h1">${esc(label(section))}</h1></div>
+    <div class="tp-head">${pictogram(section)}<h1 class="h1">${keepHyphens(esc(label(section)))}</h1></div>
     ${areaOn ? `<p class="lede">Only ${esc(studyAreas(section).filter((a) => areaOn.includes(a.id)).map((a) => a.label).join(", "))}. <a href="#/study/${esc(section)}">Change areas in Study</a></p>` : ""}
     ${lengthChoiceHTML()}
     <div class="tp-tools">
@@ -3055,7 +3056,7 @@ function renderQuestion() {
       </div>
       <div class="qmore">
         ${skippable ? `<button class="quiet" id="skipBtn" title="Learn it first, then answer it (S)">Not sure</button>` : ""}
-        ${wager ? `<button class="quiet" id="ddYes" title="Double down (D)">Double or nothing</button><span class="dd-on">${state._doubleDownWager} bonus XP at stake</span>` : ""}
+        ${wager ? `<button class="quiet" id="ddYes" title="Press D">Double or nothing</button><span class="dd-on">${state._doubleDownWager} bonus XP at stake</span>` : ""}
       </div>
       <div class="reveal" id="reveal" tabindex="-1"></div>`,
     bar: gated ? `<button class="pill" id="showOptsBtn">Show answers</button>` : "",
@@ -3507,14 +3508,14 @@ function finish(opts = {}) {
   const items = (arr, word) => arr.map((d) => ({ d, word }));
   const wrongs = recorded.filter((d) => d.status === "wrong");
   const missed = [
-    ...items(wrongs.filter((d) => !d.redeemed), "Missed"),
+    ...items(wrongs.filter((d) => !d.redeemed), ""),
     ...items(wrongs.filter((d) => d.redeemed), "Right on second try"),
     ...items(recorded.filter((d) => d.status === "learned"), "Learned"),
   ];
   const missRow = ({ d: m, word }) => {
     const src = m.status === "wrong" && m.pickedOpt && !m.flip && distractorSource(m.q, m.pickedOpt);
     return `<details class="miss-item">
-        <summary><span class="miss-q">${qInline(m.q.questionMd || m.q.question)}</span><span class="miss-s">${word}</span>${icon("lucide:chevron-down")}</summary>
+        <summary><span class="miss-q">${qInline(m.q.questionMd || m.q.question)}</span>${word ? `<span class="miss-s">${word}</span>` : ""}${icon("lucide:chevron-down")}</summary>
         <div class="miss-a"><p>${qInline(m.q.answerFullMd || m.q.answerFull)}</p>
         ${src ? `<p class="prov">Your pick answers a different question: ${qInline(src.questionMd || src.question)}</p>` : ""}
         <button class="quiet deeper" data-path="${esc(`${m.q.module}/${m.q.sourceFile || modulePage(m.q.module)}`)}" data-name="${esc(m.q.moduleName)}" aria-label="Read ${esc(titleize(m.q.moduleName))}">Read the topic</button></div>
@@ -4041,13 +4042,13 @@ function palVerbs() {
   if (readDeckSnapshot()) out.push({ label: "Resume quiz", hint: "Continue", run: () => resumeDeck() });
   out.push({ label: `Start review${due ? ` (${due} due)` : ""}`, hint: "Continue", typed: !due, run: () => startReview() });
   for (const [l, r] of [["Today", "#/home"], ["Practice", "#/practice"], ["Study", "#/study"], ["Tech", "#/tech"],
-    ["Progress", "#/progress"], ["Codex", "#/codex"], ["Weekly debrief", "#/debrief"], ["Gauntlet", "#/gauntlet"]])
+    ["Progress", "#/progress"], ["Progress by topic", "#/codex"], ["This week", "#/debrief"], ["Awards", "#/awards"], ["Gauntlet", "#/gauntlet"]])
     out.push({ label: l, hint: "Go to", run: () => go(r) });
   out.push({ label: "Insights", hint: "Go to", typed: true, run: () => go("#/insights") });
   out.push({ label: "Weak spots", hint: "Action", run: () => startWeakSpots() });
   const flash = deckMode() === "flash";
-  out.push({ label: flash ? "Switch to quiz" : "Switch to flashcards", hint: "Action",
-    run: () => { safeSet("sd_mode", flash ? "quiz" : "flash"); syncModeBtn(); if (el(".today-grid")) renderHome(); } });
+  out.push({ label: flash ? "Switch to quiz" : "Switch to cards", hint: "Action",
+    run: () => { safeSet("sd_mode", flash ? "quiz" : "flash"); if (el(".today-grid")) renderHome(); } });
   out.push({ label: "Export progress", hint: "Action", run: () => exportProgress() });
 
   for (const m of ["dark", "light"]) out.push({ label: `Mode: ${m}`, hint: "Appearance", typed: true, run: () => applyMode(m) });
@@ -4060,7 +4061,7 @@ function palSearchSection(query) {
   if (!cached.length) return null;
   const ql = query.toLowerCase();
   const named = cached.find((s) => label(s).toLowerCase().split(/\s+/).some((w) => w.length > 2 && ql.includes(w)) || ql.includes(s));
-  return named || cached[cached.length - 1];
+  return named;
 }
 
 let _palette = null, _palKey = null;
@@ -4091,6 +4092,10 @@ function openPalette() {
     if (query) {
       const scored = [];
       for (const c of [...palVerbs(), ...palStaticCommands()]) { const sc = fuzzyScore(query, c.label); if (sc >= 0) scored.push({ ...c, sc }); }
+      const q = query.toLowerCase();
+      const tools = q.length < 2 || !TECH_INDEX ? [] : TECH_INDEX.tech.filter((t) => t.n.toLowerCase().split(/[\s/.-]+/).some((w) => w.startsWith(q)) || t.n.toLowerCase().startsWith(q))
+        .sort((a, b) => a.n.length - b.n.length).slice(0, 3);
+      for (const t of tools) scored.push({ label: t.n, hint: "Tech", sc: fuzzyScore(query, t.n), run: () => openTool(t.n) });
       scored.sort((a, b) => b.sc - a.sc);
       cmds.push(...scored.slice(0, 40));
     }
@@ -4233,7 +4238,7 @@ function renderProgress(view) {
   const idle = (x) => `<button class="subj idle" data-section="${x.s}">${pictogram(x.s)}<span class="subj-name">${esc(label(x.s))}</span></button>`;
 
   paintProgress("overview", `
-    <h1 class="h1">${esc(title)}</h1><p class="lede">${esc(lede)}</p>
+    <h1 class="h1">${keepHyphens(esc(title))}</h1><p class="lede">${esc(lede)}</p>
     ${due ? `<button class="pill" id="progReview">Start review</button>` : !top ? `<button class="pill" id="progStart">Start a quiz</button>` : ""}
     ${stale ? `<p class="stale">${saved} <button class="quiet" id="exportTop">Export a backup</button></p>` : ""}
     <div class="subj-list">${rows.map(subject).join("")}</div>
@@ -4392,6 +4397,10 @@ const techLogo = (name) => `<span class="tx-logo" aria-hidden="true">${icon(TECH
 // The reader is an overlay with its own hash; the screen under it keeps its hash here.
 const techHash = () => (location.hash.startsWith("#/reader/") ? state.underHash || "" : location.hash);
 
+function openTool(name) {
+  state.techQuery = name;
+  if (location.hash.startsWith("#/tech")) renderTech(); else go("#/tech");
+}
 async function renderTech() {
   state.inQuiz = false;
   refreshStats();
@@ -4533,6 +4542,7 @@ async function renderTech() {
     <div id="techList"></div>`;
 
   const listEl = el("#techList"), findEl = el("#techFilter"), shelfEl = el("#techShelf");
+  if (state.techQuery) { findEl.value = state.techQuery; state.techQuery = null; }
   wireRadioGroup(el(".tx-tabs"));
 
   const pageRow = (u, isDeep) => {
@@ -4842,7 +4852,7 @@ function keepFocus(paint) {
 }
 
 const subjectHead = (section, title, line = "") => `<header class="subject-head">${pictogram(section)}
-    <div><h1 class="h1">${esc(title)}</h1><p class="lede" id="subjectLine">${esc(line)}</p></div></header>`;
+    <div><h1 class="h1">${keepHyphens(esc(title))}</h1><p class="lede" id="subjectLine">${esc(line)}</p></div></header>`;
 
 function renderBookPicker(mods) {
   const books = [...new Set(mods.map((m) => bookOf(m.module)).filter(Boolean))].map((slug) => {
@@ -4854,7 +4864,7 @@ function renderBookPicker(mods) {
   app.innerHTML = `<div class="subject">
     ${subjectHead("book", label("book"), `${books.length} books.`)}
     <ul class="books">${books.map((b) => `<li><button class="book" data-book="${esc(b.slug)}">
-      <span class="stop-name">${esc(bookLabel(b.slug))}</span>
+      <span class="stop-name">${keepHyphens(esc(bookLabel(b.slug)))}</span>
       <span class="book-by">${esc((BOOK_LABELS[b.slug] || {}).author || "")}</span>
       <span class="book-by">${b.read} of ${b.total} read</span></button></li>`).join("")}</ul></div>`;
   document.querySelectorAll(".book").forEach((b) => b.addEventListener("click", () => go("#/study/book/" + b.dataset.book)));
@@ -8676,8 +8686,8 @@ function renderGauntlet() {
   const n = (g && g.qids && g.qids.length) || 10;
   const [title, text, go1] = g && g.sealed
     ? [`${g.score} of ${n} today`, "Your scored attempt is done. The next one opens tomorrow.", "Practice again"]
-    : live ? ["Daily gauntlet", `${live.done} of ${live.total} answered. It closes at midnight.`, "Resume"]
-      : ["Daily gauntlet", `${n} questions, one scored attempt a day.`, "Start"];
+    : live ? ["Today's Gauntlet", `${live.done} of ${live.total} answered. It closes at midnight.`, "Resume"]
+      : ["Today's Gauntlet", `${n} questions, one scored attempt a day.`, "Start"];
   app.innerHTML = `<div class="qstart">${pictogram("practice")}
       <h1 class="h1">${title}</h1><p class="lede">${text}</p>
       <button class="pill" id="gauntletGo">${go1}</button>
@@ -8694,18 +8704,18 @@ async function startGauntlet() {
       // Some frozen qids failed to load (bank churn / partial fetch): run short
       // rather than bailing — the seal's identity is the day, not the count.
       if (questions.length && questions.length < g.qids.length)
-        showToast("Some questions couldn't load, so this gauntlet is shorter.");
+        showToast("Some questions couldn't load, so this Gauntlet is shorter.");
     } else {
       questions = await buildGauntletDeck();
       g = { date: todayISO(), qids: questions.map((q) => q.id), sealed: false, score: null, attempt: [] };
       saveGauntlet(g);
     }
   } catch {
-    errorScreen("Couldn't load today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
+    errorScreen("Couldn't load today's Gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
   }
   if (!questions.length) {
-    errorScreen("Couldn't load today's gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
+    errorScreen("Couldn't load today's Gauntlet", "The question banks didn't load. Check your connection and try again.", startGauntlet);
     return;
   }
   const practice = !!g.sealed;                     // one scored attempt/day; then unscored practice
@@ -8830,7 +8840,7 @@ function renderAwards() {
       return item(pictogram(`aw-${a.id}`, "aw"), a.title, a.hint + (c && c[0] ? ` ${c[0]} of ${c[1]} ${c[2]}.` : ""), got[a.id]);
     }).join("")}</ul>
     ${passes.length ? `<h2 class="h2">Interviews passed</h2><ul class="awards">${passes.map(([k, kind, sec]) =>
-      item(pictogram(sec), label(sec), kind === "panel" ? "Panel interview" : "Interview", got[k])).join("")}</ul>` : ""}`);
+      item(pictogram(sec), label(sec), kind === "panel" ? "Hard interview" : "Interview", got[k])).join("")}</ul>` : ""}`);
 }
 
 /* ---------- [C] 5. THE INTERVIEWER — graph-driven boss battle ---------- */
@@ -8887,8 +8897,8 @@ function renderInterviewIntro(section, panel, deckQ) {
   state.inQuiz = false;
   const n = deckQ.length;
   app.innerHTML = `<div class="qstart">${pictogram(section)}
-      <h1 class="h1">${esc(label(section))} ${panel ? "panel" : "interview"}</h1>
-      <p class="lede">${n}${panel ? " hard" : ""} questions, ${n} points to pass. A right answer is worth 1 point, or 2 from the third in a row. You cannot pause.</p>
+      <h1 class="h1">${keepHyphens(esc(label(section)))} ${panel ? "hard interview" : "interview"}</h1>
+      <p class="lede">${n} questions, ${n} points to pass. A right answer is worth 1 point, or 2 from the third in a row. You cannot pause.</p>
       <button class="pill" id="ivBegin">Begin</button>
     </div>`;
   el("#ivBegin").addEventListener("click", () => {
@@ -8941,7 +8951,7 @@ function interviewHTML(section) {
   const tier = tierOf(section), awards = state.progress.awards || {};
   if (tier !== "gold" && tier !== "silver") return `<p>The practice interview opens after 20 questions at 70% right.</p>`;
   const panel = tier === "gold", again = panel ? awards["panel_" + section] : awards["interview_" + section];
-  return `<button class="quiet" data-act="interview" data-k="interview">${again ? "Retake" : "Take"} the ${panel ? "panel" : "interview"}</button>`;
+  return `<button class="quiet" data-act="interview" data-k="interview">${again ? "Retake" : "Take"} the ${panel ? "hard interview" : "interview"}</button>`;
 }
 
 /* ---------- [C] finish() hooks: seal · verdict · awards ---------- */
@@ -8981,7 +8991,7 @@ function cAfterSave(ctx, stats) {
     if (ctx.interviewWon) {
       const id = iv.panel ? ("panel_" + iv.section) : ("interview_" + iv.section);
       if (!p.awards[id]) p.awards[id] = ctx.today;
-      extra.push({ art: iv.section, title: `${label(iv.section)} ${iv.panel ? "panel" : "interview"} passed`, play: sfx.gold });
+      extra.push({ art: iv.section, title: `${label(iv.section)} ${iv.panel ? "hard interview" : "interview"} passed`, play: sfx.gold });
     }
   }
   for (const a of checkAwards(ctx, stats))
@@ -9032,16 +9042,6 @@ if (new URLSearchParams(location.search).get("qa") === "1") {
 }
 
 /* ---------- boot ---------- */
-function syncModeBtn() {
-  const b = el("#modeBtn");
-  if (!b) return;
-  const flash = deckMode() === "flash";
-  b.textContent = flash ? "Cards" : "Quiz";
-  b.title = flash ? "Flashcards mode (click for multiple-choice)" : "Multiple-choice mode (click for flashcards)";
-  b.setAttribute("aria-label", flash ? "Switch to multiple-choice mode" : "Switch to flashcards mode");
-  b.setAttribute("aria-pressed", flash ? "true" : "false");
-  b.classList.toggle("on", flash);
-}
 
 // [B] QA-only debug handle, gated behind ?qa=1 — never exposed otherwise. Lets
 // an automated driver find the currently-correct option index (and other
