@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Pre-renders every Mermaid fence in the repo to game/diagrams/<hash>.mmz.
+# Draws every Mermaid fence in the repo to game/diagrams/<key>.mmz, and lists the sizes of the
+# drawings in game/diagrams/sizes/<section>.json.
 #
-# Single source of truth for the diagram pre-render, shared by the Pages workflow
+# Single source of truth for the diagram build, shared by the Pages workflow
 # and the Android APK asset build for exactly the reason build_banks.sh is shared:
 # this was five duplicated steps in two files, and two copies of a sequence drift.
-# A drifted pair means Pages and the APK render diagrams on different inputs — the
+# A drifted pair means Pages and the APK draw diagrams from different inputs — the
 # one failure neither surface's smoke test can see, because each is internally
 # consistent.
 #
@@ -23,9 +24,7 @@ cd "$REPO_ROOT"
 
 npm ci --no-audit --no-fund
 
-# Bundle the iconify icon packs (logos, simple-icons) into game/vendor/ BEFORE the render, so icon
-# nodes (product logos) bake into the .mmz and ship offline. Registered from a
-# relative fetch on both surfaces, which is why this adds no IS_APK seam.
+# The diagram build reads the logo packs, so they come first.
 node scripts/build_icons.mjs
 
 npx --yes puppeteer browsers install chrome >/dev/null
