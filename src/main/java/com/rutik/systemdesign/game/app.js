@@ -5694,12 +5694,15 @@ async function openStudySection(sectionPath) {
     <div class="subject-tools">
       <label class="subject-find">${icon("lucide:search")}<input type="search" id="studyFilter" autocomplete="off" /></label>
       ${book ? `<button class="quiet" id="allBooks">All books</button>`
-        : `<button class="quiet" id="viewBtn" popovertarget="viewMenu" aria-haspopup="dialog">View${icon("lucide:chevron-down")}</button>`}
+        : `<button class="quiet" id="viewBtn" aria-haspopup="dialog" aria-expanded="false">View${icon("lucide:chevron-down")}</button>`}
     </div>
-    <div class="view-menu" id="viewMenu" popover role="dialog" aria-label="View"></div>
     <p class="subject-filter" id="filterLine" hidden></p>
     <div class="line-wrap" id="line"></div></div>`;
-  const root = el(".subject"), find = el("#studyFilter"), line = el("#line"), menu = el("#viewMenu");
+  const root = el(".subject"), find = el("#studyFilter"), line = el("#line");
+  // On <body>, so the phone sheet covers the tab bar.
+  const menu = document.createElement("div");
+  menu.className = "view-menu"; menu.id = "viewMenu"; menu.hidden = true;
+  menu.setAttribute("role", "dialog"); menu.setAttribute("aria-label", "View");
 
   const segments = (list) => {
     const out = [];
@@ -5773,7 +5776,7 @@ async function openStudySection(sectionPath) {
     };
 
     const read = base.filter((s) => stateOf(s) === "read").length, half = base.filter((s) => stateOf(s) === "half").length;
-    const done = [read && `read ${read}`, half && `started ${half}`].filter(Boolean).join(" and ");
+    const done = [read && `read\u00a0${read}`, half && `started\u00a0${half}`].filter(Boolean).join(" and ");
     el("#subjectLine").innerHTML = [book && (BOOK_LABELS[book] || {}).author, `${base.length} ${unit(base.length)}`, done && `You have ${done}`]
       .filter(Boolean).map((t) => esc(t) + ".").join(" ") + (!q && stops.indexOf(next) > 5
       ? ` <button class="inlink" data-act="jump" data-k="jump">Go to the next one</button>` : "");
@@ -5825,7 +5828,7 @@ async function openStudySection(sectionPath) {
       + (cases ? field("Level", levels("tier", "All", tiers.cases)) : field("Path", levels("path", "Full", tiers)))
       + field("Only these areas", areaChoice(cases).map((a) => pick("checkbox", "area", a.id, a.label, (getStudyAreas(section) || []).includes(a.id),
         cases ? studyStops(section, { path: "cases", areas: { kase: (f) => !(tiers.caseAreas || {})[f] || tiers.caseAreas[f].includes(a.id) } }).length : a.modules.length)))
-      + `<button class="quiet" popovertarget="viewMenu" popovertargetaction="hide">Done</button>`;
+      + `<button class="quiet" id="viewDone">Done</button>`;
   };
 
   const openPage = (path, title, s) => {
@@ -5875,12 +5878,25 @@ async function openStudySection(sectionPath) {
     repaint();
     announce(`${stops.length} shown`);
   });
-  menu.addEventListener("beforetoggle", (e) => {
-    if (e.newState !== "open") return;
-    const r = el("#viewBtn").getBoundingClientRect();
+  const viewBtn = el("#viewBtn");
+  const closeMenu = () => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    viewBtn.setAttribute("aria-expanded", "false");
+    menu._release();
+    setTimeout(() => { if (menu.hidden) menu.remove(); }, 250);
+  };
+  viewBtn?.addEventListener("click", () => {
+    if (!menu.hidden) { closeMenu(); return; }
+    const r = viewBtn.getBoundingClientRect();
     menu.style.setProperty("--menu-top", `${r.bottom + 8}px`);
     menu.style.setProperty("--menu-right", `${document.documentElement.clientWidth - r.right}px`);
+    document.body.append(menu);
+    menu.hidden = false;
+    armPopover(menu, viewBtn, closeMenu, "#viewBtn");
+    addEventListener("hashchange", closeMenu, { once: true });
   });
+  menu.addEventListener("click", (e) => { if (e.target.id === "viewDone") closeMenu(); });
   el("#allBooks")?.addEventListener("click", () => go("#/study/book"));
   const onFind = () => { paint(); if (find.value.trim()) announce(`${shown.length} of ${stops.length} match`); };
   find.addEventListener("input", onFind);
@@ -10005,7 +10021,7 @@ function interviewHTML(section) {
   const tier = tierOf(section), awards = state.progress.awards || {};
   if (tier !== "gold" && tier !== "silver") return `<p>The practice interview opens after 20 questions at 70% right.</p>`;
   const panel = tier === "gold", again = panel ? awards["panel_" + section] : awards["interview_" + section];
-  return `<button class="quiet" data-act="interview" data-k="interview">${panel ? "Take the panel interview" : "Take the practice interview"}${again ? " again" : ""}</button>`;
+  return `<button class="quiet" data-act="interview" data-k="interview">${again ? "Retake" : "Take"} the ${panel ? "panel" : "interview"}</button>`;
 }
 
 /* ---------- [C] finish() hooks: seal · verdict · awards ---------- */
