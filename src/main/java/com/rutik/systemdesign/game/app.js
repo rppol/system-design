@@ -4595,8 +4595,9 @@ async function renderTech() {
     const onTech = tab === "tech", inShelf = onTech && F.t.length;
     const role = onTech && F.r.length === 1 && F.t.length === 1 && roleTier.get(F.r[0]).r;
     el("#techTitle").textContent = role ? role.label : inShelf ? F.t.map(tierLabel).join(", ") : ASK[tab];
+    // Only the first sentence of a role's definition is for readers; the rest guides its authors.
     el("#techLede").innerHTML = inShelf
-      ? `${role ? esc(role.def) + " " : ""}<button class="tx-link" id="techHome">All shelves</button>`
+      ? `${role ? esc(role.def.split(/(?<=\.)\s/)[0]) + " " : ""}<button class="tx-link" id="techHome">All shelves</button>`
       : !onTech ? "Each table compares the options on one page."
       : bankOn ? `${Object.values(bank.tools).filter((b) => b.k === defaultKind).length.toLocaleString()} technologies, and the pages that explain them.`
       : "Every tool the pages name, and where they explain it.";
@@ -4702,8 +4703,8 @@ async function renderTech() {
       const cols = Array.from({ length: Math.max(t.h.length, ...t.r.map((r) => r.length)) }, (_, c) => c);
       return `<section class="tr-one"><h2><button data-p="${esc(techPath(m))}" data-a="${esc(m.a[1] >= 0 ? idx.anchors[m.a[1]] : "")}">${esc(techName(m))}</button></h2>
         <p>${esc(label(sec))}</p>
-        <div class="tr-scroll" tabindex="0" role="group" aria-label="${esc(techName(m))} table"><table><thead><tr>${cols.map((c) => `<th scope="col">${esc(t.h[c] || "")}</th>`).join("")}</tr></thead>
-        <tbody>${t.r.map((r) => `<tr>${cols.map((c) => c ? `<td>${esc(r[c] || "")}</td>` : `<th scope="row">${esc(r[0] || "")}</th>`).join("")}</tr>`).join("")}</tbody></table></div></section>`;
+        <table aria-label="${esc(techName(m))}"><thead><tr>${cols.map((c) => `<th scope="col">${esc(t.h[c] || "")}</th>`).join("")}</tr></thead>
+        <tbody>${t.r.map((r) => `<tr>${cols.map((c) => c ? `<td data-h="${esc(t.h[c] || "")}">${esc(r[c] || "")}</td>` : `<th scope="row">${esc(r[0] || "")}</th>`).join("")}</tr>`).join("")}</tbody></table></section>`;
     }).join("") + (rows.length > shown.trade ? moreBtn : "")
       || `<p class="tx-none">No table${q ? ` for &ldquo;${esc(findEl.value.trim())}&rdquo;` : ""}${secPick === "all" ? "" : ` in ${esc(label(secPick))}`}.</p>${
         secPick === "all" ? "" : `<button class="pill small" id="techWiden">Clear filters</button>`}`;
