@@ -276,7 +276,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     client([Client]) --> gw
-    gw@{ icon: "logos:aws-api-gateway", form: "square", label: "API<br/>Gateway", pos: "b", h: 44 }
+    gw("API<br/>Gateway")
     gw --> orch
 
     subgraph orch["Saga Orchestrator<br/>(Temporal / Camunda / custom)"]

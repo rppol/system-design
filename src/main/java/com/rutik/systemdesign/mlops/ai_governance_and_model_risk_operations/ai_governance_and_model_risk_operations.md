@@ -178,7 +178,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     disc("Discovery<br/>manifests, egress,<br/>gateway keys, spend") --> inv[("Inventory<br/>owner, purpose, tier")]
-    gha@{ icon: "logos:github-actions", form: "square", label: "Release pipeline<br/>builds bundle", pos: "b", h: 44 }
+    gha("Release pipeline<br/>builds bundle")
     gha --> pol("Policy check<br/>tier rules, SoD")
     inv --> pol
     pol --> appr("Approval<br/>signed, digest-bound")

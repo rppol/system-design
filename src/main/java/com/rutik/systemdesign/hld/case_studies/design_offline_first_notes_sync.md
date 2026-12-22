@@ -116,7 +116,7 @@ flowchart LR
     ndb@{ icon: "logos:postgresql", form: "square", label: "Note store<br/>64 shards", pos: "b", h: 44 }
     hub("Hint hub<br/>WebSocket")
     push("APNs and FCM<br/>sender")
-    blob@{ icon: "logos:aws-s3", form: "square", label: "Attachments", pos: "b", h: 44 }
+    blob("Attachments")
     hist("History writer")
 
     ui <-->|"all reads<br/>and writes"| ldb

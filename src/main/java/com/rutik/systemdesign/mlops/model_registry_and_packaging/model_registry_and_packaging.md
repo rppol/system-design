@@ -190,7 +190,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    PT@{ icon: "logos:pytorch-icon", form: "square", label: "Training run", pos: "b", h: 44 }
+    PT("Training run")
     PT --> conv(["safetensors<br/>+ tokenizer"])
     conv --> pack("kit pack<br/>ModelPack")
     pack --> oci[("OCI registry<br/>sha256 digest")]

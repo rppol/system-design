@@ -110,7 +110,7 @@ flowchart TD
 
     subgraph Online["Online Serving (100ms P99)"]
         REQ(["Client request: user_id + context"]) --> GW
-        GW@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
+        GW("API Gateway")
         GW --> FSV
         FSV@{ icon: "logos:redis", form: "square", label: "Feature Server<br/>(Redis, sub-10ms)", pos: "b", h: 44 }
         FSV --> RET["Retrieval: Two-Tower encoder + FAISS ANN, top-500 (25ms)"]

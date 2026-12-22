@@ -700,7 +700,7 @@ flowchart TD
     pg --> persist["Persist final response<br/>+ result to Redis (24h)"]
     card --> persist
 
-    gw@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
+    gw("API Gateway")
     pg@{ icon: "logos:postgresql", form: "square", label: "Postgres", pos: "b", h: 44 }
 
     class client io

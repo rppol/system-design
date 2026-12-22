@@ -35,18 +35,18 @@ const SECTION_LABELS = {
 // DevOps blue, LLD purple). The accent is applied to BORDERS only (grid tiles,
 // map nodes) and to the reader's --sec-accent; glyphs render neutral.
 const SECTION_IDENTITY = {
-  java:            { accent: "#e06c75", glyph: "J", icon: "logos:java" },     // 355  red
+  java:            { accent: "#e06c75", glyph: "J" },     // 355  red
   cs_fundamentals: { accent: "#ef8666", glyph: "∴" },     //  15  coral
-  rust:            { accent: "#de5b2a", glyph: "⚙", icon: "logos:rust" },     //  OKLab >= 0.079 from every accent
+  rust:            { accent: "#de5b2a", glyph: "⚙" },     //  OKLab >= 0.079 from every accent
   ml:              { accent: "#e79a4f", glyph: "Σ" },     //  35  orange
-  python:          { accent: "#e8bd54", glyph: "λ", icon: "logos:python" },     //  52  gold
+  python:          { accent: "#e8bd54", glyph: "λ" },     //  52  gold
   book:            { accent: "#c9be63", glyph: "¶" },     //  70  parchment
   fintech:         { accent: "#a08c2a", glyph: "¤" },     // brass; OKLab >= 0.131 from every accent (nearest ml)
-  cuda:            { accent: "#9bcf5a", glyph: "▦", icon: "logos:nvidia" },     // 110  lime
-  go:              { accent: "#69cf59", glyph: "Go", icon: "logos:go" },    // 112  green
+  cuda:            { accent: "#9bcf5a", glyph: "▦" },     // 110  lime
+  go:              { accent: "#69cf59", glyph: "Go" },    // 112  green
   database:        { accent: "#5fc47e", glyph: "▤" },     // 135  green
-  spring:          { accent: "#45cfa2", glyph: "S", icon: "logos:spring-icon" },     // 160  mint
-  fastapi:         { accent: "#3ec5c4", glyph: "F", icon: "logos:fastapi-icon" },     // 182  teal
+  spring:          { accent: "#45cfa2", glyph: "S" },     // 160  mint
+  fastapi:         { accent: "#3ec5c4", glyph: "F" },     // 182  teal
   backend:         { accent: "#47b2dc", glyph: "≋" },     // 202  cyan
   mlops:           { accent: "#40c0d8", glyph: "⟳" },     // OKLCH 213
   devops:          { accent: "#5aa4f2", glyph: "∞" },     // 222  sky
@@ -56,8 +56,8 @@ const SECTION_IDENTITY = {
   technologies:    { accent: "#ee76c2", glyph: "⌗" },     // 320  magenta
   soft_skills:     { accent: "#eb7099", glyph: "“" },     // 340  rose
   frontend_platform:{accent: "#d8ed6e", glyph: "▤" },     //  70  lime
-  typescript:      { accent: "#7a6eed", glyph: "TS", icon: "logos:typescript-icon" },    // 246  indigo
-  react:           { accent: "#ed6ee7", glyph: "⚛", icon: "logos:react" },     // 303  magenta
+  typescript:      { accent: "#7a6eed", glyph: "TS" },    // 246  indigo
+  react:           { accent: "#ed6ee7", glyph: "⚛" },     // 303  magenta
 };
 const sectionIdentity = (path) => SECTION_IDENTITY[(path || "").split("/")[0]] || null;
 
@@ -930,7 +930,7 @@ const ICON = (name, cls = "") => {
   return `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 };
 
-// Bundled UI icons ("lucide:house", "logos:java"), loaded at boot from
+// Bundled UI icons ("lucide:house"), loaded at boot from
 // vendor/icons-ui.json, which build_icons.mjs fills with the ids quoted in this file.
 let UI_ICONS = {};
 const icon = (id, cls = "") => {
@@ -4337,75 +4337,15 @@ const techName = (m) => m.t || fileLabel(m.f) || prettyMod(m.m);
 // A deep dive's H1 is a full descriptive title ("Intel OpenVINO — CPU/Edge Inference
 // & Model Optimization"). The part before the dash names the product.
 const deepTitle = (m) => techName(m).split(/\s+[—–]\s+/)[0];
-// Product logos, keyed by lowercase tool name. A tool with no entry leaves the slot empty.
-// build_icons.mjs finds this block by its name and ships its ids in vendor/icons-tech.json.
-let _techLogos = null;
-const loadTechLogos = () => (_techLogos ||= fetchJSON("vendor/icons-tech.json", {}, "default").then((d) => Object.assign(UI_ICONS, d)));
-const TECH_LOGOS = {
-  "aiohttp": "simple-icons:aiohttp", "airflow": "simple-icons:apacheairflow", "amazon s3": "logos:aws-s3",
-  "ansible": "simple-icons:ansible", "anthropic": "simple-icons:anthropic",
-  "apache airflow": "simple-icons:apacheairflow", "apache arrow": "simple-icons:apachearrow",
-  "apache kafka": "simple-icons:apachekafka", "apache pulsar": "simple-icons:apachepulsar",
-  "apache spark": "simple-icons:apachespark", "aurora": "logos:aws-aurora", "auth0": "simple-icons:auth0",
-  "aws api gateway": "logos:aws-api-gateway", "aws kinesis": "logos:aws-kinesis", "aws s3": "logos:aws-s3",
-  "aws secrets manager": "logos:aws-secrets-manager", "aws sns": "logos:aws-sns", "aws sqs": "logos:aws-sqs",
-  "aws step functions": "logos:aws-step-functions", "bentoml": "simple-icons:bentoml",
-  "bigquery": "simple-icons:googlebigquery", "bigtable": "simple-icons:googlebigtable",
-  "braintrust": "simple-icons:braintrust", "bun": "simple-icons:bun", "cassandra": "simple-icons:apachecassandra",
-  "celery": "simple-icons:celery", "cilium": "simple-icons:cilium", "clickhouse": "simple-icons:clickhouse",
-  "cloudflare": "logos:cloudflare-icon", "cloudfront": "logos:aws-cloudfront",
-  "cockroachdb": "simple-icons:cockroachlabs", "consul": "logos:consul", "couchbase": "logos:couchbase",
-  "crewai": "simple-icons:crewai", "cuda": "logos:nvidia", "curl": "simple-icons:curl", "dask": "simple-icons:dask",
-  "databricks": "simple-icons:databricks", "datadog": "simple-icons:datadog", "dbt": "logos:dbt-icon",
-  "delta lake": "simple-icons:delta", "deno": "simple-icons:deno", "dependabot": "logos:dependabot",
-  "docker": "logos:docker-icon", "duckdb": "simple-icons:duckdb", "dvc": "simple-icons:dvc",
-  "dynamodb": "logos:aws-dynamodb", "elasticsearch": "logos:elasticsearch", "envoy": "logos:envoy",
-  "etcd": "logos:etcd", "fastapi": "logos:fastapi-icon", "fastly": "simple-icons:fastly",
-  "firestore": "simple-icons:firebase", "fluent bit": "simple-icons:fluentbit", "fluentd": "simple-icons:fluentd",
-  "flyway": "simple-icons:flyway", "gatling": "simple-icons:gatling", "gcs": "simple-icons:googlecloudstorage",
-  "git": "logos:git-icon", "github": "simple-icons:github", "github actions": "logos:github-actions",
-  "gitlab": "logos:gitlab-icon", "google spanner": "simple-icons:googlecloudspanner",
-  "gradle": "simple-icons:gradle", "grafana": "simple-icons:grafana", "grafana loki": "simple-icons:grafana",
-  "grafana mimir": "simple-icons:grafana", "grafana tempo": "simple-icons:grafana", "graphql": "logos:graphql",
-  "grpc": "logos:grpc", "hashicorp vault": "logos:vault-icon", "haystack": "simple-icons:haystack",
-  "hbase": "simple-icons:apachehbase", "helm": "simple-icons:helm", "hibernate": "logos:hibernate",
-  "hugging face": "simple-icons:huggingface", "hugging face transformers": "simple-icons:huggingface",
-  "influxdb": "simple-icons:influxdb", "istio": "simple-icons:istio", "istioctl": "simple-icons:istio",
-  "junit": "simple-icons:junit5", "junit 5": "simple-icons:junit5", "jupyter": "logos:jupyter",
-  "k6": "simple-icons:k6", "kafka": "simple-icons:apachekafka", "keycloak": "simple-icons:keycloak",
-  "kibana": "logos:kibana", "kinesis": "logos:aws-kinesis", "kong": "logos:kong-icon",
-  "kubectl": "simple-icons:kubernetes", "kubernetes": "simple-icons:kubernetes",
-  "langchain": "simple-icons:langchain", "langgraph": "simple-icons:langgraph", "linkerd": "logos:linkerd",
-  "liquibase": "simple-icons:liquibase", "logstash": "logos:logstash", "lucene": "logos:lucene",
-  "memcached": "logos:memcached", "milvus": "logos:milvus-icon", "minio": "simple-icons:minio",
-  "mlflow": "simple-icons:mlflow", "mongodb": "logos:mongodb-icon", "mysql": "logos:mysql-icon",
-  "nats": "simple-icons:natsdotio", "nccl": "logos:nvidia", "neo4j": "logos:neo4j",
-  "next.js": "simple-icons:nextdotjs", "nginx": "logos:nginx", "node.js": "logos:nodejs-icon",
-  "nsight compute": "logos:nvidia", "nsight systems": "logos:nvidia", "numpy": "logos:numpy",
-  "nvidia": "logos:nvidia", "nvidia triton": "logos:nvidia", "okta": "simple-icons:okta",
-  "onnx": "simple-icons:onnx", "onnx runtime": "simple-icons:onnx", "openai": "simple-icons:openai",
-  "openrouter": "simple-icons:openrouter", "opensearch": "logos:opensearch-icon",
-  "opentelemetry": "logos:opentelemetry-icon", "optuna": "simple-icons:optuna", "pagerduty": "logos:pagerduty-icon",
-  "pandas": "logos:pandas-icon", "parquet": "simple-icons:apacheparquet", "playwright": "logos:playwright",
-  "postgresql": "simple-icons:postgresql", "prefect": "simple-icons:prefect", "prometheus": "logos:prometheus",
-  "pulsar": "simple-icons:apachepulsar", "pulumi": "logos:pulumi-icon", "pydantic": "simple-icons:pydantic",
-  "pydantic v2": "simple-icons:pydantic", "pytest": "simple-icons:pytest", "pytorch": "logos:pytorch-icon",
-  "qdrant": "logos:qdrant-icon", "rabbitmq": "logos:rabbitmq-icon", "ray": "simple-icons:ray",
-  "redis": "logos:redis", "s3": "logos:aws-s3", "scikit-learn": "simple-icons:scikitlearn",
-  "scipy": "simple-icons:scipy", "scylladb": "simple-icons:scylladb", "sentry": "simple-icons:sentry",
-  "sidekiq": "simple-icons:sidekiq", "snowflake": "simple-icons:snowflake", "sns": "logos:aws-sns",
-  "spacy": "simple-icons:spacy", "spark": "simple-icons:apachespark", "splunk": "simple-icons:splunk",
-  "spring boot": "simple-icons:springboot", "spring security": "simple-icons:springsecurity",
-  "sqlalchemy": "simple-icons:sqlalchemy", "sqlite": "simple-icons:sqlite", "sqs": "logos:aws-sqs",
-  "stripe": "logos:stripe", "temporal": "simple-icons:temporal", "tensorflow": "logos:tensorflow",
-  "tensorrt": "logos:nvidia", "tensorrt-llm": "logos:nvidia", "terraform": "logos:terraform-icon",
-  "timescaledb": "simple-icons:timescale", "tokio": "simple-icons:tokio", "traefik": "simple-icons:traefikproxy",
-  "transformers": "simple-icons:huggingface", "trino": "simple-icons:trino", "trivy": "simple-icons:trivy",
-  "vault": "logos:vault-icon", "vertex ai": "simple-icons:googlecloud", "vite": "logos:vitejs",
-  "vitest": "logos:vitest", "vllm": "simple-icons:vllm", "webpack": "logos:webpack",
-  "weights & biases": "simple-icons:weightsandbiases", "wireshark": "simple-icons:wireshark", "zod": "logos:zod",
+// Product logos: { names: tool -> icon id, icons: id -> art }, built from scripts/diagrams/logos.js.
+let TECH_LOGOS = null, _techLogos = null;
+const loadTechLogos = () => (_techLogos ||= fetchJSON("vendor/icons-tech.json", { names: {}, icons: {} }, "default").then((d) => { TECH_LOGOS = d; }));
+const techLogo = (name) => {
+  const i = TECH_LOGOS?.icons[TECH_LOGOS.names[name]];
+  if (!i) return `<span class="tx-logo" aria-hidden="true"></span>`;
+  const ink = (i.dark ? `--on-dark:${i.dark};` : "") + (i.light ? `--on-light:${i.light}` : "");
+  return `<span class="tx-logo" style="${ink}" aria-hidden="true"><svg class="icon" viewBox="0 0 ${i.w} ${i.h}">${i.body}</svg></span>`;
 };
-const techLogo = (name) => `<span class="tx-logo" aria-hidden="true">${icon(TECH_LOGOS[name.toLowerCase()] || "") || ""}</span>`;
 
 // The reader is an overlay with its own hash; the screen under it keeps its hash here.
 const techHash = () => (location.hash.startsWith("#/reader/") ? state.underHash || "" : location.hash);
@@ -4420,7 +4360,7 @@ async function renderTech() {
   let tab = techTab();
   const ASK = { tech: "What do you need a tool for?", trade: "What are you choosing between?" };
   app.innerHTML = `<h1 class="h1">${ASK[tab]}</h1><p class="lede">Loading the index.</p>`;
-  const [idx, bank] = await Promise.all([TECH_INDEX || loadTechIndex(), TECH_BANK || loadTechBank(), loadTechLogos()]);
+  const [idx, bank] = await Promise.all([TECH_INDEX || loadTechIndex(), TECH_BANK || loadTechBank()]);
   // startsWith, NOT equality: the facets live in a query string (#/tech?t=data-stores).
   if (!techHash().startsWith("#/tech")) return;      // navigated away during the fetch
   if (!idx || !idx.tech || !idx.modules) {
@@ -4697,6 +4637,7 @@ async function renderTech() {
     listEl.innerHTML = (html || (loose.length ? "" : emptyHTML(q)))
       + (rows.length > shown.tech ? moreBtn : "")
       + (loose.length ? `<h2 class="h2">More deep dives</h2><ul class="tx-pages">${loose.map((i) => pageRow([i])).join("")}</ul>` : "");
+    if (!TECH_LOGOS) loadTechLogos().then(() => listEl.querySelectorAll(".tx-logo").forEach((n) => { n.outerHTML = techLogo(n.closest("details").dataset.n); }));
   }
 
   function paintTables(q) {

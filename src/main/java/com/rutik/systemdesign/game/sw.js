@@ -18,7 +18,6 @@ const SHELL = [
   "manifest.webmanifest", "questions/index.json",
   "apple-touch-icon.png", "icon-512.png", "icon-512-maskable.png",
   "vendor/icons-ui.json",
-  "vendor/icons-tech.json",
 ];
 
 self.addEventListener("install", (e) => {
@@ -87,7 +86,7 @@ self.addEventListener("fetch", (e) => {
   // blocked on the network every visit, making it SLOWER than the flat screen it replaces.
   // It is deliberately NOT in SHELL: cache.addAll is atomic, so one missing file there
   // would take offline support for the whole app down, not just this screen.
-  if (/\/(questions|graph|sizes)\/[^/]+\.json$/.test(url.pathname) || /\/tech_index\.json$/.test(url.pathname)) {
+  if (/\/(questions|graph|sizes)\/[^/]+\.json$/.test(url.pathname) || /\/(tech_index|vendor\/icons-tech)\.json$/.test(url.pathname)) {
     e.respondWith(staleWhileRevalidate(req));
   } else if (/\.md$/i.test(url.pathname)) {
     e.respondWith(networkFirstMd(req));           // [W5] capped content-page bucket

@@ -187,7 +187,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     pr(["Bundle change<br/>prompt, index, adapter"])
-    gha@{ icon: "logos:github-actions", form: "square", label: "PR smoke<br/>80 items, 4 min", pos: "b", h: 44 }
+    gha("PR smoke<br/>80 items, 4 min")
     full("Merge gate<br/>2,400 items, slices")
     safe("Safety gate<br/>red-team set")
     perf("Latency and cost<br/>replay set")

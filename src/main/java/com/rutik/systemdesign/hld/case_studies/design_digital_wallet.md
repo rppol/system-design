@@ -115,7 +115,7 @@ flowchart LR
     KFK --> FRD{"Fraud / AML Engine<br/>§4.7"}
     KFK --> REC("Reconciliation Service<br/>nightly ledger vs balance")
 
-    GW@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
+    GW("API Gateway")
     KFK@{ icon: "logos:kafka", form: "square", label: "Kafka", pos: "b", h: 44 }
 
     class CL io

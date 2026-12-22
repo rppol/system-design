@@ -97,7 +97,7 @@ flowchart LR
     F --> R(["Route<br/>first match wins"])
     R --> CL(["Cluster<br/>a named upstream"])
     CL --> E(["Endpoint<br/>one host:port"])
-    E --> EP@{ icon: "logos:envoy", form: "square", label: "your service", pos: "b", h: 40 }
+    E --> EP("your service")
 
     class C io
     class L req
@@ -372,7 +372,7 @@ flowchart LR
     GCP -->|"ADS"| DP
 
     DP@{ icon: "logos:envoy", form: "square", label: "Envoy<br/>LDS · RDS · CDS · EDS · SDS", pos: "b", h: 52 }
-    DP --> K8S@{ icon: "logos:kubernetes", form: "square", label: "your workloads", pos: "b", h: 44 }
+    DP --> K8S("your workloads")
 
     class GW,IST,CON,DIY io
     class EG,ID train

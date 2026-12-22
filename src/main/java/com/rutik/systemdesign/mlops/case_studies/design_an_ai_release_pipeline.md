@@ -172,7 +172,7 @@ flowchart LR
     flags("Flag service<br/>OpenFeature")
     gw("AI gateway<br/>digest per request")
     traces[("Trace store<br/>bundle_digest tag")]
-    mon@{ icon: "logos:prometheus", form: "square", label: "Guardrail monitors", pos: "b", h: 44 }
+    mon("Guardrail monitors")
     ledger[("Release ledger<br/>append-only")]
 
     pr --> builder

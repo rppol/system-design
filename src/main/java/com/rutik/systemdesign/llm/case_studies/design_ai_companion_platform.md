@@ -131,7 +131,7 @@ flowchart TD
 
     clients(["Clients<br/>Mobile / Web / API"])
     cloudfront@{ icon: "logos:aws-cloudfront", form: "square", label: "CloudFront", pos: "b", h: 44 }
-    apigw@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
+    apigw("API Gateway")
     router["Session Router<br/>consistent hashing"]
     safetypre["Safety Pre-check<br/>rule-based, under 5ms"]
 

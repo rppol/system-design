@@ -153,7 +153,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ci@{ icon: "logos:github-actions", form: "square", label: "Gate run<br/>3 arms, same items", pos: "b", h: 44 }
+    ci("Gate run<br/>3 arms, same items")
     cls("Classify<br/>pass, fail, infra error")
     inv(["INVALID<br/>infra above 2%"])
     pair("Paired counts<br/>b, c per slice")
