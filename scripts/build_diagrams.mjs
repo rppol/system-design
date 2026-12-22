@@ -149,9 +149,9 @@ export async function collect(pages, files) {
 const cost = (v) => v.cost ?? v.h;
 
 // The view that the reader shows in a column, by the rule of mmPick() in game/app.js:
-// the cheapest one at 93% of its size or more, else the one with the largest text.
+// the cheapest one at full size or close to it, else the one with the largest text.
 export function pick(views, width) {
-  const full = views.filter((v) => v.w * 0.93 <= width);
+  const full = views.filter((v) => v.w * (width < 800 ? 0.93 : 0.86) <= width);
   return full.length ? full.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : views.reduce((a, b) => (b.t / b.w > a.t / a.w ? b : a));
 }
 

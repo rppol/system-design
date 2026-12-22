@@ -3,6 +3,7 @@
 (() => {
   const { esc, HUES, INK, tint, hueOf, plain, measure, wrap, text, icon, picture, lead, num, inRow } = DIA_kit;
   const NODE = 15, SMALL = 13, EDGE = 13, TITLE = 14, BOLD = 560, PAD = 16, TALL = 900, ROW = { x: 14, y: 8 };
+  const full = (width) => (width < 800 ? 0.93 : 0.86);   // mmFull in game/app.js: the reader takes this scale as full size
   const GAP = 5;
   const SHAPES = {
     squareRect: "part", roundedRect: "part", stadium: "part", circle: "part", doublecircle: "part", cylinder: "part", subroutine: "part", hexagon: "part", lean_right: "part", iconSquare: "part",
@@ -168,15 +169,15 @@
     const mend = async (items, room) => {
       const old = items.map((it) => it.room);
       for (const it of items) it.room = room;
-      const next = await lay(), fits = (next.w * 0.93 <= width || next.w <= d.w) && next.h < d.h * 1.2 && wire(next) < wire(d) * 1.1 + 20 && deep(next) <= deep(d);
+      const next = await lay(), fits = (next.w * full(width) <= width || next.w <= d.w) && next.h < d.h * 1.2 && wire(next) < wire(d) * 1.1 + 20 && deep(next) <= deep(d);
       if (fits) d = next; else items.forEach((it, i) => { it.room = old[i]; });
       return fits;
     };
     for (const it of [...m.all.values(), ...m.edges]) it.room = 0;
     let d = await lay();
-    if (dir === "RIGHT" && d.w * 0.93 > width) return d;   // the reader shows the DOWN view then
+    if (dir === "RIGHT" && d.w * full(width) > width) return d;   // the reader shows the DOWN view then
     const all = broken().filter((l) => !l.once);
-    const could = (w) => (w + 2 * PAD) * 0.93 <= width;
+    const could = (w) => (w + 2 * PAD) * full(width) <= width;
     if (all.length > 1 && all.every((l) => could(l.cut[0]))) await mend(all.map((l) => l.of), Infinity);
     for (const words of [true, false]) {   // no name in two pieces comes before whole lines
       const tried = new Set();
@@ -251,7 +252,7 @@
       if (side !== undefined && side !== beside) return null;
       const found = await (plan.outline ? outline(m, ids, plan.room, width) : plan.ladder ? ladder(m, plan.ladder, plan.room, plan.aside, width) : plan.steps ? steps(m, plan.steps, plan.across, width) : place(m, scope, ids, dir, width, { ...plan, roots, tight: narrow || plan.tight, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
       if (!found) return null;
-      const over = Math.max(1, found.w / width), d = { ...found, beside, fit: (over * (scope === null ? 0.93 : 1) <= 1 ? 1 : 1 / over) * (found.mixed > 2 ? 0.4 : 1), cost: found.h * (plan.cost || 1) * (found.mixed || 1) * over ** 2 };   // the reader takes 0.93 as full size
+      const over = Math.max(1, found.w / width), d = { ...found, beside, fit: (over * (scope === null ? full(width) : 1) <= 1 ? 1 : 1 / over) * (found.mixed > 2 ? 0.4 : 1), cost: found.h * (plan.cost || 1) * (found.mixed || 1) * over ** 2 };
       const gain = win && win.cost - d.cost;
       if (!win || d.fit > win.fit + 0.01 || (d.fit > win.fit - 0.01 && (gain > 6 || (gain > -6 && wire(d) < wire(win) * 0.95)))) win = d;
       return d;
@@ -341,7 +342,7 @@
     }
     d.h = Math.ceil(y);
     if (!down) [d.w, d.h] = [d.h, d.w];
-    return d.w * 0.93 <= width ? d : null;
+    return d.w * full(width) <= width ? d : null;
   }
 
   const widest = (m, ids) => Math.max(...ids.map((id) => (m.side * (m.all.get(id).art?.w || 0)) / 48));

@@ -268,7 +268,7 @@ test("groups that hang from one box form a list on a phone", async () => {
 test("a chain with labels folds into rows, a chain with a loop does not", async () => {
   const chain = "stateDiagram-v2\n" + Array.from({ length: 8 }, (_, i) => `State${i} --> State${i + 1}: after step ${i}`).join("\n");
   const r = await draw(chain, "RIGHT", 900);
-  assert.ok(r.w * 0.93 <= 900, `${r.w}`);
+  assert.ok(r.w * 0.86 <= 900, `${r.w}`);
   assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
   assert.deepEqual((await edges(r.svg)).length, 8);
   assert.ok((await draw(chain + "\nState8 --> State0: again", "RIGHT", 900)).w > 1000);
@@ -404,7 +404,7 @@ for (const [name, dir, width, pictured, src] of [
 ]) test(name, async () => {
   const { svg, w } = await draw(src, dir, width, Object.fromEntries(pictured.split(" ").map((id) => [id, "gear"])));
   assert.deepEqual(await wrong(svg, src), []);
-  if (name.includes("list")) assert.ok(w <= Math.max(width / 0.93, 960), `${w} wide`);
+  if (name.includes("list")) assert.ok(w <= Math.max(width / 0.86, 960), `${w} wide`);
 });
 
 test("a picture entry can say how many lines are the name", async () => {
