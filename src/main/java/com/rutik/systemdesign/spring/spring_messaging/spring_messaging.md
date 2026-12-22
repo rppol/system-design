@@ -1327,18 +1327,18 @@ spring.kafka.consumer.enable-auto-commit: false
 spring.kafka.listener.ack-mode: record           // at-least-once, the event ID removes duplicates
 ```
 
-**Pitfall 2 — Unchecked exception escaping the listener kills the consumer.**
+**Pitfall 2: the default error handler drops a record that keeps failing.**
 ```java
-// BROKEN: no error handler; an unhandled RuntimeException stops the container,
-// the partition is unassigned, and consumption silently halts
+// BROKEN: no error handler configured. The default tries the record 10 times with no delay,
+// logs the failure and moves on. The order never reaches the ledger or a DLT.
 @KafkaListener(topics = "orders")
-public void onOrder(OrderEvent e) { ledger.apply(e); }   // throws -> consumer dies
+public void onOrder(OrderEvent e) { ledger.apply(e); }   // throws -> retried, logged, skipped
 ```
 ```java
-// FIXED: DefaultErrorHandler retries then routes to the DLT, keeping the partition assigned
+// FIXED: one delivery plus 3 retries, 1 s apart, then the record goes to the DLT
 factory.setCommonErrorHandler(
     new DefaultErrorHandler(new DeadLetterPublishingRecoverer(template),
-                            new ExponentialBackOff(1000L, 2.0)));
+                            new FixedBackOff(1000L, 3)));
 ```
 
 **Pitfall 3 — `@Async` unbounded queue and lost MDC context.**

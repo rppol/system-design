@@ -813,9 +813,9 @@ Log compaction retains only the latest message per key. Older values for the sam
 Monitor consumer lag with alerts. Auto-scale consumers when lag exceeds a threshold. Apply backpressure to producers if lag is critical. Set message TTL so old messages expire rather than accumulating. Implement circuit breakers to stop producing to a queue when consumers are overwhelmed.
 
 **Q: How would you implement exactly-once processing end-to-end with Kafka?**
-**Short:** Combine Kafka's idempotent producer and transactional API with an outbox pattern on the consumer side.
+**Short:** Use Kafka transactions for Kafka-to-Kafka steps, and make database writes idempotent by storing the event ID in the same database transaction.
 
-Use Kafka's idempotent producer (enable.idempotence=true) and transactional API to atomically write to Kafka and commit offsets. For the consumer-to-database leg, use the outbox pattern or transactional writes where the database operation and offset commit are in the same transaction.
+Use Kafka's idempotent producer (enable.idempotence=true) and transactional API to atomically write to Kafka and commit offsets. A Kafka transaction does not cover a database. For the consumer-to-database leg, write the event ID to an inbox table in the same database transaction as the change, and skip an ID that is already there. You can also store the offset in that database and seek to it on startup. To publish from a database, use the outbox pattern.
 
 **Q: What happens when a Kafka broker fails?**
 **Short:** A new in-sync replica is elected leader when the broker holding a partition's leader fails.
