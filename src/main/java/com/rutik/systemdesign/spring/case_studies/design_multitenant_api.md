@@ -822,6 +822,7 @@ Use Testcontainers (see [Testcontainers & Test Strategy](cross_cutting/testconta
 
 ## Related / See Also
 
+- [Design a Multi-Tenant RAG Service](design_rag_service_spring_ai.md): the same tenant boundary applied to vector retrieval with RLS.
 - [`spring_data_jpa`](../spring_data_jpa/spring_data_jpa.md): Hibernate multi-tenancy and the connection pool per data source.
 - [`spring_security_architecture`](../spring_security_architecture/spring_security_architecture.md): `AuthenticationManagerResolver` and the `SecurityContext` that carries the tenant.
 - [`bean_lifecycle`](../bean_lifecycle/bean_lifecycle.md): request-scoped beans and the scoped proxy.

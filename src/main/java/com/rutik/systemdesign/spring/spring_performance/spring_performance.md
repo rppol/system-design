@@ -1211,6 +1211,9 @@ spring:
 
 ## Related / See Also
 
+- [Concurrency and Context Propagation](../spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md): executors, virtual threads, and limits on scarce resources
+- [Hibernate Performance](../spring_data_jpa/hibernate_performance.md): batching, statement counts, and the connection held by open-in-view
+- [Containers and Kubernetes](../spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md): the AOT cache and the heap inside an image
 - [Spring Boot Actuator](../spring_boot_actuator/spring_boot_actuator.md): HikariCP, cache, and JVM metrics, and the `/actuator/startup` endpoint
 - [Spring Caching](../spring_caching/spring_caching.md): `@Cacheable`, TTLs, and stampede protection
 - [Spring Data JPA](../spring_data_jpa/spring_data_jpa.md): N+1 fixes, fetch strategies, and open-in-view

@@ -765,6 +765,8 @@ workload.
 
 ## Related / See Also
 
+- [spring_boot_containers_and_kubernetes](../spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md): the
+  AOT cache in a JVM image, the alternative to a native image.
 - [spring_performance](../spring_performance/spring_performance.md) — JVM-side startup/throughput
   tuning, lazy init, virtual threads (the non-native levers).
 - [spring_boot_autoconfiguration](../spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) —

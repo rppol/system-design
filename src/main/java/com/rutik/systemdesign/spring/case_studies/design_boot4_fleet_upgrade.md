@@ -13,7 +13,7 @@ Mental model: four stages in a fixed order.
 
 Why it matters: this question tests whether a candidate can run a change across teams. The Java details matter, and the ordering, the gates, and the exception process matter as much.
 
-See also: [Spring Boot 4 Migration](../spring_boot_4_migration/spring_boot_4_migration.md) for what changes in one service, such as starters, package moves, and test changes. This page covers the fleet around it.
+See also: [Spring Boot 4 Migration](../spring_boot_4_migration/spring_boot_4_migration.md) for what changes in one service, such as starters, package moves, and test changes. This page covers the fleet around it. [Support Timelines and CVE Response](../spring_boot_4_migration/support_timelines_and_cve_response.md) owns the support dates and the general CVE runbook.
 
 ---
 

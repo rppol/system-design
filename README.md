@@ -382,6 +382,7 @@ A comprehensive guide to mastering **Spring Framework internals**, Spring Boot, 
 | Module | Key Concepts |
 |--------|-------------|
 | [Spring Data JPA](src/main/java/com/rutik/systemdesign/spring/spring_data_jpa/spring_data_jpa.md) | JpaRepository, query derivation, JPQL, native queries, projections, N+1 problem |
+| [Spring Data JDBC and JdbcClient](src/main/java/com/rutik/systemdesign/spring/spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md) | JdbcClient, JdbcTemplate, aggregates, AggregateReference, save() semantics, upsert, when to drop JPA |
 | [Spring Data NoSQL](src/main/java/com/rutik/systemdesign/spring/spring_data_nosql/spring_data_nosql.md) | Spring Data MongoDB (MongoTemplate, aggregation, transactions) + Redis (RedisTemplate, @RedisHash, pub/sub) + reactive repositories |
 | [Database Migrations](src/main/java/com/rutik/systemdesign/spring/database_migrations/database_migrations.md) | Flyway (versioned/repeatable, checksums) + Liquibase (changesets, rollback), expand-contract zero-downtime, Boot integration, Testcontainers |
 | [Spring Transactions](src/main/java/com/rutik/systemdesign/spring/spring_transactions/spring_transactions.md) | Propagation types, isolation levels, @Transactional internals, proxy limits, distributed TX |
@@ -398,6 +399,7 @@ A comprehensive guide to mastering **Spring Framework internals**, Spring Boot, 
 | Module | Key Concepts |
 |--------|-------------|
 | [Spring Events & Scheduling](src/main/java/com/rutik/systemdesign/spring/spring_events_and_scheduling/spring_events_and_scheduling.md) | ApplicationEventPublisher, @EventListener, @TransactionalEventListener, @Scheduled, ShedLock |
+| [Spring Concurrency and Context Propagation](src/main/java/com/rutik/systemdesign/spring/spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md) | TaskExecutor, @Async resolution, virtual threads and HikariCP, @ConcurrencyLimit, SecurityContext, MDC and Observation propagation |
 | [Spring Cloud Config](src/main/java/com/rutik/systemdesign/spring/spring_cloud_config/spring_cloud_config.md) | Config Server, spring.config.import, @RefreshScope, Spring Cloud Bus, Vault integration, config encryption |
 | [Spring Cloud Patterns](src/main/java/com/rutik/systemdesign/spring/spring_cloud_patterns/spring_cloud_patterns.md) | Spring Cloud Gateway, Resilience4j, OpenFeign, Eureka, load balancer, Framework 7 core @Retryable/@ConcurrencyLimit |
 | [Spring Messaging](src/main/java/com/rutik/systemdesign/spring/spring_messaging/spring_messaging.md) | @KafkaListener, @RabbitListener, message converters, dead-letter queues, idempotency |
@@ -414,6 +416,7 @@ A comprehensive guide to mastering **Spring Framework internals**, Spring Boot, 
 | [Spring Performance](src/main/java/com/rutik/systemdesign/spring/spring_performance/spring_performance.md) | HikariCP tuning, lazy init, CDS, JDK AOT cache, CRaC, GraalVM native, virtual threads |
 | [Observability & Tracing](src/main/java/com/rutik/systemdesign/spring/observability_and_tracing/observability_and_tracing.md) | Micrometer Observation API, Micrometer Tracing + OTLP, W3C traceparent, structured logging |
 | [Spring Native & GraalVM](src/main/java/com/rutik/systemdesign/spring/spring_native_graalvm/spring_native_graalvm.md) | AOT processing, reachability metadata/hints, build-time vs runtime init, tracing agent, startup/memory vs peak-throughput tradeoff |
+| [Spring Boot in Containers and on Kubernetes](src/main/java/com/rutik/systemdesign/spring/spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md) | Layered jars, build-image, AOT cache in the image, heap in a container, graceful shutdown, Spring Cloud Kubernetes |
 | [Spring Boot 4 Migration](src/main/java/com/rutik/systemdesign/spring/spring_boot_4_migration/spring_boot_4_migration.md) | Boot 3.5 to 4.x: modular starters, package relocations, Jackson 3, JSpecify, `@MockitoBean`, OpenRewrite |
 
 #### Spring Case Studies
@@ -429,6 +432,9 @@ A comprehensive guide to mastering **Spring Framework internals**, Spring Boot, 
 | [Design an Idempotent Payment API](src/main/java/com/rutik/systemdesign/spring/case_studies/design_idempotent_payment_api.md) | Idempotency keys, outbox pattern, pg_advisory_xact_lock, exactly-once semantics |
 | [Design a Real-Time Notification Service](src/main/java/com/rutik/systemdesign/spring/case_studies/design_realtime_notification_service.md) | WebSocket + SSE, Redis Pub/Sub fan-out, virtual threads, Redis ZSET history |
 | [Design an MCP Tool Platform](src/main/java/com/rutik/systemdesign/spring/case_studies/design_mcp_tool_platform.md) | Spring AI MCP server, `@McpTool` on ordinary beans, scope-filtered `tools/list`, RFC 8693 token exchange |
+| [Extract a Module from a Modulith](src/main/java/com/rutik/systemdesign/spring/case_studies/design_modulith_to_microservices_extraction.md) | Event publication registry to Kafka, weighted strangler routes, logical replication, PostgreSQL write fence, rollback |
+| [Design a Multi-Tenant RAG Service](src/main/java/com/rutik/systemdesign/spring/case_studies/design_rag_service_spring_ai.md) | Spring AI advisors, pgvector with row-level security, model routing, token budget, provider fallback |
+| [Upgrade a Fleet from Boot 3.5 to 4.2](src/main/java/com/rutik/systemdesign/spring/case_studies/design_boot4_fleet_upgrade.md) | Platform BOM, pinned OpenRewrite recipes, Jackson 3 wire compatibility, canary waves |
 
 See the [Spring Master Index](src/main/java/com/rutik/systemdesign/spring/README.md) for the full 8-phase learning path, version matrix, and cross-reference map.
 

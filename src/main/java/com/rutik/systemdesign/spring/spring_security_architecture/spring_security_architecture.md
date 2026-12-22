@@ -71,6 +71,8 @@ authorization expressible as authorization rather than as a bespoke filter: see
 | Object-level (ACL) | Spring Security ACL module | Per-instance permission (e.g., "user X owns resource Y") |
 | Domain-specific | Custom `AuthorizationManager` | Complex business rules not expressible in SpEL |
 
+This page owns the filter chain, authentication, and basic method security. Composed `AuthorizationManager` rules, the cost of method security, and external policy engines belong to [Authorization at Scale](authorization_at_scale.md).
+
 ### SecurityContextHolder Strategies
 
 | Strategy | Class Constant | Use Case |
@@ -1345,6 +1347,7 @@ public class SecurityAuditListener {
 
 ## Related / See Also
 
+- [Authorization at Scale](authorization_at_scale.md): composed rules, per-object checks, and OPA, OpenFGA, or SpiceDB behind an `AuthorizationManager`
 - [Concurrency and Context Propagation](../spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md): how `SecurityContext` reaches `@Async` methods, executors, and virtual threads
 - [Filters & Interceptors](../filters_and_interceptors/filters_and_interceptors.md) — security filter chain
 - [Spring Security JWT & OAuth2](../spring_security_jwt_oauth/spring_security_jwt_oauth.md) — JWT resource server

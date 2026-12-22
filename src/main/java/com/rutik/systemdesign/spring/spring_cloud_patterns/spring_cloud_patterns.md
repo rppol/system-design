@@ -1501,6 +1501,7 @@ public class InventoryServiceApplication {
 
 ## Related / See Also
 
+- [Containers and Kubernetes](../spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md): Spring Cloud Kubernetes and Kubernetes DNS against Eureka
 - [Gateway Server Web MVC](gateway_server_webmvc.md): the servlet Gateway flavour on virtual threads
 - [Spring HTTP Clients](../spring_http_clients/spring_http_clients.md): `RestClient`, `@HttpExchange` interfaces, timeouts, and connection pools behind Feign-style calls
 - [Spring Cloud Config](../spring_cloud_config/spring_cloud_config.md): Config Server, `@RefreshScope`, and Spring Cloud Bus (Principal path)

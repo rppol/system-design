@@ -1402,6 +1402,8 @@ public SettlementResult settle(Payment p) { ... }
 
 ## Related / See Also
 
+- [Concurrency and Context Propagation](../spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md): why a transaction does not follow work to another thread
+- [Spring Data JDBC and JdbcClient](../spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md): SQL in the same transaction without JPA
 - [Spring Data JPA](../spring_data_jpa/spring_data_jpa.md) — @Transactional on repositories
 - [Spring Proxies](../spring_proxies/spring_proxies.md) — self-invocation issue
 - [Case Study: Idempotent Payment API](../case_studies/design_idempotent_payment_api.md) — transactional outbox

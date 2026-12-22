@@ -42,7 +42,11 @@ Related modules: [`spring_boot_autoconfiguration`](../spring_boot_autoconfigurat
 covers the modular starters as a *mechanism*; this module covers migrating an estate onto them.
 [`spring_testing`](../spring_testing/spring_testing.md) owns the Boot 4 test changes in depth,
 and [`spring_native_graalvm`](../spring_native_graalvm/spring_native_graalvm.md) owns the
-GraalVM 25 requirement.
+GraalVM 25 requirement. This page owns the change in one service. The
+[Boot 4 fleet upgrade case study](../case_studies/design_boot4_fleet_upgrade.md) owns waves, gates
+and rollback across many services, and
+[Support Timelines and CVE Response](support_timelines_and_cve_response.md) owns support end dates
+and the patch runbook.
 
 ---
 
@@ -1062,6 +1066,8 @@ moving nobody could prove it. Land the migration, let it settle, then optimise.
 
 ## Related / See Also
 
+- [Support Timelines and CVE Response](support_timelines_and_cve_response.md): how long each line
+  gets free fixes, and what to do when an advisory arrives.
 - [`spring_boot_autoconfiguration`](../spring_boot_autoconfiguration/spring_boot_autoconfiguration.md)
   — modular starters and the `AutoConfiguration.imports` mechanism as a *mechanism*.
 - [`spring_testing`](../spring_testing/spring_testing.md) — `@MockitoBean`, `@ServiceConnection`,

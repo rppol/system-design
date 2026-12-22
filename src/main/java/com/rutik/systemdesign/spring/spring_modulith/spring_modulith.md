@@ -39,6 +39,11 @@ The strategic value: you get most of microservices' modularity discipline with n
 the network cost, *and* a clean seam to extract a true microservice later if a module
 genuinely needs independent scaling.
 
+This page owns modules inside one deployable and the event publication registry. The move to
+a separate service has its own page,
+[Extract One Module from a Spring Modulith Monolith](../case_studies/design_modulith_to_microservices_extraction.md).
+The Kafka consumer side belongs to [Spring Kafka](../spring_messaging/spring_kafka.md).
+
 ---
 
 ## 2. Intuition
@@ -389,6 +394,19 @@ resubmission scan reads past them. Either schedule
 every incomplete row on each instance at startup, so with three replicas the same row can be
 picked up three times; the reference docs advise against it for multi-instance deployments.
 
+**Completion timing** (`spring.modulith.events.completion`, since 2.2). The mode sets what
+happens to the row. This property sets when it happens for a transactional listener:
+
+| Value | When the row is completed | Crash after the listener's work commits |
+|-------|---------------------------|------------------------------------------|
+| `in-listener` (default) | In the listener's transaction, right before it commits | The row is already complete, because both commit together |
+| `in-interceptor` | In a separate transaction, after the listener's transaction ends | The row can stay open, so a resubmission repeats the work |
+
+`in-listener` needs an active transaction that is not read-only. Without one, the registry
+completes the row after the listener returns. The atomic commit covers only the listener's
+own database transaction. An email or an HTTP call can still happen twice, so keep those
+effects idempotent.
+
 ### 6.5 Isolated module testing
 
 ```java
@@ -591,7 +609,7 @@ clean microservices anyway, so this order is rarely wasted work.
 | Reliable events | `spring-modulith-events-jpa` / `-jdbc` / `-mongodb`, event publication registry; `-kafka`/`-amqp`/`-jms`/`-messaging` externalization |
 | True outbox externalization (2.1+) | `spring-modulith-starter-namastack` (relational databases only) |
 | True outbox externalization (2.1+) | `spring-modulith-starter-jobrunr` |
-| Registry operations | `FailedEventPublications`, `AbandonedEventPublications` (2.2), `CompletedEventPublications`, `ResubmissionOptions`; `spring.modulith.events.completion-mode`, `spring.modulith.events.staleness.*` |
+| Registry operations | `FailedEventPublications`, `AbandonedEventPublications` (2.2), `CompletedEventPublications`, `ResubmissionOptions`; `spring.modulith.events.completion-mode`, `spring.modulith.events.completion` (2.2), `spring.modulith.events.staleness.*` |
 | Testing | `spring-modulith-starter-test`, `@ApplicationModuleTest`, `Scenario` |
 | Module + Boot slice testing (2.1+) | `@ModuleSlicing` — combine with `@DataJpaTest`/`@WebMvcTest`/etc. for a module-scoped Boot slice test |
 | Documentation | `Documenter` (PlantUML/C4, module canvas), `spring-modulith-docs` |
@@ -901,6 +919,10 @@ needed it.
 
 ## Related / See Also
 
+- [Extract One Module from a Spring Modulith Monolith](../case_studies/design_modulith_to_microservices_extraction.md):
+  the event contract, data copy, and write fence when a module becomes a service.
+- [Spring Data JDBC and JdbcClient](../spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md):
+  aggregates that match module boundaries.
 - [spring_events_and_scheduling](../spring_events_and_scheduling/spring_events_and_scheduling.md) —
   `ApplicationEvent`, `@TransactionalEventListener`, the event machinery Modulith builds
   on.

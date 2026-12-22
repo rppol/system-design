@@ -930,6 +930,7 @@ scrape_interval: 15s          # then use rate(payments_total[1m]) in Grafana/ale
 
 ## Related / See Also
 
+- [Containers and Kubernetes](../spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md): probes, graceful shutdown, and the preStop delay
 - [Observability & Tracing](../observability_and_tracing/observability_and_tracing.md) — Micrometer + OTLP
 - [Spring Security Architecture](../spring_security_architecture/spring_security_architecture.md): the `SecurityFilterChain` that protects the actuator endpoints
 - [Spring Boot Auto-Configuration](../spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) — actuator auto-config

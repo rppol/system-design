@@ -794,6 +794,7 @@ checkout (680ms)
 
 ## Related / See Also
 
+- [Concurrency and Context Propagation](../spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md): how the current observation and MDC cross threads
 - [Spring Boot Actuator](../spring_boot_actuator/spring_boot_actuator.md) — Micrometer metrics foundation
 - [Case Study: OTel Observability](../case_studies/cross_cutting/otel_observability_for_spring.md) — production tracing setup
 - [Spring Cloud Patterns](../spring_cloud_patterns/spring_cloud_patterns.md) — distributed tracing across services

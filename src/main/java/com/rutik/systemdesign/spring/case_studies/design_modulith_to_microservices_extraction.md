@@ -1090,6 +1090,7 @@ Compare the two routes with each other and not with a fixed number, because both
 - [Design an Event-Driven Microservice](design_event_driven_microservice.md): outbox, idempotent consumers, and sagas.
 - [Design an API Gateway](design_api_gateway.md): the gateway that hosts the strangler routes.
 - [Spring Messaging](../spring_messaging/spring_messaging.md): listener containers, error handlers, and dead-letter topics.
+- [Spring Kafka](../spring_messaging/spring_kafka.md): container concurrency, retry choice, and transaction managers on the consumer side.
 - [Zero-Downtime Deploys and Config](cross_cutting/zero_downtime_deploys_and_config.md): rolling deploys with schema changes.
 - [Microservices Fundamentals](../../backend/microservices_fundamentals/microservices_fundamentals.md): service boundaries and data ownership.
 - [Kafka Deep Dive](../../backend/kafka_deep_dive/kafka_deep_dive.md): consumer groups, offsets, and retention.

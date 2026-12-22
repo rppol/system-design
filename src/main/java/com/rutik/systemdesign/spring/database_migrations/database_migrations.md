@@ -955,6 +955,7 @@ public class BackfillCompletionCheck {
 
 ## Related / See Also
 
+- [Spring Data JDBC and JdbcClient](../spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md): needs a migration tool, because it creates no tables at startup
 - [Spring Data JPA](../spring_data_jpa/spring_data_jpa.md) — the runtime DML layer this module's `ddl-auto=validate` guidance directly supports
 - [Spring Testing](../spring_testing/spring_testing.md) — the Testcontainers and test-slice patterns the CI migration gate builds on
 - [Database Migrations — Zero Downtime](../../database/database_migrations_zero_downtime/database_migrations_zero_downtime.md) — SQL-level, version-specific mechanics of each `ALTER` operation behind expand-contract

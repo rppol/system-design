@@ -29,48 +29,51 @@ This section covers:
 
 | # | Module Directory | Phase | Difficulty | Key Topics |
 |---|-----------------|-------|------------|------------|
-| 1 | [ioc_container](ioc_container/ioc_container.md) | 1 — Core Container | Intermediate | BeanFactory vs. ApplicationContext, bean scopes, component scan, bean post-processors |
-| 2 | [bean_lifecycle](bean_lifecycle/bean_lifecycle.md) | 1 — Core Container | Intermediate | Instantiation, populate properties, BeanPostProcessor, init/destroy, @PostConstruct |
-| 3 | [dependency_injection](dependency_injection/dependency_injection.md) | 1 — Core Container | Beginner | Constructor vs. field vs. setter injection, circular deps, @Qualifier, @Primary |
-| 4 | [spring_configuration](spring_configuration/spring_configuration.md) | 1 — Core Container | Beginner | @Configuration, @Bean, @ComponentScan, @PropertySource, @Profile, @Conditional |
-| 5 | [spring_proxies](spring_proxies/spring_proxies.md) | 2 — Proxies & AOP | Advanced | JDK dynamic proxy, CGLIB, proxyTargetClass, self-invocation bypass, proxy order |
-| 6 | [spring_aop](spring_aop/spring_aop.md) | 2 — Proxies & AOP | Advanced | Pointcut expressions, advice types, AspectJ weaving, @Around, proxy limitations — with 1 deep-dive sub-file ([pointcut designators](spring_aop/pointcut_designators.md)) |
-| 7 | [spring_boot_autoconfiguration](spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) | 3 — Spring Boot | Intermediate | @EnableAutoConfiguration, AutoConfiguration.imports, @Conditional* |
-| 8 | [spring_boot_configuration](spring_boot_configuration/spring_boot_configuration.md) | 3 — Spring Boot | Beginner | @ConfigurationProperties, relaxed binding, config server, secrets management |
-| 9 | [spring_boot_actuator](spring_boot_actuator/spring_boot_actuator.md) | 3 — Spring Boot | Intermediate | Health indicators, metrics (Micrometer), custom endpoints, security, Prometheus |
-| 10 | [spring_mvc_architecture](spring_mvc_architecture/spring_mvc_architecture.md) | 4 — Spring Web | Intermediate | DispatcherServlet, HandlerMapping, HandlerAdapter, ViewResolver, message converters |
-| 11 | [request_handling](request_handling/request_handling.md) | 4 — Spring Web | Intermediate | @RequestMapping, argument resolvers, @ControllerAdvice, exception handling |
-| 12 | [validation_and_error_handling](validation_and_error_handling/validation_and_error_handling.md) | 4 — Spring Web | Intermediate | Jakarta Validation 3.1, @Valid/@Validated, custom ConstraintValidator, ProblemDetail (RFC 9457) |
-| 13 | [filters_and_interceptors](filters_and_interceptors/filters_and_interceptors.md) | 4 — Spring Web | Intermediate | Servlet Filter vs. HandlerInterceptor, Filter order, OncePerRequestFilter |
-| 14 | [spring_webflux](spring_webflux/spring_webflux.md) | 4 — Spring Web | Advanced | Reactor, Mono/Flux, Netty, RouterFunction, backpressure, WebClient |
-| 15 | [spring_http_clients](spring_http_clients/spring_http_clients.md) | 4 — Spring Web | Intermediate | RestClient vs WebClient vs @HttpExchange, `@ImportHttpServices` groups, connection pooling, timeouts, error handling, MockRestServiceServer |
-| 16 | [spring_hateoas_rest_maturity](spring_hateoas_rest_maturity/spring_hateoas_rest_maturity.md) | 4 — Spring Web | Advanced | Richardson Maturity Model L0-L3, Spring HATEOAS (EntityModel/Link/assemblers), HAL/HAL-FORMS, @HttpExchange/RestClient, ProblemDetail |
-| 17 | [spring_graphql](spring_graphql/spring_graphql.md) | 4 — Spring Web | Advanced | Schema-first @QueryMapping/@MutationMapping/@SchemaMapping, @BatchMapping/DataLoader (N+1), subscriptions, cursor pagination, error handling |
-| 18 | [spring_grpc](spring_grpc/spring_grpc.md) | 4 — Spring Web | Advanced | @GrpcService beans, server/channel autoconfig, Server/ClientInterceptor, Status↔exception mapping, deadlines, streaming, security + tracing |
-| 19 | [spring_data_jpa](spring_data_jpa/spring_data_jpa.md) | 5 — Data & Transactions | Intermediate | JpaRepository, query derivation, JPQL, native queries, projections, N+1 problem |
-| 20 | [spring_data_nosql](spring_data_nosql/spring_data_nosql.md) | 5 — Data & Transactions | Intermediate | Spring Data MongoDB (MongoTemplate, aggregation, transactions) + Redis (RedisTemplate, @RedisHash, pub/sub) + reactive repositories; NoSQL vs JPA |
-| 21 | [database_migrations](database_migrations/database_migrations.md) | 5 — Data & Transactions | Intermediate | Flyway (versioned/repeatable, checksums) + Liquibase (changesets, rollback), expand-contract zero-downtime, Boot integration, Testcontainers |
-| 22 | [spring_transactions](spring_transactions/spring_transactions.md) | 5 — Data & Transactions | Advanced | Propagation, isolation, @Transactional internals, proxy limits, distributed TX |
-| 23 | [spring_caching](spring_caching/spring_caching.md) | 5 — Data & Transactions | Intermediate | @Cacheable, @CacheEvict, CacheManager, Redis integration, cache stampede |
-| 24 | [spring_security_architecture](spring_security_architecture/spring_security_architecture.md) | 6 — Security | Advanced | SecurityFilterChain, AuthenticationManager, SecurityContext, CSRF, CORS, passkeys/WebAuthn, one-time-token login, factor-aware MFA |
-| 25 | [spring_security_jwt_oauth](spring_security_jwt_oauth/spring_security_jwt_oauth.md) | 6 — Security | Advanced | JWT validation, OAuth2 resource server, PKCE, DPoP, OAuth 2.1, Spring Authorization Server |
-| 26 | [spring_session](spring_session/spring_session.md) | 6 — Security | Advanced | SessionRepositoryFilter, Redis and JDBC backends (Boot 4.0 dropped Hazelcast/MongoDB), session fixation, concurrent-session control, WebSession, JWT vs stateful tradeoff |
-| 27 | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md) | 7 — Cloud & Messaging | Intermediate | ApplicationEventPublisher, @EventListener, @TransactionalEventListener, @Scheduled, ShedLock |
-| 28 | [spring_cloud_config](spring_cloud_config/spring_cloud_config.md) | 7 — Cloud & Messaging | Intermediate | Config server, refresh scope, Vault integration, config encryption |
-| 29 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | 7 — Cloud & Messaging | Advanced | Eureka, Resilience4j, Spring Cloud Gateway, load balancer, circuit breaker — with 1 deep-dive sub-file ([gateway server webmvc](spring_cloud_patterns/gateway_server_webmvc.md)) |
-| 30 | [spring_messaging](spring_messaging/spring_messaging.md) | 7 — Cloud & Messaging | Intermediate | @KafkaListener, @RabbitListener, message converters, DLQ, idempotency |
-| 31 | [spring_websocket_stomp](spring_websocket_stomp/spring_websocket_stomp.md) | 7 — Cloud & Messaging | Advanced | WebSocket handshake, STOMP over WebSocket, simple vs external broker relay, SockJS, per-user destinations, scaling |
-| 32 | [spring_batch](spring_batch/spring_batch.md) | 7 — Cloud & Messaging | Advanced | Job/Step/chunk model, ItemReader/Processor/Writer, @StepScope, JobOperator, JobRepository, ChunkOrientedStep, partitioning, skip/retry (Batch 6) |
-| 33 | [spring_integration](spring_integration/spring_integration.md) | 7 — Cloud & Messaging | Advanced | EIP: channels, adapters/gateways, router/splitter/aggregator/transformer, Java DSL; contrast with spring_messaging |
-| 34 | [spring_modulith](spring_modulith/spring_modulith.md) | 7 — Cloud & Messaging | Advanced | Modular monolith: @ApplicationModule, ArchUnit verification, @ApplicationModuleListener, event publication registry, module tests, docs |
-| 35 | [spring_ai](spring_ai/spring_ai.md) | 7 — Cloud & Messaging | Advanced | ChatClient fluent API, prompt templates, structured output, VectorStore + RAG advisors, ToolCallingAdvisor, MCP server/client, model routing via beans (Spring AI 2.x) |
-| 36 | [spring_testing](spring_testing/spring_testing.md) | 8 — Testing & Production | Intermediate | @SpringBootTest, @WebMvcTest, MockMvc, WebTestClient, Testcontainers, slice tests |
-| 37 | [spring_performance](spring_performance/spring_performance.md) | 8 — Testing & Production | Advanced | Startup time, lazy init, CDS, JDK AOT cache (Leyden), CRaC, virtual threads, GraalVM native, connection pools |
-| 38 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | 8 — Testing & Production | Advanced | Micrometer Observation API, Micrometer Tracing + OTLP, W3C traceparent, structured logging, exemplars |
-| 39 | [spring_native_graalvm](spring_native_graalvm/spring_native_graalvm.md) | 8 — Testing & Production | Advanced | AOT processing, reachability metadata/hints, build-time vs runtime init, tracing agent, startup/memory vs peak-throughput tradeoff |
-| 40 | [spring_boot_4_migration](spring_boot_4_migration/spring_boot_4_migration.md) | 8 — Testing & Production | Advanced | Boot 3.5 to 4.x: modular starters, package relocations to `org.springframework.boot.<technology>`, Jackson 3, JSpecify null-safety, `@MockitoBean`, OpenRewrite recipes, Spring Cloud compatibility |
+| 1 | [ioc_container](ioc_container/ioc_container.md) | 1 - Core Container | Intermediate | BeanFactory vs. ApplicationContext, bean scopes, component scan, bean post-processors |
+| 2 | [bean_lifecycle](bean_lifecycle/bean_lifecycle.md) | 1 - Core Container | Intermediate | Instantiation, populate properties, BeanPostProcessor, init/destroy, @PostConstruct |
+| 3 | [dependency_injection](dependency_injection/dependency_injection.md) | 1 - Core Container | Beginner | Constructor vs. field vs. setter injection, circular deps, @Qualifier, @Primary |
+| 4 | [spring_configuration](spring_configuration/spring_configuration.md) | 1 - Core Container | Beginner | @Configuration, @Bean, @ComponentScan, @PropertySource, @Profile, @Conditional |
+| 5 | [spring_proxies](spring_proxies/spring_proxies.md) | 2 - Proxies & AOP | Advanced | JDK dynamic proxy, CGLIB, proxyTargetClass, self-invocation bypass, proxy order |
+| 6 | [spring_aop](spring_aop/spring_aop.md) | 2 - Proxies & AOP | Advanced | Pointcut expressions, advice types, AspectJ weaving, @Around, proxy limitations, with 1 deep-dive sub-file ([pointcut designators](spring_aop/pointcut_designators.md)) |
+| 7 | [spring_boot_autoconfiguration](spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) | 3 - Spring Boot | Intermediate | @EnableAutoConfiguration, AutoConfiguration.imports, @Conditional* |
+| 8 | [spring_boot_configuration](spring_boot_configuration/spring_boot_configuration.md) | 3 - Spring Boot | Beginner | @ConfigurationProperties, relaxed binding, config server, secrets management |
+| 9 | [spring_boot_actuator](spring_boot_actuator/spring_boot_actuator.md) | 3 - Spring Boot | Intermediate | Health indicators, metrics (Micrometer), custom endpoints, security, Prometheus |
+| 10 | [spring_mvc_architecture](spring_mvc_architecture/spring_mvc_architecture.md) | 4 - Spring Web | Intermediate | DispatcherServlet, HandlerMapping, HandlerAdapter, ViewResolver, message converters |
+| 11 | [request_handling](request_handling/request_handling.md) | 4 - Spring Web | Intermediate | @RequestMapping, argument resolvers, @ControllerAdvice, exception handling, with 1 deep-dive sub-file ([i18n and localization](request_handling/i18n_and_localization.md)) |
+| 12 | [validation_and_error_handling](validation_and_error_handling/validation_and_error_handling.md) | 4 - Spring Web | Intermediate | Jakarta Validation 3.1, @Valid/@Validated, custom ConstraintValidator, ProblemDetail (RFC 9457) |
+| 13 | [filters_and_interceptors](filters_and_interceptors/filters_and_interceptors.md) | 4 - Spring Web | Intermediate | Servlet Filter vs. HandlerInterceptor, Filter order, OncePerRequestFilter |
+| 14 | [spring_webflux](spring_webflux/spring_webflux.md) | 4 - Spring Web | Advanced | Reactor, Mono/Flux, Netty, RouterFunction, backpressure, WebClient, with 1 deep-dive sub-file ([RSocket](spring_webflux/rsocket_reactive_messaging.md)) |
+| 15 | [spring_http_clients](spring_http_clients/spring_http_clients.md) | 4 - Spring Web | Intermediate | RestClient vs WebClient vs @HttpExchange, `@ImportHttpServices` groups, connection pooling, timeouts, error handling, MockRestServiceServer |
+| 16 | [spring_hateoas_rest_maturity](spring_hateoas_rest_maturity/spring_hateoas_rest_maturity.md) | 4 - Spring Web | Advanced | Richardson Maturity Model L0-L3, Spring HATEOAS (EntityModel/Link/assemblers), HAL/HAL-FORMS, @HttpExchange/RestClient, ProblemDetail |
+| 17 | [spring_graphql](spring_graphql/spring_graphql.md) | 4 - Spring Web | Advanced | Schema-first @QueryMapping/@MutationMapping/@SchemaMapping, @BatchMapping/DataLoader (N+1), subscriptions, cursor pagination, error handling |
+| 18 | [spring_grpc](spring_grpc/spring_grpc.md) | 4 - Spring Web | Advanced | @GrpcService beans, server/channel autoconfig, Server/ClientInterceptor, Status↔exception mapping, deadlines, streaming, security + tracing |
+| 19 | [spring_data_jpa](spring_data_jpa/spring_data_jpa.md) | 5 - Data & Transactions | Intermediate | JpaRepository, query derivation, JPQL, native queries, projections, N+1 problem, with 1 deep-dive sub-file ([hibernate performance](spring_data_jpa/hibernate_performance.md)) |
+| 20 | [spring_data_jdbc_and_jdbcclient](spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md) | 5 - Data & Transactions | Advanced | JdbcClient, JdbcTemplate, aggregates, AggregateReference, save() semantics, upsert, when to drop JPA |
+| 21 | [spring_data_nosql](spring_data_nosql/spring_data_nosql.md) | 5 - Data & Transactions | Intermediate | Spring Data MongoDB (MongoTemplate, aggregation, transactions) + Redis (RedisTemplate, @RedisHash, pub/sub) + reactive repositories; NoSQL vs JPA |
+| 22 | [database_migrations](database_migrations/database_migrations.md) | 5 - Data & Transactions | Intermediate | Flyway (versioned/repeatable, checksums) + Liquibase (changesets, rollback), expand-contract zero-downtime, Boot integration, Testcontainers |
+| 23 | [spring_transactions](spring_transactions/spring_transactions.md) | 5 - Data & Transactions | Advanced | Propagation, isolation, @Transactional internals, proxy limits, distributed TX |
+| 24 | [spring_caching](spring_caching/spring_caching.md) | 5 - Data & Transactions | Intermediate | @Cacheable, @CacheEvict, CacheManager, Redis integration, cache stampede |
+| 25 | [spring_security_architecture](spring_security_architecture/spring_security_architecture.md) | 6 - Security | Advanced | SecurityFilterChain, AuthenticationManager, SecurityContext, CSRF, CORS, passkeys/WebAuthn, one-time-token login, factor-aware MFA, with 1 deep-dive sub-file ([authorization at scale](spring_security_architecture/authorization_at_scale.md)) |
+| 26 | [spring_security_jwt_oauth](spring_security_jwt_oauth/spring_security_jwt_oauth.md) | 6 - Security | Advanced | JWT validation, OAuth2 resource server, PKCE, DPoP, OAuth 2.1, Spring Authorization Server |
+| 27 | [spring_session](spring_session/spring_session.md) | 6 - Security | Advanced | SessionRepositoryFilter, Redis and JDBC backends (Boot 4.0 dropped Hazelcast/MongoDB), session fixation, concurrent-session control, WebSession, JWT vs stateful tradeoff |
+| 28 | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md) | 7 - Cloud & Messaging | Intermediate | ApplicationEventPublisher, @EventListener, @TransactionalEventListener, @Scheduled, ShedLock |
+| 29 | [spring_concurrency_and_context_propagation](spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md) | 7 - Cloud & Messaging | Advanced | TaskExecutor, @Async resolution, virtual threads and HikariCP, @ConcurrencyLimit, SecurityContext, MDC and Observation propagation |
+| 30 | [spring_cloud_config](spring_cloud_config/spring_cloud_config.md) | 7 - Cloud & Messaging | Intermediate | Config server, refresh scope, Vault integration, config encryption |
+| 31 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | 7 - Cloud & Messaging | Advanced | Eureka, Resilience4j, Spring Cloud Gateway, load balancer, circuit breaker, with 1 deep-dive sub-file ([gateway server webmvc](spring_cloud_patterns/gateway_server_webmvc.md)) |
+| 32 | [spring_messaging](spring_messaging/spring_messaging.md) | 7 - Cloud & Messaging | Intermediate | @KafkaListener, @RabbitListener, message converters, DLQ, idempotency, with 1 deep-dive sub-file ([Spring Kafka](spring_messaging/spring_kafka.md)) |
+| 33 | [spring_websocket_stomp](spring_websocket_stomp/spring_websocket_stomp.md) | 7 - Cloud & Messaging | Advanced | WebSocket handshake, STOMP over WebSocket, simple vs external broker relay, SockJS, per-user destinations, scaling |
+| 34 | [spring_batch](spring_batch/spring_batch.md) | 7 - Cloud & Messaging | Advanced | Job/Step/chunk model, ItemReader/Processor/Writer, @StepScope, JobOperator, JobRepository, ChunkOrientedStep, partitioning, skip/retry (Batch 6) |
+| 35 | [spring_integration](spring_integration/spring_integration.md) | 7 - Cloud & Messaging | Advanced | EIP: channels, adapters/gateways, router/splitter/aggregator/transformer, Java DSL; contrast with spring_messaging |
+| 36 | [spring_modulith](spring_modulith/spring_modulith.md) | 7 - Cloud & Messaging | Advanced | Modular monolith: @ApplicationModule, ArchUnit verification, @ApplicationModuleListener, event publication registry, module tests, docs |
+| 37 | [spring_ai](spring_ai/spring_ai.md) | 7 - Cloud & Messaging | Advanced | ChatClient fluent API, prompt templates, structured output, VectorStore + RAG advisors, ToolCallingAdvisor, MCP server/client, model routing via beans (Spring AI 2.x) |
+| 38 | [spring_testing](spring_testing/spring_testing.md) | 8 - Testing & Production | Intermediate | @SpringBootTest, @WebMvcTest, MockMvc, WebTestClient, Testcontainers, slice tests |
+| 39 | [spring_performance](spring_performance/spring_performance.md) | 8 - Testing & Production | Advanced | Startup time, lazy init, CDS, JDK AOT cache (Leyden), CRaC, virtual threads, GraalVM native, connection pools |
+| 40 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | 8 - Testing & Production | Advanced | Micrometer Observation API, Micrometer Tracing + OTLP, W3C traceparent, structured logging, exemplars |
+| 41 | [spring_native_graalvm](spring_native_graalvm/spring_native_graalvm.md) | 8 - Testing & Production | Advanced | AOT processing, reachability metadata/hints, build-time vs runtime init, tracing agent, startup/memory vs peak-throughput tradeoff |
+| 42 | [spring_boot_containers_and_kubernetes](spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md) | 8 - Testing & Production | Advanced | Layered jars, build-image, AOT cache in the image, heap in a container, graceful shutdown, Spring Cloud Kubernetes, Eureka |
+| 43 | [spring_boot_4_migration](spring_boot_4_migration/spring_boot_4_migration.md) | 8 - Testing & Production | Advanced | Boot 3.5 to 4.x: modular starters, package relocations to `org.springframework.boot.<technology>`, Jackson 3, JSpecify null-safety, `@MockitoBean`, OpenRewrite recipes, Spring Cloud compatibility, with 1 deep-dive sub-file ([support timelines and CVE response](spring_boot_4_migration/support_timelines_and_cve_response.md)) |
 
-**Deep-dive sub-files — 4 total** (group under their parent module's game topic; no separate `STUDY_ORDER` entry): [spring_aop/pointcut_designators.md](spring_aop/pointcut_designators.md) — every pointcut designator, `javap`-backed proxy analysis, benchmarked matching cost; [spring_cloud_patterns/gateway_server_webmvc.md](spring_cloud_patterns/gateway_server_webmvc.md) — the servlet Gateway flavour's route DSL, filter signature and threading model; [spring_webflux/rsocket_reactive_messaging.md](spring_webflux/rsocket_reactive_messaging.md) — RSocket 4 interaction models, protocol-level backpressure, `@MessageMapping`/`RSocketRequester`; [request_handling/i18n_and_localization.md](request_handling/i18n_and_localization.md) — `MessageSource`, `LocaleResolver`/`LocaleChangeInterceptor`, locale-aware formatting.
+**Deep-dive sub-files: 8 total** (group under their parent module's game topic; no separate `STUDY_ORDER` entry): [spring_aop/pointcut_designators.md](spring_aop/pointcut_designators.md): every pointcut designator, `javap`-backed proxy analysis, benchmarked matching cost; [spring_cloud_patterns/gateway_server_webmvc.md](spring_cloud_patterns/gateway_server_webmvc.md): the servlet Gateway flavour's route DSL, filter signature and threading model; [spring_webflux/rsocket_reactive_messaging.md](spring_webflux/rsocket_reactive_messaging.md): RSocket 4 interaction models, protocol-level backpressure, `@MessageMapping`/`RSocketRequester`; [request_handling/i18n_and_localization.md](request_handling/i18n_and_localization.md): `MessageSource`, `LocaleResolver`/`LocaleChangeInterceptor`, locale-aware formatting; [spring_data_jpa/hibernate_performance.md](spring_data_jpa/hibernate_performance.md): JDBC batching, persistence-context size, second-level cache, `open-in-view`, statement counting in tests; [spring_messaging/spring_kafka.md](spring_messaging/spring_kafka.md): the listener container, `DefaultErrorHandler` against `@RetryableTopic`, transactions, batch listeners, share consumers; [spring_security_architecture/authorization_at_scale.md](spring_security_architecture/authorization_at_scale.md): `AuthorizationManager` composition, method-security cost, external policy engines; [spring_boot_4_migration/support_timelines_and_cve_response.md](spring_boot_4_migration/support_timelines_and_cve_response.md): support end dates, the SBOM endpoint, the CVE runbook.
 
 ---
 
@@ -115,6 +118,7 @@ Spring Boot           Spring Web
 Phase 5: Spring Data & Transactions
 +----------------------------------+
 | spring_data_jpa                  |
+| spring_data_jdbc_and_jdbcclient  |
 | spring_data_nosql                |
 | database_migrations              |
 | spring_transactions              |
@@ -133,6 +137,7 @@ Phase 6: Spring Security
 Phase 7: Spring Cloud & Messaging
 +----------------------------------+
 | spring_events_and_scheduling     |
+| spring_concurrency_and_context   |
 | spring_cloud_config              |
 | spring_cloud_patterns            |
 | spring_messaging                 |
@@ -150,16 +155,19 @@ Phase 8: Testing & Production
 | spring_performance               |
 | observability_and_tracing        |
 | spring_native_graalvm            |
+| spring_boot_containers_and_k8s   |
 | spring_boot_4_migration          |
 +----------------------------------+
 ```
 
-The 40 modules in eight phases, in `STUDY_ORDER` order. Phases 3 and 4 both need only Phases 1 and 2, so you can read them in parallel.
+The 43 modules in eight phases, in `STUDY_ORDER` order. Phases 3 and 4 both need only Phases 1 and 2, so you can read them in parallel.
 
 Dependencies to note:
 - Phase 2 (Proxies & AOP) must come before Phase 5 (Transactions) and Phase 6 (Security), both of which rely on proxy mechanics.
 - Phase 3 (Boot) and Phase 4 (Web) can be studied in parallel after Phase 1.
 - Phase 7 (Cloud) assumes Phase 5 knowledge (transactions, caching in distributed systems).
+- `spring_concurrency_and_context_propagation` needs the `SecurityContext` from Phase 6 and the connection-hold rules from `spring_transactions`.
+- `spring_boot_containers_and_kubernetes` builds on the startup options in `spring_performance` and `spring_native_graalvm`.
 - Phase 7 opens with in-process events, because `spring_integration` and `spring_modulith` build on `@EventListener` and `@TransactionalEventListener`.
 
 ---
@@ -222,6 +230,9 @@ spring_grpc
 @data  Data and transactions
 spring_data_jpa
   spring_data_jpa.md  senior, principal
+  hibernate_performance.md  senior, principal
+spring_data_jdbc_and_jdbcclient
+  spring_data_jdbc_and_jdbcclient.md  senior, principal
 spring_data_nosql
   spring_data_nosql.md  -
 database_migrations
@@ -233,6 +244,7 @@ spring_caching
 @security  Security
 spring_security_architecture
   spring_security_architecture.md  senior, principal
+  authorization_at_scale.md        principal
 spring_security_jwt_oauth
   spring_security_jwt_oauth.md  senior, principal
 spring_session
@@ -240,6 +252,8 @@ spring_session
 @integration  Cloud and messaging
 spring_events_and_scheduling
   spring_events_and_scheduling.md  senior, principal
+spring_concurrency_and_context_propagation
+  spring_concurrency_and_context_propagation.md  senior, principal
 spring_cloud_config
   spring_cloud_config.md  principal
 spring_cloud_patterns
@@ -247,6 +261,7 @@ spring_cloud_patterns
   gateway_server_webmvc.md  principal
 spring_messaging
   spring_messaging.md  senior, principal
+  spring_kafka.md      senior, principal
 spring_websocket_stomp
   spring_websocket_stomp.md  -
 spring_batch
@@ -264,8 +279,11 @@ observability_and_tracing
   observability_and_tracing.md  senior, principal
 spring_native_graalvm
   spring_native_graalvm.md  principal
+spring_boot_containers_and_kubernetes
+  spring_boot_containers_and_kubernetes.md  senior, principal
 spring_boot_4_migration
   spring_boot_4_migration.md  principal
+  support_timelines_and_cve_response.md  principal
 case_studies
   design_distributed_caching.md              senior, principal @data
   design_idempotent_payment_api.md           senior, principal @data
@@ -274,20 +292,23 @@ case_studies
   design_distributed_rate_limiter_spring.md  senior, principal
   design_event_driven_microservice.md        senior, principal @integration
   design_realtime_notification_service.md    senior, principal @integration
+  design_modulith_to_microservices_extraction.md  principal @boot,integration
   design_batch_pipeline.md                   senior, principal @integration
   design_multitenant_api.md                  principal
+  design_rag_service_spring_ai.md            principal @integration
   design_mcp_tool_platform.md                principal @integration
+  design_boot4_fleet_upgrade.md              principal @operations
 -->
 ## Learning Paths
 
-The section has 40 modules, 4 deep-dive sub-files and 10 case studies. The browser learning game's **Study** view offers three paths through it as a **Full / Senior / Principal** toggle (Full is the default). The paths nest. Principal holds every Senior file, and Full holds every file.
+The section has 43 modules, 8 deep-dive sub-files and 13 case studies. The browser learning game's **Study** view offers three paths through it as a **Full / Senior / Principal** toggle (Full is the default). The paths nest. Principal holds every Senior file, and Full holds every file.
 
-### Full Path (40 modules)
+### Full Path (43 modules)
 
 Every file in the section, from the container basics to the principal material, in the order of the [8-Phase Learning Path](#3-8-phase-learning-path). Use it for complete coverage. It adds the files no interview tier needs: GraphQL, gRPC, Spring Data NoSQL, WebSocket and STOMP, Integration (EIP), and the i18n and RSocket deep dives.
 
 <!-- study-path-table senior -->
-### Senior Path (28 modules)
+### Senior Path (31 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -306,21 +327,24 @@ Every file in the section, from the container basics to the principal material, 
 | 13 | [filters_and_interceptors](filters_and_interceptors/filters_and_interceptors.md) | module page only |
 | 14 | [spring_webflux](spring_webflux/spring_webflux.md) | module page only |
 | 15 | [spring_http_clients](spring_http_clients/spring_http_clients.md) | module page only |
-| 19 | [spring_data_jpa](spring_data_jpa/spring_data_jpa.md) | module page only |
-| 21 | [database_migrations](database_migrations/database_migrations.md) | module page only |
-| 22 | [spring_transactions](spring_transactions/spring_transactions.md) | module page only |
-| 23 | [spring_caching](spring_caching/spring_caching.md) | module page only |
-| 24 | [spring_security_architecture](spring_security_architecture/spring_security_architecture.md) | module page only |
-| 25 | [spring_security_jwt_oauth](spring_security_jwt_oauth/spring_security_jwt_oauth.md) | module page only |
-| 27 | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md) | module page only |
-| 29 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | module page only |
-| 30 | [spring_messaging](spring_messaging/spring_messaging.md) | module page only |
-| 32 | [spring_batch](spring_batch/spring_batch.md) | module page only |
-| 36 | [spring_testing](spring_testing/spring_testing.md) | module page only |
-| 37 | [spring_performance](spring_performance/spring_performance.md) | module page only |
-| 38 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | module page only |
+| 19 | [spring_data_jpa](spring_data_jpa/spring_data_jpa.md) | 2 files |
+| 20 | [spring_data_jdbc_and_jdbcclient](spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md) | module page only |
+| 22 | [database_migrations](database_migrations/database_migrations.md) | module page only |
+| 23 | [spring_transactions](spring_transactions/spring_transactions.md) | module page only |
+| 24 | [spring_caching](spring_caching/spring_caching.md) | module page only |
+| 25 | [spring_security_architecture](spring_security_architecture/spring_security_architecture.md) | module page only |
+| 26 | [spring_security_jwt_oauth](spring_security_jwt_oauth/spring_security_jwt_oauth.md) | module page only |
+| 28 | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md) | module page only |
+| 29 | [spring_concurrency_and_context_propagation](spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md) | module page only |
+| 31 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | module page only |
+| 32 | [spring_messaging](spring_messaging/spring_messaging.md) | 2 files |
+| 34 | [spring_batch](spring_batch/spring_batch.md) | module page only |
+| 38 | [spring_testing](spring_testing/spring_testing.md) | module page only |
+| 39 | [spring_performance](spring_performance/spring_performance.md) | module page only |
+| 40 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | module page only |
+| 42 | [spring_boot_containers_and_kubernetes](spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md) | module page only |
 
-**Not in this path** (12 of 40): `spring_hateoas_rest_maturity`, `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_session`, `spring_cloud_config`, `spring_websocket_stomp`, `spring_integration`, `spring_modulith`, `spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration`
+**Not in this path** (12 of 43): `spring_hateoas_rest_maturity`, `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_session`, `spring_cloud_config`, `spring_websocket_stomp`, `spring_integration`, `spring_modulith`, `spring_ai`, `spring_native_graalvm`, `spring_boot_4_migration`
 <!-- /study-path-table -->
 
 Everything a senior engineer needs for a Spring interview and for production work: the container internals, the proxy mechanics behind `@Transactional` and `@Cacheable`, the MVC request pipeline, the data and security stack, and the tools to debug a service at 3am. It is the Full Path in the same order, with the narrow modules removed.
@@ -331,13 +355,13 @@ Everything a senior engineer needs for a Spring interview and for production wor
 | Proxies & AOP | JDK vs CGLIB and the self-invocation trap that silently disables `@Transactional`/`@Cacheable` — a near-universal gotcha |
 | Spring Boot | `@EnableAutoConfiguration`/`AutoConfiguration.imports`/`@Conditional`, health probes and Micrometer metrics |
 | Spring Web | DispatcherServlet pipeline, Filter vs Interceptor, Mono/Flux + backpressure, `@ControllerAdvice`/ProblemDetail |
-| Data & Transactions | N+1 and fetch strategies, propagation/isolation/rollback rules, cache stampede, and Flyway expand-contract migrations that ship with every schema change |
+| Data & Transactions | N+1 and fetch strategies, propagation/isolation/rollback rules, cache stampede, Flyway expand-contract migrations that ship with every schema change, Hibernate batching and statement counts, and `JdbcClient` or Spring Data JDBC where JPA does not fit |
 | Security | SecurityFilterChain, authN vs authZ, JWT validation, OAuth2 resource server, PKCE |
-| Cloud & Messaging | `@TransactionalEventListener` and `@Scheduled` with ShedLock, Gateway + Resilience4j circuit breakers, Kafka `@KafkaListener` with idempotency and DLQ, Spring Batch chunk restart and `@StepScope` |
-| Testing & Production | `@SpringBootTest` vs slice tests, `@MockitoBean`, MockMvc, Testcontainers, HikariCP and virtual-thread tuning, and Micrometer traces and metrics to find a slow call |
+| Cloud & Messaging | `@TransactionalEventListener` and `@Scheduled` with ShedLock, executors and the context that must cross threads, Gateway + Resilience4j circuit breakers, Kafka `@KafkaListener` with idempotency and DLQ, Spring Batch chunk restart and `@StepScope` |
+| Testing & Production | `@SpringBootTest` vs slice tests, `@MockitoBean`, MockMvc, Testcontainers, HikariCP and virtual-thread tuning, Micrometer traces and metrics to find a slow call, and container images that start fast and stop without failed requests |
 
 <!-- study-path-table principal -->
-### Principal Path (35 modules)
+### Principal Path (38 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -357,30 +381,33 @@ Everything a senior engineer needs for a Spring interview and for production wor
 | 14 | [spring_webflux](spring_webflux/spring_webflux.md) | module page only |
 | 15 | [spring_http_clients](spring_http_clients/spring_http_clients.md) | module page only |
 | 16 | [spring_hateoas_rest_maturity](spring_hateoas_rest_maturity/spring_hateoas_rest_maturity.md) | module page only |
-| 19 | [spring_data_jpa](spring_data_jpa/spring_data_jpa.md) | module page only |
-| 21 | [database_migrations](database_migrations/database_migrations.md) | module page only |
-| 22 | [spring_transactions](spring_transactions/spring_transactions.md) | module page only |
-| 23 | [spring_caching](spring_caching/spring_caching.md) | module page only |
-| 24 | [spring_security_architecture](spring_security_architecture/spring_security_architecture.md) | module page only |
-| 25 | [spring_security_jwt_oauth](spring_security_jwt_oauth/spring_security_jwt_oauth.md) | module page only |
-| 26 | [spring_session](spring_session/spring_session.md) | module page only |
-| 27 | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md) | module page only |
-| 28 | [spring_cloud_config](spring_cloud_config/spring_cloud_config.md) | module page only |
-| 29 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | 2 files |
-| 30 | [spring_messaging](spring_messaging/spring_messaging.md) | module page only |
-| 32 | [spring_batch](spring_batch/spring_batch.md) | module page only |
-| 34 | [spring_modulith](spring_modulith/spring_modulith.md) | module page only |
-| 35 | [spring_ai](spring_ai/spring_ai.md) | module page only |
-| 36 | [spring_testing](spring_testing/spring_testing.md) | module page only |
-| 37 | [spring_performance](spring_performance/spring_performance.md) | module page only |
-| 38 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | module page only |
-| 39 | [spring_native_graalvm](spring_native_graalvm/spring_native_graalvm.md) | module page only |
-| 40 | [spring_boot_4_migration](spring_boot_4_migration/spring_boot_4_migration.md) | module page only |
+| 19 | [spring_data_jpa](spring_data_jpa/spring_data_jpa.md) | 2 files |
+| 20 | [spring_data_jdbc_and_jdbcclient](spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md) | module page only |
+| 22 | [database_migrations](database_migrations/database_migrations.md) | module page only |
+| 23 | [spring_transactions](spring_transactions/spring_transactions.md) | module page only |
+| 24 | [spring_caching](spring_caching/spring_caching.md) | module page only |
+| 25 | [spring_security_architecture](spring_security_architecture/spring_security_architecture.md) | 2 files |
+| 26 | [spring_security_jwt_oauth](spring_security_jwt_oauth/spring_security_jwt_oauth.md) | module page only |
+| 27 | [spring_session](spring_session/spring_session.md) | module page only |
+| 28 | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md) | module page only |
+| 29 | [spring_concurrency_and_context_propagation](spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md) | module page only |
+| 30 | [spring_cloud_config](spring_cloud_config/spring_cloud_config.md) | module page only |
+| 31 | [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md) | 2 files |
+| 32 | [spring_messaging](spring_messaging/spring_messaging.md) | 2 files |
+| 34 | [spring_batch](spring_batch/spring_batch.md) | module page only |
+| 36 | [spring_modulith](spring_modulith/spring_modulith.md) | module page only |
+| 37 | [spring_ai](spring_ai/spring_ai.md) | module page only |
+| 38 | [spring_testing](spring_testing/spring_testing.md) | module page only |
+| 39 | [spring_performance](spring_performance/spring_performance.md) | module page only |
+| 40 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | module page only |
+| 41 | [spring_native_graalvm](spring_native_graalvm/spring_native_graalvm.md) | module page only |
+| 42 | [spring_boot_containers_and_kubernetes](spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md) | module page only |
+| 43 | [spring_boot_4_migration](spring_boot_4_migration/spring_boot_4_migration.md) | 2 files |
 
-**Not in this path** (5 of 40): `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_integration`
+**Not in this path** (5 of 43): `spring_graphql`, `spring_grpc`, `spring_data_nosql`, `spring_websocket_stomp`, `spring_integration`
 <!-- /study-path-table -->
 
-The Senior Path plus the judgment material a principal engineer needs: which abstraction at what cost, how a service is migrated and rolled back safely, and which framework features to tell a team not to use. The additions are Spring Modulith (module boundaries in one deployable), HATEOAS and REST maturity, Spring Session against stateless JWT, Cloud Config and its refresh failure modes, the servlet Gateway flavour against the reactive one, Spring AI model routing and MCP tool authorization, native image against the JDK AOT cache, and the Boot 3.5 to 4.x migration.
+The Senior Path plus the judgment material a principal engineer needs: which abstraction at what cost, how a service is migrated and rolled back safely, and which framework features to tell a team not to use. The additions are Spring Modulith (module boundaries in one deployable), HATEOAS and REST maturity, Spring Session against stateless JWT, Cloud Config and its refresh failure modes, the servlet Gateway flavour against the reactive one, Spring AI model routing and MCP tool authorization, native image against the JDK AOT cache, the Boot 3.5 to 4.x migration, the support dates and CVE response that drive it, and authorization rules that live in an external policy engine.
 
 ---
 
@@ -410,21 +437,26 @@ The highest-frequency Spring *knowledge* questions mapped to the file that answe
 | `@SpringBootTest` vs slice tests; `@MockitoBean`; Testcontainers. | [Spring Testing](spring_testing/spring_testing.md) |
 | Resilience4j circuit breaker + retry in Spring Cloud. | [Spring Cloud Patterns](spring_cloud_patterns/spring_cloud_patterns.md) |
 | `@KafkaListener` — idempotency, manual ack, and DLQ. | [Spring Messaging](spring_messaging/spring_messaging.md) |
+| Does a failed record block its Kafka partition? `DefaultErrorHandler` or `@RetryableTopic`? | [Spring Kafka](spring_messaging/spring_kafka.md) |
+| Why does `saveAll()` still send one INSERT for each row? | [Hibernate Performance](spring_data_jpa/hibernate_performance.md) |
+| When do you choose `JdbcClient` or Spring Data JDBC over JPA? | [Spring Data JDBC and JdbcClient](spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md) |
+| Why is the user or the trace ID missing in an `@Async` method? | [Concurrency and Context Propagation](spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md) |
+| Why do requests fail during a rolling deployment with graceful shutdown on? | [Containers and Kubernetes](spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md) |
 
 ---
 
 ## Study Plan
 
-A 6-week plan over the Senior Path. It covers every Senior module and all 8 Senior case studies. Case studies live in [case_studies/](case_studies/case_studies.md) and rehearse the "design X" format. The Principal Path adds its 7 modules, the servlet Gateway sub-file, and 2 case studies ([Multi-Tenant API](case_studies/design_multitenant_api.md), [MCP Tool Platform](case_studies/design_mcp_tool_platform.md)) on top of this plan.
+A 6-week plan over the Senior Path. It covers every Senior module and all 8 Senior case studies. Case studies live in [case_studies/](case_studies/case_studies.md) and rehearse the "design X" format. The Principal Path adds its 7 modules, 3 sub-files ([servlet Gateway](spring_cloud_patterns/gateway_server_webmvc.md), [authorization at scale](spring_security_architecture/authorization_at_scale.md), [support timelines and CVE response](spring_boot_4_migration/support_timelines_and_cve_response.md)), and 5 case studies ([Modulith Extraction](case_studies/design_modulith_to_microservices_extraction.md), [Multi-Tenant API](case_studies/design_multitenant_api.md), [Multi-Tenant RAG Service](case_studies/design_rag_service_spring_ai.md), [MCP Tool Platform](case_studies/design_mcp_tool_platform.md), [Boot 4 Fleet Upgrade](case_studies/design_boot4_fleet_upgrade.md)) on top of this plan.
 
 | Week | Focus | Modules | Case study |
 |------|-------|---------|------------|
 | 1 | Core Container + AOP | IoC Container, Bean Lifecycle, Dependency Injection, Spring Configuration, Spring Proxies, Spring AOP | None |
 | 2 | Boot + Web | Boot Autoconfiguration, Boot Configuration, Boot Actuator, Spring MVC Architecture, Request Handling, Validation & Error Handling, Filters & Interceptors | [API Gateway](case_studies/design_api_gateway.md), [Distributed Rate Limiter](case_studies/design_distributed_rate_limiter_spring.md) |
-| 3 | Data + Transactions | Spring Data JPA, Database Migrations, Spring Transactions, Spring Caching | [Distributed Caching](case_studies/design_distributed_caching.md) |
+| 3 | Data + Transactions | Spring Data JPA (with Hibernate Performance), Spring Data JDBC and JdbcClient, Database Migrations, Spring Transactions, Spring Caching | [Distributed Caching](case_studies/design_distributed_caching.md) |
 | 4 | Security + Reactive | Security Architecture, JWT & OAuth2, Spring WebFlux, HTTP Clients | [OAuth2 Authorization Server](case_studies/design_oauth2_authorization_server.md) |
-| 5 | Cloud + Messaging | Spring Events & Scheduling, Spring Cloud Patterns, Spring Messaging, Spring Batch | [Event-Driven Microservice](case_studies/design_event_driven_microservice.md), [Real-Time Notification Service](case_studies/design_realtime_notification_service.md), [Batch Pipeline](case_studies/design_batch_pipeline.md) |
-| 6 | Testing + Production + drills | Spring Testing, Spring Performance, Observability & Tracing | [Idempotent Payment API](case_studies/design_idempotent_payment_api.md) |
+| 5 | Cloud + Messaging | Spring Events & Scheduling, Concurrency and Context Propagation, Spring Cloud Patterns, Spring Messaging (with Spring Kafka), Spring Batch | [Event-Driven Microservice](case_studies/design_event_driven_microservice.md), [Real-Time Notification Service](case_studies/design_realtime_notification_service.md), [Batch Pipeline](case_studies/design_batch_pipeline.md) |
+| 6 | Testing + Production + drills | Spring Testing, Spring Performance, Observability & Tracing, Containers and Kubernetes | [Idempotent Payment API](case_studies/design_idempotent_payment_api.md) |
 
 ---
 
@@ -537,6 +569,14 @@ The current generation is **Spring Framework 7.1 / Spring Boot 4.2** (Boot 4.2.0
 | [request_handling → i18n_and_localization.md](request_handling/i18n_and_localization.md) (sub-file) | [validation_and_error_handling](validation_and_error_handling/validation_and_error_handling.md), [ioc_container](ioc_container/ioc_container.md), [../../java/java_time_datetime/](../java/java_time_datetime/java_time_datetime.md) |
 | [validation_and_error_handling](validation_and_error_handling/validation_and_error_handling.md) | [request_handling](request_handling/request_handling.md), [spring_mvc_architecture](spring_mvc_architecture/spring_mvc_architecture.md), [spring_boot_autoconfiguration](spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) |
 | [observability_and_tracing](observability_and_tracing/observability_and_tracing.md) | [spring_boot_actuator](spring_boot_actuator/spring_boot_actuator.md), [spring_cloud_patterns](spring_cloud_patterns/spring_cloud_patterns.md), [spring_performance](spring_performance/spring_performance.md) |
+| [spring_data_jdbc_and_jdbcclient](spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md) | [spring_data_jpa](spring_data_jpa/spring_data_jpa.md), [spring_transactions](spring_transactions/spring_transactions.md), [spring_modulith](spring_modulith/spring_modulith.md), [../../java/jdbc_and_database/](../java/jdbc_and_database/jdbc_and_database.md) |
+| [spring_concurrency_and_context_propagation](spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md) | [spring_events_and_scheduling](spring_events_and_scheduling/spring_events_and_scheduling.md), [spring_security_architecture](spring_security_architecture/spring_security_architecture.md), [observability_and_tracing](observability_and_tracing/observability_and_tracing.md), [../../java/structured_concurrency_and_loom/](../java/structured_concurrency_and_loom/structured_concurrency_and_loom.md), [../../database/connection_pool_management/](../database/connection_pool_management/connection_pool_management.md) |
+| [spring_boot_containers_and_kubernetes](spring_boot_containers_and_kubernetes/spring_boot_containers_and_kubernetes.md) | [spring_performance](spring_performance/spring_performance.md), [spring_native_graalvm](spring_native_graalvm/spring_native_graalvm.md), [spring_boot_actuator](spring_boot_actuator/spring_boot_actuator.md), [../../backend/container_and_deployment_patterns/](../backend/container_and_deployment_patterns/container_and_deployment_patterns.md), [../../devops/kubernetes_networking/](../devops/kubernetes_networking/kubernetes_networking.md) |
+| [spring_boot_4_migration](spring_boot_4_migration/spring_boot_4_migration.md) | [spring_testing](spring_testing/spring_testing.md), [spring_batch](spring_batch/spring_batch.md), [spring_boot_autoconfiguration](spring_boot_autoconfiguration/spring_boot_autoconfiguration.md) |
+| [spring_data_jpa → hibernate_performance.md](spring_data_jpa/hibernate_performance.md) (sub-file) | [spring_performance](spring_performance/spring_performance.md), [spring_caching](spring_caching/spring_caching.md), [../../backend/query_optimization/](../backend/query_optimization/query_optimization.md) |
+| [spring_messaging → spring_kafka.md](spring_messaging/spring_kafka.md) (sub-file) | [spring_transactions](spring_transactions/spring_transactions.md), [../../backend/kafka_deep_dive/](../backend/kafka_deep_dive/kafka_deep_dive.md) |
+| [spring_security_architecture → authorization_at_scale.md](spring_security_architecture/authorization_at_scale.md) (sub-file) | [spring_security_jwt_oauth](spring_security_jwt_oauth/spring_security_jwt_oauth.md), [../../backend/auth_and_authorization_systems/](../backend/auth_and_authorization_systems/auth_and_authorization_systems.md) |
+| [spring_boot_4_migration → support_timelines_and_cve_response.md](spring_boot_4_migration/support_timelines_and_cve_response.md) (sub-file) | [spring_boot_actuator](spring_boot_actuator/spring_boot_actuator.md), [../../devops/devsecops_and_supply_chain_security/](../devops/devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md) |
 
 ---
 
@@ -556,6 +596,9 @@ For a guided learning path through the case studies, see [case_studies/case_stud
 | [Design an Idempotent Payment API](case_studies/design_idempotent_payment_api.md) | Idempotency keys, pg_advisory_xact_lock, outbox pattern, exactly-once semantics | Advanced |
 | [Design a Real-Time Notification Service](case_studies/design_realtime_notification_service.md) | WebSocket fan-out, Redis Pub/Sub, ZSET history, virtual threads, backpressure | Advanced |
 | [Design an Internal MCP Tool Platform](case_studies/design_mcp_tool_platform.md) | Spring AI 2.0 `@McpTool`/`@McpResource`/`@McpPrompt`, scope-filtered `tools/list`, RFC 8693 token exchange, progressive disclosure for large catalogues | Advanced |
+| [Extract a Module from a Modulith](case_studies/design_modulith_to_microservices_extraction.md) | Spring Modulith event publication registry to Kafka, weighted strangler routes, logical replication, PostgreSQL write fence, reverse replication for rollback | Advanced |
+| [Design a Multi-Tenant RAG Service](case_studies/design_rag_service_spring_ai.md) | Spring AI 2.1 `ChatClient` and stream advisors, pgvector with row-level security, model routing, reserve-and-settle token budget, provider fallback, evaluation in CI | Advanced |
+| [Upgrade a Fleet from Boot 3.5 to 4.2](case_studies/design_boot4_fleet_upgrade.md) | Platform BOM and its order against other BOMs, Spring Cloud train range, pinned OpenRewrite recipes, Jackson 3 wire compatibility, canary waves, exception register | Advanced |
 
 **Cross-cutting shared primitives** (consumed by the case studies above):
 

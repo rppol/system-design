@@ -487,10 +487,10 @@ const STUDY_ORDER = {
     "spring/spring_proxies","spring/spring_aop",
     "spring/spring_boot_autoconfiguration","spring/spring_boot_configuration","spring/spring_boot_actuator",
     "spring/spring_mvc_architecture","spring/request_handling","spring/validation_and_error_handling","spring/filters_and_interceptors","spring/spring_webflux","spring/spring_http_clients","spring/spring_hateoas_rest_maturity","spring/spring_graphql","spring/spring_grpc",
-    "spring/spring_data_jpa","spring/spring_data_nosql","spring/database_migrations","spring/spring_transactions","spring/spring_caching",
+    "spring/spring_data_jpa","spring/spring_data_jdbc_and_jdbcclient","spring/spring_data_nosql","spring/database_migrations","spring/spring_transactions","spring/spring_caching",
     "spring/spring_security_architecture","spring/spring_security_jwt_oauth","spring/spring_session",
-    "spring/spring_events_and_scheduling","spring/spring_cloud_config","spring/spring_cloud_patterns","spring/spring_messaging","spring/spring_websocket_stomp","spring/spring_batch","spring/spring_integration","spring/spring_modulith","spring/spring_ai",
-    "spring/spring_testing","spring/spring_performance","spring/observability_and_tracing","spring/spring_native_graalvm","spring/spring_boot_4_migration",
+    "spring/spring_events_and_scheduling","spring/spring_concurrency_and_context_propagation","spring/spring_cloud_config","spring/spring_cloud_patterns","spring/spring_messaging","spring/spring_websocket_stomp","spring/spring_batch","spring/spring_integration","spring/spring_modulith","spring/spring_ai",
+    "spring/spring_testing","spring/spring_performance","spring/observability_and_tracing","spring/spring_native_graalvm","spring/spring_boot_containers_and_kubernetes","spring/spring_boot_4_migration",
   ],
   technologies: [
     "technologies/apache_airflow","technologies/temporal_durable_execution","technologies/ray_distributed_computing","technologies/nvidia_triton_inference_server","technologies/intel_openvino",

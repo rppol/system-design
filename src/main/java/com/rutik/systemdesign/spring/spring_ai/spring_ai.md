@@ -1016,6 +1016,8 @@ the resilience/observability machinery the team already used everywhere else.
 
 ## Related / See Also
 
+- [Design: Multi-Tenant RAG Service](../case_studies/design_rag_service_spring_ai.md): tenant-safe retrieval, token budgets, and provider fallback
+- [Design: Internal MCP Tool Platform](../case_studies/design_mcp_tool_platform.md): `@McpTool` servers and tool authorization
 - [LLM: Advanced RAG](../../llm/advanced_rag/advanced_rag.md) — RAG pipelines, retrieval quality, reranking
 - [LLM: Agentic Frameworks](../../llm/agentic_frameworks/agentic_frameworks.md) — tool use and agent orchestration the `@Tool` API exposes
 - [LLM: Agents & Tool Use](../../llm/agents_and_tool_use/agents_and_tool_use.md) — the function-calling round trip and agent-loop theory behind `@Tool`
