@@ -316,7 +316,7 @@ Team A deploys the checkout remote at 14:02. A user's tab has been open since 13
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser tab
+    participant B as Browser
     participant S as Shell 13:15
     participant M as Manifest CDN
     participant C as Chunk CDN

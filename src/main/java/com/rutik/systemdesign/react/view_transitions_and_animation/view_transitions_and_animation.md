@@ -99,11 +99,11 @@ sequenceDiagram
     R->>R: getSnapshotBeforeUpdate runs
     R->>B: startViewTransition, old pixels captured
     B->>R: updateCallback starts
-    R->>R: DOM mutations and useInsertionEffect
-    R->>R: wait for fonts, then layout effects and refs
-    R->>R: wait for pending navigation, measure layout
+    R->>R: DOM mutations<br/>and useInsertionEffect
+    R->>R: wait for fonts,<br/>then layout effects and refs
+    R->>R: wait for pending navigation,<br/>measure layout
     B-->>R: ready promise resolves
-    R->>R: remove the temporary view-transition-name styles
+    R->>R: remove the temporary<br/>view-transition-name styles
     R->>C: onEnter, onExit, onUpdate or onShare
     B-->>R: finished promise resolves
     R->>C: useEffect callbacks run

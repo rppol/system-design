@@ -177,19 +177,19 @@ flowchart LR
     sched -.->|"miss, free slot"| podB("Pod B<br/>GPU slots 16")
     podB --> cpu("CPU LRU<br/>max_cpu_loras")
     cpu --> disk("Local NVMe<br/>resolver dir")
-    store@{ icon: "logos:aws-s3", form: "square", label: "S3 adapters by digest", pos: "b", h: 44 }
+    store@{ icon: "logos:aws-s3", form: "square", label: "S3<br/>adapters by digest", pos: "b", h: 44 }
     disk --> store
     reg("Adapter registry<br/>base digest check") -.->|"approved list"| gw
-    podA -.->|"vllm:lora_requests_info"| sched
-    podB -.->|"metrics"| sched
-    loadapi("load_lora_adapter<br/>internal only") --> podB
+    podA -.->|"LoRA metrics"| sched
+    podB -.->|"LoRA metrics"| sched
+    loadapi("Internal load API<br/>load_lora_adapter") --> podB
 
     class client io
     class gw,sched req
+    class loadapi lossN
     class podA,podB base
     class cpu,disk train
     class reg mathOp
-    class loadapi lossN
 ```
 
 The scheduler reads which adapters each pod is running or queueing from the engine's metrics

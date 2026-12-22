@@ -200,7 +200,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    dev([Product team]) --> portal@{ icon: "simple-icons:backstage", form: "square", label: "Golden path<br/>templates", pos: "b", h: 44 }
+    dev([Product team]) --> portal@{ icon: "simple-icons:backstage", form: "square", label: "Backstage<br/>golden path templates", pos: "b", h: 44 }
     portal --> kfp(Kubeflow Pipelines<br/>and Trainer)
     kfp --> kueue(Kueue<br/>quota, gang)
     kueue --> k8s@{ icon: "logos:kubernetes", form: "square", label: "Kubernetes 1.37<br/>GPU Operator", pos: "b", h: 44 }
@@ -214,8 +214,7 @@ flowchart LR
 
     class dev,app io
     class kfp,serve train
-    class kueue mathOp
-    class gate lossN
+    class kueue,gate mathOp
     class gw req
 ```
 
@@ -270,9 +269,7 @@ flowchart LR
 
     class c io
     class q1,q2,q3,q4 mathOp
-    class build lossN
-    class buy,buy2 base
-    class asm train
+    class build,buy,asm,buy2 base
 ```
 
 "Build" is reached only when the component encodes your rules or nothing else exists.
@@ -287,10 +284,10 @@ quadrantChart
     x-axis Commodity --> Differentiating
     y-axis Slow upstream --> Fast upstream
     quadrant-1 Assemble and own the glue
-    quadrant-2 Adopt upstream or buy
+    quadrant-2 Adopt or buy
     quadrant-3 Buy
     quadrant-4 Build
-    Inference engine: [0.18, 0.93]
+    Inference engine: [0.18, 0.8]
     GPU scheduler: [0.25, 0.72]
     Vector database: [0.3, 0.62]
     AI gateway: [0.55, 0.78]

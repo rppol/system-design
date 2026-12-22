@@ -417,10 +417,9 @@ export async function confirmAttempt(attempt: Attempt, paymentMethodToken: strin
 flowchart LR
     review(["Review step reached"])
     mint(["Key minted once<br/>persisted to the draft"])
-    t1(["Tap 1 - confirm<br/>with key K"])
+    t1(["Tap 1, confirm<br/>with key K"])
     t2(["Tap 2 at plus 80 ms<br/>with key K"])
-    timeout(["Network timeout<br/>outcome unknown"])
-    retry(["Retry with key K"])
+    retry(["Retry after timeout<br/>outcome unknown,<br/>with key K"])
     srv(["Server sees K<br/>already recorded"])
     replay(["Returns the stored<br/>response, charges nothing"])
     newcard(["Customer edits<br/>the card"])
@@ -429,19 +428,17 @@ flowchart LR
     review --> mint
     mint --> t1 --> srv
     mint --> t2 --> srv
-    mint --> timeout --> retry --> srv
+    mint --> retry --> srv
     srv --> replay
     newcard --> rotate
 
     classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef key   fill:#2c313a,stroke:#c678dd,color:#abb2bf
-    classDef risk  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef safe  fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef srvc  fill:#2c313a,stroke:#e5c07b,color:#abb2bf
-    class review start
+    class review,t1,t2,retry start
     class mint,rotate key
-    class t2,timeout risk
-    class t1,retry,replay safe
+    class replay safe
     class srv,newcard srvc
 ```
 
@@ -523,7 +520,7 @@ stateDiagram-v2
     validating --> submitting: VALID<br/>reuses the existing key
     submitting --> requires_action: 3DS challenge
     submitting --> succeeded: authorized
-    submitting --> failed: declined, network,<br/>or amount mismatch
+    submitting --> failed: declined,<br/>network or<br/>amount mismatch
     requires_action --> succeeded: returned from<br/>the bank, webhook seen
     requires_action --> failed: abandoned or<br/>authentication refused
     failed --> submitting: RETRY, same attempt,<br/>SAME idempotency key

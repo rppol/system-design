@@ -165,12 +165,11 @@ flowchart LR
 
     class reg,idx base
     class pr,tl,dec req
-    class ev io
+    class ev,tr io
     class res,chk mathOp
     class dig,oci frozen
     class gate,att train
     class env,srv base
-    class tr lossN
 ```
 
 Producers own identity; the pipeline only resolves, checks and hashes. The gate and its evidence come after the digest exists, which is why evidence is attached as a referrer instead of written into the manifest.

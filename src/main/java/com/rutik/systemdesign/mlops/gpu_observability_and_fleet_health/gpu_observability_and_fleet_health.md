@@ -232,7 +232,7 @@ flowchart LR
     engine --> prom
     prom --> graf
     prom --> alert --> remed --> diag
-    diag -.->|"pass: untaint"| gpu
+    diag -.->|"pass: untaint"| remed
 
     class hostengine base
     class exporter,engine req

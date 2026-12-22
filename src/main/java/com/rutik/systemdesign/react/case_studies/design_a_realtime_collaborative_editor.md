@@ -377,7 +377,7 @@ sequenceDiagram
     C->>S: sync-step-1, my state vector
     S->>D: read updates and merge
     S-->>C: sync-step-2, everything you are missing
-    S->>S: apply the client vector
+    S->>S: apply the<br/>client vector
     S-->>C: sync-step-1, my state vector
     C-->>S: sync-step-2, everything I have that you do not
     Note over C,S: Both sides now hold the same set. Live phase begins.

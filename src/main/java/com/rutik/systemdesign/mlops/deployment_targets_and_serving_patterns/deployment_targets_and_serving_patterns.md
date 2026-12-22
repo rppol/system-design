@@ -239,12 +239,7 @@ flowchart LR
 
     class start io
     class known,src,wait mathOp
-    class batch train
-    class stream req
-    class dec frozen
-    class inproc base
-    class sse req
-    class async lossN
+    class batch,stream,dec,inproc,sse,async req
 ```
 
 The first branch is the one teams skip. Recommendations, embeddings for a known catalog, and

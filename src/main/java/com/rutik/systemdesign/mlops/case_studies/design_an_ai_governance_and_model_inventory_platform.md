@@ -244,12 +244,11 @@ flowchart LR
     dlog & lin & inv --> api
 
     class k8s,reg,gw io
-    class rp,egr req
+    class rp,egr,pdp,adm,gwk req
     class rec,tier mathOp
     class inv,lin,dlog base
     class rtr,sch train
     class apr frozen
-    class pdp,adm,gwk lossN
     class evb,api train
 ```
 
@@ -306,6 +305,11 @@ stateDiagram-v2
     Live --> Retired: no traffic 30 days, owner confirms
     Blocked --> Registered: owner claims
     Retired --> [*]
+
+    classDef work fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef held fill:#d19a66,stroke:#e67e22,color:#1a1a1a
+    class InValidation work
+    class Restricted held
 ```
 
 `Restricted` is the state supervisors care about: the system keeps serving under a compensating
@@ -649,10 +653,10 @@ xychart-beta
     x-axis [m6, m7, m8, m9, m10, m11, m12, m13]
     y-axis "Validator hours" 0 --> 7000
     bar "due-date load" [248, 248, 248, 248, 248, 248, 6728, 248]
-    line "planned load" [1016, 1200, 1200, 1200, 1200, 1200, 1200, 248]
+    bar "planned load" [1016, 1200, 1200, 1200, 1200, 1200, 1200, 248]
 ```
 
-Bars are the due-date load; the line is the planned load under the 1,200-hour cap.
+Each month has two bars: the due-date load and the planned load under the 1,200-hour cap.
 
 ### 4.5 Approvals and Enforcement Points
 

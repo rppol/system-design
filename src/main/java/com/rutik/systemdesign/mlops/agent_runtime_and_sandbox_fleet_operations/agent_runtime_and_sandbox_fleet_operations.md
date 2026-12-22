@@ -129,7 +129,7 @@ flowchart LR
     claim(["SandboxClaim<br/>warmPoolRef, lifecycle"])
     pool(["SandboxWarmPool<br/>replicas, updateStrategy"])
     tpl(["SandboxTemplate<br/>podTemplate, networkPolicy"])
-    sbx(["Sandbox<br/>stable identity"])
+    sbx(["Sandbox<br/>stable network identity"])
     pod(["Pod<br/>runtimeClassName"])
     rt(["Isolation runtime<br/>gVisor, Kata, microVM"])
     router(["sandbox-router<br/>X-Sandbox-ID"])

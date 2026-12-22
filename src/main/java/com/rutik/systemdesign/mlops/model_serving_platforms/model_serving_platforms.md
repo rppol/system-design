@@ -315,7 +315,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    git(["Git: model resource<br/>+ runtime digest"]) --> ctrl("Platform controller<br/>declare, replace")
+    git(["Git<br/>model resource,<br/>runtime digest"]) --> ctrl("Platform controller<br/>declare, replace")
     client(["Client<br/>OpenAI API"]) --> gw("Gateway<br/>auth, quotas")
     gw --> picker("Endpoint picker<br/>queue, KV, prefix")
     ctrl --> pool("InferencePool<br/>or Service")

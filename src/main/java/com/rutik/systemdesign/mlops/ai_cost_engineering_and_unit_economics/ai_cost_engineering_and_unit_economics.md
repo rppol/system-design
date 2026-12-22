@@ -140,7 +140,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    prov@{ icon: "logos:openai-icon", form: "square", label: "Provider API<br/>usage per call", pos: "b", h: 44 }
+    prov("Provider API<br/>usage per call")
     gw("AI gateway<br/>cost record")
     eng("vLLM<br/>token counters")
     kq@{ icon: "logos:kubernetes", form: "square", label: "Kueue quota<br/>GPU-hours held", pos: "b", h: 44 }
@@ -151,7 +151,7 @@ flowchart LR
     unit("Cost per<br/>successful task")
     bud("Budgets<br/>soft and hard")
     slo("Cost SLO<br/>burn-rate alerts")
-    chg("Showback<br/>chargeback")
+    chg("Showback and<br/>chargeback")
     gate("Release gate<br/>cost delta")
 
     prov --> gw
@@ -168,12 +168,12 @@ flowchart LR
     attr --> chg
     unit --> gate
 
-    class gw,eng req
+    class prov,gw,eng req
     class price base
     class out io
     class attr mathOp
     class unit train
-    class bud,slo lossN
+    class bud,slo mathOp
     class chg frozen
     class gate io
 ```

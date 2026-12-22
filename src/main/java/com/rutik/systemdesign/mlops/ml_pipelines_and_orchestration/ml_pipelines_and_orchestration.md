@@ -130,10 +130,10 @@ flowchart LR
     ev -->|"pass"| reg("Registry<br/>version")
     ev -.->|"fail"| stop("Stop, report")
     ib --> idx("Index snapshot")
-    reg --> bun{{"Release bundle"}}
-    idx --> bun
-    tbl(["Warehouse table"]) --> bi("Batch inference<br/>pipeline")
-    reg --> bi
+    reg -->|"model"| bun{{"Release bundle"}}
+    idx -->|"index"| bun
+    tbl(["Warehouse table"]) -->|"rows"| bi("Batch inference<br/>pipeline")
+    reg -->|"model"| bi
     bi --> preds(["Prediction table<br/>versioned"])
     k8s@{ icon: "logos:kubernetes", form: "square", label: "Kubernetes", pos: "b", h: 44 }
     ray@{ icon: "simple-icons:ray", form: "square", label: "Ray cluster", pos: "b", h: 44 }
@@ -141,9 +141,8 @@ flowchart LR
     bi -.-> ray
 
     class snap,corp,evs,tbl io
-    class ft,ib,bi train
+    class ft,ib,bi,ev train
     class cand,idx,preds req
-    class ev lossN
     class stop lossN
     class reg,bun base
 ```
@@ -827,11 +826,10 @@ flowchart LR
     ev --> reg("Registry<br/>snapshot id")
 
     class af,res io
-    class diff mathOp
+    class diff,ev mathOp
     class lab,emb train
     class com frozen
     class idx req
-    class ev lossN
     class reg base
 ```
 

@@ -191,9 +191,8 @@ flowchart LR
     class builder,queue mathOp
     class ctrl base
     class evals,shadowN train
-    class flags,gw req
+    class flags,gw,mon req
     class traces,ledger frozen
-    class mon lossN
 ```
 
 The controller is the only writer of release flags and the only caller of promotion. The gateway

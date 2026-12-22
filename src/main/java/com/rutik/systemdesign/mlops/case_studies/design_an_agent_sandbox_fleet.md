@@ -1096,5 +1096,5 @@ The hit ratio is the leading indicator of the start SLO because a cold fraction 
 p99 a cold start. Depth and hit ratio together separate a pool problem (low both: capacity or
 refill) from a claim problem (healthy depth, low ratio: a claim set `env` or a volume). A
 `bad signature` from the proxy means someone forged a token.
-
+
 

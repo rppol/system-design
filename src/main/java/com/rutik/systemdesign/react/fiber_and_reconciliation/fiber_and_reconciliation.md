@@ -150,7 +150,7 @@ flowchart LR
         A1(["App"]):::curT --> D1(["div"]):::curT --> L1(["ul"]):::curT
     end
 
-    subgraph sgB["workInProgress - scratch, freely mutated"]
+    subgraph sgB["workInProgress - freely mutated"]
         A2(["App alt"]):::wipT --> D2(["div alt"]):::wipT --> L2(["ul alt"]):::wipT
     end
 
@@ -180,7 +180,7 @@ stateDiagram-v2
     CompleteWork --> CompleteWork: no sibling<br/>climb via return
     CompleteWork --> Finished: climbed back to root
     BeginWork --> Yielded: shouldYield after 5ms
-    Yielded --> BeginWork: scheduler resumes<br/>same workInProgress
+    Yielded --> BeginWork: scheduler resumes<br/>at the same fiber
     Finished --> [*]
 
     class BeginWork beginC
@@ -423,7 +423,7 @@ flowchart LR
         O2(["key 2<br/>Cal"]):::oldC
     end
 
-    subgraph after["after: two rows remain"]
+    subgraph after["after"]
         N0(["key 0<br/>Ben"]):::newC
         N1(["key 1<br/>Cal"]):::newC
     end

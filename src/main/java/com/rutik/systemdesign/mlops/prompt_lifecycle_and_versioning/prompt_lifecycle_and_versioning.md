@@ -168,13 +168,13 @@ flowchart LR
     reg --> alias("Alias move<br/>staging, canary")
     alias --> ld("Rollout flag<br/>per conversation")
     ld --> app("App pods<br/>cache TTL 60 s")
-    app --> llm@{ icon: "logos:anthropic-icon", form: "square", label: "Pinned snapshot", pos: "b", h: 44 }
+    app --> llm("Pinned model<br/>snapshot")
     app -.-> drift("Drift check<br/>deployed vs registry")
     drift -.-> reg
 
     class author req
     class contract,gate mathOp
-    class reg base
+    class reg,llm base
     class reject lossN
     class alias train
     class app io
