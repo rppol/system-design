@@ -2,7 +2,7 @@
 
 > Phase 2 — Containers & Kubernetes · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** **Kubernetes v1.37 "Garhwal"** (2026-08-26) is current (latest patch 1.37.2, 2026-10-13); **v1.36 "Haru"** (2026-04-22) is the prior minor, and 1.38 is scheduled for 2026-12-16. `flowcontrol.apiserver.k8s.io/v1beta3` (API Priority and Fairness) **stopped being served in v1.32** — `flowcontrol.apiserver.k8s.io/v1` has been stable since v1.29, so every FlowSchema/PriorityLevelConfiguration example below uses `v1`. **etcd 3.7** is the current release line (latest patch v3.7.4, 2026-11-19); 3.5 and 3.6 remain in support, 3.4 reached end of support 2026-06-01. The upgrade facts in §6 (EKS 15-minute drain limit, extended support at $0.60 per cluster-hour) were checked against AWS documentation on the anchor date. Every version-tagged claim on this page is checked against these anchors.
+> **Version anchor (2026-12-22).** **Kubernetes v1.38** (1.38.0, 2026-12-16) is current; **v1.37 "Garhwal"** (2026-08-26, latest patch 1.37.4) is the prior minor. `flowcontrol.apiserver.k8s.io/v1beta3` (API Priority and Fairness) **stopped being served in v1.32** — `flowcontrol.apiserver.k8s.io/v1` has been stable since v1.29, so every FlowSchema/PriorityLevelConfiguration example below uses `v1`. **etcd 3.7** is the current release line (latest patch v3.7.5, 2026-12-16); 3.5 and 3.6 remain in support, 3.4 reached end of support 2026-06-01. The upgrade facts in §6 (EKS 15-minute drain limit, extended support at $0.60 per cluster-hour) were checked against AWS documentation on 2026-11-25. The admission plugin list and the aggregation flags in §6 come from the 1.38 documentation. Every version-tagged claim on this page is checked against these anchors.
 
 Kubernetes is the de-facto container orchestrator and the single most-tested DevOps interview topic. Its genius is one idea applied everywhere: **declare desired state; controllers continuously reconcile reality toward it.** Understanding the control plane (API server, etcd, scheduler, controller-manager) and node components (kubelet, kube-proxy) — and how they communicate only through the API server — explains nearly every Kubernetes behavior and failure mode.
 
@@ -257,6 +257,93 @@ flowchart LR
 
 Admission webhooks (mutating, then validating) are where policy engines (OPA Gatekeeper, Kyverno) and sidecar injectors hook in — see [kubernetes_security](../kubernetes_security/kubernetes_security.md) and [policy_as_code_and_compliance](../policy_as_code_and_compliance/policy_as_code_and_compliance.md).
 
+### Built-in admission plugins
+
+Webhooks are only two entries in the admission chain. The rest of the chain is Go code compiled into the `kube-apiserver` binary, so it adds no network call and has no pod that can go down. Each plugin runs in the mutating phase, the validating phase, or both, and a rejection from any plugin rejects the whole request.
+
+| Plugin | On by default in 1.38 | What it does |
+|--------|-----------------------|--------------|
+| `NamespaceLifecycle` | Yes | Rejects creates in a namespace that is missing or terminating, and protects `default`, `kube-system` and `kube-public` from deletion |
+| `ServiceAccount` | Yes | Sets the default ServiceAccount on a pod and mounts its token |
+| `LimitRanger` | Yes | Fills in default requests and limits, then rejects pods outside the `LimitRange` |
+| `ResourceQuota` | Yes | Rejects a create that would push the namespace over its quota |
+| `PodSecurity` | Yes | Enforces the Pod Security Standard named in the namespace labels |
+| `Priority`, `RuntimeClass`, `DefaultStorageClass`, `DefaultTolerationSeconds` | Yes | Resolve or default pod and PVC fields, such as the pod's integer priority and the RuntimeClass overhead |
+| `MutatingAdmissionPolicy`, `ValidatingAdmissionPolicy` | Yes | Run CEL policies in process, with no webhook server |
+| `MutatingAdmissionWebhook`, `ValidatingAdmissionWebhook` | Yes | Call the registered external webhooks |
+| `NodeRestriction` | **No** (kubeadm turns it on) | Limits what a kubelet credential can change |
+| `AlwaysPullImages` | **No** | Forces `imagePullPolicy: Always` |
+| `EventRateLimit` | **No** (alpha) | Rate-limits Event writes, from a config file |
+
+`NodeRestriction` is the one to check on a self-managed cluster. Each kubelet authenticates as `system:node:<name>` in the group `system:nodes`. With the plugin on, that identity can change only its own Node object and the pods bound to it. It cannot remove its own taints, and it cannot set a label under `node-restriction.kubernetes.io/`. That label prefix matters for isolation: if tenants are separated with `nodeSelector`, a compromised node must not be able to relabel itself and attract another tenant's pods.
+
+`AlwaysPullImages` closes a gap on shared nodes. Without it, a pod that names a private image already in the node's cache can start with no registry credentials. The price is a registry check on every container start, so the registry becomes a dependency of pod startup.
+
+```bash
+# Which plugins does this build enable by default?
+kube-apiserver -h | grep enable-admission-plugins
+
+# kube-apiserver flags. They add to and remove from the default set.
+--enable-admission-plugins=NodeRestriction,AlwaysPullImages
+--disable-admission-plugins=DefaultStorageClass
+
+# Prove NodeRestriction works, from a node, with the kubelet's own credential.
+kubectl --kubeconfig /etc/kubernetes/kubelet.conf \
+  label node "$(hostname)" node-restriction.kubernetes.io/tenant=payments
+# Expected: Forbidden
+```
+
+A managed control plane does not expose these flags. There, put your own rules in a `ValidatingAdmissionPolicy` or a webhook.
+
+### The aggregation layer: other API servers behind one endpoint
+
+`kubectl top pods` calls `/apis/metrics.k8s.io/v1beta1`, but `kube-apiserver` has no code for that group and etcd holds no metrics. The **aggregation layer**, which runs inside `kube-apiserver`, forwards the call to another server. It does nothing until an `APIService` object claims a group and version:
+
+```yaml
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata: {name: v1beta1.metrics.k8s.io}   # must be <version>.<group>
+spec:
+  group: metrics.k8s.io
+  version: v1beta1
+  groupPriorityMinimum: 100
+  versionPriority: 100
+  service: {name: metrics-server, namespace: kube-system, port: 443}
+  caBundle: <base64 PEM of the CA that signed the extension server's certificate>
+```
+
+```mermaid
+sequenceDiagram
+    participant C as kubectl top
+    participant K as kube-apiserver
+    participant E as metrics-server
+    C->>K: GET /apis/metrics.k8s.io/v1beta1/pods
+    K->>K: authenticate and authorize the user
+    K->>E: proxy with front-proxy client cert<br/>and X-Remote-User, X-Remote-Group
+    E->>E: check cert against the<br/>requestheader CA
+    E->>K: SubjectAccessReview for that user
+    K-->>E: allowed
+    E-->>K: pod metrics
+    K-->>C: pod metrics
+```
+
+*The user authenticates once, at `kube-apiserver`. The extension server trusts the identity headers only because the front-proxy certificate proves who sent them.*
+
+That trust uses its own certificate authority. `--requestheader-client-ca-file` names the CA for front-proxy certificates, `--requestheader-allowed-names=front-proxy-client` limits the accepted common names, and `--proxy-client-cert-file` with `--proxy-client-key-file` is the certificate that `kube-apiserver` presents. The `caBundle` covers the other direction, so that `kube-apiserver` can verify the extension server. The upstream metrics-server manifest skips that check with `insecureSkipTLSVerify: true`, so replace it with a `caBundle` in production. Do not reuse the CA from `--client-ca-file`. The request-header CA is checked first, so a normal user certificate signed by the same CA matches it, fails the allowed-names check, and is rejected.
+
+**What breaks when the extension server is down.** Its API group returns errors while the core API keeps working. Two side effects reach further. The HPA cannot read CPU and stops scaling. Namespace deletion hangs in `Terminating`, because the namespace controller must list every API group to find what to delete, and one group does not answer.
+
+```bash
+kubectl get apiservices | grep False          # AVAILABLE=False names the broken backend
+kubectl get apiservice v1beta1.metrics.k8s.io \
+  -o jsonpath='{.status.conditions[?(@.type=="Available")].message}'
+kubectl get ns stuck -o jsonpath='{.status.conditions}'   # NamespaceDeletionDiscoveryFailure
+```
+
+A discovery call to an extension server must return within 5 seconds. If `kube-proxy` does not run on the API server's host, set `--enable-aggregator-routing=true` so that requests go to endpoint IPs instead of the ClusterIP.
+
+**CRD or aggregated API?** Start with a CRD: it needs no server, and its objects live in etcd with validation, versions, and watches. Choose an aggregated API only when the data must not live in etcd (metrics change every few seconds) or when the resource needs its own storage or custom verbs. The cost is another highly available server with certificates to rotate.
+
 ### API Priority and Fairness — protecting the hub from its own clients
 
 The diagram above starts at authentication, but the very first thing a request meets after that is **API Priority and Fairness (APF)**: every request is classified into a **PriorityLevelConfiguration** by a matching **FlowSchema**, so one badly-behaved client — the label-sync operator in §14, or any hot-looping controller from Pitfall 2 — gets throttled and queued on its own slice of the API server's concurrency instead of starving `kubectl`, the scheduler, and every other controller sharing the same hub.
@@ -430,6 +517,43 @@ sequenceDiagram
 
 Classic leader election is first-come: whichever kube-controller-manager replica grabs the `Lease` first leads. During a rolling control-plane upgrade that can be a new-version controller running against an API server that is still one version back, which the version-skew policy does not allow. **Coordinated leader election** (`CoordinatedLeaderElection`, alpha 1.31, beta 1.33, still off by default and requiring `coordination.k8s.io/v1beta1`) adds a `LeaseCandidate` object per replica carrying its binary and emulation version. An election coordinator in the API server picks the leader with the strategy `OldestEmulationVersion`: lowest emulation version, then lowest binary version, then oldest candidate. In 1.37 kube-controller-manager and kube-scheduler use it automatically once the gate and API group are on.
 
+### Static pods: how the control plane starts
+
+`kube-apiserver` runs as a pod on a kubeadm cluster, but creating a pod needs an API server. A **static pod** breaks that loop: the kubelet reads the manifest from a directory on its own disk and runs it with no API server, scheduler, or controller involved.
+
+```yaml
+# /var/lib/kubelet/config.yaml (KubeletConfiguration)
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+staticPodPath: /etc/kubernetes/manifests
+```
+
+```bash
+ls /etc/kubernetes/manifests
+# etcd.yaml  kube-apiserver.yaml  kube-controller-manager.yaml  kube-scheduler.yaml
+
+kubectl -n kube-system get pods          # kube-apiserver-<node-name> is a read-only mirror
+kubectl -n kube-system delete pod kube-apiserver-cp1   # removes the mirror; the container keeps running
+
+# Restart a static pod: move its manifest out, wait for the kubelet's scan, and move it back.
+mv /etc/kubernetes/manifests/kube-scheduler.yaml /root/ && sleep 30
+mv /root/kube-scheduler.yaml /etc/kubernetes/manifests/
+
+# The API server is down, so kubectl is no help. Ask the container runtime on the node.
+crictl ps -a --name kube-apiserver
+crictl logs "$(crictl ps -a --name kube-apiserver -q | head -1)"
+```
+
+| | Static pod | DaemonSet pod |
+|---|---|---|
+| Created by | The kubelet, from a file on the node | The DaemonSet controller, through the API server |
+| Works while the API server is down | Yes, including a first start | Running pods continue, but no new ones appear |
+| Changed by | Editing the file on each node | One API update, with a rolling update |
+| Secrets and ConfigMaps | Not allowed, so mount `hostPath` files | Allowed |
+| Use for | Control-plane components | Node agents: CNI, log shipping, metrics |
+
+`kubectl` shows a **mirror pod**, which the kubelet creates in the API server so that the static pod is visible. Edits to the mirror do nothing. Certificate renewal also depends on the move-out-and-back step, because a running component keeps the old certificate in memory (see [certificate_and_pki_lifecycle](../certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md)).
+
 ### Upgrading a cluster: the short version
 
 The skew rules above fix the order: latest patch of the current minor first; then `kube-apiserver`, one minor at a time with no skipping; then the controller manager, scheduler and cloud controller manager; then the nodes. Because kubelets may trail the API server by three minors, a cluster can take its control plane from 1.35 to 1.36 to 1.37 and replace its node pools **once**, straight to 1.37, instead of draining every node twice. Four things break upgrades far more often than Kubernetes itself, and all four can be checked beforehand: an API version that the target stops serving (read `apiserver_requested_deprecated_apis` and scan manifests in Git), an add-on that does not support the target minor, a PodDisruptionBudget that allows zero disruptions (EKS fails the node update after a 15-minute drain), and an admission webhook that cannot handle the new API server's requests. Node pool strategies (surge, minimal, blue-green), the cost of falling behind (EKS extended support is $0.60 instead of $0.10 per cluster-hour), and fleet rollouts in waves with Cluster API are in [cluster_lifecycle_and_fleet_upgrades](cluster_lifecycle_and_fleet_upgrades.md).
@@ -457,6 +581,8 @@ stateDiagram-v2
 
 *The 2 GiB default quota is a hard boundary, not a soft warning: crossing it flips etcd into the NOSPACE alarm, and the whole cluster — including the self-healing writes that would normally fix things — stops accepting writes until a defrag brings the DB back below quota.*
 
+**Secrets in that database are not encrypted by default.** The API server's default provider is `identity`, which writes objects to etcd as they are, so an etcd snapshot like the one above contains readable Secrets. Encryption at rest is an API server feature (`--encryption-provider-config`), and etcd itself stays unaware of it. The KMS v2 configuration, the key hierarchy, and the rewrite of existing objects are in [kubernetes_security](../kubernetes_security/kubernetes_security.md).
+
 ### Why the scheduler is separate
 
 The scheduler's only job: for each Pod with no `nodeName`, score feasible nodes (resources, affinity/anti-affinity, taints/tolerations, topology spread) and write the binding. It does *not* start containers — the kubelet does, after observing the binding. This separation is covered in [kubernetes_scheduling_and_autoscaling](../kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md).
@@ -482,6 +608,8 @@ The scheduler's only job: for each Pod with no `nodeName`, score feasible nodes 
 | Cluster size | Many small clusters | Few large clusters | Blast radius vs overhead/fleet mgmt |
 | API access | Direct kubectl | GitOps only | Auditability/drift vs flexibility |
 | kube-proxy mode | iptables (default) | nftables/eBPF (scale) | Service count + performance |
+| Extending the API | CRD | Aggregated API server | Objects in etcd with no server to run vs own storage and one more HA server |
+| Admission policy | Built-in plugin or CEL policy | Webhook | In process, no outage risk vs arbitrary logic and external data |
 
 ---
 
@@ -528,6 +656,19 @@ informer.AddEventHandler(handlers)                    // react to deltas, not po
 
 **Pitfall 3 — Treating the API server as free.** Listing all pods/secrets cluster-wide on a hot path, or per-request `kubectl` in scripts, adds load that compounds at scale and degrades every component. FIX: use label/field selectors, informer caches, and pagination.
 
+**Pitfall 4: A backup file in the static pod directory.** The kubelet reads every file in `staticPodPath` that does not start with a dot. It does not filter by extension, so a backup is a second manifest for the same pod.
+
+```bash
+# BROKEN: two files now define the kube-apiserver pod, and which one runs is undefined.
+cp /etc/kubernetes/manifests/kube-apiserver.yaml /etc/kubernetes/manifests/kube-apiserver.yaml.backup
+```
+
+```bash
+# FIX: keep backups outside the watched directory, then edit.
+mkdir -p /etc/kubernetes/backup
+cp /etc/kubernetes/manifests/kube-apiserver.yaml /etc/kubernetes/backup/
+```
+
 ---
 
 ## 11. Technologies & Tools
@@ -540,7 +681,8 @@ informer.AddEventHandler(handlers)                    // react to deltas, not po
 | `etcdctl` | etcd snapshot/restore/inspection |
 | k9s / Lens | Cluster TUIs/UIs |
 | `kube-bench` | CIS benchmark checks |
-| metrics-server | Resource metrics for `kubectl top`/HPA |
+| metrics-server | Resource metrics for `kubectl top`/HPA, served through the aggregation layer |
+| `crictl` | Inspect containers through the CRI when the API server is down |
 | client-go / controller-runtime | Build controllers/operators |
 | kube-state-metrics | Object-state metrics for Prometheus |
 | KYAML (`kubectl get -o kyaml`) | Stable in 1.37: a strict subset of YAML (quoted strings, flow-style maps and lists) that avoids YAML's type-guessing traps such as `no` parsing as false; every KYAML file is still valid YAML |
@@ -609,6 +751,26 @@ Managed (EKS/GKE/AKS) offloads API server + etcd operation, scaling, patching, a
 **Short:** They intercept authorized requests before persistence to etcd, running mutating webhooks first, then schema validation, then validating webhooks.
 Admission controllers intercept authorized requests *before* they're persisted to etcd, after authn/authz: first **mutating** webhooks (e.g., sidecar injection, defaulting), then schema validation, then **validating** webhooks (e.g., policy checks). They're how OPA Gatekeeper/Kyverno enforce policy and how service meshes inject sidecars — a powerful, cluster-wide enforcement point (and a latency/availability risk if a webhook is slow or down).
 
+**Q: How is a built-in admission plugin different from an admission webhook?**
+**Short:** A built-in plugin is compiled into kube-apiserver and turned on by a flag, while a webhook is an external HTTPS server that the API server must call on each matching request.
+A built-in plugin is compiled into `kube-apiserver` and enabled with `--enable-admission-plugins`. A webhook is an external HTTPS server registered with a configuration object. The plugin adds no network hop and cannot be down while the API server is up, but you cannot change its logic. A webhook runs any logic, and in exchange it adds latency to every matching request and can block writes when it fails. `ValidatingAdmissionPolicy` sits between the two: you write the rule in CEL and the API server evaluates it in process. Use built-in plugins for quota, defaults and Pod Security, CEL policies for your own field checks, and webhooks only when the decision needs external data or complex mutation.
+
+**Q: What does the NodeRestriction admission plugin protect against?**
+**Short:** It stops a stolen kubelet credential from changing other nodes or their pods, and from setting protected labels that would attract another tenant's workloads.
+It limits a kubelet credential to its own Node object and the pods bound to that node, so one compromised node cannot edit the others. It also blocks the kubelet from removing its own taints and from setting labels under `node-restriction.kubernetes.io/`. Without that second rule, an attacker on one node could add the label that a sensitive workload selects on and wait for the scheduler to deliver the pods and their Secrets. The plugin is not in the API server's default set. kubeadm enables it, so on any other self-managed install check the flag yourself, and select isolated node pools by a label with the protected prefix.
+
+**Q: What is the API aggregation layer, and when do you need it instead of a CRD?**
+**Short:** It proxies a registered API group to a separate extension API server. Use it when the data must not live in etcd, and use a CRD for everything else.
+It is a proxy inside `kube-apiserver` that forwards an API group to a separate extension server, once an `APIService` object claims that group. metrics-server is the common example: pod CPU readings change every few seconds and have no place in etcd. A CRD stores objects in etcd and needs no server, so it is the right default. An aggregated API gives you your own storage and verbs, and you must then run a highly available server and rotate its certificates.
+
+**Q: A namespace is stuck in Terminating and none of its objects have finalizers. What do you check?**
+**Short:** Check for an unavailable APIService, because namespace deletion must list every API group and one dead extension server blocks it.
+Run `kubectl get apiservices` and look for `AVAILABLE=False`. The namespace controller has to discover and list every API group to delete the namespace's contents, so one extension server that does not answer stops the deletion. The namespace status shows the condition `NamespaceDeletionDiscoveryFailure`. Repair the backend, or delete the `APIService` if the add-on was uninstalled and left it behind. Do not strip the namespace's own finalizer by hand, because that can leave orphaned objects in etcd.
+
+**Q: What is a static pod, and why does kubectl delete not stop it?**
+**Short:** The kubelet runs a static pod from a manifest on the node's disk, and kubectl sees only a mirror object, so deleting that mirror leaves the container running.
+A static pod is started by the kubelet from a file in `staticPodPath`, with no API server or scheduler involved. The object that `kubectl` shows is a mirror that the kubelet publishes for visibility, so deleting it changes nothing on the node and the kubelet creates the mirror again. To stop the pod, move the manifest out of the directory. kubeadm runs etcd, the API server, the scheduler and the controller manager this way, because they must start before any API exists. When one of them fails, debug with `crictl` on the node.
+
 **Q: How does Kubernetes self-heal when a node dies?**
 **Short:** The node lifecycle controller taints the dead node NoExecute, and once the pod's toleration expires its owning controller creates replacements on healthy nodes.
 The node lifecycle controller stops receiving heartbeats, marks the node `NotReady` after a grace period, and applies a `node.kubernetes.io/not-ready` or `node.kubernetes.io/unreachable` `NoExecute` taint; pods carry a default 300-second `tolerationSeconds` for those taints, so once it elapses they are marked for deletion. Their owning controllers (ReplicaSet/StatefulSet) observe replicas below desired and create replacement pods, which the scheduler places on healthy nodes. The level-triggered loops make recovery automatic — no human action needed.
@@ -657,6 +819,7 @@ The API server may not skip a minor, so 1.34 to 1.37 is three control-plane upgr
 - **Monitor API server and etcd** (request latency, etcd DB size vs quota, defrag, leader changes).
 - Protect the API server: efficient informer-based controllers, label/field selectors, rate limits, pagination.
 - Keep **admission webhooks fast and fail-safe** (timeouts, `failurePolicy` chosen deliberately).
+- On a self-managed cluster, confirm that **`NodeRestriction`** is enabled, and alert on any `APIService` that is not `Available`.
 - Use **GitOps** for desired state so changes are auditable and drift is detected (see [gitops_argocd_flux](../gitops_argocd_flux/gitops_argocd_flux.md)).
 - Prefer **many smaller clusters** to limit blast radius unless fleet overhead dominates.
 - Upgrade **every minor** (about every four months): latest patch first, control plane one minor at a time, node pools replaced once; runbook in [cluster_lifecycle_and_fleet_upgrades](cluster_lifecycle_and_fleet_upgrades.md).
